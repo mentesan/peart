@@ -245,7 +245,8 @@ func htmlBlockSource(n *ast.HTMLBlock, source []byte) []byte {
 func segmentsValue(segments *text.Segments, source []byte) []byte {
 	var buf bytes.Buffer
 	for i := 0; i < segments.Len(); i++ {
-		buf.Write(segments.At(i).Value(source))
+		segment := segments.At(i)
+		buf.Write(segment.Value(source))
 	}
 	return buf.Bytes()
 }

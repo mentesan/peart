@@ -1,14 +1,16 @@
 # Secrets and data. Nothing under here may ever be committed.
+# Anchored to the repository root: an unanchored `evidence/` also matches internal/evidence/, the
+# Go package, and silently hides it from git. Same risk applies to the other four.
 master.key
 *.key
 *.pem
 config.yaml
 .env
-data/
-evidence/
-renditions/
-reports/
-backups/
+/data/
+/evidence/
+/renditions/
+/reports/
+/backups/
 
 # SQLite database and its write-ahead log companions.
 *.db

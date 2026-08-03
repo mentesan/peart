@@ -1,0 +1,26 @@
+// Command peart runs the PEART internal surface: the API under /api/v1 and, embedded in the same
+// binary, the pentester interface that consumes it exclusively.
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+// version identifies the build. It is overwritten at build time via -ldflags; see the Makefile.
+var version = "dev"
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprintln(os.Stderr, "usage: peart <command>")
+		os.Exit(2)
+	}
+
+	switch os.Args[1] {
+	case "version":
+		fmt.Println("peart " + version)
+	default:
+		fmt.Fprintf(os.Stderr, "peart: unknown command %q\n", os.Args[1])
+		os.Exit(2)
+	}
+}
