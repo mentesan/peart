@@ -4,13 +4,17 @@ Respostas às quatro perguntas, medidas contra `web/theme/report.css` e `web/the
 renderizados pelo código de `render/app.py` (a mesma função `render()` que o sidecar expõe por
 HTTP), WeasyPrint 68.0, a versão fixada em `render/requirements.txt`.
 
-**Sobre o ambiente**: este sandbox não tem Docker, então não rodei `compose.yaml` literalmente.
-Instalei Pango, gdk-pixbuf, DejaVu e WeasyPrint 68.0 localmente e chamei a mesma função Python que
-o handler HTTP do sidecar chama, com o mesmo `url_fetcher` e a mesma restrição de diretório de
-trabalho. O que muda é o transporte (chamada de função em vez de HTTP sobre a rede `render`
-isolada); o comportamento de layout do WeasyPrint, que é o que estas perguntas medem, é idêntico.
-Isso precisa ser confirmado de novo, uma vez, contra o container real antes da Fase 7 — não é o
-tipo de coisa que se assume duas vezes.
+**Sobre o ambiente**: as respostas abaixo foram medidas duas vezes. Primeiro localmente, sem
+Docker — Pango, gdk-pixbuf, DejaVu e WeasyPrint 68.0 instalados direto no host, chamando a mesma
+função `render()` que o handler HTTP do sidecar chama, com o mesmo `url_fetcher` e a mesma
+restrição de diretório de trabalho. Depois, com o Colima disponível, contra a imagem real
+construída a partir de `render/Dockerfile` via `docker-compose build peart-render`, rodada isolada
+(sem o stack completo, que ainda depende de `peart`/`peart-portal`, imagens que não existem), com
+o fixture montado em `/work` e o mesmo `POST /render` que a aplicação faria. As duas rodadas
+produziram PDF com a mesma contagem de página e a mesma quebra visual em cada ponto verificado —
+tabela, imagem larga, cabeçalho e rodapé. A única diferença mensurável foi 214 bytes no arquivo
+final, coerente com a fonte DejaVu vir de pacote Debian num caso e do Homebrew no outro, não com
+comportamento de layout.
 
 ## 1. Como o WeasyPrint quebra tabela entre páginas
 
@@ -61,10 +65,13 @@ minutos, não horas, mas é tempo que uma instalação com Docker Compose não p
 `docker compose build` já resolve Pango e HarfBuzz dentro da imagem. Isso é o preço específico de
 não ter Docker neste ambiente, não uma medida do custo real do time quando a Fase 7 chegar.
 
-**Renderização em si**: 0.2s em média (5 execuções, 0.194s–0.239s) para as 7 páginas do fixture —
-tabela de 36 linhas, três achados, uma imagem embutida, um bloco de código de mais de 70 linhas
-quebrando página. Bem dentro da meta de 60s da PRD para um engajamento de 100 achados, mesmo
-considerando que aquele caso real tem muito mais conteúdo.
+**Renderização em si**: 0.2s em média (5 execuções, 0.194s–0.239s) chamando `render()` direto, sem
+HTTP, para as 7 páginas do fixture — tabela de 36 linhas, três achados, uma imagem embutida, um
+bloco de código de mais de 70 linhas quebrando página. Via `POST /render` contra o container real
+(HTTP mais volume `virtiofs` da VM do Colima mais o próprio WeasyPrint), 0.53s na primeira chamada
+e estabilizando em 0.26s–0.32s nas quatro seguintes — a diferença é o round trip de rede e I/O de
+volume, não o motor de renderização. Os dois cenários ficam bem dentro da meta de 60s da PRD para
+um engajamento de 100 achados, mesmo considerando que aquele caso real tem muito mais conteúdo.
 
 **O CSS em si**: não foi caro. As três coisas que eu esperava que dessem trabalho — quebra de
 tabela, cabeçalho/rodapé com contador, imagem larga — funcionaram com uma regra cada, sem
