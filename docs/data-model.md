@@ -307,10 +307,20 @@ habilitado. Regra de segurança que vive no schema não depende de ninguém lemb
 
 ## 9. Busca full-text
 
-A busca sobre achados e biblioteca usa FTS5 quando disponível, em migration separada e opcional,
-com degradação para `LIKE` com índice auxiliar quando o driver não trouxer a extensão compilada.
-A disponibilidade de FTS5 no driver puro Go escolhido precisa ser confirmada no spike inicial;
-tratar isso como certo e descobrir o contrário na metade da implementação seria caro.
+A busca sobre achados e biblioteca usa FTS5, confirmado disponível na tarefa 0.5 do plano de
+implementação: `modernc.org/sqlite` (v1.56.0 no momento do spike, SQLite 3.53.3 embarcado) cria
+tabela virtual `USING fts5(...)`, aceita inserção e responde consulta `MATCH` corretamente,
+compilando limpo com `CGO_ENABLED=0` para `linux/amd64` e `linux/arm64`, sem violar o ADR 0004. Não
+havia documento anterior nomeando um driver específico; este é o registro canônico da escolha, a
+confirmar no `go.mod` quando `internal/store/db.go` for escrito (tarefa 2.1).
+
+O tokenizer padrão do FTS5, `unicode61`, já dobra diacrítico por padrão nesta build: uma consulta
+por `injecao` encontra conteúdo armazenado como `Injeção`, sem configuração adicional. Isso importa
+porque o pentester que digita o termo de busca não vai necessariamente acertar o acento.
+
+Com a extensão confirmada disponível, o caminho de degradação para `LIKE` com índice auxiliar,
+cogitado quando a disponibilidade ainda era incerta, não entra na v1. Fica descartado, não
+esquecido: se uma troca futura de driver reintroduzir a lacuna, é o primeiro plano B a reavaliar.
 
 O índice cobre título e campos client_facing. Campos `internal_only` **não** entram no índice
 consultável pelo portal, e a maneira mais simples de garantir isso é manter dois índices separados
