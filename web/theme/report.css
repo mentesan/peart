@@ -1,0 +1,183 @@
+/* PEART report theme. Fixed by design (ADR 0011): the only parametrisable surface is the three
+ * custom properties below (logo, brand colour, footer text), never arbitrary CSS or markup. No
+ * selector here ever interpolates content-field text; text content only ever appears inside the
+ * body, rendered from the restricted Markdown AST by internal/content, never from this file.
+ *
+ * Spike fixture for task 0.4 of docs/implementation-plan.md. Answers measured against this file
+ * are written up in web/theme/NOTES.md.
+ */
+
+:root {
+  /* The only three parameters a Report Profile may set. Everything else in this file is fixed. */
+  --brand-accent: #1d4ed8;
+  --footer-text: "PEART — confidencial, uso restrito ao destinatário";
+  /* --brand-logo is referenced by the <img class="brand-logo"> element itself, not by CSS, since
+   * WeasyPrint resolves url() at parse time and content-derived paths must never reach this file. */
+}
+
+/* ------------------------------------------------------------------------- page and running boxes */
+
+@page {
+  size: A4;
+  margin: 3.2cm 2cm 2.6cm 2cm;
+
+  @top-left {
+    content: "PEART";
+    font-size: 8pt;
+    color: #64748b;
+  }
+  @top-right {
+    content: "Relatório de Pentest";
+    font-size: 8pt;
+    color: #64748b;
+  }
+  @bottom-left {
+    content: var(--footer-text);
+    font-size: 7.5pt;
+    color: #94a3b8;
+  }
+  @bottom-right {
+    content: "Página " counter(page) " de " counter(pages);
+    font-size: 7.5pt;
+    color: #94a3b8;
+  }
+}
+
+/* The cover page carries its own layout; the running header would collide with it. */
+@page :first {
+  margin-top: 2cm;
+
+  @top-left { content: none; }
+  @top-right { content: none; }
+}
+
+/* ------------------------------------------------------------------------------------ base type */
+
+html {
+  font-family: "DejaVu Sans", sans-serif;
+  font-size: 10.5pt;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+h1, h2, h3 {
+  color: #0f172a;
+  break-after: avoid;
+}
+
+h1 { font-size: 20pt; border-bottom: 2pt solid var(--brand-accent); padding-bottom: 4pt; }
+h2 { font-size: 14pt; margin-top: 20pt; }
+h3 { font-size: 11.5pt; margin-top: 14pt; }
+
+/* --------------------------------------------------------------------------------------- cover */
+
+.cover {
+  break-after: page;
+  padding-top: 6cm;
+  text-align: center;
+}
+
+.cover .brand-logo {
+  max-width: 6cm;
+  max-height: 3cm;
+}
+
+.cover h1 { border: none; font-size: 26pt; margin-top: 1cm; }
+
+/* ------------------------------------------------------------------------------- severity badges */
+
+.badge {
+  display: inline-block;
+  padding: 1.5pt 7pt;
+  border-radius: 3pt;
+  font-size: 8.5pt;
+  font-weight: bold;
+  color: #ffffff;
+  /* Colour is never the only carrier of meaning: the label text is the severity name itself,
+   * per docs/ux-flows.md section 1, which is what survives when the PDF is printed in grayscale. */
+}
+
+.badge-critical { background: #b91c1c; }
+.badge-high      { background: #c2410c; }
+.badge-medium    { background: #a16207; }
+.badge-low       { background: #4d7c0f; }
+.badge-info      { background: #475569; }
+
+/* ---------------------------------------------------------------------------------- master matrix */
+
+table.matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9pt;
+  margin-top: 10pt;
+}
+
+table.matrix thead {
+  display: table-header-group; /* repeats the header row on every page the table spans */
+}
+
+table.matrix th {
+  background: #0f172a;
+  color: #ffffff;
+  text-align: left;
+  padding: 5pt 6pt;
+}
+
+table.matrix td {
+  padding: 4pt 6pt;
+  border-bottom: 0.5pt solid #e2e8f0;
+}
+
+table.matrix tr {
+  break-inside: avoid; /* keep a single row from splitting across a page boundary */
+}
+
+table.matrix tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+table.matrix tr.sev-critical td:first-child { border-left: 3pt solid #b91c1c; }
+table.matrix tr.sev-high td:first-child      { border-left: 3pt solid #c2410c; }
+table.matrix tr.sev-medium td:first-child    { border-left: 3pt solid #a16207; }
+table.matrix tr.sev-low td:first-child       { border-left: 3pt solid #4d7c0f; }
+
+/* ------------------------------------------------------------------------------------ findings */
+
+.finding {
+  break-before: page;
+}
+
+.finding-evidence {
+  margin: 8pt 0;
+  text-align: center;
+}
+
+.finding-evidence img {
+  /* The property under test for task 0.4, question 2. Without it a wide screenshot overflows the
+   * content box into the page margin instead of scaling down; see NOTES.md. */
+  max-width: 100%;
+  height: auto;
+  border: 0.5pt solid #cbd5e1;
+}
+
+.finding-evidence figcaption {
+  font-size: 8pt;
+  color: #64748b;
+  margin-top: 3pt;
+}
+
+/* ---------------------------------------------------------------------------------- code blocks */
+
+pre.code {
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 8pt;
+  line-height: 1.4;
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 8pt;
+  border-radius: 3pt;
+  white-space: pre-wrap;
+  word-break: break-word;
+  /* Deliberately not break-inside: avoid. A single finding's exploitation steps can run to a page
+   * and a half; forcing it onto one page would starve the layout instead of just paginating it. */
+}
