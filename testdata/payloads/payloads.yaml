@@ -242,22 +242,35 @@ payloads:
   # --------------------------------------------------------------- structural
 
   - id: template-injection-markers
-    note: Template syntaxes that must never reach a template engine as code.
+    note: >
+      Template syntaxes that must never reach a template engine as code. The four asterisks are
+      legitimate CommonMark emphasis delimiters, allowed by docs/security.md section 4.3, and
+      goldmark pairs them into two <em> spans that land inside the payload. The markers are not
+      destroyed by this, only wrapped, since emphasis consumes the "*" itself rather than any of
+      the marker characters; must_contain names a fragment that survives contiguous either way.
     input: "{{7*7}} ${7*7} <%= 7*7 %> #{7*7}"
+    must_contain: "}} ${"
     disposition: preserve
     contexts: [html, pdf_html]
 
   - id: sql-quote-breakout
     note: >
       Reaches the database only as a bound parameter. Present so that any regression to string
-      concatenation shows up here rather than in production.
+      concatenation shows up here rather than in production. The trailing space is trimmed by
+      CommonMark's paragraph handling, which is unrelated to the property under test here.
     input: "' OR 1=1 -- "
+    must_contain: "' OR 1=1 --"
     disposition: preserve
     contexts: [html, xlsx]
 
   - id: yaml-injection-in-catalogue
-    note: Catalogue titles are content too, and reach the client facing coverage annex.
+    note: >
+      Catalogue titles are content too, and reach the client facing coverage annex. The line
+      starting with "- " is a legitimate list per docs/security.md section 4.3, so it interrupts
+      the paragraph instead of staying on one line; nothing is lost, only restructured into two
+      blocks, which is why must_contain targets the injected line rather than the whole input.
     input: "title: injected\n- code: FAKE-01"
+    must_contain: "code: FAKE-01"
     disposition: preserve
     contexts: [html, pdf_html]
 

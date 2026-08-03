@@ -15,6 +15,7 @@ package content
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -30,9 +31,10 @@ var (
 	// bytes with the replacement character, which is silent corruption of evidence.
 	ErrInvalidUTF8 = errors.New("content: input is not valid UTF-8")
 
-	// ErrControlCharacter means the input carries a control character that truncates or reframes
-	// the value in a downstream consumer. Tab, line feed and carriage return are allowed because
-	// they are legitimate in authored text.
+	// ErrControlCharacter means the input carries the NUL byte, which truncates strings in several
+	// downstream consumers (C-based libraries, some database drivers) before any output-specific
+	// escaping code gets a chance to run. Every other control character, including ESC, is
+	// legitimate raw evidence to store: see isForbiddenControl.
 	ErrControlCharacter = errors.New("content: input contains a forbidden control character")
 
 	// ErrTooLong means the input is above the configured field limit.
@@ -54,19 +56,20 @@ func Validate(s string, maxBytes int) error {
 	if !utf8.ValidString(s) {
 		return ErrInvalidUTF8
 	}
-	for i, r := range s {
-		if isForbiddenControl(r) {
-			return fmt.Errorf("%w: U+%04X at byte %d", ErrControlCharacter, r, i)
-		}
+	// NUL is the one control character refused at the boundary; see ErrControlCharacter. Every
+	// other control character, ESC included, is stored raw and neutralised per context on output
+	// instead: docs/security.md section 4.1 forbids escaping on input, and a payload documenting,
+	// say, terminal escape injection in a third party tool has to survive to be evidence at all.
+	if i := strings.IndexByte(s, 0); i >= 0 {
+		return fmt.Errorf("%w: NUL at byte %d", ErrControlCharacter, i)
 	}
 	return nil
 }
 
-// isForbiddenControl reports whether r is a control character that must not reach storage.
-//
-// NUL truncates strings in several downstream consumers. The remaining C0 controls and the C1
-// range carry no meaning in authored prose and are the raw material of terminal and log forgery,
-// which is neutralised on output but is better refused on the way in.
+// isForbiddenControl reports whether r is a control character unsafe to print to a real terminal.
+// It backs Terminal, not Validate: Tab, line feed and carriage return are allowed because they are
+// legitimate in authored text; everything else in the C0 and C1 ranges is stripped on the way out
+// rather than refused on the way in, which is why Validate does not call this function.
 func isForbiddenControl(r rune) bool {
 	switch r {
 	case '\t', '\n', '\r':
