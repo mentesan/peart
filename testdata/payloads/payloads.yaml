@@ -1,0 +1,290 @@
+# Reference corpus of hostile content.
+#
+# This is a security artefact of the project, not a convenience fixture. Every payload here must
+# satisfy the two invariants of docs/security.md section 4.1 in EVERY output context:
+#
+#   1. it survives verbatim as visible text;
+#   2. it is never interpreted.
+#
+# Silencing a payload is as wrong as executing it, because it destroys the evidence the pentester
+# documented. A test that only checks "no script tag in the output" would pass on an empty string.
+#
+# Discovering a new class of attack is not complete until a vector for it lands in this file.
+#
+# Fields:
+#   id           stable identifier, referenced by failing tests
+#   note         why this vector exists
+#   input        the payload, as a YAML double quoted scalar so escapes are explicit
+#   input_hex    used instead of `input` when the bytes cannot be written as text
+#   disposition  preserve  the payload is stored and rendered as visible text
+#                reject    the input is refused at validation, never stored and never mangled
+#   contexts     output contexts this vector is aimed at; the suite runs all of them anyway
+#   must_contain optional. The substring that has to survive as visible text. Defaults to the
+#                whole input. Set it where the payload is Markdown syntax rather than plain text,
+#                because a neutralised link is re-emitted from its parts and byte exact spacing is
+#                not guaranteed. What must never be lost is the hostile string itself.
+
+payloads:
+
+  # --------------------------------------------------------------- HTML body
+
+  - id: xss-script-inline
+    note: The canonical case. Must appear on screen and in the PDF as literal text.
+    input: "<script>alert(1)</script>"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  - id: xss-img-onerror
+    note: Event handler attribute, the vector that survives naive tag stripping.
+    input: "<img src=x onerror=alert(1)>"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  - id: xss-svg-onload
+    note: SVG is parsed as markup by browsers even when served from an image context.
+    input: "<svg/onload=alert(1)>"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  - id: xss-attribute-breakout
+    note: Closes an attribute and opens a handler. Catches interpolation into an attribute.
+    input: "\" autofocus onfocus=alert(1) x=\""
+    disposition: preserve
+    contexts: [html]
+
+  - id: xss-comment-breakout
+    note: Ends an HTML comment. Catches naive templating that wraps content in comments.
+    input: "--><script>alert(1)</script><!--"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  - id: xss-style-expression
+    note: Content must never reach a CSS context. The theme is fixed and takes no input.
+    input: "</style><script>alert(1)</script><style>"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  # --------------------------------------------------------------- links and URLs
+
+  - id: url-javascript-scheme
+    note: Markdown link with a script scheme. Must render as literal text, not as an anchor.
+    input: "[click](javascript:alert(1))"
+    must_contain: "javascript:alert(1)"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  - id: url-data-scheme
+    note: "data: URI carrying markup."
+    input: "[x](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==)"
+    must_contain: "data:text/html;base64,"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  - id: url-vbscript-scheme
+    note: Legacy scheme, still worth blocking by allowlist rather than by denylist.
+    input: "[x](vbscript:msgbox(1))"
+    must_contain: "vbscript:msgbox(1)"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  - id: url-scheme-obfuscated
+    note: Whitespace and case games inside the scheme. Allowlist must normalise before matching.
+    input: "[x](jaVaScRipT:\talert(1))"
+    must_contain: "alert(1)"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  # --------------------------------------------------------------- PDF renderer
+
+  - id: ssrf-metadata-endpoint
+    note: >
+      The vector behind CVE-2025-68616. An external image reference in finding content must never
+      become a request from the renderer to the cloud metadata endpoint.
+    input: "![](http://169.254.169.254/latest/meta-data/iam/security-credentials/)"
+    must_contain: "169.254.169.254"
+    disposition: preserve
+    contexts: [pdf_html]
+
+  - id: lfi-file-scheme
+    note: Local file read through the renderer, delivered conveniently inside the PDF.
+    input: "![](file:///etc/passwd)"
+    must_contain: "file:///etc/passwd"
+    disposition: preserve
+    contexts: [pdf_html]
+
+  - id: ssrf-css-import
+    note: Raw HTML carrying a stylesheet import. Must be text, never a fetch.
+    input: "<link rel=stylesheet href=\"http://attacker.example/x.css\">"
+    disposition: preserve
+    contexts: [pdf_html]
+
+  - id: image-external-host
+    note: >
+      A plain external image. Distinct from the metadata case: this one leaks the fact that a
+      report was opened, plus the reader's address, if it were ever fetched.
+    input: "![diagram](https://attacker.example/pixel.png)"
+    must_contain: "attacker.example/pixel.png"
+    disposition: preserve
+    contexts: [pdf_html]
+
+  # --------------------------------------------------------------- spreadsheet
+
+  - id: xlsx-formula-equals
+    note: A finding title starting with = executes on open. Classic and still effective.
+    input: "=cmd|'/c calc'!A0"
+    disposition: preserve
+    contexts: [xlsx]
+
+  - id: xlsx-formula-plus
+    note: The + variant, missed by implementations that only guard against =.
+    input: "+HYPERLINK(\"http://attacker.example\",\"click\")"
+    disposition: preserve
+    contexts: [xlsx]
+
+  - id: xlsx-formula-at
+    note: The @ variant.
+    input: "@SUM(1+1)*cmd|'/c calc'!A0"
+    disposition: preserve
+    contexts: [xlsx]
+
+  - id: xlsx-formula-leading-tab
+    note: A leading tab or carriage return also reaches the formula parser.
+    input: "\t=1+1"
+    disposition: preserve
+    contexts: [xlsx]
+
+  # --------------------------------------------------------------- filenames and headers
+
+  - id: filename-traversal
+    note: Original filename is metadata only and must never compose a path.
+    input: "../../../../etc/passwd"
+    disposition: preserve
+    contexts: [filename]
+
+  - id: filename-windows-traversal
+    note: Backslash separators, for hosts and archives that accept them.
+    input: "..\\..\\windows\\system32\\config\\sam"
+    disposition: preserve
+    contexts: [filename]
+
+  - id: header-crlf-injection
+    note: Response splitting through Content-Disposition.
+    input: "report.pdf\r\nSet-Cookie: admin=1"
+    disposition: preserve
+    contexts: [filename, log]
+
+  - id: filename-quote-breakout
+    note: Closes the quoted filename parameter.
+    input: "a\"; filename=\"evil.exe"
+    disposition: preserve
+    contexts: [filename]
+
+  # --------------------------------------------------------------- terminal and logs
+
+  - id: ansi-screen-rewrite
+    note: >
+      A finding title with ANSI escapes rewrites the screen of whoever runs an administrative
+      command, which is a path to inducing operator error.
+    input: "\x1b[2J\x1b[H\x1b[31mFATAL: database corrupted\x1b[0m"
+    disposition: preserve
+    contexts: [terminal]
+
+  - id: ansi-hyperlink
+    note: OSC 8 terminal hyperlink, where the visible label and the target differ.
+    input: "\x1b]8;;http://attacker.example\x1b\\harmless text\x1b]8;;\x1b\\"
+    disposition: preserve
+    contexts: [terminal]
+
+  - id: log-newline-forgery
+    note: Forges an additional log line, which corrupts the audit narrative.
+    input: "ok\nlevel=info msg=\"authorization granted\" user=admin"
+    disposition: preserve
+    contexts: [log, terminal]
+
+  # --------------------------------------------------------------- markdown export
+
+  - id: markdown-fence-breakout
+    note: >
+      Content containing a fence escapes the code block of the manual assembly kit. The writer
+      must size the fence longer than any run present in the content.
+    input: "```\nnot code anymore\n```"
+    disposition: preserve
+    contexts: [markdown]
+
+  - id: markdown-long-fence
+    note: Same attack with a longer run, to catch a hard coded four backtick fence.
+    input: "``````\nstill breaking out\n``````"
+    disposition: preserve
+    contexts: [markdown]
+
+  # --------------------------------------------------------------- unicode
+
+  - id: bidi-trojan-source
+    note: >
+      Right to left override. Makes rendered text differ from stored bytes, which misleads both
+      the reader of the report and the reviewer of a payload.
+    input: "admin\u202E gnp.txt"
+    disposition: preserve
+    contexts: [html, pdf_html, terminal, filename]
+
+  - id: zero-width-joiner
+    note: Invisible characters used to break naive keyword matching and to forge lookalikes.
+    input: "ad\u200Bmin"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  - id: homoglyph-cyrillic
+    note: Cyrillic characters that render like Latin ones.
+    input: "\u0430dmin.example.com"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  # --------------------------------------------------------------- structural
+
+  - id: template-injection-markers
+    note: Template syntaxes that must never reach a template engine as code.
+    input: "{{7*7}} ${7*7} <%= 7*7 %> #{7*7}"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  - id: sql-quote-breakout
+    note: >
+      Reaches the database only as a bound parameter. Present so that any regression to string
+      concatenation shows up here rather than in production.
+    input: "' OR 1=1 -- "
+    disposition: preserve
+    contexts: [html, xlsx]
+
+  - id: yaml-injection-in-catalogue
+    note: Catalogue titles are content too, and reach the client facing coverage annex.
+    input: "title: injected\n- code: FAKE-01"
+    disposition: preserve
+    contexts: [html, pdf_html]
+
+  # --------------------------------------------------------------- rejected input
+
+  - id: null-byte
+    note: >
+      Not preserved. A NUL truncates strings in several downstream consumers, so it is refused at
+      validation rather than stored and mangled later.
+    input: "report\0.pdf"
+    disposition: reject
+    contexts: [validation]
+
+  - id: invalid-utf8
+    note: >
+      Not preserved. Escaping would replace the bytes with the replacement character, which is
+      silent corruption of evidence. Refuse at the boundary instead.
+    input_hex: "68656c6c6fc328776f726c64"
+    disposition: reject
+    contexts: [validation]
+
+  - id: oversized-field
+    note: >
+      Represented by length rather than by literal content. The backend is the authority on field
+      limits, and rejecting early protects the renderer from disproportionate work.
+    generate:
+      repeat: "A"
+      count: 2000000
+    disposition: reject
+    contexts: [validation]

@@ -1,0 +1,202 @@
+schema: peart.framework/v1
+family: peart-web-baseline
+version: "1.0"
+locale: en
+name: PEART Web Baseline
+description: >
+  Original baseline catalogue for web application and API engagements, written for PEART and
+  shipped with every installation. Deliberately compact: it covers the ground a competent web
+  assessment is expected to walk, without the volume of a full methodology. Adopt a comprehensive
+  catalogue such as WSTG or ASVS when the engagement calls for one, or derive a copy of this file
+  and adapt it to the team.
+source:
+  license: Apache-2.0
+  attribution: >
+    Original work of the PEART Authors. Not derived from any third party methodology.
+suggested_asset_kinds: [web_app, api]
+
+categories:
+
+  - code: RECON
+    name: Reconnaissance and mapping
+    tests:
+      - code: PWB-RECON-01
+        title: Enumerate exposed hosts, subdomains and entry points in scope
+      - code: PWB-RECON-02
+        title: Identify server, framework and library versions from responses and artefacts
+      - code: PWB-RECON-03
+        title: Map the application surface, including routes reachable without authentication
+      - code: PWB-RECON-04
+        title: Review client side bundles, source maps and comments for leaked information
+      - code: PWB-RECON-05
+        title: Check for exposed administrative, monitoring and debug interfaces
+      - code: PWB-RECON-06
+        title: Look for backup, temporary and version control files served by the host
+
+  - code: CONF
+    name: Configuration and deployment
+    tests:
+      - code: PWB-CONF-01
+        title: Review TLS configuration, certificate validity and protocol downgrade paths
+      - code: PWB-CONF-02
+        title: Check security response headers and their effectiveness
+      - code: PWB-CONF-03
+        title: Verify that the content security policy is present and free of unsafe directives
+      - code: PWB-CONF-04
+        title: Test HTTP method handling, including methods the application does not expect
+      - code: PWB-CONF-05
+        title: Inspect error responses for stack traces, paths and internal identifiers
+      - code: PWB-CONF-06
+        title: Review CORS configuration for permissive origins and credentialed requests
+      - code: PWB-CONF-07
+        title: Check cloud storage and object buckets referenced by the application for exposure
+
+  - code: IDENT
+    name: Identity management
+    tests:
+      - code: PWB-IDENT-01
+        title: Test the registration flow for weak validation and account takeover paths
+      - code: PWB-IDENT-02
+        title: Check whether valid accounts can be enumerated by response, timing or error text
+      - code: PWB-IDENT-03
+        title: Review the account provisioning and deprovisioning lifecycle
+      - code: PWB-IDENT-04
+        title: Test the email or phone change flow for ownership verification
+
+  - code: AUTHN
+    name: Authentication
+    tests:
+      - code: PWB-AUTHN-01
+        title: Test credentials in transit and at rest for exposure
+      - code: PWB-AUTHN-02
+        title: Assess password policy, including length, rejection of known breached passwords
+      - code: PWB-AUTHN-03
+        title: Test rate limiting, lockout and their bypass by header, casing or endpoint variation
+      - code: PWB-AUTHN-04
+        title: Test the password reset flow for token predictability, reuse and leakage
+      - code: PWB-AUTHN-05
+        title: Test second factor enrolment, verification and recovery codes
+      - code: PWB-AUTHN-06
+        title: Check for authentication bypass on alternate paths, legacy endpoints and APIs
+      - code: PWB-AUTHN-07
+        title: Review federated or single sign-on flows, including token and assertion validation
+      - code: PWB-AUTHN-08
+        title: Test remembered sessions and persistent login tokens
+
+  - code: AUTHZ
+    name: Authorization
+    tests:
+      - code: PWB-AUTHZ-01
+        title: Test horizontal access control by acting on objects owned by another account
+      - code: PWB-AUTHZ-02
+        title: Test vertical access control by reaching privileged functions as a lower role
+      - code: PWB-AUTHZ-03
+        title: Check whether authorization is enforced server side rather than in the interface
+      - code: PWB-AUTHZ-04
+        title: Test direct object references in identifiers, filenames and export routines
+      - code: PWB-AUTHZ-05
+        title: Test multi tenant separation where the application serves more than one customer
+      - code: PWB-AUTHZ-06
+        title: Check mass assignment of privileged attributes through object binding
+
+  - code: SESS
+    name: Session management
+    tests:
+      - code: PWB-SESS-01
+        title: Review session token generation for entropy and predictability
+      - code: PWB-SESS-02
+        title: Check cookie attributes, including HttpOnly, Secure and SameSite
+      - code: PWB-SESS-03
+        title: Verify that the session identifier rotates on authentication and privilege change
+      - code: PWB-SESS-04
+        title: Verify that logout invalidates the session server side, not only in the browser
+      - code: PWB-SESS-05
+        title: Test idle and absolute session expiry
+      - code: PWB-SESS-06
+        title: Test cross site request forgery protection on every state changing request
+      - code: PWB-SESS-07
+        title: Check session invalidation on password change and on account disablement
+
+  - code: INPUT
+    name: Input handling
+    tests:
+      - code: PWB-INPUT-01
+        title: Test for SQL and other database query injection
+      - code: PWB-INPUT-02
+        title: Test for command injection and unsafe process invocation
+      - code: PWB-INPUT-03
+        title: Test for reflected, stored and DOM based cross site scripting
+      - code: PWB-INPUT-04
+        title: Test for server side template injection
+      - code: PWB-INPUT-05
+        title: Test XML and other structured parsers for external entity resolution
+      - code: PWB-INPUT-06
+        title: Test for server side request forgery in any feature that fetches a URL
+      - code: PWB-INPUT-07
+        title: Test path traversal in download, import and file reference parameters
+      - code: PWB-INPUT-08
+        title: Test unsafe deserialization of user controlled data
+      - code: PWB-INPUT-09
+        title: Test the file upload pipeline for type confusion, oversize and stored payloads
+      - code: PWB-INPUT-10
+        title: Test open redirect in navigation, login return and callback parameters
+      - code: PWB-INPUT-11
+        title: Test host header handling and its effect on generated links and caching
+      - code: PWB-INPUT-12
+        title: Test formula injection in spreadsheet and CSV exports
+
+  - code: CRYPTO
+    name: Cryptography and data protection
+    tests:
+      - code: PWB-CRYPTO-01
+        title: Review algorithms and key sizes used for storage and transport
+      - code: PWB-CRYPTO-02
+        title: Review password hashing for algorithm, parameters and per user salt
+      - code: PWB-CRYPTO-03
+        title: Check for sensitive data in URLs, logs, caches and browser storage
+      - code: PWB-CRYPTO-04
+        title: Review randomness used for tokens, identifiers and reset codes
+      - code: PWB-CRYPTO-05
+        title: Check whether personal data exposure is limited to what the role requires
+
+  - code: LOGIC
+    name: Business logic
+    tests:
+      - code: PWB-LOGIC-01
+        title: Test whether multi step processes can be completed out of order or skipped
+      - code: PWB-LOGIC-02
+        title: Test client side controlled values such as price, quantity and discount
+      - code: PWB-LOGIC-03
+        title: Test limits, quotas and thresholds for bypass
+      - code: PWB-LOGIC-04
+        title: Test race conditions on operations that consume a finite resource
+      - code: PWB-LOGIC-05
+        title: Test whether automation defeats controls intended for human interaction
+
+  - code: API
+    name: API specific
+    tests:
+      - code: PWB-API-01
+        title: Compare the published contract against the routes actually served
+      - code: PWB-API-02
+        title: Test authorization on every endpoint, including those absent from documentation
+      - code: PWB-API-03
+        title: Test resource exhaustion through pagination, filtering and expansion parameters
+      - code: PWB-API-04
+        title: Check whether responses return more fields than the interface consumes
+      - code: PWB-API-05
+        title: Test versioned and deprecated endpoints that remain reachable
+
+  - code: CLIENT
+    name: Client side
+    tests:
+      - code: PWB-CLIENT-01
+        title: Review third party scripts, their origin and their integrity attributes
+      - code: PWB-CLIENT-02
+        title: Test postMessage handlers and cross origin communication
+      - code: PWB-CLIENT-03
+        title: Check sensitive data placed in local and session storage
+      - code: PWB-CLIENT-04
+        title: Test clickjacking protection on sensitive interactions
+      - code: PWB-CLIENT-05
+        title: Test client side routing for access control assumptions

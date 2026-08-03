@@ -1,0 +1,239 @@
+# PEART — Formato de catálogo de Framework
+
+Um Framework é o catálogo de metodologia que o pentester usa para registrar cobertura de teste.
+Este documento define o arquivo, as regras de importação e como catálogos derivados de fontes
+oficiais entram no projeto.
+
+O schema correspondente está em `migrations/`. Os invariantes de dado estão em
+`docs/data-model.md`. As regras de conteúdo hostil valem aqui como em qualquer outro lugar e estão
+em `docs/security.md`.
+
+---
+
+## 1. Princípio: converter e importar são atividades diferentes
+
+Transformar uma fonte oficial em catálogo do PEART é trabalho de contribuidor, feito offline, cujo
+resultado é um arquivo versionado no repositório e revisado em PR.
+
+Importar um catálogo para dentro de uma instalação é ler um arquivo local. Nada mais.
+
+Manter as duas separadas elimina de uma vez a funcionalidade que todo mundo pede e que é uma
+armadilha: "importar direto da URL oficial". Buscar na rede uma URL fornecida pelo usuário é SSRF a
+partir do servidor, com aparência de conveniência, no mesmo processo que já guarda as
+vulnerabilidades abertas dos clientes. Também elimina a fragilidade de parsing de fontes de terceiros
+de dentro do produto: quando o WSTG mudar o formato do checklist, quebra um script no repositório e
+não uma instalação em produção.
+
+**O PEART nunca busca catálogo na rede.** O campo `source.url` é exibido, jamais requisitado.
+
+---
+
+## 2. O arquivo
+
+Um arquivo YAML por catálogo. Extensão `.yaml`. Codificação UTF-8.
+
+```yaml
+schema: peart.framework/v1
+family: wstg
+version: "4.2"
+locale: en
+name: OWASP Web Security Testing Guide
+description: >
+  Metodologia de teste de segurança para aplicações e serviços web.
+source:
+  url: https://owasp.org/www-project-web-security-testing-guide/
+  license: CC-BY-SA-4.0
+  attribution: >
+    Derived from the OWASP Web Security Testing Guide, licensed under CC BY-SA 4.0.
+  retrieved: 2026-07-20
+  converter: tools/wstg-import
+suggested_asset_kinds: [web_app, api]
+categories:
+  - code: INFO
+    name: Information gathering
+    tests:
+      - code: WSTG-INFO-01
+        title: Conduct search engine discovery reconnaissance for information leakage
+        description: |
+          Campo opcional. Markdown restrito, mesmas regras de qualquer conteúdo do sistema.
+      - code: WSTG-INFO-02
+        title: Fingerprint web server
+```
+
+### Campos
+
+| Campo | Obrigatório | Observação |
+|---|---|---|
+| `schema` | sim | Identificador de versão do formato. Hoje só `peart.framework/v1` |
+| `family` | sim | Agrupa versões do mesmo catálogo. Minúsculas, hífen, sem espaço |
+| `version` | sim | Versão da fonte, como string. `"4.2"`, não `4.2` |
+| `locale` | sim | Idioma do conteúdo do catálogo, BCP 47 |
+| `name` | sim | Nome exibido |
+| `description` | não | Um parágrafo |
+| `source.url` | não | Exibido, nunca requisitado pelo servidor |
+| `source.license` | não | Identificador SPDX quando houver |
+| `source.attribution` | condicional | Obrigatório quando `source.license` exige atribuição |
+| `source.retrieved` | não | Data da conversão |
+| `source.converter` | não | Qual script gerou o arquivo, para proveniência |
+| `suggested_asset_kinds` | não | Sugestão de aplicabilidade. **Não** restringe vínculo |
+| `categories[].code` | sim | Único dentro do catálogo |
+| `categories[].name` | sim | |
+| `categories[].tests[].code` | sim | Único dentro do catálogo. É o contrato, ver seção 3 |
+| `categories[].tests[].title` | sim | |
+| `categories[].tests[].description` | não | |
+
+### Decisões de formato e por quê
+
+**YAML e não JSON.** O arquivo é escrito e revisado por humanos em PR. Bloco de texto multilinha em
+JSON é hostil de escrever e pior de revisar.
+
+**Testes aninhados na categoria.** Elimina uma referência cruzada e permite que a ordem seja a
+ordem do documento, em vez de um campo `position` que alguém precisa manter à mão e que sai errado
+na primeira reordenação.
+
+**Arquivo único e não diretório por categoria.** Um catálogo abrangente tem de cem a trezentas
+entradas, o que cabe confortavelmente em um arquivo e mantém busca e revisão triviais.
+
+**Sem severidade, sem recomendação, sem referências.** O trabalho do catálogo é enumerar o que
+testar. Severidade é propriedade do achado, não do caso de teste; misturar os dois foi o erro que a
+PRD já corrigiu em outro lugar.
+
+**`locale` é parte da identidade.** O sistema não traduz conteúdo autorado, apenas a interface.
+Uma consultoria que entrega relatório em português usa um catálogo em português, que é outro
+arquivo, com mesma `family` e mesma `version`. Isso é consequência direta da decisão de i18n da PRD
+e é melhor explícito do que descoberto tarde.
+
+---
+
+## 3. Códigos são contrato
+
+`tests[].code` é identificador estável. Ele aparece no anexo de cobertura, é referenciado por
+achados, e sobrevive a versões do catálogo.
+
+Quando a fonte oficial publica identificador estável, usa-se o dela sem alteração:
+`WSTG-ATHN-01`, `V2.1.1`. Quando a fonte não tem, quem escreve o catálogo atribui, e a partir daí
+o código nunca muda.
+
+Renumerar códigos é proibido. Se um caso de teste some em uma versão nova, o código dele não é
+reaproveitado por outro.
+
+---
+
+## 4. Versionamento e mutabilidade
+
+**Catálogo importado congela na primeira adoção.** Enquanto nenhum engajamento o adotou, ele pode
+ser corrigido ou reimportado à vontade. Depois que um engajamento o adota, ele é imutável.
+
+**Versão nova é um framework novo.** Importar a versão 5.0 do WSTG não altera a 4.2: cria uma linha
+nova, com a mesma `family`. Engajamentos antigos continuam apontando para a versão que adotaram, sem
+migração de dado, e a interface agrupa as versões pela família para oferecer a mais recente em
+engajamentos novos.
+
+Isso resolve a lacuna que a PRD deixou em aberto com a solução mais barata que funciona: nenhuma
+tabela de revisão de catálogo, nenhuma migração de cobertura, nenhuma regra especial. O custo é
+alguma duplicação de linhas entre versões, o que é irrelevante em disco.
+
+Migrar cobertura de uma versão para outra dentro do mesmo engajamento está fora da v1.
+
+**Customização é derivação.** Uma consultoria que queira acrescentar checagens próprias ao WSTG não
+edita o WSTG: deriva uma cópia com `family` própria, e o registro guarda de onde veio. É a mesma
+regra da biblioteca de achados, pela mesma razão: nada muda retroativamente em relatório já
+entregue.
+
+---
+
+## 5. Importação
+
+Por upload autenticado de administrador, ou por CLI. Nunca a partir de URL.
+
+Ordem de validação, cada passo antes do seguinte:
+
+1. **Tamanho do arquivo** verificado antes de decodificar.
+2. **Decodificação estrita**, rejeitando campo desconhecido. Isso pega erro de digitação do
+   contribuidor com custo zero, além de fechar a porta para campo inesperado.
+3. **Limites estruturais**: número máximo de categorias, de testes por catálogo e de bytes por
+   campo de texto. Recusa de âncoras e aliases de YAML, que são o vetor clássico de expansão
+   exponencial.
+4. **`schema` reconhecido.** Valor desconhecido é recusado com a versão suportada, e não ignorado.
+5. **Unicidade** de `code` de categoria e de teste dentro do catálogo.
+6. **Atribuição obrigatória** quando `source.license` for uma licença que a exige.
+7. **Conflito de identidade**: `family` mais `version` mais `locale` já existente é recusado, a
+   menos que o catálogo existente ainda não tenha sido adotado por nenhum engajamento.
+8. **Conteúdo**: `title` e `description` são Markdown restrito, sujeitos às mesmas regras de
+   qualquer conteúdo do sistema.
+
+Sobre o último ponto, vale ser explícito porque é fácil esquecer: o texto do catálogo **vai para o
+anexo de cobertura entregue ao cliente**. É um contexto de saída como qualquer outro, não um dado
+interno de configuração, e passa pelo mesmo escape por contexto descrito em `docs/security.md`,
+seção 4.2.
+
+Exportar um framework produz de volta um arquivo equivalente ao importado, o que torna o ciclo
+verificável em teste.
+
+---
+
+## 6. Conversores de fonte oficial
+
+Vivem em `tools/`, rodam na máquina do contribuidor, e produzem arquivos versionados em
+`catalogs/`. Não são compilados no produto e não têm acesso a nenhuma instalação.
+
+O que as fontes oferecem hoje, verificado em julho de 2026:
+
+| Fonte | Formato disponível | Esforço de conversão |
+|---|---|---|
+| OWASP ASVS | CSV e JSON oficiais publicados no release | Baixo, a fonte já é estruturada |
+| OWASP WSTG | `checklists/checklist.md` e um XLSX no repositório | Médio, parsing de Markdown |
+| OWASP MASTG | Identificadores reorganizados recentemente | A confirmar antes de investir |
+| PTES, OSSTMM | Sem forma legível por máquina | Catálogo escrito à mão uma vez |
+
+Conversores previstos para a v1: **ASVS** e **WSTG**.
+
+Um conversor é bem sucedido quando roda de novo sobre a mesma versão da fonte e produz um arquivo
+byte a byte idêntico. Conversão não determinística transforma toda atualização em um diff ilegível.
+
+---
+
+## 7. Licenciamento
+
+Ponto que muda uma decisão de produto e costuma ser descoberto tarde.
+
+O WSTG é publicado sob CC BY-SA 4.0. Um catálogo derivado dele carrega essa licença, com exigência
+de atribuição e de compartilhamento pela mesma licença, o que convive com um repositório Apache-2.0
+desde que o diretório esteja claramente marcado com licença e atribuição próprias. Não sou
+advogado, e vale confirmar antes da primeira publicação.
+
+Por isso o catálogo semente que acompanha a instalação é **original, escrito para o projeto, sob
+Apache-2.0**: `catalogs/peart-web-baseline-1.0-en.yaml`. Ele não depende de licença de terceiro,
+serve de exemplo canônico do formato, e evita que a instalação padrão carregue obrigação de
+atribuição.
+
+Catálogos derivados de fontes externas ficam em `catalogs/`, cada um declarando `source.license` e
+`source.attribution`, com um `LICENSE` próprio no diretório quando a licença de origem exigir. São
+opcionais e importados por quem quiser.
+
+---
+
+## 8. Estrutura no repositório
+
+```
+catalogs/
+  peart-web-baseline-1.0-en.yaml    semente, original, Apache-2.0
+  owasp-wstg-4.2-en.yaml            derivado, CC BY-SA 4.0, com atribuição
+  owasp-asvs-5.0-en.yaml            derivado
+  LICENSE-CATALOGS                  licenças e atribuições dos derivados
+tools/
+  wstg-import/                      conversor, roda offline
+  asvs-import/
+```
+
+---
+
+## 9. O que fica de fora
+
+Mapeamento entre catálogos, do tipo "este teste do WSTG corresponde a este requisito do ASVS". É
+útil e é uma funcionalidade inteira, com curadoria própria e manutenção contínua.
+
+Migração de cobertura entre versões de um mesmo catálogo dentro de um engajamento.
+
+Catálogo com hierarquia de mais de dois níveis. Categoria e teste bastam, e a fonte que precisar de
+mais profundidade se acomoda achatando o nível intermediário no nome da categoria.

@@ -1,0 +1,52 @@
+[Unit]
+Description=PEART PDF rendering sidecar
+Documentation=https://github.com/mentesan/peart/blob/main/docs/security.md
+After=network.target
+
+[Service]
+Type=simple
+User=peart-render
+Group=peart-render
+WorkingDirectory=/opt/peart/render
+Environment=PEART_RENDER_WORK=/var/lib/peart/work
+Environment=PEART_RENDER_HOST=127.0.0.1
+Environment=PEART_RENDER_PORT=8090
+EnvironmentFile=/etc/peart/render.env
+ExecStart=/opt/peart/render/.venv/bin/python /opt/peart/render/app.py
+
+# --------------------------------------------------------------------------------------------
+# This block is the bare-metal equivalent of the `internal: true` network in compose.yaml, and it
+# is the third defence layer of the rendering pipeline. The process handles HTML derived from
+# hostile content; it must not be able to reach the internet or the cloud metadata endpoint.
+# Removing either directive silently reopens the SSRF surface of CVE-2025-68616.
+PrivateNetwork=yes
+IPAddressDeny=any
+# --------------------------------------------------------------------------------------------
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @obsolete
+
+# Only the shared job directory is writable. No database, no evidence, no key.
+ReadWritePaths=/var/lib/peart/work
+
+MemoryMax=1G
+TasksMax=256
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

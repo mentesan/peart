@@ -1,0 +1,41 @@
+[Unit]
+Description=PEART internal surface
+Documentation=https://github.com/mentesan/peart/blob/main/docs/security.md
+After=network.target
+Wants=peart-render.service
+
+[Service]
+Type=simple
+User=peart
+Group=peart
+WorkingDirectory=/var/lib/peart
+EnvironmentFile=/etc/peart/peart.env
+ExecStart=/usr/local/bin/peart serve --config /etc/peart/config.yaml
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+# Database, evidence, renditions, reports and the shared job directory.
+ReadWritePaths=/var/lib/peart
+
+# The master key is read only and lives outside /var/lib/peart, so that a backup of the data
+# directory can never contain it. A backup that carries the key makes the encryption theatre.
+# Mode 0600, owned by the peart user.
+
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

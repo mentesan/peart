@@ -1,0 +1,2561 @@
+openapi: 3.1.0
+
+# PEART internal API.
+# This file is the contract, not documentation written after the fact. The internal web UI
+# consumes this API exclusively, which is the only practical guarantee that it is complete:
+# if the official UI is allowed a private shortcut, third parties will be missing it.
+#
+# The client portal is a separate surface with its own process, its own schemas and its own
+# contract in api/openapi-portal.yaml. See docs/adr/0007-separacao-das-superficies-http.md.
+
+info:
+  title: PEART Internal API
+  version: 1.0.0
+  description: |
+    Internal surface of PEART, used by the pentester web UI and by third party clients.
+
+    Conventions that apply everywhere:
+
+    - All content fields carry restricted Markdown as defined in docs/security.md section 4.3.
+      Text is stored raw, byte for byte. Escaping happens on output, per context. Payloads must
+      round-trip intact and must never be interpreted.
+    - Errors use application/problem+json as defined by RFC 9457.
+    - List endpoints use opaque cursor pagination. Never assume the cursor is decodable.
+    - Timestamps are RFC 3339 in UTC. Dates are YYYY-MM-DD.
+    - Every route declares its authorization. A route without a declaration must not start.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+
+servers:
+  - url: /api/v1
+
+security:
+  - bearerAuth: []
+  - sessionCookie: []
+
+tags:
+  - name: auth
+  - name: clients
+  - name: engagements
+  - name: frameworks
+  - name: coverage
+  - name: findings
+  - name: retests
+  - name: evidence
+  - name: chains
+  - name: library
+  - name: profiles
+  - name: reports
+  - name: admin
+  - name: meta
+
+paths:
+
+  # ------------------------------------------------------------------ meta
+
+  /healthz:
+    get:
+      tags: [meta]
+      summary: Liveness probe
+      security: []
+      responses:
+        "200":
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, examples: ["ok"] }
+                  version: { type: string }
+                  schema_version: { type: string }
+
+  # ------------------------------------------------------------------ auth
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Start a session with password
+      description: |
+        Returns `totp_required` when the account has a second factor, which is always the case
+        for internal accounts. The session only becomes usable after /auth/totp succeeds.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Password accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totp_required: { type: boolean }
+                  challenge_id: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/totp:
+    post:
+      tags: [auth]
+      summary: Complete authentication with a TOTP code or recovery code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id]
+              properties:
+                challenge_id: { type: string }
+                code: { type: string, description: "Six digit TOTP code" }
+                recovery_code: { type: string }
+      responses:
+        "200":
+          description: Session established
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/password:
+    post:
+      tags: [auth]
+      summary: Change your own password
+      description: |
+        Requires the current password. Succeeding revokes every other session of the account, which
+        `docs/security.md` section 3.3 requires and which no route existed to trigger.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string, format: password }
+                new_password: { type: string, format: password }
+      responses:
+        "204": { description: "Changed. Every other session of the account was revoked." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /auth/session:
+    get:
+      tags: [auth]
+      summary: Describe the current session
+      responses:
+        "200":
+          description: Current session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [auth]
+      summary: Terminate the current session
+      responses:
+        "204": { description: Session terminated }
+
+  # ------------------------------------------------------------------ users
+
+  /users:
+    get:
+      tags: [admin]
+      summary: List accounts
+      description: Requires the admin role. Covers internal accounts and portal accounts.
+      parameters:
+        - name: kind
+          in: query
+          schema: { type: string, enum: [internal, client] }
+        - name: client_id
+          in: query
+          description: Only meaningful for portal accounts.
+          schema: { type: string }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page of accounts
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin]
+      summary: Create an account
+      description: |
+        An internal account is created inactive and only becomes usable after the person completes
+        TOTP enrolment, which the schema enforces. The response carries a single use enrolment link;
+        the server never stores nor returns a password chosen by the administrator.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserInput" }
+      responses:
+        "201":
+          description: Created, pending enrolment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { $ref: "#/components/schemas/User" }
+                  enrolment_url:
+                    type: string
+                    description: Single use, short lived. Shown once and never retrievable again.
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /users/{userId}:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [admin]
+      summary: Get an account
+      responses:
+        "200":
+          description: Account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [admin]
+      summary: Update an account
+      description: |
+        There is no delete. Accounts are deactivated through `is_active`, never removed, so that
+        authorship on findings, revisions and the audit trail stays intact. Deactivation revokes
+        every session of the account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+                role: { type: string, enum: [admin, pentester] }
+                locale: { type: string }
+                is_active: { type: boolean }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /users/{userId}/password-reset:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [admin]
+      summary: Issue a password reset link
+      description: |
+        There is no self-service "forgot my password" flow, and that is deliberate: it would require
+        sending email, and the product has no delivery channel at all. Adding SMTP would mean
+        configuration, templates and deliverability for a single use case.
+
+        Instead the administrator issues a single use, short lived link and hands it over through a
+        channel the consultancy already trusts. That matters most for portal accounts, whose users
+        are exactly the people who forget passwords and have no administrator nearby, so the
+        consultancy needs a documented way to help them.
+      responses:
+        "200":
+          description: Link issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reset_url:
+                    type: string
+                    description: Single use, short lived. Shown once and never retrievable again.
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /users/{userId}/totp:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [admin]
+      summary: Reset the second factor after device loss
+      description: |
+        Deactivates the account and issues a new enrolment link. Without this route the mandatory
+        TOTP of ADR 0009 becomes a trap: a lost phone would lock the person out permanently.
+        Recorded in the audit trail.
+      responses:
+        "200":
+          description: Reset, pending re-enrolment
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enrolment_url: { type: string }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  # ------------------------------------------------------------------ clients
+
+  /clients:
+    get:
+      tags: [clients]
+      summary: List clients
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: q
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Page of clients
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Client" }
+    post:
+      tags: [clients]
+      summary: Create a client
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClientInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Client" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /clients/{clientId}:
+    parameters:
+      - $ref: "#/components/parameters/ClientId"
+    get:
+      tags: [clients]
+      summary: Get a client
+      responses:
+        "200":
+          description: Client
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Client" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [clients]
+      summary: Update a client
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClientInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Client" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [clients]
+      summary: Delete a client
+      description: Refused while the client still has engagements.
+      responses:
+        "204": { description: Deleted }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /clients/{clientId}/contacts:
+    parameters:
+      - $ref: "#/components/parameters/ClientId"
+    get:
+      tags: [clients]
+      summary: List contacts
+      responses:
+        "200":
+          description: Contacts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ClientContact" }
+    put:
+      tags: [clients]
+      summary: Replace the contact list
+      description: |
+        Contacts flagged as authorisers are the people who signed off on the test window, and they
+        appear on the cover of every report. That is why they are structured data and not a
+        paragraph of free text: they are exactly what gets disputed later.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/ClientContact" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ClientContact" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /clients/{clientId}/logo:
+    parameters:
+      - $ref: "#/components/parameters/ClientId"
+    put:
+      tags: [clients]
+      summary: Upload the client logo
+      description: |
+        Goes through the same ingest pipeline as evidence: magic byte detection, dimension check,
+        re-encode and metadata stripping. A logo is an image supplied by a user and gets no
+        exemption just because it is decorative.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Client" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMedia" }
+    get:
+      tags: [clients]
+      summary: Download the client logo
+      description: |
+        The interface consumes this API exclusively, so a file it must display needs a route to be
+        read from. `has_logo` only says whether one exists.
+      responses:
+        "200":
+          description: Image
+          headers:
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [clients]
+      summary: Remove the client logo
+      responses:
+        "204": { description: Removed }
+
+  # ------------------------------------------------------------------ engagements
+
+  /engagements:
+    get:
+      tags: [engagements]
+      summary: List engagements
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: client_id
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/EngagementStatus" }
+      responses:
+        "200":
+          description: Page of engagements
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Engagement" }
+    post:
+      tags: [engagements]
+      summary: Create an engagement
+      description: The engagement code is assigned by the server and is immutable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EngagementInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Engagement" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /engagements/{engagementId}:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [engagements]
+      summary: Get an engagement
+      responses:
+        "200":
+          description: Engagement
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Engagement" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [engagements]
+      summary: Update an engagement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EngagementInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Engagement" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /engagements/{engagementId}/purge:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    post:
+      tags: [engagements, admin]
+      summary: Purge an engagement
+      description: |
+        Irreversible. Removes the whole content tree, deletes files on disk and destroys the
+        engagement data key, which is what makes the material unreadable in backups the
+        consultancy no longer controls. Only the audit record of the purge survives.
+        Requires the admin role and explicit confirmation of the engagement code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm_code]
+              properties:
+                confirm_code:
+                  type: string
+                  description: Must match the engagement code exactly.
+      responses:
+        "204": { description: Purged }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /engagements/{engagementId}/assets:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [engagements]
+      summary: List assets
+      responses:
+        "200":
+          description: Assets
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Asset" }
+    post:
+      tags: [engagements]
+      summary: Create an asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssetInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /assets/{assetId}:
+    parameters:
+      - name: assetId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [engagements]
+      summary: Update an asset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssetInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Asset" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [engagements]
+      summary: Delete an asset
+      description: Refused while the asset still has findings, which would be orphaned by the cascade.
+      responses:
+        "204": { description: Deleted }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /engagements/{engagementId}/frameworks:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [engagements, frameworks]
+      summary: List frameworks adopted by the engagement
+      responses:
+        "200":
+          description: Frameworks
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Framework" }
+    put:
+      tags: [engagements, frameworks]
+      summary: Replace the set of adopted frameworks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [framework_ids]
+              properties:
+                framework_ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Framework" }
+
+  /engagements/{engagementId}/members:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [engagements]
+      summary: List pentesters assigned to the engagement
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EngagementMember" }
+    put:
+      tags: [engagements]
+      summary: Replace the set of assigned pentesters
+      description: |
+        Assignment is not cosmetic. It is what scopes visibility inside the internal surface, per
+        docs/security.md section 3.4: a pentester who is not a member does not see the engagement,
+        and reaching it directly by identifier returns not found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_ids]
+              properties:
+                user_ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EngagementMember" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  # ------------------------------------------------------------------ frameworks
+
+  /frameworks:
+    get:
+      tags: [frameworks]
+      summary: List frameworks available in the installation
+      description: Frameworks are global to the installation. See ADR 0003.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page of frameworks
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Framework" }
+
+  /frameworks/import:
+    post:
+      tags: [frameworks, admin]
+      summary: Import a framework from a catalogue file
+      description: |
+        Accepts the versionable catalogue format. Test case codes are stable identifiers and are
+        never regenerated. Requires the admin role.
+      requestBody:
+        required: true
+        content:
+          application/yaml:
+            schema: { type: string }
+          application/json:
+            schema: { type: object }
+      responses:
+        "201":
+          description: Imported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Framework" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /frameworks/{frameworkId}/export:
+    parameters:
+      - name: frameworkId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [frameworks]
+      summary: Export a framework as a catalogue file
+      description: |
+        `docs/framework-format.md` promises that exporting produces a file equivalent to the one
+        imported, and makes that round trip a test. A promised capability with no route is a promise
+        nobody can keep. Also how a consultancy shares a derived catalogue between installations.
+      responses:
+        "200":
+          description: Catalogue file
+          content:
+            application/yaml:
+              schema: { type: string }
+
+  /frameworks/{frameworkId}/test-cases:
+    parameters:
+      - name: frameworkId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [frameworks]
+      summary: List test cases of a framework
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page of test cases
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/TestCase" }
+
+  # ------------------------------------------------------------------ coverage
+
+  /engagements/{engagementId}/coverage:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [coverage]
+      summary: List coverage rows
+      parameters:
+        - name: asset_id
+          in: query
+          schema: { type: string }
+        - name: framework_id
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/CoverageStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page of coverage rows
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/Coverage" }
+
+  /engagements/{engagementId}/coverage/bulk:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    post:
+      tags: [coverage]
+      summary: Apply a status to a whole category
+      description: |
+        Rows previously set individually keep origin `manual` and are never overwritten here.
+        The response reports how many rows were written and how many were preserved, so the UI
+        can tell the user what actually happened.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset_id, category_id, status]
+              properties:
+                asset_id: { type: string }
+                category_id: { type: string }
+                status: { $ref: "#/components/schemas/CoverageStatus" }
+                reason:
+                  type: string
+                  description: Required when status is not_tested or not_applicable.
+      responses:
+        "200":
+          description: Applied
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  written: { type: integer }
+                  preserved_manual: { type: integer }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /coverage/{coverageId}:
+    parameters:
+      - name: coverageId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [coverage]
+      summary: Set a single coverage row
+      description: Sets origin to `manual`, which protects the row from later bulk actions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { $ref: "#/components/schemas/CoverageStatus" }
+                reason: { type: string }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Coverage" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  # ------------------------------------------------------------------ findings
+
+  /engagements/{engagementId}/findings:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [findings]
+      summary: List findings of an engagement
+      parameters:
+        - name: asset_id
+          in: query
+          schema: { type: string }
+        - name: severity
+          in: query
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/Severity" }
+        - name: class
+          in: query
+          schema: { $ref: "#/components/schemas/FindingClass" }
+        - name: verification_status
+          in: query
+          schema: { $ref: "#/components/schemas/VerificationStatus" }
+        - name: disposition
+          in: query
+          schema: { $ref: "#/components/schemas/Disposition" }
+        - name: publication_state
+          in: query
+          schema: { $ref: "#/components/schemas/PublicationState" }
+        - name: overdue
+          in: query
+          description: Only findings past the agreed remediation date and not fixed.
+          schema: { type: boolean }
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [severity, display_id, updated_at, remediation_due_on]
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page of findings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/FindingSummary" }
+    post:
+      tags: [findings]
+      summary: Create a finding
+      description: |
+        When `library_item_id` is given, the content fields are **copied** from the library item.
+        The link is kept for statistics only: editing the library item never changes this finding.
+        See ADR 0006 and the library invariant in docs/data-model.md.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/FindingInput"
+                - type: object
+                  properties:
+                    library_item_id: { type: string }
+      responses:
+        "201":
+          description: Created as a draft
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Finding" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /findings/{findingId}:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    get:
+      tags: [findings]
+      summary: Get a finding working copy
+      responses:
+        "200":
+          description: Finding
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Finding" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [findings]
+      summary: Update the working copy
+      description: |
+        Requires holding the edit lock. Never changes what the portal shows: the client keeps
+        seeing the published revision until /publish succeeds.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FindingInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Finding" }
+        "409":
+          description: The finding is locked by another user
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [findings]
+      summary: Delete a finding
+      description: Cascades to revisions, retests, evidence, mappings and chain steps.
+      responses:
+        "204": { description: Deleted }
+
+  /findings/{findingId}/lock:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    post:
+      tags: [findings]
+      summary: Acquire or renew the edit lock
+      description: |
+        First editor wins. An expired lock is treated as absent and taken over, with an audit
+        record. Without expiry a closed browser would block the finding forever.
+      responses:
+        "200":
+          description: Lock held by the caller
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FindingLock" }
+        "409":
+          description: Held by another user
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+    delete:
+      tags: [findings]
+      summary: Release the edit lock
+      description: An admin may force release a lock held by someone else.
+      responses:
+        "204": { description: Released }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /findings/{findingId}/publish:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    post:
+      tags: [findings]
+      summary: Publish the working copy as a new revision
+      description: |
+        Validates the draft first. An incomplete draft is refused and the previous revision stays
+        intact and visible to the client. Publishing with no content change does not create a
+        second revision, which the canonical content hash guarantees. Regenerates the client
+        facing renditions of any evidence whose annotations changed.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string }
+      responses:
+        "200":
+          description: Published
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  revision: { $ref: "#/components/schemas/FindingRevision" }
+                  changed_fields:
+                    type: array
+                    description: Computed diff against the previous revision, never authored.
+                    items: { type: string }
+                  unchanged:
+                    type: boolean
+                    description: True when no revision was created because nothing changed.
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /findings/{findingId}/revisions:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    get:
+      tags: [findings]
+      summary: List revisions
+      responses:
+        "200":
+          description: Revisions, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FindingRevision" }
+
+  /findings/{findingId}/revisions/{number}/diff:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+      - name: number
+        in: path
+        required: true
+        schema: { type: integer }
+    get:
+      tags: [findings]
+      summary: Diff a revision against its predecessor
+      responses:
+        "200":
+          description: Field level diff
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from_number: { type: integer }
+                  to_number: { type: integer }
+                  changed_fields:
+                    type: array
+                    items: { type: string }
+
+  /findings/{findingId}/disposition:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    put:
+      tags: [findings]
+      summary: Declare the disposition
+      description: |
+        Independent of verification status, which is derived from retests and is never writable.
+        Any value other than `none` requires a reason.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [disposition]
+              properties:
+                disposition: { $ref: "#/components/schemas/Disposition" }
+                reason: { type: string }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Finding" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /findings/{findingId}/severity-adjustment:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    put:
+      tags: [findings]
+      summary: Record a negotiated severity adjustment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [severity_adjusted, reason]
+              properties:
+                severity_adjusted: { $ref: "#/components/schemas/Severity" }
+                reason: { type: string }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Finding" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [findings]
+      summary: Remove the severity adjustment
+      responses:
+        "204": { description: Removed }
+
+  /findings/{findingId}/mappings:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    put:
+      tags: [findings]
+      summary: Replace the CWE and OWASP mappings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/Mapping" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Mapping" }
+
+  # ------------------------------------------------------------------ retests
+
+  /findings/{findingId}/retests:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    get:
+      tags: [retests]
+      summary: List retest cycles
+      responses:
+        "200":
+          description: Retests, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Retest" }
+    post:
+      tags: [retests]
+      summary: Record a retest cycle
+      description: |
+        Recomputes the finding verification status in the same transaction. There is no limit on
+        the number of cycles and no automatic escalation in v1.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RetestInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  retest: { $ref: "#/components/schemas/Retest" }
+                  verification_status: { $ref: "#/components/schemas/VerificationStatus" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /retests/{retestId}:
+    parameters:
+      - name: retestId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [retests]
+      summary: Correct a retest cycle
+      description: |
+        A retest is visible to the client the moment it is recorded, and it has no draft state, so
+        fixing a typo has to be possible without deleting and recreating. Deleting would move the
+        cycle in the history and disturb the audit narrative. Changing the result recomputes the
+        verification status in the same transaction.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RetestInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  retest: { $ref: "#/components/schemas/Retest" }
+                  verification_status: { $ref: "#/components/schemas/VerificationStatus" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [retests]
+      summary: Delete a retest cycle
+      description: Recomputes the verification status from the remaining cycles.
+      responses:
+        "204": { description: Deleted }
+
+  # ------------------------------------------------------------------ evidence
+
+  /findings/{findingId}/evidence:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    get:
+      tags: [evidence]
+      summary: List evidence of a finding
+      responses:
+        "200":
+          description: Evidence
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Evidence" }
+    post:
+      tags: [evidence]
+      summary: Upload evidence
+      description: |
+        The declared content type and the file name are ignored for every decision. Type is
+        detected from magic bytes, images are re-encoded, metadata is stripped and the file is
+        stored under a random name. See docs/security.md section 5.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                caption: { type: string }
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Evidence" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMedia" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /evidence/{evidenceId}:
+    parameters:
+      - $ref: "#/components/parameters/EvidenceId"
+    patch:
+      tags: [evidence]
+      summary: Update caption and display order
+      description: |
+        The file itself is immutable: changing it means deleting and uploading again, so that hash
+        and size never disagree with the bytes on disk. Only the metadata around it is editable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                caption: { type: string }
+                position: { type: integer }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Evidence" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [evidence]
+      summary: Delete evidence
+      responses:
+        "204": { description: Deleted }
+
+  /evidence/{evidenceId}/rendition:
+    parameters:
+      - $ref: "#/components/parameters/EvidenceId"
+    get:
+      tags: [evidence]
+      summary: Preview the client facing rendition
+      description: |
+        Lets the pentester see exactly what the client will receive **before** publishing. Without
+        it, the only way to check a redaction is to publish and then open the portal, which is the
+        wrong order for the one control whose failure hands a credential to the client.
+
+        Returns 404 while no rendition exists yet, which is the case for a finding that has never
+        been published and whose annotations have not been flattened.
+      responses:
+        "200":
+          description: Rendition
+          headers:
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /evidence/{evidenceId}/content:
+    parameters:
+      - $ref: "#/components/parameters/EvidenceId"
+    get:
+      tags: [evidence]
+      summary: Download the original evidence file
+      description: |
+        Internal surface only. The portal never serves originals, only the flattened renditions.
+        Always delivered as an attachment with nosniff.
+      responses:
+        "200":
+          description: File
+          headers:
+            Content-Disposition:
+              schema: { type: string, examples: ["attachment; filename=\"evidence.png\""] }
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+
+  /evidence/{evidenceId}/annotation:
+    parameters:
+      - $ref: "#/components/parameters/EvidenceId"
+    put:
+      tags: [evidence]
+      summary: Set the annotation shapes
+      description: |
+        Annotations are stored as structured data over the original image and stay editable.
+        Redactions are flattened destructively into the rendition at publication time: the
+        redacted region does not exist in the delivered file.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shapes]
+              properties:
+                shapes:
+                  type: array
+                  items: { $ref: "#/components/schemas/AnnotationShape" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Evidence" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  # ------------------------------------------------------------------ chains
+
+  /engagements/{engagementId}/attack-chains:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [chains]
+      summary: List attack chains
+      responses:
+        "200":
+          description: Chains
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AttackChain" }
+    post:
+      tags: [chains]
+      summary: Create an attack chain
+      description: |
+        Steps are ordered. The resulting severity is authored, not derived: chaining often yields
+        a severity higher than any component, and that is a technical judgement.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AttackChainInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttackChain" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /attack-chains/{chainId}:
+    parameters:
+      - name: chainId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [chains]
+      summary: Update an attack chain
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AttackChainInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AttackChain" }
+    delete:
+      tags: [chains]
+      summary: Delete an attack chain
+      responses:
+        "204": { description: Deleted }
+
+  # ------------------------------------------------------------------ library
+
+  /library/items:
+    get:
+      tags: [library]
+      summary: Search the finding library
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: tag
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page of library items
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/LibraryItem" }
+    post:
+      tags: [library]
+      summary: Create a library item
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LibraryItemInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryItem" }
+
+  /library/items/{itemId}:
+    parameters:
+      - name: itemId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [library]
+      summary: Update a library item
+      description: |
+        Bumps the item version. Does not affect any existing finding, published or not, because
+        library content is copied into the finding at creation time and never referenced.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LibraryItemInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryItem" }
+
+  # ------------------------------------------------------------------ profiles
+
+  /report-profiles:
+    get:
+      tags: [profiles]
+      summary: List report profiles
+      responses:
+        "200":
+          description: Profiles
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ReportProfile" }
+    post:
+      tags: [profiles]
+      summary: Create a report profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportProfileInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportProfile" }
+
+  /report-profiles/{profileId}:
+    parameters:
+      - name: profileId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [profiles]
+      summary: Update a report profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportProfileInput" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportProfile" }
+    delete:
+      tags: [profiles]
+      summary: Delete a report profile
+      description: |
+        Refused for a built-in profile and for one assigned as the portal profile of an engagement.
+        Reports already generated keep working: `generated_report.profile_name` is denormalised
+        exactly so that deleting a profile does not erase the record of what produced an artefact.
+      responses:
+        "204": { description: Deleted }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /report-profiles/{profileId}/overrides/{findingId}:
+    parameters:
+      - name: profileId
+        in: path
+        required: true
+        schema: { type: string }
+      - $ref: "#/components/parameters/FindingId"
+    put:
+      tags: [profiles]
+      summary: Set per finding field exceptions for a profile
+      description: |
+        Sparse by design. Only fields that depart from the profile default are stored. Resolution
+        is profile default, overridden by the exception when present.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: { type: boolean }
+              examples:
+                - { exploitation_steps: false, cvss: true }
+      responses:
+        "200": { description: Updated }
+
+  # ------------------------------------------------------------------ reports
+
+  /engagements/{engagementId}/reports:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [reports]
+      summary: List generated reports
+      responses:
+        "200":
+          description: Reports, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/GeneratedReport" }
+    post:
+      tags: [reports]
+      summary: Generate a report
+      description: |
+        All formats derive from the same resolved document model, so the filtering logic exists
+        once. Generation is asynchronous: poll the returned report until `status` is `ready`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [profile_id, format]
+              properties:
+                profile_id: { type: string }
+                format: { $ref: "#/components/schemas/ReportFormat" }
+                locale:
+                  type: string
+                  description: Overrides the profile and engagement locale for this run.
+      responses:
+        "202":
+          description: Generation accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GeneratedReport" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /reports/{reportId}:
+    parameters:
+      - $ref: "#/components/parameters/ReportId"
+    get:
+      tags: [reports]
+      summary: Get a generated report and its delivery manifest
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GeneratedReport" }
+
+  /reports/{reportId}/release:
+    parameters:
+      - $ref: "#/components/parameters/ReportId"
+    post:
+      tags: [reports]
+      summary: Release a generated report to the client portal
+      description: |
+        Generating is cheap and repeatable; releasing is a decision. Until this route is called the
+        artefact does not exist for the client, which is the same principle as finding publication
+        in ADR 0006: nothing reaches the client without an explicit act.
+      responses:
+        "200":
+          description: Released
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GeneratedReport" }
+        "409":
+          description: The report is not ready
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+    delete:
+      tags: [reports]
+      summary: Withdraw a released report
+      description: |
+        Removes the artefact from the portal. Both the release and the withdrawal stay in the audit
+        trail. What the client already downloaded is outside our control either way, which
+        docs/security.md section 13 declares explicitly.
+      responses:
+        "204": { description: Withdrawn }
+
+  /reports/{reportId}/download:
+    parameters:
+      - $ref: "#/components/parameters/ReportId"
+    get:
+      tags: [reports]
+      summary: Download a generated report
+      responses:
+        "200":
+          description: File
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "409":
+          description: Not ready yet
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  # ------------------------------------------------------------------ admin
+
+  /audit-events:
+    get:
+      tags: [admin]
+      summary: Read the audit trail
+      description: |
+        Insert only trail. Records identifiers and counters, never content field values.
+        Requires the admin role.
+      parameters:
+        - name: engagement_id
+          in: query
+          schema: { type: string }
+        - name: actor_user_id
+          in: query
+          schema: { type: string }
+        - name: action
+          in: query
+          schema: { type: string }
+        - name: since
+          in: query
+          schema: { type: string, format: date-time }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Page of audit events
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Page"
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items: { $ref: "#/components/schemas/AuditEvent" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+components:
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        API token for programmatic clients. Sent in the Authorization header and never in a
+        cookie, so that it is not reachable by CSRF.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: peart_internal_session
+      description: |
+        Browser session for the internal UI. State changing requests additionally require a
+        synchronised CSRF token.
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Opaque. Do not attempt to decode or construct one.
+      schema: { type: string }
+    ClientId:
+      name: clientId
+      in: path
+      required: true
+      schema: { type: string }
+    EngagementId:
+      name: engagementId
+      in: path
+      required: true
+      schema: { type: string }
+    FindingId:
+      name: findingId
+      in: path
+      required: true
+      schema: { type: string }
+    EvidenceId:
+      name: evidenceId
+      in: path
+      required: true
+      schema: { type: string }
+    ReportId:
+      name: reportId
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    Unauthorized:
+      description: Not authenticated
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Forbidden:
+      description: Authenticated but not allowed
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: Not found, or out of the caller scope
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    Conflict:
+      description: Conflicts with the current state
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ValidationFailed:
+      description: Input rejected
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    PayloadTooLarge:
+      description: Body or file above the configured limit
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    UnsupportedMedia:
+      description: File type not in the allowlist, as detected from magic bytes
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    TooManyRequests:
+      description: Rate limited
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details. The single error shape of the whole API.
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail:
+          type: string
+          description: Never leaks file paths, versions or internal identifiers.
+        instance: { type: string }
+        errors:
+          type: array
+          description: Field level detail for validation failures.
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              code: { type: string }
+              message: { type: string }
+
+    Page:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: {} }
+        next_cursor:
+          type: [string, "null"]
+          description: Absent or null when there is no further page.
+
+    Markdown:
+      type: string
+      description: |
+        Restricted Markdown per docs/security.md section 4.3. Stored raw. Raw HTML is neither
+        interpreted nor removed: it round-trips as visible text. Images may only reference
+        internal evidence as `evidence:<id>`.
+
+    Severity:
+      type: string
+      enum: [critical, high, medium, low, info]
+    FindingClass:
+      type: string
+      enum: [vulnerability, observation, defect]
+    VerificationStatus:
+      type: string
+      description: Derived from the most recent retest. Never writable.
+      enum: [open, partially_fixed, fixed, reopened]
+    Disposition:
+      type: string
+      enum: [none, risk_accepted, false_positive, out_of_scope]
+    PublicationState:
+      type: string
+      enum: [draft, published, published_with_pending_changes]
+    CoverageStatus:
+      type: string
+      enum: [tested_no_finding, tested_with_finding, not_tested, not_applicable]
+    AssetKind:
+      type: string
+      enum: [web_app, api, mobile_app, network, cloud, desktop_app, iot, other]
+    TestType:
+      type: string
+      enum: [black_box, gray_box, white_box]
+    EngagementStatus:
+      type: string
+      enum: [planning, in_progress, reporting, closed]
+    ReportFormat:
+      type: string
+      enum: [pdf, markdown, xlsx, kit]
+    RetestResult:
+      type: string
+      enum: [effective, partially_effective, ineffective]
+
+    Session:
+      type: object
+      properties:
+        user_id: { type: string }
+        display_name: { type: string }
+        role: { type: string, enum: [admin, pentester] }
+        locale: { type: string }
+        expires_at: { type: string, format: date-time }
+
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [internal, client] }
+        role:
+          type: [string, "null"]
+          enum: [admin, pentester, null]
+          description: Present on internal accounts only.
+        client_id:
+          type: [string, "null"]
+          description: Present on portal accounts only.
+        email: { type: string, format: email }
+        display_name: { type: string }
+        locale: { type: string }
+        totp_enabled:
+          type: boolean
+          readOnly: true
+          description: Always true on an active internal account, enforced by the schema.
+        is_active: { type: boolean }
+        last_login_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+
+    UserInput:
+      type: object
+      required: [kind, email, display_name]
+      properties:
+        kind: { type: string, enum: [internal, client] }
+        role:
+          type: string
+          enum: [admin, pentester]
+          description: Required when kind is internal, refused otherwise.
+        client_id:
+          type: string
+          description: Required when kind is client, refused otherwise.
+        email: { type: string, format: email }
+        display_name: { type: string }
+        locale: { type: string }
+
+    Client:
+      type: object
+      properties:
+        id: { type: string }
+        legal_name: { type: string }
+        display_name: { type: string }
+        notes: { type: string }
+        has_logo: { type: boolean, readOnly: true }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+
+    ClientInput:
+      type: object
+      required: [legal_name, display_name]
+      properties:
+        legal_name: { type: string }
+        display_name: { type: string }
+        notes: { type: string }
+        is_active: { type: boolean }
+
+    ClientContact:
+      type: object
+      required: [name]
+      properties:
+        id: { type: string, readOnly: true }
+        name: { type: string }
+        email: { type: [string, "null"], format: email }
+        phone: { type: [string, "null"] }
+        role: { type: string }
+        is_authorizer:
+          type: boolean
+          description: Authorisers appear on the report cover.
+
+    EngagementMember:
+      type: object
+      properties:
+        user_id: { type: string }
+        display_name: { type: string }
+        added_at: { type: string, format: date-time }
+
+    Engagement:
+      type: object
+      properties:
+        id: { type: string }
+        client_id: { type: string }
+        code:
+          type: string
+          description: Assigned by the server, format YEAR-SEQ. Immutable.
+          readOnly: true
+          examples: ["2026-014"]
+        title: { type: string }
+        status: { $ref: "#/components/schemas/EngagementStatus" }
+        lead_user_id: { type: [string, "null"] }
+        starts_on: { type: [string, "null"], format: date }
+        ends_on: { type: [string, "null"], format: date }
+        test_window_start: { type: [string, "null"], format: date-time }
+        test_window_end: { type: [string, "null"], format: date-time }
+        source_ips:
+          type: array
+          items: { type: string }
+        timezone: { type: string }
+        report_locale: { type: string }
+        portal_profile_id:
+          type: [string, "null"]
+          description: Report profile that governs what the client portal shows.
+        scope_text: { $ref: "#/components/schemas/Markdown" }
+        methodology_text: { $ref: "#/components/schemas/Markdown" }
+        retention_until: { type: [string, "null"], format: date }
+        retention_owner: { type: string }
+        created_at: { type: string, format: date-time }
+
+    EngagementInput:
+      type: object
+      required: [client_id, title]
+      properties:
+        client_id: { type: string }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/EngagementStatus" }
+        lead_user_id: { type: string }
+        starts_on: { type: string, format: date }
+        ends_on: { type: string, format: date }
+        test_window_start: { type: string, format: date-time }
+        test_window_end: { type: string, format: date-time }
+        source_ips:
+          type: array
+          items: { type: string }
+        timezone: { type: string }
+        report_locale: { type: string }
+        portal_profile_id: { type: string }
+        scope_text: { $ref: "#/components/schemas/Markdown" }
+        methodology_text: { $ref: "#/components/schemas/Markdown" }
+        retention_until: { type: string, format: date }
+        retention_owner: { type: string }
+
+    Asset:
+      type: object
+      properties:
+        id: { type: string }
+        engagement_id: { type: string }
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/AssetKind" }
+        kind_other: { type: string }
+        test_type: { $ref: "#/components/schemas/TestType" }
+        scope_text: { $ref: "#/components/schemas/Markdown" }
+        position: { type: integer }
+
+    AssetInput:
+      type: object
+      required: [name, kind]
+      properties:
+        name: { type: string }
+        kind: { $ref: "#/components/schemas/AssetKind" }
+        kind_other:
+          type: string
+          description: Required when kind is `other`.
+        test_type: { $ref: "#/components/schemas/TestType" }
+        scope_text: { $ref: "#/components/schemas/Markdown" }
+        position: { type: integer }
+
+    Framework:
+      type: object
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        name: { type: string }
+        version: { type: string }
+        description: { type: string }
+        is_seed: { type: boolean }
+        test_case_count: { type: integer }
+
+    TestCase:
+      type: object
+      properties:
+        id: { type: string }
+        framework_id: { type: string }
+        category_id: { type: string }
+        category_name: { type: string }
+        code:
+          type: string
+          description: Stable identifier from the catalogue file.
+        title: { type: string }
+        description: { type: string }
+
+    Coverage:
+      type: object
+      properties:
+        id: { type: string }
+        asset_id: { type: string }
+        test_case_id: { type: string }
+        test_case_code: { type: string }
+        category_id: { type: string }
+        status: { $ref: "#/components/schemas/CoverageStatus" }
+        reason: { type: string }
+        origin:
+          type: string
+          enum: [default, bulk, manual]
+          description: Rows with origin `manual` survive later bulk actions.
+          readOnly: true
+        updated_at: { type: string, format: date-time }
+
+    FindingSummary:
+      type: object
+      description: Shape returned by list endpoints. Excludes the long content fields.
+      properties:
+        id: { type: string }
+        display_id:
+          type: string
+          readOnly: true
+          examples: ["2026-014-07"]
+        asset_id: { type: string }
+        title: { type: string }
+        class: { $ref: "#/components/schemas/FindingClass" }
+        severity: { $ref: "#/components/schemas/Severity" }
+        severity_adjusted: { type: [string, "null"] }
+        cvss_score: { type: [number, "null"] }
+        verification_status:
+          allOf: [{ $ref: "#/components/schemas/VerificationStatus" }]
+          readOnly: true
+        disposition: { $ref: "#/components/schemas/Disposition" }
+        publication_state:
+          allOf: [{ $ref: "#/components/schemas/PublicationState" }]
+          readOnly: true
+        remediation_due_on: { type: [string, "null"], format: date }
+        is_overdue:
+          type: boolean
+          readOnly: true
+        retest_count: { type: integer, readOnly: true }
+        locked_by: { type: [string, "null"], readOnly: true }
+        updated_at: { type: string, format: date-time }
+
+    Finding:
+      allOf:
+        - $ref: "#/components/schemas/FindingSummary"
+        - type: object
+          properties:
+            engagement_id: { type: string }
+            severity_adjust_reason: { type: string }
+            cvss_vector: { type: [string, "null"] }
+            disposition_reason: { type: string }
+            executive_summary: { $ref: "#/components/schemas/Markdown" }
+            technical_description: { $ref: "#/components/schemas/Markdown" }
+            recommendation: { $ref: "#/components/schemas/Markdown" }
+            defense_note: { $ref: "#/components/schemas/Markdown" }
+            deepening_impact: { $ref: "#/components/schemas/Markdown" }
+            chain_note: { $ref: "#/components/schemas/Markdown" }
+            exploitation_steps:
+              allOf: [{ $ref: "#/components/schemas/Markdown" }]
+              description: internal_only. Never present on the portal surface.
+            reproduction_checklist:
+              allOf: [{ $ref: "#/components/schemas/Markdown" }]
+              description: internal_only.
+            objection_draft:
+              allOf: [{ $ref: "#/components/schemas/Markdown" }]
+              description: internal_only.
+            presentation_notes:
+              allOf: [{ $ref: "#/components/schemas/Markdown" }]
+              description: internal_only.
+            origin_test_case_id: { type: [string, "null"] }
+            library_item_id: { type: [string, "null"], readOnly: true }
+            library_item_version: { type: [integer, "null"], readOnly: true }
+            mappings:
+              type: array
+              items: { $ref: "#/components/schemas/Mapping" }
+            published_revision:
+              allOf: [{ $ref: "#/components/schemas/FindingRevision" }]
+              readOnly: true
+
+    FindingInput:
+      type: object
+      required: [asset_id, title, severity]
+      properties:
+        asset_id: { type: string }
+        title: { type: string }
+        class: { $ref: "#/components/schemas/FindingClass" }
+        severity: { $ref: "#/components/schemas/Severity" }
+        cvss_vector:
+          type: string
+          description: Only accepted when class is `vulnerability`.
+        cvss_score:
+          type: number
+          minimum: 0
+          maximum: 10
+        remediation_due_on: { type: string, format: date }
+        origin_test_case_id: { type: string }
+        executive_summary: { $ref: "#/components/schemas/Markdown" }
+        technical_description: { $ref: "#/components/schemas/Markdown" }
+        recommendation: { $ref: "#/components/schemas/Markdown" }
+        defense_note: { $ref: "#/components/schemas/Markdown" }
+        deepening_impact: { $ref: "#/components/schemas/Markdown" }
+        chain_note: { $ref: "#/components/schemas/Markdown" }
+        exploitation_steps: { $ref: "#/components/schemas/Markdown" }
+        reproduction_checklist: { $ref: "#/components/schemas/Markdown" }
+        objection_draft: { $ref: "#/components/schemas/Markdown" }
+        presentation_notes: { $ref: "#/components/schemas/Markdown" }
+
+    FindingRevision:
+      type: object
+      description: Immutable snapshot of the client facing fields at publication time.
+      properties:
+        id: { type: string }
+        number: { type: integer }
+        content_hash: { type: string }
+        note: { type: string }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+
+    FindingLock:
+      type: object
+      properties:
+        finding_id: { type: string }
+        user_id: { type: string }
+        display_name: { type: string }
+        acquired_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+
+    Mapping:
+      type: object
+      required: [taxonomy, code]
+      properties:
+        taxonomy: { type: string, enum: [cwe, owasp, capec, other] }
+        code: { type: string }
+        label: { type: string }
+
+    Retest:
+      type: object
+      properties:
+        id: { type: string }
+        finding_id: { type: string }
+        performed_on: { type: string, format: date }
+        result: { $ref: "#/components/schemas/RetestResult" }
+        notes: { $ref: "#/components/schemas/Markdown" }
+        performed_by: { type: string }
+        evidence:
+          type: array
+          items: { $ref: "#/components/schemas/Evidence" }
+
+    RetestInput:
+      type: object
+      required: [performed_on, result]
+      properties:
+        performed_on: { type: string, format: date }
+        result: { $ref: "#/components/schemas/RetestResult" }
+        notes: { $ref: "#/components/schemas/Markdown" }
+
+    Evidence:
+      type: object
+      properties:
+        id: { type: string }
+        finding_id: { type: [string, "null"] }
+        retest_id: { type: [string, "null"] }
+        kind: { type: string, enum: [image, video, text, document] }
+        mime:
+          type: string
+          description: Detected from magic bytes at ingest, never taken from the client.
+          readOnly: true
+        original_filename:
+          type: string
+          description: Metadata only. Never used to build a path.
+        size_bytes: { type: integer, readOnly: true }
+        sha256: { type: string, readOnly: true }
+        caption: { type: string }
+        position: { type: integer }
+        has_annotation: { type: boolean, readOnly: true }
+        rendition_stale:
+          type: boolean
+          readOnly: true
+          description: True when annotations changed after the last publication.
+        created_at: { type: string, format: date-time }
+
+    AnnotationShape:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [rect, arrow, text, redaction]
+        x: { type: number }
+        y: { type: number }
+        width: { type: number }
+        height: { type: number }
+        x2: { type: number }
+        y2: { type: number }
+        text: { type: string }
+        color: { type: string }
+
+    AttackChain:
+      type: object
+      properties:
+        id: { type: string }
+        engagement_id: { type: string }
+        title: { type: string }
+        summary:
+          allOf: [{ $ref: "#/components/schemas/Markdown" }]
+          description: Short form used by lean report profiles.
+        narrative:
+          allOf: [{ $ref: "#/components/schemas/Markdown" }]
+          description: Full technical flow, used by complete profiles.
+        resulting_severity: { $ref: "#/components/schemas/Severity" }
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              finding_id: { type: string }
+              display_id: { type: string }
+              position: { type: integer }
+              note: { type: string }
+
+    AttackChainInput:
+      type: object
+      required: [title, resulting_severity, steps]
+      properties:
+        title: { type: string }
+        summary: { $ref: "#/components/schemas/Markdown" }
+        narrative: { $ref: "#/components/schemas/Markdown" }
+        resulting_severity: { $ref: "#/components/schemas/Severity" }
+        steps:
+          type: array
+          minItems: 2
+          items:
+            type: object
+            required: [finding_id, position]
+            properties:
+              finding_id: { type: string }
+              position: { type: integer }
+              note: { type: string }
+
+    LibraryItem:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        class: { $ref: "#/components/schemas/FindingClass" }
+        severity: { $ref: "#/components/schemas/Severity" }
+        executive_summary: { $ref: "#/components/schemas/Markdown" }
+        technical_description: { $ref: "#/components/schemas/Markdown" }
+        recommendation: { $ref: "#/components/schemas/Markdown" }
+        defense_note: { $ref: "#/components/schemas/Markdown" }
+        exploitation_steps: { $ref: "#/components/schemas/Markdown" }
+        tags:
+          type: array
+          items: { type: string }
+        mappings:
+          type: array
+          items: { $ref: "#/components/schemas/Mapping" }
+        version: { type: integer, readOnly: true }
+        usage_count: { type: integer, readOnly: true }
+
+    LibraryItemInput:
+      type: object
+      required: [title, severity]
+      properties:
+        is_active:
+          type: boolean
+          description: |
+            Set to false to retire an item without deleting it. Deleting would break the statistic
+            link that findings keep to their origin template.
+        title: { type: string }
+        class: { $ref: "#/components/schemas/FindingClass" }
+        severity: { $ref: "#/components/schemas/Severity" }
+        executive_summary: { $ref: "#/components/schemas/Markdown" }
+        technical_description: { $ref: "#/components/schemas/Markdown" }
+        recommendation: { $ref: "#/components/schemas/Markdown" }
+        defense_note: { $ref: "#/components/schemas/Markdown" }
+        exploitation_steps: { $ref: "#/components/schemas/Markdown" }
+        tags:
+          type: array
+          items: { type: string }
+        mappings:
+          type: array
+          items: { $ref: "#/components/schemas/Mapping" }
+
+    ReportProfile:
+      type: object
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        name: { type: string }
+        is_builtin: { type: boolean, readOnly: true }
+        chain_mode: { type: string, enum: [none, summary, full] }
+        coverage_detail: { type: string, enum: [none, category, item] }
+        locale: { type: [string, "null"] }
+        watermark_text: { type: string }
+        confidentiality_label: { type: string }
+        sections:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              enabled: { type: boolean }
+              position: { type: integer }
+        fields:
+          type: object
+          additionalProperties: { type: boolean }
+
+    ReportProfileInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        chain_mode: { type: string, enum: [none, summary, full] }
+        coverage_detail: { type: string, enum: [none, category, item] }
+        locale: { type: string }
+        watermark_text: { type: string }
+        confidentiality_label: { type: string }
+        sections:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              enabled: { type: boolean }
+              position: { type: integer }
+        fields:
+          type: object
+          additionalProperties: { type: boolean }
+
+    GeneratedReport:
+      type: object
+      properties:
+        id: { type: string }
+        engagement_id: { type: string }
+        profile_id: { type: [string, "null"] }
+        profile_name:
+          type: string
+          description: Kept even if the profile is later deleted.
+        format: { $ref: "#/components/schemas/ReportFormat" }
+        locale: { type: string }
+        status: { type: string, enum: [pending, ready, failed] }
+        size_bytes: { type: [integer, "null"] }
+        sha256:
+          type: [string, "null"]
+          description: Delivery hash. Answers what exactly was handed over.
+        revision_ids:
+          type: array
+          description: Delivery manifest, the exact revisions included.
+          items: { type: string }
+        generated_by: { type: string }
+        generated_at: { type: string, format: date-time }
+        released_at:
+          type: [string, "null"]
+          format: date-time
+          readOnly: true
+          description: Null means the client cannot see this artefact. Set by /release.
+        released_by: { type: [string, "null"], readOnly: true }
+        error:
+          type: string
+          description: |
+            Empty unless status is failed, never null. Optional text in this system is an empty
+            string rather than null, so that "empty" and "not informed" are not two different
+            things. Mirrors `NOT NULL DEFAULT ''` in the column.
+
+    AuditEvent:
+      type: object
+      properties:
+        id: { type: string }
+        occurred_at: { type: string, format: date-time }
+        surface: { type: string, enum: [internal, portal, cli, system] }
+        actor_user_id: { type: [string, "null"] }
+        actor_kind: { type: string, enum: [internal, client, system] }
+        actor_label: { type: string }
+        action: { type: string, examples: ["finding.publish"] }
+        subject_type: { type: string }
+        subject_id: { type: string }
+        engagement_id: { type: [string, "null"] }
+        engagement_code: { type: [string, "null"] }
+        result: { type: string, enum: [success, failure, denied] }
+        detail:
+          type: object
+          description: Identifiers and counters only. Never content field values.

@@ -1,0 +1,11 @@
+# Pinned exactly, never a range. ADR 0005 requires WeasyPrint 68.0 or newer because of
+# CVE-2025-68616, and the version is also verified at runtime in app.py.
+#
+# Hashes are mandatory before release and are NOT filled in here by hand. Regenerate with:
+#
+#   pip-compile --generate-hashes --output-file=render/requirements.txt render/requirements.in
+#
+# and install with `pip install --require-hashes -r requirements.txt`. A requirements file without
+# hashes does not protect the build against a compromised index.
+
+weasyprint==68.0

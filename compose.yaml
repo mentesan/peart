@@ -1,0 +1,105 @@
+# PEART, primary supported installation path.
+#
+# This file is not a convenience wrapper: it carries security controls that must not be left to the
+# operator's judgement. Read the comments before changing anything.
+#
+# Three services, deliberately not two:
+#   peart         internal surface, used by pentesters
+#   peart-portal  client surface, exposed to the internet, read only
+#   peart-render  PDF renderer, no network route to anywhere
+#
+# See docs/adr/0007-separacao-das-superficies-http.md and docs/security.md section 6.
+
+name: peart
+
+services:
+
+  peart:
+    image: ghcr.io/mentesan/peart:latest
+    restart: unless-stopped
+    command: ["serve"]
+    # Bound to loopback on purpose. Put it behind a reverse proxy that terminates TLS, or behind
+    # the consultancy VPN. The service refuses to start on plain HTTP without an explicit flag.
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - edge
+      - render
+    volumes:
+      - ./config.yaml:/etc/peart/config.yaml:ro
+      - data:/var/lib/peart
+      - evidence:/var/lib/peart/evidence
+      - renditions:/var/lib/peart/renditions
+      - work:/work
+      # The master key lives outside the data volume so that it never lands in a backup of it.
+      - ./secrets/master.key:/etc/peart/master.key:ro
+    environment:
+      PEART_RENDER_URL: http://peart-render:8090
+      PEART_RENDER_TOKEN: ${PEART_RENDER_TOKEN:?set PEART_RENDER_TOKEN in .env}
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - peart-render
+
+  peart-portal:
+    image: ghcr.io/mentesan/peart:latest
+    restart: unless-stopped
+    # The image ships both binaries, and the portal is a separate binary rather than a subcommand
+    # of the internal one. Overriding the entrypoint is what keeps the two apart: the portal
+    # process must not be able to reach an internal handler even by accident.
+    entrypoint: ["/usr/local/bin/peart-portal"]
+    command: ["serve"]
+    ports:
+      - "127.0.0.1:8081:8081"
+    networks:
+      - edge
+    volumes:
+      - ./config.yaml:/etc/peart/config.yaml:ro
+      # The database volume is mounted read-write on purpose, which looks wrong and is not.
+      # SQLite in WAL mode needs to write the -wal and -shm companion files even for readers, so a
+      # read-only bind mount breaks the process instead of protecting it. The portal opens the
+      # database with mode=ro in the DSN, which the driver enforces. See docs/data-model.md.
+      - data:/var/lib/peart
+      # Renditions only. The portal has no mount for `evidence` and no mount for the master key:
+      # compromising the internet-facing process must not reach original evidence or the key.
+      - renditions:/var/lib/peart/renditions:ro
+    security_opt:
+      - no-new-privileges:true
+
+  peart-render:
+    build: ./render
+    restart: unless-stopped
+    # No `ports`. Reachable only from the `render` network, which has no route out.
+    networks:
+      - render
+    volumes:
+      # The only thing this process ever sees: prepared job directories with HTML and local assets.
+      - work:/work
+    environment:
+      PEART_RENDER_TOKEN: ${PEART_RENDER_TOKEN:?set PEART_RENDER_TOKEN in .env}
+      PEART_RENDER_CONCURRENCY: "2"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
+
+networks:
+  edge:
+    driver: bridge
+  render:
+    driver: bridge
+    # This single line is the third defence layer of the rendering pipeline. Containers on an
+    # internal network get no route to the internet and no route to the cloud metadata endpoint.
+    # Removing it silently reopens the SSRF surface that CVE-2025-68616 demonstrated.
+    internal: true
+
+volumes:
+  data:
+  evidence:
+  renditions:
+  work:

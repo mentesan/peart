@@ -1,0 +1,210 @@
+# CLAUDE.md
+
+PEART: ferramenta de execução e relatório de pentest. Go, SQLite, duas superfícies HTTP, sidecar
+Python para PDF. Open source sob Apache-2.0, instalado e operado pela própria consultoria.
+
+Este arquivo é o resumo operacional. Ele não substitui os documentos abaixo, aponta para eles.
+
+## Onde está a verdade
+
+| Assunto | Documento |
+|---|---|
+| O que o sistema faz e por quê | `docs/prd.md` |
+| Segurança (normativo, vinculante) | `docs/security.md` |
+| Schema | `migrations/` é a verdade; `docs/data-model.md` explica o que o SQL não diz |
+| Contrato da API interna | `api/openapi.yaml` |
+| Contrato do portal | `api/openapi-portal.yaml` |
+| Por que cada decisão foi tomada | `docs/adr/` |
+
+Antes de mexer em código que trate entrada de usuário, arquivo, autenticação, autorização ou
+geração de documento, leia `docs/security.md`. Ele é normativo: o que está escrito como "deve" é
+requisito, e contrariar exige um ADR novo que substitua o anterior.
+
+## Comandos
+
+```
+make build        # compila os dois binários, com -trimpath
+make test         # testes unitários e de integração
+make check        # fmt, vet, lint, govulncheck, validação das specs, testes
+make lint         # golangci-lint
+make migrate      # aplica migrations no banco local
+make seed         # popula um engajamento fictício completo
+make run          # sobe a superfície interna
+make run-portal   # sobe o portal
+make spec         # valida api/*.yaml e confere divergência com as rotas registradas
+```
+
+`make check` é o que o CI roda. Rode antes de abrir PR.
+
+## Layout
+
+Dois binários, três processos com o sidecar. A API não é um binário separado: cada binário expõe a
+própria API HTTP e serve, do mesmo endereço, os arquivos da interface correspondente embutidos por
+`go:embed`. Mesma origem elimina CORS e permite `SameSite` estrito.
+
+```
+cmd/peart/            binário interno: API em /api/v1 mais a interface do pentester
+cmd/peart-portal/     binário do portal: API em /portal/api/v1 mais a interface do cliente
+internal/
+  domain/             entidades e máquinas de estado, sem I/O
+  store/              acesso a dados; TODA query vive aqui
+  httpapi/            handlers da superfície interna
+  portal/             handlers do portal; não importa httpapi
+  content/            markdown restrito e escape por contexto de saída
+  evidence/           ingestão, anotação, renditions
+  report/             modelo de documento canônico e escritores de formato
+  crypto/             envelope, chaves, cifragem de arquivo
+  auth/               senha, TOTP, sessão
+  audit/  i18n/  config/
+migrations/           SQL versionado
+api/                  contratos OpenAPI
+render/               sidecar WeasyPrint (Python)
+web/                  paginas estaticas, componentes Lit e tokens (ADR 0014)
+  vendor/             Lit versionado no repositorio, nunca de CDN
+  js/                 base de componentes, cliente de API, componentes por pagina
+  portal/             paginas e componentes do portal; compartilha so os tokens
+locales/              catálogos de i18n
+testdata/payloads/    corpus de payloads de segurança
+```
+
+Não existe pacote `util`, `common`, `helpers` ou `misc`. Se algo não tem lugar, o nome do lugar
+ainda não foi encontrado; pacote genérico vira gaveta de tudo em três meses.
+
+`portal` nunca importa `httpapi`. Se precisar de algo de lá, o código vai para `domain` ou `store`.
+
+## Convenções de Go
+
+Formatação por `gofmt` e `goimports`. Limite de 120 colunas para código e comentário. Nomes de
+arquivo em minúsculas com underline, nunca hífen.
+
+Comentários sempre em inglês, diretos, explicando o porquê e não o como. Sem linhas decorativas
+acima ou abaixo. Sem linha em branco que não facilite a leitura.
+
+Todo pacote tem comentário de pacote acima do `package`. Todo elemento exportado tem comentário em
+frase completa, começando pelo nome do elemento e terminando em ponto.
+
+Erros tratados explicitamente e embrulhados com contexto (`fmt.Errorf("...: %w", err)`). `defer`
+para liberação de recurso. Sem variável global mutável.
+
+Testes em tabela para lógica com mais de um caminho, cobrindo sucesso e falha. Estrutura paralela
+ao código: `foo_test.go` para `foo.go`.
+
+Dependência nova exige justificativa no PR. Em produto de segurança, superfície de dependência é
+superfície de ataque.
+
+## Invariantes
+
+Estes não são estilo. Quebrar qualquer um é um bug de segurança.
+
+1. **Escopo explícito.** Nenhuma função de acesso a dado de engajamento existe sem parâmetro de
+   escopo. Não há `ListFindings()`; há `ListFindings(ctx, engagementID)`. O escopo vem da sessão.
+2. **Negação por padrão.** Toda rota declara sua autorização. Rota sem declaração impede a
+   inicialização, verificado no boot e não em tempo de requisição.
+3. **Nunca escapar na entrada.** Conteúdo é armazenado bruto, byte a byte. O escape acontece na
+   saída e é específico do contexto. A tabela de contextos está em `docs/security.md`, seção 4.2.
+4. **Payload preservado.** Silenciar um payload é tão errado quanto executá-lo, porque destrói a
+   evidência. `<script>alert(1)</script>` digitado aparece como texto visível na tela e no PDF.
+5. **SQL só com parâmetros vinculados.** Nada de `fmt.Sprintf` em query, inclusive para coluna de
+   ordenação, que vem de allowlist.
+6. **Portal não lê conteúdo de rascunho.** Só `finding_revision`. Campo `internal_only` não é
+   filtrado no template; ele nunca é carregado do banco.
+7. **Portal não tem a chave nem as evidências originais.** Serve apenas renditions.
+8. **Revisão é imutável.** Nenhum `UPDATE` e nenhum `DELETE` sobre `finding_revision`.
+9. **`verification_status` é derivado.** Escrito apenas pelo serviço de reteste, na mesma transação
+   da mutação do reteste. Nenhuma outra função toca essa coluna.
+10. **`seq` e `display_id` são imutáveis.** Atribuídos na criação e nunca alterados.
+11. **Biblioteca é copiada, nunca referenciada.** Editar um item não altera nenhum achado.
+12. **Auditoria é apenas inserção**, com identificadores e contadores. Nunca valor de campo de
+    conteúdo, nunca chave, nunca token.
+13. **Nada de referência externa no HTML entregue ao renderizador.**
+14. **CSP sem `unsafe-inline` nem `unsafe-eval`.** Isso é arquitetura de front-end, não
+    configuração: nenhum manipulador de evento inline, nenhum `<script>` embutido, nenhum estilo
+    gerado a partir de dado, nenhuma compilação de template no navegador.
+15. **Nenhum Node no caminho de release.** Front-end sem etapa de build, com dependências
+    versionadas no repositório. Verificador de tipo no CI é aceitável porque não gera artefato.
+16. **Página estática por rota, sem dado dentro.** O shell nunca carrega conteúdo; ele vem da API.
+17. **Nenhum caminho de arquivo derivado de dado do usuário.**
+18. **Erro devolvido ao usuário não revela caminho, versão nem detalhe interno.**
+
+## Armadilhas conhecidas
+
+Cada uma destas já custou caro em algum projeto e tem teste dedicado aqui.
+
+**Markdown que apaga a evidência.** A configuração padrão de várias bibliotecas de Markdown em Go,
+com o modo inseguro desligado, **omite** o HTML bruto em vez de escapá-lo. O parser de HTML bruto
+precisa estar desabilitado, para que a marcação seja tokenizada como texto. Sem teste explícito, o
+payload documentado some do relatório em silêncio.
+
+**`foreign_keys` vale por conexão.** É desligado por padrão no SQLite. Uma conexão sem o pragma
+ignora silenciosamente todas as chaves estrangeiras, incluindo as cascatas de expurgo. Fica no
+construtor do pool, com teste que verifica o valor efetivo.
+
+**Backup do SQLite.** `VACUUM INTO` ou a API de backup. `cp` do arquivo em uso produz corrupção
+silenciosa sob WAL.
+
+**Injeção de fórmula em XLSX.** Célula iniciada por `=`, `+`, `-`, `@`, tabulação ou retorno de
+carro vira fórmula ao abrir. Prefixo de neutralização e escrita com tipo texto explícito.
+
+**Sequências ANSI na CLI.** Título de achado com escapes ANSI reescreve a tela de quem roda comando
+administrativo. Remover sequências de controle antes de imprimir qualquer conteúdo vindo do banco.
+
+**Tarja removível.** Redação é achatada de forma destrutiva na rendition. Sobreposição em camada
+entrega a credencial sob o retângulo preto.
+
+**Versão do WeasyPrint.** Mínimo 68.0, verificado na inicialização do sidecar. A CVE-2025-68616 é
+um bypass de proteção SSRF via redirecionamento, e o `url_fetcher` customizado não pode ser a
+defesa principal.
+
+**Excluir o reteste mais recente** precisa recalcular o estado a partir do anterior. É o caso que
+se esquece.
+
+## Protocolo de tarefa
+
+O desenvolvimento segue `docs/implementation-plan.md`, uma tarefa por vez. Estas regras valem para
+toda tarefa e por isso não são repetidas nos prompts.
+
+**Antes de escrever.** Abra apenas os arquivos que a tarefa lista. Se precisar de um invariante que
+não está lá, ele está neste arquivo ou em `docs/security.md`. Se a tarefa parecer contradizer um
+documento, pare e diga, em vez de escolher em silêncio.
+
+**Teste primeiro, ou junto.** Nenhuma tarefa termina sem `_test.go`. Teste de tabela para lógica com
+mais de um caminho, cobrindo sucesso e falha. Teste que não falharia com a implementação vazia não
+conta.
+
+**Go idiomático.** Siga o Effective Go e as convenções deste arquivo. Erro tratado explicitamente e
+embrulhado com contexto; `panic` só em invariante de programação impossível de violar por entrada,
+nunca por dado do usuário. Toda função que faz I/O, consulta ou chamada de rede recebe
+`context.Context` como primeiro parâmetro e o repassa. Nada de `context.TODO` fora de teste.
+
+**Escopo.** Uma tarefa é um commit. Não implemente a tarefa seguinte por antecipação, não crie
+abstração para um segundo caso que ainda não existe, e não refatore código fora do escopo sem
+dizer antes.
+
+**Discorde quando for o caso.** Se enxergar um problema no plano, uma ordem melhor, um risco não
+mapeado ou uma consequência de segunda ordem, diga na resposta e proponha a alternativa. Concordar
+para reduzir atrito custa caro aqui. Se a proposta contraria um ADR, ela vem acompanhada do ADR
+novo que substitui o anterior.
+
+**Ao terminar.** Rode `make check`. Na resposta, liste em três linhas: o que foi feito, o que ficou
+deliberadamente de fora, e o que a próxima tarefa precisa saber. Se algum critério de aceite não
+passou, diga qual e por quê, em vez de marcar a tarefa como concluída.
+
+## O que exige ADR antes de mudar
+
+Motor de PDF, banco, modelo de tenancy, separação das superfícies, modelo de revisões, formato de
+conteúdo, modelo de cifragem, obrigatoriedade de TOTP, ausência de antivírus, tema fixo, e o
+armazenamento derivado do estado de verificação.
+
+Se a mudança proposta contraria um ADR existente, escreva um ADR novo que o substitua, com o
+motivo. Não edite o antigo: o histórico de por que se pensava diferente é parte do valor.
+
+## Antes de abrir PR
+
+- [ ] `make check` passa
+- [ ] Contexto de saída novo consta na tabela de escape e tem teste com `testdata/payloads/`
+- [ ] Rota nova declara autorização e tem teste de negação por padrão
+- [ ] Query nova está em `internal/store` e usa parâmetros vinculados
+- [ ] Nenhum log com valor de campo de conteúdo, chave ou token
+- [ ] Migration acompanha atualização de `docs/data-model.md` quando muda invariante ou estado
+- [ ] Alteração de rota acompanha atualização da spec correspondente
+- [ ] Commit com `Signed-off-by` (DCO)

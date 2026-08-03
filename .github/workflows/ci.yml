@@ -1,0 +1,185 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  dco:
+    name: DCO sign-off
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Every commit carries Signed-off-by
+        run: |
+          base='${{ github.event.pull_request.base.sha }}'
+          head='${{ github.event.pull_request.head.sha }}'
+          missing=0
+          while read -r sha; do
+            if ! git show -s --format=%B "$sha" | grep -qiE '^Signed-off-by: .+ <.+@.+>'; then
+              echo "missing sign-off: $(git show -s --format='%h %s' "$sha")"
+              missing=1
+            fi
+          done < <(git rev-list "$base..$head")
+          if [ "$missing" -ne 0 ]; then
+            echo "Use 'git commit -s'. See CONTRIBUTING.md."
+            exit 1
+          fi
+
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Formatting
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
+
+      - name: Line length
+        run: |
+          # 120 columns, enforced rather than requested. See CLAUDE.md.
+          if grep -rn '.\{121,\}' --include='*.go' .; then
+            echo "lines above 120 columns"; exit 1
+          fi
+
+      - run: go vet ./...
+
+      - uses: golangci/golangci-lint-action@v6
+
+      - name: Tests
+        run: go test -race -coverprofile=coverage.out ./...
+
+      - name: Hostile content corpus
+        # Every output context must round-trip the reference payloads intact and interpret none of
+        # them. This job failing is a security regression, not a flaky test.
+        run: go test -race -run 'TestPayload' ./...
+
+      - name: Backup and restore round trip
+        # An untested backup is not a backup.
+        run: go test -race -run 'TestBackupRoundTrip' ./...
+
+  vuln:
+    name: Vulnerable dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - run: govulncheck ./...
+
+  spec:
+    name: API contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install openapi-spec-validator
+      - run: openapi-spec-validator api/openapi.yaml
+      - run: openapi-spec-validator api/openapi-portal.yaml
+
+      - name: Portal contract carries no internal field
+        # The portal schemas are written from scratch, not filtered from the internal ones. This
+        # check is the tripwire for someone reintroducing them by copy and paste.
+        run: |
+          if grep -nE '\b(exploitation_steps|reproduction_checklist|objection_draft|presentation_notes|content_hash|storage_path|token_hash|data_key)\b' api/openapi-portal.yaml; then
+            echo "internal field present in the portal contract"; exit 1
+          fi
+
+      - name: Portal contract is read only
+        run: |
+          if grep -nE '^\s{4}(put|patch|delete):' api/openapi-portal.yaml | grep -v 'auth'; then
+            echo "write operation in the portal contract"; exit 1
+          fi
+
+  schema:
+    name: Migrations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Apply and check
+        run: |
+          python - <<'PY'
+          import sqlite3, glob, sys
+          db = sqlite3.connect(':memory:')
+          db.executescript('PRAGMA foreign_keys=ON;')
+          for path in sorted(glob.glob('migrations/*.sql')):
+              db.executescript(open(path).read())
+          problems = db.execute('pragma foreign_key_check').fetchall()
+          if problems:
+              print(problems); sys.exit(1)
+          tables = [r[0] for r in db.execute(
+              "select name from sqlite_master where type='table'")]
+          loose = [t for t in tables if 'STRICT' not in (db.execute(
+              'select sql from sqlite_master where name=?', (t,)).fetchone()[0] or '')]
+          if loose:
+              print('tables without STRICT:', loose); sys.exit(1)
+          print(f'ok, {len(tables)} tables')
+          PY
+
+  render:
+    name: Rendering sidecar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile render/app.py
+      - name: Minimum WeasyPrint version is pinned
+        # ADR 0005: 68.0 or newer, because of CVE-2025-68616. Also verified at runtime.
+        run: |
+          python - <<'PY'
+          import re, sys
+          text = open('render/requirements.txt').read()
+          m = re.search(r'^weasyprint==(\d+)\.(\d+)', text, re.M)
+          if not m or (int(m.group(1)), int(m.group(2))) < (68, 0):
+              print('weasyprint must be pinned to 68.0 or newer'); sys.exit(1)
+          print('pinned at', m.group(0))
+          PY
+
+  deploy-artifacts:
+    name: Deploy artifacts keep their controls
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Renderer has no network route
+        # These are not style preferences. They are the third defence layer of the rendering
+        # pipeline, and losing them silently reopens an SSRF surface.
+        run: |
+          grep -q 'internal: true' compose.yaml \
+            || { echo 'compose.yaml: render network must be internal'; exit 1; }
+          grep -q 'PrivateNetwork=yes' deploy/systemd/peart-render.service \
+            || { echo 'peart-render.service: PrivateNetwork missing'; exit 1; }
+          grep -q 'IPAddressDeny=any' deploy/systemd/peart-render.service \
+            || { echo 'peart-render.service: IPAddressDeny missing'; exit 1; }
+      - name: Portal cannot reach evidence or the key
+        run: |
+          grep -q 'InaccessiblePaths=/var/lib/peart/evidence' deploy/systemd/peart-portal.service \
+            || { echo 'peart-portal.service: evidence must be inaccessible'; exit 1; }
+          grep -q 'InaccessiblePaths=/etc/peart/master.key' deploy/systemd/peart-portal.service \
+            || { echo 'peart-portal.service: master key must be inaccessible'; exit 1; }

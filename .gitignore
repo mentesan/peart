@@ -1,0 +1,38 @@
+# Secrets and data. Nothing under here may ever be committed.
+master.key
+*.key
+*.pem
+config.yaml
+.env
+data/
+evidence/
+renditions/
+reports/
+backups/
+
+# SQLite database and its write-ahead log companions.
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Build output
+bin/
+dist/
+*.exe
+coverage.out
+sbom.json
+
+# Python sidecar
+render/__pycache__/
+render/.venv/
+*.pyc
+
+# Editor and OS noise
+.DS_Store
+.idea/
+.vscode/
+.claude/
+*.swp
+*~

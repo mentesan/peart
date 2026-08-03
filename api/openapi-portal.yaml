@@ -1,0 +1,475 @@
+openapi: 3.1.0
+
+# PEART client portal API.
+#
+# Separate file on purpose. The portal is a separate process with its own router, its own session
+# and a read only database connection, and it must not share handlers or schemas with the internal
+# surface. See docs/adr/0007-separacao-das-superficies-http.md.
+#
+# The schemas here are written from scratch rather than derived from the internal ones. Filtering
+# a rich schema down is a mistake waiting to happen: one forgotten field and internal content is
+# on the internet. A field that does not exist in this file cannot leak from this file.
+
+info:
+  title: PEART Client Portal API
+  version: 1.0.0
+  description: |
+    Read only surface for the client of the pentest.
+
+    Hard properties of this surface, enforced in the data layer and not in templates:
+
+    - Only published revisions are readable. A draft finding does not exist here.
+    - No internal_only field is ever selected from the database, let alone serialised.
+    - Only evidence renditions are served, never original evidence files. The process does not
+      hold the encryption master key.
+    - The database connection is opened read only. No route in this file writes anything except
+      the session and the audit trail.
+    - What is visible is governed by the report profile assigned to the engagement.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+
+servers:
+  - url: /portal/api/v1
+
+security:
+  - portalSession: []
+
+tags:
+  - name: auth
+  - name: engagements
+  - name: findings
+  - name: reports
+
+paths:
+
+  /healthz:
+    get:
+      tags: [auth]
+      summary: Liveness probe
+      description: |
+        The portal is the surface behind the reverse proxy that terminates TLS, so it needs its own
+        probe. Reports nothing about the installation beyond being alive.
+      security: []
+      responses:
+        "200":
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, examples: ["ok"] }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Start a portal session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Authenticated, or a second factor is required when the user enabled one
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totp_required: { type: boolean }
+                  challenge_id: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /auth/totp:
+    post:
+      tags: [auth]
+      summary: Complete authentication with a TOTP code
+      description: Optional for portal accounts, unlike internal accounts where it is mandatory.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, code]
+              properties:
+                challenge_id: { type: string }
+                code: { type: string }
+      responses:
+        "200":
+          description: Session established
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortalSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/session:
+    get:
+      tags: [auth]
+      summary: Describe the current session
+      responses:
+        "200":
+          description: Current session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortalSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [auth]
+      summary: Terminate the current session
+      responses:
+        "204": { description: Session terminated }
+
+  /engagements:
+    get:
+      tags: [engagements]
+      summary: List engagements of the signed in client
+      description: |
+        Scope comes from the session, never from a query parameter. An engagement of another
+        client is not merely hidden, it is unreachable, and any attempt is audited as denied.
+      responses:
+        "200":
+          description: Engagements
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PortalEngagement" }
+
+  /engagements/{engagementId}:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [engagements]
+      summary: Get an engagement
+      responses:
+        "200":
+          description: Engagement
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortalEngagement" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /engagements/{engagementId}/findings:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [findings]
+      summary: List published findings
+      parameters:
+        - name: severity
+          in: query
+          schema:
+            type: array
+            items: { $ref: "#/components/schemas/Severity" }
+        - name: class
+          in: query
+          schema: { $ref: "#/components/schemas/FindingClass" }
+        - name: verification_status
+          in: query
+          schema: { $ref: "#/components/schemas/VerificationStatus" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Page of published findings
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/PortalFindingSummary" }
+                  next_cursor: { type: [string, "null"] }
+
+  /findings/{findingId}:
+    parameters:
+      - name: findingId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [findings]
+      summary: Get a published finding
+      description: |
+        Returns the latest published revision. While the consultancy is editing, the client keeps
+        seeing this same content and `under_revision` is true, with no indication of who is
+        editing and no detail of what is changing.
+      responses:
+        "200":
+          description: Published finding
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortalFinding" }
+        "404":
+          description: Not found, out of scope, or never published
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
+  /evidence/{renditionId}:
+    parameters:
+      - name: renditionId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [findings]
+      summary: Download an evidence rendition
+      description: |
+        Renditions only. The original evidence file is not reachable from this surface at any
+        path, and the redacted regions do not exist in the delivered bytes.
+      responses:
+        "200":
+          description: File
+          headers:
+            Content-Disposition:
+              schema: { type: string, examples: ["attachment; filename=\"evidence.png\""] }
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /engagements/{engagementId}/reports:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [reports]
+      summary: List reports released to the client
+      description: |
+        Only artefacts explicitly released through the internal surface. A report that was merely
+        generated does not exist here, for the same reason a draft finding does not: generating is
+        cheap and repeatable, releasing is a decision.
+      responses:
+        "200":
+          description: Reports, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PortalReport" }
+
+  /reports/{reportId}/download:
+    parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [reports]
+      summary: Download a released report
+      responses:
+        "200":
+          description: File
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+
+  securitySchemes:
+    portalSession:
+      type: apiKey
+      in: cookie
+      name: peart_portal_session
+      description: |
+        Distinct cookie name and path from the internal surface, so that a portal cookie is never
+        sent to the internal application.
+
+  parameters:
+    EngagementId:
+      name: engagementId
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    Unauthorized:
+      description: Not authenticated
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    NotFound:
+      description: Not found, or out of the caller scope
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    TooManyRequests:
+      description: Rate limited
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+
+    Severity:
+      type: string
+      enum: [critical, high, medium, low, info]
+    FindingClass:
+      type: string
+      enum: [vulnerability, observation, defect]
+    VerificationStatus:
+      type: string
+      enum: [open, partially_fixed, fixed, reopened]
+    Disposition:
+      type: string
+      enum: [none, risk_accepted, false_positive, out_of_scope]
+
+    PortalSession:
+      type: object
+      properties:
+        user_id: { type: string }
+        display_name: { type: string }
+        client_name: { type: string }
+        locale: { type: string }
+        expires_at: { type: string, format: date-time }
+
+    PortalEngagement:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, examples: ["2026-014"] }
+        title: { type: string }
+        starts_on: { type: [string, "null"], format: date }
+        ends_on: { type: [string, "null"], format: date }
+        test_window_start: { type: [string, "null"], format: date-time }
+        test_window_end: { type: [string, "null"], format: date-time }
+        timezone: { type: string }
+        scope_text: { type: string }
+        methodology_text: { type: string }
+        assets:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              kind: { type: string }
+        finding_counts:
+          type: object
+          description: Counts of published findings by severity.
+          additionalProperties: { type: integer }
+
+    PortalFindingSummary:
+      type: object
+      properties:
+        id: { type: string }
+        display_id: { type: string, examples: ["2026-014-07"] }
+        asset_id: { type: string }
+        title: { type: string }
+        class: { $ref: "#/components/schemas/FindingClass" }
+        severity: { $ref: "#/components/schemas/Severity" }
+        severity_adjusted: { type: [string, "null"] }
+        verification_status: { $ref: "#/components/schemas/VerificationStatus" }
+        disposition: { $ref: "#/components/schemas/Disposition" }
+        remediation_due_on: { type: [string, "null"], format: date }
+        under_revision:
+          type: boolean
+          description: |
+            True while the consultancy is editing. Neutral by design: no editor identity and no
+            list of changing fields, which are internal information.
+        published_at: { type: string, format: date-time }
+
+    PortalFinding:
+      allOf:
+        - $ref: "#/components/schemas/PortalFindingSummary"
+        - type: object
+          properties:
+            severity_adjust_reason: { type: string }
+            cvss_vector: { type: [string, "null"] }
+            cvss_score: { type: [number, "null"] }
+            disposition_reason: { type: string }
+            executive_summary: { type: string }
+            technical_description: { type: string }
+            recommendation: { type: string }
+            defense_note: { type: string }
+            deepening_impact: { type: string }
+            chain_note: { type: string }
+            mappings:
+              type: array
+              items:
+                type: object
+                properties:
+                  taxonomy: { type: string }
+                  code: { type: string }
+                  label: { type: string }
+            evidence:
+              type: array
+              description: Renditions only.
+              items:
+                type: object
+                properties:
+                  rendition_id: { type: string }
+                  kind: { type: string }
+                  caption: { type: string }
+                  position: { type: integer }
+            retests:
+              type: array
+              items:
+                type: object
+                properties:
+                  performed_on: { type: string, format: date }
+                  result:
+                    type: string
+                    enum: [effective, partially_effective, ineffective]
+                  notes: { type: string }
+                  evidence:
+                    type: array
+                    description: |
+                      Renditions only, same as finding evidence. A retest without proof is a claim,
+                      and the client is entitled to the proof that the fix was verified.
+                    items:
+                      type: object
+                      properties:
+                        rendition_id: { type: string }
+                        kind: { type: string }
+                        caption: { type: string }
+                        position: { type: integer }
+            revision_number: { type: integer }
+
+    PortalReport:
+      type: object
+      properties:
+        id: { type: string }
+        format: { type: string, enum: [pdf, markdown, xlsx] }
+        locale: { type: string }
+        size_bytes: { type: integer }
+        sha256:
+          type: string
+          description: Lets the client verify the file was not altered after delivery.
+        generated_at: { type: string, format: date-time }

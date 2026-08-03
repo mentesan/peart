@@ -1,0 +1,265 @@
+# PEART — Plano de implementação
+
+Sequência de microetapas para construir a v1. Cada tarefa é um commit, tem saída definida e
+critério de aceite verificável por comando, não por opinião.
+
+Os prompts prontos para colar estão em `docs/prompts.md`, um por tarefa. As regras permanentes de
+execução estão no `CLAUDE.md`, seção "Protocolo de tarefa", e por isso não se repetem em cada
+prompt.
+
+---
+
+## Como este plano foi ordenado
+
+Duas regras governam a ordem, e nenhuma delas é "do mais fácil para o mais difícil".
+
+**Risco primeiro.** Uma tarefa vem antes quando pode invalidar suposições das seguintes. O
+comportamento da biblioteca de Markdown, a existência de FTS5 no driver escolhido e o custo do
+primeiro tema em CSS são desconhecidos que ficam mais caros quanto mais tarde forem descobertos.
+Todos os três estão na fase 0.
+
+**Fronteiras antes de volume.** O verificador de autorização declarada vem antes da segunda rota, e
+não depois da quadragésima. A separação das superfícies vem antes de qualquer handler do portal. É
+mais barato construir dentro da fronteira do que reauditar depois.
+
+Sobre o fatiamento: a unidade é uma capacidade verificável com teste, não meio arquivo. Quebrar
+abaixo disso produz código incoerente, porque o agente perde a unidade de sentido. Quando um arquivo
+fica grande, ele nasce em duas tarefas por razões de coesão, não por contagem de linhas.
+
+**Trilhas paralelas.** As tarefas marcadas com ⇉ não dependem do restante da fase e podem correr em
+paralelo, inclusive por outra pessoa.
+
+---
+
+## Estado atual
+
+Já existe e não deve ser reescrito:
+
+| Artefato | Situação |
+|---|---|
+| `docs/` completo, `api/*.yaml`, as duas migrations | Prontos e validados |
+| `catalogs/peart-web-baseline-1.0-en.yaml` | Semente original, 70 casos de teste |
+| `testdata/payloads/payloads.yaml` | 36 vetores, validado estruturalmente |
+| `internal/content/` | Escrito, **nunca compilado**. A tarefa 0.2 é validá-lo |
+| `render/`, `compose.yaml`, `deploy/systemd/`, CI, Makefile | Prontos |
+
+Módulo: `github.com/mentesan/peart`. Piso de Go: 1.26. Já aplicados em `go.mod`, `README.md`,
+`compose.yaml` e nas três units.
+
+---
+
+## Fase 0: fundação e descoberta de risco
+
+O objetivo desta fase não é produzir funcionalidade, é descobrir cedo o que pode dar errado.
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 0.1 | Esqueleto compilável | `go.mod` resolvido, layout de pacotes, `make check` verde | `make check` passa com o pacote `content` e nada mais |
+| 0.2 | **Validar `internal/content`** | Correções em `markdown.go` | `go test ./internal/content/` verde, incluindo os 36 vetores |
+| 0.3 | Fechar lacunas do `content` | `xlsx` writer helper, testes de fronteira | Cobertura dos contextos da tabela de segurança seção 4.2 |
+| 0.4 ⇉ | Spike do tema em CSS | `web/theme/` e um HTML de fixture | PDF gerado com badges, tabela, imagem larga e bloco longo quebrando de página |
+| 0.5 ⇉ | Confirmar FTS5 | Nota de decisão ou ADR | Resposta escrita, com plano B se faltar |
+
+A tarefa 0.2 é a mais importante da fase. Ela responde se a configuração do goldmark preserva HTML
+bruto como texto ou o descarta em silêncio, que é a armadilha registrada no ADR 0012.
+
+---
+
+## Fase 1: domínio, sem I/O
+
+Lógica pura, testável sem banco e sem rede. É onde as regras do produto viram código.
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 1.1 | Tipos e enums do domínio | `internal/domain/types.go` | Valor inválido é recusado na conversão, com erro |
+| 1.2 | Máquina de verificação | `internal/domain/verification.go` | Os cinco casos da tabela mais reaberto e lista vazia |
+| 1.3 | Identificadores | `internal/domain/ids.go` | `display_id` estável, sequência monotônica, ULID ordenável |
+| 1.4 | Snapshot canônico e hash | `internal/domain/revision.go` | Mesma entrada produz o mesmo hash; ordem de campo não afeta |
+| 1.5 | Diff de campos entre revisões | `internal/domain/revision.go` | Diff corresponde exatamente aos campos alterados |
+| 1.6 | Resolução de perfil | `internal/domain/profile.go` | Exceção por achado sobrescreve o padrão do perfil |
+| 1.7 | Estado de publicação | `internal/domain/publication.go` | Os três estados derivam corretamente das duas colunas |
+
+---
+
+## Fase 2: persistência
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 2.1 | Abertura e pragmas | `internal/store/db.go` | Teste confirma `foreign_keys` efetivo na conexão do pool |
+| 2.2 | Runner de migrations | `internal/store/migrate.go` | Aplica em ordem, é idempotente, registra versão |
+| 2.3 | Base do store | `internal/store/store.go` | Transação com rollback em erro; nenhuma query fora do pacote |
+| 2.4 | Cliente, engajamento, ativo | `internal/store/engagement.go` | Toda leitura exige escopo; código do engajamento é imutável |
+| 2.5 | Achado, criação e leitura | `internal/store/finding.go` | `seq` e `display_id` atribuídos uma vez e nunca alterados |
+| 2.6 | Publicação transacional | `internal/store/publish.go` | Publicar sem alteração não cria revisão; incompleto é recusado |
+| 2.7 | Trava de edição | `internal/store/lock.go` | Trava vencida é assumida; liberação forçada é auditada |
+| 2.8 | Reteste e recomputação | `internal/store/retest.go` | Estado recalculado na mesma transação, inclusive ao excluir |
+| 2.9 | Cobertura e ação em massa | `internal/store/coverage.go` | Linha `manual` sobrevive; resposta informa preservadas |
+| 2.10 | Auditoria | `internal/store/audit.go` | Apenas inserção; `detail` sem valor de campo de conteúdo |
+| 2.11 | Comando `fsck` | `cmd/peart/fsck.go` | Detecta divergência de estado derivado e evidência ausente |
+| 2.12 | Backup e restore | `internal/store/backup.go` | Ciclo completo verificado; chave nunca entra no artefato |
+
+A tarefa 2.6 é a mais delicada da fase. Ela materializa o ADR 0006 e é onde uma implementação
+apressada faz a edição vazar para o cliente.
+
+---
+
+## Fase 3: criptografia e evidências
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 3.1 | Chave mestra e envelope | `internal/crypto/keys.go` | Gerada no primeiro boot com modo 0600; nunca no banco |
+| 3.2 | Chave por engajamento | `internal/crypto/engagement.go` | Destruir a chave torna o material ilegível |
+| 3.3 | Cifragem de arquivo | `internal/crypto/file.go` | Fluxo revisado, não AES-GCM encadeado à mão |
+| 3.4 | Ingestão de evidência | `internal/evidence/ingest.go` | Magic bytes, limite de megapixels, reencode, metadados removidos |
+| 3.5 | Anotação | `internal/evidence/annotation.go` | Formas persistidas como dado; hash detecta rendition obsoleta |
+| 3.6 | Rendition destrutiva | `internal/evidence/rendition.go` | Região tarjada não existe no arquivo entregue |
+| 3.7 | Expurgo | `internal/store/purge.go` | Auditoria do expurgo sobrevive ao expurgo |
+
+O critério da 3.6 precisa de teste que examine os pixels, não a existência do arquivo.
+
+---
+
+## Fase 4: autenticação
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 4.1 | Senha | `internal/auth/password.go` | Argon2id com parâmetros configuráveis; comparação em tempo constante |
+| 4.2 | Sessão | `internal/auth/session.go` | Token só como hash; rotação na autenticação; invalidação em massa |
+| 4.3 | TOTP | `internal/auth/totp.go` | Segredo cifrado; códigos de recuperação só como hash e de uso único |
+| 4.4 | Limitação de taxa | `internal/auth/ratelimit.go` | Erro e tempo de resposta idênticos para conta inexistente |
+| 4.5 | Primeiro boot | `internal/auth/bootstrap.go` | Nenhuma rota servida antes do administrador com TOTP ativo |
+| 4.6 | Contas e inscrição | `internal/auth/account.go`, `cmd/peart/user.go` | Segunda conta interna criável por CLI, com link de inscrição |
+
+A 4.6 existe porque sem ela o produto não atende equipe de duas pessoas: o primeiro boot cria um
+administrador e não havia caminho nenhum para o segundo. A CLI vem antes da rota de propósito, para
+destravar operação e recuperação de conta sem depender da interface.
+
+---
+
+## Fase 5: superfície interna
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 5.1 | **Roteador com autorização declarada** | `internal/httpapi/router.go` | Rota sem declaração impede a inicialização |
+| 5.2 | Erros em problem+json | `internal/httpapi/problem.go` | Nenhum erro vaza caminho, versão ou identificador interno |
+| 5.3 | Middleware base | `internal/httpapi/middleware.go` | Cabeçalhos de segurança, CSRF, auditoria de acesso |
+| 5.4 | Paginação por cursor | `internal/httpapi/page.go` | Cursor opaco, estável, sem item duplicado entre páginas |
+| 5.5 | Rotas de engajamento e ativo | `internal/httpapi/engagement.go` | Conformidade com a spec; negação por padrão testada |
+| 5.6 | Rotas de achado | `internal/httpapi/finding.go` | Escopo obrigatório em toda consulta |
+| 5.7 | Publicação e revisões | `internal/httpapi/publish.go` | `unchanged: true` quando nada mudou |
+| 5.8 | Reteste e disposição | `internal/httpapi/retest.go` | Estado de verificação não é gravável por nenhuma rota |
+| 5.9 | Cobertura | `internal/httpapi/coverage.go` | Ação em massa devolve escritas e preservadas |
+| 5.10 | Upload e download de evidência | `internal/httpapi/evidence.go` | Tipo do cliente ignorado; anexo com `nosniff` |
+| 5.11 | Conformidade de contrato | `cmd/peart/specdiff.go`, `.github/workflows/ci.yml` | Divergência entre rotas e spec falha o build **no CI**, não só no `make check` |
+| 5.12 | Usuários, membros e contatos | `internal/httpapi/admin.go` | Papéis, vínculo com engajamento, contatos e logotipo do cliente |
+
+A 5.11 só está concluída quando o job `spec` do CI chamar o `spec-diff`. Hoje ele roda apenas o
+validador e dois `grep`, então a garantia da PRD seção 17 seria ficção até alguém rodar `make check`
+na mão.
+
+A 5.1 vem antes de qualquer rota de negócio. Construir quarenta rotas e depois introduzir a
+verificação significa auditar quarenta rotas.
+
+---
+
+## Fase 6: portal do cliente
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 6.1 | Processo e conexão somente leitura | `cmd/peart-portal/`, `internal/portal/db.go` | Teste prova que escrita pelo portal falha |
+| 6.2 | Sessão do portal | `internal/portal/auth.go` | Cookie e caminho distintos da superfície interna |
+| 6.3 | Leitura de engajamento e achado | `internal/portal/read.go` | Campo interno nunca é selecionado do banco |
+| 6.4 | Isolamento entre clientes | teste dedicado | Acesso a outro cliente devolve "não encontrado" e é auditado |
+| 6.5 | Serviço de renditions | `internal/portal/evidence.go` | Processo sem a chave; original inalcançável por qualquer rota |
+
+---
+
+## Fase 7: geração de relatório
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 7.1 | Modelo de documento canônico | `internal/report/model.go` | Filtragem do perfil resolvida uma vez, não por formato |
+| 7.2 | Gerador de HTML | `internal/report/html.go` | Nenhuma referência externa possível na saída |
+| 7.3 | Cliente do sidecar | `internal/report/render.go` | Diretório de job criado e destruído; timeout tratado |
+| 7.4 | Fila de geração | `internal/report/queue.go` | Assíncrono, com estado consultável e falha registrada |
+| 7.5 | Manifesto de entrega | `internal/report/manifest.go` | Revisões incluídas e SHA-256 do artefato |
+| 7.6 | Exportação XLSX | `internal/report/xlsx.go` | Nenhuma célula inicia fórmula; tipo texto explícito |
+| 7.7 | Markdown e kit | `internal/report/markdown.go` | Cerca dimensionada pelo conteúdo |
+| 7.8 | Determinismo | teste dedicado | Duas gerações sobre as mesmas revisões produzem conteúdo idêntico |
+
+---
+
+## Fase 8: interface web
+
+Lit em light DOM, sem build e sem aplicação de página única: o servidor entrega uma página estática
+por rota, sem dado dentro, e cada página busca o que precisa na API. Ver ADR 0014.
+
+A CSP proíbe `unsafe-inline` e `unsafe-eval`, o que é restrição de arquitetura e não configuração.
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 8.1 | Shell de página e tokens | `web/` com `go:embed` | Nenhum script embutido nem manipulador inline |
+| 8.2 | Vendorizar Lit e base de componentes | `web/vendor/`, `web/js/base.js` | Light DOM; versão fixada e no SBOM; nada de CDN |
+| 8.3 | Cliente de API | `web/js/api.js` | Erro problem+json e CSRF tratados em um só lugar |
+| 8.4 | Página de componentes | `web/components.html` | Severidade por cor **e** por rótulo textual |
+| 8.5 | Teste de navegador em Go | `internal/webtest/` | chromedp headless contra o servidor real, sem Node |
+| 8.6 | Lista de achados | `web/findings.html` e componentes | Filtro por severidade, classe e estado |
+| 8.7 | Detalhe e editor com trava | `web/finding.html` e componentes | Quem edita; renovação da trava; estado não salvo |
+| 8.8 | Fluxo de publicação | componente de publicação | Campos alterados exibidos após publicar |
+| 8.9 | Cobertura em massa | `web/coverage.html` e componentes | Informa escritas e preservadas; sem travar a tela |
+| 8.10 | Anotação de evidência | componente de canvas | Tarja marcada como redação, não como retângulo |
+| 8.11 | Páginas do portal | `web/portal/` | Nada compartilhado além dos tokens CSS |
+
+---
+
+## Fase 9: catálogo, idioma e lançamento
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 9.1 | Importador de catálogo | `internal/framework/import.go` | Campo desconhecido recusado; âncoras YAML recusadas |
+| 9.2 | Congelamento após adoção | `internal/store/framework.go` | Catálogo adotado é imutável; derivação cria cópia |
+| 9.3 ⇉ | Conversor ASVS | `tools/asvs-import/` | Reexecução produz arquivo idêntico |
+| 9.4 ⇉ | Conversor WSTG | `tools/wstg-import/` | Reexecução produz arquivo idêntico |
+| 9.5 | Catálogos de interface | `locales/`, `internal/i18n/` | Chave ausente cai para inglês e é registrada |
+| 9.6 | Idioma do relatório | `internal/report/labels.go` | Independente do idioma da interface |
+| 9.7 | Dados de demonstração | `cmd/peart/seed.go` | Engajamento fictício completo, com achados publicados |
+| 9.8 | Configuração | `config.example.yaml`, `internal/config/` | Despejo de configuração mascara valor sensível |
+| 9.9 | Release | workflow de release | Binários assinados, SBOM, imagem por digest |
+
+---
+
+## Marcos
+
+| Marco | Alcançado quando | Fases |
+|---|---|---|
+| M1: regras em código | Domínio e persistência com teste verde, sem HTTP | 0 a 2 |
+| M2: primeira fatia vertical | Criar, publicar e ler um achado pela API | 3 a 5 |
+| M3: cliente enxerga | Portal exibindo achado publicado com rendition | 6 |
+| M4: relatório sai | PDF, XLSX e kit gerados a partir de perfil | 7 |
+| M5: utilizável | Engajamento real de ponta a ponta pela interface | 8 a 9 |
+
+---
+
+## Riscos e o que os antecipa
+
+| Risco | Quando aparece | Tarefa que antecipa |
+|---|---|---|
+| Markdown descarta HTML bruto em silêncio | Primeiro relatório entregue com evidência faltando | 0.2 |
+| Tema em CSS custa muito mais do que o previsto | Fase 7, com cronograma comprometido | 0.4 |
+| FTS5 ausente no driver puro Go | Fase de busca, exigindo replanejamento | 0.5 |
+| Estado derivado divergindo do banco | Meses depois, em relatório errado | 2.8 e 2.11 |
+| Falha de autorização entre clientes | Após publicação, com dado de terceiro exposto | 5.1 e 6.4 |
+| Tarja removível na evidência entregue | Quando um cliente abrir o PDF | 3.6 |
+| API incompleta para terceiros | Quando alguém tentar usar | 5.11 |
+
+---
+
+## Regras de trabalho
+
+Uma tarefa por vez, um commit por tarefa, `make check` verde antes de seguir.
+
+Tarefa cujo critério de aceite não passou não é dada por concluída. Registrar o que faltou é mais
+barato do que descobrir depois.
+
+Quando o agente propuser algo melhor que o plano, avalie e ajuste este documento. O plano serve à
+implementação, não o contrário. Quando a proposta contrariar um ADR, ela vem com o ADR novo.

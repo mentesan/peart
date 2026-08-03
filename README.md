@@ -1,0 +1,131 @@
+# PEART
+
+**Pentest Execution And Reporting Tool.** Ferramenta de execução e relatório de pentest para
+consultorias de segurança, auto-hospedada e open source.
+
+> **Estado do projeto: fase de concepção.** A arquitetura, o modelo de dados, os contratos de API e
+> a política de segurança estão definidos e versionados neste repositório. A implementação ainda não
+> começou. Consulte `docs/` antes de contribuir com código.
+
+---
+
+## O problema
+
+Relatório de pentest é produzido em processador de texto. O conteúdo vive em arquivos soltos, as
+evidências ficam em pastas paralelas, achados equivalentes são reescritos do zero a cada
+engajamento, retestes viram planilha, e a versão exata que o cliente recebeu se perde. O custo
+aparece em horas gastas com formatação em vez de análise, em inconsistência entre relatórios da
+mesma equipe, e na incapacidade de responder com precisão o que foi entregue e quando.
+
+## A proposta
+
+O PEART separa conteúdo de apresentação. O pentester registra achados, evidências e cobertura de
+teste como dado estruturado. O documento é gerado a partir de um perfil que decide o que entra e em
+que formato: o mesmo conjunto de achados produz o relatório executivo, o técnico completo, a matriz
+em planilha e o relatório de reteste, sem duplicar uma linha de texto.
+
+O cliente acessa um portal somente leitura e acompanha os achados publicados sem esperar pelo PDF.
+
+## O que ele faz
+
+- Engajamentos com múltiplos ativos e múltiplos frameworks de metodologia
+- Achados com evidências anotadas, incluindo tarja de redação aplicada de forma destrutiva
+- Publicação por revisão: editar um achado já entregue não altera o que o cliente vê até a
+  republicação, e a lista de campos alterados é calculada, não digitada
+- Ciclos de reteste com estado de verificação derivado, nunca editado à mão
+- Cobertura de teste com preenchimento em massa por categoria
+- Cadeias de ataque entre achados
+- Biblioteca de achados reutilizável entre engajamentos
+- Geração em PDF, Markdown e XLSX, mais um kit de conteúdo para montagem manual
+- Portal do cliente somente leitura
+- Backup cifrado, verificação de integridade e expurgo por retenção com destruição de chave
+- API pública versionada, para que terceiros construam interfaces próprias
+
+## Como funciona
+
+Dois binários em Go e um sidecar Python, com um arquivo SQLite e um diretório de arquivos.
+
+| Processo | O que é | O que serve |
+|---|---|---|
+| `peart` | Binário Go | API interna em `/api/v1` e os arquivos da interface do pentester |
+| `peart-portal` | Binário Go | API do portal em `/portal/api/v1` e os arquivos da interface do cliente |
+| `peart-render` | Sidecar Python | Renderização de PDF, sem rota de rede |
+
+**A API não é um processo separado**, e as interfaces também não. Cada binário expõe a própria API
+HTTP e serve, do mesmo endereço, os arquivos estáticos embutidos por `go:embed` da interface
+correspondente. Essa interface roda no navegador e conversa por JSON com a API que a entregou.
+
+Servir os dois do mesmo endereço é deliberado: elimina requisição entre origens, o que dispensa CORS
+e permite `SameSite` estrito no cookie de sessão. Separar a API em um terceiro processo custaria
+mais uma porta e um proxy reverso, sem criar fronteira de confiança nenhuma, porque API interna e
+interface do pentester atendem ao mesmo público com a mesma autenticação.
+
+A fronteira de confiança que importa é outra: entre `peart` e `peart-portal`. O portal é exposto à
+internet, abre o banco somente leitura, não recebe a chave de cifragem, não enxerga as evidências
+originais e não compartilha um único handler com a aplicação interna.
+
+Quem quiser rodar apenas a API, sem interface, usa uma flag e não outro binário.
+
+Para o desenho completo, veja `docs/security.md` e `docs/adr/0007-separacao-das-superficies-http.md`.
+
+## Instalação
+
+Docker Compose é o caminho primário e suportado.
+
+```
+git clone https://github.com/mentesan/peart.git
+cd peart
+cp config.example.yaml config.yaml
+docker compose up -d
+```
+
+No primeiro acesso o sistema exige a criação do administrador, incluindo a inscrição do segundo
+fator. Não existe credencial padrão.
+
+Instalação em máquina sem Docker é suportada com as units de systemd em `deploy/systemd/`, que
+carregam o isolamento de rede do renderizador. Esse isolamento não é opcional.
+
+Guarde a chave mestra de cifragem em local separado do backup. Perdê-la significa perder todas as
+evidências, sem recuperação.
+
+## Segurança
+
+O PEART armazena a lista consolidada de vulnerabilidades ainda não corrigidas dos clientes de uma
+consultoria, com passo a passo de exploração e evidências que frequentemente contêm credenciais.
+Parte disso fica exposta à internet por decisão de produto, já que o cliente acessa o portal.
+
+`docs/security.md` é normativo e descreve o modelo de ameaça, as fronteiras de confiança, o
+tratamento de conteúdo hostil e o modelo de chaves. Ele também declara explicitamente **o que não
+está protegido**, porque limitação declarada vale mais do que promessa vaga. Em resumo: o banco de
+dados fica em texto claro, o sistema não se defende do operador do host nem do administrador da
+instalação, e cifragem de disco no host é recomendada e não substituível pela aplicação.
+
+Para relatar uma vulnerabilidade, veja `SECURITY.md`. Relatos não são discutidos em issue pública
+antes da correção.
+
+## Documentação
+
+| Documento | Conteúdo |
+|---|---|
+| `docs/prd.md` | O que o produto faz, para quem, com critérios de aceite |
+| `docs/security.md` | Normativo. Modelo de ameaça e requisitos de segurança |
+| `docs/data-model.md` | Invariantes, máquinas de estado e semântica de exclusão |
+| `docs/ux-flows.md` | Fluxos críticos das duas superfícies |
+| `docs/adr/` | Por que cada decisão de arquitetura foi tomada |
+| `api/openapi.yaml` | Contrato da API interna |
+| `api/openapi-portal.yaml` | Contrato da API do portal |
+| `migrations/` | Schema, que é a fonte de verdade sobre os dados |
+| `CLAUDE.md` | Convenções, invariantes e armadilhas conhecidas |
+
+## Contribuindo
+
+Contribuições são bem-vindas. Leia `CONTRIBUTING.md`: todo commit precisa de `Signed-off-by` (DCO),
+e alterações em autenticação, autorização, upload, cifragem ou renderização exigem teste que
+demonstre a propriedade de segurança preservada.
+
+Antes de propor mudança em uma decisão de arquitetura, leia o ADR correspondente. Se a mudança se
+sustentar, ela vem acompanhada de um ADR novo que substitui o anterior.
+
+## Licença
+
+Apache-2.0. Veja `LICENSE` e `NOTICE`.

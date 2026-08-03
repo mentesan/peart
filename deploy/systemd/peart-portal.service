@@ -1,0 +1,47 @@
+[Unit]
+Description=PEART client portal
+Documentation=https://github.com/mentesan/peart/blob/main/docs/adr/0007-separacao-das-superficies-http.md
+After=network.target
+
+[Service]
+Type=simple
+# Distinct system user from peart. Filesystem permissions are a second line behind the read-only
+# DSN, not a replacement for it.
+User=peart-portal
+Group=peart-portal
+WorkingDirectory=/var/lib/peart
+EnvironmentFile=/etc/peart/portal.env
+ExecStart=/usr/local/bin/peart-portal serve --config /etc/peart/config.yaml
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+# The portal needs write access to the database directory even though it never writes rows:
+# SQLite in WAL mode writes the -wal and -shm companion files for readers too. Read-only
+# enforcement is the mode=ro DSN, which the driver applies. See docs/data-model.md section 2.
+ReadWritePaths=/var/lib/peart/db
+
+# Renditions only. This unit must never gain access to /var/lib/peart/evidence nor to the master
+# key: the whole point of a separate surface is that compromising the internet-facing process
+# does not reach original evidence or decryption material.
+ReadOnlyPaths=/var/lib/peart/renditions
+InaccessiblePaths=/var/lib/peart/evidence
+InaccessiblePaths=/etc/peart/master.key
+
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

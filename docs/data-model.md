@@ -1,0 +1,334 @@
+# PEART — Modelo de dados
+
+**O SQL é a verdade.** As colunas, tipos, chaves e restrições estão em `migrations/`, e este
+documento deliberadamente não os repete: descrição de coluna em prosa envelhece e passa a mentir,
+e documentação que mente é pior do que documentação ausente porque produz código errado com
+confiança.
+
+O que está aqui é o que o SQL não consegue expressar: as máquinas de estado, as derivações, os
+invariantes que a aplicação precisa garantir, e a semântica de exclusão.
+
+Leia junto com `docs/security.md`, que é normativo, e com a PRD, que explica o porquê de produto.
+
+---
+
+## 1. Convenções
+
+Identificadores são ULID em `TEXT`. A ordenação lexicográfica do ULID é temporal, o que dá
+paginação estável por chave sem coluna extra.
+
+Timestamps são `TEXT` em RFC 3339 UTC (`2026-07-31T14:05:00Z`); datas sem hora são `TEXT` em
+`YYYY-MM-DD`. Nada é armazenado em fuso local. A conversão para o fuso do Engajamento acontece na
+apresentação e na renderização do relatório.
+
+Todas as tabelas são `STRICT`. Booleanos são `INTEGER` restrito a 0 ou 1. Enumerações são impostas
+por `CHECK`, e não por convenção de aplicação, de modo que nenhum cliente da base, incluindo um
+script administrativo ou a CLI, consiga gravar valor fora do domínio.
+
+Texto opcional usa `NOT NULL DEFAULT ''` em vez de `NULL`, para eliminar a ambiguidade entre "vazio"
+e "não informado" em campos de conteúdo. `NULL` fica reservado para o que é genuinamente ausente,
+como uma data que ainda não ocorreu ou uma referência opcional.
+
+---
+
+## 2. Pragmas obrigatórios
+
+Aplicados **por conexão**, não pela migration:
+
+```
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+PRAGMA busy_timeout  = 5000;
+PRAGMA synchronous   = NORMAL;
+```
+
+`foreign_keys` é desligado por padrão no SQLite e vale por conexão. Uma conexão que esqueça esse
+pragma silenciosamente ignora todas as chaves estrangeiras do schema, incluindo as cascatas de
+expurgo. Isso deve estar no construtor do pool, com teste que verifique o valor efetivo, e não em
+uma chamada solta.
+
+A conexão do processo do portal acrescenta `mode=ro` na DSN. Permissão somente leitura no nível do
+sistema de arquivos não é usada, porque o WAL exige escrita nos arquivos auxiliares.
+
+---
+
+## 3. Núcleo do modelo
+
+```mermaid
+erDiagram
+    CLIENT ||--o{ ENGAGEMENT : contrata
+    CLIENT ||--o{ USER_ACCOUNT : "contas de portal"
+    ENGAGEMENT ||--o{ ASSET : contem
+    ENGAGEMENT }o--o{ FRAMEWORK : adota
+    FRAMEWORK ||--o{ TEST_CASE_CATEGORY : agrupa
+    TEST_CASE_CATEGORY ||--o{ TEST_CASE : contem
+    ASSET ||--o{ COVERAGE : cobre
+    TEST_CASE ||--o{ COVERAGE : referenciado
+    ASSET ||--o{ FINDING : hospeda
+    FINDING ||--o{ FINDING_REVISION : publica
+    FINDING ||--o{ RETEST : verifica
+    FINDING ||--o{ EVIDENCE : comprova
+    RETEST ||--o{ EVIDENCE : comprova
+    EVIDENCE ||--o| EVIDENCE_ANNOTATION : anota
+    EVIDENCE ||--o| EVIDENCE_RENDITION : achata
+    FINDING }o--o{ ATTACK_CHAIN : compoe
+    LIBRARY_ITEM ||--o{ FINDING : "origem copiada"
+    REPORT_PROFILE ||--o{ GENERATED_REPORT : gera
+    FINDING_REVISION ||--o{ GENERATED_REPORT : "manifesto de entrega"
+```
+
+Duas leituras importantes desse diagrama. A primeira é que `FINDING` guarda a cópia de trabalho e
+`FINDING_REVISION` guarda o que foi publicado; são conteúdos distintos, não duplicação. A segunda é
+que `EVIDENCE` e `EVIDENCE_RENDITION` também são coisas diferentes: a primeira é o original interno,
+a segunda é o derivado achatado que o portal enxerga.
+
+---
+
+## 4. Máquinas de estado
+
+### 4.1 Publicação do achado
+
+```mermaid
+stateDiagram-v2
+    [*] --> rascunho: criacao
+    rascunho --> publicado: publicar (valida e cria revisao 1)
+    publicado --> edicao_pendente: qualquer alteracao no conteudo
+    edicao_pendente --> publicado: publicar (cria revisao N+1)
+    edicao_pendente --> publicado: descartar alteracoes
+```
+
+O estado não é uma coluna própria. Ele é lido de duas colunas de `finding`:
+
+| `published_revision_id` | `has_pending_changes` | Estado |
+|---|---|---|
+| `NULL` | qualquer | rascunho |
+| preenchido | 0 | publicado |
+| preenchido | 1 | publicado com edição em andamento |
+
+O portal sempre lê `finding_revision` apontada por `published_revision_id`. Ele nunca lê as colunas
+de conteúdo de `finding`. Esse é o mecanismo que faz a edição não vazar para o cliente, e não uma
+regra de template.
+
+Publicar é uma transação que valida o rascunho, calcula o hash canônico do snapshot, compara com o
+hash da revisão corrente, e, se houver diferença, insere a revisão nova, aponta
+`published_revision_id` para ela, zera `has_pending_changes` e regenera as renditions das evidências
+cujo `shapes_hash` divergir. A comparação de hash é o que impede duas publicações seguidas sem
+alteração criarem duas revisões.
+
+### 4.2 Verificação, derivada do reteste
+
+```mermaid
+stateDiagram-v2
+    [*] --> open: sem reteste
+    open --> fixed: reteste efetivo
+    open --> partially_fixed: reteste parcialmente efetivo
+    open --> open: reteste nao efetivo
+    partially_fixed --> fixed: reteste efetivo
+    partially_fixed --> reopened: reteste nao efetivo
+    fixed --> reopened: reteste nao efetivo
+    fixed --> fixed: reteste efetivo
+    reopened --> fixed: reteste efetivo
+```
+
+A regra completa, aplicada sobre a lista de retestes ordenada por `performed_on` e depois por
+`created_at`:
+
+| Situação | `verification_status` |
+|---|---|
+| Nenhum reteste | `open` |
+| Último `effective` | `fixed` |
+| Último `partially_effective` | `partially_fixed` |
+| Último `ineffective`, sem `effective` anterior | `open` |
+| Último `ineffective`, com `effective` anterior | `reopened` |
+
+### 4.3 Relatório gerado
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: geracao aceita
+    pending --> ready: renderizacao concluida
+    pending --> failed: erro na renderizacao
+    ready --> liberado: liberar
+    liberado --> ready: retirar
+    failed --> [*]
+```
+
+Dois eixos, como no achado. `status` descreve a produção do artefato e `released_at` descreve a
+entrega. Um relatório pode existir, estar pronto e não ser entregue: essa é justamente a razão de a
+coluna existir.
+
+| Colunas | Significado |
+|---|---|
+| `status = 'pending'` | Job aceito, arquivo ainda não existe. Caminho, tamanho e hash são nulos |
+| `status = 'ready'` | Arquivo em disco. Caminho, tamanho e hash preenchidos, imposto por `CHECK` |
+| `status = 'failed'` | Falhou, com `error` obrigatoriamente preenchido |
+| `released_at IS NULL` | Não existe para o cliente |
+| `released_at` preenchido | Visível no portal. Só permitido quando `status = 'ready'`, imposto por `CHECK` |
+
+Liberar é reversível, e retirar não é encobrir: os dois eventos ficam na auditoria. O que já foi
+baixado está fora do nosso controle de qualquer forma, o que `docs/security.md` seção 13 declara.
+
+### 4.4 Disposição, declarada
+
+`none`, `risk_accepted`, `false_positive`, `out_of_scope`. Independente da verificação e editável
+diretamente, com justificativa, autor e data obrigatórios para qualquer valor diferente de `none`, o
+que é imposto por `CHECK`.
+
+Os dois eixos coexistem em qualquer combinação. Um achado `risk_accepted` que depois seja corrigido
+por acaso vira `fixed` + `risk_accepted`, e isso é informação útil, não contradição.
+
+---
+
+## 5. Derivações
+
+Três valores são derivados. Nenhum deles é editável por interface, API ou CLI.
+
+**`finding.verification_status`** é derivado da lista de retestes. Está armazenado, e não calculado
+em consulta, porque é critério de ordenação e de filtro na matriz mestra e no portal, e calcular por
+subconsulta sobre 5.000 achados inviabiliza a meta de latência da PRD.
+
+O preço de armazenar é que ele pode divergir. A mitigação tem três partes: a recomputação acontece
+na **mesma transação** de qualquer inserção, alteração ou exclusão de reteste; nenhuma outra função
+do código escreve nessa coluna; e o comando de verificação de integridade recalcula tudo e reporta
+divergência. Um gatilho SQLite foi considerado e descartado por dividir a lógica entre Go e SQL,
+tornando invisível no código a regra mais importante da entidade.
+
+**`finding.display_id`** é `<engagement.code>-<seq>`, atribuído na criação a partir de
+`engagement.finding_seq`, que é monotônico e nunca decrementa, nem mesmo quando um achado é
+excluído. A sequência é preenchida com zero à esquerda até dois dígitos por legibilidade
+(`2026-014-07`) e simplesmente cresce além disso quando necessário (`2026-014-107`). **Não existe
+teto de 99 achados por engajamento**, e não há `CHECK` sugerindo um. Não é coluna gerada porque depende de outra tabela. É imutável para sempre: é
+a referência que o cliente usa em e-mail e em reunião, e renumerar quebra a comunicação.
+
+**A lista de campos alterados** entre publicações é o diff entre os snapshots das duas últimas
+revisões, calculado sob demanda. Não existe coluna nem tabela para ela. O rascunho original da PRD
+previa um resumo digitado pelo pentester, eliminado porque degrada para "ajustes" em poucas semanas
+de uso sob prazo.
+
+---
+
+## 6. Invariantes de aplicação
+
+O que o schema não consegue impor e a aplicação precisa garantir, cada item com teste próprio.
+
+1. Toda função de acesso a dado de engajamento recebe escopo explícito. Não existe `ListFindings()`;
+   existe `ListFindings(ctx, engagementID)`.
+2. O processo do portal só lê `finding_revision`, nunca as colunas de conteúdo de `finding`, e nunca
+   seleciona coluna `internal_only`.
+3. `finding_revision` é imutável. Nenhum caminho de código executa `UPDATE` ou `DELETE` sobre ela; a
+   única remoção possível é a cascata do expurgo.
+4. `audit_event` é apenas de inserção, e seu campo `detail` carrega identificadores e contadores,
+   nunca valores de campo de conteúdo.
+5. `verification_status` é escrito exclusivamente pelo serviço de reteste.
+6. `seq` e `display_id` são atribuídos na criação e jamais alterados.
+7. Item de biblioteca é **copiado** para o achado, nunca referenciado. `library_item_id` e
+   `library_item_version` existem para estatística e para oferecer atualização opcional; alterar o
+   item não altera nenhum achado.
+8. Linha de `coverage` com `origin = 'manual'` nunca é sobrescrita por ação em massa.
+9. `evidence_rendition` é sempre gerada com achatamento destrutivo das tarjas. O gatilho depende do
+   dono da evidência: evidência de achado gera rendition **na publicação** do achado; evidência de
+   reteste gera rendition **no momento em que o reteste é registrado**, e por isso
+   `evidence_rendition.revision_id` é nulo nesse caso. Ver seção 8.
+10. A trava de edição (`finding_lock`) é sempre verificada contra `expires_at`; trava vencida é
+    considerada inexistente e liberada com registro em auditoria.
+11. Toda gravação em `coverage`, `finding`, `retest` e `evidence` valida que a entidade pertence ao
+    engajamento do escopo corrente. Chave estrangeira garante existência, não pertinência.
+
+---
+
+## 7. Exclusão e expurgo
+
+Comportamento verificado contra o schema:
+
+| Operação | Resultado |
+|---|---|
+| Excluir Cliente com engajamento vivo | Recusado (`RESTRICT`) |
+| Excluir revisão publicada isoladamente | Recusado (`RESTRICT` a partir de `finding`) |
+| Excluir Achado | Cascata para revisões, retestes, evidências, mapeamentos, passos de cadeia e exceções de perfil |
+| Excluir Engajamento | Cascata para toda a árvore de conteúdo |
+| Excluir usuário | Recusado (`RESTRICT`). Contas são desativadas, nunca excluídas, para preservar autoria |
+
+A referência circular entre `finding.published_revision_id` e `finding_revision.finding_id` está
+correta: ao excluir o achado, a cascata remove as revisões e o `RESTRICT` não bloqueia, porque a
+linha que referencia está saindo na mesma operação. Isso foi verificado; não é suposição.
+
+**Expurgo** é mais do que a cascata. Remove a árvore do engajamento, apaga os arquivos de evidência,
+renditions e relatórios em disco, e **destrói a chave do engajamento** limpando `data_key_enc` e
+gravando `data_key_destroyed_at`. A destruição da chave é o que torna ilegível o material presente
+em backups antigos que a consultoria já não controla, coisa que nenhum `DELETE` alcança.
+
+O registro de auditoria do expurgo sobrevive porque `audit_event.engagement_id`,
+`engagement_code` e `client_id` são colunas simples, deliberadamente **sem** chave estrangeira. Se
+tivessem, a cascata apagaria a prova da própria operação.
+
+---
+
+## 8. Notas por área
+
+**Cobertura.** Não há tabela de padrão por categoria. A ação em massa escreve linhas com
+`origin = 'bulk'` e pula as `manual`, o que satisfaz o critério de aceite da PRD com uma tabela a
+menos. O `CHECK` exige justificativa para `not_tested` e `not_applicable` quando a linha não é o
+padrão inicial, o que impede o anexo de cobertura sair com lacunas silenciosas.
+
+**Perfis.** `report_profile_field_override` é esparsa por natureza: existe linha apenas onde um
+achado diverge do padrão do perfil. A resolução é padrão do perfil, sobrescrito pela exceção. Não é
+um motor de regras e não deve virar um.
+
+**Relatórios gerados.** Gerar e liberar são coisas diferentes. `released_at` nulo significa que o
+artefato não existe para o cliente, e o portal lê por um índice parcial que só enxerga linhas
+liberadas. Sem essa separação, todo PDF de teste apareceria no portal ao terminar de renderizar.
+
+`profile_name` é denormalizado de propósito, para que apagar um perfil não apague o registro do que
+produziu um artefato entregue. `generated_report_revision` é o manifesto de
+entrega e usa `RESTRICT`: uma revisão que participou de uma entrega não pode desaparecer enquanto o
+registro dessa entrega existir.
+
+**Evidência.** O `CHECK` de XOR garante que toda evidência pertence a exatamente um achado ou a
+exatamente um reteste. `storage_path` é nome aleatório sem qualquer componente derivado do usuário;
+`original_filename` é metadado exibido e escapado, nunca usado para compor caminho.
+
+**Evidência de reteste e visibilidade.** Um reteste não tem ciclo de rascunho e publicação: ele é um
+evento, aconteceu ou não. Por isso o registro do reteste já o torna visível ao cliente, junto com a
+rendition da evidência dele, gerada naquele momento.
+
+A alternativa considerada era só exibir o reteste depois de uma republicação do achado, e foi
+descartada por produzir estado incoerente: o estado de verificação é derivado e muda no instante do
+registro, então o cliente veria "corrigido" sem enxergar o reteste que causou a mudança. Registrar,
+recalcular e exibir acontecem juntos.
+
+O preço aceito é que não existe passo de revisão entre registrar um reteste e o cliente vê-lo. Em
+troca, nada fica inconsistente entre as duas superfícies.
+
+**Usuários.** Os dois `CHECK` de `user_account` impõem no banco que conta interna tem papel e não
+tem cliente, que conta de cliente tem cliente e não tem papel, e que conta interna ativa tem TOTP
+habilitado. Regra de segurança que vive no schema não depende de ninguém lembrar dela.
+
+---
+
+## 9. Busca full-text
+
+A busca sobre achados e biblioteca usa FTS5 quando disponível, em migration separada e opcional,
+com degradação para `LIKE` com índice auxiliar quando o driver não trouxer a extensão compilada.
+A disponibilidade de FTS5 no driver puro Go escolhido precisa ser confirmada no spike inicial;
+tratar isso como certo e descobrir o contrário na metade da implementação seria caro.
+
+O índice cobre título e campos client_facing. Campos `internal_only` **não** entram no índice
+consultável pelo portal, e a maneira mais simples de garantir isso é manter dois índices separados
+em vez de filtrar na consulta.
+
+---
+
+## 10. O que ainda não está no schema
+
+**Versionamento de framework por engajamento.** Quando o catálogo semente evoluir, engajamentos
+antigos precisam continuar coerentes com a versão que adotaram. `framework.version` hoje é
+descritivo. A resolução provável é uma coluna de versão em `engagement_framework` mais um modelo de
+revisão do catálogo, e é migração, não ajuste.
+
+**Comentários e interação do cliente.** Fora da v1 por decisão de escopo.
+
+**Rotação de chave.** Fora da v1, declarado no README. Quando entrar, exige uma tabela de gerações
+de chave e reencriptação em lote.
+
+**Notificações.** Não há tabela porque não há funcionalidade. O escalonamento automático de reteste
+foi adiado justamente por depender disso.
