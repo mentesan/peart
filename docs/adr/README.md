@@ -26,3 +26,4 @@ abaixo, leia o ADR correspondente.
 | [0012](0012-markdown-restrito-como-formato-de-conteudo.md) | Markdown restrito como formato de conteúdo | Aceito |
 | [0013](0013-estado-de-verificacao-derivado.md) | Estado de verificação derivado e armazenado | Aceito |
 | [0014](0014-frontend-lit-sem-build.md) | Front-end em Lit, sem build e sem página única | Aceito |
+| [0015](0015-transacao-por-arquivo-com-excecao-de-pragma.md) | Uma transação por arquivo de migration, com exceção nomeada para o pragma de chave estrangeira | Aceito |
