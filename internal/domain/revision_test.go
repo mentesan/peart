@@ -194,3 +194,148 @@ func TestFindingSnapshotHasNoInternalOnlyField(t *testing.T) {
 		}
 	}
 }
+
+// TestFindingSnapshotFieldsAllHaveJSONTags is what makes jsonFieldName's panic path
+// unreachable in practice: every field of the struct is checked mechanically, once, here, rather
+// than trusted by inspection.
+func TestFindingSnapshotFieldsAllHaveJSONTags(t *testing.T) {
+	typ := reflect.TypeOf(FindingSnapshot{})
+	for i := 0; i < typ.NumField(); i++ {
+		field := typ.Field(i)
+		tag := field.Tag.Get("json")
+		if tag == "" {
+			t.Errorf("FindingSnapshot.%s has no json tag", field.Name)
+		}
+	}
+}
+
+func TestDiffNoChanges(t *testing.T) {
+	a := sampleSnapshot()
+	b := sampleSnapshot()
+
+	got := Diff(a, b)
+	if len(got) != 0 {
+		t.Errorf("Diff on two identical snapshots = %v, want none", got)
+	}
+}
+
+func TestDiffFieldChanged(t *testing.T) {
+	a := sampleSnapshot()
+	b := sampleSnapshot()
+	b.Recommendation = "Usar ORM com parâmetros vinculados em toda consulta, sem exceção."
+
+	got := Diff(a, b)
+	want := []string{"recommendation"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff() = %v, want %v", got, want)
+	}
+}
+
+func TestDiffFieldEmptied(t *testing.T) {
+	a := sampleSnapshot()
+	b := sampleSnapshot()
+	b.DeepeningImpact = ""
+
+	got := Diff(a, b)
+	want := []string{"deepening_impact"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff() = %v, want %v", got, want)
+	}
+}
+
+func TestDiffFieldFilledForTheFirstTime(t *testing.T) {
+	a := sampleSnapshot()
+	a.DefenseNote = ""
+	b := sampleSnapshot()
+	b.DefenseNote = "O time de desenvolvimento contesta a severidade, alegando WAF em produção."
+
+	got := Diff(a, b)
+	want := []string{"defense_note"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff() = %v, want %v", got, want)
+	}
+}
+
+// TestDiffFieldFilledForTheFirstTimePointer covers the other shape "filled for the first time"
+// takes in this struct: a pointer field going from nil to set, not a string going from "" to
+// something. The two are different zero values in Go and worth proving separately.
+func TestDiffFieldFilledForTheFirstTimePointer(t *testing.T) {
+	a := sampleSnapshot()
+	a.SeverityAdjusted = nil
+	a.SeverityAdjustReason = ""
+	b := sampleSnapshot()
+	adjusted := SeverityMedium
+	b.SeverityAdjusted = &adjusted
+	b.SeverityAdjustReason = "Aceito com controle compensatório."
+
+	got := Diff(a, b)
+	want := []string{"severity_adjust_reason", "severity_adjusted"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff() = %v, want %v", got, want)
+	}
+}
+
+func TestDiffMultipleFieldsSortedAlphabetically(t *testing.T) {
+	a := sampleSnapshot()
+	b := sampleSnapshot()
+	b.Title = "Injeção de SQL cega no parâmetro de busca"
+	b.Severity = SeverityHigh
+	b.AssetID = "asset-2"
+
+	got := Diff(a, b)
+	want := []string{"asset_id", "severity", "title"} // alphabetical, not edit order
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff() = %v, want %v (sorted alphabetically)", got, want)
+	}
+}
+
+// TestDiffIgnoresMappingOrderOnly matches the same rule Canonical follows: two snapshots whose
+// Mappings list the same taxonomy entries in a different order describe the same content, because
+// a database query without an explicit ORDER BY is not guaranteed to return rows the same way
+// twice, and that is not a content change a pentester made.
+func TestDiffIgnoresMappingOrderOnly(t *testing.T) {
+	a := sampleSnapshot()
+	b := sampleSnapshot()
+	b.Mappings = []FindingMapping{
+		{Taxonomy: "owasp", Code: "A03:2021", Label: "Injection"},
+		{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"},
+	}
+
+	got := Diff(a, b)
+	if len(got) != 0 {
+		t.Errorf("Diff() = %v, want none: only Mappings order differs", got)
+	}
+}
+
+// TestDiffDetectsMappingContentChange is the counterpart to the order-only test: an actual
+// addition to Mappings must be reported, under the field name "mappings", not one entry per tag.
+func TestDiffDetectsMappingContentChange(t *testing.T) {
+	a := sampleSnapshot()
+	b := sampleSnapshot()
+	b.Mappings = append(append([]FindingMapping(nil), a.Mappings...),
+		FindingMapping{Taxonomy: "capec", Code: "CAPEC-66", Label: "SQL Injection"})
+
+	got := Diff(a, b)
+	want := []string{"mappings"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff() = %v, want %v", got, want)
+	}
+}
+
+// TestDiffUsesAPIContractNamesNotGoFieldNames is the requirement stated in the task's own words:
+// the names returned are the ones api/openapi.yaml's Finding schema uses, because that is the
+// contract the interface renders, not this package's Go identifiers or the database's column
+// names, which happen to agree here except in casing and are not the reason these strings exist.
+func TestDiffUsesAPIContractNamesNotGoFieldNames(t *testing.T) {
+	a := sampleSnapshot()
+	b := sampleSnapshot()
+	vector := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:L"
+	b.CVSSVector = &vector
+
+	got := Diff(a, b)
+	want := []string{"cvss_vector"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Diff() = %v, want %v (the api/openapi.yaml field name, not \"CVSSVector\")",
+			got, want)
+	}
+}

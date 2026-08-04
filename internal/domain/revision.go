@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
+	"strings"
 )
 
 // FindingSnapshot is the immutable content a publication freezes into finding_revision.snapshot:
@@ -35,49 +37,70 @@ import (
 //     document does not say.
 //   - library_item_id, library_item_version: recorded for statistics and optional update offers
 //     per docs/data-model.md invariant 7, never documented as client_facing.
+//
+// Every field carries a json tag matching its name in the Finding schema of api/openapi.yaml, not
+// a casing convention this file invented: Canonical and Diff both read those tags, so the two
+// functions can never disagree with each other, or with the API, about what a field is called.
 type FindingSnapshot struct {
-	DisplayID string
-	AssetID   string
+	DisplayID string `json:"display_id"`
+	AssetID   string `json:"asset_id"`
 
-	Title    string
-	Class    FindingClass
-	Severity Severity
+	Title    string       `json:"title"`
+	Class    FindingClass `json:"class"`
+	Severity Severity     `json:"severity"`
 
-	SeverityAdjusted     *Severity
-	SeverityAdjustReason string
+	SeverityAdjusted     *Severity `json:"severity_adjusted"`
+	SeverityAdjustReason string    `json:"severity_adjust_reason"`
 
-	CVSSVector *string
-	CVSSScore  *float64
+	CVSSVector *string  `json:"cvss_vector"`
+	CVSSScore  *float64 `json:"cvss_score"`
 
-	ExecutiveSummary     string
-	TechnicalDescription string
-	Recommendation       string
-	DefenseNote          string
-	DeepeningImpact      string
-	ChainNote            string
+	ExecutiveSummary     string `json:"executive_summary"`
+	TechnicalDescription string `json:"technical_description"`
+	Recommendation       string `json:"recommendation"`
+	DefenseNote          string `json:"defense_note"`
+	DeepeningImpact      string `json:"deepening_impact"`
+	ChainNote            string `json:"chain_note"`
 
 	// RemediationDueOn is YYYY-MM-DD, matching the TEXT date convention in docs/data-model.md
 	// section 1, rather than time.Time: this field is a date without a time of day, and giving it
 	// a type that carries a time and a location would invite exactly the kind of ambiguity a
 	// canonical representation exists to remove.
-	RemediationDueOn *string
+	RemediationDueOn *string `json:"remediation_due_on"`
 
-	Mappings []FindingMapping
+	Mappings []FindingMapping `json:"mappings"`
 }
 
 // FindingMapping is one CWE, OWASP, CAPEC or other taxonomy entry attached to a finding, matching
 // a row of finding_mapping. It is client_facing per docs/prd.md section 4.2.
 type FindingMapping struct {
-	Taxonomy string
-	Code     string
-	Label    string
+	Taxonomy string `json:"taxonomy"`
+	Code     string `json:"code"`
+	Label    string `json:"label"`
+}
+
+// sortedMappings returns a copy of s with Mappings sorted by (Taxonomy, Code), leaving s itself
+// untouched. Canonical and Diff both call this, so the two can never disagree about what counts
+// as "the same set of mappings in a different order": a database query without an explicit
+// ORDER BY is not guaranteed to return rows the same way twice, and neither function may treat
+// that as a content change.
+func (s FindingSnapshot) sortedMappings() FindingSnapshot {
+	sorted := s
+	sorted.Mappings = append([]FindingMapping(nil), s.Mappings...)
+	sort.Slice(sorted.Mappings, func(i, j int) bool {
+		a, b := sorted.Mappings[i], sorted.Mappings[j]
+		if a.Taxonomy != b.Taxonomy {
+			return a.Taxonomy < b.Taxonomy
+		}
+		return a.Code < b.Code
+	})
+	return sorted
 }
 
 // Canonical returns the deterministic JSON encoding of s. The same semantic content always
 // produces the same bytes:
 //
-//   - Mappings is sorted by (Taxonomy, Code) before encoding, regardless of the order the caller
-//     assembled it in or the order a query without an explicit ORDER BY happened to return.
+//   - Mappings is sorted by (Taxonomy, Code) before encoding; see sortedMappings.
 //   - Struct field order is fixed at compile time, so encoding never depends on map iteration
 //     order; there is no map anywhere in this type for exactly that reason.
 //   - HTML escaping is off. The default would rewrite "<" to "<", which round-trips
@@ -88,20 +111,10 @@ type FindingMapping struct {
 // compares against the previous revision to decide whether to skip creating a new one; see
 // docs/data-model.md section 4.1. Instability here is a duplicate revision in production.
 func (s FindingSnapshot) Canonical() ([]byte, error) {
-	sorted := s
-	sorted.Mappings = append([]FindingMapping(nil), s.Mappings...)
-	sort.Slice(sorted.Mappings, func(i, j int) bool {
-		a, b := sorted.Mappings[i], sorted.Mappings[j]
-		if a.Taxonomy != b.Taxonomy {
-			return a.Taxonomy < b.Taxonomy
-		}
-		return a.Code < b.Code
-	})
-
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(sorted); err != nil {
+	if err := enc.Encode(s.sortedMappings()); err != nil {
 		return nil, fmt.Errorf("domain: canonicalize finding snapshot: %w", err)
 	}
 	// Encode always appends a trailing newline; trim it so Canonical is exactly the represented
@@ -118,4 +131,40 @@ func (s FindingSnapshot) Hash() (string, error) {
 	}
 	sum := sha256.Sum256(canonical)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// Diff returns the sorted API field names, per the Finding schema of api/openapi.yaml, of every
+// field that differs between the previous revision's snapshot and the new one. This is what the
+// interface shows after a publish; nobody types this summary, because docs/prd.md section 5.2 is
+// explicit that a hand-written one degrades to "adjustments" within weeks under deadline pressure.
+//
+// Mappings order alone is never a difference, matching Canonical: two snapshots whose mappings
+// differ only in the order a query happened to return them describe the same content.
+func Diff(previous, next FindingSnapshot) []string {
+	a := previous.sortedMappings()
+	b := next.sortedMappings()
+
+	va, vb := reflect.ValueOf(a), reflect.ValueOf(b)
+	t := va.Type()
+
+	var changed []string
+	for i := 0; i < t.NumField(); i++ {
+		if !reflect.DeepEqual(va.Field(i).Interface(), vb.Field(i).Interface()) {
+			changed = append(changed, jsonFieldName(t.Field(i)))
+		}
+	}
+
+	sort.Strings(changed)
+	return changed
+}
+
+// jsonFieldName returns the name from f's json tag. FindingSnapshot's own tests verify every
+// field carries one; this only panics if that ever stops being true, which is a bug in this file
+// caught by a compile-time-fixed struct definition, never a condition a caller's data can trigger.
+func jsonFieldName(f reflect.StructField) string {
+	tag, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	if tag == "" {
+		panic(fmt.Sprintf("domain: field %s of FindingSnapshot has no json tag", f.Name))
+	}
+	return tag
 }
