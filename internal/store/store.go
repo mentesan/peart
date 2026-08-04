@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // ErrNotFound is returned by a scoped lookup whose scope and filter matched no row. Store methods
@@ -17,13 +19,16 @@ var ErrNotFound = errors.New("store: not found")
 // to reach the database directly: "nenhuma query existe fora deste pacote" is a property Go's own
 // visibility rules enforce, not a convention that relies on nobody breaking it.
 type Store struct {
-	db *sql.DB
+	db  *sql.DB
+	ids *domain.IDGenerator
 }
 
 // New returns a Store backed by db, which is expected to already have come from Open or
-// OpenReadOnly so the pragmas docs/data-model.md section 2 requires are in effect.
+// OpenReadOnly so the pragmas docs/data-model.md section 2 requires are in effect. It owns one
+// IDGenerator for the lifetime of the Store, per domain.IDGenerator's own rule against hiding
+// mutable state behind a package-level variable: it is constructed once, here, and never again.
 func New(db *sql.DB) *Store {
-	return &Store{db: db}
+	return &Store{db: db, ids: domain.NewIDGenerator()}
 }
 
 // querier is satisfied by both *sql.DB and *sql.Tx, so a query helper, or a future store method

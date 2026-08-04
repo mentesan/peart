@@ -1,0 +1,540 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
+)
+
+func newTestStoreWithSchema(t *testing.T) *Store {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "peart.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, db) })
+	if err := Migrate(context.Background(), db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	return New(db)
+}
+
+func mustCreateClient(t *testing.T, s *Store) Client {
+	t.Helper()
+	c, err := s.CreateClient(context.Background(), ClientInput{
+		LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	return c
+}
+
+func mustCreateEngagement(t *testing.T, s *Store, clientID string) Engagement {
+	t.Helper()
+	e, err := s.CreateEngagement(context.Background(), EngagementInput{
+		ClientID: clientID, Title: "Test engagement",
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	return e
+}
+
+func mustCreateAsset(t *testing.T, s *Store, engagementID string) Asset {
+	t.Helper()
+	a, err := s.CreateAsset(context.Background(), engagementID, AssetInput{
+		Name: "Website", Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	return a
+}
+
+// insertRawFinding writes a minimal finding row directly, bypassing the store: Task 2.5 is what
+// gives finding its own CRUD, but Task 2.4 still needs a finding to exist for two of its own
+// tests -- that asset deletion is refused while one references it, and that engagement deletion
+// cascades down to it.
+func insertRawFinding(t *testing.T, s *Store, id, engagementID, assetID, displayID string) {
+	t.Helper()
+	now := formatTime(time.Now().UTC())
+	_, err := s.db.ExecContext(context.Background(), `
+		INSERT INTO finding (id, engagement_id, asset_id, seq, display_id, title, severity, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, engagementID, assetID, 1, displayID, "Test finding", "high", now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert raw finding: %v", err)
+	}
+}
+
+func countRows(t *testing.T, s *Store, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRowContext(context.Background(), query, args...).Scan(&n); err != nil {
+		t.Fatalf("count query %q: %v", query, err)
+	}
+	return n
+}
+
+// ---------------------------------------------------------------------------
+// Client
+// ---------------------------------------------------------------------------
+
+func TestClientCRUD(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	c, err := s.CreateClient(ctx, ClientInput{
+		LegalName: "Acme S.A.", DisplayName: "Acme", Notes: "some notes", IsActive: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	if c.ID == "" {
+		t.Fatal("CreateClient returned an empty id")
+	}
+
+	got, err := s.GetClient(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("GetClient: %v", err)
+	}
+	if got != c {
+		t.Errorf("GetClient = %+v, want %+v", got, c)
+	}
+
+	list, err := s.ListClients(ctx)
+	if err != nil {
+		t.Fatalf("ListClients: %v", err)
+	}
+	if len(list) != 1 || list[0] != c {
+		t.Errorf("ListClients = %+v, want [%+v]", list, c)
+	}
+
+	updated, err := s.UpdateClient(ctx, c.ID, ClientInput{
+		LegalName: "Acme SA", DisplayName: "Acme Corp", Notes: "updated", IsActive: false,
+	})
+	if err != nil {
+		t.Fatalf("UpdateClient: %v", err)
+	}
+	if updated.LegalName != "Acme SA" || updated.DisplayName != "Acme Corp" || updated.IsActive {
+		t.Errorf("UpdateClient did not apply: %+v", updated)
+	}
+	if updated.ID != c.ID {
+		t.Errorf("UpdateClient changed the id from %q to %q", c.ID, updated.ID)
+	}
+}
+
+func TestGetClientNotFound(t *testing.T) {
+	s := newTestStoreWithSchema(t)
+	_, err := s.GetClient(context.Background(), "does-not-exist")
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetClient error = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDeleteClientRefusedWithLiveEngagement is the first of Task 2.4's two named tests: deleting a
+// client that still has an engagement must be refused, not silently cascade or orphan the
+// engagement's client_id.
+func TestDeleteClientRefusedWithLiveEngagement(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	mustCreateEngagement(t, s, c.ID)
+
+	err := s.DeleteClient(ctx, c.ID)
+	if !errors.Is(err, ErrClientHasEngagements) {
+		t.Fatalf("DeleteClient error = %v, want ErrClientHasEngagements", err)
+	}
+
+	if _, err := s.GetClient(ctx, c.ID); err != nil {
+		t.Errorf("client is gone despite the refused delete: GetClient: %v", err)
+	}
+}
+
+func TestDeleteClientSucceedsWithoutEngagements(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+
+	if err := s.DeleteClient(ctx, c.ID); err != nil {
+		t.Fatalf("DeleteClient: %v", err)
+	}
+	if _, err := s.GetClient(ctx, c.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetClient after delete = %v, want ErrNotFound", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Client contacts
+// ---------------------------------------------------------------------------
+
+func TestReplaceClientContacts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+
+	email := "alice@example.com"
+	contacts, err := s.ReplaceClientContacts(ctx, c.ID, []ClientContactInput{
+		{Name: "Alice", Email: &email, IsAuthorizer: true},
+		{Name: "Bob"},
+	})
+	if err != nil {
+		t.Fatalf("ReplaceClientContacts: %v", err)
+	}
+	if len(contacts) != 2 {
+		t.Fatalf("ReplaceClientContacts returned %d contacts, want 2", len(contacts))
+	}
+
+	got, err := s.ListClientContacts(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("ListClientContacts: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("ListClientContacts = %d, want 2", len(got))
+	}
+
+	// Replacing again with a single contact must remove the previous two, not add to them.
+	contacts2, err := s.ReplaceClientContacts(ctx, c.ID, []ClientContactInput{{Name: "Carol"}})
+	if err != nil {
+		t.Fatalf("second ReplaceClientContacts: %v", err)
+	}
+	if len(contacts2) != 1 || contacts2[0].Name != "Carol" {
+		t.Fatalf("second ReplaceClientContacts = %+v, want a single Carol", contacts2)
+	}
+
+	got2, err := s.ListClientContacts(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got2) != 1 {
+		t.Errorf("contacts after replace = %d, want 1: the old two must be gone, not accumulated", len(got2))
+	}
+}
+
+func TestReplaceClientContactsClientNotFound(t *testing.T) {
+	_, err := newTestStoreWithSchema(t).ReplaceClientContacts(
+		context.Background(), "does-not-exist", []ClientContactInput{{Name: "X"}})
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("ReplaceClientContacts error = %v, want ErrNotFound", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Engagement
+// ---------------------------------------------------------------------------
+
+func TestCreateEngagementAssignsSequentialCode(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+
+	e1, err := s.CreateEngagement(ctx, EngagementInput{ClientID: c.ID, Title: "First"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	e2, err := s.CreateEngagement(ctx, EngagementInput{ClientID: c.ID, Title: "Second"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+
+	year := time.Now().UTC().Year()
+	if want := domain.EngagementCode(year, 1); e1.Code != want {
+		t.Errorf("e1.Code = %q, want %q", e1.Code, want)
+	}
+	if want := domain.EngagementCode(year, 2); e2.Code != want {
+		t.Errorf("e2.Code = %q, want %q", e2.Code, want)
+	}
+}
+
+// TestEngagementCodeNeverReusedAfterDelete proves the counter backing CreateEngagement's code
+// comes from app_setting, not from counting existing rows: a COUNT(*)-based sequence would hand
+// the deleted engagement's number to the next one created, and docs/prd.md section 4.3 is explicit
+// that a code is immutable forever, including after neighbouring rows are deleted.
+func TestEngagementCodeNeverReusedAfterDelete(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+
+	first := mustCreateEngagement(t, s, c.ID)
+	if err := s.DeleteEngagement(ctx, first.ID); err != nil {
+		t.Fatalf("DeleteEngagement: %v", err)
+	}
+
+	second := mustCreateEngagement(t, s, c.ID)
+	if second.Code == first.Code {
+		t.Errorf("second engagement reused code %q after the first engagement using it was deleted", first.Code)
+	}
+}
+
+// TestUpdateEngagementCodeIsImmutable is the second invariant Task 2.4 names explicitly: no update
+// path may change engagement.code.
+func TestUpdateEngagementCodeIsImmutable(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	updated, err := s.UpdateEngagement(ctx, e.ID, EngagementInput{
+		ClientID: c.ID, Title: "Renamed", Status: domain.EngagementInProgress,
+	})
+	if err != nil {
+		t.Fatalf("UpdateEngagement: %v", err)
+	}
+	if updated.Code != e.Code {
+		t.Errorf("UpdateEngagement returned code %q, want the original %q", updated.Code, e.Code)
+	}
+
+	reloaded, err := s.GetEngagement(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Code != e.Code {
+		t.Errorf("stored engagement code is %q after update, want the original %q", reloaded.Code, e.Code)
+	}
+	if reloaded.Title != "Renamed" {
+		t.Errorf("UpdateEngagement did not apply: title = %q", reloaded.Title)
+	}
+}
+
+func TestEngagementSourceIPsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+
+	e, err := s.CreateEngagement(ctx, EngagementInput{
+		ClientID: c.ID, Title: "T", SourceIPs: []string{"203.0.113.5", "203.0.113.6"},
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	if len(e.SourceIPs) != 2 {
+		t.Fatalf("CreateEngagement SourceIPs = %v, want 2 addresses", e.SourceIPs)
+	}
+
+	reloaded, err := s.GetEngagement(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reloaded.SourceIPs) != 2 {
+		t.Fatalf("GetEngagement SourceIPs = %v, want 2 addresses", reloaded.SourceIPs)
+	}
+
+	updated, err := s.UpdateEngagement(ctx, e.ID, EngagementInput{
+		ClientID: c.ID, Title: "T", Status: e.Status, SourceIPs: []string{"198.51.100.1"},
+	})
+	if err != nil {
+		t.Fatalf("UpdateEngagement: %v", err)
+	}
+	if len(updated.SourceIPs) != 1 || updated.SourceIPs[0] != "198.51.100.1" {
+		t.Errorf("UpdateEngagement SourceIPs = %v, want [198.51.100.1]: the old set must be replaced, not merged", updated.SourceIPs)
+	}
+}
+
+func TestListEngagementsFilter(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c1 := mustCreateClient(t, s)
+	c2 := mustCreateClient(t, s)
+	mustCreateEngagement(t, s, c1.ID)
+	mustCreateEngagement(t, s, c2.ID)
+
+	all, err := s.ListEngagements(ctx, EngagementFilter{})
+	if err != nil {
+		t.Fatalf("ListEngagements: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("ListEngagements(no filter) = %d, want 2", len(all))
+	}
+
+	filtered, err := s.ListEngagements(ctx, EngagementFilter{ClientID: c1.ID})
+	if err != nil {
+		t.Fatalf("ListEngagements(client filter): %v", err)
+	}
+	if len(filtered) != 1 || filtered[0].ClientID != c1.ID {
+		t.Errorf("ListEngagements(client filter) = %+v, want one engagement of %s", filtered, c1.ID)
+	}
+}
+
+func TestGetEngagementNotFound(t *testing.T) {
+	_, err := newTestStoreWithSchema(t).GetEngagement(context.Background(), "does-not-exist")
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetEngagement error = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDeleteEngagementCascades is the second of Task 2.4's two named tests: deleting an engagement
+// must cascade through the content tree beneath it. It builds one level deeper than Task 2.4 owns
+// -- finding, finding_revision and evidence do not get their own store methods until later tasks
+// -- specifically to prove the cascade is not limited to the one table (asset) this task's own
+// CRUD happens to cover.
+func TestDeleteEngagementCascades(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e, err := s.CreateEngagement(ctx, EngagementInput{
+		ClientID: c.ID, Title: "T", SourceIPs: []string{"203.0.113.5"},
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a := mustCreateAsset(t, s, e.ID)
+
+	now := formatTime(time.Now().UTC())
+	const findingID, revisionID, evidenceID = "find1", "rev1", "ev1"
+
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO finding (id, engagement_id, asset_id, seq, display_id, title, severity, created_at, updated_at)
+		VALUES (?, ?, ?, 1, ?, 'Test finding', 'high', ?, ?)`,
+		findingID, e.ID, a.ID, e.Code+"-01", now, now,
+	); err != nil {
+		t.Fatalf("insert finding: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO finding_revision (id, finding_id, number, snapshot, content_hash, created_at)
+		VALUES (?, ?, 1, '{}', 'hash', ?)`,
+		revisionID, findingID, now,
+	); err != nil {
+		t.Fatalf("insert finding_revision: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO evidence (id, engagement_id, finding_id, kind, mime, storage_path, size_bytes, sha256, created_at)
+		VALUES (?, ?, ?, 'image', 'image/png', 'x.png', 10, 'deadbeef', ?)`,
+		evidenceID, e.ID, findingID, now,
+	); err != nil {
+		t.Fatalf("insert evidence: %v", err)
+	}
+
+	if err := s.DeleteEngagement(ctx, e.ID); err != nil {
+		t.Fatalf("DeleteEngagement: %v", err)
+	}
+
+	if n := countRows(t, s, `SELECT count(*) FROM engagement WHERE id = ?`, e.ID); n != 0 {
+		t.Error("the engagement row itself survives DeleteEngagement")
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM engagement_source_ip WHERE engagement_id = ?`, e.ID); n != 0 {
+		t.Error("engagement_source_ip rows survive DeleteEngagement")
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM asset WHERE id = ?`, a.ID); n != 0 {
+		t.Error("the asset survives DeleteEngagement")
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM finding WHERE id = ?`, findingID); n != 0 {
+		t.Error("the finding survives DeleteEngagement")
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM finding_revision WHERE id = ?`, revisionID); n != 0 {
+		t.Error("the finding_revision survives DeleteEngagement")
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM evidence WHERE id = ?`, evidenceID); n != 0 {
+		t.Error("the evidence survives DeleteEngagement")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Asset
+// ---------------------------------------------------------------------------
+
+func TestAssetCRUD(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	a, err := s.CreateAsset(ctx, e.ID, AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+
+	got, err := s.GetAsset(ctx, e.ID, a.ID)
+	if err != nil {
+		t.Fatalf("GetAsset: %v", err)
+	}
+	if got != a {
+		t.Errorf("GetAsset = %+v, want %+v", got, a)
+	}
+
+	list, err := s.ListAssets(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("ListAssets: %v", err)
+	}
+	if len(list) != 1 || list[0] != a {
+		t.Errorf("ListAssets = %+v, want [%+v]", list, a)
+	}
+
+	updated, err := s.UpdateAsset(ctx, e.ID, a.ID, AssetInput{
+		Name: "API", Kind: domain.AssetKindAPI, TestType: a.TestType,
+	})
+	if err != nil {
+		t.Fatalf("UpdateAsset: %v", err)
+	}
+	if updated.Name != "API" || updated.Kind != domain.AssetKindAPI {
+		t.Errorf("UpdateAsset did not apply: %+v", updated)
+	}
+}
+
+func TestCreateAssetEngagementNotFound(t *testing.T) {
+	_, err := newTestStoreWithSchema(t).CreateAsset(
+		context.Background(), "does-not-exist", AssetInput{Name: "X", Kind: domain.AssetKindWebApp})
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("CreateAsset error = %v, want ErrNotFound", err)
+	}
+}
+
+// TestGetAssetWrongEngagementScope proves the belonging check, not just the existence check: an
+// asset that is real, but under a different engagement than the one claimed, must be reported
+// identically to an asset that does not exist, per CLAUDE.md's rule that a foreign key alone
+// guarantees existence, never that the caller's claimed scope is the right one.
+func TestGetAssetWrongEngagementScope(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e1.ID)
+
+	_, err := s.GetAsset(ctx, e2.ID, a.ID)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetAsset with the wrong engagement scope = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDeleteAssetSucceedsWithoutFindings(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+
+	if err := s.DeleteAsset(ctx, e.ID, a.ID); err != nil {
+		t.Fatalf("DeleteAsset: %v", err)
+	}
+	if _, err := s.GetAsset(ctx, e.ID, a.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetAsset after delete = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDeleteAssetRefusedWithFindings checks the guard the OpenAPI contract documents in prose
+// ("refused while the asset still has findings, which would be orphaned by the cascade"):
+// asset.id -> finding.asset_id is ON DELETE CASCADE, not RESTRICT, so nothing at the schema level
+// stops this delete on its own -- the check has to live here.
+func TestDeleteAssetRefusedWithFindings(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	insertRawFinding(t, s, "find1", e.ID, a.ID, e.Code+"-01")
+
+	err := s.DeleteAsset(ctx, e.ID, a.ID)
+	if !errors.Is(err, ErrAssetHasFindings) {
+		t.Fatalf("DeleteAsset error = %v, want ErrAssetHasFindings", err)
+	}
+	if _, err := s.GetAsset(ctx, e.ID, a.ID); err != nil {
+		t.Errorf("asset is gone despite the refused delete: GetAsset: %v", err)
+	}
+}
