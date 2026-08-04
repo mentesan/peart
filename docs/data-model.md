@@ -200,6 +200,15 @@ excluído. A sequência é preenchida com zero à esquerda até dois dígitos po
 teto de 99 achados por engajamento**, e não há `CHECK` sugerindo um. Não é coluna gerada porque depende de outra tabela. É imutável para sempre: é
 a referência que o cliente usa em e-mail e em reunião, e renumerar quebra a comunicação.
 
+O mesmo raciocínio vale um nível acima, para `engagement.code`. A PRD seção 4.3 fixa o formato
+`<ANO>-<SEQ>` com o exemplo `2026-014`, mas não fixava a largura da sequência por escrito. A
+tarefa 1.3 decidiu: preenchida com zero à esquerda até três dígitos, seguindo o exemplo
+(`2026-014`), crescendo além disso sem truncar quando um ano tiver mais de 999 engajamentos
+(`2026-1000`). Mesma garantia do `display_id`: `%03d` só adiciona zero à esquerda, nunca descarta
+dígito, então não há colisão nem ambiguidade ao cruzar a fronteira. `internal/domain.EngagementCode`
+só formata; quem decide o próximo número da sequência é `internal/store` (tarefa 2.4), lendo o
+contador do ano corrente, que é consulta ao banco e por isso não pertence ao pacote de domínio.
+
 **A lista de campos alterados** entre publicações é o diff entre os snapshots das duas últimas
 revisões, calculado sob demanda. Não existe coluna nem tabela para ela. O rascunho original da PRD
 previa um resumo digitado pelo pentester, eliminado porque degrada para "ajustes" em poucas semanas

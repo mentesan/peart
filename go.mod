@@ -9,6 +9,12 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 )
 
+// Primary key generation. Hand rolling the monotonic entropy source that guarantees lexicographic
+// order for two ULIDs minted in the same millisecond is exactly the kind of caseiro construction
+// CLAUDE.md warns against for crypto, and the same reasoning applies here: this is a solved
+// problem with a well-tested library, not one worth re-solving. Pure Go, no CGO.
+require github.com/oklog/ulid/v2 v2.1.2
+
 // Test only. The corpus suite parses rendered output the way a browser would, instead of matching
 // patterns against it: a string check for an event handler attribute fires on correctly escaped
 // text and would fail a working implementation.
