@@ -14,12 +14,24 @@ require (
 // per-connection pragma shorthand internal/store/db.go relies on.
 require modernc.org/sqlite v1.56.0
 
+// File and backup encryption, ADR 0008 and docs/security.md section 7.2 by name: "use uma
+// construção de fluxo já revisada pela comunidade em vez de encadear AES-GCM à mão... a biblioteca
+// age cobre o caso de arquivo e o de backup com a mesma dependência." Pure Go, no CGO. The
+// installation's master identity (task 3.1) is generated as age's HybridIdentity, not the older
+// X25519Identity: the library's own doc comment now calls Hybrid "the standard age private key"
+// and X25519 "the standard pre-quantum" one, and a master identity that every engagement's key is
+// ultimately wrapped by is exactly the kind of long-lived secret worth the post-quantum margin,
+// with no compatibility cost since this is a new installation with no existing age files to read.
+require filippo.io/age v1.3.1
+
 require (
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	golang.org/x/crypto v0.45.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 	modernc.org/libc v1.74.4 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
@@ -35,7 +47,7 @@ require github.com/oklog/ulid/v2 v2.1.2
 // Test only. The corpus suite parses rendered output the way a browser would, instead of matching
 // patterns against it: a string check for an event handler attribute fires on correctly escaped
 // text and would fail a working implementation.
-require golang.org/x/net v0.33.0
+require golang.org/x/net v0.47.0
 
 // Versions above are placeholders to be resolved by `go mod tidy`. Every one of them is a
 // dependency of a security product, so each addition needs justification in the PR.

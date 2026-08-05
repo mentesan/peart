@@ -21,6 +21,8 @@ func main() {
 		fmt.Println("peart " + version)
 	case "fsck":
 		os.Exit(cmdFsck(os.Args[2:]))
+	case "export-key":
+		os.Exit(cmdExportKey(os.Args[2:]))
 	default:
 		fmt.Fprintf(os.Stderr, "peart: unknown command %q\n", os.Args[1])
 		os.Exit(2)
