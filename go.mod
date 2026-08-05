@@ -24,6 +24,15 @@ require modernc.org/sqlite v1.56.0
 // with no compatibility cost since this is a new installation with no existing age files to read.
 require filippo.io/age v1.3.1
 
+// Image decoding for the ingestion pipeline, docs/security.md section 5 steps 2 through 5: the
+// image's real dimensions have to be read from its header, and the image itself decoded and
+// reencoded, for every format the allowlist accepts. Go's standard library decodes and encodes PNG
+// and JPEG but has no WebP support at all. This is the Go team's own image codec collection, pure
+// Go, no CGO, adding only a WebP decoder. It does not add a WebP encoder -- none of the maintained
+// pure-Go options do -- so task 3.4 reencodes an ingested WebP image to PNG rather than back to
+// WebP; internal/evidence/ingest.go's ingestImage has the full reasoning.
+require golang.org/x/image v0.44.0
+
 require (
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
