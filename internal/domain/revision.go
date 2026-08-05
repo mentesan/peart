@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
@@ -69,6 +70,39 @@ type FindingSnapshot struct {
 	RemediationDueOn *string `json:"remediation_due_on"`
 
 	Mappings []FindingMapping `json:"mappings"`
+}
+
+// ErrIncompleteSnapshot means a FindingSnapshot is missing a field docs/prd.md section 4.2 marks
+// Obrigatório: title, executive summary, technical description, or recommendation. DisplayID,
+// AssetID, Class and Severity are Obrigatório too, but each is already guaranteed non-empty by a
+// schema constraint (a NOT NULL foreign key, or a CHECK enumerating the valid values) before a
+// FindingSnapshot is ever built from a stored row, so checking them again here could never catch
+// anything a caller's data could actually trigger.
+var ErrIncompleteSnapshot = errors.New("domain: finding snapshot is missing a required field")
+
+// Validate reports ErrIncompleteSnapshot, naming which fields are empty, if s is missing content
+// docs/prd.md section 4.2 requires before a finding may be published. Publish (internal/store) runs
+// this before computing the canonical hash or writing anything, per docs/ux-flows.md section 5: "a
+// validação roda antes de qualquer escrita." An incomplete draft is refused and whatever revision
+// already existed is left exactly as it was.
+func (s FindingSnapshot) Validate() error {
+	var missing []string
+	if s.Title == "" {
+		missing = append(missing, "title")
+	}
+	if s.ExecutiveSummary == "" {
+		missing = append(missing, "executive_summary")
+	}
+	if s.TechnicalDescription == "" {
+		missing = append(missing, "technical_description")
+	}
+	if s.Recommendation == "" {
+		missing = append(missing, "recommendation")
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s", ErrIncompleteSnapshot, strings.Join(missing, ", "))
 }
 
 // FindingMapping is one CWE, OWASP, CAPEC or other taxonomy entry attached to a finding, matching

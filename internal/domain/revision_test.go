@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -337,5 +338,62 @@ func TestDiffUsesAPIContractNamesNotGoFieldNames(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Diff() = %v, want %v (the api/openapi.yaml field name, not \"CVSSVector\")",
 			got, want)
+	}
+}
+
+func TestValidateAcceptsACompleteSnapshot(t *testing.T) {
+	if err := sampleSnapshot().Validate(); err != nil {
+		t.Errorf("Validate() = %v, want nil for a complete snapshot", err)
+	}
+}
+
+// TestValidateRejectsEachEmptyRequiredField is table-driven because docs/prd.md section 4.2 names
+// four Obrigatório fields that are not already guaranteed non-empty by a schema constraint, and
+// each has to be checked, not just the first one a naive implementation might stop at.
+func TestValidateRejectsEachEmptyRequiredField(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(s *FindingSnapshot)
+		want   string
+	}{
+		{"empty title", func(s *FindingSnapshot) { s.Title = "" }, "title"},
+		{"empty executive summary", func(s *FindingSnapshot) { s.ExecutiveSummary = "" }, "executive_summary"},
+		{"empty technical description", func(s *FindingSnapshot) { s.TechnicalDescription = "" }, "technical_description"},
+		{"empty recommendation", func(s *FindingSnapshot) { s.Recommendation = "" }, "recommendation"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := sampleSnapshot()
+			tt.mutate(&s)
+
+			err := s.Validate()
+			if !errors.Is(err, ErrIncompleteSnapshot) {
+				t.Fatalf("Validate() = %v, want it to wrap ErrIncompleteSnapshot", err)
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Validate() = %q, want it to name %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// TestValidateReportsEveryMissingFieldAtOnce checks the error names all four fields together when
+// all four are empty, not just the first one found, so a pentester sees the whole list in one pass
+// instead of fixing one field at a time and re-submitting.
+func TestValidateReportsEveryMissingFieldAtOnce(t *testing.T) {
+	s := sampleSnapshot()
+	s.Title = ""
+	s.ExecutiveSummary = ""
+	s.TechnicalDescription = ""
+	s.Recommendation = ""
+
+	err := s.Validate()
+	if !errors.Is(err, ErrIncompleteSnapshot) {
+		t.Fatalf("Validate() = %v, want it to wrap ErrIncompleteSnapshot", err)
+	}
+	for _, field := range []string{"title", "executive_summary", "technical_description", "recommendation"} {
+		if !strings.Contains(err.Error(), field) {
+			t.Errorf("Validate() = %q, want it to name %q", err, field)
+		}
 	}
 }

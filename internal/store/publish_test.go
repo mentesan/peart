@@ -1,0 +1,432 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/mentesan/peart/internal/domain"
+)
+
+// completeFindingInput is a FindingInput with every field docs/prd.md section 4.2 marks
+// Obrigatório and Validate checks actually filled in, the shape a draft needs before Publish will
+// accept it.
+func completeFindingInput(assetID string) FindingInput {
+	return FindingInput{
+		AssetID:              assetID,
+		Title:                "SQL injection in login",
+		Severity:             domain.SeverityCritical,
+		ExecutiveSummary:     "The login endpoint is vulnerable to SQL injection.",
+		TechnicalDescription: "The password parameter is concatenated directly into the query.",
+		Recommendation:       "Use parameterized queries throughout.",
+	}
+}
+
+func mustCreateCompleteFinding(t *testing.T, s *Store, engagementID, assetID string) Finding {
+	t.Helper()
+	f, err := s.CreateFinding(context.Background(), engagementID, completeFindingInput(assetID), nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	return f
+}
+
+func TestPublishCreatesFirstRevision(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	result, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if !result.Created {
+		t.Fatal("Created = false, want true for a first publish")
+	}
+	if result.Revision.Number != 1 {
+		t.Errorf("Revision.Number = %d, want 1", result.Revision.Number)
+	}
+	if result.ChangedFields != nil {
+		t.Errorf("ChangedFields = %v, want nil: a first publish has nothing to diff against", result.ChangedFields)
+	}
+	if result.Finding.PublishedRevisionID == nil || *result.Finding.PublishedRevisionID != result.Revision.ID {
+		t.Errorf("Finding.PublishedRevisionID = %v, want %q", result.Finding.PublishedRevisionID, result.Revision.ID)
+	}
+	if result.Finding.HasPendingChanges {
+		t.Error("HasPendingChanges = true after a successful publish, want false")
+	}
+}
+
+// TestPublishRefusedWithEmptyRequiredFieldNeverCreatesARevision is the first half of the task's
+// first named test: a finding that has never been published, with a required field left empty,
+// must be refused, and no finding_revision row created at all.
+func TestPublishRefusedWithEmptyRequiredFieldNeverCreatesARevision(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+
+	in := completeFindingInput(a.ID)
+	in.ExecutiveSummary = ""
+	f, err := s.CreateFinding(ctx, e.ID, in, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	_, err = s.Publish(ctx, e.ID, f.ID, "", nil)
+	if !errors.Is(err, domain.ErrIncompleteSnapshot) {
+		t.Fatalf("Publish error = %v, want it to wrap domain.ErrIncompleteSnapshot", err)
+	}
+	if !strings.Contains(err.Error(), "executive_summary") {
+		t.Errorf("Publish error %q does not name the missing field", err)
+	}
+
+	if n := countRows(t, s, `SELECT count(*) FROM finding_revision WHERE finding_id = ?`, f.ID); n != 0 {
+		t.Errorf("finding_revision rows = %d, want 0: the refused publish must not create one", n)
+	}
+	reloaded, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.PublishedRevisionID != nil {
+		t.Errorf("PublishedRevisionID = %v, want nil", reloaded.PublishedRevisionID)
+	}
+}
+
+// TestPublishRefusedWithEmptyRequiredFieldLeavesPreviousRevisionIntact is the second half: once a
+// finding has a published revision, a later publish attempt with an emptied required field must be
+// refused without disturbing that existing revision or the pointer to it.
+func TestPublishRefusedWithEmptyRequiredFieldLeavesPreviousRevisionIntact(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	first, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("first Publish: %v", err)
+	}
+
+	broken := completeFindingInput(a.ID)
+	broken.Title = "Edited title"
+	broken.Recommendation = ""
+	if _, err := s.UpdateFinding(ctx, e.ID, f.ID, broken); err != nil {
+		t.Fatalf("UpdateFinding: %v", err)
+	}
+
+	_, err = s.Publish(ctx, e.ID, f.ID, "", nil)
+	if !errors.Is(err, domain.ErrIncompleteSnapshot) {
+		t.Fatalf("second Publish error = %v, want it to wrap domain.ErrIncompleteSnapshot", err)
+	}
+
+	if n := countRows(t, s, `SELECT count(*) FROM finding_revision WHERE finding_id = ?`, f.ID); n != 1 {
+		t.Errorf("finding_revision rows = %d, want 1: still just the first, successful publish", n)
+	}
+	reloaded, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.PublishedRevisionID == nil || *reloaded.PublishedRevisionID != first.Revision.ID {
+		t.Errorf("PublishedRevisionID = %v, want it still pointing at the first revision %q",
+			reloaded.PublishedRevisionID, first.Revision.ID)
+	}
+
+	stillFirst, err := scanFindingRevisionByID(ctx, s.db, first.Revision.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stillFirst.ContentHash != first.Revision.ContentHash {
+		t.Error("the first revision's content_hash changed after the refused second publish")
+	}
+}
+
+// TestPublishTwiceWithoutChangeCreatesOnlyOneRevision is the task's second named test: publishing
+// again with a canonical hash identical to the currently published revision must not create a
+// second revision, and docs/ux-flows.md section 5 asks for the caller to be told that, which is
+// PublishResult.Created.
+func TestPublishTwiceWithoutChangeCreatesOnlyOneRevision(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	first, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("first Publish: %v", err)
+	}
+	if !first.Created {
+		t.Fatal("first Publish did not create a revision")
+	}
+
+	second, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("second Publish: %v", err)
+	}
+	if second.Created {
+		t.Error("second Publish reported Created = true, want false: nothing changed")
+	}
+	if second.Revision.ID != first.Revision.ID || second.Revision.Number != first.Revision.Number {
+		t.Errorf("second Publish returned a different revision (%+v) than the first (%+v)",
+			second.Revision, first.Revision)
+	}
+
+	if n := countRows(t, s, `SELECT count(*) FROM finding_revision WHERE finding_id = ?`, f.ID); n != 1 {
+		t.Errorf("finding_revision rows = %d, want 1", n)
+	}
+}
+
+// TestPublishNoOpStillClearsPendingChanges covers the edge the task's second named test does not
+// spell out but ux-flows.md's state table implies: editing the working copy back to match what is
+// already published leaves no content difference to publish, but the working copy did change and
+// change back, so the pending indicator still needs to come down.
+func TestPublishNoOpStillClearsPendingChanges(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	if _, err := s.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("first Publish: %v", err)
+	}
+
+	// Edit away from the published content and back to it, so has_pending_changes is set, then
+	// republish with the original content restored.
+	edited := completeFindingInput(a.ID)
+	edited.Title = "Temporarily different title"
+	if _, err := s.UpdateFinding(ctx, e.ID, f.ID, edited); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := s.UpdateFinding(ctx, e.ID, f.ID, completeFindingInput(a.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !restored.HasPendingChanges {
+		t.Fatal("test setup broken: HasPendingChanges should be true after editing a published finding")
+	}
+
+	result, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if result.Created {
+		t.Error("Created = true, want false: the content matches the already published revision")
+	}
+	if result.Finding.HasPendingChanges {
+		t.Error("HasPendingChanges = true after a no-op publish, want false")
+	}
+}
+
+// TestPublishRevisionNumbersAreSequentialWithoutGaps is the task's third named criterion.
+func TestPublishRevisionNumbersAreSequentialWithoutGaps(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	var numbers []int
+	for i := 0; i < 3; i++ {
+		in := completeFindingInput(a.ID)
+		in.Title = completeFindingInput(a.ID).Title + " revision " + string(rune('A'+i))
+		if _, err := s.UpdateFinding(ctx, e.ID, f.ID, in); err != nil {
+			t.Fatalf("UpdateFinding %d: %v", i, err)
+		}
+		result, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+		if err != nil {
+			t.Fatalf("Publish %d: %v", i, err)
+		}
+		if !result.Created {
+			t.Fatalf("Publish %d: Created = false, want true", i)
+		}
+		numbers = append(numbers, result.Revision.Number)
+	}
+
+	want := []int{1, 2, 3}
+	for i, n := range numbers {
+		if n != want[i] {
+			t.Errorf("revision numbers = %v, want %v", numbers, want)
+			break
+		}
+	}
+}
+
+// TestPublishNeverMutatesAnExistingRevision is the task's fourth named criterion, checked two ways:
+// mechanically, that no source file in this package issues UPDATE or DELETE against
+// finding_revision at all, and behaviourally, that a revision's content survives a later publish
+// byte for byte.
+func TestPublishNeverMutatesAnExistingRevision(t *testing.T) {
+	t.Run("no source file writes UPDATE or DELETE against finding_revision", func(t *testing.T) {
+		entries, err := os.ReadDir(".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			raw, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lower := strings.ToLower(string(raw))
+			if strings.Contains(lower, "update finding_revision") {
+				t.Errorf("%s contains an UPDATE against finding_revision", name)
+			}
+			if strings.Contains(lower, "delete from finding_revision") {
+				t.Errorf("%s contains a DELETE against finding_revision", name)
+			}
+		}
+	})
+
+	t.Run("an earlier revision's content survives a later publish", func(t *testing.T) {
+		ctx := context.Background()
+		s := newTestStoreWithSchema(t)
+		c := mustCreateClient(t, s)
+		e := mustCreateEngagement(t, s, c.ID)
+		a := mustCreateAsset(t, s, e.ID)
+		f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+		first, err := s.Publish(ctx, e.ID, f.ID, "first revision note", nil)
+		if err != nil {
+			t.Fatalf("first Publish: %v", err)
+		}
+
+		edited := completeFindingInput(a.ID)
+		edited.Title = "A materially different title"
+		if _, err := s.UpdateFinding(ctx, e.ID, f.ID, edited); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Publish(ctx, e.ID, f.ID, "second revision note", nil); err != nil {
+			t.Fatalf("second Publish: %v", err)
+		}
+
+		reread, err := scanFindingRevisionByID(ctx, s.db, first.Revision.ID)
+		if err != nil {
+			t.Fatalf("re-reading the first revision: %v", err)
+		}
+		// Compares every field at once -- Note and the audit columns included, not just the
+		// snapshot -- so a mutation of any single column of finding_revision, not only the
+		// content-bearing ones, fails this test.
+		if !reflect.DeepEqual(reread, first.Revision) {
+			t.Errorf("first revision changed after a later publish:\nbefore: %+v\nafter:  %+v", first.Revision, reread)
+		}
+	})
+}
+
+// TestGetPublishedSnapshotReturnsPreviousContentWhilePending is the product guarantee the task
+// singles out by name: while an edit is pending, unpublished, a read through the published
+// revision must return the previous content, byte for byte, not a mix of old and new fields.
+func TestGetPublishedSnapshotReturnsPreviousContentWhilePending(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	published, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	publishedCanonical, err := published.Revision.Snapshot.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	edited := completeFindingInput(a.ID)
+	edited.Title = "A title nobody has published yet"
+	edited.TechnicalDescription = "A technical description nobody has published yet"
+	updated, err := s.UpdateFinding(ctx, e.ID, f.ID, edited)
+	if err != nil {
+		t.Fatalf("UpdateFinding: %v", err)
+	}
+	if !updated.HasPendingChanges {
+		t.Fatal("test setup broken: HasPendingChanges should be true after editing a published finding")
+	}
+	if updated.Title != edited.Title {
+		t.Fatalf("test setup broken: working copy title = %q, want %q", updated.Title, edited.Title)
+	}
+
+	snapshot, err := s.GetPublishedSnapshot(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("GetPublishedSnapshot: %v", err)
+	}
+	snapshotCanonical, err := snapshot.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(snapshotCanonical) != string(publishedCanonical) {
+		t.Errorf("GetPublishedSnapshot returned different bytes while an edit is pending:\ngot:  %s\nwant: %s",
+			snapshotCanonical, publishedCanonical)
+	}
+	if snapshot.Title == edited.Title {
+		t.Error("GetPublishedSnapshot returned the pending, unpublished title")
+	}
+	if snapshot.Title != completeFindingInput(a.ID).Title {
+		t.Errorf("GetPublishedSnapshot title = %q, want the originally published %q",
+			snapshot.Title, completeFindingInput(a.ID).Title)
+	}
+}
+
+func TestGetPublishedSnapshotNotFoundWhenNeverPublished(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	_, err := s.GetPublishedSnapshot(ctx, e.ID, f.ID)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetPublishedSnapshot on a never-published finding = %v, want ErrNotFound", err)
+	}
+}
+
+func TestUpdateFindingPendingChangesFollowsPublicationState(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	if f.HasPendingChanges {
+		t.Fatal("a freshly created finding has HasPendingChanges = true, want false")
+	}
+
+	stillDraft, err := s.UpdateFinding(ctx, e.ID, f.ID, completeFindingInput(a.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stillDraft.HasPendingChanges {
+		t.Error("editing a never-published finding set HasPendingChanges = true, want false: it is a draft, not \"pending\"")
+	}
+
+	if _, err := s.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	editedAfterPublish, err := s.UpdateFinding(ctx, e.ID, f.ID, completeFindingInput(a.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !editedAfterPublish.HasPendingChanges {
+		t.Error("editing a published finding did not set HasPendingChanges = true")
+	}
+}

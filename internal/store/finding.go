@@ -67,8 +67,9 @@ type Finding struct {
 	LibraryItemID      *string
 	LibraryItemVersion *int
 
-	// PublishedRevisionID and HasPendingChanges belong to the publish flow (a later task), not to
-	// this file's create/read/update surface; FindingInput has no field for either.
+	// PublishedRevisionID is set only by Publish, in publish.go. HasPendingChanges is derived by
+	// UpdateFinding from whether PublishedRevisionID is already set, and cleared only by Publish;
+	// neither has a counterpart in FindingInput.
 	PublishedRevisionID *string
 	HasPendingChanges   bool
 
@@ -534,8 +535,15 @@ func listFindingIDs(ctx context.Context, q querier, engagementID string) (ids []
 
 // UpdateFinding overwrites the editable fields of the working copy identified by findingID, scoped
 // to engagementID with the same belonging check GetFinding applies. seq, display_id,
-// verification_status, published_revision_id and has_pending_changes are not part of FindingInput,
-// so there is no SET clause here that could touch any of them.
+// verification_status and published_revision_id are not part of FindingInput, so there is no SET
+// clause here that could touch any of them.
+//
+// has_pending_changes is the one derived column this method does write, but not from FindingInput:
+// it is set to whether the finding already has a published_revision_id, computed by the database
+// in the same statement. A finding with no published revision yet is a draft, not "pending" in the
+// sense docs/ux-flows.md section 5 means; one that was already published and is being edited again
+// is exactly the "alterações não publicadas" state that section describes, and Publish (a later
+// file) is the only thing that clears it back to false.
 func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID string, in FindingInput) (Finding, error) {
 	var f Finding
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -553,7 +561,8 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 				executive_summary = ?, technical_description = ?, recommendation = ?, defense_note = ?,
 				deepening_impact = ?, chain_note = ?,
 				exploitation_steps = ?, reproduction_checklist = ?, objection_draft = ?, presentation_notes = ?,
-				origin_test_case_id = ?, updated_at = ?
+				origin_test_case_id = ?, updated_at = ?,
+				has_pending_changes = (published_revision_id IS NOT NULL)
 			WHERE id = ? AND engagement_id = ?`,
 			in.AssetID, in.Title, defaultFindingClass(in.Class), in.Severity,
 			in.SeverityAdjusted, in.SeverityAdjustReason, in.SeverityAdjustedBy, in.SeverityAdjustedAt,

@@ -1,0 +1,237 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
+)
+
+// FindingRevision is one immutable, numbered snapshot of a finding's client_facing content, frozen
+// at the moment it was published. Per docs/adr/0006, no code path in this package updates or
+// deletes a row of this shape; the only removal possible is the cascade of an engagement purge.
+type FindingRevision struct {
+	ID          string
+	FindingID   string
+	Number      int
+	Snapshot    domain.FindingSnapshot
+	ContentHash string
+	Note        string
+	CreatedBy   *string
+	CreatedAt   string
+}
+
+// PublishResult is what Publish reports back. Created is false when publishing found the working
+// copy's canonical hash identical to the currently published revision's: docs/ux-flows.md section 5
+// asks for the user to be told a no-op publish created nothing, and Created is how a caller tells
+// the two outcomes apart. ChangedFields is only populated when Created is true and a previous
+// revision existed to diff against; a first publish has nothing to compare with, so it is left nil
+// rather than reporting every field as "changed."
+type PublishResult struct {
+	Finding       Finding
+	Revision      FindingRevision
+	Created       bool
+	ChangedFields []string
+}
+
+// Publish is the most delicate operation in the system (ADR 0006, docs/ux-flows.md section 5): it
+// freezes the finding identified by findingID, scoped to engagementID, into a new finding_revision,
+// in the order both documents specify -- validate the draft, compute the canonical hash, compare it
+// against the currently published revision, and only then write.
+//
+// A validation failure, wrapping domain.ErrIncompleteSnapshot, writes nothing at all: whatever
+// revision existed before, if any, is untouched, because the failure is returned before this
+// function's transaction runs a single write statement. An unchanged hash also writes no new
+// revision -- see PublishResult.Created -- but still clears finding.has_pending_changes, since the
+// working copy may have been edited and then edited back to match what is already published, which
+// is no longer "pending" by any definition docs/ux-flows.md gives the word.
+//
+// Otherwise, still in the same transaction: the new finding_revision is inserted, numbered one past
+// the previous revision (or 1, for a first publish), finding.published_revision_id is pointed at
+// it, and finding.has_pending_changes is cleared.
+func (s *Store) Publish(ctx context.Context, engagementID, findingID string, note string, publishedBy *string) (PublishResult, error) {
+	var result PublishResult
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		f, err := scanFinding(ctx, tx, engagementID, findingID)
+		if err != nil {
+			return err
+		}
+
+		snapshot := snapshotFromFinding(f)
+		if err := snapshot.Validate(); err != nil {
+			return err
+		}
+		hash, err := snapshot.Hash()
+		if err != nil {
+			return fmt.Errorf("hash snapshot: %w", err)
+		}
+
+		var previous *FindingRevision
+		if f.PublishedRevisionID != nil {
+			rev, err := scanFindingRevisionByID(ctx, tx, *f.PublishedRevisionID)
+			if err != nil {
+				return err
+			}
+			previous = &rev
+		}
+
+		if previous != nil && previous.ContentHash == hash {
+			if err := clearPendingChanges(ctx, tx, findingID); err != nil {
+				return err
+			}
+			result.Finding, err = scanFinding(ctx, tx, engagementID, findingID)
+			if err != nil {
+				return err
+			}
+			result.Revision = *previous
+			result.Created = false
+			return nil
+		}
+
+		number := 1
+		if previous != nil {
+			number = previous.Number + 1
+		}
+
+		now := time.Now().UTC()
+		rev := FindingRevision{
+			ID:          s.ids.NewULID(now),
+			FindingID:   findingID,
+			Number:      number,
+			Snapshot:    snapshot,
+			ContentHash: hash,
+			Note:        note,
+			CreatedBy:   publishedBy,
+			CreatedAt:   formatTime(now),
+		}
+		if err := insertFindingRevision(ctx, tx, rev); err != nil {
+			return err
+		}
+		if err := setPublishedRevision(ctx, tx, findingID, rev.ID); err != nil {
+			return err
+		}
+
+		result.Finding, err = scanFinding(ctx, tx, engagementID, findingID)
+		if err != nil {
+			return err
+		}
+		result.Revision = rev
+		result.Created = true
+		if previous != nil {
+			result.ChangedFields = domain.Diff(previous.Snapshot, snapshot)
+		}
+		return nil
+	})
+	if err != nil {
+		return PublishResult{}, fmt.Errorf("store: publish finding %s in engagement %s: %w", findingID, engagementID, err)
+	}
+	return result, nil
+}
+
+// snapshotFromFinding builds the client_facing snapshot Publish freezes, out of the working copy's
+// current field values. Every field FindingSnapshot excludes -- verification_status, disposition,
+// the internal_only fields, library provenance, adjustment audit metadata -- is exactly the set
+// domain.FindingSnapshot's own doc comment names and explains; this function does not decide that
+// list; the type does.
+func snapshotFromFinding(f Finding) domain.FindingSnapshot {
+	return domain.FindingSnapshot{
+		DisplayID:            f.DisplayID,
+		AssetID:              f.AssetID,
+		Title:                f.Title,
+		Class:                f.Class,
+		Severity:             f.Severity,
+		SeverityAdjusted:     f.SeverityAdjusted,
+		SeverityAdjustReason: f.SeverityAdjustReason,
+		CVSSVector:           f.CVSSVector,
+		CVSSScore:            f.CVSSScore,
+		ExecutiveSummary:     f.ExecutiveSummary,
+		TechnicalDescription: f.TechnicalDescription,
+		Recommendation:       f.Recommendation,
+		DefenseNote:          f.DefenseNote,
+		DeepeningImpact:      f.DeepeningImpact,
+		ChainNote:            f.ChainNote,
+		RemediationDueOn:     f.RemediationDueOn,
+		Mappings:             f.Mappings,
+	}
+}
+
+func insertFindingRevision(ctx context.Context, tx *sql.Tx, rev FindingRevision) error {
+	canonical, err := rev.Snapshot.Canonical()
+	if err != nil {
+		return fmt.Errorf("canonicalize snapshot for finding revision: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `
+		INSERT INTO finding_revision (id, finding_id, number, snapshot, content_hash, note, created_by, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		rev.ID, rev.FindingID, rev.Number, string(canonical), rev.ContentHash, rev.Note, rev.CreatedBy, rev.CreatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("insert finding revision: %w", err)
+	}
+	return nil
+}
+
+// setPublishedRevision points finding.published_revision_id at revisionID and clears
+// has_pending_changes, the last two writes docs/ux-flows.md section 5 and this task both specify,
+// in that order, after the revision itself is already written.
+func setPublishedRevision(ctx context.Context, tx *sql.Tx, findingID, revisionID string) error {
+	_, err := tx.ExecContext(ctx,
+		`UPDATE finding SET published_revision_id = ?, has_pending_changes = 0 WHERE id = ?`,
+		revisionID, findingID,
+	)
+	if err != nil {
+		return fmt.Errorf("point finding %s at revision %s: %w", findingID, revisionID, err)
+	}
+	return nil
+}
+
+func clearPendingChanges(ctx context.Context, tx *sql.Tx, findingID string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE finding SET has_pending_changes = 0 WHERE id = ?`, findingID)
+	if err != nil {
+		return fmt.Errorf("clear pending changes of finding %s: %w", findingID, err)
+	}
+	return nil
+}
+
+func scanFindingRevisionByID(ctx context.Context, q querier, id string) (FindingRevision, error) {
+	var rev FindingRevision
+	var snapshotJSON string
+	err := q.QueryRowContext(ctx, `
+		SELECT id, finding_id, number, snapshot, content_hash, note, created_by, created_at
+		FROM finding_revision WHERE id = ?`, id,
+	).Scan(&rev.ID, &rev.FindingID, &rev.Number, &snapshotJSON, &rev.ContentHash, &rev.Note, &rev.CreatedBy, &rev.CreatedAt)
+	if err != nil {
+		return FindingRevision{}, fmt.Errorf("read finding revision %s: %w", id, wrapNotFound(err))
+	}
+	if err := json.Unmarshal([]byte(snapshotJSON), &rev.Snapshot); err != nil {
+		return FindingRevision{}, fmt.Errorf("decode snapshot of finding revision %s: %w", id, err)
+	}
+	return rev, nil
+}
+
+// GetPublishedSnapshot returns the FindingSnapshot of the finding's currently published revision --
+// the exact content docs/adr/0006 says the portal is the only consumer of, and the only finding
+// content this package hands back that is guaranteed unaffected by any pending, unpublished edit to
+// the working copy. It returns ErrNotFound if the finding has never been published, distinct from
+// the finding not existing at all: a caller that cannot tell "no revision yet" from "no such
+// finding" cannot render docs/ux-flows.md section 5's "Rascunho nunca publicado" row correctly.
+func (s *Store) GetPublishedSnapshot(ctx context.Context, engagementID, findingID string) (domain.FindingSnapshot, error) {
+	f, err := scanFinding(ctx, s.db, engagementID, findingID)
+	if err != nil {
+		return domain.FindingSnapshot{}, fmt.Errorf(
+			"store: get published snapshot of finding %s in engagement %s: %w", findingID, engagementID, err)
+	}
+	if f.PublishedRevisionID == nil {
+		return domain.FindingSnapshot{}, fmt.Errorf(
+			"store: get published snapshot of finding %s in engagement %s: %w", findingID, engagementID, ErrNotFound)
+	}
+	rev, err := scanFindingRevisionByID(ctx, s.db, *f.PublishedRevisionID)
+	if err != nil {
+		return domain.FindingSnapshot{}, fmt.Errorf(
+			"store: get published snapshot of finding %s in engagement %s: %w", findingID, engagementID, err)
+	}
+	return rev.Snapshot, nil
+}
