@@ -367,12 +367,21 @@ func defaultDisposition(d domain.Disposition) domain.Disposition {
 	return d
 }
 
+// insertFinding deliberately omits verification_status from its column list, leaving the schema's
+// own DEFAULT 'open' to supply it. A brand new finding has no retest history, and
+// domain.DeriveVerificationStatus of an empty history is VerificationOpen too, so the value the
+// database ends up with either way is identical -- but writing it explicitly here, even to the
+// right value, is still a second writer of a column retest.go's recomputeVerificationStatus is
+// supposed to be the only one of, and task 2.8 asks that to be checked, not assumed. f.Finding
+// still reports VerificationStatus as VerificationOpen to its caller, in memory, without a second
+// query to confirm it: CreateFinding and CreateFindingFromLibraryItem set that Go field themselves,
+// which is not a database write and so does not count.
 func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO finding (
 			id, engagement_id, asset_id, seq, display_id, title, class, severity,
 			severity_adjusted, severity_adjust_reason, severity_adjusted_by, severity_adjusted_at,
-			cvss_vector, cvss_score, verification_status,
+			cvss_vector, cvss_score,
 			disposition, disposition_reason, disposition_by, disposition_at,
 			remediation_due_on,
 			executive_summary, technical_description, recommendation, defense_note, deepening_impact, chain_note,
@@ -382,7 +391,7 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 		) VALUES (
 			?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?,
-			?, ?, ?,
+			?, ?,
 			?, ?, ?, ?,
 			?,
 			?, ?, ?, ?, ?, ?,
@@ -392,7 +401,7 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 		)`,
 		f.ID, f.EngagementID, f.AssetID, f.Seq, f.DisplayID, f.Title, f.Class, f.Severity,
 		f.SeverityAdjusted, f.SeverityAdjustReason, f.SeverityAdjustedBy, f.SeverityAdjustedAt,
-		f.CVSSVector, f.CVSSScore, f.VerificationStatus,
+		f.CVSSVector, f.CVSSScore,
 		f.Disposition, f.DispositionReason, f.DispositionBy, f.DispositionAt,
 		f.RemediationDueOn,
 		f.ExecutiveSummary, f.TechnicalDescription, f.Recommendation, f.DefenseNote, f.DeepeningImpact, f.ChainNote,
