@@ -147,29 +147,41 @@ func listRetests(ctx context.Context, q querier, findingID string) (retests []Re
 // inserção, alteração ou exclusão de reteste" -- there being no UpdateRetest in this package (the
 // task asks only for record and delete), "alteração" here has nothing to apply to yet.
 func recomputeVerificationStatus(ctx context.Context, tx *sql.Tx, findingID string) error {
-	retests, err := listRetests(ctx, tx, findingID)
+	status, err := deriveVerificationStatusFromHistory(ctx, tx, findingID)
 	if err != nil {
-		return fmt.Errorf("read retest history of finding %s: %w", findingID, err)
+		return err
 	}
-
-	outcomes := make([]domain.RetestOutcome, len(retests))
-	for i, r := range retests {
-		performedOn, err := time.Parse(time.DateOnly, r.PerformedOn)
-		if err != nil {
-			return fmt.Errorf("parse performed_on of retest %s: %w", r.ID, err)
-		}
-		createdAt, err := time.Parse(time.RFC3339, r.CreatedAt)
-		if err != nil {
-			return fmt.Errorf("parse created_at of retest %s: %w", r.ID, err)
-		}
-		outcomes[i] = domain.RetestOutcome{PerformedOn: performedOn, CreatedAt: createdAt, Result: r.Result}
-	}
-
-	status := domain.DeriveVerificationStatus(outcomes)
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE finding SET verification_status = ? WHERE id = ?`, status, findingID,
 	); err != nil {
 		return fmt.Errorf("write verification_status of finding %s: %w", findingID, err)
 	}
 	return nil
+}
+
+// deriveVerificationStatusFromHistory reads findingID's full retest history and returns what
+// domain.DeriveVerificationStatus computes from it, without writing anything. recomputeVerification
+// Status is the only caller that writes the result; internal/store/integrity.go's
+// ListVerificationStatusDivergence calls this same function to compare against what is stored,
+// specifically so the two can never compute the derivation differently from each other.
+func deriveVerificationStatusFromHistory(ctx context.Context, q querier, findingID string) (domain.VerificationStatus, error) {
+	retests, err := listRetests(ctx, q, findingID)
+	if err != nil {
+		return "", fmt.Errorf("read retest history of finding %s: %w", findingID, err)
+	}
+
+	outcomes := make([]domain.RetestOutcome, len(retests))
+	for i, r := range retests {
+		performedOn, err := time.Parse(time.DateOnly, r.PerformedOn)
+		if err != nil {
+			return "", fmt.Errorf("parse performed_on of retest %s: %w", r.ID, err)
+		}
+		createdAt, err := time.Parse(time.RFC3339, r.CreatedAt)
+		if err != nil {
+			return "", fmt.Errorf("parse created_at of retest %s: %w", r.ID, err)
+		}
+		outcomes[i] = domain.RetestOutcome{PerformedOn: performedOn, CreatedAt: createdAt, Result: r.Result}
+	}
+
+	return domain.DeriveVerificationStatus(outcomes), nil
 }
