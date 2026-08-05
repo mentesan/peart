@@ -31,6 +31,11 @@ require filippo.io/age v1.3.1
 // Go, no CGO, adding only a WebP decoder. It does not add a WebP encoder -- none of the maintained
 // pure-Go options do -- so task 3.4 reencodes an ingested WebP image to PNG rather than back to
 // WebP; internal/evidence/ingest.go's ingestImage has the full reasoning.
+//
+// Task 3.6's rendition flattening (internal/evidence/rendition.go) reuses this same module for its
+// x/image/font/basicfont bitmap font, to draw a text annotation's label without a second dependency
+// or any external font file: the flattened rendition is a fresh raster this package builds and
+// reencodes itself, and basicfont is already part of a module already required.
 require golang.org/x/image v0.44.0
 
 require (
