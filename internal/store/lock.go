@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -114,10 +113,10 @@ func (s *Store) AcquireLock(ctx context.Context, engagementID, findingID, userID
 			return &ErrLockHeld{HolderUserID: current.UserID, AcquiredAt: current.AcquiredAt}
 		}
 
-		if err := insertAuditEvent(ctx, tx, s, auditEvent{
-			Surface:      "internal",
+		if _, err := recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface:      AuditSurfaceInternal,
 			ActorUserID:  &userID,
-			ActorKind:    "internal",
+			ActorKind:    AuditActorInternal,
 			Action:       "finding_lock.reclaimed",
 			SubjectType:  "finding",
 			SubjectID:    findingID,
@@ -222,16 +221,17 @@ func (s *Store) ForceReleaseLock(ctx context.Context, engagementID, findingID, a
 			return fmt.Errorf("force release lock: %w", err)
 		}
 
-		return insertAuditEvent(ctx, tx, s, auditEvent{
-			Surface:      "internal",
+		_, err := recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface:      AuditSurfaceInternal,
 			ActorUserID:  &adminUserID,
-			ActorKind:    "internal",
+			ActorKind:    AuditActorInternal,
 			Action:       "finding_lock.force_released",
 			SubjectType:  "finding",
 			SubjectID:    findingID,
 			EngagementID: &engagementID,
 			Detail:       map[string]any{"previous_holder": existing.String},
 		})
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("store: force release lock on finding %s in engagement %s: %w", findingID, engagementID, err)
@@ -283,34 +283,5 @@ func requireFindingInEngagement(ctx context.Context, q querier, engagementID, fi
 	return nil
 }
 
-// auditEvent is the narrow, local shape lock.go needs to write an audit_event row. A general
-// audit API belongs to a later task; this is not it, only what acquiring, reclaiming and force
-// releasing a lock need, and every field it accepts is an identifier, never content, per
-// CLAUDE.md's invariant that the audit trail carries identifiers and counters and nothing else.
-type auditEvent struct {
-	Surface      string
-	ActorUserID  *string
-	ActorKind    string
-	Action       string
-	SubjectType  string
-	SubjectID    string
-	EngagementID *string
-	Detail       map[string]any
-}
-
-func insertAuditEvent(ctx context.Context, tx *sql.Tx, s *Store, e auditEvent) error {
-	detail, err := json.Marshal(e.Detail)
-	if err != nil {
-		return fmt.Errorf("encode audit detail: %w", err)
-	}
-	now := time.Now().UTC()
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO audit_event (id, occurred_at, surface, actor_user_id, actor_kind, action, subject_type, subject_id, engagement_id, detail)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		s.ids.NewULID(now), formatTime(now), e.Surface, e.ActorUserID, e.ActorKind, e.Action, e.SubjectType, e.SubjectID, e.EngagementID, string(detail),
-	)
-	if err != nil {
-		return fmt.Errorf("insert audit event: %w", err)
-	}
-	return nil
-}
+// Recording finding_lock.reclaimed and finding_lock.force_released events is done through
+// recordAuditEvent, in audit.go: this file has no audit-writing code of its own.
