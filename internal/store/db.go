@@ -65,6 +65,21 @@ func open(path string, readOnly bool) (*sql.DB, error) {
 // parameter, which overrides the read-write-create flags the driver always passes to
 // sqlite3_open_v2 itself.
 //
+// The read-write DSN also sets "_txlock=immediate", so every transaction this pool begins issues
+// BEGIN IMMEDIATE instead of SQLite's default BEGIN DEFERRED. A deferred transaction that reads
+// before it writes -- which is most of this package's WithTx callers, Store.CreateFinding among
+// them, since a scoped write almost always checks the row exists and belongs to the claimed scope
+// first -- opens as a reader and only asks for the write lock on its first write statement. If
+// another connection has taken that lock in the meantime, SQLite returns SQLITE_BUSY for that
+// specific "upgrade" conflict without retrying it, unlike an ordinary busy wait on a fresh lock
+// attempt: busy_timeout does not cover it. Two goroutines calling Store.CreateFinding against the
+// same engagement at the same moment reproduced exactly this, caught by
+// TestCreateFindingConcurrentSeqIsDistinct in finding_test.go. BEGIN IMMEDIATE asks for the write
+// lock at the start of the transaction, before any read, so the same two callers simply serialise
+// through it and busy_timeout's retry applies normally. This is left off the read-only DSN:
+// mode=ro cannot take a write lock at all, and forcing immediate mode there would fail every
+// transaction the portal ever opens, including plain reads.
+//
 // path is assumed to come from configuration, not from a request; see CLAUDE.md's invariant that
 // no file path is derived from user data. It is rejected outright if it contains '?' or '#',
 // which would otherwise be misread as the start of the query string or a URI fragment and produce
@@ -81,6 +96,8 @@ func dsn(path string, readOnly bool) (string, error) {
 	v.Set("_synchronous", "NORMAL")
 	if readOnly {
 		v.Set("mode", "ro")
+	} else {
+		v.Set("_txlock", "immediate")
 	}
 
 	return "file:" + path + "?" + v.Encode(), nil

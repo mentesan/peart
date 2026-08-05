@@ -4,9 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
+
+	_ "modernc.org/sqlite"
 )
 
 // closeT closes c and reports any error as a test failure. A pool or connection that fails to
@@ -148,5 +151,98 @@ func TestOpenRejectsPathWithQueryOrFragmentCharacters(t *testing.T) {
 		if _, err := Open(path); err == nil {
 			t.Errorf("Open(%q) succeeded, want an error", path)
 		}
+	}
+}
+
+// TestDsnSetsImmediateTransactionLockOnlyForReadWrite checks the read-write DSN carries
+// _txlock=immediate and the read-only one does not: forcing it onto mode=ro would fail every
+// transaction the portal opens, since a read-only connection can never take a write lock at all.
+func TestDsnSetsImmediateTransactionLockOnlyForReadWrite(t *testing.T) {
+	rw, err := dsn("peart.db", false)
+	if err != nil {
+		t.Fatalf("dsn(readOnly=false): %v", err)
+	}
+	rwQuery, err := url.Parse(rw)
+	if err != nil {
+		t.Fatalf("parse read-write dsn %q: %v", rw, err)
+	}
+	if got := rwQuery.Query().Get("_txlock"); got != "immediate" {
+		t.Errorf("read-write dsn _txlock = %q, want \"immediate\"", got)
+	}
+
+	ro, err := dsn("peart.db", true)
+	if err != nil {
+		t.Fatalf("dsn(readOnly=true): %v", err)
+	}
+	roQuery, err := url.Parse(ro)
+	if err != nil {
+		t.Fatalf("parse read-only dsn %q: %v", ro, err)
+	}
+	if got := roQuery.Query().Get("_txlock"); got != "" {
+		t.Errorf("read-only dsn _txlock = %q, want unset", got)
+	}
+}
+
+// TestImmediateTransactionLockPreventsDeferredWriteRace is the mechanism
+// TestDsnSetsImmediateTransactionLockOnlyForReadWrite's parameter exists to trigger, isolated from
+// Open so a short busy_timeout keeps the test fast: under SQLite's default deferred transactions, a
+// transaction that has only run BEGIN, no write statement yet, has not taken the write lock, so a
+// second connection can still write. That gap is exactly what let two concurrent
+// Store.CreateFinding calls race in finding_test.go's TestCreateFindingConcurrentSeqIsDistinct,
+// because CreateFinding reads (checking the asset belongs to the engagement) before it writes.
+// _txlock=immediate closes the gap by taking the write lock at BEGIN itself, before any statement
+// runs, so the second connection now correctly finds it busy.
+func TestImmediateTransactionLockPreventsDeferredWriteRace(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		txlock      string
+		secondFails bool
+	}{
+		{"deferred (default): second writer is not blocked yet", "", false},
+		{"immediate: second writer is blocked immediately", "&_txlock=immediate", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "peart.db")
+			// A short busy_timeout keeps a genuinely blocked case fast to observe instead of
+			// waiting out the real 5000ms production value.
+			db, err := sql.Open("sqlite", "file:"+path+"?_journal_mode=WAL&_busy_timeout=50"+tt.txlock)
+			if err != nil {
+				t.Fatalf("sql.Open: %v", err)
+			}
+			t.Cleanup(func() { closeT(t, db) })
+			db.SetMaxOpenConns(2)
+
+			ctx := context.Background()
+			if _, err := db.ExecContext(ctx, "CREATE TABLE probe (id INTEGER PRIMARY KEY)"); err != nil {
+				t.Fatalf("create probe table: %v", err)
+			}
+
+			conn1, err := db.Conn(ctx)
+			if err != nil {
+				t.Fatalf("reserve first connection: %v", err)
+			}
+			t.Cleanup(func() { closeT(t, conn1) })
+			tx1, err := conn1.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatalf("begin first transaction: %v", err)
+			}
+			t.Cleanup(func() { _ = tx1.Rollback() })
+
+			conn2, err := db.Conn(ctx)
+			if err != nil {
+				t.Fatalf("reserve second connection: %v", err)
+			}
+			t.Cleanup(func() { closeT(t, conn2) })
+
+			// tx1 has only run BEGIN so far -- no write statement -- which is the exact moment
+			// deferred and immediate transactions differ.
+			_, writeErr := conn2.ExecContext(ctx, "INSERT INTO probe (id) VALUES (1)")
+			if tt.secondFails && writeErr == nil {
+				t.Error("second connection's write succeeded, want it blocked by the first transaction's immediate lock")
+			}
+			if !tt.secondFails && writeErr != nil {
+				t.Errorf("second connection's write failed with %v, want it to succeed: the first transaction has not written yet under deferred locking", writeErr)
+			}
+		})
 	}
 }
