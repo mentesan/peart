@@ -393,6 +393,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Client" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
     delete:
       tags: [clients]
@@ -400,6 +401,7 @@ paths:
       description: Refused while the client still has engagements.
       responses:
         "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
   /clients/{clientId}/contacts:
@@ -561,6 +563,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Engagement" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /engagements/{engagementId}/purge:
@@ -604,6 +607,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/Asset" }
+        "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [engagements]
       summary: Create an asset
@@ -618,10 +622,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Asset" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
-  /assets/{assetId}:
+  # Nested under engagementId rather than a flat /assets/{assetId}: internal/store's asset
+  # functions all require an explicit engagement scope parameter (CLAUDE.md invariant 1), and a
+  # pentester's visibility of an asset is entirely a function of engagement membership. A flat
+  # path cannot supply that scope without either an unscoped lookup this codebase deliberately does
+  # not have, or a second query to first discover which engagement the asset belongs to before the
+  # authorization check can even run -- which is itself a needless way to leak whether an id exists.
+  /engagements/{engagementId}/assets/{assetId}:
     parameters:
+      - $ref: "#/components/parameters/EngagementId"
       - name: assetId
         in: path
         required: true
@@ -640,6 +652,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Asset" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
     delete:
       tags: [engagements]
@@ -647,6 +660,7 @@ paths:
       description: Refused while the asset still has findings, which would be orphaned by the cascade.
       responses:
         "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
   /engagements/{engagementId}/frameworks:

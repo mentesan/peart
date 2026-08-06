@@ -101,11 +101,22 @@ func (s *Store) GetClient(ctx context.Context, id string) (Client, error) {
 	return c, nil
 }
 
-// ListClients returns every Client, oldest first.
-func (s *Store) ListClients(ctx context.Context) (clients []Client, err error) {
+// ListClients returns clients whose legal or display name contains query (case sensitive; SQLite's
+// default LIKE collation for ASCII, which is what every other text search in this codebase already
+// relies on), ordered by id -- a ULID, so this is also creation order -- starting strictly after
+// the id named by after, up to limit rows. query and after empty mean "no filter" and "from the
+// start" respectively; this is the keyset shape internal/httpapi/page.go's Paginate expects,
+// including that a caller wanting page detection passes limit one larger than the page size it
+// actually wants to show.
+func (s *Store) ListClients(ctx context.Context, query, after string, limit int) (clients []Client, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, legal_name, display_name, notes, is_active, created_at, updated_at
-		FROM client ORDER BY created_at, id`)
+		FROM client
+		WHERE (? = '' OR legal_name LIKE '%' || ? || '%' OR display_name LIKE '%' || ? || '%')
+		  AND (? = '' OR id > ?)
+		ORDER BY id
+		LIMIT ?`,
+		query, query, query, after, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list clients: %w", err)
 	}
@@ -498,6 +509,24 @@ func (s *Store) GetEngagement(ctx context.Context, id string) (Engagement, error
 	return e, nil
 }
 
+// IsEngagementMember reports whether userID is a member of engagementID.
+// docs/security.md section 3.4: "vínculo de pentester a engajamento define visibilidade dentro da
+// superfície interna." A caller enforcing that rule for a pentester -- never for an admin, who is
+// not membership restricted -- must show the identical "not found" response whether this returns
+// false or the engagement does not exist at all; that indistinguishability, not this function
+// alone, is what keeps a non-member from learning an engagement exists.
+func (s *Store) IsEngagementMember(ctx context.Context, engagementID, userID string) (bool, error) {
+	var exists bool
+	err := s.db.QueryRowContext(ctx, `
+		SELECT EXISTS(SELECT 1 FROM engagement_member WHERE engagement_id = ? AND user_id = ?)`,
+		engagementID, userID,
+	).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("store: is engagement member: %w", err)
+	}
+	return exists, nil
+}
+
 func scanEngagement(ctx context.Context, q querier, id string) (Engagement, error) {
 	var e Engagement
 	var status string
@@ -527,11 +556,20 @@ func scanEngagement(ctx context.Context, q querier, id string) (Engagement, erro
 type EngagementFilter struct {
 	ClientID string
 	Status   domain.EngagementStatus
+	// MemberUserID, when set, restricts the result to engagements that user is a member of --
+	// docs/security.md section 3.4's "vínculo de pentester a engajamento define visibilidade":
+	// internal/httpapi passes the current actor's id here for a pentester, and leaves it empty for
+	// an admin, who is not membership restricted.
+	MemberUserID string
 }
 
-// ListEngagements returns every Engagement matching filter, oldest first.
-func (s *Store) ListEngagements(ctx context.Context, filter EngagementFilter) ([]Engagement, error) {
-	ids, err := listEngagementIDs(ctx, s.db, filter)
+// ListEngagements returns Engagements matching filter, ordered by id -- a ULID, so this is also
+// creation order -- starting strictly after the id named by after, up to limit rows. after empty
+// means "from the start"; this is the keyset shape internal/httpapi/page.go's Paginate expects,
+// including that a caller wanting page detection passes limit one larger than the page size it
+// actually wants to show.
+func (s *Store) ListEngagements(ctx context.Context, filter EngagementFilter, after string, limit int) ([]Engagement, error) {
+	ids, err := listEngagementIDs(ctx, s.db, filter, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list engagements: %w", err)
 	}
@@ -551,12 +589,23 @@ func (s *Store) ListEngagements(ctx context.Context, filter EngagementFilter) ([
 // ListEngagements presents them in. Selecting ids first and hydrating each full Engagement
 // afterward, through scanEngagement, is what lets GetEngagement and ListEngagements share one
 // definition of "what an Engagement row looks like" instead of two column lists drifting apart.
-func listEngagementIDs(ctx context.Context, q querier, filter EngagementFilter) (ids []string, err error) {
+func listEngagementIDs(ctx context.Context, q querier, filter EngagementFilter, after string, limit int) (ids []string, err error) {
 	rows, err := q.QueryContext(ctx, `
 		SELECT id FROM engagement
-		WHERE (? = '' OR client_id = ?) AND (? = '' OR status = ?)
-		ORDER BY created_at, id`,
-		filter.ClientID, filter.ClientID, string(filter.Status), string(filter.Status))
+		WHERE (? = '' OR client_id = ?)
+		  AND (? = '' OR status = ?)
+		  AND (? = '' OR id > ?)
+		  AND (? = '' OR EXISTS (
+		        SELECT 1 FROM engagement_member em
+		        WHERE em.engagement_id = engagement.id AND em.user_id = ?
+		      ))
+		ORDER BY id
+		LIMIT ?`,
+		filter.ClientID, filter.ClientID,
+		string(filter.Status), string(filter.Status),
+		after, after,
+		filter.MemberUserID, filter.MemberUserID,
+		limit)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,818 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// RegisterEngagementRoutes registers every client, engagement and asset route api/openapi.yaml
+// declares, against st. Patterns are relative to the spec's servers.url (/api/v1); mounting that
+// prefix onto a live listener is the HTTP server bootstrap's job, a task this one does not reach.
+//
+// Client management (create, update, delete) is admin only: docs/prd.md's role table assigns
+// "gestão de... clientes" to the administrator explicitly and says nothing of the kind for
+// pentester. Reading a client is not "gestão" and has no engagement to scope it by, so both roles
+// may list and get. Engagement and asset management is admin only too, resolved the same way for
+// the gap the PRD leaves open there: pentesters only read what they are linked to
+// (docs/security.md section 3.4), enforced by requireEngagement on every route that takes an
+// engagementId.
+func RegisterEngagementRoutes(r *Router, st *store.Store) {
+	r.HandleFunc("GET /clients", Authenticated(), listClientsHandler(st))
+	r.HandleFunc("POST /clients", AdminOnly(), createClientHandler(st))
+	r.HandleFunc("GET /clients/{clientId}", Authenticated(), getClientHandler(st))
+	r.HandleFunc("PATCH /clients/{clientId}", AdminOnly(), updateClientHandler(st))
+	r.HandleFunc("DELETE /clients/{clientId}", AdminOnly(), deleteClientHandler(st))
+
+	r.HandleFunc("GET /engagements", Authenticated(), listEngagementsHandler(st))
+	r.HandleFunc("POST /engagements", AdminOnly(), createEngagementHandler(st))
+	r.HandleFunc("GET /engagements/{engagementId}", Authenticated(), getEngagementHandler(st))
+	r.HandleFunc("PATCH /engagements/{engagementId}", AdminOnly(), updateEngagementHandler(st))
+
+	r.HandleFunc("GET /engagements/{engagementId}/assets", Authenticated(), listAssetsHandler(st))
+	r.HandleFunc("POST /engagements/{engagementId}/assets", AdminOnly(), createAssetHandler(st))
+	r.HandleFunc("PATCH /engagements/{engagementId}/assets/{assetId}", AdminOnly(), updateAssetHandler(st))
+	r.HandleFunc("DELETE /engagements/{engagementId}/assets/{assetId}", AdminOnly(), deleteAssetHandler(st))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------------------------
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func decodeJSON(r *http.Request, v any) error {
+	return json.NewDecoder(r.Body).Decode(v)
+}
+
+// storeErrorProblem turns an internal/store error into the Problem a handler returns: ErrNotFound
+// becomes 404, the two documented conflict sentinels become 409, and everything else -- a real
+// database failure -- goes through InternalError so its text never reaches the response body.
+func storeErrorProblem(ctx context.Context, err error) Problem {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return NotFound("no such resource")
+	case errors.Is(err, store.ErrClientHasEngagements):
+		return Conflict("client still has engagements")
+	case errors.Is(err, store.ErrAssetHasFindings):
+		return Conflict("asset still has findings")
+	default:
+		return InternalError(ctx, err)
+	}
+}
+
+// requireEngagement fetches the Engagement identified by engagementID and confirms actor may see
+// it, failing with store.ErrNotFound indistinguishably whether the engagement does not exist at
+// all or actor -- a pentester -- is simply not a member of it. This is the literal
+// negation-by-default property this task names: a request against someone else's engagement id
+// must read no differently than one against an id nobody ever used. See CanSeeEngagement (actor.go)
+// and docs/security.md section 3.4.
+func requireEngagement(ctx context.Context, st *store.Store, actor Actor, engagementID string) (store.Engagement, error) {
+	if !actor.CanSeeEngagement(ctx, engagementID) {
+		return store.Engagement{}, store.ErrNotFound
+	}
+	return st.GetEngagement(ctx, engagementID)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Client
+// ---------------------------------------------------------------------------------------------
+
+// clientResponse is api/openapi.yaml's Client schema.
+type clientResponse struct {
+	ID          string `json:"id"`
+	LegalName   string `json:"legal_name"`
+	DisplayName string `json:"display_name"`
+	Notes       string `json:"notes"`
+	HasLogo     bool   `json:"has_logo"`
+	IsActive    bool   `json:"is_active"`
+	CreatedAt   string `json:"created_at"`
+}
+
+// newClientResponse converts c to the wire shape. HasLogo is unconditionally false: no store
+// method to check for an uploaded logo exists yet, that lands with the upload route itself in
+// task 5.12.
+func newClientResponse(c store.Client) clientResponse {
+	return clientResponse{
+		ID: c.ID, LegalName: c.LegalName, DisplayName: c.DisplayName, Notes: c.Notes,
+		HasLogo: false, IsActive: c.IsActive, CreatedAt: c.CreatedAt,
+	}
+}
+
+// clientBody is api/openapi.yaml's ClientInput, decoded for create. Every field is required to
+// arrive in a POST body regardless of zero value, per ClientInput's own required list.
+type clientBody struct {
+	LegalName   string `json:"legal_name"`
+	DisplayName string `json:"display_name"`
+	Notes       string `json:"notes"`
+	IsActive    bool   `json:"is_active"`
+}
+
+func (b clientBody) toInput() store.ClientInput {
+	return store.ClientInput{LegalName: b.LegalName, DisplayName: b.DisplayName, Notes: b.Notes, IsActive: b.IsActive}
+}
+
+func (b clientBody) validate() []FieldError {
+	var errs []FieldError
+	if b.LegalName == "" {
+		errs = append(errs, FieldError{Field: "legal_name", Code: "required", Message: "legal_name is required"})
+	}
+	if b.DisplayName == "" {
+		errs = append(errs, FieldError{Field: "display_name", Code: "required", Message: "display_name is required"})
+	}
+	return errs
+}
+
+// clientPatch is ClientInput decoded with every field optional, for PATCH: a field absent from the
+// request body leaves the current value untouched instead of overwriting it with a zero value.
+// internal/store.UpdateClient itself always overwrites every column it is given; this is the merge
+// step its own doc comment says a partial-update HTTP handler must do first.
+type clientPatch struct {
+	LegalName   *string `json:"legal_name"`
+	DisplayName *string `json:"display_name"`
+	Notes       *string `json:"notes"`
+	IsActive    *bool   `json:"is_active"`
+}
+
+func (p clientPatch) applyTo(c store.Client) store.ClientInput {
+	in := store.ClientInput{LegalName: c.LegalName, DisplayName: c.DisplayName, Notes: c.Notes, IsActive: c.IsActive}
+	if p.LegalName != nil {
+		in.LegalName = *p.LegalName
+	}
+	if p.DisplayName != nil {
+		in.DisplayName = *p.DisplayName
+	}
+	if p.Notes != nil {
+		in.Notes = *p.Notes
+	}
+	if p.IsActive != nil {
+		in.IsActive = *p.IsActive
+	}
+	return in
+}
+
+func listClientsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		limit := ParseLimit(r.URL.Query().Get("limit"))
+		after, err := DecodeCursor(r.URL.Query().Get("cursor"))
+		if err != nil {
+			WriteProblem(w, ValidationFailed("invalid cursor", nil))
+			return
+		}
+
+		clients, err := st.ListClients(r.Context(), r.URL.Query().Get("q"), after, limit+1)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		page := NewPage(clients, limit, func(c store.Client) string { return c.ID })
+		items := make([]clientResponse, len(page.Items))
+		for i, c := range page.Items {
+			items[i] = newClientResponse(c)
+		}
+		writeJSON(w, http.StatusOK, Page[clientResponse]{Items: items, NextCursor: page.NextCursor})
+	}
+}
+
+func createClientHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body clientBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if errs := body.validate(); len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		c, err := st.CreateClient(r.Context(), body.toInput())
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusCreated, newClientResponse(c))
+	}
+}
+
+func getClientHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		c, err := st.GetClient(r.Context(), r.PathValue("clientId"))
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newClientResponse(c))
+	}
+}
+
+func updateClientHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		clientID := r.PathValue("clientId")
+		current, err := st.GetClient(r.Context(), clientID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var patch clientPatch
+		if err := decodeJSON(r, &patch); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		in := patch.applyTo(current)
+		if errs := (clientBody{LegalName: in.LegalName, DisplayName: in.DisplayName}).validate(); len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		updated, err := st.UpdateClient(r.Context(), clientID, in)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newClientResponse(updated))
+	}
+}
+
+func deleteClientHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		if err := st.DeleteClient(r.Context(), r.PathValue("clientId")); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Engagement
+// ---------------------------------------------------------------------------------------------
+
+// engagementResponse is api/openapi.yaml's Engagement schema.
+type engagementResponse struct {
+	ID              string   `json:"id"`
+	ClientID        string   `json:"client_id"`
+	Code            string   `json:"code"`
+	Title           string   `json:"title"`
+	Status          string   `json:"status"`
+	LeadUserID      *string  `json:"lead_user_id"`
+	StartsOn        *string  `json:"starts_on"`
+	EndsOn          *string  `json:"ends_on"`
+	TestWindowStart *string  `json:"test_window_start"`
+	TestWindowEnd   *string  `json:"test_window_end"`
+	SourceIPs       []string `json:"source_ips"`
+	Timezone        string   `json:"timezone"`
+	ReportLocale    string   `json:"report_locale"`
+	PortalProfileID *string  `json:"portal_profile_id"`
+	ScopeText       string   `json:"scope_text"`
+	MethodologyText string   `json:"methodology_text"`
+	RetentionUntil  *string  `json:"retention_until"`
+	RetentionOwner  string   `json:"retention_owner"`
+	CreatedAt       string   `json:"created_at"`
+}
+
+func newEngagementResponse(e store.Engagement) engagementResponse {
+	sourceIPs := e.SourceIPs
+	if sourceIPs == nil {
+		sourceIPs = []string{}
+	}
+	return engagementResponse{
+		ID: e.ID, ClientID: e.ClientID, Code: e.Code, Title: e.Title, Status: string(e.Status),
+		LeadUserID: e.LeadUserID, StartsOn: e.StartsOn, EndsOn: e.EndsOn,
+		TestWindowStart: e.TestWindowStart, TestWindowEnd: e.TestWindowEnd, SourceIPs: sourceIPs,
+		Timezone: e.Timezone, ReportLocale: e.ReportLocale, PortalProfileID: e.PortalProfileID,
+		ScopeText: e.ScopeText, MethodologyText: e.MethodologyText, RetentionUntil: e.RetentionUntil,
+		RetentionOwner: e.RetentionOwner, CreatedAt: e.CreatedAt,
+	}
+}
+
+// engagementBody is api/openapi.yaml's EngagementInput, decoded for create.
+type engagementBody struct {
+	ClientID        string   `json:"client_id"`
+	Title           string   `json:"title"`
+	Status          string   `json:"status"`
+	LeadUserID      *string  `json:"lead_user_id"`
+	StartsOn        *string  `json:"starts_on"`
+	EndsOn          *string  `json:"ends_on"`
+	TestWindowStart *string  `json:"test_window_start"`
+	TestWindowEnd   *string  `json:"test_window_end"`
+	SourceIPs       []string `json:"source_ips"`
+	Timezone        string   `json:"timezone"`
+	ReportLocale    string   `json:"report_locale"`
+	PortalProfileID *string  `json:"portal_profile_id"`
+	ScopeText       string   `json:"scope_text"`
+	MethodologyText string   `json:"methodology_text"`
+	RetentionUntil  *string  `json:"retention_until"`
+	RetentionOwner  string   `json:"retention_owner"`
+}
+
+func (b engagementBody) toInput() store.EngagementInput {
+	return store.EngagementInput{
+		ClientID: b.ClientID, Title: b.Title, Status: domain.EngagementStatus(b.Status),
+		LeadUserID: b.LeadUserID, StartsOn: b.StartsOn, EndsOn: b.EndsOn,
+		TestWindowStart: b.TestWindowStart, TestWindowEnd: b.TestWindowEnd, SourceIPs: b.SourceIPs,
+		Timezone: b.Timezone, ReportLocale: b.ReportLocale, PortalProfileID: b.PortalProfileID,
+		ScopeText: b.ScopeText, MethodologyText: b.MethodologyText, RetentionUntil: b.RetentionUntil,
+		RetentionOwner: b.RetentionOwner,
+	}
+}
+
+// validate checks the fields EngagementInput requires and, for status, that a value supplied at
+// all is one the schema's CHECK constraint allows -- an empty status is left to
+// store.CreateEngagement's own default, but a non-empty, invalid one is refused here rather than
+// surfacing as an opaque constraint-violation 500 from the database.
+func (b engagementBody) validate() []FieldError {
+	var errs []FieldError
+	if b.ClientID == "" {
+		errs = append(errs, FieldError{Field: "client_id", Code: "required", Message: "client_id is required"})
+	}
+	if b.Title == "" {
+		errs = append(errs, FieldError{Field: "title", Code: "required", Message: "title is required"})
+	}
+	if b.Status != "" {
+		if _, err := domain.ParseEngagementStatus(b.Status); err != nil {
+			errs = append(errs, FieldError{Field: "status", Code: "invalid", Message: "status is not a recognized value"})
+		}
+	}
+	return errs
+}
+
+// engagementPatch is EngagementInput decoded with every field optional, for PATCH: see clientPatch.
+type engagementPatch struct {
+	ClientID        *string  `json:"client_id"`
+	Title           *string  `json:"title"`
+	Status          *string  `json:"status"`
+	LeadUserID      *string  `json:"lead_user_id"`
+	StartsOn        *string  `json:"starts_on"`
+	EndsOn          *string  `json:"ends_on"`
+	TestWindowStart *string  `json:"test_window_start"`
+	TestWindowEnd   *string  `json:"test_window_end"`
+	SourceIPs       []string `json:"source_ips"`
+	SourceIPsSet    bool     `json:"-"`
+	Timezone        *string  `json:"timezone"`
+	ReportLocale    *string  `json:"report_locale"`
+	PortalProfileID *string  `json:"portal_profile_id"`
+	ScopeText       *string  `json:"scope_text"`
+	MethodologyText *string  `json:"methodology_text"`
+	RetentionUntil  *string  `json:"retention_until"`
+	RetentionOwner  *string  `json:"retention_owner"`
+}
+
+// UnmarshalJSON tracks whether source_ips was present in the body at all, distinct from present-
+// but-empty (clearing the list) and absent (leaving it alone) -- a plain nil slice cannot tell
+// those two apart on its own.
+func (p *engagementPatch) UnmarshalJSON(data []byte) error {
+	type alias engagementPatch
+	var a alias
+	if err := json.Unmarshal(data, &a); err != nil {
+		return err
+	}
+	*p = engagementPatch(a)
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	_, p.SourceIPsSet = raw["source_ips"]
+	return nil
+}
+
+func (p engagementPatch) applyTo(e store.Engagement) store.EngagementInput {
+	in := store.EngagementInput{
+		ClientID: e.ClientID, Title: e.Title, Status: e.Status, LeadUserID: e.LeadUserID,
+		StartsOn: e.StartsOn, EndsOn: e.EndsOn, TestWindowStart: e.TestWindowStart,
+		TestWindowEnd: e.TestWindowEnd, SourceIPs: e.SourceIPs, Timezone: e.Timezone,
+		ReportLocale: e.ReportLocale, PortalProfileID: e.PortalProfileID, ScopeText: e.ScopeText,
+		MethodologyText: e.MethodologyText, RetentionUntil: e.RetentionUntil,
+		RetentionOwner: e.RetentionOwner,
+	}
+	if p.ClientID != nil {
+		in.ClientID = *p.ClientID
+	}
+	if p.Title != nil {
+		in.Title = *p.Title
+	}
+	if p.Status != nil {
+		in.Status = domain.EngagementStatus(*p.Status)
+	}
+	if p.LeadUserID != nil {
+		in.LeadUserID = p.LeadUserID
+	}
+	if p.StartsOn != nil {
+		in.StartsOn = p.StartsOn
+	}
+	if p.EndsOn != nil {
+		in.EndsOn = p.EndsOn
+	}
+	if p.TestWindowStart != nil {
+		in.TestWindowStart = p.TestWindowStart
+	}
+	if p.TestWindowEnd != nil {
+		in.TestWindowEnd = p.TestWindowEnd
+	}
+	if p.SourceIPsSet {
+		in.SourceIPs = p.SourceIPs
+	}
+	if p.Timezone != nil {
+		in.Timezone = *p.Timezone
+	}
+	if p.ReportLocale != nil {
+		in.ReportLocale = *p.ReportLocale
+	}
+	if p.PortalProfileID != nil {
+		in.PortalProfileID = p.PortalProfileID
+	}
+	if p.ScopeText != nil {
+		in.ScopeText = *p.ScopeText
+	}
+	if p.MethodologyText != nil {
+		in.MethodologyText = *p.MethodologyText
+	}
+	if p.RetentionUntil != nil {
+		in.RetentionUntil = p.RetentionUntil
+	}
+	if p.RetentionOwner != nil {
+		in.RetentionOwner = *p.RetentionOwner
+	}
+	return in
+}
+
+func listEngagementsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		limit := ParseLimit(r.URL.Query().Get("limit"))
+		after, err := DecodeCursor(r.URL.Query().Get("cursor"))
+		if err != nil {
+			WriteProblem(w, ValidationFailed("invalid cursor", nil))
+			return
+		}
+
+		status := r.URL.Query().Get("status")
+		if status != "" {
+			if _, err := domain.ParseEngagementStatus(status); err != nil {
+				WriteProblem(w, ValidationFailed("invalid status", []FieldError{
+					{Field: "status", Code: "invalid", Message: "status is not a recognized value"},
+				}))
+				return
+			}
+		}
+
+		filter := store.EngagementFilter{ClientID: r.URL.Query().Get("client_id"), Status: domain.EngagementStatus(status)}
+		// A pentester sees only engagements they are a member of; an admin's Actor never has this
+		// filter narrowed, per docs/security.md section 3.4.
+		if actor.Role != domain.UserRoleAdmin {
+			filter.MemberUserID = actor.UserID
+		}
+
+		engagements, err := st.ListEngagements(r.Context(), filter, after, limit+1)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		page := NewPage(engagements, limit, func(e store.Engagement) string { return e.ID })
+		items := make([]engagementResponse, len(page.Items))
+		for i, e := range page.Items {
+			items[i] = newEngagementResponse(e)
+		}
+		writeJSON(w, http.StatusOK, Page[engagementResponse]{Items: items, NextCursor: page.NextCursor})
+	}
+}
+
+func createEngagementHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body engagementBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if errs := body.validate(); len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		e, err := st.CreateEngagement(r.Context(), body.toInput())
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusCreated, newEngagementResponse(e))
+	}
+}
+
+func getEngagementHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		e, err := requireEngagement(r.Context(), st, actor, r.PathValue("engagementId"))
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newEngagementResponse(e))
+	}
+}
+
+func updateEngagementHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID := r.PathValue("engagementId")
+		current, err := requireEngagement(r.Context(), st, actor, engagementID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var patch engagementPatch
+		if err := decodeJSON(r, &patch); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		in := patch.applyTo(current)
+		if errs := (engagementBody{ClientID: in.ClientID, Title: in.Title, Status: string(in.Status)}).validate(); len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		updated, err := st.UpdateEngagement(r.Context(), engagementID, in)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newEngagementResponse(updated))
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Asset
+// ---------------------------------------------------------------------------------------------
+
+// assetResponse is api/openapi.yaml's Asset schema.
+type assetResponse struct {
+	ID           string `json:"id"`
+	EngagementID string `json:"engagement_id"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`
+	KindOther    string `json:"kind_other"`
+	TestType     string `json:"test_type"`
+	ScopeText    string `json:"scope_text"`
+	Position     int    `json:"position"`
+}
+
+func newAssetResponse(a store.Asset) assetResponse {
+	return assetResponse{
+		ID: a.ID, EngagementID: a.EngagementID, Name: a.Name, Kind: string(a.Kind),
+		KindOther: a.KindOther, TestType: string(a.TestType), ScopeText: a.ScopeText, Position: a.Position,
+	}
+}
+
+// assetBody is api/openapi.yaml's AssetInput, decoded for create.
+type assetBody struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	KindOther string `json:"kind_other"`
+	TestType  string `json:"test_type"`
+	ScopeText string `json:"scope_text"`
+	Position  int    `json:"position"`
+}
+
+func (b assetBody) toInput() store.AssetInput {
+	return store.AssetInput{
+		Name: b.Name, Kind: domain.AssetKind(b.Kind), KindOther: b.KindOther,
+		TestType: domain.TestType(b.TestType), ScopeText: b.ScopeText, Position: b.Position,
+	}
+}
+
+// validate checks the fields AssetInput requires: name and kind, kind itself must be one of the
+// schema's eight values, and kind_other must be supplied when kind is "other" -- the spec's own
+// description for that field, enforced here rather than left to the CHECK the database has no
+// equivalent constraint for.
+func (b assetBody) validate() []FieldError {
+	var errs []FieldError
+	if b.Name == "" {
+		errs = append(errs, FieldError{Field: "name", Code: "required", Message: "name is required"})
+	}
+	kind, err := domain.ParseAssetKind(b.Kind)
+	if err != nil {
+		errs = append(errs, FieldError{Field: "kind", Code: "invalid", Message: "kind is not a recognized value"})
+	} else if kind == domain.AssetKindOther && b.KindOther == "" {
+		errs = append(errs, FieldError{Field: "kind_other", Code: "required", Message: "kind_other is required when kind is other"})
+	}
+	if b.TestType != "" {
+		if _, err := domain.ParseTestType(b.TestType); err != nil {
+			errs = append(errs, FieldError{Field: "test_type", Code: "invalid", Message: "test_type is not a recognized value"})
+		}
+	}
+	return errs
+}
+
+// assetPatch is AssetInput decoded with every field optional, for PATCH: see clientPatch.
+type assetPatch struct {
+	Name      *string `json:"name"`
+	Kind      *string `json:"kind"`
+	KindOther *string `json:"kind_other"`
+	TestType  *string `json:"test_type"`
+	ScopeText *string `json:"scope_text"`
+	Position  *int    `json:"position"`
+}
+
+func (p assetPatch) applyTo(a store.Asset) store.AssetInput {
+	in := store.AssetInput{
+		Name: a.Name, Kind: a.Kind, KindOther: a.KindOther, TestType: a.TestType,
+		ScopeText: a.ScopeText, Position: a.Position,
+	}
+	if p.Name != nil {
+		in.Name = *p.Name
+	}
+	if p.Kind != nil {
+		in.Kind = domain.AssetKind(*p.Kind)
+	}
+	if p.KindOther != nil {
+		in.KindOther = *p.KindOther
+	}
+	if p.TestType != nil {
+		in.TestType = domain.TestType(*p.TestType)
+	}
+	if p.ScopeText != nil {
+		in.ScopeText = *p.ScopeText
+	}
+	if p.Position != nil {
+		in.Position = *p.Position
+	}
+	return in
+}
+
+func listAssetsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		assets, err := st.ListAssets(r.Context(), engagementID)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		items := make([]assetResponse, len(assets))
+		for i, a := range assets {
+			items[i] = newAssetResponse(a)
+		}
+		writeJSON(w, http.StatusOK, items)
+	}
+}
+
+func createAssetHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body assetBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if errs := body.validate(); len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		a, err := st.CreateAsset(r.Context(), engagementID, body.toInput())
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusCreated, newAssetResponse(a))
+	}
+}
+
+func updateAssetHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID, assetID := r.PathValue("engagementId"), r.PathValue("assetId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		current, err := st.GetAsset(r.Context(), engagementID, assetID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var patch assetPatch
+		if err := decodeJSON(r, &patch); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		in := patch.applyTo(current)
+		if errs := (assetBody{Name: in.Name, Kind: string(in.Kind), KindOther: in.KindOther}).validate(); len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		updated, err := st.UpdateAsset(r.Context(), engagementID, assetID, in)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newAssetResponse(updated))
+	}
+}
+
+func deleteAssetHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID, assetID := r.PathValue("engagementId"), r.PathValue("assetId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		if err := st.DeleteAsset(r.Context(), engagementID, assetID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

@@ -109,7 +109,7 @@ func TestClientCRUD(t *testing.T) {
 		t.Errorf("GetClient = %+v, want %+v", got, c)
 	}
 
-	list, err := s.ListClients(ctx)
+	list, err := s.ListClients(ctx, "", "", 50)
 	if err != nil {
 		t.Fatalf("ListClients: %v", err)
 	}
@@ -345,7 +345,7 @@ func TestListEngagementsFilter(t *testing.T) {
 	mustCreateEngagement(t, s, c1.ID)
 	mustCreateEngagement(t, s, c2.ID)
 
-	all, err := s.ListEngagements(ctx, EngagementFilter{})
+	all, err := s.ListEngagements(ctx, EngagementFilter{}, "", 50)
 	if err != nil {
 		t.Fatalf("ListEngagements: %v", err)
 	}
@@ -353,7 +353,7 @@ func TestListEngagementsFilter(t *testing.T) {
 		t.Fatalf("ListEngagements(no filter) = %d, want 2", len(all))
 	}
 
-	filtered, err := s.ListEngagements(ctx, EngagementFilter{ClientID: c1.ID})
+	filtered, err := s.ListEngagements(ctx, EngagementFilter{ClientID: c1.ID}, "", 50)
 	if err != nil {
 		t.Fatalf("ListEngagements(client filter): %v", err)
 	}
@@ -362,10 +362,86 @@ func TestListEngagementsFilter(t *testing.T) {
 	}
 }
 
+// TestListEngagementsFilterByMember proves EngagementFilter.MemberUserID's positive case: a
+// pentester with a real engagement_member row sees exactly the engagement it names, never the
+// other one in the same database. internal/httpapi's list route (task 5.5) relies on this filter,
+// not on any per-request check, to scope a pentester's view -- see
+// TestListEngagementsScopesToRealMembershipForPentester in internal/httpapi/engagement_test.go for
+// the negative case that test proves instead, since only this package may set up membership rows
+// directly.
+func TestListEngagementsFilterByMember(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	visible := mustCreateEngagement(t, s, c.ID)
+	mustCreateEngagement(t, s, c.ID) // a second engagement the member is not linked to
+
+	userID, err := s.CreateInternalAccount(ctx, "pentester@example.com", "Pentester", domain.UserRolePentester,
+		"placeholder-hash", "token-hash", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO engagement_member (engagement_id, user_id, added_at) VALUES (?, ?, ?)`,
+		visible.ID, userID, formatTime(time.Now().UTC()),
+	); err != nil {
+		t.Fatalf("insert engagement_member: %v", err)
+	}
+
+	filtered, err := s.ListEngagements(ctx, EngagementFilter{MemberUserID: userID}, "", 50)
+	if err != nil {
+		t.Fatalf("ListEngagements(member filter): %v", err)
+	}
+	if len(filtered) != 1 || filtered[0].ID != visible.ID {
+		t.Fatalf("ListEngagements(member filter) = %+v, want exactly [%s]", filtered, visible.ID)
+	}
+}
+
 func TestGetEngagementNotFound(t *testing.T) {
 	_, err := newTestStoreWithSchema(t).GetEngagement(context.Background(), "does-not-exist")
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("GetEngagement error = %v, want ErrNotFound", err)
+	}
+}
+
+// TestIsEngagementMember proves both directions of the property internal/httpapi's authorization
+// checks rely on: false before any engagement_member row exists, true once one does. The row is
+// inserted with a raw statement against s.db rather than a store method, because no store method to
+// write engagement_member exists yet -- that lands with task 5.12's members route -- and this test
+// file, unlike anything outside package store, is allowed to reach the connection directly.
+func TestIsEngagementMember(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	userID, err := s.CreateInternalAccount(ctx, "pentester@example.com", "Pentester", domain.UserRolePentester,
+		"placeholder-hash", "token-hash", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+
+	member, err := s.IsEngagementMember(ctx, e.ID, userID)
+	if err != nil {
+		t.Fatalf("IsEngagementMember before membership: %v", err)
+	}
+	if member {
+		t.Fatal("IsEngagementMember = true before any engagement_member row exists")
+	}
+
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO engagement_member (engagement_id, user_id, added_at) VALUES (?, ?, ?)`,
+		e.ID, userID, formatTime(time.Now().UTC()),
+	); err != nil {
+		t.Fatalf("insert engagement_member: %v", err)
+	}
+
+	member, err = s.IsEngagementMember(ctx, e.ID, userID)
+	if err != nil {
+		t.Fatalf("IsEngagementMember after membership: %v", err)
+	}
+	if !member {
+		t.Fatal("IsEngagementMember = false after inserting a membership row")
 	}
 }
 
