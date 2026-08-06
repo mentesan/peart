@@ -10,9 +10,20 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/store"
 )
+
+func mustGenerateMaster(t *testing.T) *crypto.MasterIdentity {
+	t.Helper()
+	m, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("GenerateMasterIdentity: %v", err)
+	}
+	return m
+}
 
 func newTestStore(t *testing.T) *store.Store {
 	t.Helper()
@@ -39,6 +50,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	RegisterPublishRoutes(r, st)
 	RegisterRetestRoutes(r, st)
 	RegisterCoverageRoutes(r, st)
+	RegisterEvidenceRoutes(r, st, mustGenerateMaster(t), t.TempDir(), evidence.DefaultLimits)
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)

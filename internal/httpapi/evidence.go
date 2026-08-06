@@ -1,0 +1,319 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+
+	"github.com/mentesan/peart/internal/crypto"
+	"github.com/mentesan/peart/internal/evidence"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// maxMultipartOverhead is added to limits.MaxBytes when bounding the raw request body: multipart
+// encoding adds boundary markers and per-part headers around the file's own bytes, and the "caption"
+// field, on top of whatever the file itself weighs. It is not part of the file size limit itself --
+// evidence.Ingest enforces that on the file part alone -- only slack for the envelope around it.
+const maxMultipartOverhead = 64 << 10
+
+// RegisterEvidenceRoutes registers task 5.10's four routes: list, upload, download and delete
+// evidence, and set its annotation. Authenticated() for both roles: docs/prd.md lists "evidências"
+// directly among what a pentester may do in an engagement it is linked to, the same grant finding,
+// publish, retest and coverage routes already rely on.
+//
+// master and root are threaded through explicitly to every handler that touches a file or the
+// engagement data key, rather than stored on *store.Store: internal/store/evidence.go's own doc
+// comment explains why -- no function in that package holds key material or a filesystem root
+// longer than a single call.
+//
+// PATCH /evidence/{evidenceId} (caption/position) and GET /evidence/{evidenceId}/rendition
+// (client-facing preview) are in api/openapi.yaml but out of this task's scope, which names only
+// upload, download, deletion and annotation; the rendition route in particular has nothing to
+// preview yet, since no publish path generates one.
+func RegisterEvidenceRoutes(r *Router, st *store.Store, master *crypto.MasterIdentity, root string, limits evidence.Limits) {
+	r.HandleFunc("GET /findings/{findingId}/evidence", Authenticated(), listEvidenceHandler(st))
+	r.HandleFunc("POST /findings/{findingId}/evidence", Authenticated(), createEvidenceHandler(st, master, root, limits))
+	r.HandleFunc("GET /evidence/{evidenceId}/content", Authenticated(), getEvidenceContentHandler(st, master, root))
+	r.HandleFunc("DELETE /evidence/{evidenceId}", Authenticated(), deleteEvidenceHandler(st, root))
+	r.HandleFunc("PUT /evidence/{evidenceId}/annotation", Authenticated(), setEvidenceAnnotationHandler(st, master, root))
+}
+
+// requireEvidenceScope resolves evidenceID to its owning engagement and confirms actor may see it --
+// the same negation-by-default shape requireFinding and requireRetestScope apply to their own flat
+// paths, for /evidence/{evidenceId}.
+func requireEvidenceScope(ctx context.Context, st *store.Store, actor Actor, evidenceID string) (engagementID string, err error) {
+	engagementID, err = st.EvidenceScope(ctx, evidenceID)
+	if err != nil {
+		return "", err
+	}
+	if !actor.CanSeeEngagement(ctx, engagementID) {
+		return "", store.ErrNotFound
+	}
+	return engagementID, nil
+}
+
+// evidenceResponse is api/openapi.yaml's Evidence schema.
+type evidenceResponse struct {
+	ID               string  `json:"id"`
+	FindingID        *string `json:"finding_id"`
+	RetestID         *string `json:"retest_id"`
+	Kind             string  `json:"kind"`
+	MIME             string  `json:"mime"`
+	OriginalFilename string  `json:"original_filename"`
+	SizeBytes        int64   `json:"size_bytes"`
+	SHA256           string  `json:"sha256"`
+	Caption          string  `json:"caption"`
+	Position         int     `json:"position"`
+	HasAnnotation    bool    `json:"has_annotation"`
+	RenditionStale   bool    `json:"rendition_stale"`
+	CreatedAt        string  `json:"created_at"`
+}
+
+func newEvidenceResponse(e store.Evidence) evidenceResponse {
+	return evidenceResponse{
+		ID: e.ID, FindingID: e.FindingID, RetestID: e.RetestID, Kind: string(e.Kind), MIME: e.MIME,
+		OriginalFilename: e.OriginalFilename, SizeBytes: e.SizeBytes, SHA256: e.SHA256,
+		Caption: e.Caption, Position: e.Position, HasAnnotation: e.HasAnnotation,
+		RenditionStale: e.RenditionStale, CreatedAt: e.CreatedAt,
+	}
+}
+
+func listEvidenceHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		findingID := r.PathValue("findingId")
+		f, err := requireFinding(r.Context(), st, actor, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		items, err := st.ListEvidence(r.Context(), f.EngagementID, findingID)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		resp := make([]evidenceResponse, len(items))
+		for i, e := range items {
+			resp[i] = newEvidenceResponse(e)
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+// evidenceIngestProblem maps an error from evidence.Ingest, or the request body's own size cap
+// being exceeded, to the Problem api/openapi.yaml declares for it: PayloadTooLarge for anything
+// size related (the declared or actual byte limit, or an oversized image canvas -- a
+// decompression-bomb defense that is still fundamentally about size), UnsupportedMedia for a type
+// the allowlist refuses, ValidationFailed for anything else Ingest reports.
+func evidenceIngestProblem(err error) Problem {
+	var maxBytesErr *http.MaxBytesError
+	switch {
+	case errors.As(err, &maxBytesErr),
+		errors.Is(err, evidence.ErrTooLarge),
+		errors.Is(err, evidence.ErrDimensionsTooLarge):
+		return PayloadTooLarge("upload exceeds the configured size limit")
+	case errors.Is(err, evidence.ErrUnsupportedType),
+		errors.Is(err, evidence.ErrVideoNotSupported):
+		return UnsupportedMedia("file type is not accepted")
+	default:
+		return ValidationFailed("invalid upload", nil)
+	}
+}
+
+// createEvidenceHandler streams the request body through http.MaxBytesReader before ever parsing
+// it as multipart, and streams each multipart part straight into evidence.Ingest without Go's own
+// multipart form buffering to a temp file first: docs/security.md section 5 step 1's "limite de
+// tamanho aplicado antes de ler o corpo" and this task's own instruction, applied literally rather
+// than by reading a fully-buffered body and checking its length afterward.
+func createEvidenceHandler(st *store.Store, master *crypto.MasterIdentity, root string, limits evidence.Limits) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		findingID := r.PathValue("findingId")
+		f, err := requireFinding(r.Context(), st, actor, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		r.Body = http.MaxBytesReader(w, r.Body, limits.MaxBytes+maxMultipartOverhead)
+		mr, err := r.MultipartReader()
+		if err != nil {
+			WriteProblem(w, ValidationFailed("invalid multipart body", nil))
+			return
+		}
+
+		var ingested *evidence.Result
+		var originalFilename, caption string
+		for {
+			part, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				WriteProblem(w, evidenceIngestProblem(err))
+				return
+			}
+
+			switch part.FormName() {
+			case "file":
+				originalFilename = part.FileName()
+				result, err := evidence.Ingest(part, 0, limits)
+				_ = part.Close()
+				if err != nil {
+					WriteProblem(w, evidenceIngestProblem(err))
+					return
+				}
+				ingested = result
+			case "caption":
+				b, err := io.ReadAll(part)
+				_ = part.Close()
+				if err != nil {
+					WriteProblem(w, evidenceIngestProblem(err))
+					return
+				}
+				caption = string(b)
+			default:
+				_ = part.Close()
+			}
+		}
+
+		if ingested == nil {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "file", Code: "required", Message: "file is required"},
+			}))
+			return
+		}
+
+		userID := actor.UserID
+		ev, err := st.CreateEvidence(r.Context(), f.EngagementID, findingID, ingested, originalFilename, caption, &userID, master, root)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusCreated, newEvidenceResponse(ev))
+	}
+}
+
+// getEvidenceContentHandler serves the original file, always as an attachment: docs/security.md
+// section 5's "todo arquivo é servido... com Content-Disposition: attachment,
+// X-Content-Type-Options: nosniff, Content-Security-Policy: sandbox e tipo MIME fixo, derivado da
+// detecção feita no ingest e nunca de dado do cliente." OriginalFilename, user-supplied content
+// this codebase stores raw per invariant 3, is escaped here, at the one output context that matters
+// for it: mime.FormatMediaType quotes and encodes it safely into the header value, the same
+// discipline every other output context in this codebase applies at the point of use, not on the
+// way in.
+func getEvidenceContentHandler(st *store.Store, master *crypto.MasterIdentity, root string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		evidenceID := r.PathValue("evidenceId")
+		engagementID, err := requireEvidenceScope(r.Context(), st, actor, evidenceID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		ev, err := st.GetEvidence(r.Context(), engagementID, evidenceID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		h := w.Header()
+		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": ev.OriginalFilename}))
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Security-Policy", "sandbox")
+		h.Set("Content-Type", ev.MIME)
+
+		// Headers, and likely the first bytes of the body, are committed to the wire the moment
+		// WriteEvidenceContent's first Write call reaches w: a decryption failure discovered partway
+		// through cannot be turned into a clean Problem response at that point, the same limitation
+		// Recover's own doc comment (middleware.go) already documents for a panic after a response
+		// has started. It is still logged, via InternalError, so the failure is not silent server-side.
+		if _, err := st.WriteEvidenceContent(r.Context(), engagementID, evidenceID, w, master, root); err != nil {
+			InternalError(r.Context(), err)
+		}
+	}
+}
+
+func deleteEvidenceHandler(st *store.Store, root string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		evidenceID := r.PathValue("evidenceId")
+		engagementID, err := requireEvidenceScope(r.Context(), st, actor, evidenceID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		if err := st.DeleteEvidence(r.Context(), engagementID, evidenceID, root); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// annotationRequestBody is PUT .../annotation's request body. evidence.Shapes decodes directly:
+// evidence.Shape's own json tags already mirror api/openapi.yaml's AnnotationShape field for field
+// (see that type's doc comment), so no separate DTO exists here to drift out of sync with it.
+type annotationRequestBody struct {
+	Shapes evidence.Shapes `json:"shapes"`
+}
+
+func setEvidenceAnnotationHandler(st *store.Store, master *crypto.MasterIdentity, root string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		evidenceID := r.PathValue("evidenceId")
+		engagementID, err := requireEvidenceScope(r.Context(), st, actor, evidenceID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body annotationRequestBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		userID := actor.UserID
+		updated, err := st.SetEvidenceAnnotation(r.Context(), engagementID, evidenceID, body.Shapes, &userID, master, root)
+		if err != nil {
+			if errors.Is(err, evidence.ErrInvalidShape) || errors.Is(err, store.ErrAnnotationRequiresImage) {
+				WriteProblem(w, ValidationFailed(err.Error(), nil))
+				return
+			}
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newEvidenceResponse(updated))
+	}
+}

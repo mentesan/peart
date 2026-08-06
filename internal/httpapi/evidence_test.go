@@ -1,0 +1,352 @@
+package httpapi
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/textproto"
+	"testing"
+
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/evidence"
+)
+
+func samplePNGBytes(t *testing.T, width, height int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: 128, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode sample png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// doUploadRequest builds a multipart request by hand, rather than through
+// multipart.Writer.CreateFormFile, specifically so the test can set fileContentType and
+// fileFilename to whatever it wants, independent of the actual bytes: CreateFormFile always writes
+// a fixed "application/octet-stream" part Content-Type, which would not let
+// TestEvidenceUploadFollowsMagicBytesNotClientClaims make the part's declared type disagree with
+// its content in the first place.
+func doUploadRequest(t *testing.T, mux *http.ServeMux, path string, actor *Actor, fileFilename, fileContentType string, fileBytes []byte, fields map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+
+	if fileBytes != nil {
+		header := make(textproto.MIMEHeader)
+		header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, fileFilename))
+		header.Set("Content-Type", fileContentType)
+		part, err := w.CreatePart(header)
+		if err != nil {
+			t.Fatalf("CreatePart: %v", err)
+		}
+		if _, err := part.Write(fileBytes); err != nil {
+			t.Fatalf("write file part: %v", err)
+		}
+	}
+	for k, v := range fields {
+		if err := w.WriteField(k, v); err != nil {
+			t.Fatalf("WriteField(%s): %v", k, err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatalf("close multipart writer: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, path, &buf)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	ctx := req.Context()
+	if actor != nil {
+		ctx = WithActor(ctx, *actor)
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req.WithContext(ctx))
+	return rec
+}
+
+// TestEvidenceUploadFollowsMagicBytesNotClientClaims is the test this task names directly: a file
+// whose extension and declared Content-Type both lie about its content -- named "evidence.txt",
+// declared "text/plain", but actually a valid PNG -- must still be classified, stored and reencoded
+// as an image, because docs/security.md section 5 step 2 says the extension and Content-Type are
+// consulted for nothing but display metadata.
+func TestEvidenceUploadFollowsMagicBytesNotClientClaims(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+
+	pngBytes := samplePNGBytes(t, 10, 8)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin,
+		"evidence.txt", "text/plain", pngBytes, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[evidenceResponse](t, rec)
+	if created.Kind != string(evidence.KindImage) {
+		t.Errorf("Kind = %q, want image: classification must follow magic bytes, not the .txt extension", created.Kind)
+	}
+	if created.MIME != "image/png" {
+		t.Errorf("MIME = %q, want image/png: the client declared text/plain, magic bytes say otherwise", created.MIME)
+	}
+	if created.OriginalFilename != "evidence.txt" {
+		t.Errorf("OriginalFilename = %q, want evidence.txt: the lying name is still kept as display metadata", created.OriginalFilename)
+	}
+}
+
+func TestEvidenceUploadRejectsUnsupportedType(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+
+	garbage := []byte{0x00, 0x01, 0x02, 0x03, 0xFF, 0xFE, 0x80, 0x81}
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "mystery.bin", "application/octet-stream", garbage, nil)
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("status = %d, want 415, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEvidenceUploadRequiresFile(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "", "", nil, map[string]string{"caption": "no file here"})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEvidenceUploadTooLarge(t *testing.T) {
+	st := newTestStore(t)
+	r := NewRouter()
+	RegisterEngagementRoutes(r, st)
+	RegisterFindingRoutes(r, st)
+	RegisterEvidenceRoutes(r, st, mustGenerateMaster(t), t.TempDir(), evidence.Limits{MaxBytes: 16, MaxPixels: 1000})
+	mux, err := r.Build()
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "big.png", "image/png", samplePNGBytes(t, 50, 50), nil)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEvidenceUploadUnknownMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &nonMember, "a.png", "image/png", samplePNGBytes(t, 4, 4), nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// List, download, delete
+// ---------------------------------------------------------------------------------------------
+
+func TestEvidenceListDownloadDeleteRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "screenshot.png", "image/png", samplePNGBytes(t, 12, 9), map[string]string{"caption": "the vulnerable page"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[evidenceResponse](t, rec)
+	if created.Caption != "the vulnerable page" {
+		t.Errorf("Caption = %q, want %q", created.Caption, "the vulnerable page")
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+f.ID+"/evidence", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status = %d", rec.Code)
+	}
+	list := decodeBody[[]evidenceResponse](t, rec)
+	if len(list) != 1 || list[0].ID != created.ID {
+		t.Fatalf("list = %+v, want [%s]", list, created.ID)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/evidence/"+created.ID+"/content", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("download status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "image/png" {
+		t.Errorf("Content-Type = %q, want image/png (detected at ingest, not application/octet-stream)", got)
+	}
+	disposition := rec.Header().Get("Content-Disposition")
+	if disposition == "" || !bytes.Contains([]byte(disposition), []byte("attachment")) {
+		t.Errorf("Content-Disposition = %q, want an attachment disposition", disposition)
+	}
+	if !bytes.Contains([]byte(disposition), []byte("screenshot.png")) {
+		t.Errorf("Content-Disposition = %q, want it to name screenshot.png", disposition)
+	}
+	if rec.Body.Len() == 0 {
+		t.Error("downloaded body is empty")
+	}
+
+	rec = doRequest(t, mux, http.MethodDelete, "/evidence/"+created.ID, &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete status = %d", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodGet, "/evidence/"+created.ID+"/content", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("download after delete status = %d, want 404", rec.Code)
+	}
+}
+
+// TestEvidenceDownloadEscapesFilenameInHeader proves a filename containing a double quote -- which
+// would break a naively formatted Content-Disposition header, and could inject an unintended
+// parameter into it -- is safely encoded by mime.FormatMediaType rather than concatenated raw.
+func TestEvidenceDownloadEscapesFilenameInHeader(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, `evil".png`, "image/png", samplePNGBytes(t, 4, 4), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodGet, "/evidence/"+created.ID+"/content", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("download status = %d", rec.Code)
+	}
+	_, params, err := mime.ParseMediaType(rec.Header().Get("Content-Disposition"))
+	if err != nil {
+		t.Fatalf("Content-Disposition %q does not parse as a valid media type: %v", rec.Header().Get("Content-Disposition"), err)
+	}
+	if params["filename"] != `evil".png` {
+		t.Errorf("filename param = %q, want %q", params["filename"], `evil".png`)
+	}
+}
+
+func TestEvidenceRoutesNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 4, 4), nil)
+	created := decodeBody[evidenceResponse](t, rec)
+
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+	if rec := doRequest(t, mux, http.MethodGet, "/findings/"+f.ID+"/evidence", &nonMember, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("list status = %d, want 404", rec.Code)
+	}
+	if rec := doRequest(t, mux, http.MethodGet, "/evidence/"+created.ID+"/content", &nonMember, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("download status = %d, want 404", rec.Code)
+	}
+	if rec := doRequest(t, mux, http.MethodDelete, "/evidence/"+created.ID, &nonMember, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("delete status = %d, want 404", rec.Code)
+	}
+	if rec := doRequest(t, mux, http.MethodPut, "/evidence/"+created.ID+"/annotation", &nonMember, annotationRequestBody{}); rec.Code != http.StatusNotFound {
+		t.Errorf("annotation status = %d, want 404", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Annotation
+// ---------------------------------------------------------------------------------------------
+
+func TestEvidenceAnnotationRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 20, 15), nil)
+	created := decodeBody[evidenceResponse](t, rec)
+	if created.HasAnnotation {
+		t.Fatal("HasAnnotation = true before any annotation was set")
+	}
+
+	rec = doRequest(t, mux, http.MethodPut, "/evidence/"+created.ID+"/annotation", &admin, annotationRequestBody{
+		Shapes: evidence.Shapes{{Type: evidence.ShapeRedaction, X: 0, Y: 0, Width: 10, Height: 10}},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[evidenceResponse](t, rec)
+	if !updated.HasAnnotation {
+		t.Error("HasAnnotation = false after setting a redaction shape")
+	}
+}
+
+func TestEvidenceAnnotationRejectsShapeOutsideImageBounds(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 20, 15), nil)
+	created := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPut, "/evidence/"+created.ID+"/annotation", &admin, annotationRequestBody{
+		Shapes: evidence.Shapes{{Type: evidence.ShapeRect, X: 0, Y: 0, Width: 9999, Height: 9999}},
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEvidenceAnnotationRequiresImageKind(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "log.txt", "text/plain", []byte("plain text evidence"), nil)
+	created := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPut, "/evidence/"+created.ID+"/annotation", &admin, annotationRequestBody{
+		Shapes: evidence.Shapes{{Type: evidence.ShapeText, X: 0, Y: 0, Text: "note"}},
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
