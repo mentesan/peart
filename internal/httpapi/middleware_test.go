@@ -1,0 +1,350 @@
+package httpapi
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func okHandler(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusOK)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Security headers
+// ---------------------------------------------------------------------------------------------
+
+func TestSecurityHeadersSetsExpectedHeaders(t *testing.T) {
+	handler := SecurityHeaders(false)(http.HandlerFunc(okHandler))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	h := rec.Header()
+	if h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", h.Get("X-Content-Type-Options"))
+	}
+	if h.Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("Referrer-Policy = %q, want no-referrer", h.Get("Referrer-Policy"))
+	}
+	if h.Get("Permissions-Policy") == "" {
+		t.Error("Permissions-Policy is empty")
+	}
+	csp := h.Get("Content-Security-Policy")
+	for _, want := range []string{"object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP = %q, want it to contain %q", csp, want)
+		}
+	}
+}
+
+// TestCSPHasNoUnsafeInlineOrUnsafeEval is a direct regression guard on the property the task calls
+// out as the one most likely to be violated for convenience later: docs/security.md section 11
+// treats this as architecture, not configuration, and this test is what makes a slip show up here
+// instead of only in a manual review during phase 8.
+func TestCSPHasNoUnsafeInlineOrUnsafeEval(t *testing.T) {
+	if strings.Contains(cspHeaderValue, "unsafe-inline") {
+		t.Error("CSP contains unsafe-inline")
+	}
+	if strings.Contains(cspHeaderValue, "unsafe-eval") {
+		t.Error("CSP contains unsafe-eval")
+	}
+}
+
+func TestSecurityHeadersSendsHSTSOnlyOverSecureTransport(t *testing.T) {
+	cases := []struct {
+		name            string
+		secureTransport bool
+		wantHSTS        bool
+	}{
+		{"plain HTTP", false, false},
+		{"TLS or TLS-terminating proxy", true, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			handler := SecurityHeaders(c.secureTransport)(http.HandlerFunc(okHandler))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+			got := rec.Header().Get("Strict-Transport-Security") != ""
+			if got != c.wantHSTS {
+				t.Errorf("HSTS present = %v, want %v", got, c.wantHSTS)
+			}
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// CSRF
+// ---------------------------------------------------------------------------------------------
+
+func TestCSRFAllowsSafeMethodWithoutToken(t *testing.T) {
+	handler := CSRF(http.HandlerFunc(okHandler))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+}
+
+func TestCSRFRejectsStateChangingRequestWithoutToken(t *testing.T) {
+	handler := CSRF(http.HandlerFunc(okHandler))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", nil))
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestCSRFRejectsMismatchedHeaderAndCookie(t *testing.T) {
+	handler := CSRF(http.HandlerFunc(okHandler))
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "cookie-value"})
+	req.Header.Set(csrfHeaderName, "a-different-value")
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestCSRFAcceptsStateChangingRequestWithMatchingTokenIssuedByAnEarlierRequest(t *testing.T) {
+	handler := CSRF(http.HandlerFunc(okHandler))
+
+	// A GET establishes the CSRF cookie, the same way a page load would.
+	getRec := httptest.NewRecorder()
+	handler.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/", nil))
+	var token string
+	for _, c := range getRec.Result().Cookies() {
+		if c.Name == csrfCookieName {
+			token = c.Value
+		}
+	}
+	if token == "" {
+		t.Fatal("CSRF cookie was not issued on the GET request")
+	}
+
+	postReq := httptest.NewRequest(http.MethodPost, "/", nil)
+	postReq.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	postReq.Header.Set(csrfHeaderName, token)
+
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+
+	if postRec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", postRec.Code)
+	}
+}
+
+// TestCSRFAllowsBearerAuthenticatedRequestsWithoutAToken checks docs/security.md section 3.3's own
+// reasoning directly: a request never reachable via a browser's automatic credential attachment is
+// not something CSRF can exploit, so it is exempt from this check entirely.
+func TestCSRFAllowsBearerAuthenticatedRequestsWithoutAToken(t *testing.T) {
+	handler := CSRF(http.HandlerFunc(okHandler))
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set("Authorization", "Bearer some-api-token")
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 for a Bearer-authenticated request with no CSRF token", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rate limiting
+// ---------------------------------------------------------------------------------------------
+
+func TestRateLimiterAllowsUpToLimitThenRejects(t *testing.T) {
+	rl := NewRateLimiter(3, time.Minute)
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	for i := 0; i < 3; i++ {
+		if !rl.Allow("k1", now) {
+			t.Fatalf("request %d was refused, want allowed within the limit", i+1)
+		}
+	}
+	if rl.Allow("k1", now) {
+		t.Fatal("the 4th request within the window was allowed, want refused")
+	}
+}
+
+func TestRateLimiterTracksKeysIndependently(t *testing.T) {
+	rl := NewRateLimiter(1, time.Minute)
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	if !rl.Allow("k1", now) {
+		t.Fatal("first request for k1 was refused")
+	}
+	if !rl.Allow("k2", now) {
+		t.Fatal("first request for a different key k2 was refused because of k1's usage")
+	}
+	if rl.Allow("k1", now) {
+		t.Fatal("second request for k1 was allowed, want refused")
+	}
+}
+
+func TestRateLimiterResetsAfterWindow(t *testing.T) {
+	rl := NewRateLimiter(1, time.Minute)
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	if !rl.Allow("k1", now) {
+		t.Fatal("first request was refused")
+	}
+	if rl.Allow("k1", now.Add(30*time.Second)) {
+		t.Fatal("second request within the same window was allowed, want refused")
+	}
+	if !rl.Allow("k1", now.Add(61*time.Second)) {
+		t.Fatal("request after the window rolled over was refused, want allowed")
+	}
+}
+
+func TestRateLimiterMiddlewareReturns429(t *testing.T) {
+	rl := NewRateLimiter(0, time.Minute)
+	handler := rl.Middleware(http.HandlerFunc(okHandler))
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "203.0.113.5:12345"
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d, want 429", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Access log
+// ---------------------------------------------------------------------------------------------
+
+func TestAccessLogRecordsMethodPathAndStatusButNeverQueryOrBody(t *testing.T) {
+	handler := AccessLog(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	}))
+
+	withCapturedLog(t, func(buf *bytes.Buffer) {
+		req := httptest.NewRequest(http.MethodPost, "/engagements?secret_token=abc123", strings.NewReader("classified finding content"))
+		req.RemoteAddr = "203.0.113.7:9999"
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+
+		logged := buf.String()
+		for _, want := range []string{"POST", "/engagements", "418", "203.0.113.7"} {
+			if !strings.Contains(logged, want) {
+				t.Errorf("log output does not contain %q: %s", want, logged)
+			}
+		}
+		if strings.Contains(logged, "secret_token") || strings.Contains(logged, "abc123") {
+			t.Errorf("log output contains the query string: %s", logged)
+		}
+		if strings.Contains(logged, "classified finding content") {
+			t.Errorf("log output contains the request body: %s", logged)
+		}
+	})
+}
+
+// ---------------------------------------------------------------------------------------------
+// Panic recovery
+// ---------------------------------------------------------------------------------------------
+
+// TestRecoverReturnsGenericProblemAndLogsStackWithoutLeakingIt mirrors problem_test.go's
+// TestInternalErrorNeverLeaksTheOriginalErrorText for the panic path specifically: the task's own
+// framing, "devolve erro genérico e registra o rastreamento no log, sem vazá-lo na resposta."
+func TestRecoverReturnsGenericProblemAndLogsStackWithoutLeakingIt(t *testing.T) {
+	const secretPanicDetail = "panic-with-a-very-specific-internal-marker-9f3c"
+	panicking := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic(secretPanicDetail)
+	})
+	handler := Recover(panicking)
+
+	var rec *httptest.ResponseRecorder
+	withCapturedLog(t, func(buf *bytes.Buffer) {
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+		logged := buf.String()
+		if !strings.Contains(logged, secretPanicDetail) {
+			t.Errorf("log output does not contain the panic value: %s", logged)
+		}
+		if !strings.Contains(logged, "goroutine") {
+			t.Errorf("log output does not look like it contains a stack trace: %s", logged)
+		}
+	})
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	body := rec.Body.String()
+	if strings.Contains(body, secretPanicDetail) {
+		t.Fatalf("response body leaks the panic value: %s", body)
+	}
+	if strings.Contains(body, "goroutine") {
+		t.Fatalf("response body leaks a stack trace: %s", body)
+	}
+}
+
+func TestRecoverDoesNothingWhenHandlerDoesNotPanic(t *testing.T) {
+	handler := Recover(http.HandlerFunc(okHandler))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chain
+// ---------------------------------------------------------------------------------------------
+
+func TestChainAppliesMiddlewareOutermostFirst(t *testing.T) {
+	var order []string
+	mark := func(name string) Middleware {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				order = append(order, name)
+				next.ServeHTTP(w, r)
+			})
+		}
+	}
+
+	handler := Chain(mark("outer"), mark("middle"), mark("inner"))(http.HandlerFunc(okHandler))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+
+	want := []string{"outer", "middle", "inner"}
+	if len(order) != len(want) {
+		t.Fatalf("order = %v, want %v", order, want)
+	}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("order = %v, want %v", order, want)
+		}
+	}
+}
+
+// TestChainRecoverCatchesPanicFromInnerMiddleware confirms Recover, placed outermost as this
+// package's own doc comment recommends, catches a panic raised by another middleware in the chain,
+// not only one raised by the final handler.
+func TestChainRecoverCatchesPanicFromInnerMiddleware(t *testing.T) {
+	panickingMiddleware := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			panic("boom from a middleware, not the handler")
+		})
+	}
+
+	handler := Chain(Recover, panickingMiddleware)(http.HandlerFunc(okHandler))
+
+	withCapturedLog(t, func(*bytes.Buffer) {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", rec.Code)
+		}
+	})
+}

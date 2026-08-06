@@ -1,0 +1,295 @@
+package httpapi
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Middleware is the standard net/http wrapping shape every function in this file returns (or, for
+// SecurityHeaders and RateLimiter, produces once given its parameters).
+type Middleware func(http.Handler) http.Handler
+
+// Chain composes mw into a single Middleware, applied outermost first: Chain(a, b, c)(h) behaves as
+// a(b(c(h))). Callers list the outermost concern (Recover, so it can catch a panic anywhere inside
+// everything else) first and the innermost last.
+func Chain(mw ...Middleware) Middleware {
+	return func(final http.Handler) http.Handler {
+		h := final
+		for i := len(mw) - 1; i >= 0; i-- {
+			h = mw[i](h)
+		}
+		return h
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Security headers
+// ---------------------------------------------------------------------------------------------
+
+// cspHeaderValue is docs/security.md section 11's Content-Security-Policy, spelled out with no
+// unsafe-inline and no unsafe-eval anywhere: CLAUDE.md invariant 14 calls this a front-end
+// architecture restriction, not configuration, and the task's own framing warns it is "a regra mais
+// violada por conveniência na fase 8" -- the day someone building the UI reaches for an inline
+// onclick or a template compiled in the browser. This header is what makes that fail instead of
+// quietly working.
+const cspHeaderValue = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+	"object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
+// permissionsPolicyValue denies every sensitive browser feature this API's own pages have no
+// legitimate use for.
+const permissionsPolicyValue = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), " +
+	"interest-cohort=()"
+
+// SecurityHeaders sets the fixed set of headers docs/security.md section 11 requires on every
+// response, on both surfaces: CSP, X-Content-Type-Options, Referrer-Policy and Permissions-Policy
+// unconditionally, plus Strict-Transport-Security when secureTransport is true.
+//
+// secureTransport must reflect whether this connection is actually TLS, or is behind a reverse
+// proxy that terminates TLS on its behalf: sending HSTS over a connection that is not, and will
+// never be, HTTPS-capable would instruct the browser to upgrade future requests to a scheme this
+// deployment cannot serve, turning the site unreachable rather than more secure.
+func SecurityHeaders(secureTransport bool) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := w.Header()
+			h.Set("Content-Security-Policy", cspHeaderValue)
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("Referrer-Policy", "no-referrer")
+			h.Set("Permissions-Policy", permissionsPolicyValue)
+			if secureTransport {
+				h.Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// CSRF
+// ---------------------------------------------------------------------------------------------
+
+const csrfCookieName = "peart_csrf"
+const csrfHeaderName = "X-CSRF-Token"
+
+// CSRF is docs/security.md section 3.3's second layer, on top of the session cookie's own
+// SameSite=Lax: a double-submit token, readable by same-origin JavaScript in a cookie and echoed
+// back in a header on every state-changing request. A cross-site page forging a request gets the
+// cookie attached automatically by the browser (what SameSite=Lax already mostly prevents for
+// POST) but cannot read its value to also set the header, since reading a cookie's value requires
+// running same-origin script.
+//
+// A request authenticated with an Authorization: Bearer token, per docs/security.md section 3.3's
+// "autenticação de API... usa token no cabeçalho Authorization e nunca cookie, justamente para que
+// não seja alcançável por CSRF," skips this check entirely: nothing about that credential is ever
+// attached to a request automatically by a browser, so it is not something CSRF can exploit in the
+// first place.
+func CSRF(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		cookie, err := r.Cookie(csrfCookieName)
+		if err != nil || cookie.Value == "" {
+			if token, genErr := generateCSRFToken(); genErr == nil {
+				http.SetCookie(w, &http.Cookie{
+					Name:     csrfCookieName,
+					Value:    token,
+					Path:     "/",
+					Secure:   true,
+					SameSite: http.SameSiteLaxMode,
+					// Deliberately not HttpOnly: the whole point is that same-origin script can
+					// read this value back and put it in the header, which is what an attacker's
+					// cross-site page cannot do.
+				})
+				cookie = &http.Cookie{Value: token}
+			}
+		}
+
+		if !isSafeMethod(r.Method) {
+			header := r.Header.Get(csrfHeaderName)
+			if cookie == nil || header == "" || subtle.ConstantTimeCompare([]byte(header), []byte(cookie.Value)) != 1 {
+				WriteProblem(w, Forbidden("missing or invalid CSRF token"))
+				return
+			}
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isSafeMethod(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return true
+	}
+	return false
+}
+
+func generateCSRFToken() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rate limiting
+// ---------------------------------------------------------------------------------------------
+
+// RateLimiter is a simple in-memory, per-key fixed-window request counter: at most Limit requests
+// per Window for a given key, refusing the rest with 429 until the window rolls over. An in-process
+// counter is deliberately enough here -- PEART is a single-process, self-hosted deployment, not a
+// fleet behind a shared cache -- and resetting on restart is an acceptable cost for what this
+// defends against (sustained abuse from one source), not a correctness bug.
+//
+// docs/security.md section 11: "limitação de taxa nas rotas de autenticação e nas rotas caras, com
+// destaque para a geração de relatório." This type is deliberately not part of Chain or applied
+// globally: a future task wraps it selectively around the specific routes that need it (login,
+// report generation), each with its own Limiter instance and its own Limit/Window, once those
+// routes exist.
+type RateLimiter struct {
+	Limit  int
+	Window time.Duration
+
+	mu      sync.Mutex
+	buckets map[string]*bucket
+}
+
+type bucket struct {
+	count      int
+	windowEnds time.Time
+}
+
+// NewRateLimiter returns a RateLimiter allowing at most limit requests per window, per key.
+func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
+	return &RateLimiter{Limit: limit, Window: window, buckets: make(map[string]*bucket)}
+}
+
+// Allow reports whether one more request for key is permitted at now, incrementing key's count
+// either way. Exported directly, in addition to Middleware, so the account/origin lockout logic in
+// internal/auth/ratelimit.go and a route handler needing a non-HTTP check can both use the same
+// counter shape without going through a fake http.Request.
+func (rl *RateLimiter) Allow(key string, now time.Time) bool {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	b, ok := rl.buckets[key]
+	if !ok || now.After(b.windowEnds) {
+		b = &bucket{windowEnds: now.Add(rl.Window)}
+		rl.buckets[key] = b
+	}
+	b.count++
+	return b.count <= rl.Limit
+}
+
+// Middleware refuses a request whose client IP has exceeded rl's limit within the current window.
+func (rl *RateLimiter) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !rl.Allow(clientIP(r), time.Now()) {
+			WriteProblem(w, TooManyRequests("rate limit exceeded, try again later"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// clientIP returns the request's remote address without its port. It reads only r.RemoteAddr, the
+// TCP peer net/http itself observed, never a client-supplied header like X-Forwarded-For: trusting
+// a header the client controls for anything security relevant, without a configured trusted-proxy
+// allowlist this codebase does not have yet, would let a client simply claim to be a different IP
+// and walk straight past this limiter.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// ---------------------------------------------------------------------------------------------
+// Access log
+// ---------------------------------------------------------------------------------------------
+
+// AccessLog writes one structured log line per request: method, path, status, remote IP, duration
+// and the route's declared Authorization if one was found (AuthorizationFromContext, set by
+// Router.Build). It never logs the query string, request body or response body: docs/security.md
+// section 9's rule for the database audit trail -- identifiers and counters, never a value that
+// could be content -- applies just as much to this access log, which is why only r.URL.Path is
+// logged and never r.URL.RawQuery, a header value, or anything read from either body.
+//
+// Resolving the actual authenticated user, rather than just the declared authorization requirement,
+// needs a real session lookup against persisted state that does not exist yet (the same gap flagged
+// since task 4.2); until then this logs what a request itself carries, not who it turned out to be.
+func AccessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+
+		next.ServeHTTP(rec, r)
+
+		authz, _ := AuthorizationFromContext(r.Context())
+		slog.InfoContext(r.Context(), "http request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", rec.status,
+			"remote_ip", clientIP(r),
+			"duration_ms", time.Since(start).Milliseconds(),
+			"authorization", authz.String(),
+		)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Panic recovery
+// ---------------------------------------------------------------------------------------------
+
+// Recover catches a panic anywhere in the handler it wraps, logs the panic value and a stack trace
+// via slog, and writes the same generic 500 Problem InternalError produces -- never the panic value
+// or the stack itself, which stay in the log only. This is the task's own framing: "o middleware de
+// panic devolve erro genérico e registra o rastreamento no log, sem vazá-lo na resposta." Place it
+// outermost in Chain so it can catch a panic from any other middleware too, not only from the final
+// handler.
+//
+// Like every recovery middleware built on net/http, it cannot undo a response a handler already
+// started writing before it panicked: if headers or a body were already sent, this still runs and
+// still logs, but the client sees whatever malformed mix of the original response and this one's
+// attempt already went out. That limitation is inherent to http.ResponseWriter, not something this
+// function can close.
+func Recover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				correlationID := correlationIDFrom(r.Context())
+				slog.ErrorContext(r.Context(), "panic recovered",
+					"correlation_id", correlationID,
+					"panic", fmt.Sprint(rec),
+					"stack", string(debug.Stack()),
+				)
+				WriteProblem(w, internalProblem(correlationID))
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}

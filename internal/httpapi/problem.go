@@ -137,6 +137,14 @@ func newCorrelationID() string {
 func InternalError(ctx context.Context, err error) Problem {
 	correlationID := correlationIDFrom(ctx)
 	slog.ErrorContext(ctx, "internal error", "correlation_id", correlationID, "error", err)
+	return internalProblem(correlationID)
+}
+
+// internalProblem is the generic 500 Problem both InternalError and Recover (middleware.go) return,
+// tagged with correlationID. Kept as one shared constructor so the two call sites -- an ordinary
+// Go error and a recovered panic -- can never drift into returning differently worded, differently
+// shaped responses for what is, from the client's point of view, the exact same situation.
+func internalProblem(correlationID string) Problem {
 	return Problem{
 		Type:     problemTypeInternal,
 		Title:    "Internal Server Error",
