@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -12,14 +13,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// cmdSpecDiff parses the spec-diff subcommand's flags and runs runSpecDiff against the internal
-// surface's real registered routes (httpapi.AllRoutePatterns) and the OpenAPI contract named by
-// -spec. Flag parsing and process-level concerns live here so runSpecDiff itself stays a plain
-// function of its inputs, testable without a subprocess -- the same split cmdFsck and runFsck use.
+// cmdSpecDiff parses the spec-diff subcommand's flags and runs two independent comparisons against
+// -spec: runSpecDiff, against the internal surface's real registered routes
+// (httpapi.AllRoutePatterns), and, task 5.13, runNullabilityCheck, against -schema-map's declared
+// field-to-column pairs and the schema every embedded migration actually produces. Flag parsing and
+// process-level concerns live here so both comparisons stay plain functions of their inputs,
+// testable without a subprocess -- the same split cmdFsck and runFsck use.
 func cmdSpecDiff(args []string) int {
 	fs := flag.NewFlagSet("spec-diff", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	specPath := fs.String("spec", "api/openapi.yaml", "path to the OpenAPI contract to compare the internal surface against")
+	schemaMapPath := fs.String("schema-map", "api/schema-map.yaml", "path to the OpenAPI-to-SQL nullability mapping")
 	strict := fs.Bool("strict", false,
 		"also fail when a spec route has no matching registration yet, not just when code diverges from an already-declared route")
 	if err := fs.Parse(args); err != nil {
@@ -32,7 +36,12 @@ func cmdSpecDiff(args []string) int {
 		return 2
 	}
 
-	return runSpecDiff(httpapi.AllRoutePatterns(), specRoutes, *strict, os.Stdout, os.Stderr)
+	routeCode := runSpecDiff(httpapi.AllRoutePatterns(), specRoutes, *strict, os.Stdout, os.Stderr)
+	nullCode := runNullabilityCheck(context.Background(), *specPath, *schemaMapPath, os.Stdout, os.Stderr)
+	if routeCode != 0 || nullCode != 0 {
+		return 1
+	}
+	return 0
 }
 
 // specDoc is the minimal shape spec-diff reads out of an OpenAPI document: just enough of the

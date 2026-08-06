@@ -1,0 +1,190 @@
+# Declarative mapping between api/openapi.yaml schema fields and migrations/ table columns, read
+# by `peart spec-diff` (cmd/peart/nullcheck.go) to compare nullability between the two. Not
+# inferred: an API schema is not a mirror of its table -- denormalised fields (EngagementMember.
+# display_name), computed fields (Finding.is_overdue), arrays and fields deliberately withheld from
+# a surface all break a name-based guess -- and a guessed mapping produces a false positive until
+# someone disables the whole check. Every entry below was read by a person against both sources of
+# truth, migrations/ and api/openapi.yaml, at the time it was added.
+#
+# For each mapped pair, spec-diff fails when:
+#   - the contract field is optional or nullable, and the column is NOT NULL with no DEFAULT: a
+#     write the contract itself allows to omit or null out can violate a constraint the contract
+#     never mentions. This is the bug migrations/0004_report_generation_state.sql fixed and CLAUDE.md
+#     records under "armadilhas conhecidas" -- a pending report with no file yet, against columns
+#     that demanded one.
+#   - the contract field is required and non-nullable, and the column allows NULL: the database can
+#     hold a state the contract promises to never return absent or null.
+#
+# "Required" for a schema that declares no `required` list at all -- the convention this codebase's
+# response schemas use (Client has none; ClientInput declares [legal_name, display_name]) -- is read
+# as "always present," not as JSON Schema's own literal "nothing is required." These schemas mark
+# absence through nullable typing (`type: [x, "null"]`), never by omitting a key from `required`;
+# see resolveField in cmd/peart/nullcheck.go.
+#
+# Fields not listed here are not validated, and are not assumed correct either: spec-diff counts
+# every schema field against every entry below and reports how many have no mapping, so coverage
+# stays visible instead of presumed. Extending this file is always safe to do incrementally.
+
+mappings:
+  # --- Client / ClientInput -> client -----------------------------------------------------------
+  - { schema: Client, field: legal_name, table: client, column: legal_name }
+  - { schema: Client, field: display_name, table: client, column: display_name }
+  - { schema: Client, field: notes, table: client, column: notes }
+  - { schema: Client, field: is_active, table: client, column: is_active }
+  - { schema: Client, field: created_at, table: client, column: created_at }
+  - { schema: ClientInput, field: legal_name, table: client, column: legal_name }
+  - { schema: ClientInput, field: display_name, table: client, column: display_name }
+  - { schema: ClientInput, field: notes, table: client, column: notes }
+  - { schema: ClientInput, field: is_active, table: client, column: is_active }
+
+  # --- ClientContact -> client_contact -----------------------------------------------------------
+  # Doubles as both the GET response and the PUT request body, unlike Client/ClientInput.
+  - { schema: ClientContact, field: name, table: client_contact, column: name }
+  - { schema: ClientContact, field: email, table: client_contact, column: email }
+  - { schema: ClientContact, field: phone, table: client_contact, column: phone }
+  - { schema: ClientContact, field: role, table: client_contact, column: role }
+  - { schema: ClientContact, field: is_authorizer, table: client_contact, column: is_authorizer }
+
+  # --- Engagement / EngagementInput -> engagement ------------------------------------------------
+  - { schema: Engagement, field: client_id, table: engagement, column: client_id }
+  - { schema: Engagement, field: title, table: engagement, column: title }
+  - { schema: Engagement, field: lead_user_id, table: engagement, column: lead_user_id }
+  - { schema: Engagement, field: starts_on, table: engagement, column: starts_on }
+  - { schema: Engagement, field: ends_on, table: engagement, column: ends_on }
+  - { schema: Engagement, field: test_window_start, table: engagement, column: test_window_start }
+  - { schema: Engagement, field: test_window_end, table: engagement, column: test_window_end }
+  - { schema: Engagement, field: timezone, table: engagement, column: timezone }
+  - { schema: Engagement, field: report_locale, table: engagement, column: report_locale }
+  - { schema: Engagement, field: portal_profile_id, table: engagement, column: portal_profile_id }
+  - { schema: Engagement, field: retention_until, table: engagement, column: retention_until }
+  - { schema: Engagement, field: retention_owner, table: engagement, column: retention_owner }
+  - { schema: EngagementInput, field: client_id, table: engagement, column: client_id }
+  - { schema: EngagementInput, field: title, table: engagement, column: title }
+  - { schema: EngagementInput, field: lead_user_id, table: engagement, column: lead_user_id }
+  - { schema: EngagementInput, field: starts_on, table: engagement, column: starts_on }
+  - { schema: EngagementInput, field: ends_on, table: engagement, column: ends_on }
+  - { schema: EngagementInput, field: test_window_start, table: engagement, column: test_window_start }
+  - { schema: EngagementInput, field: test_window_end, table: engagement, column: test_window_end }
+  - { schema: EngagementInput, field: timezone, table: engagement, column: timezone }
+  - { schema: EngagementInput, field: report_locale, table: engagement, column: report_locale }
+  - { schema: EngagementInput, field: portal_profile_id, table: engagement, column: portal_profile_id }
+  - { schema: EngagementInput, field: retention_until, table: engagement, column: retention_until }
+  - { schema: EngagementInput, field: retention_owner, table: engagement, column: retention_owner }
+
+  # --- EngagementMember -> engagement_member, user_account ---------------------------------------
+  # display_name is denormalised from user_account by the store's own JOIN (docs/data-model.md
+  # section 8); engagement_member itself carries no such column, so the honest mapping names the
+  # table the value actually comes from, not the schema's own namesake table.
+  - { schema: EngagementMember, field: user_id, table: engagement_member, column: user_id }
+  - { schema: EngagementMember, field: added_at, table: engagement_member, column: added_at }
+  - { schema: EngagementMember, field: display_name, table: user_account, column: display_name }
+
+  # --- Asset / AssetInput -> asset ----------------------------------------------------------------
+  - { schema: Asset, field: engagement_id, table: asset, column: engagement_id }
+  - { schema: Asset, field: name, table: asset, column: name }
+  - { schema: Asset, field: kind, table: asset, column: kind }
+  - { schema: Asset, field: kind_other, table: asset, column: kind_other }
+  - { schema: Asset, field: test_type, table: asset, column: test_type }
+  - { schema: Asset, field: scope_text, table: asset, column: scope_text }
+  - { schema: Asset, field: position, table: asset, column: position }
+  - { schema: AssetInput, field: name, table: asset, column: name }
+  - { schema: AssetInput, field: kind, table: asset, column: kind }
+  - { schema: AssetInput, field: kind_other, table: asset, column: kind_other }
+  - { schema: AssetInput, field: test_type, table: asset, column: test_type }
+  - { schema: AssetInput, field: scope_text, table: asset, column: scope_text }
+  - { schema: AssetInput, field: position, table: asset, column: position }
+
+  # --- User / UserInput -> user_account -----------------------------------------------------------
+  - { schema: User, field: role, table: user_account, column: role }
+  - { schema: User, field: client_id, table: user_account, column: client_id }
+  - { schema: User, field: email, table: user_account, column: email }
+  - { schema: User, field: display_name, table: user_account, column: display_name }
+  - { schema: User, field: locale, table: user_account, column: locale }
+  - { schema: User, field: totp_enabled, table: user_account, column: totp_enabled }
+  - { schema: User, field: is_active, table: user_account, column: is_active }
+  - { schema: User, field: last_login_at, table: user_account, column: last_login_at }
+  - { schema: User, field: created_at, table: user_account, column: created_at }
+  - { schema: UserInput, field: role, table: user_account, column: role }
+  - { schema: UserInput, field: client_id, table: user_account, column: client_id }
+  - { schema: UserInput, field: email, table: user_account, column: email }
+  - { schema: UserInput, field: display_name, table: user_account, column: display_name }
+  - { schema: UserInput, field: locale, table: user_account, column: locale }
+
+  # --- GeneratedReport -> generated_report --------------------------------------------------------
+  # The motivating case: size_bytes and sha256 are nullable on both sides only since
+  # migrations/0004_report_generation_state.sql, and generated_by's nullability was corrected on
+  # the contract side, not the table side, by this very check -- see the field's own description.
+  - { schema: GeneratedReport, field: engagement_id, table: generated_report, column: engagement_id }
+  - { schema: GeneratedReport, field: profile_id, table: generated_report, column: profile_id }
+  - { schema: GeneratedReport, field: profile_name, table: generated_report, column: profile_name }
+  - { schema: GeneratedReport, field: locale, table: generated_report, column: locale }
+  - { schema: GeneratedReport, field: status, table: generated_report, column: status }
+  - { schema: GeneratedReport, field: size_bytes, table: generated_report, column: size_bytes }
+  - { schema: GeneratedReport, field: sha256, table: generated_report, column: sha256 }
+  - { schema: GeneratedReport, field: generated_by, table: generated_report, column: generated_by }
+  - { schema: GeneratedReport, field: generated_at, table: generated_report, column: generated_at }
+  - { schema: GeneratedReport, field: released_at, table: generated_report, column: released_at }
+  - { schema: GeneratedReport, field: released_by, table: generated_report, column: released_by }
+  - { schema: GeneratedReport, field: error, table: generated_report, column: error }
+
+  # --- Evidence -> evidence ------------------------------------------------------------------------
+  # No EvidenceInput: upload is multipart, not a JSON body (internal/httpapi/evidence.go), so the
+  # only side worth mapping is the response.
+  - { schema: Evidence, field: finding_id, table: evidence, column: finding_id }
+  - { schema: Evidence, field: retest_id, table: evidence, column: retest_id }
+  - { schema: Evidence, field: kind, table: evidence, column: kind }
+  - { schema: Evidence, field: mime, table: evidence, column: mime }
+  - { schema: Evidence, field: original_filename, table: evidence, column: original_filename }
+  - { schema: Evidence, field: size_bytes, table: evidence, column: size_bytes }
+  - { schema: Evidence, field: sha256, table: evidence, column: sha256 }
+  - { schema: Evidence, field: caption, table: evidence, column: caption }
+  - { schema: Evidence, field: position, table: evidence, column: position }
+  - { schema: Evidence, field: created_at, table: evidence, column: created_at }
+
+  # --- FindingSummary / Finding / FindingInput -> finding -------------------------------------------
+  # publication_state and is_overdue are computed, not columns; mappings are not invented for them.
+  - { schema: FindingSummary, field: display_id, table: finding, column: display_id }
+  - { schema: FindingSummary, field: asset_id, table: finding, column: asset_id }
+  - { schema: FindingSummary, field: title, table: finding, column: title }
+  - { schema: FindingSummary, field: class, table: finding, column: class }
+  - { schema: FindingSummary, field: severity, table: finding, column: severity }
+  - { schema: FindingSummary, field: severity_adjusted, table: finding, column: severity_adjusted }
+  - { schema: FindingSummary, field: cvss_score, table: finding, column: cvss_score }
+  - { schema: FindingSummary, field: verification_status, table: finding, column: verification_status }
+  - { schema: FindingSummary, field: disposition, table: finding, column: disposition }
+  - { schema: FindingSummary, field: remediation_due_on, table: finding, column: remediation_due_on }
+  - { schema: Finding, field: engagement_id, table: finding, column: engagement_id }
+  - { schema: Finding, field: severity_adjust_reason, table: finding, column: severity_adjust_reason }
+  - { schema: Finding, field: cvss_vector, table: finding, column: cvss_vector }
+  - { schema: Finding, field: disposition_reason, table: finding, column: disposition_reason }
+  - { schema: Finding, field: executive_summary, table: finding, column: executive_summary }
+  - { schema: Finding, field: technical_description, table: finding, column: technical_description }
+  - { schema: Finding, field: recommendation, table: finding, column: recommendation }
+  - { schema: Finding, field: defense_note, table: finding, column: defense_note }
+  - { schema: Finding, field: deepening_impact, table: finding, column: deepening_impact }
+  - { schema: Finding, field: chain_note, table: finding, column: chain_note }
+  - { schema: Finding, field: exploitation_steps, table: finding, column: exploitation_steps }
+  - { schema: Finding, field: reproduction_checklist, table: finding, column: reproduction_checklist }
+  - { schema: Finding, field: objection_draft, table: finding, column: objection_draft }
+  - { schema: Finding, field: presentation_notes, table: finding, column: presentation_notes }
+  - { schema: Finding, field: origin_test_case_id, table: finding, column: origin_test_case_id }
+  - { schema: Finding, field: library_item_id, table: finding, column: library_item_id }
+  - { schema: Finding, field: library_item_version, table: finding, column: library_item_version }
+  - { schema: FindingInput, field: asset_id, table: finding, column: asset_id }
+  - { schema: FindingInput, field: title, table: finding, column: title }
+  - { schema: FindingInput, field: severity, table: finding, column: severity }
+  - { schema: FindingInput, field: class, table: finding, column: class }
+  - { schema: FindingInput, field: cvss_vector, table: finding, column: cvss_vector }
+  - { schema: FindingInput, field: cvss_score, table: finding, column: cvss_score }
+  - { schema: FindingInput, field: remediation_due_on, table: finding, column: remediation_due_on }
+  - { schema: FindingInput, field: origin_test_case_id, table: finding, column: origin_test_case_id }
+  - { schema: FindingInput, field: executive_summary, table: finding, column: executive_summary }
+  - { schema: FindingInput, field: technical_description, table: finding, column: technical_description }
+  - { schema: FindingInput, field: recommendation, table: finding, column: recommendation }
+  - { schema: FindingInput, field: defense_note, table: finding, column: defense_note }
+  - { schema: FindingInput, field: deepening_impact, table: finding, column: deepening_impact }
+  - { schema: FindingInput, field: chain_note, table: finding, column: chain_note }
+  - { schema: FindingInput, field: exploitation_steps, table: finding, column: exploitation_steps }
+  - { schema: FindingInput, field: reproduction_checklist, table: finding, column: reproduction_checklist }
+  - { schema: FindingInput, field: objection_draft, table: finding, column: objection_draft }
+  - { schema: FindingInput, field: presentation_notes, table: finding, column: presentation_notes }

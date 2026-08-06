@@ -103,13 +103,16 @@ jobs:
       - run: openapi-spec-validator api/openapi.yaml
       - run: openapi-spec-validator api/openapi-portal.yaml
 
-      - name: Internal surface matches its contract
+      - name: Internal surface matches its contract, and the contract matches the schema
         # Only the internal surface has a real router to diff against; the portal's (Fase 6) does
         # not exist yet. Not -strict: most of api/openapi.yaml has no registration yet simply
         # because the task that builds it has not run, the ordinary state of a contract written
         # before its implementation (docs/prd.md section 17), not a build failure. A route
         # registered outside the contract, or a method mismatch on an otherwise-known path, still
-        # fails unconditionally -- see cmd/peart/specdiff.go.
+        # fails unconditionally -- see cmd/peart/specdiff.go. The same command also compares
+        # nullability between api/schema-map.yaml's declared fields and the schema every migration
+        # produces (cmd/peart/nullcheck.go, task 5.13); that half always fails on a real
+        # divergence, since it is not "not built yet" the way a missing route can be.
         run: go run ./cmd/peart spec-diff -spec api/openapi.yaml
 
       - name: Portal contract carries no internal field

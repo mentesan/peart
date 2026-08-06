@@ -63,13 +63,15 @@ test-payloads: ## Only the hostile content corpus, across every output context
 	$(GO) test -race -run 'TestPayload' ./...
 
 .PHONY: spec
-spec: ## Validate the OpenAPI contracts and diff them against the registered routes
+spec: ## Validate the OpenAPI contracts, diff them against the registered routes, check nullability
 	openapi-spec-validator api/openapi.yaml
 	openapi-spec-validator api/openapi-portal.yaml
 	# Only the internal surface has a real router to diff against; the portal's (Fase 6) does not
 	# exist yet. Not -strict: most of api/openapi.yaml has no registration yet simply because the
 	# task that builds it has not run, which is the ordinary state of a contract written before
-	# its implementation, not a build failure.
+	# its implementation, not a build failure. The same invocation also compares nullability
+	# between api/schema-map.yaml's declared fields and the schema every migration produces
+	# (task 5.13); that half has no -strict gate and always fails on a real divergence.
 	$(GO) run ./cmd/peart spec-diff -spec api/openapi.yaml
 
 .PHONY: sbom

@@ -2540,7 +2540,12 @@ components:
           type: array
           description: Delivery manifest, the exact revisions included.
           items: { type: string }
-        generated_by: { type: string }
+        generated_by:
+          type: [string, "null"]
+          description: |
+            Null on a system-generated report with no attributed operator. Mirrors the nullable
+            generated_report.generated_by column; found by task 5.13's nullability check, which
+            compared this schema against the table independently of the earlier, informal read.
         generated_at: { type: string, format: date-time }
         released_at:
           type: [string, "null"]
