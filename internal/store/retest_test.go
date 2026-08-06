@@ -6,9 +6,20 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mentesan/peart/internal/domain"
 )
+
+func mustCreateTestUser(t *testing.T, s *Store, email string) string {
+	t.Helper()
+	id, err := s.CreateInternalAccount(context.Background(), email, "Test User", domain.UserRolePentester,
+		"placeholder-hash", "token-hash", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	return id
+}
 
 func mustGetVerificationStatus(t *testing.T, s *Store, engagementID, findingID string) domain.VerificationStatus {
 	t.Helper()
@@ -207,6 +218,157 @@ func TestOnlyRetestWritesVerificationStatus(t *testing.T) {
 					"schema DEFAULT may set it at creation, per insertFinding's own doc comment", name)
 			}
 		}
+	}
+}
+
+func TestUpdateRetestRecomputesVerificationStatus(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	r, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestIneffective})
+	if err != nil {
+		t.Fatalf("CreateRetest: %v", err)
+	}
+	if got := mustGetVerificationStatus(t, s, e.ID, f.ID); got != domain.VerificationOpen {
+		t.Fatalf("VerificationStatus after an ineffective retest = %q, want open", got)
+	}
+
+	updated, err := s.UpdateRetest(ctx, e.ID, f.ID, r.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestEffective, Notes: "corrected"})
+	if err != nil {
+		t.Fatalf("UpdateRetest: %v", err)
+	}
+	if updated.Result != domain.RetestEffective || updated.Notes != "corrected" {
+		t.Errorf("UpdateRetest did not apply: %+v", updated)
+	}
+	if got := mustGetVerificationStatus(t, s, e.ID, f.ID); got != domain.VerificationFixed {
+		t.Errorf("VerificationStatus after correcting the retest to effective = %q, want fixed", got)
+	}
+}
+
+// TestUpdateRetestPreservesPerformedBy is the regression test for the bug this task's own design
+// discussion flagged: RetestInput carries no performed_by field, so a naive UpdateRetest built on
+// the same SET clause as CreateRetest would NULL the column out on every correction, destroying who
+// actually performed the retest just to fix a typo in the notes.
+func TestUpdateRetestPreservesPerformedBy(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	performer := mustCreateTestUser(t, s, "performer@example.com")
+
+	r, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{
+		PerformedOn: "2026-06-01", Result: domain.RetestEffective, PerformedBy: &performer,
+	})
+	if err != nil {
+		t.Fatalf("CreateRetest: %v", err)
+	}
+
+	updated, err := s.UpdateRetest(ctx, e.ID, f.ID, r.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestEffective, Notes: "typo fixed"})
+	if err != nil {
+		t.Fatalf("UpdateRetest: %v", err)
+	}
+	if updated.PerformedBy == nil || *updated.PerformedBy != performer {
+		t.Errorf("PerformedBy = %v after a correction that never mentioned it, want it preserved as %q", updated.PerformedBy, performer)
+	}
+}
+
+func TestUpdateRetestWrongEngagementScope(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e1.ID)
+	f := mustCreateCompleteFinding(t, s, e1.ID, a.ID)
+	r, err := s.CreateRetest(ctx, e1.ID, f.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestEffective})
+	if err != nil {
+		t.Fatalf("CreateRetest: %v", err)
+	}
+
+	_, err = s.UpdateRetest(ctx, e2.ID, f.ID, r.ID, RetestInput{PerformedOn: "2026-06-02", Result: domain.RetestIneffective})
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("UpdateRetest with the wrong engagement scope = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRetestScope(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	r, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestEffective})
+	if err != nil {
+		t.Fatalf("CreateRetest: %v", err)
+	}
+
+	findingID, engagementID, err := s.RetestScope(ctx, r.ID)
+	if err != nil {
+		t.Fatalf("RetestScope: %v", err)
+	}
+	if findingID != f.ID || engagementID != e.ID {
+		t.Errorf("RetestScope = (%q, %q), want (%q, %q)", findingID, engagementID, f.ID, e.ID)
+	}
+
+	if _, _, err := s.RetestScope(ctx, "does-not-exist"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RetestScope(bogus) = %v, want ErrNotFound", err)
+	}
+}
+
+func TestSetDisposition(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	if f.Disposition != domain.DispositionNone {
+		t.Fatalf("initial Disposition = %q, want none", f.Disposition)
+	}
+
+	setBy := mustCreateTestUser(t, s, "setby@example.com")
+	updated, err := s.SetDisposition(ctx, e.ID, f.ID, domain.DispositionRiskAccepted, "accepted by client sponsor", &setBy)
+	if err != nil {
+		t.Fatalf("SetDisposition: %v", err)
+	}
+	if updated.Disposition != domain.DispositionRiskAccepted {
+		t.Errorf("Disposition = %q, want risk_accepted", updated.Disposition)
+	}
+	if updated.DispositionReason != "accepted by client sponsor" {
+		t.Errorf("DispositionReason = %q, want %q", updated.DispositionReason, "accepted by client sponsor")
+	}
+	if updated.DispositionBy == nil || *updated.DispositionBy != setBy {
+		t.Errorf("DispositionBy = %v, want %q", updated.DispositionBy, setBy)
+	}
+	if updated.DispositionAt == nil {
+		t.Error("DispositionAt = nil, want it set")
+	}
+
+	// SetDisposition never touches verification_status: a purely independent axis.
+	if updated.VerificationStatus != domain.VerificationOpen {
+		t.Errorf("VerificationStatus = %q after SetDisposition, want it untouched at open", updated.VerificationStatus)
+	}
+}
+
+func TestSetDispositionWrongEngagementScope(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e1.ID)
+	f := mustCreateCompleteFinding(t, s, e1.ID, a.ID)
+
+	_, err := s.SetDisposition(ctx, e2.ID, f.ID, domain.DispositionFalsePositive, "reason", nil)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetDisposition with the wrong engagement scope = %v, want ErrNotFound", err)
 	}
 }
 
