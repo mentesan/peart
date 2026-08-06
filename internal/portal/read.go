@@ -11,9 +11,23 @@ import (
 	"github.com/mentesan/peart/internal/store"
 )
 
+// AuditRecorder is the one write ReadService is allowed: api/openapi-portal.yaml's own header
+// names the audit trail as the second exception alongside the session (task 6.2's
+// PortalSessionStore is the first). *store.Store implements it.
+type AuditRecorder interface {
+	RecordAuditEvent(ctx context.Context, in store.AuditEventInput) (store.AuditEvent, error)
+}
+
+var _ AuditRecorder = (*store.Store)(nil)
+
 // ReadService answers every read-only query the portal surface needs beyond authentication:
 // engagements, findings and released reports, always scoped to one client account. It holds the
-// read-only connection OpenDB (task 6.1) returns.
+// read-only connection OpenDB (task 6.1) returns for everything it reads, and audit, a second,
+// narrowly-typed handle to the write-capable connection OpenSessionStore (task 6.2) returns, for
+// the one write this package is allowed beyond the session: docs/security.md section 9's own
+// minimum audit list names "acesso do cliente a engajamento e a achado" directly, and
+// api/openapi-portal.yaml's GET /engagements says a cross-client attempt specifically "is audited
+// as denied." See auditEngagementAccess and auditFindingAccess.
 //
 // Every method in this file runs a SELECT that names its columns explicitly, never SELECT *. That
 // is how internal_only content is kept out, not a filter applied afterward: exploitation_steps,
@@ -24,12 +38,14 @@ import (
 // layer (revision.go), reproduced here at the query layer for everything this file reads besides
 // the snapshot. See TestGetFindingNeverTouchesInternalOnlyColumns.
 type ReadService struct {
-	db *sql.DB
+	db    *sql.DB
+	audit AuditRecorder
 }
 
-// NewReadService returns a ReadService backed by db.
-func NewReadService(db *sql.DB) *ReadService {
-	return &ReadService{db: db}
+// NewReadService returns a ReadService backed by db for reads and audit for the one write it is
+// allowed to make.
+func NewReadService(db *sql.DB, audit AuditRecorder) *ReadService {
+	return &ReadService{db: db, audit: audit}
 }
 
 // wrapNotFound translates sql.ErrNoRows into store.ErrNotFound, the sentinel every scoped lookup
@@ -95,13 +111,14 @@ func scanPortalEngagement(s rowScanner) (PortalEngagement, error) {
 const engagementColumns = `id, code, title, starts_on, ends_on, test_window_start, test_window_end,
 	timezone, scope_text, methodology_text`
 
-// ListEngagements returns every Engagement belonging to clientID -- api/openapi-portal.yaml's
-// GET /engagements. Scope comes from clientID, resolved by AuthService.Authenticate from the
-// session, never from a caller-supplied parameter: CLAUDE.md's invariant that no scoped read
-// exists without a scope argument.
-func (r *ReadService) ListEngagements(ctx context.Context, clientID string) ([]PortalEngagement, error) {
+// ListEngagements returns every Engagement belonging to actor's client -- api/openapi-portal.yaml's
+// GET /engagements. Scope comes from actor, resolved by AuthService.Authenticate from the session,
+// never from a caller-supplied parameter: CLAUDE.md's invariant that no scoped read exists without
+// a scope argument. Not itself audited: docs/security.md section 9's minimum names "acesso... a
+// engajamento," a specific one, not "listou os seus próprios."
+func (r *ReadService) ListEngagements(ctx context.Context, actor Actor) ([]PortalEngagement, error) {
 	rows, err := r.db.QueryContext(ctx, `SELECT `+engagementColumns+`
-		FROM engagement WHERE client_id = ? ORDER BY code DESC`, clientID)
+		FROM engagement WHERE client_id = ? ORDER BY code DESC`, actor.ClientID)
 	if err != nil {
 		return nil, fmt.Errorf("portal: list engagements: %w", err)
 	}
@@ -127,22 +144,45 @@ func (r *ReadService) ListEngagements(ctx context.Context, clientID string) ([]P
 	return engagements, nil
 }
 
-// GetEngagement returns the Engagement identified by engagementID, scoped to clientID, or
+// GetEngagement returns the Engagement identified by engagementID, scoped to actor's client, or
 // store.ErrNotFound -- whether engagementID names nothing at all, or names an engagement of a
 // different client, the two read identically, the same indistinguishability
 // internal/httpapi.requireEngagement already established for the internal surface's own
-// membership scope (task 5.5).
-func (r *ReadService) GetEngagement(ctx context.Context, clientID, engagementID string) (PortalEngagement, error) {
+// membership scope (task 5.5). Every call is audited, success or denial: docs/security.md section
+// 9's own minimum list names "acesso do cliente a engajamento" directly.
+func (r *ReadService) GetEngagement(ctx context.Context, actor Actor, engagementID string) (PortalEngagement, error) {
 	row := r.db.QueryRowContext(ctx, `SELECT `+engagementColumns+`
-		FROM engagement WHERE id = ? AND client_id = ?`, engagementID, clientID)
+		FROM engagement WHERE id = ? AND client_id = ?`, engagementID, actor.ClientID)
 	e, err := scanPortalEngagement(row)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			r.auditEngagementAccess(ctx, actor, engagementID, store.AuditResultDenied)
+		}
 		return PortalEngagement{}, fmt.Errorf("portal: get engagement %s: %w", engagementID, wrapNotFound(err))
 	}
 	if err := r.fillEngagementDetail(ctx, &e); err != nil {
 		return PortalEngagement{}, fmt.Errorf("portal: get engagement %s: %w", engagementID, err)
 	}
+	r.auditEngagementAccess(ctx, actor, engagementID, store.AuditResultSuccess)
 	return e, nil
+}
+
+// auditEngagementAccess records docs/security.md section 9's own minimum: "acesso do cliente a
+// engajamento." result is Denied when engagementID named nothing belonging to actor's client --
+// another client's engagement or nothing at all, indistinguishably, the same scope check that
+// already decided the response -- and Success otherwise. The write itself never fails the caller:
+// a logging failure after the access decision already happened is not a reason to change that
+// decision or fail the request a second time over it, the same reasoning AuthService.audit
+// (auth.go) already documents.
+func (r *ReadService) auditEngagementAccess(
+	ctx context.Context, actor Actor, engagementID string, result store.AuditResult,
+) {
+	userID, clientID := actor.UserID, actor.ClientID
+	_, _ = r.audit.RecordAuditEvent(ctx, store.AuditEventInput{
+		Surface: store.AuditSurfacePortal, ActorUserID: &userID, ActorKind: store.AuditActorClient,
+		Action: "portal.engagement.access", SubjectType: "engagement", SubjectID: engagementID,
+		EngagementID: &engagementID, ClientID: &clientID, Result: result,
+	})
 }
 
 func (r *ReadService) fillEngagementDetail(ctx context.Context, e *PortalEngagement) error {
@@ -300,13 +340,13 @@ func containsString(list []string, s string) bool {
 	return false
 }
 
-// ListFindings returns every published finding of engagementID visible to clientID, matching
+// ListFindings returns every published finding of engagementID visible to actor's client, matching
 // filter -- api/openapi-portal.yaml's GET /engagements/{engagementId}/findings. An engagementID
 // that does not exist, or belongs to a different client, returns an empty list rather than an
 // error: the same negation-by-default shape a list endpoint takes elsewhere in this codebase
 // (internal/httpapi's TestListEngagementsScopesToRealMembershipForPentester, task 5.5) -- silence,
 // not a 404, is what "não confirmar existência" looks like when there is no single resource to
-// name as missing.
+// name as missing. Not itself audited, the same reasoning ListEngagements documents.
 //
 // severity and class filter on the published snapshot's own content (a draft severity change is
 // invisible until published, the same reasoning findingCounts documents); verification_status
@@ -314,13 +354,13 @@ func containsString(list []string, s string) bool {
 // snapshot. Pagination does not exist yet: every match is returned, a deliberate, reported
 // simplification -- see the final report.
 func (r *ReadService) ListFindings(
-	ctx context.Context, clientID, engagementID string, filter FindingFilter,
+	ctx context.Context, actor Actor, engagementID string, filter FindingFilter,
 ) ([]PortalFindingSummary, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT f.id, f.has_pending_changes, f.verification_status, f.disposition, fr.snapshot, fr.created_at`+
 		findingListJoin+` AND f.engagement_id = ? AND (? = '' OR f.verification_status = ?)
 		ORDER BY fr.created_at, f.id`,
-		clientID, engagementID, filter.VerificationStatus, filter.VerificationStatus)
+		actor.ClientID, engagementID, filter.VerificationStatus, filter.VerificationStatus)
 	if err != nil {
 		return nil, fmt.Errorf("portal: list findings of engagement %s: %w", engagementID, err)
 	}
@@ -381,17 +421,20 @@ func newPortalFindingSummary(row findingRow, snap domain.FindingSnapshot) Portal
 	return s
 }
 
-// GetFinding returns the published finding identified by findingID, scoped to clientID -- flat,
-// per api/openapi-portal.yaml's GET /findings/{findingId}, not nested under an engagement path --
-// so the query itself must resolve and check scope together: findingID naming a finding of a
-// different client's engagement, or naming a finding with no published revision at all, both
-// return store.ErrNotFound, indistinguishable from findingID naming nothing.
-func (r *ReadService) GetFinding(ctx context.Context, clientID, findingID string) (PortalFinding, error) {
+// GetFinding returns the published finding identified by findingID, scoped to actor's client --
+// flat, per api/openapi-portal.yaml's GET /findings/{findingId}, not nested under an engagement
+// path -- so the query itself must resolve and check scope together: findingID naming a finding of
+// a different client's engagement, or naming a finding with no published revision at all -- which
+// includes a finding that is a genuine draft, never published, docs/adr/0006's "o portal lê
+// exclusivamente a revisão publicada" -- both return store.ErrNotFound, indistinguishable from
+// findingID naming nothing. Every call is audited, success or denial: docs/security.md section 9's
+// own minimum list names "acesso do cliente... a achado" directly.
+func (r *ReadService) GetFinding(ctx context.Context, actor Actor, findingID string) (PortalFinding, error) {
 	row := r.db.QueryRowContext(ctx, `
 		SELECT f.id, f.has_pending_changes, f.verification_status, f.disposition, f.disposition_reason,
 		       e.portal_profile_id, fr.number, fr.snapshot, fr.created_at`+
 		findingListJoin+` AND f.id = ?`,
-		clientID, findingID)
+		actor.ClientID, findingID)
 
 	var (
 		fr                findingRow
@@ -402,6 +445,9 @@ func (r *ReadService) GetFinding(ctx context.Context, clientID, findingID string
 	err := row.Scan(&fr.id, &fr.hasPendingChanges, &fr.verificationStatus, &fr.disposition, &dispositionReason,
 		&portalProfileID, &revisionNumber, &fr.snapshotJSON, &fr.publishedAt)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			r.auditFindingAccess(ctx, actor, findingID, store.AuditResultDenied)
+		}
 		return PortalFinding{}, fmt.Errorf("portal: get finding %s: %w", findingID, wrapNotFound(err))
 	}
 
@@ -463,7 +509,21 @@ func (r *ReadService) GetFinding(ctx context.Context, clientID, findingID string
 	}
 	pf.Retests = retests
 
+	r.auditFindingAccess(ctx, actor, findingID, store.AuditResultSuccess)
 	return pf, nil
+}
+
+// auditFindingAccess records docs/security.md section 9's own minimum: "acesso do cliente...
+// a achado." result is Denied when findingID named nothing belonging to actor's client -- another
+// client's finding, a genuine draft never published, or nothing at all, indistinguishably -- and
+// Success otherwise. See auditEngagementAccess for why the write itself never fails the caller.
+func (r *ReadService) auditFindingAccess(ctx context.Context, actor Actor, findingID string, result store.AuditResult) {
+	userID, clientID := actor.UserID, actor.ClientID
+	_, _ = r.audit.RecordAuditEvent(ctx, store.AuditEventInput{
+		Surface: store.AuditSurfacePortal, ActorUserID: &userID, ActorKind: store.AuditActorClient,
+		Action: "portal.finding.access", SubjectType: "finding", SubjectID: findingID,
+		ClientID: &clientID, Result: result,
+	})
 }
 
 // fieldVisibility loads profileID's report_profile_field defaults, if profileID is set, and
@@ -615,22 +675,23 @@ type PortalReport struct {
 	GeneratedAt                string
 }
 
-// ListReports returns every report released to clientID for engagementID, newest first --
+// ListReports returns every report released to actor's client for engagementID, newest first --
 // api/openapi-portal.yaml's GET /engagements/{engagementId}/reports. released_at IS NOT NULL is
 // the filter migrations/0003_report_release.sql built idx_report_released for: "the portal reads
 // through this index and never sees an unreleased row." An engagementID belonging to a different
-// client returns an empty list, the same shape ListFindings uses.
+// client returns an empty list, the same shape ListFindings uses. Not itself audited, the same
+// reasoning ListEngagements documents.
 //
 // Downloading a report's bytes (GET /reports/{reportId}/download) is out of this task's scope --
 // see the final report -- so storage_path, size the file actually is on disk, and decryption are
 // not read here at all.
-func (r *ReadService) ListReports(ctx context.Context, clientID, engagementID string) ([]PortalReport, error) {
+func (r *ReadService) ListReports(ctx context.Context, actor Actor, engagementID string) ([]PortalReport, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT gr.id, gr.format, gr.locale, gr.sha256, gr.size_bytes, gr.generated_at
 		FROM generated_report gr
 		JOIN engagement e ON e.id = gr.engagement_id
 		WHERE gr.engagement_id = ? AND e.client_id = ? AND gr.released_at IS NOT NULL
-		ORDER BY gr.generated_at DESC, gr.id DESC`, engagementID, clientID)
+		ORDER BY gr.generated_at DESC, gr.id DESC`, engagementID, actor.ClientID)
 	if err != nil {
 		return nil, fmt.Errorf("portal: list reports of engagement %s: %w", engagementID, err)
 	}

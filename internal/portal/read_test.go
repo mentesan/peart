@@ -29,7 +29,17 @@ func newTestReadFixture(t *testing.T) (*store.Store, *sql.DB, *ReadService) {
 			t.Errorf("close: %v", err)
 		}
 	})
-	return store.New(db), db, NewReadService(db)
+	st := store.New(db)
+	return st, db, NewReadService(db, st)
+}
+
+// testActor returns an Actor for clientID with an arbitrary, non-persisted user id: audit_event
+// carries actor_user_id with no foreign key (migrations/0001_init.sql's own comment explains why:
+// the audit record must survive a purge of the account it names), so a made-up id round trips
+// through RecordAuditEvent exactly like a real one for every test in this file that does not care
+// which real account it is.
+func testActor(clientID string) Actor {
+	return Actor{UserID: "test-actor-" + clientID, ClientID: clientID}
 }
 
 func mustCreateTestClient(t *testing.T, st *store.Store, name string) store.Client {
@@ -191,7 +201,7 @@ func TestListEngagementsScopedToClient(t *testing.T) {
 	mustCreateTestEngagement(t, st, clientA.ID, nil)
 	mustCreateTestEngagement(t, st, clientB.ID, nil)
 
-	got, err := rs.ListEngagements(context.Background(), clientA.ID)
+	got, err := rs.ListEngagements(context.Background(), testActor(clientA.ID))
 	if err != nil {
 		t.Fatalf("ListEngagements: %v", err)
 	}
@@ -206,7 +216,7 @@ func TestGetEngagementNotFoundForOtherClient(t *testing.T) {
 	clientB := mustCreateTestClient(t, st, "Globex")
 	e := mustCreateTestEngagement(t, st, clientA.ID, nil)
 
-	_, err := rs.GetEngagement(context.Background(), clientB.ID, e.ID)
+	_, err := rs.GetEngagement(context.Background(), testActor(clientB.ID), e.ID)
 	if !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("err = %v, want store.ErrNotFound", err)
 	}
@@ -220,7 +230,7 @@ func TestGetEngagementIncludesAssetsAndFindingCounts(t *testing.T) {
 	mustCreatePublishedFinding(t, st, e.ID, asset.ID, func(in *store.FindingInput) { in.Severity = domain.SeverityHigh })
 	mustCreatePublishedFinding(t, st, e.ID, asset.ID, func(in *store.FindingInput) { in.Severity = domain.SeverityLow })
 
-	got, err := rs.GetEngagement(context.Background(), client.ID, e.ID)
+	got, err := rs.GetEngagement(context.Background(), testActor(client.ID), e.ID)
 	if err != nil {
 		t.Fatalf("GetEngagement: %v", err)
 	}
@@ -247,7 +257,7 @@ func TestFindingCountsUseEffectiveSeverityFromSnapshot(t *testing.T) {
 		in.SeverityAdjustReason = "confirmed exploitable in production"
 	})
 
-	got, err := rs.GetEngagement(context.Background(), client.ID, e.ID)
+	got, err := rs.GetEngagement(context.Background(), testActor(client.ID), e.ID)
 	if err != nil {
 		t.Fatalf("GetEngagement: %v", err)
 	}
@@ -278,7 +288,7 @@ func TestListFindingsOnlyPublished(t *testing.T) {
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	got, err := rs.ListFindings(context.Background(), client.ID, e.ID, FindingFilter{})
+	got, err := rs.ListFindings(context.Background(), testActor(client.ID), e.ID, FindingFilter{})
 	if err != nil {
 		t.Fatalf("ListFindings: %v", err)
 	}
@@ -295,7 +305,7 @@ func TestListFindingsScopedToClientReturnsEmpty(t *testing.T) {
 	asset := mustCreateTestAsset(t, st, e.ID)
 	mustCreatePublishedFinding(t, st, e.ID, asset.ID, nil)
 
-	got, err := rs.ListFindings(context.Background(), clientB.ID, e.ID, FindingFilter{})
+	got, err := rs.ListFindings(context.Background(), testActor(clientB.ID), e.ID, FindingFilter{})
 	if err != nil {
 		t.Fatalf("ListFindings: %v", err)
 	}
@@ -315,7 +325,8 @@ func TestListFindingsFiltersBySeverityAndClass(t *testing.T) {
 		in.Class = domain.FindingClassObservation
 	})
 
-	got, err := rs.ListFindings(context.Background(), client.ID, e.ID, FindingFilter{Severity: []string{"high"}})
+	actor := testActor(client.ID)
+	got, err := rs.ListFindings(context.Background(), actor, e.ID, FindingFilter{Severity: []string{"high"}})
 	if err != nil {
 		t.Fatalf("ListFindings: %v", err)
 	}
@@ -323,7 +334,7 @@ func TestListFindingsFiltersBySeverityAndClass(t *testing.T) {
 		t.Fatalf("got = %+v, want exactly the high severity finding", got)
 	}
 
-	got, err = rs.ListFindings(context.Background(), client.ID, e.ID, FindingFilter{Class: "observation"})
+	got, err = rs.ListFindings(context.Background(), actor, e.ID, FindingFilter{Class: "observation"})
 	if err != nil {
 		t.Fatalf("ListFindings: %v", err)
 	}
@@ -339,7 +350,8 @@ func TestListFindingsFiltersByVerificationStatus(t *testing.T) {
 	asset := mustCreateTestAsset(t, st, e.ID)
 	mustCreatePublishedFinding(t, st, e.ID, asset.ID, nil)
 
-	got, err := rs.ListFindings(context.Background(), client.ID, e.ID, FindingFilter{VerificationStatus: "fixed"})
+	actor := testActor(client.ID)
+	got, err := rs.ListFindings(context.Background(), actor, e.ID, FindingFilter{VerificationStatus: "fixed"})
 	if err != nil {
 		t.Fatalf("ListFindings: %v", err)
 	}
@@ -347,7 +359,7 @@ func TestListFindingsFiltersByVerificationStatus(t *testing.T) {
 		t.Fatalf("got %d findings, want 0: a freshly published finding is verification_status=open, not fixed", len(got))
 	}
 
-	got, err = rs.ListFindings(context.Background(), client.ID, e.ID, FindingFilter{VerificationStatus: "open"})
+	got, err = rs.ListFindings(context.Background(), actor, e.ID, FindingFilter{VerificationStatus: "open"})
 	if err != nil {
 		t.Fatalf("ListFindings: %v", err)
 	}
@@ -375,7 +387,7 @@ func TestGetFindingNeverTouchesInternalOnlyColumns(t *testing.T) {
 	asset := mustCreateTestAsset(t, st, e.ID)
 	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, nil)
 
-	got, err := rs.GetFinding(context.Background(), client.ID, f.ID)
+	got, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
 	if err != nil {
 		t.Fatalf("GetFinding: %v", err)
 	}
@@ -397,7 +409,7 @@ func TestGetFindingNotFoundForOtherClient(t *testing.T) {
 	asset := mustCreateTestAsset(t, st, e.ID)
 	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, nil)
 
-	_, err := rs.GetFinding(context.Background(), clientB.ID, f.ID)
+	_, err := rs.GetFinding(context.Background(), testActor(clientB.ID), f.ID)
 	if !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("err = %v, want store.ErrNotFound", err)
 	}
@@ -415,7 +427,7 @@ func TestGetFindingNotFoundWhenNeverPublished(t *testing.T) {
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	_, err = rs.GetFinding(context.Background(), client.ID, f.ID)
+	_, err = rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
 	if !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("err = %v, want store.ErrNotFound", err)
 	}
@@ -428,7 +440,7 @@ func TestGetFindingUnderRevisionReflectsPendingChanges(t *testing.T) {
 	asset := mustCreateTestAsset(t, st, e.ID)
 	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, nil)
 
-	got, err := rs.GetFinding(context.Background(), client.ID, f.ID)
+	got, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
 	if err != nil {
 		t.Fatalf("GetFinding: %v", err)
 	}
@@ -444,7 +456,7 @@ func TestGetFindingUnderRevisionReflectsPendingChanges(t *testing.T) {
 		t.Fatalf("UpdateFinding: %v", err)
 	}
 
-	got, err = rs.GetFinding(context.Background(), client.ID, f.ID)
+	got, err = rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
 	if err != nil {
 		t.Fatalf("GetFinding: %v", err)
 	}
@@ -468,7 +480,7 @@ func TestFieldVisibilityDefaultHiddenWithoutProfile(t *testing.T) {
 	cvss := "AV:N/AC:L"
 	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, func(in *store.FindingInput) { in.CVSSVector = &cvss })
 
-	got, err := rs.GetFinding(context.Background(), client.ID, f.ID)
+	got, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
 	if err != nil {
 		t.Fatalf("GetFinding: %v", err)
 	}
@@ -487,7 +499,7 @@ func TestFieldVisibilityEnabledByProfileDefault(t *testing.T) {
 	cvss := "AV:N/AC:L"
 	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, func(in *store.FindingInput) { in.CVSSVector = &cvss })
 
-	got, err := rs.GetFinding(context.Background(), client.ID, f.ID)
+	got, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
 	if err != nil {
 		t.Fatalf("GetFinding: %v", err)
 	}
@@ -510,7 +522,7 @@ func TestFieldVisibilityOverriddenPerFinding(t *testing.T) {
 	// The profile default enables chain_note, but this specific finding overrides it to hidden.
 	setFieldOverride(t, db, "profile-1", f.ID, "chain_note", false)
 
-	got, err := rs.GetFinding(context.Background(), client.ID, f.ID)
+	got, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
 	if err != nil {
 		t.Fatalf("GetFinding: %v", err)
 	}
@@ -523,13 +535,12 @@ func TestFieldVisibilityOverriddenPerFinding(t *testing.T) {
 // unconditional internal_only refusal actually reaches the portal: a malformed profile row naming
 // an internal_only field key as enabled must not make it visible.
 func TestFieldVisibilityNeverExposesInternalOnlyEvenIfConfigured(t *testing.T) {
-	st, db, _ := newTestReadFixture(t)
+	st, db, rs := newTestReadFixture(t)
 	client := mustCreateTestClient(t, st, "Acme")
 	mustCreateReportProfile(t, db, "profile-1", map[string]bool{"exploitation_steps": true})
 	profileID := "profile-1"
 	e := mustCreateTestEngagement(t, st, client.ID, &profileID)
 	_ = e
-	rs := NewReadService(db)
 
 	nullableProfileID := sql.NullString{String: "profile-1", Valid: true}
 	visible, err := rs.fieldVisibility(context.Background(), nullableProfileID, "irrelevant-finding")
@@ -555,7 +566,7 @@ func TestGetFindingIncludesEvidenceRenditionsOnly(t *testing.T) {
 	fid := f.ID
 	insertRawEvidenceWithRendition(t, db, "ev-1", e.ID, &fid, nil, "image", "screenshot", 0)
 
-	got, err := rs.GetFinding(context.Background(), client.ID, f.ID)
+	got, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
 	if err != nil {
 		t.Fatalf("GetFinding: %v", err)
 	}
@@ -583,7 +594,7 @@ func TestGetFindingIncludesRetestsWithTheirOwnEvidence(t *testing.T) {
 	rid := rt.ID
 	insertRawEvidenceWithRendition(t, db, "ev-2", e.ID, nil, &rid, "image", "proof of fix", 0)
 
-	got, err := rs.GetFinding(context.Background(), client.ID, f.ID)
+	got, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
 	if err != nil {
 		t.Fatalf("GetFinding: %v", err)
 	}
@@ -609,7 +620,7 @@ func TestListReportsOnlyReleased(t *testing.T) {
 	insertRawGeneratedReport(t, st, db, "report-1", e.ID, "pdf", true)
 	insertRawGeneratedReport(t, st, db, "report-2", e.ID, "pdf", false)
 
-	got, err := rs.ListReports(context.Background(), client.ID, e.ID)
+	got, err := rs.ListReports(context.Background(), testActor(client.ID), e.ID)
 	if err != nil {
 		t.Fatalf("ListReports: %v", err)
 	}
@@ -625,11 +636,132 @@ func TestListReportsScopedToClientReturnsEmpty(t *testing.T) {
 	e := mustCreateTestEngagement(t, st, clientA.ID, nil)
 	insertRawGeneratedReport(t, st, db, "report-1", e.ID, "pdf", true)
 
-	got, err := rs.ListReports(context.Background(), clientB.ID, e.ID)
+	got, err := rs.ListReports(context.Background(), testActor(clientB.ID), e.ID)
 	if err != nil {
 		t.Fatalf("ListReports: %v", err)
 	}
 	if len(got) != 0 {
 		t.Fatalf("got %d reports, want 0: this engagement belongs to a different client", len(got))
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Audit: docs/security.md section 9's minimum, "acesso do cliente a engajamento e a achado"
+// ---------------------------------------------------------------------------------------------
+
+func findAuditEvent(events []store.AuditEvent, action, subjectID string) *store.AuditEvent {
+	for i := range events {
+		if events[i].Action == action && events[i].SubjectID == subjectID {
+			return &events[i]
+		}
+	}
+	return nil
+}
+
+func TestGetEngagementRecordsAuditOnSuccess(t *testing.T) {
+	st, _, rs := newTestReadFixture(t)
+	client := mustCreateTestClient(t, st, "Acme")
+	e := mustCreateTestEngagement(t, st, client.ID, nil)
+	actor := testActor(client.ID)
+
+	if _, err := rs.GetEngagement(context.Background(), actor, e.ID); err != nil {
+		t.Fatalf("GetEngagement: %v", err)
+	}
+
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	found := findAuditEvent(events, "portal.engagement.access", e.ID)
+	if found == nil {
+		t.Fatal("no audit event recorded for a successful GetEngagement")
+	}
+	if found.Result != store.AuditResultSuccess {
+		t.Errorf("Result = %q, want success", found.Result)
+	}
+	if found.ActorUserID == nil || *found.ActorUserID != actor.UserID {
+		t.Errorf("ActorUserID = %v, want %q", found.ActorUserID, actor.UserID)
+	}
+	if found.Surface != store.AuditSurfacePortal || found.ActorKind != store.AuditActorClient {
+		t.Errorf("Surface/ActorKind = %q/%q, want portal/client", found.Surface, found.ActorKind)
+	}
+}
+
+// TestGetEngagementRecordsAuditOnDenial is the production-code half of what task 6.4 needs to
+// test: api/openapi-portal.yaml's own words for GET /engagements, "any attempt is audited as
+// denied," did not exist before this task -- see the final report.
+func TestGetEngagementRecordsAuditOnDenial(t *testing.T) {
+	st, _, rs := newTestReadFixture(t)
+	clientA := mustCreateTestClient(t, st, "Acme")
+	clientB := mustCreateTestClient(t, st, "Globex")
+	e := mustCreateTestEngagement(t, st, clientA.ID, nil)
+	actor := testActor(clientB.ID)
+
+	if _, err := rs.GetEngagement(context.Background(), actor, e.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("GetEngagement: err = %v, want store.ErrNotFound", err)
+	}
+
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	found := findAuditEvent(events, "portal.engagement.access", e.ID)
+	if found == nil {
+		t.Fatal("no audit event recorded for a denied GetEngagement")
+	}
+	if found.Result != store.AuditResultDenied {
+		t.Errorf("Result = %q, want denied", found.Result)
+	}
+	if found.ActorUserID == nil || *found.ActorUserID != actor.UserID {
+		t.Errorf("ActorUserID = %v, want %q: the audit names who attempted it", found.ActorUserID, actor.UserID)
+	}
+}
+
+func TestGetFindingRecordsAuditOnSuccess(t *testing.T) {
+	st, _, rs := newTestReadFixture(t)
+	client := mustCreateTestClient(t, st, "Acme")
+	e := mustCreateTestEngagement(t, st, client.ID, nil)
+	asset := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, nil)
+
+	if _, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID); err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	found := findAuditEvent(events, "portal.finding.access", f.ID)
+	if found == nil {
+		t.Fatal("no audit event recorded for a successful GetFinding")
+	}
+	if found.Result != store.AuditResultSuccess {
+		t.Errorf("Result = %q, want success", found.Result)
+	}
+}
+
+func TestGetFindingRecordsAuditOnDenial(t *testing.T) {
+	st, _, rs := newTestReadFixture(t)
+	clientA := mustCreateTestClient(t, st, "Acme")
+	clientB := mustCreateTestClient(t, st, "Globex")
+	e := mustCreateTestEngagement(t, st, clientA.ID, nil)
+	asset := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, nil)
+
+	if _, err := rs.GetFinding(context.Background(), testActor(clientB.ID), f.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("GetFinding: err = %v, want store.ErrNotFound", err)
+	}
+
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	found := findAuditEvent(events, "portal.finding.access", f.ID)
+	if found == nil {
+		t.Fatal("no audit event recorded for a denied GetFinding")
+	}
+	if found.Result != store.AuditResultDenied {
+		t.Errorf("Result = %q, want denied", found.Result)
 	}
 }
