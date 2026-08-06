@@ -1,0 +1,619 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// RegisterFindingRoutes registers the finding routes api/openapi.yaml declares for task 5.6: list,
+// create, read and update. Unlike client/engagement/asset management (engagement.go), finding
+// read and write are Authenticated(), not AdminOnly(): docs/prd.md's role table gives a pentester
+// "achados... nos engajamentos aos quais está vinculado" directly, so a pentester may create and
+// edit findings in any engagement it is a member of, the same way an admin may in any engagement at
+// all. requireEngagement (for the two routes with engagementId in the path) and requireFinding (for
+// the two that address a finding by its own id, per the flat /findings/{findingId} shape the
+// contract uses) are what turn "Authenticated()" into "a member of the right engagement,"
+// consistently returning ErrNotFound rather than Forbidden either way -- see docs/security.md
+// section 3.4 and this task's own instruction to test cross-engagement access by identifier.
+//
+// Disposition, severity override and mapping management have no representation in FindingInput's
+// HTTP schema: api/openapi.yaml routes them through /findings/{findingId}/disposition,
+// /severity-adjustment and /mappings, none of which this task implements. findingPatch carries
+// those fields over from the current record unchanged for exactly that reason -- see its own
+// comment.
+func RegisterFindingRoutes(r *Router, st *store.Store) {
+	r.HandleFunc("GET /engagements/{engagementId}/findings", Authenticated(), listFindingsHandler(st))
+	r.HandleFunc("POST /engagements/{engagementId}/findings", Authenticated(), createFindingHandler(st))
+	r.HandleFunc("GET /findings/{findingId}", Authenticated(), getFindingHandler(st))
+	r.HandleFunc("PATCH /findings/{findingId}", Authenticated(), updateFindingHandler(st))
+}
+
+// requireFinding resolves findingID to its owning engagement and confirms actor may see that
+// engagement, failing with store.ErrNotFound indistinguishably whether the finding does not exist
+// at all or belongs to an engagement actor -- a pentester -- is not a member of. This is the same
+// negation-by-default property requireEngagement (engagement.go) enforces for routes that carry an
+// engagementId in the path; requireFinding is what that property becomes for a route that
+// addresses its resource by a bare, engagement-independent identifier instead. The engagement id is
+// never taken from anything the client supplies here -- there is no such parameter on this route --
+// only from the finding row itself (store.FindingEngagementID), then validated against the
+// session-derived actor, exactly the "escopo vem da sessão, nunca de parâmetro do cliente sem
+// validação de pertinência" this task asks for.
+func requireFinding(ctx context.Context, st *store.Store, actor Actor, findingID string) (store.Finding, error) {
+	engagementID, err := st.FindingEngagementID(ctx, findingID)
+	if err != nil {
+		return store.Finding{}, err
+	}
+	if !actor.CanSeeEngagement(ctx, engagementID) {
+		return store.Finding{}, store.ErrNotFound
+	}
+	return st.GetFinding(ctx, engagementID, findingID)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Response shapes
+// ---------------------------------------------------------------------------------------------
+
+// findingSummaryResponse is api/openapi.yaml's FindingSummary schema: the shape list endpoints
+// return, excluding the long content fields.
+type findingSummaryResponse struct {
+	ID                 string   `json:"id"`
+	DisplayID          string   `json:"display_id"`
+	AssetID            string   `json:"asset_id"`
+	Title              string   `json:"title"`
+	Class              string   `json:"class"`
+	Severity           string   `json:"severity"`
+	SeverityAdjusted   *string  `json:"severity_adjusted"`
+	CVSSScore          *float64 `json:"cvss_score"`
+	VerificationStatus string   `json:"verification_status"`
+	Disposition        string   `json:"disposition"`
+	PublicationState   string   `json:"publication_state"`
+	RemediationDueOn   *string  `json:"remediation_due_on"`
+	IsOverdue          bool     `json:"is_overdue"`
+	RetestCount        int      `json:"retest_count"`
+	LockedBy           *string  `json:"locked_by"`
+	UpdatedAt          string   `json:"updated_at"`
+}
+
+// findingResponse is api/openapi.yaml's Finding schema: FindingSummary plus the long content
+// fields and everything else only the single-resource routes return.
+type findingResponse struct {
+	findingSummaryResponse
+	EngagementID          string                  `json:"engagement_id"`
+	SeverityAdjustReason  string                  `json:"severity_adjust_reason"`
+	CVSSVector            *string                 `json:"cvss_vector"`
+	DispositionReason     string                  `json:"disposition_reason"`
+	ExecutiveSummary      string                  `json:"executive_summary"`
+	TechnicalDescription  string                  `json:"technical_description"`
+	Recommendation        string                  `json:"recommendation"`
+	DefenseNote           string                  `json:"defense_note"`
+	DeepeningImpact       string                  `json:"deepening_impact"`
+	ChainNote             string                  `json:"chain_note"`
+	ExploitationSteps     string                  `json:"exploitation_steps"`
+	ReproductionChecklist string                  `json:"reproduction_checklist"`
+	ObjectionDraft        string                  `json:"objection_draft"`
+	PresentationNotes     string                  `json:"presentation_notes"`
+	OriginTestCaseID      *string                 `json:"origin_test_case_id"`
+	LibraryItemID         *string                 `json:"library_item_id"`
+	LibraryItemVersion    *int                    `json:"library_item_version"`
+	Mappings              []domain.FindingMapping `json:"mappings"`
+	// PublishedRevision is always nil today: nothing can populate finding.published_revision_id
+	// until task 5.7 (Publish) exists. Left as a documented gap rather than a store.FindingRevision
+	// reader built ahead of the task that owns finding_revision.
+	PublishedRevision *findingRevisionResponse `json:"published_revision,omitempty"`
+}
+
+type findingRevisionResponse struct {
+	ID          string `json:"id"`
+	Number      int    `json:"number"`
+	ContentHash string `json:"content_hash"`
+	Note        string `json:"note"`
+	CreatedBy   string `json:"created_by"`
+	CreatedAt   string `json:"created_at"`
+}
+
+// isOverdue mirrors listFindingIDs' own SQL "overdue" predicate in store/finding.go: past
+// remediation_due_on and not fixed. Kept in exact lexical-ISO-date agreement with that query so a
+// finding's is_overdue field and its presence under ?overdue=true never disagree.
+func isOverdue(f store.Finding) bool {
+	if f.RemediationDueOn == nil || f.VerificationStatus == domain.VerificationFixed {
+		return false
+	}
+	return *f.RemediationDueOn < time.Now().UTC().Format("2006-01-02")
+}
+
+func severityAdjustedString(s *domain.Severity) *string {
+	if s == nil {
+		return nil
+	}
+	v := string(*s)
+	return &v
+}
+
+// newFindingSummaryResponse builds the wire shape from f, resolving retest_count and locked_by
+// through internal/store's own ListRetests and GetLock -- reads only, no business logic of
+// task 5.8's (retest) or the lock endpoints' (still unbuilt) own.
+func newFindingSummaryResponse(ctx context.Context, st *store.Store, f store.Finding) (findingSummaryResponse, error) {
+	retests, err := st.ListRetests(ctx, f.EngagementID, f.ID)
+	if err != nil {
+		return findingSummaryResponse{}, err
+	}
+
+	var lockedBy *string
+	lock, err := st.GetLock(ctx, f.EngagementID, f.ID)
+	switch {
+	case err == nil:
+		userID := lock.UserID
+		lockedBy = &userID
+	case errors.Is(err, store.ErrNotFound):
+		// No live lock; lockedBy stays nil.
+	default:
+		return findingSummaryResponse{}, err
+	}
+
+	return findingSummaryResponse{
+		ID: f.ID, DisplayID: f.DisplayID, AssetID: f.AssetID, Title: f.Title,
+		Class: string(f.Class), Severity: string(f.Severity),
+		SeverityAdjusted:   severityAdjustedString(f.SeverityAdjusted),
+		CVSSScore:          f.CVSSScore,
+		VerificationStatus: string(f.VerificationStatus),
+		Disposition:        string(f.Disposition),
+		PublicationState:   string(domain.DerivePublicationState(f.PublishedRevisionID, f.HasPendingChanges)),
+		RemediationDueOn:   f.RemediationDueOn,
+		IsOverdue:          isOverdue(f),
+		RetestCount:        len(retests),
+		LockedBy:           lockedBy,
+		UpdatedAt:          f.UpdatedAt,
+	}, nil
+}
+
+func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (findingResponse, error) {
+	summary, err := newFindingSummaryResponse(ctx, st, f)
+	if err != nil {
+		return findingResponse{}, err
+	}
+	mappings := f.Mappings
+	if mappings == nil {
+		mappings = []domain.FindingMapping{}
+	}
+	return findingResponse{
+		findingSummaryResponse: summary,
+		EngagementID:           f.EngagementID,
+		SeverityAdjustReason:   f.SeverityAdjustReason,
+		CVSSVector:             f.CVSSVector,
+		DispositionReason:      f.DispositionReason,
+		ExecutiveSummary:       f.ExecutiveSummary,
+		TechnicalDescription:   f.TechnicalDescription,
+		Recommendation:         f.Recommendation,
+		DefenseNote:            f.DefenseNote,
+		DeepeningImpact:        f.DeepeningImpact,
+		ChainNote:              f.ChainNote,
+		ExploitationSteps:      f.ExploitationSteps,
+		ReproductionChecklist:  f.ReproductionChecklist,
+		ObjectionDraft:         f.ObjectionDraft,
+		PresentationNotes:      f.PresentationNotes,
+		OriginTestCaseID:       f.OriginTestCaseID,
+		LibraryItemID:          f.LibraryItemID,
+		LibraryItemVersion:     f.LibraryItemVersion,
+		Mappings:               mappings,
+	}, nil
+}
+
+// ---------------------------------------------------------------------------------------------
+// Request shapes
+// ---------------------------------------------------------------------------------------------
+
+// findingBody is api/openapi.yaml's FindingInput, decoded for create, plus the sibling
+// library_item_id field the create request body adds. It deliberately has no disposition,
+// severity_adjusted or mappings fields: FindingInput's HTTP schema does not expose them.
+type findingBody struct {
+	AssetID               string   `json:"asset_id"`
+	Title                 string   `json:"title"`
+	Class                 string   `json:"class"`
+	Severity              string   `json:"severity"`
+	CVSSVector            *string  `json:"cvss_vector"`
+	CVSSScore             *float64 `json:"cvss_score"`
+	RemediationDueOn      *string  `json:"remediation_due_on"`
+	OriginTestCaseID      *string  `json:"origin_test_case_id"`
+	ExecutiveSummary      string   `json:"executive_summary"`
+	TechnicalDescription  string   `json:"technical_description"`
+	Recommendation        string   `json:"recommendation"`
+	DefenseNote           string   `json:"defense_note"`
+	DeepeningImpact       string   `json:"deepening_impact"`
+	ChainNote             string   `json:"chain_note"`
+	ExploitationSteps     string   `json:"exploitation_steps"`
+	ReproductionChecklist string   `json:"reproduction_checklist"`
+	ObjectionDraft        string   `json:"objection_draft"`
+	PresentationNotes     string   `json:"presentation_notes"`
+	LibraryItemID         *string  `json:"library_item_id"`
+}
+
+func (b findingBody) toInput() store.FindingInput {
+	return store.FindingInput{
+		AssetID: b.AssetID, Title: b.Title, Class: domain.FindingClass(b.Class), Severity: domain.Severity(b.Severity),
+		CVSSVector: b.CVSSVector, CVSSScore: b.CVSSScore, RemediationDueOn: b.RemediationDueOn,
+		OriginTestCaseID:      b.OriginTestCaseID,
+		ExecutiveSummary:      b.ExecutiveSummary,
+		TechnicalDescription:  b.TechnicalDescription,
+		Recommendation:        b.Recommendation,
+		DefenseNote:           b.DefenseNote,
+		DeepeningImpact:       b.DeepeningImpact,
+		ChainNote:             b.ChainNote,
+		ExploitationSteps:     b.ExploitationSteps,
+		ReproductionChecklist: b.ReproductionChecklist,
+		ObjectionDraft:        b.ObjectionDraft,
+		PresentationNotes:     b.PresentationNotes,
+	}
+}
+
+// validateFindingInput checks the invariants FindingInput's HTTP schema and finding's own CHECK
+// constraints both require: asset_id and title present, severity present and recognized, class
+// recognized when given, and cvss fields refused outside class vulnerability. It runs identically
+// after a create body is converted and after a patch is merged onto the current record, since both
+// end up as the same store.FindingInput shape and must satisfy the same rules either way.
+func validateFindingInput(in store.FindingInput) []FieldError {
+	var errs []FieldError
+	if in.AssetID == "" {
+		errs = append(errs, FieldError{Field: "asset_id", Code: "required", Message: "asset_id is required"})
+	}
+	if in.Title == "" {
+		errs = append(errs, FieldError{Field: "title", Code: "required", Message: "title is required"})
+	}
+
+	class := in.Class
+	if class == "" {
+		class = domain.FindingClassVulnerability
+	} else if _, err := domain.ParseFindingClass(string(class)); err != nil {
+		errs = append(errs, FieldError{Field: "class", Code: "invalid", Message: "class is not a recognized value"})
+	}
+
+	if in.Severity == "" {
+		errs = append(errs, FieldError{Field: "severity", Code: "required", Message: "severity is required"})
+	} else if _, err := domain.ParseSeverity(string(in.Severity)); err != nil {
+		errs = append(errs, FieldError{Field: "severity", Code: "invalid", Message: "severity is not a recognized value"})
+	}
+
+	if class != domain.FindingClassVulnerability && (in.CVSSVector != nil || in.CVSSScore != nil) {
+		errs = append(errs, FieldError{Field: "cvss_vector", Code: "invalid", Message: "cvss fields are only accepted when class is vulnerability"})
+	}
+	if in.CVSSScore != nil && (*in.CVSSScore < 0 || *in.CVSSScore > 10) {
+		errs = append(errs, FieldError{Field: "cvss_score", Code: "invalid", Message: "cvss_score must be between 0 and 10"})
+	}
+	return errs
+}
+
+// findingPatch is FindingInput decoded with every field optional, for PATCH: a field absent from
+// the request body leaves the current value untouched instead of overwriting it with a zero value
+// -- see clientPatch (engagement.go) for the general pattern.
+//
+// It has no disposition, severity_adjusted or mappings fields for the same reason findingBody does
+// not: applyTo carries those over from the current record unconditionally, since this route has no
+// way to change them at all.
+type findingPatch struct {
+	AssetID               *string  `json:"asset_id"`
+	Title                 *string  `json:"title"`
+	Class                 *string  `json:"class"`
+	Severity              *string  `json:"severity"`
+	CVSSVector            *string  `json:"cvss_vector"`
+	CVSSScore             *float64 `json:"cvss_score"`
+	RemediationDueOn      *string  `json:"remediation_due_on"`
+	OriginTestCaseID      *string  `json:"origin_test_case_id"`
+	ExecutiveSummary      *string  `json:"executive_summary"`
+	TechnicalDescription  *string  `json:"technical_description"`
+	Recommendation        *string  `json:"recommendation"`
+	DefenseNote           *string  `json:"defense_note"`
+	DeepeningImpact       *string  `json:"deepening_impact"`
+	ChainNote             *string  `json:"chain_note"`
+	ExploitationSteps     *string  `json:"exploitation_steps"`
+	ReproductionChecklist *string  `json:"reproduction_checklist"`
+	ObjectionDraft        *string  `json:"objection_draft"`
+	PresentationNotes     *string  `json:"presentation_notes"`
+}
+
+func (p findingPatch) applyTo(f store.Finding) store.FindingInput {
+	in := store.FindingInput{
+		AssetID: f.AssetID, Title: f.Title, Class: f.Class, Severity: f.Severity,
+		CVSSVector: f.CVSSVector, CVSSScore: f.CVSSScore, RemediationDueOn: f.RemediationDueOn,
+		OriginTestCaseID:      f.OriginTestCaseID,
+		ExecutiveSummary:      f.ExecutiveSummary,
+		TechnicalDescription:  f.TechnicalDescription,
+		Recommendation:        f.Recommendation,
+		DefenseNote:           f.DefenseNote,
+		DeepeningImpact:       f.DeepeningImpact,
+		ChainNote:             f.ChainNote,
+		ExploitationSteps:     f.ExploitationSteps,
+		ReproductionChecklist: f.ReproductionChecklist,
+		ObjectionDraft:        f.ObjectionDraft,
+		PresentationNotes:     f.PresentationNotes,
+		SeverityAdjusted:      f.SeverityAdjusted,
+		SeverityAdjustReason:  f.SeverityAdjustReason,
+		SeverityAdjustedBy:    f.SeverityAdjustedBy,
+		SeverityAdjustedAt:    f.SeverityAdjustedAt,
+		Disposition:           f.Disposition,
+		DispositionReason:     f.DispositionReason,
+		DispositionBy:         f.DispositionBy,
+		DispositionAt:         f.DispositionAt,
+		Mappings:              f.Mappings,
+	}
+	if p.AssetID != nil {
+		in.AssetID = *p.AssetID
+	}
+	if p.Title != nil {
+		in.Title = *p.Title
+	}
+	if p.Class != nil {
+		in.Class = domain.FindingClass(*p.Class)
+	}
+	if p.Severity != nil {
+		in.Severity = domain.Severity(*p.Severity)
+	}
+	if p.CVSSVector != nil {
+		in.CVSSVector = p.CVSSVector
+	}
+	if p.CVSSScore != nil {
+		in.CVSSScore = p.CVSSScore
+	}
+	if p.RemediationDueOn != nil {
+		in.RemediationDueOn = p.RemediationDueOn
+	}
+	if p.OriginTestCaseID != nil {
+		in.OriginTestCaseID = p.OriginTestCaseID
+	}
+	if p.ExecutiveSummary != nil {
+		in.ExecutiveSummary = *p.ExecutiveSummary
+	}
+	if p.TechnicalDescription != nil {
+		in.TechnicalDescription = *p.TechnicalDescription
+	}
+	if p.Recommendation != nil {
+		in.Recommendation = *p.Recommendation
+	}
+	if p.DefenseNote != nil {
+		in.DefenseNote = *p.DefenseNote
+	}
+	if p.DeepeningImpact != nil {
+		in.DeepeningImpact = *p.DeepeningImpact
+	}
+	if p.ChainNote != nil {
+		in.ChainNote = *p.ChainNote
+	}
+	if p.ExploitationSteps != nil {
+		in.ExploitationSteps = *p.ExploitationSteps
+	}
+	if p.ReproductionChecklist != nil {
+		in.ReproductionChecklist = *p.ReproductionChecklist
+	}
+	if p.ObjectionDraft != nil {
+		in.ObjectionDraft = *p.ObjectionDraft
+	}
+	if p.PresentationNotes != nil {
+		in.PresentationNotes = *p.PresentationNotes
+	}
+	return in
+}
+
+// ---------------------------------------------------------------------------------------------
+// Handlers
+// ---------------------------------------------------------------------------------------------
+
+func listFindingsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		q := r.URL.Query()
+		limit := ParseLimit(q.Get("limit"))
+		after, err := DecodeCursor(q.Get("cursor"))
+		if err != nil {
+			WriteProblem(w, ValidationFailed("invalid cursor", nil))
+			return
+		}
+
+		var errs []FieldError
+		filter := store.FindingFilter{AssetID: q.Get("asset_id"), Query: q.Get("q")}
+
+		for _, raw := range q["severity"] {
+			sev, err := domain.ParseSeverity(raw)
+			if err != nil {
+				errs = append(errs, FieldError{Field: "severity", Code: "invalid", Message: "severity is not a recognized value"})
+				continue
+			}
+			filter.Severity = append(filter.Severity, sev)
+		}
+		if raw := q.Get("class"); raw != "" {
+			class, err := domain.ParseFindingClass(raw)
+			if err != nil {
+				errs = append(errs, FieldError{Field: "class", Code: "invalid", Message: "class is not a recognized value"})
+			}
+			filter.Class = class
+		}
+		if raw := q.Get("verification_status"); raw != "" {
+			vs, err := domain.ParseVerificationStatus(raw)
+			if err != nil {
+				errs = append(errs, FieldError{Field: "verification_status", Code: "invalid", Message: "verification_status is not a recognized value"})
+			}
+			filter.VerificationStatus = vs
+		}
+		if raw := q.Get("disposition"); raw != "" {
+			d, err := domain.ParseDisposition(raw)
+			if err != nil {
+				errs = append(errs, FieldError{Field: "disposition", Code: "invalid", Message: "disposition is not a recognized value"})
+			}
+			filter.Disposition = d
+		}
+		if raw := q.Get("publication_state"); raw != "" {
+			ps, err := domain.ParsePublicationState(raw)
+			if err != nil {
+				errs = append(errs, FieldError{Field: "publication_state", Code: "invalid", Message: "publication_state is not a recognized value"})
+			}
+			filter.PublicationState = ps
+		}
+		if raw := q.Get("overdue"); raw != "" {
+			b, err := strconv.ParseBool(raw)
+			if err != nil {
+				errs = append(errs, FieldError{Field: "overdue", Code: "invalid", Message: "overdue must be a boolean"})
+			} else {
+				filter.Overdue = &b
+			}
+		}
+		sort, err := store.ParseFindingSort(q.Get("sort"))
+		if err != nil {
+			errs = append(errs, FieldError{Field: "sort", Code: "invalid", Message: "sort is not a recognized value"})
+		}
+		if len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		findings, err := st.ListFindings(r.Context(), engagementID, filter, sort, after, limit+1)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		page := NewPage(findings, limit, func(f store.Finding) string { return f.ID })
+		items := make([]findingSummaryResponse, len(page.Items))
+		for i, f := range page.Items {
+			summary, err := newFindingSummaryResponse(r.Context(), st, f)
+			if err != nil {
+				WriteProblem(w, InternalError(r.Context(), err))
+				return
+			}
+			items[i] = summary
+		}
+		writeJSON(w, http.StatusOK, Page[findingSummaryResponse]{Items: items, NextCursor: page.NextCursor})
+	}
+}
+
+// createFindingHandler branches on whether the body names a library_item_id: when it does, content
+// is copied server-side (store.CreateFindingFromLibraryItem) and this handler only requires
+// asset_id, per api/openapi.yaml's own description that the content fields are copied, not
+// authored, in that path; when it does not, the full FindingInput validation applies.
+func createFindingHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body findingBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		userID := actor.UserID
+		var f store.Finding
+		var err error
+		if body.LibraryItemID != nil && *body.LibraryItemID != "" {
+			if body.AssetID == "" {
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "asset_id", Code: "required", Message: "asset_id is required"},
+				}))
+				return
+			}
+			f, err = st.CreateFindingFromLibraryItem(r.Context(), engagementID, body.AssetID, *body.LibraryItemID, &userID)
+		} else {
+			in := body.toInput()
+			if errs := validateFindingInput(in); len(errs) > 0 {
+				WriteProblem(w, ValidationFailed("validation failed", errs))
+				return
+			}
+			f, err = st.CreateFinding(r.Context(), engagementID, in, &userID)
+		}
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		resp, err := newFindingResponse(r.Context(), st, f)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusCreated, resp)
+	}
+}
+
+func getFindingHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		f, err := requireFinding(r.Context(), st, actor, r.PathValue("findingId"))
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		resp, err := newFindingResponse(r.Context(), st, f)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+func updateFindingHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		findingID := r.PathValue("findingId")
+		current, err := requireFinding(r.Context(), st, actor, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var patch findingPatch
+		if err := decodeJSON(r, &patch); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		in := patch.applyTo(current)
+		if errs := validateFindingInput(in); len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		updated, err := st.UpdateFinding(r.Context(), current.EngagementID, findingID, in)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		resp, err := newFindingResponse(r.Context(), st, updated)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+}

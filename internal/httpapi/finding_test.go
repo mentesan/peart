@@ -1,0 +1,383 @@
+package httpapi
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+var findingTestAccountSeq int64
+
+// mustCreateActorWithAccount creates a real internal user_account row and returns an Actor backed
+// by it. Plain adminActor()/pentesterActor() (engagement_test.go) use an arbitrary UserID string
+// good enough for routes that never write it anywhere; finding.created_by is a real foreign key to
+// user_account, so a handler that reaches CreateFinding needs an id that actually exists, or the
+// insert fails on the same FOREIGN KEY constraint any other bogus reference would.
+func mustCreateActorWithAccount(t *testing.T, st *store.Store, role domain.UserRole, member func(context.Context, string) (bool, error)) Actor {
+	t.Helper()
+	n := atomic.AddInt64(&findingTestAccountSeq, 1)
+	userID, err := st.CreateInternalAccount(context.Background(), fmt.Sprintf("actor-%d@example.com", n), "Test Actor",
+		role, "placeholder-hash", "token-hash", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	return Actor{UserID: userID, Role: role, IsEngagementMember: member}
+}
+
+func mustCreateTestAsset(t *testing.T, st *store.Store, engagementID string) store.Asset {
+	t.Helper()
+	a, err := st.CreateAsset(context.Background(), engagementID, store.AssetInput{
+		Name: "app.example.com", Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	return a
+}
+
+func mustCreateTestFinding(t *testing.T, st *store.Store, engagementID, assetID string) store.Finding {
+	t.Helper()
+	f, err := st.CreateFinding(context.Background(), engagementID, store.FindingInput{
+		AssetID: assetID, Title: "Test finding", Severity: domain.SeverityHigh,
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	return f
+}
+
+// ---------------------------------------------------------------------------------------------
+// CRUD
+// ---------------------------------------------------------------------------------------------
+
+func TestFindingCreateGetListUpdate(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, findingBody{
+		AssetID: a.ID, Title: "SQL injection in login", Severity: string(domain.SeverityCritical),
+		CVSSVector: strPtr("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"), CVSSScore: f64Ptr(9.8),
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+	if created.ID == "" || created.DisplayID == "" {
+		t.Fatalf("created = %+v", created)
+	}
+	if created.EngagementID != e.ID || created.AssetID != a.ID {
+		t.Errorf("scope = engagement %q asset %q, want %q / %q", created.EngagementID, created.AssetID, e.ID, a.ID)
+	}
+	if created.Class != string(domain.FindingClassVulnerability) {
+		t.Errorf("Class = %q, want the default vulnerability", created.Class)
+	}
+	if created.PublicationState != string(domain.PublicationDraft) {
+		t.Errorf("PublicationState = %q, want draft", created.PublicationState)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID, &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET finding status = %d", rec.Code)
+	}
+	got := decodeBody[findingResponse](t, rec)
+	if got.ID != created.ID || got.Title != created.Title {
+		t.Fatalf("GET = %+v, want %+v", got, created)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/findings", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET list status = %d", rec.Code)
+	}
+	page := decodeBody[Page[findingSummaryResponse]](t, rec)
+	if len(page.Items) != 1 || page.Items[0].ID != created.ID {
+		t.Fatalf("list items = %+v, want [%s]", page.Items, created.ID)
+	}
+
+	// PATCH with only title set: severity, cvss_vector and everything else the body omits must
+	// survive unchanged.
+	rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin, map[string]any{
+		"title": "SQL injection in login (confirmed)",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[findingResponse](t, rec)
+	if updated.Title != "SQL injection in login (confirmed)" {
+		t.Errorf("Title = %q, want the patched value", updated.Title)
+	}
+	if updated.Severity != string(domain.SeverityCritical) {
+		t.Errorf("Severity = %q after a patch that never mentioned it, want it unchanged", updated.Severity)
+	}
+	if updated.CVSSVector == nil || *updated.CVSSVector != "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" {
+		t.Errorf("CVSSVector = %v after a patch that never mentioned it, want it unchanged", updated.CVSSVector)
+	}
+	if updated.DisplayID != created.DisplayID {
+		t.Errorf("display_id changed across an update: %q -> %q", created.DisplayID, updated.DisplayID)
+	}
+}
+
+func strPtr(s string) *string   { return &s }
+func f64Ptr(f float64) *float64 { return &f }
+
+func TestCreateFindingRejectsMissingRequiredFields(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, findingBody{})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	p := decodeBody[Problem](t, rec)
+	if len(p.Errors) < 3 {
+		t.Fatalf("Errors = %+v, want at least asset_id, title and severity", p.Errors)
+	}
+}
+
+func TestCreateFindingRejectsCVSSOnNonVulnerabilityClass(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, findingBody{
+		AssetID: a.ID, Title: "Weak logging", Severity: string(domain.SeverityLow),
+		Class: string(domain.FindingClassObservation), CVSSScore: f64Ptr(5.0),
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestUpdateFindingNeverWipesDispositionOrMappings is the data-loss regression this task's own
+// design has to avoid: FindingInput's HTTP schema has no disposition or mappings fields at all
+// (they route through /findings/{id}/disposition and /mappings, neither built yet), so a naive
+// PATCH that treated their absence as "clear them" would silently destroy state this endpoint was
+// never asked to touch.
+func TestUpdateFindingNeverWipesDispositionOrMappings(t *testing.T) {
+	ctx := context.Background()
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := adminActor()
+
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "T", Severity: domain.SeverityHigh,
+		Disposition: domain.DispositionRiskAccepted, DispositionReason: "accepted by client",
+		Mappings: []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	rec := doRequest(t, mux, http.MethodPatch, "/findings/"+f.ID, &admin, map[string]any{"title": "T renamed"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[findingResponse](t, rec)
+	if updated.Disposition != string(domain.DispositionRiskAccepted) {
+		t.Errorf("Disposition = %q, want it preserved across a patch this route cannot express a disposition change through", updated.Disposition)
+	}
+	if updated.DispositionReason != "accepted by client" {
+		t.Errorf("DispositionReason = %q, want it preserved", updated.DispositionReason)
+	}
+	if len(updated.Mappings) != 1 || updated.Mappings[0].Code != "CWE-89" {
+		t.Errorf("Mappings = %v, want the original CWE-89 mapping preserved", updated.Mappings)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Negation by default: the property this task names directly
+// ---------------------------------------------------------------------------------------------
+
+func TestGetFindingNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+
+	rec := doRequest(t, mux, http.MethodGet, "/findings/"+f.ID, &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+	got := decodeBody[Problem](t, rec)
+	if got.Type == problemTypeForbidden {
+		t.Fatal("response is a Forbidden problem, which itself confirms the finding exists")
+	}
+}
+
+// TestGetFindingByIdentifierFromAnotherEngagementIsNotFound is the test this task's own prompt
+// names explicitly: "acesso direto por identificador a um achado de outro engajamento." A
+// pentester who is a real member of engagement A must not be able to read a finding that belongs
+// to engagement B just by knowing its id -- having legitimate access to *an* engagement is not the
+// same as having access to *this* one. api/openapi.yaml addresses findings by a flat,
+// engagement-independent path, so this is the one property standing between that shape and an
+// IDOR: requireFinding must derive the finding's real engagement from the row itself, never trust
+// a claim, and there is no engagementId parameter here for a client to even supply one.
+func TestGetFindingByIdentifierFromAnotherEngagementIsNotFound(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	engagementA := mustCreateTestEngagement(t, st)
+	engagementB := mustCreateTestEngagement(t, st)
+	assetB := mustCreateTestAsset(t, st, engagementB.ID)
+	findingInB := mustCreateTestFinding(t, st, engagementB.ID, assetB.ID)
+
+	// A pentester with real, legitimate membership of engagement A only.
+	memberOfAOnly := pentesterActor(memberOf(engagementA.ID))
+
+	rec := doRequest(t, mux, http.MethodGet, "/findings/"+findingInB.ID, &memberOfAOnly, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404: membership of engagement A must not leak a finding from engagement B", rec.Code)
+	}
+
+	recFake := doRequest(t, mux, http.MethodGet, "/findings/does-not-exist-at-all", &memberOfAOnly, nil)
+	if rec.Body.String() != recFake.Body.String() {
+		t.Fatalf("response bodies differ:\ncross-engagement finding: %s\nnonexistent finding: %s", rec.Body.String(), recFake.Body.String())
+	}
+}
+
+func TestGetFindingMemberOfItsOwnEngagementSucceeds(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	member := pentesterActor(memberOf(e.ID))
+
+	rec := doRequest(t, mux, http.MethodGet, "/findings/"+f.ID, &member, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUpdateFindingByIdentifierFromAnotherEngagementIsNotFound(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	engagementA := mustCreateTestEngagement(t, st)
+	engagementB := mustCreateTestEngagement(t, st)
+	assetB := mustCreateTestAsset(t, st, engagementB.ID)
+	findingInB := mustCreateTestFinding(t, st, engagementB.ID, assetB.ID)
+	memberOfAOnly := pentesterActor(memberOf(engagementA.ID))
+
+	rec := doRequest(t, mux, http.MethodPatch, "/findings/"+findingInB.ID, &memberOfAOnly, map[string]any{"title": "hijacked"})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestListFindingsNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/findings", &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestCreateFindingNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &nonMember, findingBody{
+		AssetID: a.ID, Title: "T", Severity: string(domain.SeverityLow),
+	})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404: a pentester with no membership must not learn the engagement exists either", rec.Code)
+	}
+}
+
+// TestMemberPentesterCanCreateAndEditFindings confirms findings are not admin-only the way
+// engagement/asset management is: docs/prd.md grants a pentester "achados... nos engajamentos aos
+// quais está vinculado" directly, so membership alone -- no admin role -- must be enough.
+func TestMemberPentesterCanCreateAndEditFindings(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	member := mustCreateActorWithAccount(t, st, domain.UserRolePentester, memberOf(e.ID))
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &member, findingBody{
+		AssetID: a.ID, Title: "Found by pentester", Severity: string(domain.SeverityMedium),
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &member, map[string]any{"title": "Edited by pentester"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Filters and sort
+// ---------------------------------------------------------------------------------------------
+
+func TestListFindingsSeverityFilterAndSortViaHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := adminActor()
+	ctx := context.Background()
+	mustSeedFinding := func(title string, sev domain.Severity) {
+		if _, err := st.CreateFinding(ctx, e.ID, store.FindingInput{AssetID: a.ID, Title: title, Severity: sev}, nil); err != nil {
+			t.Fatalf("CreateFinding: %v", err)
+		}
+	}
+	mustSeedFinding("low one", domain.SeverityLow)
+	mustSeedFinding("critical one", domain.SeverityCritical)
+	mustSeedFinding("medium one", domain.SeverityMedium)
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/findings?sort=severity", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	page := decodeBody[Page[findingSummaryResponse]](t, rec)
+	if len(page.Items) != 3 || page.Items[0].Title != "critical one" || page.Items[2].Title != "low one" {
+		titles := make([]string, len(page.Items))
+		for i, it := range page.Items {
+			titles[i] = it.Title
+		}
+		t.Fatalf("order = %v, want [critical one, medium one, low one]", titles)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/findings?severity=critical&severity=medium", &admin, nil)
+	page = decodeBody[Page[findingSummaryResponse]](t, rec)
+	if len(page.Items) != 2 {
+		t.Fatalf("severity filter items = %+v, want 2", page.Items)
+	}
+}
+
+func TestListFindingsRejectsInvalidSortValue(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/findings?sort=bogus", &admin, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}

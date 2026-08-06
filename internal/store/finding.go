@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -336,6 +337,24 @@ func requireAssetInEngagement(ctx context.Context, q querier, engagementID, asse
 	return nil
 }
 
+// FindingEngagementID returns the id of the Engagement findingID belongs to, or ErrNotFound. It is
+// the one place in this package that reads engagement-scoped data by a bare identifier alone, with
+// no engagement already supplied by the caller: api/openapi.yaml addresses a finding through a
+// flat path, /findings/{findingId}, unlike asset and coverage which are always reached through
+// their engagement's own path segment. It returns nothing about the finding except which
+// engagement owns it, so a caller can validate the current session's access to that engagement
+// before ever reading real content -- GetFinding still requires and enforces the scope explicitly,
+// per invariant #1, so this function only ever narrows what a caller is allowed to ask for next,
+// never substitutes for the check itself.
+func (s *Store) FindingEngagementID(ctx context.Context, findingID string) (string, error) {
+	var engagementID string
+	err := s.db.QueryRowContext(ctx, `SELECT engagement_id FROM finding WHERE id = ?`, findingID).Scan(&engagementID)
+	if err != nil {
+		return "", fmt.Errorf("store: finding engagement of %s: %w", findingID, wrapNotFound(err))
+	}
+	return engagementID, nil
+}
+
 // nextFindingSeq atomically increments engagement.finding_seq and returns the new value together
 // with the engagement's code, in one UPDATE ... RETURNING statement. SQLite's own write lock
 // serialises concurrent callers through this one statement, so two findings created in the same
@@ -502,9 +521,100 @@ func scanFinding(ctx context.Context, q querier, engagementID, findingID string)
 	return f, nil
 }
 
-// ListFindings returns every Finding of engagementID, in seq order.
-func (s *Store) ListFindings(ctx context.Context, engagementID string) ([]Finding, error) {
-	ids, err := listFindingIDs(ctx, s.db, engagementID)
+// FindingFilter narrows ListFindings. A zero value matches every Finding of the engagement.
+// Severity, given, matches any of the listed values (an OR, not a range); every other field is a
+// single exact match; Query matches title or display_id, substring, case-insensitively (SQLite's
+// own default LIKE behavior for ASCII). Overdue, non-nil, additionally requires or excludes "past
+// remediation_due_on and not yet fixed", api/openapi.yaml's own definition of the filter.
+type FindingFilter struct {
+	AssetID            string
+	Severity           []domain.Severity
+	Class              domain.FindingClass
+	VerificationStatus domain.VerificationStatus
+	Disposition        domain.Disposition
+	PublicationState   domain.PublicationState
+	Overdue            *bool
+	Query              string
+}
+
+// FindingSort names the allowed values of api/openapi.yaml's "sort" query parameter on
+// GET /engagements/{engagementId}/findings.
+type FindingSort string
+
+const (
+	FindingSortSeverity         FindingSort = "severity"
+	FindingSortDisplayID        FindingSort = "display_id"
+	FindingSortUpdatedAt        FindingSort = "updated_at"
+	FindingSortRemediationDueOn FindingSort = "remediation_due_on"
+	// findingSortDefault is used when a caller passes the empty string, which api/openapi.yaml
+	// itself treats as "no preference stated" rather than an invalid enum value.
+	findingSortDefault = FindingSortDisplayID
+)
+
+// ParseFindingSort converts s to a FindingSort, refusing anything that is not one of the four
+// values api/openapi.yaml's "sort" enum declares, and treating "" as findingSortDefault: the
+// parameter itself is optional, so an absent one is not a caller error the way an unrecognised one
+// is.
+func ParseFindingSort(s string) (FindingSort, error) {
+	if s == "" {
+		return findingSortDefault, nil
+	}
+	if _, ok := findingSortExprs[FindingSort(s)]; !ok {
+		return "", fmt.Errorf("%w: %q", ErrInvalidFindingSort, s)
+	}
+	return FindingSort(s), nil
+}
+
+// ErrInvalidFindingSort means a value is not one of the four sort keys api/openapi.yaml allows.
+var ErrInvalidFindingSort = errors.New("store: invalid finding sort")
+
+// findingSortSpec is one allowed sort key's fixed, code-authored SQL ordering expression: CLAUDE.md
+// invariant 5, "coluna de ordenação... vem de allowlist, jamais de string interpolada em SQL." A
+// sort name a caller supplies is looked up here; nothing about the caller's own text ever reaches
+// the query, only the pre-written SQL fragment this package chose for that key.
+//
+// kind says how to scan and rebind this key's value when resuming from a cursor
+// (findingSortValueOf): "int" for the two keys backed by an INTEGER expression (severity's rank,
+// seq), "text" for the two backed by TEXT (updated_at, and the COALESCE'd remediation_due_on).
+// Scanning every key uniformly as text would silently break seq's numeric order ("10" sorting
+// before "9"), which is exactly the bug an allowlist keyed only by name, without also fixing each
+// key's comparison type, would not catch.
+type findingSortSpec struct {
+	expr string
+	desc bool
+	kind string
+}
+
+// findingSortExprs is the allowlist ParseFindingSort and listFindingIDs both read. severity's
+// expression mirrors domain.Severity.Rank() exactly; Rank's own doc comment calls itself "the only
+// place" gravity order is encoded, and this CASE is the one deliberate exception, since ordering
+// and LIMIT have to happen in SQL for keyset pagination to work at all, and SQL cannot call a Go
+// method. If Rank() ever changes, this must change with it.
+var findingSortExprs = map[FindingSort]findingSortSpec{
+	FindingSortSeverity: {
+		expr: `CASE severity ` +
+			`WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 WHEN 'info' THEN 4 ` +
+			`ELSE 5 END`,
+		desc: false, // worst (lowest rank number) first
+		kind: "int",
+	},
+	// seq, not the display_id text column: every finding a single list call returns shares one
+	// engagement code, so ordering by the numeric sequence already is ordering by display_id, without
+	// the "10" sorting before "2" bug a plain text sort of the denormalised display_id would have.
+	FindingSortDisplayID: {expr: "seq", desc: false, kind: "int"},
+	FindingSortUpdatedAt: {expr: "updated_at", desc: true, kind: "text"}, // most recently changed first
+	// COALESCE sends a NULL due date to the end under ascending order, "no date set" reads as "not
+	// soon", the same sentinel value in the ORDER BY and in every cursor comparison so both treat it
+	// identically.
+	FindingSortRemediationDueOn: {expr: `COALESCE(remediation_due_on, '9999-12-31')`, desc: false, kind: "text"},
+}
+
+// ListFindings returns Findings of engagementID matching filter, ordered per sort, starting
+// strictly after the row named by after, up to limit rows. after empty means "from the start";
+// this is the keyset shape internal/httpapi/page.go's Paginate expects, including that a caller
+// wanting page detection passes limit one larger than the page size it actually wants to show.
+func (s *Store) ListFindings(ctx context.Context, engagementID string, filter FindingFilter, sort FindingSort, after string, limit int) ([]Finding, error) {
+	ids, err := listFindingIDs(ctx, s.db, engagementID, filter, sort, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list findings of engagement %s: %w", engagementID, err)
 	}
@@ -520,8 +630,96 @@ func (s *Store) ListFindings(ctx context.Context, engagementID string) ([]Findin
 	return findings, nil
 }
 
-func listFindingIDs(ctx context.Context, q querier, engagementID string) (ids []string, err error) {
-	rows, err := q.QueryContext(ctx, `SELECT id FROM finding WHERE engagement_id = ? ORDER BY seq`, engagementID)
+// listFindingIDs builds and runs the filtered, sorted, keyset-paginated query ListFindings needs.
+// Every filter and the cursor boundary are bound parameters; the only text this function ever
+// interpolates into the query string is spec.expr, itself never anything but one of the four fixed
+// strings findingSortExprs names -- selected by map lookup on sort, which ParseFindingSort has
+// already restricted to one of those four keys before this function is ever reached.
+func listFindingIDs(ctx context.Context, q querier, engagementID string, filter FindingFilter, sort FindingSort, after string, limit int) (ids []string, err error) {
+	spec, ok := findingSortExprs[sort]
+	if !ok {
+		spec = findingSortExprs[findingSortDefault]
+	}
+
+	var b strings.Builder
+	args := []any{engagementID}
+	b.WriteString(`SELECT id FROM finding WHERE engagement_id = ?`)
+
+	if filter.AssetID != "" {
+		b.WriteString(` AND asset_id = ?`)
+		args = append(args, filter.AssetID)
+	}
+	if len(filter.Severity) > 0 {
+		b.WriteString(` AND severity IN (`)
+		for i, sev := range filter.Severity {
+			if i > 0 {
+				b.WriteString(`, `)
+			}
+			b.WriteString(`?`)
+			args = append(args, string(sev))
+		}
+		b.WriteString(`)`)
+	}
+	if filter.Class != "" {
+		b.WriteString(` AND class = ?`)
+		args = append(args, string(filter.Class))
+	}
+	if filter.VerificationStatus != "" {
+		b.WriteString(` AND verification_status = ?`)
+		args = append(args, string(filter.VerificationStatus))
+	}
+	if filter.Disposition != "" {
+		b.WriteString(` AND disposition = ?`)
+		args = append(args, string(filter.Disposition))
+	}
+	switch filter.PublicationState {
+	case domain.PublicationDraft:
+		b.WriteString(` AND published_revision_id IS NULL`)
+	case domain.PublicationPublished:
+		b.WriteString(` AND published_revision_id IS NOT NULL AND has_pending_changes = 0`)
+	case domain.PublicationPublishedWithPendingChanges:
+		b.WriteString(` AND published_revision_id IS NOT NULL AND has_pending_changes = 1`)
+	}
+	if filter.Overdue != nil {
+		const overdueExpr = `remediation_due_on IS NOT NULL AND remediation_due_on < date('now') AND verification_status != 'fixed'`
+		if *filter.Overdue {
+			b.WriteString(` AND (` + overdueExpr + `)`)
+		} else {
+			b.WriteString(` AND NOT (` + overdueExpr + `)`)
+		}
+	}
+	if filter.Query != "" {
+		b.WriteString(` AND (title LIKE '%' || ? || '%' OR display_id LIKE '%' || ? || '%')`)
+		args = append(args, filter.Query, filter.Query)
+	}
+
+	if after != "" {
+		cursorVal, cursorErr := findingSortValueOf(ctx, q, spec, engagementID, after)
+		if cursorErr != nil {
+			if errors.Is(cursorErr, ErrNotFound) {
+				// The cursor names a row no longer in the resumable set (deleted, or moved out of
+				// this filter since the previous page was fetched): there is nothing to resume from,
+				// so the honest answer is an empty page, not a guess at where it used to be.
+				return nil, nil
+			}
+			return nil, cursorErr
+		}
+		op := ">"
+		if spec.desc {
+			op = "<"
+		}
+		fmt.Fprintf(&b, ` AND (%s %s ? OR (%s = ? AND id %s ?))`, spec.expr, op, spec.expr, op)
+		args = append(args, cursorVal, cursorVal, after)
+	}
+
+	dir := "ASC"
+	if spec.desc {
+		dir = "DESC"
+	}
+	fmt.Fprintf(&b, ` ORDER BY %s %s, id %s LIMIT ?`, spec.expr, dir, dir)
+	args = append(args, limit)
+
+	rows, err := q.QueryContext(ctx, b.String(), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -540,6 +738,26 @@ func listFindingIDs(ctx context.Context, q querier, engagementID string) (ids []
 		return nil, err
 	}
 	return ids, nil
+}
+
+// findingSortValueOf returns the value spec.expr evaluates to for the Finding identified by id
+// within engagementID, scanned as spec.kind says to: what listFindingIDs needs to resume a keyset
+// query positioned by sort key, not by id alone, since id is only ever this package's tiebreaker,
+// not the primary ordering a caller asked for.
+func findingSortValueOf(ctx context.Context, q querier, spec findingSortSpec, engagementID, id string) (any, error) {
+	query := fmt.Sprintf(`SELECT %s FROM finding WHERE id = ? AND engagement_id = ?`, spec.expr)
+	if spec.kind == "int" {
+		var v int64
+		if err := q.QueryRowContext(ctx, query, id, engagementID).Scan(&v); err != nil {
+			return nil, wrapNotFound(err)
+		}
+		return v, nil
+	}
+	var v string
+	if err := q.QueryRowContext(ctx, query, id, engagementID).Scan(&v); err != nil {
+		return nil, wrapNotFound(err)
+	}
+	return v, nil
 }
 
 // UpdateFinding overwrites the editable fields of the working copy identified by findingID, scoped

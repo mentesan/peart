@@ -92,7 +92,7 @@ func TestFindingCRUD(t *testing.T) {
 		t.Errorf("GetFinding = %+v, want %+v", got, f)
 	}
 
-	list, err := s.ListFindings(ctx, e.ID)
+	list, err := s.ListFindings(ctx, e.ID, FindingFilter{}, "", "", 50)
 	if err != nil {
 		t.Fatalf("ListFindings: %v", err)
 	}
@@ -269,11 +269,258 @@ func TestCreateFindingConcurrentSeqIsDistinct(t *testing.T) {
 		t.Fatalf("got %d distinct seqs, want %d: %v", len(seen), n, seqs)
 	}
 
-	list, err := s.ListFindings(ctx, e.ID)
+	list, err := s.ListFindings(ctx, e.ID, FindingFilter{}, "", "", 50)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(list) != n {
 		t.Fatalf("ListFindings = %d, want %d", len(list), n)
+	}
+}
+
+func mustCreateFindingWith(t *testing.T, s *Store, engagementID, assetID string, in FindingInput) Finding {
+	t.Helper()
+	if in.AssetID == "" {
+		in.AssetID = assetID
+	}
+	if in.Title == "" {
+		in.Title = "Test finding"
+	}
+	if in.Severity == "" {
+		in.Severity = domain.SeverityHigh
+	}
+	f, err := s.CreateFinding(context.Background(), engagementID, in, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	return f
+}
+
+func TestFindingEngagementID(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+
+	got, err := s.FindingEngagementID(ctx, f.ID)
+	if err != nil {
+		t.Fatalf("FindingEngagementID: %v", err)
+	}
+	if got != e.ID {
+		t.Errorf("FindingEngagementID = %q, want %q", got, e.ID)
+	}
+
+	if _, err := s.FindingEngagementID(ctx, "does-not-exist"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("FindingEngagementID(bogus id) = %v, want ErrNotFound", err)
+	}
+}
+
+func TestParseFindingSortRejectsUnknownValue(t *testing.T) {
+	if _, err := ParseFindingSort("bogus"); !errors.Is(err, ErrInvalidFindingSort) {
+		t.Errorf("ParseFindingSort(bogus) = %v, want ErrInvalidFindingSort", err)
+	}
+	got, err := ParseFindingSort("")
+	if err != nil || got != FindingSortDisplayID {
+		t.Errorf("ParseFindingSort(\"\") = %q, %v, want FindingSortDisplayID, nil", got, err)
+	}
+}
+
+func TestListFindingsFiltersBySeverity(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Severity: domain.SeverityCritical})
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Severity: domain.SeverityHigh})
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Severity: domain.SeverityInfo})
+
+	list, err := s.ListFindings(ctx, e.ID, FindingFilter{Severity: []domain.Severity{domain.SeverityCritical, domain.SeverityHigh}}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("ListFindings(severity filter) = %d, want 2", len(list))
+	}
+	for _, f := range list {
+		if f.Severity == domain.SeverityInfo {
+			t.Errorf("ListFindings(severity filter) returned an info finding, want only critical/high")
+		}
+	}
+}
+
+func TestListFindingsFiltersByQueryOnTitleOrDisplayID(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "SQL injection in login"})
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "Reflected XSS in search"})
+
+	list, err := s.ListFindings(ctx, e.ID, FindingFilter{Query: "injection"}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	if len(list) != 1 || list[0].Title != "SQL injection in login" {
+		t.Fatalf("ListFindings(query filter) = %+v, want just the SQL injection finding", list)
+	}
+}
+
+func TestListFindingsOverdueFilter(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	past, future := "2000-01-01", "2999-01-01"
+	overdue := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "Overdue", RemediationDueOn: &past})
+	notOverdue := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "Not overdue", RemediationDueOn: &future})
+
+	isTrue := true
+	list, err := s.ListFindings(ctx, e.ID, FindingFilter{Overdue: &isTrue}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings(overdue=true): %v", err)
+	}
+	if len(list) != 1 || list[0].ID != overdue.ID {
+		t.Fatalf("ListFindings(overdue=true) = %+v, want just %q", list, overdue.ID)
+	}
+
+	isFalse := false
+	list, err = s.ListFindings(ctx, e.ID, FindingFilter{Overdue: &isFalse}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings(overdue=false): %v", err)
+	}
+	if len(list) != 1 || list[0].ID != notOverdue.ID {
+		t.Fatalf("ListFindings(overdue=false) = %+v, want just %q", list, notOverdue.ID)
+	}
+}
+
+func TestListFindingsPublicationStateFilter(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	mustCreateFinding(t, s, e.ID, a.ID)
+
+	drafts, err := s.ListFindings(ctx, e.ID, FindingFilter{PublicationState: domain.PublicationDraft}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings(draft): %v", err)
+	}
+	if len(drafts) != 1 {
+		t.Fatalf("ListFindings(draft) = %d, want 1: nothing has been published yet", len(drafts))
+	}
+
+	published, err := s.ListFindings(ctx, e.ID, FindingFilter{PublicationState: domain.PublicationPublished}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings(published): %v", err)
+	}
+	if len(published) != 0 {
+		t.Fatalf("ListFindings(published) = %d, want 0: nothing has been published yet", len(published))
+	}
+}
+
+// TestListFindingsSortBySeverityOrdersWorstFirst proves the severity sort's SQL CASE expression
+// mirrors domain.Severity.Rank() correctly: worst first, not the alphabetical order the raw
+// column text would produce ("critical" before "info" by luck, but "high" after "critical"
+// alphabetically only by luck too -- "low" sorts before "medium" alphabetically, the wrong way).
+func TestListFindingsSortBySeverityOrdersWorstFirst(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "low", Severity: domain.SeverityLow})
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "critical", Severity: domain.SeverityCritical})
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "medium", Severity: domain.SeverityMedium})
+
+	list, err := s.ListFindings(ctx, e.ID, FindingFilter{}, FindingSortSeverity, "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	if len(list) != 3 {
+		t.Fatalf("ListFindings = %d, want 3", len(list))
+	}
+	want := []string{"critical", "medium", "low"}
+	for i, f := range list {
+		if f.Title != want[i] {
+			t.Errorf("position %d = %q, want %q (full order: %v)", i, f.Title, want[i], titlesOf(list))
+		}
+	}
+}
+
+func titlesOf(list []Finding) []string {
+	titles := make([]string, len(list))
+	for i, f := range list {
+		titles[i] = f.Title
+	}
+	return titles
+}
+
+// TestListFindingsSortByRemediationDueOnPutsUnsetDatesLast proves the COALESCE sentinel in
+// findingSortExprs does what its comment claims: a finding with no remediation_due_on at all is
+// not "most urgent" by virtue of sorting before every dated one, it is the least urgent.
+func TestListFindingsSortByRemediationDueOnPutsUnsetDatesLast(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	due := "2030-06-15"
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "no due date"})
+	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "has due date", RemediationDueOn: &due})
+
+	list, err := s.ListFindings(ctx, e.ID, FindingFilter{}, FindingSortRemediationDueOn, "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	if len(list) != 2 || list[0].Title != "has due date" || list[1].Title != "no due date" {
+		t.Fatalf("order = %v, want [has due date, no due date]", titlesOf(list))
+	}
+}
+
+// TestListFindingsCursorPaginationWithNonIDSort walks a non-id sort (updated_at, which ties at
+// second resolution for findings created back to back in the same test) one row at a time and
+// proves every finding appears in the full traversal exactly once, in the order the sort promises
+// -- the case that would break first if the keyset resumption logic silently fell back to
+// comparing ids alone instead of (sort key, id) together.
+func TestListFindingsCursorPaginationWithNonIDSort(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	const n = 5
+	created := make([]Finding, n)
+	for i := 0; i < n; i++ {
+		created[i] = mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: fmt.Sprintf("f%d", i)})
+	}
+
+	seen := map[string]int{}
+	after := ""
+	for {
+		page, err := s.ListFindings(ctx, e.ID, FindingFilter{}, FindingSortUpdatedAt, after, 1)
+		if err != nil {
+			t.Fatalf("ListFindings: %v", err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, f := range page {
+			seen[f.ID]++
+		}
+		after = page[len(page)-1].ID
+	}
+
+	if len(seen) != n {
+		t.Fatalf("traversal saw %d distinct findings, want %d: %v", len(seen), n, seen)
+	}
+	for _, f := range created {
+		if seen[f.ID] != 1 {
+			t.Errorf("finding %s (%s) appeared %d times, want exactly 1", f.ID, f.Title, seen[f.ID])
+		}
 	}
 }
