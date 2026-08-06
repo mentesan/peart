@@ -1,0 +1,240 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
+)
+
+// enrollmentTokenBytes is 256 bits, the same size docs/security.md section 3.3 requires for
+// session tokens: an enrollment link grants exactly the same thing a session eventually will --
+// control of a specific account -- so it deserves the same entropy.
+const enrollmentTokenBytes = 32
+
+// enrollmentTokenTTL is how long an issued enrollment or second-factor-reset link stays redeemable.
+// Short enough that a link sitting in a chat channel or an old email is not a standing risk, long
+// enough that the invitee does not need to coordinate scheduling with an administrator to use it
+// the same day.
+const enrollmentTokenTTL = 72 * time.Hour
+
+// GenerateEnrollmentToken returns a new random enrollment/reset token: 256 bits from crypto/rand,
+// base64url encoded so it drops directly into a URL with no escaping. It is shown to the
+// administrator exactly once; only its hash (HashEnrollmentToken) is ever persisted.
+func GenerateEnrollmentToken() (string, error) {
+	buf := make([]byte, enrollmentTokenBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("auth: generate enrollment token: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// HashEnrollmentToken returns the hex SHA-256 of token: account_enrollment_token.token_hash's
+// stored form. The same reasoning as HashSessionToken applies: the token already has 256 bits of
+// its own entropy, and a deterministic hash is what makes looking it up by hash possible at all.
+func HashEnrollmentToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// placeholderPassword returns a random value nobody, including this process a moment later, can
+// reconstruct: what CreateAccount hashes into user_account.password_hash for a newly invited
+// account. password_hash is NOT NULL, so a placeholder no one knows is what makes "the
+// administrator never chooses another person's password" a real, storable row instead of a value
+// this schema has no way to represent as absent. The invitee's own password, chosen during
+// enrolment (ConfirmAccountEnrollment), overwrites it before the account is ever usable.
+func placeholderPassword() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("auth: generate placeholder password: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// Account is what ListAccounts returns: enough to show an operator the roster and let them decide
+// who to deactivate or reset, never a password hash or TOTP secret.
+type Account struct {
+	ID          string
+	Email       string
+	DisplayName string
+	Role        domain.UserRole
+	IsActive    bool
+	TOTPEnabled bool
+	CreatedAt   time.Time
+	LastLoginAt *time.Time
+}
+
+// AccountStore is what account lifecycle management needs from persistence: creating an invited
+// internal account, redeeming its enrollment token, listing accounts, deactivating one, and
+// resetting a lost second factor. internal/store implements this against user_account,
+// account_enrollment_token and session; tests in this package use an in-memory fake, the same
+// reason AdminAccountStore (bootstrap.go) is an interface here and not a real implementation.
+type AccountStore interface {
+	// CreateInternalAccount inserts a new internal account, inactive, with role, email and
+	// displayName as given and placeholderPasswordHash as its unusable starting password_hash, and
+	// saves tokenHash as its first enrollment token, redeemable until expiresAt -- all together.
+	// Returns the new account's id.
+	CreateInternalAccount(ctx context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error)
+
+	// LookupEnrollmentToken returns the account id and email tokenHash was issued for, its expiry,
+	// and whether it has already been used. An unrecognised hash is the implementation's own
+	// concern, returned as an error, not a special zero value here.
+	LookupEnrollmentToken(ctx context.Context, tokenHash string) (userID, email string, expiresAt time.Time, used bool, err error)
+
+	// CompleteEnrollment marks tokenHash used, sets passwordHash, totp_secret_enc, totp_enabled = 1
+	// and is_active = 1 on userID, and inserts every recovery_code row from recoveryCodeHashes --
+	// all together, the same "activation is the last, single write" property
+	// bootstrap.go's ActivateAdminWithTOTP already establishes for the very first admin.
+	CompleteEnrollment(ctx context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error
+
+	// ListAccounts returns every internal account, most recently created first.
+	ListAccounts(ctx context.Context) ([]Account, error)
+
+	// DeactivateAccount sets is_active = 0 for userID and revokes every one of its sessions,
+	// together: docs/security.md section 3.3's "toda sessão do usuário é invalidada em... desativação
+	// da conta," and this task's own "desative por is_active, o que revoga todas as sessões." There
+	// is no delete: the row stays, preserving authorship on findings, revisions and the audit trail.
+	DeactivateAccount(ctx context.Context, userID string) error
+
+	// ResetSecondFactor deactivates userID (a lost device means the account cannot authenticate
+	// regardless), clears its TOTP enrolment, and saves newTokenHash as a fresh enrollment token,
+	// all together. Without this, ADR 0009's mandatory TOTP becomes a trap: a lost phone locks the
+	// person out permanently.
+	ResetSecondFactor(ctx context.Context, userID, newTokenHash string, expiresAt time.Time) error
+}
+
+var (
+	// ErrIncompleteAccountInput means email or displayName was empty, or role was not a valid
+	// domain.UserRole.
+	ErrIncompleteAccountInput = errors.New("auth: account input is missing a required field")
+
+	// ErrEnrollmentTokenInvalid means the presented token does not match any issued hash, is
+	// expired, or has already been redeemed. It is deliberately one error covering all three cases:
+	// distinguishing them in what a client sees back would tell an attacker probing a guessed token
+	// whether it was merely wrong or genuinely once valid, the same enumeration concern
+	// CredentialChecker exists to close off for login.
+	ErrEnrollmentTokenInvalid = errors.New("auth: enrollment token is invalid, expired or already used")
+)
+
+// CreateAccount is the administrator-initiated account creation docs/adr/0009 and this task
+// require: "o administrador nunca escolhe a senha de outra pessoa." It inserts a new inactive
+// internal account with an unusable placeholder password and a fresh enrollment token, and returns
+// the token as the single-use link an administrator hands to the invitee through a channel the
+// consultancy already trusts -- the same reasoning api/openapi.yaml gives for the password reset
+// link, applied here to enrolment. The token is returned once, in the clear; only its hash is ever
+// persisted.
+func CreateAccount(ctx context.Context, store AccountStore, params PasswordParams, email, displayName string, role domain.UserRole, now time.Time) (userID, enrollmentToken string, err error) {
+	if email == "" || displayName == "" || !role.Valid() {
+		return "", "", ErrIncompleteAccountInput
+	}
+
+	placeholder, err := placeholderPassword()
+	if err != nil {
+		return "", "", fmt.Errorf("auth: create account: %w", err)
+	}
+	placeholderHash, err := HashPassword(placeholder, params)
+	if err != nil {
+		return "", "", fmt.Errorf("auth: create account: %w", err)
+	}
+
+	token, err := GenerateEnrollmentToken()
+	if err != nil {
+		return "", "", fmt.Errorf("auth: create account: %w", err)
+	}
+
+	userID, err = store.CreateInternalAccount(ctx, email, displayName, role, placeholderHash, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL))
+	if err != nil {
+		return "", "", fmt.Errorf("auth: create account: %w", err)
+	}
+	return userID, token, nil
+}
+
+// BeginAccountEnrollment validates that token is redeemable -- known, not expired, not already used
+// -- and generates a fresh TOTP secret for the invitee to scan. It writes nothing: the password and
+// TOTP secret the invitee chooses are only persisted once ConfirmAccountEnrollment succeeds, the
+// same verify-before-write ordering bootstrap.go's flow uses for the very first admin.
+func BeginAccountEnrollment(ctx context.Context, store AccountStore, token string, now time.Time) (userID string, secret []byte, provisioningURI string, err error) {
+	userID, email, expiresAt, used, err := store.LookupEnrollmentToken(ctx, HashEnrollmentToken(token))
+	// A token AccountStore does not recognise at all is refused with the exact same
+	// ErrEnrollmentTokenInvalid as one that is merely expired or already used, deliberately: telling
+	// them apart in what this function returns would let a guessed token be distinguished from a
+	// genuinely-once-valid one, the same enumeration concern CredentialChecker closes off for login.
+	// Whatever store.LookupEnrollmentToken's own error actually says stops here and is not
+	// forwarded, so a caller three layers up cannot leak it into a response either.
+	if err != nil || used || !now.Before(expiresAt) {
+		return "", nil, "", ErrEnrollmentTokenInvalid
+	}
+
+	secret, err = GenerateTOTPSecret()
+	if err != nil {
+		return "", nil, "", fmt.Errorf("auth: begin account enrollment: %w", err)
+	}
+	return userID, secret, ProvisioningURI(secret, bootstrapIssuer, email), nil
+}
+
+// ConfirmAccountEnrollment finishes redeeming token: verifies code against secret and, only if it
+// matches, hashes password, generates a fresh batch of recovery codes, and calls
+// AccountStore.CompleteEnrollment with everything needed to activate the account in one write. A
+// wrong code returns ErrTOTPConfirmationFailed without writing anything, leaving both the account
+// and the token exactly as BeginAccountEnrollment left them, redeemable for another attempt until
+// it expires.
+func ConfirmAccountEnrollment(ctx context.Context, store AccountStore, params PasswordParams, token, userID string, secret []byte, code, password string, now time.Time) ([]string, error) {
+	if password == "" {
+		return nil, ErrIncompleteAccountInput
+	}
+	if _, ok := VerifyTOTP(secret, code, now, 0); !ok {
+		return nil, ErrTOTPConfirmationFailed
+	}
+
+	passwordHash, err := HashPassword(password, params)
+	if err != nil {
+		return nil, fmt.Errorf("auth: confirm account enrollment: %w", err)
+	}
+
+	recoveryCodes := make([]string, defaultRecoveryCodeCount)
+	hashes := make([]string, defaultRecoveryCodeCount)
+	for i := range recoveryCodes {
+		rc, err := GenerateRecoveryCode()
+		if err != nil {
+			return nil, fmt.Errorf("auth: confirm account enrollment: %w", err)
+		}
+		recoveryCodes[i] = rc
+		hashes[i] = HashRecoveryCode(rc)
+	}
+
+	if err := store.CompleteEnrollment(ctx, userID, HashEnrollmentToken(token), passwordHash, secret, hashes); err != nil {
+		return nil, fmt.Errorf("auth: confirm account enrollment: %w", err)
+	}
+	return recoveryCodes, nil
+}
+
+// DeactivateAccount deactivates userID: this task's "desative por is_active," never a delete, so
+// that authorship on findings, revisions and the audit trail stays intact.
+func DeactivateAccount(ctx context.Context, store AccountStore, userID string) error {
+	if err := store.DeactivateAccount(ctx, userID); err != nil {
+		return fmt.Errorf("auth: deactivate account: %w", err)
+	}
+	return nil
+}
+
+// ResetSecondFactor is docs/adr/0009's lost-device flow for an existing account, administrator
+// initiated: it deactivates the account -- a lost device means it cannot authenticate regardless --
+// clears its TOTP enrolment, and issues a fresh enrollment token, the same shape a brand new invite
+// gets. Without this, ADR 0009's mandatory TOTP becomes a trap: a lost phone locks the person out
+// permanently.
+func ResetSecondFactor(ctx context.Context, store AccountStore, userID string, now time.Time) (enrollmentToken string, err error) {
+	token, err := GenerateEnrollmentToken()
+	if err != nil {
+		return "", fmt.Errorf("auth: reset second factor: %w", err)
+	}
+	if err := store.ResetSecondFactor(ctx, userID, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL)); err != nil {
+		return "", fmt.Errorf("auth: reset second factor: %w", err)
+	}
+	return token, nil
+}

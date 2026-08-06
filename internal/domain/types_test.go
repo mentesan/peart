@@ -179,6 +179,19 @@ func TestParseEngagementStatus(t *testing.T) {
 	}
 }
 
+func TestParseUserRole(t *testing.T) {
+	cases := []enumParseCase{
+		{"admin", false}, {"pentester", false},
+		{"", true}, {"client", true},
+	}
+	for _, c := range cases {
+		v, err := ParseUserRole(c.input)
+		if c.wantErr != (err != nil) {
+			t.Errorf("ParseUserRole(%q) = %q, %v", c.input, v, err)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------------------------
 // The test above this line checks that the Go code behaves the way the Go code says it should.
 // It cannot catch the failure mode this task exists to prevent: someone edits the CHECK in the
@@ -293,6 +306,9 @@ func TestEnumValuesMatchSchema(t *testing.T) {
 	assertSchemaMatches(t, sql, "engagement", "status",
 		[]string{string(EngagementPlanning), string(EngagementInProgress),
 			string(EngagementReporting), string(EngagementClosed)})
+
+	assertSchemaMatches(t, sql, "user_account", "role",
+		[]string{string(UserRoleAdmin), string(UserRolePentester)})
 
 	// PublicationState has no CHECK to compare against; see its type comment. Nothing to assert
 	// here beyond what TestParsePublicationState already covers.

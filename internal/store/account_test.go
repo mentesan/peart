@@ -1,0 +1,313 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
+)
+
+func insertRawSession(t *testing.T, s *Store, id, userID string) {
+	t.Helper()
+	now := formatTime(time.Now().UTC())
+	_, err := s.db.ExecContext(context.Background(), `
+		INSERT INTO session (id, user_id, surface, token_hash, created_at, last_seen_at, expires_at)
+		VALUES (?, ?, 'internal', ?, ?, ?, ?)`,
+		id, userID, id, now, now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert raw session %s: %v", id, err)
+	}
+}
+
+func sessionRevokedAt(t *testing.T, s *Store, id string) bool {
+	t.Helper()
+	var revoked bool
+	err := s.db.QueryRowContext(context.Background(), `SELECT revoked_at IS NOT NULL FROM session WHERE id = ?`, id).Scan(&revoked)
+	if err != nil {
+		t.Fatalf("query session %s: %v", id, err)
+	}
+	return revoked
+}
+
+func TestCreateInternalAccountInsertsInactiveAccountAndToken(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(72 * time.Hour)
+
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if id == "" {
+		t.Fatal("CreateInternalAccount returned an empty id")
+	}
+
+	var kind, role, email, passwordHash string
+	var isActive, totpEnabled bool
+	err = s.db.QueryRowContext(ctx, `SELECT kind, role, email, password_hash, is_active, totp_enabled FROM user_account WHERE id = ?`, id).
+		Scan(&kind, &role, &email, &passwordHash, &isActive, &totpEnabled)
+	if err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if kind != "internal" || role != "pentester" || email != "alice@example.com" || passwordHash != "placeholder-hash" {
+		t.Errorf("unexpected row: kind=%s role=%s email=%s passwordHash=%s", kind, role, email, passwordHash)
+	}
+	if isActive {
+		t.Error("account is active immediately after CreateInternalAccount")
+	}
+	if totpEnabled {
+		t.Error("totp_enabled is set immediately after CreateInternalAccount")
+	}
+
+	userID, gotEmail, gotExpiresAt, used, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
+	if err != nil {
+		t.Fatalf("LookupEnrollmentToken: %v", err)
+	}
+	if userID != id || gotEmail != "alice@example.com" || used {
+		t.Errorf("LookupEnrollmentToken = (%q, %q, used=%v), want (%q, alice@example.com, false)", userID, gotEmail, used, id)
+	}
+	if gotExpiresAt.Unix() != expiresAt.Unix() {
+		t.Errorf("expiresAt = %v, want %v", gotExpiresAt, expiresAt)
+	}
+}
+
+func TestCreateInternalAccountRefusesDuplicateEmail(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	if _, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "hash1", "token1", expiresAt); err != nil {
+		t.Fatalf("first CreateInternalAccount: %v", err)
+	}
+	_, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice Again", domain.UserRolePentester, "hash2", "token2", expiresAt)
+	if !errors.Is(err, ErrEmailAlreadyExists) {
+		t.Fatalf("second CreateInternalAccount: err = %v, want ErrEmailAlreadyExists", err)
+	}
+}
+
+func TestLookupEnrollmentTokenReturnsNotFoundForUnknownHash(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	_, _, _, _, err := s.LookupEnrollmentToken(ctx, "does-not-exist")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestCompleteEnrollmentActivatesAccountAndInsertsRecoveryCodes(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+
+	secret := []byte("a totp secret")
+	hashes := []string{"rc-hash-1", "rc-hash-2", "rc-hash-3"}
+	if err := s.CompleteEnrollment(ctx, id, "token-hash-1", "real-password-hash", secret, hashes); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+
+	var isActive, totpEnabled bool
+	var passwordHash string
+	err = s.db.QueryRowContext(ctx, `SELECT is_active, totp_enabled, password_hash FROM user_account WHERE id = ?`, id).
+		Scan(&isActive, &totpEnabled, &passwordHash)
+	if err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if !isActive || !totpEnabled || passwordHash != "real-password-hash" {
+		t.Errorf("isActive=%v totpEnabled=%v passwordHash=%q, want true true real-password-hash", isActive, totpEnabled, passwordHash)
+	}
+
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM recovery_code WHERE user_id = ?`, id).Scan(&count); err != nil {
+		t.Fatalf("count recovery_code: %v", err)
+	}
+	if count != len(hashes) {
+		t.Errorf("recovery_code count = %d, want %d", count, len(hashes))
+	}
+
+	// The token cannot be redeemed a second time.
+	_, _, _, used, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
+	if err != nil {
+		t.Fatalf("LookupEnrollmentToken after completion: %v", err)
+	}
+	if !used {
+		t.Error("token is not marked used after CompleteEnrollment")
+	}
+}
+
+func TestCompleteEnrollmentRejectsAlreadyUsedToken(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if err := s.CompleteEnrollment(ctx, id, "token-hash-1", "hash-a", []byte("secret"), []string{"rc1"}); err != nil {
+		t.Fatalf("first CompleteEnrollment: %v", err)
+	}
+
+	err = s.CompleteEnrollment(ctx, id, "token-hash-1", "hash-b", []byte("secret2"), []string{"rc2"})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second CompleteEnrollment: err = %v, want ErrNotFound (already used)", err)
+	}
+
+	// The account's password from the first, successful completion is untouched.
+	var passwordHash string
+	if err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM user_account WHERE id = ?`, id).Scan(&passwordHash); err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if passwordHash != "hash-a" {
+		t.Errorf("password_hash = %q, want unchanged %q", passwordHash, "hash-a")
+	}
+}
+
+func TestListAccountsReturnsOnlyInternalAccountsMostRecentFirst(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	if _, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRoleAdmin, "h1", "t1", expiresAt); err != nil {
+		t.Fatalf("create alice: %v", err)
+	}
+	if _, err := s.CreateInternalAccount(ctx, "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt); err != nil {
+		t.Fatalf("create bob: %v", err)
+	}
+
+	accounts, err := s.ListAccounts(ctx)
+	if err != nil {
+		t.Fatalf("ListAccounts: %v", err)
+	}
+	if len(accounts) != 2 {
+		t.Fatalf("len(accounts) = %d, want 2", len(accounts))
+	}
+	if accounts[0].Email != "bob@example.com" || accounts[1].Email != "alice@example.com" {
+		t.Errorf("order = [%s, %s], want [bob, alice] (most recent first)", accounts[0].Email, accounts[1].Email)
+	}
+}
+
+func TestDeactivateAccountRevokesSessionsAndPreservesRow(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if err := s.CompleteEnrollment(ctx, id, "t1", "real-hash", []byte("secret"), []string{"rc1"}); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	insertRawSession(t, s, "sess1", id)
+
+	if err := s.DeactivateAccount(ctx, id); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	var isActive bool
+	if err := s.db.QueryRowContext(ctx, `SELECT is_active FROM user_account WHERE id = ?`, id).Scan(&isActive); err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if isActive {
+		t.Error("account is still active after DeactivateAccount")
+	}
+	if !sessionRevokedAt(t, s, "sess1") {
+		t.Error("session was not revoked by DeactivateAccount")
+	}
+
+	// The row itself survives: no delete.
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_account WHERE id = ?`, id).Scan(&count); err != nil {
+		t.Fatalf("count user_account: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("user_account row count = %d, want 1: deactivation must not delete the row", count)
+	}
+}
+
+// TestDeactivateAccountDoesNotRevokeAnotherAccountsSessions guards the precision of the session
+// revocation UPDATE: it must be scoped to the one account being deactivated, never every session in
+// the table.
+func TestDeactivateAccountDoesNotRevokeAnotherAccountsSessions(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	idA, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	if err != nil {
+		t.Fatalf("create alice: %v", err)
+	}
+	idB, err := s.CreateInternalAccount(ctx, "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt)
+	if err != nil {
+		t.Fatalf("create bob: %v", err)
+	}
+	insertRawSession(t, s, "sess-a", idA)
+	insertRawSession(t, s, "sess-b", idB)
+
+	if err := s.DeactivateAccount(ctx, idA); err != nil {
+		t.Fatalf("DeactivateAccount: %v", err)
+	}
+
+	if !sessionRevokedAt(t, s, "sess-a") {
+		t.Error("alice's session was not revoked")
+	}
+	if sessionRevokedAt(t, s, "sess-b") {
+		t.Error("bob's session was revoked by deactivating alice's account, want it untouched")
+	}
+}
+
+func TestResetSecondFactorDeactivatesClearsAndIssuesNewToken(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if err := s.CompleteEnrollment(ctx, id, "t1", "real-hash", []byte("original secret"), []string{"rc1"}); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	insertRawSession(t, s, "sess1", id)
+
+	newExpiresAt := time.Now().UTC().Add(72 * time.Hour)
+	if err := s.ResetSecondFactor(ctx, id, "reset-token-hash", newExpiresAt); err != nil {
+		t.Fatalf("ResetSecondFactor: %v", err)
+	}
+
+	var isActive, totpEnabled bool
+	var totpSecret []byte
+	err = s.db.QueryRowContext(ctx, `SELECT is_active, totp_enabled, totp_secret_enc FROM user_account WHERE id = ?`, id).
+		Scan(&isActive, &totpEnabled, &totpSecret)
+	if err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if isActive {
+		t.Error("account is still active after ResetSecondFactor")
+	}
+	if totpEnabled {
+		t.Error("totp_enabled is still set after ResetSecondFactor")
+	}
+	if totpSecret != nil {
+		t.Error("totp_secret_enc still holds a value after ResetSecondFactor")
+	}
+	if !sessionRevokedAt(t, s, "sess1") {
+		t.Error("session was not revoked by ResetSecondFactor")
+	}
+
+	userID, _, gotExpiresAt, used, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
+	if err != nil {
+		t.Fatalf("LookupEnrollmentToken for reset token: %v", err)
+	}
+	if userID != id || used {
+		t.Errorf("reset token lookup = (%q, used=%v), want (%q, false)", userID, used, id)
+	}
+	if gotExpiresAt.Unix() != newExpiresAt.Unix() {
+		t.Errorf("expiresAt = %v, want %v", gotExpiresAt, newExpiresAt)
+	}
+}

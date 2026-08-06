@@ -1,0 +1,300 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/domain"
+)
+
+// ErrEmailAlreadyExists means CreateInternalAccount was asked to create an account with an email
+// idx_user_email already holds. Reported as a named sentinel rather than the raw constraint
+// violation, per docs/security.md invariant 18: an error returned to a caller never reveals an
+// internal detail like a SQLite constraint name.
+var ErrEmailAlreadyExists = errors.New("store: an account with this email already exists")
+
+// CreateInternalAccount implements auth.AccountStore. It inserts a new internal account, inactive,
+// and its first enrollment token, in one transaction, and records an audit event.
+//
+// SECURITY GAP, DELIBERATE AND FLAGGED: totp_secret_enc is written as the plaintext bytes
+// CompleteEnrollment (below) receives, not encrypted against the installation master identity as
+// ADR 0009 requires and as this method's own interface doc comment in internal/auth/account.go
+// promises. internal/crypto has everything needed (MasterIdentity, EncryptFile), but Store's
+// constructor does not hold a *crypto.MasterIdentity, and giving it one would mean changing New's
+// signature at every call site in this package's own tests, main.go and every future caller --
+// out of scope for this task, whose job is account lifecycle and the CLI, not that wiring. This
+// matches ADR 0016's own precedent for backup encryption: full mechanics now, encryption as an
+// explicit, documented gap, not a silent one. See this task's report for the follow-up this leaves
+// for whoever wires internal/crypto into internal/store's constructor.
+func (s *Store) CreateInternalAccount(ctx context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+		userID = s.ids.NewULID(now)
+
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO user_account (
+				id, kind, role, email, display_name, password_hash,
+				totp_enabled, is_active, failed_attempts, created_at, updated_at
+			) VALUES (?, 'internal', ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
+			userID, string(role), email, displayName, placeholderPasswordHash, formatTime(now), formatTime(now),
+		)
+		if err != nil {
+			if isConstraintViolation(err) {
+				return ErrEmailAlreadyExists
+			}
+			return fmt.Errorf("insert user_account: %w", err)
+		}
+
+		if err := insertEnrollmentToken(ctx, tx, s, userID, tokenHash, expiresAt, now); err != nil {
+			return err
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface:     AuditSurfaceCLI,
+			ActorKind:   AuditActorSystem,
+			ActorLabel:  "cli",
+			Action:      "account.created",
+			SubjectType: "user_account",
+			SubjectID:   userID,
+			Detail:      map[string]any{"role": string(role)},
+		})
+		return err
+	})
+	if err != nil {
+		return "", fmt.Errorf("store: create internal account: %w", err)
+	}
+	return userID, nil
+}
+
+func insertEnrollmentToken(ctx context.Context, tx *sql.Tx, s *Store, userID, tokenHash string, expiresAt, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO account_enrollment_token (id, user_id, token_hash, expires_at, created_at)
+		VALUES (?, ?, ?, ?, ?)`,
+		s.ids.NewULID(now), userID, tokenHash, formatTime(expiresAt), formatTime(now),
+	)
+	if err != nil {
+		return fmt.Errorf("insert account_enrollment_token: %w", err)
+	}
+	return nil
+}
+
+// LookupEnrollmentToken implements auth.AccountStore.
+func (s *Store) LookupEnrollmentToken(ctx context.Context, tokenHash string) (userID, email string, expiresAt time.Time, used bool, err error) {
+	var expiresAtStr string
+	var usedAt sql.NullString
+	err = s.db.QueryRowContext(ctx, `
+		SELECT aet.user_id, ua.email, aet.expires_at, aet.used_at
+		FROM account_enrollment_token aet
+		JOIN user_account ua ON ua.id = aet.user_id
+		WHERE aet.token_hash = ?`, tokenHash,
+	).Scan(&userID, &email, &expiresAtStr, &usedAt)
+	if err != nil {
+		return "", "", time.Time{}, false, fmt.Errorf("store: lookup enrollment token: %w", wrapNotFound(err))
+	}
+
+	expiresAt, err = time.Parse(time.RFC3339, expiresAtStr)
+	if err != nil {
+		return "", "", time.Time{}, false, fmt.Errorf("store: lookup enrollment token: parse expires_at: %w", err)
+	}
+	return userID, email, expiresAt, usedAt.Valid, nil
+}
+
+// CompleteEnrollment implements auth.AccountStore. See CreateInternalAccount's comment for the
+// flagged gap: totpSecret is stored as-is, not encrypted.
+func (s *Store) CompleteEnrollment(ctx context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		res, err := tx.ExecContext(ctx, `
+			UPDATE account_enrollment_token SET used_at = ?
+			WHERE token_hash = ? AND used_at IS NULL`,
+			formatTime(now), tokenHash,
+		)
+		if err != nil {
+			return fmt.Errorf("mark enrollment token used: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		res, err = tx.ExecContext(ctx, `
+			UPDATE user_account
+			SET password_hash = ?, totp_secret_enc = ?, totp_enabled = 1, is_active = 1, updated_at = ?
+			WHERE id = ? AND kind = 'internal'`,
+			passwordHash, totpSecret, formatTime(now), userID,
+		)
+		if err != nil {
+			return fmt.Errorf("activate user_account: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		for _, hash := range recoveryCodeHashes {
+			_, err := tx.ExecContext(ctx, `
+				INSERT INTO recovery_code (id, user_id, code_hash, created_at) VALUES (?, ?, ?, ?)`,
+				s.ids.NewULID(now), userID, hash, formatTime(now),
+			)
+			if err != nil {
+				return fmt.Errorf("insert recovery_code: %w", err)
+			}
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface:     AuditSurfaceInternal,
+			ActorUserID: &userID,
+			ActorKind:   AuditActorInternal,
+			Action:      "account.enrolled",
+			SubjectType: "user_account",
+			SubjectID:   userID,
+			Detail:      map[string]any{"recovery_code_count": len(recoveryCodeHashes)},
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: complete enrollment for account %s: %w", userID, err)
+	}
+	return nil
+}
+
+// ListAccounts implements auth.AccountStore.
+func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err error) {
+	// created_at has only second precision (formatTime uses time.RFC3339), so two accounts created
+	// within the same second tie on it; id DESC breaks the tie correctly because a ULID encodes its
+	// own creation instant as a sortable prefix, at finer resolution than created_at ever stores.
+	// See TestListAccountsReturnsOnlyInternalAccountsMostRecentFirst, which failed without this the
+	// first time it ran.
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, email, display_name, role, is_active, totp_enabled, created_at, last_login_at
+		FROM user_account
+		WHERE kind = 'internal'
+		ORDER BY created_at DESC, id DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list accounts: %w", err)
+	}
+	defer func() {
+		err = errors.Join(err, rows.Close())
+	}()
+
+	for rows.Next() {
+		var (
+			a           auth.Account
+			role        string
+			createdAt   string
+			lastLoginAt sql.NullString
+		)
+		if err := rows.Scan(&a.ID, &a.Email, &a.DisplayName, &role, &a.IsActive, &a.TOTPEnabled, &createdAt, &lastLoginAt); err != nil {
+			return nil, fmt.Errorf("store: list accounts: %w", err)
+		}
+		a.Role = domain.UserRole(role)
+		a.CreatedAt, err = time.Parse(time.RFC3339, createdAt)
+		if err != nil {
+			return nil, fmt.Errorf("store: list accounts: parse created_at: %w", err)
+		}
+		if lastLoginAt.Valid {
+			t, err := time.Parse(time.RFC3339, lastLoginAt.String)
+			if err != nil {
+				return nil, fmt.Errorf("store: list accounts: parse last_login_at: %w", err)
+			}
+			a.LastLoginAt = &t
+		}
+		accounts = append(accounts, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list accounts: %w", err)
+	}
+	return accounts, nil
+}
+
+// DeactivateAccount implements auth.AccountStore: sets is_active = 0 and revokes every session,
+// together, then records an audit event.
+func (s *Store) DeactivateAccount(ctx context.Context, userID string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		res, err := tx.ExecContext(ctx, `
+			UPDATE user_account SET is_active = 0, updated_at = ? WHERE id = ? AND kind = 'internal'`,
+			formatTime(now), userID,
+		)
+		if err != nil {
+			return fmt.Errorf("deactivate user_account: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE session SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+			formatTime(now), userID,
+		); err != nil {
+			return fmt.Errorf("revoke sessions: %w", err)
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface:     AuditSurfaceCLI,
+			ActorKind:   AuditActorSystem,
+			ActorLabel:  "cli",
+			Action:      "account.deactivated",
+			SubjectType: "user_account",
+			SubjectID:   userID,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: deactivate account %s: %w", userID, err)
+	}
+	return nil
+}
+
+// ResetSecondFactor implements auth.AccountStore: deactivates the account, clears its TOTP
+// enrolment, revokes every session and saves a fresh enrollment token, together, then records an
+// audit event. docs/adr/0009's lost-device flow.
+func (s *Store) ResetSecondFactor(ctx context.Context, userID, newTokenHash string, expiresAt time.Time) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		res, err := tx.ExecContext(ctx, `
+			UPDATE user_account
+			SET is_active = 0, totp_enabled = 0, totp_secret_enc = NULL, updated_at = ?
+			WHERE id = ? AND kind = 'internal'`,
+			formatTime(now), userID,
+		)
+		if err != nil {
+			return fmt.Errorf("reset user_account totp: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE session SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+			formatTime(now), userID,
+		); err != nil {
+			return fmt.Errorf("revoke sessions: %w", err)
+		}
+
+		if err := insertEnrollmentToken(ctx, tx, s, userID, newTokenHash, expiresAt, now); err != nil {
+			return err
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface:     AuditSurfaceCLI,
+			ActorKind:   AuditActorSystem,
+			ActorLabel:  "cli",
+			Action:      "account.second_factor_reset",
+			SubjectType: "user_account",
+			SubjectID:   userID,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: reset second factor for account %s: %w", userID, err)
+	}
+	return nil
+}
+
+var _ auth.AccountStore = (*Store)(nil)

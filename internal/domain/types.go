@@ -385,3 +385,35 @@ func (e EngagementStatus) Valid() bool {
 	}
 	return false
 }
+
+// UserRole is an internal account's privilege level. It has no meaning for a client (portal)
+// account, which carries no role at all; see the CHECK on user_account that ties kind and role
+// together in migrations/0001_init.sql. Values match the CHECK on user_account.role.
+type UserRole string
+
+const (
+	UserRoleAdmin     UserRole = "admin"
+	UserRolePentester UserRole = "pentester"
+)
+
+// ErrInvalidUserRole means a value is not one of the two internal account roles the schema allows.
+var ErrInvalidUserRole = errors.New("domain: invalid user role")
+
+// ParseUserRole converts s to a UserRole, refusing anything outside the CHECK constraint on
+// user_account.role.
+func ParseUserRole(s string) (UserRole, error) {
+	v := UserRole(s)
+	if !v.Valid() {
+		return "", fmt.Errorf("%w: %q", ErrInvalidUserRole, s)
+	}
+	return v, nil
+}
+
+// Valid reports whether r is one of the two defined user roles.
+func (r UserRole) Valid() bool {
+	switch r {
+	case UserRoleAdmin, UserRolePentester:
+		return true
+	}
+	return false
+}

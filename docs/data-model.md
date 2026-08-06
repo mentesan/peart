@@ -312,6 +312,22 @@ troca, nada fica inconsistente entre as duas superfícies.
 tem cliente, que conta de cliente tem cliente e não tem papel, e que conta interna ativa tem TOTP
 habilitado. Regra de segurança que vive no schema não depende de ninguém lembrar dela.
 
+Conta interna criada por administrador (tarefa 4.6) nasce com `password_hash` de um valor aleatório
+que ninguém conhece, nunca escolhido pela pessoa nem pelo administrador: `password_hash` é `NOT
+NULL`, então esse placeholder é o que torna "conta convidada, sem senha ainda" uma linha real. A
+senha de verdade e a inscrição de TOTP chegam juntas, na conclusão do vínculo de
+`account_enrollment_token`, na mesma escrita que ativa a conta.
+
+**Vínculo de inscrição (`account_enrollment_token`, migração 0005).** Link de uso único e vida
+curta para inscrição de conta nova e para reset de segundo fator perdido. Nenhuma tabela existente
+servia: `session` é pós-autenticação, `recovery_code` é recuperação de TOTP de uma conta já ativa, e
+`api_token` é para integração de terceiros. Segue o mesmo formato dessas três — hash guardado, nunca
+o token em claro, expiração explícita, `used_at` marcado no resgate — em vez de um token assinado
+sem estado, que seria a única credencial deste schema que um administrador não conseguiria revogar
+individualmente antes do vencimento natural. Uma linha por token emitido, não um slot por usuário:
+resetar segundo fator emite um token novo sem apagar o antigo, que só perde relevância porque a
+conta já não está mais no estado pendente para o qual foi emitido.
+
 ---
 
 ## 9. Busca full-text
