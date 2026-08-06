@@ -19,6 +19,8 @@ func main() {
 	switch os.Args[1] {
 	case "version":
 		fmt.Println("peart-portal " + version)
+	case "serve":
+		os.Exit(cmdServe(os.Args[2:]))
 	default:
 		fmt.Fprintf(os.Stderr, "peart-portal: unknown command %q\n", os.Args[1])
 		os.Exit(2)
