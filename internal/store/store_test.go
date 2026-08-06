@@ -172,3 +172,22 @@ func TestWrapNotFound(t *testing.T) {
 		})
 	}
 }
+
+// TestStoreCloseClosesUnderlyingConnection is what internal/portal.OpenSessionStore (task 6.2)
+// needs: a caller that only ever holds a *Store, never the *sql.DB passed to New, still has a way
+// to release the connection.
+func TestStoreCloseClosesUnderlyingConnection(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "peart.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	s := New(db)
+
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := db.Ping(); err == nil {
+		t.Fatal("Ping succeeded after Close, want the underlying connection to be closed")
+	}
+}

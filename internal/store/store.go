@@ -31,6 +31,14 @@ func New(db *sql.DB) *Store {
 	return &Store{db: db, ids: domain.NewIDGenerator()}
 }
 
+// Close closes the connection pool backing s. Most callers in this codebase hold on to the *sql.DB
+// they passed to New themselves and close that directly (cmd/peart's own subcommands all do), but
+// a caller that only ever receives a *Store -- internal/portal.OpenSessionStore, task 6.2, is the
+// first one -- has no other way to release the connection when it is done with it.
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
 // querier is satisfied by both *sql.DB and *sql.Tx, so a query helper, or a future store method
 // built on one, works unchanged whether it runs standalone against the pool or inside WithTx.
 type querier interface {

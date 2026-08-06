@@ -1,6 +1,7 @@
 package portal
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -72,5 +73,39 @@ func TestOpenDBMissingFile(t *testing.T) {
 	}
 	if _, statErr := os.Stat(path); statErr == nil {
 		t.Fatal("OpenDB created the database file it was only supposed to read")
+	}
+}
+
+// TestOpenSessionStoreCanWrite is OpenSessionStore's own reason to exist: unlike OpenDB, this
+// connection must actually accept a write, or task 6.2's login could never persist a session.
+func TestOpenSessionStoreCanWrite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "peart.db")
+	rw, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	if err := store.Migrate(context.Background(), rw); err != nil {
+		t.Fatalf("store.Migrate: %v", err)
+	}
+	if err := rw.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	st, err := OpenSessionStore(path)
+	if err != nil {
+		t.Fatalf("OpenSessionStore: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+
+	c, err := st.CreateClient(context.Background(), store.ClientInput{LegalName: "Acme", DisplayName: "Acme"})
+	if err != nil {
+		t.Fatalf("write through OpenSessionStore failed: %v", err)
+	}
+	if c.ID == "" {
+		t.Fatal("CreateClient returned an empty id")
 	}
 }

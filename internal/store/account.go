@@ -330,3 +330,58 @@ func (s *Store) ResetSecondFactor(ctx context.Context, userID, newTokenHash stri
 }
 
 var _ auth.AccountStore = (*Store)(nil)
+
+// PortalCredential is the subset of a client-kind user_account row task 6.2's login needs: enough
+// to verify a password and, if enabled, a TOTP code, and nothing display-oriented -- no locale, no
+// last_login_at. ClientID is what every subsequent portal query scopes by, per docs/security.md
+// section 3.4's "escopo vem da sessão."
+//
+// TOTPSecretEnc carries the raw bytes of totp_secret_enc as stored: CreateInternalAccount's own
+// comment already flags that this column is written unencrypted today, not against the installation
+// master identity ADR 0009 requires; internal/portal's login reads it back the same way it was
+// written, so this struct is not introducing a new gap, only reading the existing one honestly. See
+// TestGetPortalCredentialReturnsSecretAsStored.
+type PortalCredential struct {
+	UserID        string
+	ClientID      string
+	PasswordHash  string
+	TOTPEnabled   bool
+	TOTPSecretEnc []byte
+	IsActive      bool
+}
+
+func scanPortalCredential(row *sql.Row) (PortalCredential, error) {
+	var c PortalCredential
+	err := row.Scan(&c.UserID, &c.ClientID, &c.PasswordHash, &c.TOTPEnabled, &c.TOTPSecretEnc, &c.IsActive)
+	if err != nil {
+		return PortalCredential{}, wrapNotFound(err)
+	}
+	return c, nil
+}
+
+// GetPortalCredential returns the credential of the client-kind account identified by email, or
+// ErrNotFound if none exists. It is deliberately not merged with GetAccount: that method's own
+// comment already excludes portal accounts, and login needs a password hash and a TOTP secret
+// GetAccount must never expose to a caller listing or displaying accounts.
+func (s *Store) GetPortalCredential(ctx context.Context, email string) (PortalCredential, error) {
+	c, err := scanPortalCredential(s.db.QueryRowContext(ctx, `
+		SELECT id, client_id, password_hash, totp_enabled, totp_secret_enc, is_active
+		FROM user_account WHERE email = ? AND kind = 'client'`, email))
+	if err != nil {
+		return PortalCredential{}, fmt.Errorf("store: get portal credential: %w", err)
+	}
+	return c, nil
+}
+
+// GetPortalCredentialByID is GetPortalCredential's counterpart keyed by id: what
+// internal/portal.AuthService.Authenticate needs to resolve a session's user_id back to the
+// client_id every scoped query after it requires, since a session row itself carries only user_id.
+func (s *Store) GetPortalCredentialByID(ctx context.Context, userID string) (PortalCredential, error) {
+	c, err := scanPortalCredential(s.db.QueryRowContext(ctx, `
+		SELECT id, client_id, password_hash, totp_enabled, totp_secret_enc, is_active
+		FROM user_account WHERE id = ? AND kind = 'client'`, userID))
+	if err != nil {
+		return PortalCredential{}, fmt.Errorf("store: get portal credential %s: %w", userID, err)
+	}
+	return c, nil
+}

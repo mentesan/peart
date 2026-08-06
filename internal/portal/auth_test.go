@@ -1,0 +1,594 @@
+package portal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// fakeSessionStore is an in-memory PortalSessionStore, for AuthService tests that exercise
+// decision logic (rate limiting, the TOTP branch, error uniformity) without a real database. The
+// end-to-end proof against a real *store.Store lives in
+// TestAuthServiceLoginRoundTripAgainstRealStore below.
+type fakeSessionStore struct {
+	mu          sync.Mutex
+	byEmail     map[string]store.PortalCredential
+	byID        map[string]store.PortalCredential
+	sessions    map[string]auth.SessionRecord // keyed by token hash
+	auditEvents []store.AuditEventInput
+	sessionSeq  int
+}
+
+func newFakeSessionStore() *fakeSessionStore {
+	return &fakeSessionStore{
+		byEmail:  map[string]store.PortalCredential{},
+		byID:     map[string]store.PortalCredential{},
+		sessions: map[string]auth.SessionRecord{},
+	}
+}
+
+func (f *fakeSessionStore) addCredential(email string, c store.PortalCredential) {
+	f.byEmail[email] = c
+	f.byID[c.UserID] = c
+}
+
+func (f *fakeSessionStore) GetPortalCredential(_ context.Context, email string) (store.PortalCredential, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.byEmail[email]
+	if !ok {
+		return store.PortalCredential{}, store.ErrNotFound
+	}
+	return c, nil
+}
+
+func (f *fakeSessionStore) GetPortalCredentialByID(_ context.Context, userID string) (store.PortalCredential, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, ok := f.byID[userID]
+	if !ok {
+		return store.PortalCredential{}, store.ErrNotFound
+	}
+	return c, nil
+}
+
+func (f *fakeSessionStore) CreateSession(
+	_ context.Context, userID string, surface auth.Surface, ip, userAgent string,
+	now time.Time, timeouts auth.Timeouts,
+) (auth.SessionRecord, string, error) {
+	f.mu.Lock()
+	f.sessionSeq++
+	id := fmt.Sprintf("session-%d", f.sessionSeq)
+	f.mu.Unlock()
+
+	rec, token, err := auth.NewSession(id, userID, surface, ip, userAgent, now, timeouts)
+	if err != nil {
+		return auth.SessionRecord{}, "", err
+	}
+	f.mu.Lock()
+	f.sessions[rec.TokenHash] = rec
+	f.mu.Unlock()
+	return rec, token, nil
+}
+
+func (f *fakeSessionStore) GetSessionByTokenHash(
+	_ context.Context, tokenHash string, surface auth.Surface,
+) (auth.SessionRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	rec, ok := f.sessions[tokenHash]
+	if !ok || rec.Surface != surface {
+		return auth.SessionRecord{}, store.ErrNotFound
+	}
+	return rec, nil
+}
+
+func (f *fakeSessionStore) TouchSession(_ context.Context, id string, lastSeenAt time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, rec := range f.sessions {
+		if rec.ID == id {
+			rec.LastSeenAt = lastSeenAt
+			f.sessions[k] = rec
+			return nil
+		}
+	}
+	return store.ErrNotFound
+}
+
+func (f *fakeSessionStore) RevokeSession(_ context.Context, id string, revokedAt time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, rec := range f.sessions {
+		if rec.ID == id {
+			t := revokedAt
+			rec.RevokedAt = &t
+			f.sessions[k] = rec
+			return nil
+		}
+	}
+	return nil
+}
+
+func (f *fakeSessionStore) RecordAuditEvent(_ context.Context, in store.AuditEventInput) (store.AuditEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.auditEvents = append(f.auditEvents, in)
+	return store.AuditEvent{}, nil
+}
+
+var _ PortalSessionStore = (*fakeSessionStore)(nil)
+
+func mustHashPassword(t *testing.T, password string) string {
+	t.Helper()
+	h, err := auth.HashPassword(password, auth.DefaultPasswordParams)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	return h
+}
+
+func newTestAuthService(t *testing.T, fake *fakeSessionStore) *AuthService {
+	t.Helper()
+	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	if err != nil {
+		t.Fatalf("NewCredentialChecker: %v", err)
+	}
+	signer, err := NewChallengeSigner()
+	if err != nil {
+		t.Fatalf("NewChallengeSigner: %v", err)
+	}
+	return NewAuthService(fake, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Login
+// ---------------------------------------------------------------------------------------------
+
+// TestLoginCookieIsPortalScoped is the property this task names directly: name and path distinct
+// from the internal surface's own session cookie.
+func TestLoginCookieIsPortalScoped(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("alice@example.com", store.PortalCredential{
+		UserID: "user-1", ClientID: "client-1", PasswordHash: mustHashPassword(t, "correct horse"), IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+
+	result, err := svc.Login(ctx, "alice@example.com", "correct horse", "203.0.113.1", "test-agent", time.Now())
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if result.Cookie == nil {
+		t.Fatal("Cookie is nil for a successful login with no TOTP enabled")
+	}
+	if result.Cookie.Name != auth.CookieName(auth.SurfacePortal) {
+		t.Errorf("Cookie.Name = %q, want %q", result.Cookie.Name, auth.CookieName(auth.SurfacePortal))
+	}
+	if result.Cookie.Name == auth.CookieName(auth.SurfaceInternal) {
+		t.Error("Cookie.Name equals the internal surface's own cookie name")
+	}
+	if result.Cookie.Path != auth.CookiePath(auth.SurfacePortal) {
+		t.Errorf("Cookie.Path = %q, want %q", result.Cookie.Path, auth.CookiePath(auth.SurfacePortal))
+	}
+	if result.Cookie.Path == auth.CookiePath(auth.SurfaceInternal) {
+		t.Error("Cookie.Path equals the internal surface's own cookie path")
+	}
+}
+
+func TestLoginRequiresTOTPWhenEnabled(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("bob@example.com", store.PortalCredential{
+		UserID: "user-2", ClientID: "client-1", PasswordHash: mustHashPassword(t, "s3cret!"),
+		TOTPEnabled: true, IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+
+	result, err := svc.Login(ctx, "bob@example.com", "s3cret!", "203.0.113.1", "test-agent", time.Now())
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if !result.TOTPRequired || result.ChallengeID == "" {
+		t.Fatalf("result = %+v, want TOTPRequired with a non-empty ChallengeID", result)
+	}
+	if result.Cookie != nil {
+		t.Error("Cookie is set before the second factor was verified")
+	}
+}
+
+func TestLoginWrongPasswordReturnsGenericError(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("alice@example.com", store.PortalCredential{
+		UserID: "user-1", PasswordHash: mustHashPassword(t, "correct horse"), IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+
+	_, err := svc.Login(ctx, "alice@example.com", "wrong password", "203.0.113.1", "test-agent", time.Now())
+	if !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Fatalf("err = %v, want auth.ErrInvalidCredentials", err)
+	}
+}
+
+func TestLoginNoSuchAccountReturnsSameGenericError(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestAuthService(t, newFakeSessionStore())
+
+	_, err := svc.Login(ctx, "nobody@example.com", "anything", "203.0.113.1", "test-agent", time.Now())
+	if !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Fatalf("err = %v, want auth.ErrInvalidCredentials", err)
+	}
+}
+
+// TestLoginDeactivatedAccountReturnsSameGenericError: correct password, but the account is
+// deactivated, must still read as an ordinary invalid-credentials failure -- not a distinct error
+// that would confirm to an attacker the account exists and simply is not active.
+func TestLoginDeactivatedAccountReturnsSameGenericError(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("gone@example.com", store.PortalCredential{
+		UserID: "user-3", PasswordHash: mustHashPassword(t, "correct horse"), IsActive: false,
+	})
+	svc := newTestAuthService(t, fake)
+
+	_, err := svc.Login(ctx, "gone@example.com", "correct horse", "203.0.113.1", "test-agent", time.Now())
+	if !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Fatalf("err = %v, want auth.ErrInvalidCredentials", err)
+	}
+}
+
+func TestLoginLocksOutAfterRepeatedFailures(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("alice@example.com", store.PortalCredential{
+		UserID: "user-1", PasswordHash: mustHashPassword(t, "correct horse"), IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	_, err := svc.Login(ctx, "alice@example.com", "wrong", "203.0.113.1", "test-agent", now)
+	if !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Fatalf("first failure: err = %v", err)
+	}
+
+	// Immediately afterward, even the correct password is refused: the account is locked out
+	// before the credential is ever checked.
+	_, err = svc.Login(ctx, "alice@example.com", "correct horse", "203.0.113.1", "test-agent", now)
+	if !errors.Is(err, ErrLocked) {
+		t.Fatalf("err = %v, want ErrLocked", err)
+	}
+}
+
+func TestLoginLockoutIsPerAccountAndPerOrigin(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("alice@example.com", store.PortalCredential{
+		UserID: "user-1", PasswordHash: mustHashPassword(t, "correct horse"), IsActive: true,
+	})
+	fake.addCredential("bob@example.com", store.PortalCredential{
+		UserID: "user-2", PasswordHash: mustHashPassword(t, "another password"), IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	// Fail alice's login from one IP.
+	if _, err := svc.Login(ctx, "alice@example.com", "wrong", "203.0.113.1", "test-agent", now); err == nil {
+		t.Fatal("expected an error")
+	}
+	// Bob, from a different IP, is unaffected.
+	_, err := svc.Login(ctx, "bob@example.com", "another password", "198.51.100.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("bob's login from a different account and IP = %v, want success", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// CompleteTOTP
+// ---------------------------------------------------------------------------------------------
+
+func TestCompleteTOTPSucceedsWithCorrectCode(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		t.Fatalf("GenerateTOTPSecret: %v", err)
+	}
+	fake.addCredential("bob@example.com", store.PortalCredential{
+		UserID: "user-2", ClientID: "client-1", PasswordHash: mustHashPassword(t, "s3cret!"),
+		TOTPEnabled: true, TOTPSecretEnc: secret, IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	loginResult, err := svc.Login(ctx, "bob@example.com", "s3cret!", "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	code := auth.GenerateTOTP(secret, now)
+	result, err := svc.CompleteTOTP(ctx, loginResult.ChallengeID, code, "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("CompleteTOTP: %v", err)
+	}
+	if result.Cookie == nil {
+		t.Fatal("Cookie is nil after a correct TOTP code")
+	}
+}
+
+func TestCompleteTOTPWrongCodeFails(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	secret, _ := auth.GenerateTOTPSecret()
+	fake.addCredential("bob@example.com", store.PortalCredential{
+		UserID: "user-2", PasswordHash: mustHashPassword(t, "s3cret!"),
+		TOTPEnabled: true, TOTPSecretEnc: secret, IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	loginResult, err := svc.Login(ctx, "bob@example.com", "s3cret!", "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	_, err = svc.CompleteTOTP(ctx, loginResult.ChallengeID, "000000", "203.0.113.1", "test-agent", now)
+	if !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("err = %v, want ErrInvalidChallenge", err)
+	}
+}
+
+func TestCompleteTOTPExpiredChallengeFails(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	secret, _ := auth.GenerateTOTPSecret()
+	fake.addCredential("bob@example.com", store.PortalCredential{
+		UserID: "user-2", PasswordHash: mustHashPassword(t, "s3cret!"),
+		TOTPEnabled: true, TOTPSecretEnc: secret, IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	loginResult, err := svc.Login(ctx, "bob@example.com", "s3cret!", "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	later := now.Add(ChallengeTTL + time.Minute)
+	code := auth.GenerateTOTP(secret, later)
+	_, err = svc.CompleteTOTP(ctx, loginResult.ChallengeID, code, "203.0.113.1", "test-agent", later)
+	if !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("err = %v, want ErrInvalidChallenge", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Authenticate / Logout
+// ---------------------------------------------------------------------------------------------
+
+func requestWithPortalCookie(cookie *http.Cookie) *http.Request {
+	r := httptest.NewRequest(http.MethodGet, "/portal/api/v1/auth/session", nil)
+	r.AddCookie(cookie)
+	return r
+}
+
+func TestAuthenticateValidSessionReturnsActor(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("alice@example.com", store.PortalCredential{
+		UserID: "user-1", ClientID: "client-1", PasswordHash: mustHashPassword(t, "correct horse"), IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	loginResult, err := svc.Login(ctx, "alice@example.com", "correct horse", "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	actor, err := svc.Authenticate(ctx, requestWithPortalCookie(loginResult.Cookie), now)
+	if err != nil {
+		t.Fatalf("Authenticate: %v", err)
+	}
+	if actor.UserID != "user-1" || actor.ClientID != "client-1" {
+		t.Errorf("actor = %+v, want UserID=user-1 ClientID=client-1", actor)
+	}
+}
+
+func TestAuthenticateNoCookie(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestAuthService(t, newFakeSessionStore())
+	r := httptest.NewRequest(http.MethodGet, "/portal/api/v1/auth/session", nil)
+
+	if _, err := svc.Authenticate(ctx, r, time.Now()); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("err = %v, want ErrNoSession", err)
+	}
+}
+
+func TestAuthenticateFailsAfterLogout(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("alice@example.com", store.PortalCredential{
+		UserID: "user-1", ClientID: "client-1", PasswordHash: mustHashPassword(t, "correct horse"), IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	loginResult, err := svc.Login(ctx, "alice@example.com", "correct horse", "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	if err := svc.Logout(ctx, requestWithPortalCookie(loginResult.Cookie), "203.0.113.1", "test-agent", now); err != nil {
+		t.Fatalf("Logout: %v", err)
+	}
+
+	_, err = svc.Authenticate(ctx, requestWithPortalCookie(loginResult.Cookie), now)
+	if !errors.Is(err, ErrNoSession) {
+		t.Fatalf("Authenticate after logout: err = %v, want ErrNoSession", err)
+	}
+}
+
+func TestAuthenticateTouchesLastSeenAt(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("alice@example.com", store.PortalCredential{
+		UserID: "user-1", ClientID: "client-1", PasswordHash: mustHashPassword(t, "correct horse"), IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	loginResult, err := svc.Login(ctx, "alice@example.com", "correct horse", "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	later := now.Add(5 * time.Minute)
+	if _, err := svc.Authenticate(ctx, requestWithPortalCookie(loginResult.Cookie), later); err != nil {
+		t.Fatalf("Authenticate: %v", err)
+	}
+
+	tokenHash := auth.HashSessionToken(loginResult.Cookie.Value)
+	rec, err := fake.GetSessionByTokenHash(ctx, tokenHash, auth.SurfacePortal)
+	if err != nil {
+		t.Fatalf("GetSessionByTokenHash: %v", err)
+	}
+	if !rec.LastSeenAt.Equal(later) {
+		t.Errorf("LastSeenAt = %v, want %v", rec.LastSeenAt, later)
+	}
+}
+
+func TestLogoutWithNoCookieSucceeds(t *testing.T) {
+	ctx := context.Background()
+	svc := newTestAuthService(t, newFakeSessionStore())
+	r := httptest.NewRequest(http.MethodDelete, "/portal/api/v1/auth/session", nil)
+
+	if err := svc.Logout(ctx, r, "203.0.113.1", "test-agent", time.Now()); err != nil {
+		t.Fatalf("Logout with no cookie: %v", err)
+	}
+}
+
+func TestLogoutIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("alice@example.com", store.PortalCredential{
+		UserID: "user-1", PasswordHash: mustHashPassword(t, "correct horse"), IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	loginResult, err := svc.Login(ctx, "alice@example.com", "correct horse", "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	req := requestWithPortalCookie(loginResult.Cookie)
+	if err := svc.Logout(ctx, req, "203.0.113.1", "test-agent", now); err != nil {
+		t.Fatalf("first Logout: %v", err)
+	}
+	if err := svc.Logout(ctx, req, "203.0.113.1", "test-agent", now); err != nil {
+		t.Fatalf("second Logout: %v", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Integration: the real store, real SQLite, real migrations -- not the fake above
+// ---------------------------------------------------------------------------------------------
+
+// TestAuthServiceLoginRoundTripAgainstRealStore is the end-to-end proof: a real client-kind
+// account, in a real migrated SQLite database, reached through portal.OpenSessionStore exactly the
+// way cmd/peart-portal will, logging in, authenticating and logging out -- not the fakeSessionStore
+// every other test in this file uses to isolate AuthService's own decision logic.
+func TestAuthServiceLoginRoundTripAgainstRealStore(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "peart.db")
+	rw, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	if err := store.Migrate(ctx, rw); err != nil {
+		t.Fatalf("store.Migrate: %v", err)
+	}
+
+	st := store.New(rw)
+	client, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+
+	now := formatTimeForTest(time.Now().UTC())
+	passwordHash := mustHashPassword(t, "correct horse battery staple")
+	userID := "portal-user-integration"
+	_, err = rw.ExecContext(ctx, `
+		INSERT INTO user_account (
+			id, kind, client_id, email, display_name, password_hash, totp_enabled, is_active, created_at, updated_at
+		) VALUES (?, 'client', ?, ?, ?, ?, 0, 1, ?, ?)`,
+		userID, client.ID, "portal@example.com", "Portal User", passwordHash, now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert portal account: %v", err)
+	}
+	if err := rw.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	sessionStore, err := OpenSessionStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenSessionStore: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := sessionStore.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+
+	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	if err != nil {
+		t.Fatalf("NewCredentialChecker: %v", err)
+	}
+	signer, err := NewChallengeSigner()
+	if err != nil {
+		t.Fatalf("NewChallengeSigner: %v", err)
+	}
+	svc := NewAuthService(sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+
+	loginTime := time.Now()
+	loginResult, err := svc.Login(ctx, "portal@example.com", "correct horse battery staple",
+		"203.0.113.1", "integration-test", loginTime)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if loginResult.Cookie == nil {
+		t.Fatal("Cookie is nil after a successful login")
+	}
+
+	actor, err := svc.Authenticate(ctx, requestWithPortalCookie(loginResult.Cookie), loginTime)
+	if err != nil {
+		t.Fatalf("Authenticate: %v", err)
+	}
+	if actor.UserID != userID || actor.ClientID != client.ID {
+		t.Fatalf("actor = %+v, want UserID=%q ClientID=%q", actor, userID, client.ID)
+	}
+
+	logoutErr := svc.Logout(ctx, requestWithPortalCookie(loginResult.Cookie), "203.0.113.1", "integration-test", loginTime)
+	if logoutErr != nil {
+		t.Fatalf("Logout: %v", logoutErr)
+	}
+	_, err = svc.Authenticate(ctx, requestWithPortalCookie(loginResult.Cookie), loginTime)
+	if !errors.Is(err, ErrNoSession) {
+		t.Fatalf("Authenticate after logout: err = %v, want ErrNoSession", err)
+	}
+}
+
+func formatTimeForTest(t time.Time) string {
+	return t.Format(time.RFC3339)
+}

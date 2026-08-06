@@ -3,6 +3,7 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -111,4 +112,49 @@ func (c *CredentialChecker) Check(submittedPassword string, accountExists bool, 
 		return ErrInvalidCredentials
 	}
 	return nil
+}
+
+// InMemoryAttemptTracker holds an AttemptState per string key for exactly as long as the process
+// holding it stays up. This file's own AttemptState comment anticipated exactly this from the
+// start for the per-origin dimension ("an in-memory map keyed by IP is a reasonable choice... state
+// an attacker can wait out across a process restart has already lost most of its value");
+// internal/portal's login (task 6.2) extends the same reasoning to the per-account dimension too,
+// because the portal process can only ever write the session and audit_event tables
+// (api/openapi-portal.yaml's own header), never user_account.failed_attempts or .locked_until --
+// the columns docs/security.md section 3.2 names, which stay available to whichever task builds the
+// internal surface's own login, where a read-write connection makes that the natural choice
+// instead.
+//
+// It is a type, not a package level map, for the same CLAUDE.md reason CredentialChecker is a type
+// and not a package level dummy hash: constructed once by the caller and passed around, never
+// hidden mutable global state.
+type InMemoryAttemptTracker struct {
+	mu    sync.Mutex
+	state map[string]AttemptState
+}
+
+// NewInMemoryAttemptTracker returns an empty tracker, ready to use.
+func NewInMemoryAttemptTracker() *InMemoryAttemptTracker {
+	return &InMemoryAttemptTracker{state: make(map[string]AttemptState)}
+}
+
+// IsLocked reports whether key is currently within its lockout window at now.
+func (t *InMemoryAttemptTracker) IsLocked(key string, now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.state[key].IsLocked(now)
+}
+
+// RecordFailure records one more failure for key at now.
+func (t *InMemoryAttemptTracker) RecordFailure(key string, now time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.state[key] = RecordFailure(t.state[key], now)
+}
+
+// RecordSuccess clears key's failure count and lockout.
+func (t *InMemoryAttemptTracker) RecordSuccess(key string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.state[key] = RecordSuccess()
 }

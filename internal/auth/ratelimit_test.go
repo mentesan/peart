@@ -163,3 +163,75 @@ func median(samples []time.Duration) time.Duration {
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	return sorted[len(sorted)/2]
 }
+
+// ---------------------------------------------------------------------------------------------
+// InMemoryAttemptTracker
+// ---------------------------------------------------------------------------------------------
+
+func TestInMemoryAttemptTrackerLocksAfterFailure(t *testing.T) {
+	tr := NewInMemoryAttemptTracker()
+	now := time.Now()
+
+	if tr.IsLocked("alice@example.com", now) {
+		t.Fatal("a key nothing was ever recorded against is locked")
+	}
+	tr.RecordFailure("alice@example.com", now)
+	if !tr.IsLocked("alice@example.com", now) {
+		t.Fatal("IsLocked = false right after a recorded failure")
+	}
+}
+
+func TestInMemoryAttemptTrackerKeysAreIndependent(t *testing.T) {
+	tr := NewInMemoryAttemptTracker()
+	now := time.Now()
+
+	tr.RecordFailure("alice@example.com", now)
+	if tr.IsLocked("bob@example.com", now) {
+		t.Fatal("a failure recorded against one key locked a different one")
+	}
+}
+
+func TestInMemoryAttemptTrackerRecordSuccessClearsLockout(t *testing.T) {
+	tr := NewInMemoryAttemptTracker()
+	now := time.Now()
+
+	tr.RecordFailure("alice@example.com", now)
+	if !tr.IsLocked("alice@example.com", now) {
+		t.Fatal("expected locked after a failure")
+	}
+	tr.RecordSuccess("alice@example.com")
+	if tr.IsLocked("alice@example.com", now) {
+		t.Fatal("IsLocked = true right after RecordSuccess")
+	}
+}
+
+func TestInMemoryAttemptTrackerLockoutExpires(t *testing.T) {
+	tr := NewInMemoryAttemptTracker()
+	now := time.Now()
+
+	tr.RecordFailure("alice@example.com", now)
+	later := now.Add(ProgressiveDelay(1) + time.Second)
+	if tr.IsLocked("alice@example.com", later) {
+		t.Fatal("IsLocked = true after the lockout window has passed")
+	}
+}
+
+// TestInMemoryAttemptTrackerConcurrentUse is the reason this type holds a mutex at all: two
+// goroutines recording failures for the same key must never race, the shape a shared HTTP handler
+// actually exercises it under.
+func TestInMemoryAttemptTrackerConcurrentUse(t *testing.T) {
+	tr := NewInMemoryAttemptTracker()
+	now := time.Now()
+
+	done := make(chan struct{})
+	for i := 0; i < 50; i++ {
+		go func() {
+			tr.RecordFailure("shared-key", now)
+			tr.IsLocked("shared-key", now)
+			done <- struct{}{}
+		}()
+	}
+	for i := 0; i < 50; i++ {
+		<-done
+	}
+}

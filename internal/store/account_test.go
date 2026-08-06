@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -351,5 +352,102 @@ func TestGetAccountExcludesPortalAccounts(t *testing.T) {
 
 	if _, err := s.GetAccount(ctx, "portal-user-1"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("GetAccount(portal account) = %v, want ErrNotFound", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// PortalCredential
+// ---------------------------------------------------------------------------------------------
+
+func insertRawPortalAccountWithCredential(
+	t *testing.T, s *Store, id, clientID, email, passwordHash string,
+	totpEnabled bool, totpSecret []byte, isActive bool,
+) {
+	t.Helper()
+	now := formatTime(time.Now().UTC())
+	_, err := s.db.ExecContext(context.Background(), `
+		INSERT INTO user_account (
+			id, kind, client_id, email, display_name, password_hash,
+			totp_secret_enc, totp_enabled, is_active, created_at, updated_at
+		) VALUES (?, 'client', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, clientID, email, id, passwordHash, totpSecret, totpEnabled, isActive, now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert raw portal account with credential: %v", err)
+	}
+}
+
+// TestGetPortalCredentialReturnsSecretAsStored is the compile-time proof to go with
+// PortalCredential's own doc comment: totp_secret_enc round trips byte for byte, neither encrypted
+// on write nor decrypted on read, because CreateInternalAccount's already-flagged gap means it
+// never was encrypted in the first place. Whoever closes that gap should find this test still
+// passing unchanged -- it asserts what is actually stored, not that it is plaintext by name.
+func TestGetPortalCredentialReturnsSecretAsStored(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	secret := []byte{0x01, 0x02, 0x03, 0xff}
+	insertRawPortalAccountWithCredential(t, s, "cred-1", c.ID, "cred1@example.com", "argon2id$hash", true, secret, true)
+
+	got, err := s.GetPortalCredential(ctx, "cred1@example.com")
+	if err != nil {
+		t.Fatalf("GetPortalCredential: %v", err)
+	}
+	if got.UserID != "cred-1" || got.ClientID != c.ID || got.PasswordHash != "argon2id$hash" {
+		t.Fatalf("got = %+v", got)
+	}
+	if !got.TOTPEnabled {
+		t.Error("TOTPEnabled = false, want true")
+	}
+	if !bytes.Equal(got.TOTPSecretEnc, secret) {
+		t.Errorf("TOTPSecretEnc = %v, want %v unchanged", got.TOTPSecretEnc, secret)
+	}
+	if !got.IsActive {
+		t.Error("IsActive = false, want true")
+	}
+}
+
+func TestGetPortalCredentialNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	if _, err := s.GetPortalCredential(ctx, "nobody@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestGetPortalCredentialExcludesInternalAccounts mirrors GetAccount's own opposite exclusion: an
+// internal account's email must not resolve here, the same "kind" boundary in reverse.
+func TestGetPortalCredentialExcludesInternalAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	mustCreateInternalUser(t, s, "internal-only@example.com")
+
+	if _, err := s.GetPortalCredential(ctx, "internal-only@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestGetPortalCredentialByIDRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	insertRawPortalAccountWithCredential(t, s, "cred-2", c.ID, "cred2@example.com", "hash", false, nil, true)
+
+	got, err := s.GetPortalCredentialByID(ctx, "cred-2")
+	if err != nil {
+		t.Fatalf("GetPortalCredentialByID: %v", err)
+	}
+	if got.ClientID != c.ID || got.PasswordHash != "hash" || got.TOTPEnabled {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+func TestGetPortalCredentialByIDExcludesInternalAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	id := mustCreateInternalUser(t, s, "internal-by-id@example.com")
+
+	if _, err := s.GetPortalCredentialByID(ctx, id); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
