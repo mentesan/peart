@@ -66,10 +66,11 @@ test-payloads: ## Only the hostile content corpus, across every output context
 spec: ## Validate the OpenAPI contracts and diff them against the registered routes
 	openapi-spec-validator api/openapi.yaml
 	openapi-spec-validator api/openapi-portal.yaml
-	# cmd/peart has no spec-diff subcommand yet: task 0.1 only adds `version`. The route-vs-
-	# contract check lands in task 5.11, together with the CI step that will call it. Until then
-	# this step only validates the two documents in isolation.
-	@echo "spec-diff: skipped, cmd/peart spec-diff does not exist yet (task 5.11)"
+	# Only the internal surface has a real router to diff against; the portal's (Fase 6) does not
+	# exist yet. Not -strict: most of api/openapi.yaml has no registration yet simply because the
+	# task that builds it has not run, which is the ordinary state of a contract written before
+	# its implementation, not a build failure.
+	$(GO) run ./cmd/peart spec-diff -spec api/openapi.yaml
 
 .PHONY: sbom
 sbom: ## Generate the SBOM published with each release

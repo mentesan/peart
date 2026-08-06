@@ -1,0 +1,39 @@
+package httpapi
+
+import (
+	"net/http"
+
+	"github.com/mentesan/peart/internal/crypto"
+	"github.com/mentesan/peart/internal/evidence"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// RegisterHealthRoute registers GET /healthz, api/openapi.yaml's one Public() route: a liveness
+// probe with no engagement, no session and nothing to authorize.
+func RegisterHealthRoute(r *Router) {
+	r.HandleFunc("GET /healthz", Public(), func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+}
+
+// AllRoutePatterns returns every pattern this package would register onto a real internal-surface
+// Router, in the same "METHOD /path" shape api/openapi.yaml's own paths compare against. It exists
+// for cmd/peart's spec-diff subcommand, which only needs the pattern list, never a working server:
+// every Register*Routes function below is called with a nil or zero-valued dependency, safe because
+// registration only ever captures those values inside a handler closure -- nothing here calls a
+// method on any of them until a real request arrives, which spec-diff never sends.
+//
+// This is also, not incidentally, the one place that names every route family the internal surface
+// has: whoever wires the real HTTP server (a later task) should build its Router the same way this
+// function does, so the two can never drift apart on which routes exist.
+func AllRoutePatterns() []string {
+	r := NewRouter()
+	RegisterHealthRoute(r)
+	RegisterEngagementRoutes(r, (*store.Store)(nil))
+	RegisterFindingRoutes(r, (*store.Store)(nil))
+	RegisterPublishRoutes(r, (*store.Store)(nil))
+	RegisterRetestRoutes(r, (*store.Store)(nil))
+	RegisterCoverageRoutes(r, (*store.Store)(nil))
+	RegisterEvidenceRoutes(r, (*store.Store)(nil), (*crypto.MasterIdentity)(nil), "", evidence.Limits{})
+	return r.Patterns()
+}

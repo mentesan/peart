@@ -125,6 +125,19 @@ func (rt *Router) HandleFunc(pattern string, authz Authorization, handler http.H
 	rt.Handle(pattern, authz, handler)
 }
 
+// Patterns returns every pattern registered so far, exactly as passed to Handle or HandleFunc:
+// "METHOD /path", the same shape api/openapi.yaml's own paths compare against once a method and a
+// leading slash are joined onto them. It works before Build, and does not require every
+// registration to carry a valid Authorization the way Build does -- cmd/peart's spec-diff
+// subcommand (AllRoutePatterns) only needs the pattern list, never a working mux.
+func (rt *Router) Patterns() []string {
+	patterns := make([]string, len(rt.registrations))
+	for i, r := range rt.registrations {
+		patterns[i] = r.pattern
+	}
+	return patterns
+}
+
 // ErrRouteWithoutAuthorization means Build found at least one registered pattern whose
 // Authorization is not valid -- the zero value, or a RequireRole with no roles at all.
 // docs/security.md section 3.4: "uma rota sem declaração não sobe." This is that refusal.

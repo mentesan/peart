@@ -95,9 +95,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
       - run: pip install openapi-spec-validator
       - run: openapi-spec-validator api/openapi.yaml
       - run: openapi-spec-validator api/openapi-portal.yaml
+
+      - name: Internal surface matches its contract
+        # Only the internal surface has a real router to diff against; the portal's (Fase 6) does
+        # not exist yet. Not -strict: most of api/openapi.yaml has no registration yet simply
+        # because the task that builds it has not run, the ordinary state of a contract written
+        # before its implementation (docs/prd.md section 17), not a build failure. A route
+        # registered outside the contract, or a method mismatch on an otherwise-known path, still
+        # fails unconditionally -- see cmd/peart/specdiff.go.
+        run: go run ./cmd/peart spec-diff -spec api/openapi.yaml
 
       - name: Portal contract carries no internal field
         # The portal schemas are written from scratch, not filtered from the internal ones. This

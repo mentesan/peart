@@ -129,3 +129,31 @@ func TestAuthorizationFromContextFalseWhenNotSet(t *testing.T) {
 		t.Fatal("AuthorizationFromContext reported an Authorization on a plain, unrelated context")
 	}
 }
+
+// TestPatternsReturnsEveryRegisteredPatternInOrder is what cmd/peart's spec-diff subcommand relies
+// on: the exact "METHOD /path" strings passed to HandleFunc, in registration order, available
+// before Build ever runs and regardless of whether every Authorization is valid -- Patterns has no
+// reason to enforce that invariant itself, only Build does.
+func TestPatternsReturnsEveryRegisteredPatternInOrder(t *testing.T) {
+	r := NewRouter()
+	r.HandleFunc("GET /healthz", Public(), noopHandler)
+	r.HandleFunc("GET /clients", Authenticated(), noopHandler)
+	r.HandleFunc("POST /clients", AdminOnly(), noopHandler)
+
+	got := r.Patterns()
+	want := []string{"GET /healthz", "GET /clients", "POST /clients"}
+	if len(got) != len(want) {
+		t.Fatalf("Patterns() = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("Patterns()[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestPatternsEmptyForAFreshRouter(t *testing.T) {
+	if got := NewRouter().Patterns(); len(got) != 0 {
+		t.Errorf("Patterns() on a fresh Router = %v, want empty", got)
+	}
+}
