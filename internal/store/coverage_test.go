@@ -310,3 +310,114 @@ func TestCoverageStatusRequiringReasonRefusedBeforeAnyWrite(t *testing.T) {
 		}
 	})
 }
+
+func TestListCoverageDenormalisesTestCaseCodeAndCategoryID(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	categoryID, testCaseIDs := mustSetUpCategory(t, s, 1)
+
+	if _, err := s.SetCoverage(ctx, e.ID, a.ID, testCaseIDs[0], CoverageInput{Status: domain.CoverageTestedNoFinding}, nil); err != nil {
+		t.Fatalf("SetCoverage: %v", err)
+	}
+
+	list, err := s.ListCoverage(ctx, e.ID, CoverageFilter{}, "", 50)
+	if err != nil {
+		t.Fatalf("ListCoverage: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("ListCoverage = %d rows, want 1", len(list))
+	}
+	// mustSetUpCategory names each test case's own id as its code too (insertRawTestCase's id
+	// argument doubles as code), so the denormalised TestCaseCode is directly comparable here.
+	if list[0].TestCaseCode != testCaseIDs[0] {
+		t.Errorf("TestCaseCode = %q, want %q", list[0].TestCaseCode, testCaseIDs[0])
+	}
+	if list[0].CategoryID != categoryID {
+		t.Errorf("CategoryID = %q, want %q", list[0].CategoryID, categoryID)
+	}
+}
+
+func TestListCoverageFiltersByFrameworkAndStatus(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+
+	insertRawFramework(t, s, "fw1")
+	insertRawCategory(t, s, "cat1", "fw1")
+	insertRawTestCase(t, s, "tc1", "fw1", "cat1", true)
+
+	// insertRawFramework alone would collide with fw1 here: family/version/locale default to the
+	// same empty/'' /'en' values for every row it inserts, and idx_framework_identity
+	// (migrations/0002_framework_provenance.sql) uniquely constrains that triple. A second
+	// framework in the same test needs its own family.
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO framework (id, slug, name, family, created_at, updated_at)
+		VALUES ('fw2', 'fw2', 'fw2', 'fw2', ?, ?)`, formatTime(time.Now().UTC()), formatTime(time.Now().UTC()),
+	); err != nil {
+		t.Fatalf("insert raw framework fw2: %v", err)
+	}
+	insertRawCategory(t, s, "cat2", "fw2")
+	insertRawTestCase(t, s, "tc2", "fw2", "cat2", true)
+
+	if _, err := s.SetCoverage(ctx, e.ID, a.ID, "tc1", CoverageInput{Status: domain.CoverageTestedNoFinding}, nil); err != nil {
+		t.Fatalf("SetCoverage tc1: %v", err)
+	}
+	if _, err := s.SetCoverage(ctx, e.ID, a.ID, "tc2", CoverageInput{Status: domain.CoverageTestedWithFinding}, nil); err != nil {
+		t.Fatalf("SetCoverage tc2: %v", err)
+	}
+
+	byFramework, err := s.ListCoverage(ctx, e.ID, CoverageFilter{FrameworkID: "fw1"}, "", 50)
+	if err != nil {
+		t.Fatalf("ListCoverage(framework_id): %v", err)
+	}
+	if len(byFramework) != 1 || byFramework[0].TestCaseID != "tc1" {
+		t.Fatalf("ListCoverage(framework_id=fw1) = %+v, want just tc1", byFramework)
+	}
+
+	byStatus, err := s.ListCoverage(ctx, e.ID, CoverageFilter{Status: domain.CoverageTestedWithFinding}, "", 50)
+	if err != nil {
+		t.Fatalf("ListCoverage(status): %v", err)
+	}
+	if len(byStatus) != 1 || byStatus[0].TestCaseID != "tc2" {
+		t.Fatalf("ListCoverage(status=tested_with_finding) = %+v, want just tc2", byStatus)
+	}
+
+	all, err := s.ListCoverage(ctx, e.ID, CoverageFilter{}, "", 50)
+	if err != nil {
+		t.Fatalf("ListCoverage(no filter): %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("ListCoverage(no filter) = %d, want 2", len(all))
+	}
+}
+
+func TestListCoverageOnlyThisEngagement(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	a1 := mustCreateAsset(t, s, e1.ID)
+	a2 := mustCreateAsset(t, s, e2.ID)
+	_, testCaseIDs := mustSetUpCategory(t, s, 1)
+
+	if _, err := s.SetCoverage(ctx, e1.ID, a1.ID, testCaseIDs[0], CoverageInput{Status: domain.CoverageTestedNoFinding}, nil); err != nil {
+		t.Fatalf("SetCoverage e1: %v", err)
+	}
+	if _, err := s.SetCoverage(ctx, e2.ID, a2.ID, testCaseIDs[0], CoverageInput{Status: domain.CoverageTestedNoFinding}, nil); err != nil {
+		t.Fatalf("SetCoverage e2: %v", err)
+	}
+
+	list, err := s.ListCoverage(ctx, e1.ID, CoverageFilter{}, "", 50)
+	if err != nil {
+		t.Fatalf("ListCoverage: %v", err)
+	}
+	if len(list) != 1 || list[0].AssetID != a1.ID {
+		t.Fatalf("ListCoverage(e1) = %+v, want just the row in e1", list)
+	}
+}

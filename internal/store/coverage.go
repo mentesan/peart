@@ -27,12 +27,17 @@ const (
 )
 
 // Coverage is one row of the master coverage matrix: what happened when one Test Case was checked
-// against one Asset.
+// against one Asset. TestCaseCode and CategoryID are denormalised from test_case, read alongside
+// every Coverage row via a join: api/openapi.yaml's Coverage schema carries both, since the
+// interface lists coverage by category and needs the catalogue's own stable code, not just an
+// opaque test_case_id, without a second round trip per row.
 type Coverage struct {
 	ID           string
 	EngagementID string
 	AssetID      string
 	TestCaseID   string
+	TestCaseCode string
+	CategoryID   string
 	Status       domain.CoverageStatus
 	Reason       string
 	Origin       CoverageOrigin
@@ -225,9 +230,12 @@ func bulkUpsertCoverage(ctx context.Context, tx *sql.Tx, s *Store, engagementID,
 func scanCoverageByAssetTestCase(ctx context.Context, q querier, assetID, testCaseID string) (Coverage, error) {
 	var c Coverage
 	err := q.QueryRowContext(ctx, `
-		SELECT id, engagement_id, asset_id, test_case_id, status, reason, origin, updated_by, updated_at
-		FROM coverage WHERE asset_id = ? AND test_case_id = ?`, assetID, testCaseID,
-	).Scan(&c.ID, &c.EngagementID, &c.AssetID, &c.TestCaseID, &c.Status, &c.Reason, &c.Origin, &c.UpdatedBy, &c.UpdatedAt)
+		SELECT c.id, c.engagement_id, c.asset_id, c.test_case_id, tc.code, tc.category_id,
+		       c.status, c.reason, c.origin, c.updated_by, c.updated_at
+		FROM coverage c JOIN test_case tc ON tc.id = c.test_case_id
+		WHERE c.asset_id = ? AND c.test_case_id = ?`, assetID, testCaseID,
+	).Scan(&c.ID, &c.EngagementID, &c.AssetID, &c.TestCaseID, &c.TestCaseCode, &c.CategoryID,
+		&c.Status, &c.Reason, &c.Origin, &c.UpdatedBy, &c.UpdatedAt)
 	if err != nil {
 		return Coverage{}, fmt.Errorf("read coverage of asset %s, test case %s: %w", assetID, testCaseID, wrapNotFound(err))
 	}
@@ -246,17 +254,41 @@ func (s *Store) GetCoverage(ctx context.Context, engagementID, assetID, testCase
 	return c, nil
 }
 
-// ListCoverage returns every Coverage row of assetID, scoped to engagementID.
-func (s *Store) ListCoverage(ctx context.Context, engagementID, assetID string) (coverage []Coverage, err error) {
-	if err := requireAssetInEngagement(ctx, s.db, engagementID, assetID); err != nil {
-		return nil, fmt.Errorf("store: list coverage of asset %s: %w", assetID, err)
-	}
+// CoverageFilter narrows ListCoverage. A zero value matches every Coverage row of the engagement.
+type CoverageFilter struct {
+	AssetID     string
+	FrameworkID string
+	Status      domain.CoverageStatus
+}
 
+// ListCoverage returns Coverage rows of engagementID matching filter, ordered by id -- a ULID, so
+// this is also creation order -- starting strictly after the id named by after, up to limit rows.
+// after empty means "from the start"; this is the keyset shape internal/httpapi/page.go's Paginate
+// expects, including that a caller wanting page detection passes limit one larger than the page
+// size it actually wants to show. engagement_id is a real column on coverage, so scoping is a
+// direct WHERE clause here, unlike GetCoverage's pair-of-values lookup, which has no such column of
+// its own to filter on and instead confirms the asset itself belongs to engagementID.
+func (s *Store) ListCoverage(ctx context.Context, engagementID string, filter CoverageFilter, after string, limit int) (coverage []Coverage, err error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, engagement_id, asset_id, test_case_id, status, reason, origin, updated_by, updated_at
-		FROM coverage WHERE asset_id = ? ORDER BY test_case_id`, assetID)
+		SELECT c.id, c.engagement_id, c.asset_id, c.test_case_id, tc.code, tc.category_id,
+		       c.status, c.reason, c.origin, c.updated_by, c.updated_at
+		FROM coverage c JOIN test_case tc ON tc.id = c.test_case_id
+		WHERE c.engagement_id = ?
+		  AND (? = '' OR c.asset_id = ?)
+		  AND (? = '' OR tc.framework_id = ?)
+		  AND (? = '' OR c.status = ?)
+		  AND (? = '' OR c.id > ?)
+		ORDER BY c.id
+		LIMIT ?`,
+		engagementID,
+		filter.AssetID, filter.AssetID,
+		filter.FrameworkID, filter.FrameworkID,
+		string(filter.Status), string(filter.Status),
+		after, after,
+		limit,
+	)
 	if err != nil {
-		return nil, fmt.Errorf("store: list coverage of asset %s: %w", assetID, err)
+		return nil, fmt.Errorf("store: list coverage of engagement %s: %w", engagementID, err)
 	}
 	defer func() {
 		err = errors.Join(err, rows.Close())
@@ -264,13 +296,14 @@ func (s *Store) ListCoverage(ctx context.Context, engagementID, assetID string) 
 
 	for rows.Next() {
 		var c Coverage
-		if err := rows.Scan(&c.ID, &c.EngagementID, &c.AssetID, &c.TestCaseID, &c.Status, &c.Reason, &c.Origin, &c.UpdatedBy, &c.UpdatedAt); err != nil {
-			return nil, fmt.Errorf("store: list coverage of asset %s: %w", assetID, err)
+		if err := rows.Scan(&c.ID, &c.EngagementID, &c.AssetID, &c.TestCaseID, &c.TestCaseCode, &c.CategoryID,
+			&c.Status, &c.Reason, &c.Origin, &c.UpdatedBy, &c.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("store: list coverage of engagement %s: %w", engagementID, err)
 		}
 		coverage = append(coverage, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: list coverage of asset %s: %w", assetID, err)
+		return nil, fmt.Errorf("store: list coverage of engagement %s: %w", engagementID, err)
 	}
 	return coverage, nil
 }
