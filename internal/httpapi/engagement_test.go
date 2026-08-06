@@ -51,6 +51,8 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	RegisterRetestRoutes(r, st)
 	RegisterCoverageRoutes(r, st)
 	RegisterEvidenceRoutes(r, st, mustGenerateMaster(t), t.TempDir(), evidence.DefaultLimits)
+	RegisterUserRoutes(r, st)
+	RegisterClientLogoRoutes(r, st, t.TempDir(), evidence.DefaultLimits)
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -359,6 +361,192 @@ func TestUpdateEngagementForbiddenForPentesterRegardlessOfMembership(t *testing.
 	rec := doRequest(t, mux, http.MethodPatch, "/engagements/"+e.ID, &member, map[string]any{"title": "x"})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403: engagement management is admin only per docs/prd.md", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Engagement members
+// ---------------------------------------------------------------------------------------------
+
+func TestEngagementMembersRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+	pentester := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/members", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if empty := decodeBody[[]engagementMemberResponse](t, rec); len(empty) != 0 {
+		t.Fatalf("initial members = %+v, want none", empty)
+	}
+
+	rec = doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{pentester.UserID},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	put := decodeBody[[]engagementMemberResponse](t, rec)
+	if len(put) != 1 || put[0].UserID != pentester.UserID {
+		t.Fatalf("PUT response = %+v, want one entry for %q", put, pentester.UserID)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/members", &admin, nil)
+	got := decodeBody[[]engagementMemberResponse](t, rec)
+	if len(got) != 1 || got[0].UserID != pentester.UserID {
+		t.Fatalf("GET after PUT = %+v, want one entry for %q", got, pentester.UserID)
+	}
+}
+
+// TestEngagementMembershipGrantsAndRevokesVisibility is the test task 5.12 asks for by name,
+// backed by real data rather than the synthetic pentesterActor(memberOf(...)) closure the other
+// negation-by-default tests in this file use: a pentester with a real user_account row, wired to
+// the real internal/store.IsEngagementMember, cannot see an engagement until a real PUT to the
+// members route assigns them, and can immediately afterward.
+func TestEngagementMembershipGrantsAndRevokesVisibility(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	pentester := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+	pentester.IsEngagementMember = func(ctx context.Context, engagementID string) (bool, error) {
+		return st.IsEngagementMember(ctx, engagementID, pentester.UserID)
+	}
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID, &pentester, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 before any membership row exists", rec.Code)
+	}
+
+	rec = doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{pentester.UserID},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT members status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID, &pentester, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 after real membership assignment, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReplaceEngagementMembersRejectsUnknownUser(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &admin, map[string]any{
+		"user_ids": []string{"does-not-exist"},
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReplaceEngagementMembersForbiddenForPentester(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	member := pentesterActor(memberOf(e.ID))
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/members", &member, map[string]any{
+		"user_ids": []string{},
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: assigning members is admin only", rec.Code)
+	}
+}
+
+func TestEngagementMembersRoutesNotFoundForBadEngagement(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/does-not-exist/members", &admin, map[string]any{
+		"user_ids": []string{},
+	})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Client contacts
+// ---------------------------------------------------------------------------------------------
+
+func TestClientContactsRoundTrip(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	c := mustCreateTestClient(t, st)
+
+	rec := doRequest(t, mux, http.MethodGet, "/clients/"+c.ID+"/contacts", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if empty := decodeBody[[]clientContactResponse](t, rec); len(empty) != 0 {
+		t.Fatalf("initial contacts = %+v, want none", empty)
+	}
+
+	email := "jane@example.com"
+	rec = doRequest(t, mux, http.MethodPut, "/clients/"+c.ID+"/contacts", &admin, []clientContactBody{
+		{Name: "Jane Doe", Email: &email, Role: "CISO", IsAuthorizer: true},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	put := decodeBody[[]clientContactResponse](t, rec)
+	if len(put) != 1 || put[0].Name != "Jane Doe" || !put[0].IsAuthorizer {
+		t.Fatalf("PUT response = %+v", put)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/clients/"+c.ID+"/contacts", &admin, nil)
+	got := decodeBody[[]clientContactResponse](t, rec)
+	if len(got) != 1 || got[0].Name != "Jane Doe" {
+		t.Fatalf("GET after PUT = %+v", got)
+	}
+}
+
+func TestReplaceClientContactsRejectsMissingName(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	c := mustCreateTestClient(t, st)
+
+	rec := doRequest(t, mux, http.MethodPut, "/clients/"+c.ID+"/contacts", &admin, []clientContactBody{
+		{Role: "CISO"},
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReplaceClientContactsForbiddenForPentester(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	pentester := pentesterActor(nil)
+	c := mustCreateTestClient(t, st)
+
+	rec := doRequest(t, mux, http.MethodPut, "/clients/"+c.ID+"/contacts", &pentester, []clientContactBody{})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: replacing contacts is client management, admin only", rec.Code)
+	}
+}
+
+func TestClientContactsNotFoundForBadClient(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/clients/does-not-exist/contacts", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
 	}
 }
 

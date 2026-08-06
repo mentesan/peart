@@ -1,0 +1,289 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// RegisterUserRoutes registers task 5.12's account management routes: list, create, get and
+// deactivate an internal account, and reset a lost second factor. AdminOnly() throughout --
+// api/openapi.yaml's own /users description says "requires the admin role," and docs/prd.md gives
+// "gestão de usuários" to the administrator alone, unlike client reads (engagement.go), which both
+// roles may do.
+//
+// This task's own instruction is to reuse task 4.6's service as it stands, not extend it, so two
+// gaps are deliberately left unfilled rather than papered over:
+//
+//   - POST /users/{userId}/password-reset is in the contract but not implemented: no function
+//     anywhere issues a password-reset link. Task 4.6 only ever built account *enrolment*
+//     (invitation), a different flow with a different token purpose.
+//   - kind: client (portal accounts) is accepted by POST /users' own schema, but store.CreateAccount
+//     only ever creates internal accounts. Portal account management is Fase 6's job.
+func RegisterUserRoutes(r *Router, st *store.Store) {
+	r.HandleFunc("GET /users", AdminOnly(), listUsersHandler(st))
+	r.HandleFunc("POST /users", AdminOnly(), createUserHandler(st))
+	r.HandleFunc("GET /users/{userId}", AdminOnly(), getUserHandler(st))
+	r.HandleFunc("PATCH /users/{userId}", AdminOnly(), patchUserHandler(st))
+	r.HandleFunc("DELETE /users/{userId}/totp", AdminOnly(), resetTOTPHandler(st))
+}
+
+// userResponse is api/openapi.yaml's User schema. Kind is always "internal" and ClientID always
+// nil: store.ListAccounts/GetAccount only ever return internal accounts (see RegisterUserRoutes).
+type userResponse struct {
+	ID          string  `json:"id"`
+	Kind        string  `json:"kind"`
+	Role        *string `json:"role"`
+	ClientID    *string `json:"client_id"`
+	Email       string  `json:"email"`
+	DisplayName string  `json:"display_name"`
+	Locale      string  `json:"locale"`
+	TOTPEnabled bool    `json:"totp_enabled"`
+	IsActive    bool    `json:"is_active"`
+	LastLoginAt *string `json:"last_login_at"`
+	CreatedAt   string  `json:"created_at"`
+}
+
+func newUserResponse(a auth.Account) userResponse {
+	role := string(a.Role)
+	var lastLoginAt *string
+	if a.LastLoginAt != nil {
+		s := a.LastLoginAt.Format(time.RFC3339)
+		lastLoginAt = &s
+	}
+	return userResponse{
+		ID: a.ID, Kind: "internal", Role: &role, ClientID: nil,
+		Email: a.Email, DisplayName: a.DisplayName, Locale: a.Locale,
+		TOTPEnabled: a.TOTPEnabled, IsActive: a.IsActive,
+		LastLoginAt: lastLoginAt, CreatedAt: a.CreatedAt.Format(time.RFC3339),
+	}
+}
+
+// paginateAccounts is ListAccounts' own pagination, done here in Go rather than in SQL:
+// ListAccounts orders by created_at DESC, id DESC -- newest account first, what an operator
+// managing a roster wants -- which is not the ascending-by-id order page.go's Paginate assumes
+// elsewhere, and an internal account roster is inherently small (a self-hosted consultancy's own
+// staff, not a table that grows with the data an engagement produces), so a full in-memory scan
+// costs nothing worth a second keyset query shape built just for this one list.
+func paginateAccounts(accounts []auth.Account, after string, limit int) ([]auth.Account, *string) {
+	start := 0
+	if after != "" {
+		for i, a := range accounts {
+			if a.ID == after {
+				start = i + 1
+				break
+			}
+		}
+	}
+	if start > len(accounts) {
+		start = len(accounts)
+	}
+	end := start + limit
+	if end > len(accounts) {
+		end = len(accounts)
+	}
+	page := accounts[start:end]
+	var next *string
+	if end < len(accounts) {
+		c := EncodeCursor(accounts[end-1].ID)
+		next = &c
+	}
+	return page, next
+}
+
+func listUsersHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		q := r.URL.Query()
+		if q.Get("kind") == "client" || q.Get("client_id") != "" {
+			// No portal accounts exist yet: nothing creates one. An honestly empty page, not an
+			// error -- the filter is valid, there is simply nothing it could ever match today.
+			writeJSON(w, http.StatusOK, Page[userResponse]{Items: []userResponse{}})
+			return
+		}
+
+		limit := ParseLimit(q.Get("limit"))
+		after, err := DecodeCursor(q.Get("cursor"))
+		if err != nil {
+			WriteProblem(w, ValidationFailed("invalid cursor", nil))
+			return
+		}
+
+		accounts, err := st.ListAccounts(r.Context())
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		page, next := paginateAccounts(accounts, after, limit)
+		items := make([]userResponse, len(page))
+		for i, a := range page {
+			items[i] = newUserResponse(a)
+		}
+		writeJSON(w, http.StatusOK, Page[userResponse]{Items: items, NextCursor: next})
+	}
+}
+
+// createUserBody is api/openapi.yaml's UserInput.
+type createUserBody struct {
+	Kind        string `json:"kind"`
+	Role        string `json:"role"`
+	ClientID    string `json:"client_id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+	Locale      string `json:"locale"`
+}
+
+func createUserHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body createUserBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		kind := body.Kind
+		if kind == "" {
+			kind = "internal"
+		}
+		if kind != "internal" {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "kind", Code: "unsupported", Message: "portal account creation is not implemented yet"},
+			}))
+			return
+		}
+
+		var errs []FieldError
+		if body.Email == "" {
+			errs = append(errs, FieldError{Field: "email", Code: "required", Message: "email is required"})
+		}
+		if body.DisplayName == "" {
+			errs = append(errs, FieldError{Field: "display_name", Code: "required", Message: "display_name is required"})
+		}
+		role, roleErr := domain.ParseUserRole(body.Role)
+		if roleErr != nil {
+			errs = append(errs, FieldError{Field: "role", Code: "invalid", Message: "role is required and must be admin or pentester"})
+		}
+		if len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		userID, token, err := auth.CreateAccount(r.Context(), st, auth.DefaultPasswordParams, body.Email, body.DisplayName, role, time.Now().UTC())
+		if err != nil {
+			if errors.Is(err, store.ErrEmailAlreadyExists) {
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "email", Code: "conflict", Message: "an account with this email already exists"},
+				}))
+				return
+			}
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		account, err := st.GetAccount(r.Context(), userID)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusCreated, struct {
+			User         userResponse `json:"user"`
+			EnrolmentURL string       `json:"enrolment_url"`
+		}{User: newUserResponse(account), EnrolmentURL: token})
+	}
+}
+
+func getUserHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		account, err := st.GetAccount(r.Context(), r.PathValue("userId"))
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newUserResponse(account))
+	}
+}
+
+// patchUserBody is api/openapi.yaml's PATCH /users/{userId} body. Only is_active: false is honored;
+// see RegisterUserRoutes' doc comment for why display_name, role and locale updates, and
+// reactivation, are refused rather than silently ignored.
+type patchUserBody struct {
+	DisplayName *string `json:"display_name"`
+	Role        *string `json:"role"`
+	Locale      *string `json:"locale"`
+	IsActive    *bool   `json:"is_active"`
+}
+
+func patchUserHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		userID := r.PathValue("userId")
+
+		var body patchUserBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		if body.DisplayName != nil || body.Role != nil || body.Locale != nil {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "display_name", Code: "unsupported", Message: "profile fields are not editable; only is_active: false (deactivation) is supported"},
+			}))
+			return
+		}
+		if body.IsActive == nil || *body.IsActive {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "is_active", Code: "unsupported", Message: "an account can only be deactivated (is_active: false), never reactivated or deleted"},
+			}))
+			return
+		}
+
+		if err := auth.DeactivateAccount(r.Context(), st, userID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		account, err := st.GetAccount(r.Context(), userID)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newUserResponse(account))
+	}
+}
+
+func resetTOTPHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		token, err := auth.ResetSecondFactor(r.Context(), st, r.PathValue("userId"), time.Now().UTC())
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, struct {
+			EnrolmentURL string `json:"enrolment_url"`
+		}{EnrolmentURL: token})
+	}
+}

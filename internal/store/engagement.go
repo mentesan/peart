@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/evidence"
 	sqlite "modernc.org/sqlite"
 	sqlitelib "modernc.org/sqlite/lib"
 )
@@ -44,8 +47,13 @@ type Client struct {
 	DisplayName string
 	Notes       string
 	IsActive    bool
-	CreatedAt   string
-	UpdatedAt   string
+	// LogoPath and LogoMime are set together, by SetClientLogo, and cleared together, by
+	// DeleteClientLogo: either both are nil (no logo uploaded) or both are set (LogoPath's file, on
+	// disk, is LogoMime, detected at ingest -- see migrations/0006_client_logo_mime.sql).
+	LogoPath  *string
+	LogoMime  *string
+	CreatedAt string
+	UpdatedAt string
 }
 
 // ClientInput is the subset of Client a caller supplies on create or update. Defaulting an omitted
@@ -92,9 +100,9 @@ func (s *Store) CreateClient(ctx context.Context, in ClientInput) (Client, error
 func (s *Store) GetClient(ctx context.Context, id string) (Client, error) {
 	var c Client
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, legal_name, display_name, notes, is_active, created_at, updated_at
+		SELECT id, legal_name, display_name, notes, is_active, logo_path, logo_mime, created_at, updated_at
 		FROM client WHERE id = ?`, id,
-	).Scan(&c.ID, &c.LegalName, &c.DisplayName, &c.Notes, &c.IsActive, &c.CreatedAt, &c.UpdatedAt)
+	).Scan(&c.ID, &c.LegalName, &c.DisplayName, &c.Notes, &c.IsActive, &c.LogoPath, &c.LogoMime, &c.CreatedAt, &c.UpdatedAt)
 	if err != nil {
 		return Client{}, fmt.Errorf("store: get client %s: %w", id, wrapNotFound(err))
 	}
@@ -110,7 +118,7 @@ func (s *Store) GetClient(ctx context.Context, id string) (Client, error) {
 // actually wants to show.
 func (s *Store) ListClients(ctx context.Context, query, after string, limit int) (clients []Client, err error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, legal_name, display_name, notes, is_active, created_at, updated_at
+		SELECT id, legal_name, display_name, notes, is_active, logo_path, logo_mime, created_at, updated_at
 		FROM client
 		WHERE (? = '' OR legal_name LIKE '%' || ? || '%' OR display_name LIKE '%' || ? || '%')
 		  AND (? = '' OR id > ?)
@@ -126,7 +134,7 @@ func (s *Store) ListClients(ctx context.Context, query, after string, limit int)
 
 	for rows.Next() {
 		var c Client
-		if err := rows.Scan(&c.ID, &c.LegalName, &c.DisplayName, &c.Notes, &c.IsActive, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.LegalName, &c.DisplayName, &c.Notes, &c.IsActive, &c.LogoPath, &c.LogoMime, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("store: list clients: %w", err)
 		}
 		clients = append(clients, c)
@@ -169,6 +177,101 @@ func (s *Store) DeleteClient(ctx context.Context, id string) error {
 		return fmt.Errorf("store: delete client %s: %w", id, err)
 	}
 	return nil
+}
+
+// clientLogoFilePath joins root and the storage path SetClientLogo assigns: a bare ULID, no
+// extension -- the same "random name, no user-derived component" discipline evidence storage
+// follows (docs/security.md section 5 step 7), reused here rather than invented separately.
+func clientLogoFilePath(root, storagePath string) string {
+	return filepath.Join(root, storagePath)
+}
+
+// SetClientLogo replaces the Client identified by clientID's logo with ingested's bytes -- already
+// run through evidence.Ingest by the caller, so classified by magic bytes, dimension checked and
+// reencoded exactly as any other uploaded image would be -- and stores them unencrypted under root,
+// unlike evidence: a client is not engagement-scoped, so it has no engagement data key to encrypt
+// to in the first place, and a logo is not confidential pentest material, it is the same asset that
+// appears on the public cover of every report for this client. Any previous logo file is removed
+// only after the new one is safely written and the database row updated, so a failed upload never
+// leaves the client without the logo it had before.
+func (s *Store) SetClientLogo(ctx context.Context, clientID string, ingested *evidence.Result, root string) (Client, error) {
+	previous, err := s.GetClient(ctx, clientID)
+	if err != nil {
+		return Client{}, fmt.Errorf("store: set logo of client %s: %w", clientID, err)
+	}
+
+	id := s.ids.NewULID(time.Now().UTC())
+	fullPath := clientLogoFilePath(root, id)
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return Client{}, fmt.Errorf("store: set logo of client %s: create logo directory: %w", clientID, err)
+	}
+	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+		return Client{}, fmt.Errorf("store: set logo of client %s: write logo file: %w", clientID, err)
+	}
+
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE client SET logo_path = ?, logo_mime = ?, updated_at = ? WHERE id = ?`,
+		id, ingested.MIME, now, clientID,
+	); err != nil {
+		_ = os.Remove(fullPath)
+		return Client{}, fmt.Errorf("store: set logo of client %s: %w", clientID, err)
+	}
+
+	if previous.LogoPath != nil {
+		_ = os.Remove(clientLogoFilePath(root, *previous.LogoPath))
+	}
+	return s.GetClient(ctx, clientID)
+}
+
+// DeleteClientLogo removes the Client identified by clientID's logo file and clears logo_path and
+// logo_mime. It is not an error to call this when the client has no logo; there is simply nothing
+// to do.
+func (s *Store) DeleteClientLogo(ctx context.Context, clientID, root string) (Client, error) {
+	c, err := s.GetClient(ctx, clientID)
+	if err != nil {
+		return Client{}, fmt.Errorf("store: delete logo of client %s: %w", clientID, err)
+	}
+	if c.LogoPath == nil {
+		return c, nil
+	}
+
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE client SET logo_path = NULL, logo_mime = NULL, updated_at = ? WHERE id = ?`,
+		now, clientID,
+	); err != nil {
+		return Client{}, fmt.Errorf("store: delete logo of client %s: %w", clientID, err)
+	}
+
+	if err := os.Remove(clientLogoFilePath(root, *c.LogoPath)); err != nil && !os.IsNotExist(err) {
+		return Client{}, fmt.Errorf("store: delete logo of client %s: remove file: %w", clientID, err)
+	}
+	return s.GetClient(ctx, clientID)
+}
+
+// ErrNoClientLogo means the Client identified by clientID has no logo stored: LogoPath is nil.
+var ErrNoClientLogo = errors.New("store: client has no logo")
+
+// ReadClientLogo returns the raw bytes and detected MIME type of the Client identified by
+// clientID's stored logo, or ErrNotFound if clientID does not name an existing Client, or
+// ErrNoClientLogo if it does but has none. Reading the file lives here, next to SetClientLogo and
+// DeleteClientLogo, rather than in internal/httpapi, the same "no I/O outside this package" split
+// evidence.go's WriteEvidenceContent already establishes for evidence content.
+func (s *Store) ReadClientLogo(ctx context.Context, clientID, root string) (data []byte, mime string, err error) {
+	c, err := s.GetClient(ctx, clientID)
+	if err != nil {
+		return nil, "", fmt.Errorf("store: read logo of client %s: %w", clientID, err)
+	}
+	if c.LogoPath == nil {
+		return nil, "", fmt.Errorf("store: read logo of client %s: %w", clientID, ErrNoClientLogo)
+	}
+
+	data, err = os.ReadFile(clientLogoFilePath(root, *c.LogoPath))
+	if err != nil {
+		return nil, "", fmt.Errorf("store: read logo of client %s: %w", clientID, err)
+	}
+	return data, *c.LogoMime, nil
 }
 
 // requireRowsAffected returns ErrNotFound if result reports zero affected rows -- the shape every
@@ -525,6 +628,113 @@ func (s *Store) IsEngagementMember(ctx context.Context, engagementID, userID str
 		return false, fmt.Errorf("store: is engagement member: %w", err)
 	}
 	return exists, nil
+}
+
+// EngagementMember is one pentester's assignment to an Engagement -- what scopes their visibility
+// inside the internal surface, per docs/security.md section 3.4. DisplayName is denormalised from
+// user_account via join, matching api/openapi.yaml's EngagementMember schema, the same reason
+// coverage.go's Coverage carries TestCaseCode and finding.go's list responses carry their own joins.
+type EngagementMember struct {
+	UserID      string
+	DisplayName string
+	AddedAt     string
+}
+
+// ErrUnknownMember means SetEngagementMembers was asked to assign a userID that does not name an
+// active internal account: either the id does not exist at all, or it names a portal (client)
+// account. Only internal accounts can hold an internal-surface session in the first place, so a
+// portal account "assigned" to an engagement could never do anything with that assignment except
+// sit in the table as a confusing, meaningless row.
+var ErrUnknownMember = errors.New("store: not an internal account")
+
+// ListEngagementMembers returns every pentester assigned to engagementID, oldest assignment first.
+func (s *Store) ListEngagementMembers(ctx context.Context, engagementID string) (members []EngagementMember, err error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT em.user_id, u.display_name, em.added_at
+		FROM engagement_member em JOIN user_account u ON u.id = em.user_id
+		WHERE em.engagement_id = ?
+		ORDER BY em.added_at, em.user_id`, engagementID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list members of engagement %s: %w", engagementID, err)
+	}
+	defer func() {
+		err = errors.Join(err, rows.Close())
+	}()
+
+	for rows.Next() {
+		var m EngagementMember
+		if err := rows.Scan(&m.UserID, &m.DisplayName, &m.AddedAt); err != nil {
+			return nil, fmt.Errorf("store: list members of engagement %s: %w", engagementID, err)
+		}
+		members = append(members, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list members of engagement %s: %w", engagementID, err)
+	}
+	return members, nil
+}
+
+// SetEngagementMembers replaces engagementID's entire membership list with userIDs, matching the
+// API's PUT-the-whole-list semantics: the old set is deleted and the new set inserted in the same
+// transaction, so a caller never observes a partial list -- ReplaceClientContacts follows the same
+// pattern for the same reason. Duplicate ids in userIDs are collapsed rather than refused: the
+// caller's intent ("these people should be members") is unambiguous either way, and there is no
+// meaningful difference between naming someone once and naming them twice.
+//
+// It returns ErrNotFound if engagementID does not name an existing Engagement, or ErrUnknownMember
+// naming the first offending id if any entry in userIDs is not an active internal account.
+func (s *Store) SetEngagementMembers(ctx context.Context, engagementID string, userIDs []string) ([]EngagementMember, error) {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var exists int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM engagement WHERE id = ?`, engagementID).Scan(&exists); err != nil {
+			return fmt.Errorf("check engagement %s exists: %w", engagementID, err)
+		}
+		if exists == 0 {
+			return ErrNotFound
+		}
+
+		deduped := make([]string, 0, len(userIDs))
+		seen := make(map[string]bool, len(userIDs))
+		for _, userID := range userIDs {
+			if !seen[userID] {
+				seen[userID] = true
+				deduped = append(deduped, userID)
+			}
+		}
+
+		for _, userID := range deduped {
+			var kind string
+			err := tx.QueryRowContext(ctx, `SELECT kind FROM user_account WHERE id = ?`, userID).Scan(&kind)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return fmt.Errorf("%w: %s", ErrUnknownMember, userID)
+				}
+				return fmt.Errorf("check member %s: %w", userID, err)
+			}
+			if kind != "internal" {
+				return fmt.Errorf("%w: %s", ErrUnknownMember, userID)
+			}
+		}
+
+		if _, err := tx.ExecContext(ctx, `DELETE FROM engagement_member WHERE engagement_id = ?`, engagementID); err != nil {
+			return fmt.Errorf("clear members of engagement %s: %w", engagementID, err)
+		}
+
+		now := formatTime(time.Now().UTC())
+		for _, userID := range deduped {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO engagement_member (engagement_id, user_id, added_at) VALUES (?, ?, ?)`,
+				engagementID, userID, now,
+			); err != nil {
+				return fmt.Errorf("insert member %s of engagement %s: %w", userID, engagementID, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: set members of engagement %s: %w", engagementID, err)
+	}
+	return s.ListEngagementMembers(ctx, engagementID)
 }
 
 func scanEngagement(ctx context.Context, q querier, id string) (Engagement, error) {

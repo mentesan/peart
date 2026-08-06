@@ -169,7 +169,7 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 	// See TestListAccountsReturnsOnlyInternalAccountsMostRecentFirst, which failed without this the
 	// first time it ran.
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, email, display_name, role, is_active, totp_enabled, created_at, last_login_at
+		SELECT id, email, display_name, role, locale, is_active, totp_enabled, created_at, last_login_at
 		FROM user_account
 		WHERE kind = 'internal'
 		ORDER BY created_at DESC, id DESC`)
@@ -187,7 +187,7 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 			createdAt   string
 			lastLoginAt sql.NullString
 		)
-		if err := rows.Scan(&a.ID, &a.Email, &a.DisplayName, &role, &a.IsActive, &a.TOTPEnabled, &createdAt, &lastLoginAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &a.TOTPEnabled, &createdAt, &lastLoginAt); err != nil {
 			return nil, fmt.Errorf("store: list accounts: %w", err)
 		}
 		a.Role = domain.UserRole(role)
@@ -208,6 +208,38 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 		return nil, fmt.Errorf("store: list accounts: %w", err)
 	}
 	return accounts, nil
+}
+
+// GetAccount returns the internal account identified by userID, or ErrNotFound. It is ListAccounts'
+// single-row counterpart, needed for GET /users/{userId} to return one account and for a PATCH
+// handler to answer with the row it just changed, without either scanning the full roster.
+func (s *Store) GetAccount(ctx context.Context, userID string) (auth.Account, error) {
+	var (
+		a           auth.Account
+		role        string
+		createdAt   string
+		lastLoginAt sql.NullString
+	)
+	err := s.db.QueryRowContext(ctx, `
+		SELECT id, email, display_name, role, locale, is_active, totp_enabled, created_at, last_login_at
+		FROM user_account WHERE id = ? AND kind = 'internal'`, userID,
+	).Scan(&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &a.TOTPEnabled, &createdAt, &lastLoginAt)
+	if err != nil {
+		return auth.Account{}, fmt.Errorf("store: get account %s: %w", userID, wrapNotFound(err))
+	}
+	a.Role = domain.UserRole(role)
+	a.CreatedAt, err = time.Parse(time.RFC3339, createdAt)
+	if err != nil {
+		return auth.Account{}, fmt.Errorf("store: get account %s: parse created_at: %w", userID, err)
+	}
+	if lastLoginAt.Valid {
+		t, err := time.Parse(time.RFC3339, lastLoginAt.String)
+		if err != nil {
+			return auth.Account{}, fmt.Errorf("store: get account %s: parse last_login_at: %w", userID, err)
+		}
+		a.LastLoginAt = &t
+	}
+	return a, nil
 }
 
 // DeactivateAccount implements auth.AccountStore: sets is_active = 0 and revokes every session,

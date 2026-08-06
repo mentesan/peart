@@ -35,5 +35,7 @@ func AllRoutePatterns() []string {
 	RegisterRetestRoutes(r, (*store.Store)(nil))
 	RegisterCoverageRoutes(r, (*store.Store)(nil))
 	RegisterEvidenceRoutes(r, (*store.Store)(nil), (*crypto.MasterIdentity)(nil), "", evidence.Limits{})
+	RegisterUserRoutes(r, (*store.Store)(nil))
+	RegisterClientLogoRoutes(r, (*store.Store)(nil), "", evidence.Limits{})
 	return r.Patterns()
 }

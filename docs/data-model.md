@@ -292,6 +292,14 @@ produziu um artefato entregue. `generated_report_revision` é o manifesto de
 entrega e usa `RESTRICT`: uma revisão que participou de uma entrega não pode desaparecer enquanto o
 registro dessa entrega existir.
 
+**Logotipo do cliente (`client.logo_mime`, migração 0006).** O logotipo passa pelo mesmo pipeline
+de ingestão da evidência (tarefa 3.4): tipo por magic bytes, reencode obrigatório, metadado
+removido. `logo_mime` guarda o tipo detectado naquele momento, porque não há outro lugar para
+recuperá-lo depois sem re-inspecionar o arquivo a cada download. Diferente de evidência, o
+logotipo não é cifrado com a chave da engagement: cliente não é escopo de engagement, um cliente
+tem várias engagements, cada uma com sua própria chave, e o logotipo em si não é material sigiloso
+de pentest — é o mesmo tipo de dado que aparece na capa pública do relatório.
+
 **Evidência.** O `CHECK` de XOR garante que toda evidência pertence a exatamente um achado ou a
 exatamente um reteste. `storage_path` é nome aleatório sem qualquer componente derivado do usuário;
 `original_filename` é metadado exibido e escapado, nunca usado para compor caminho.

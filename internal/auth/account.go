@@ -64,6 +64,7 @@ type Account struct {
 	Email       string
 	DisplayName string
 	Role        domain.UserRole
+	Locale      string
 	IsActive    bool
 	TOTPEnabled bool
 	CreatedAt   time.Time

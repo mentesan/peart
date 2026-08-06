@@ -1,13 +1,19 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/evidence"
 )
 
 func newTestStoreWithSchema(t *testing.T) *Store {
@@ -612,5 +618,245 @@ func TestDeleteAssetRefusedWithFindings(t *testing.T) {
 	}
 	if _, err := s.GetAsset(ctx, e.ID, a.ID); err != nil {
 		t.Errorf("asset is gone despite the refused delete: GetAsset: %v", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Client logo
+// ---------------------------------------------------------------------------
+
+func samplePNGForLogo(t *testing.T, width, height int) *evidence.Result {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: 64, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode sample png: %v", err)
+	}
+	data := buf.Bytes()
+	result, err := evidence.Ingest(bytes.NewReader(data), int64(len(data)), evidence.DefaultLimits)
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	return result
+}
+
+func TestSetClientLogoStoresReencodedImageUnencrypted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	root := t.TempDir()
+	ingested := samplePNGForLogo(t, 8, 6)
+
+	updated, err := s.SetClientLogo(ctx, c.ID, ingested, root)
+	if err != nil {
+		t.Fatalf("SetClientLogo: %v", err)
+	}
+	if updated.LogoPath == nil || updated.LogoMime == nil {
+		t.Fatalf("LogoPath/LogoMime = %v/%v, want both set", updated.LogoPath, updated.LogoMime)
+	}
+	if *updated.LogoMime != "image/png" {
+		t.Errorf("LogoMime = %q, want image/png", *updated.LogoMime)
+	}
+
+	onDisk, err := os.ReadFile(clientLogoFilePath(root, *updated.LogoPath))
+	if err != nil {
+		t.Fatalf("read stored logo: %v", err)
+	}
+	if !bytes.Equal(onDisk, ingested.Data) {
+		t.Error("stored logo bytes differ from the ingested bytes: unlike evidence, a logo is not encrypted")
+	}
+}
+
+func TestSetClientLogoReplacesPreviousFile(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	root := t.TempDir()
+
+	first, err := s.SetClientLogo(ctx, c.ID, samplePNGForLogo(t, 4, 4), root)
+	if err != nil {
+		t.Fatalf("first SetClientLogo: %v", err)
+	}
+	firstPath := clientLogoFilePath(root, *first.LogoPath)
+
+	second, err := s.SetClientLogo(ctx, c.ID, samplePNGForLogo(t, 5, 5), root)
+	if err != nil {
+		t.Fatalf("second SetClientLogo: %v", err)
+	}
+	if *second.LogoPath == *first.LogoPath {
+		t.Fatal("second logo reused the first's storage path")
+	}
+	if _, err := os.Stat(firstPath); !os.IsNotExist(err) {
+		t.Errorf("first logo file still on disk after replacement: %v", err)
+	}
+	if _, err := os.Stat(clientLogoFilePath(root, *second.LogoPath)); err != nil {
+		t.Errorf("second logo file missing: %v", err)
+	}
+}
+
+func TestDeleteClientLogoRemovesFileAndClearsFields(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	root := t.TempDir()
+	set, err := s.SetClientLogo(ctx, c.ID, samplePNGForLogo(t, 4, 4), root)
+	if err != nil {
+		t.Fatalf("SetClientLogo: %v", err)
+	}
+	fullPath := clientLogoFilePath(root, *set.LogoPath)
+
+	updated, err := s.DeleteClientLogo(ctx, c.ID, root)
+	if err != nil {
+		t.Fatalf("DeleteClientLogo: %v", err)
+	}
+	if updated.LogoPath != nil || updated.LogoMime != nil {
+		t.Errorf("LogoPath/LogoMime = %v/%v after delete, want both nil", updated.LogoPath, updated.LogoMime)
+	}
+	if _, err := os.Stat(fullPath); !os.IsNotExist(err) {
+		t.Errorf("logo file still on disk after DeleteClientLogo: %v", err)
+	}
+}
+
+func TestDeleteClientLogoNoOpWithoutOne(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+
+	updated, err := s.DeleteClientLogo(ctx, c.ID, t.TempDir())
+	if err != nil {
+		t.Fatalf("DeleteClientLogo on a client with no logo: %v", err)
+	}
+	if updated.ID != c.ID {
+		t.Errorf("DeleteClientLogo returned a different client: %+v", updated)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Engagement members
+// ---------------------------------------------------------------------------
+
+func insertRawPortalAccount(t *testing.T, s *Store, id, clientID string) {
+	t.Helper()
+	now := formatTime(time.Now().UTC())
+	_, err := s.db.ExecContext(context.Background(), `
+		INSERT INTO user_account (id, kind, client_id, email, display_name, password_hash, totp_enabled, is_active, created_at, updated_at)
+		VALUES (?, 'client', ?, ?, ?, 'x', 0, 1, ?, ?)`,
+		id, clientID, id+"@example.com", id, now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert raw portal account: %v", err)
+	}
+}
+
+func mustCreateInternalUser(t *testing.T, s *Store, email string) string {
+	t.Helper()
+	id, err := s.CreateInternalAccount(context.Background(), email, "Test User", domain.UserRolePentester,
+		"placeholder-hash", "token-hash-"+email, time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	return id
+}
+
+func TestListEngagementMembersEmptyByDefault(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	members, err := s.ListEngagementMembers(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("ListEngagementMembers: %v", err)
+	}
+	if len(members) != 0 {
+		t.Errorf("members = %+v, want none", members)
+	}
+}
+
+func TestSetEngagementMembersReplacesWholeList(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	alice := mustCreateInternalUser(t, s, "alice@example.com")
+	bob := mustCreateInternalUser(t, s, "bob@example.com")
+
+	members, err := s.SetEngagementMembers(ctx, e.ID, []string{alice})
+	if err != nil {
+		t.Fatalf("SetEngagementMembers: %v", err)
+	}
+	if len(members) != 1 || members[0].UserID != alice {
+		t.Fatalf("members = %+v, want just alice", members)
+	}
+	if members[0].DisplayName != "Test User" {
+		t.Errorf("DisplayName = %q, want it joined from user_account", members[0].DisplayName)
+	}
+
+	members, err = s.SetEngagementMembers(ctx, e.ID, []string{bob})
+	if err != nil {
+		t.Fatalf("SetEngagementMembers (replace): %v", err)
+	}
+	if len(members) != 1 || members[0].UserID != bob {
+		t.Fatalf("members after replace = %+v, want just bob (alice must be gone, not appended to)", members)
+	}
+}
+
+func TestSetEngagementMembersDedupesInput(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	alice := mustCreateInternalUser(t, s, "alice@example.com")
+
+	members, err := s.SetEngagementMembers(ctx, e.ID, []string{alice, alice, alice})
+	if err != nil {
+		t.Fatalf("SetEngagementMembers: %v", err)
+	}
+	if len(members) != 1 {
+		t.Fatalf("members = %+v, want exactly one row despite three duplicate ids", members)
+	}
+}
+
+func TestSetEngagementMembersRejectsUnknownUser(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	_, err := s.SetEngagementMembers(ctx, e.ID, []string{"does-not-exist"})
+	if !errors.Is(err, ErrUnknownMember) {
+		t.Errorf("SetEngagementMembers(unknown user) = %v, want ErrUnknownMember", err)
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM engagement_member WHERE engagement_id = ?`, e.ID); n != 0 {
+		t.Error("a member row was written despite the refusal")
+	}
+}
+
+func TestSetEngagementMembersRejectsPortalAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	insertRawPortalAccount(t, s, "portal-user-1", c.ID)
+
+	_, err := s.SetEngagementMembers(ctx, e.ID, []string{"portal-user-1"})
+	if !errors.Is(err, ErrUnknownMember) {
+		t.Errorf("SetEngagementMembers(portal account) = %v, want ErrUnknownMember", err)
+	}
+}
+
+func TestSetEngagementMembersEngagementNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	alice := mustCreateInternalUser(t, s, "alice@example.com")
+
+	_, err := s.SetEngagementMembers(ctx, "does-not-exist", []string{alice})
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetEngagementMembers(unknown engagement) = %v, want ErrNotFound", err)
 	}
 }

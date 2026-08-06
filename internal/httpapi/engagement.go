@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -27,11 +28,15 @@ func RegisterEngagementRoutes(r *Router, st *store.Store) {
 	r.HandleFunc("GET /clients/{clientId}", Authenticated(), getClientHandler(st))
 	r.HandleFunc("PATCH /clients/{clientId}", AdminOnly(), updateClientHandler(st))
 	r.HandleFunc("DELETE /clients/{clientId}", AdminOnly(), deleteClientHandler(st))
+	r.HandleFunc("GET /clients/{clientId}/contacts", Authenticated(), listClientContactsHandler(st))
+	r.HandleFunc("PUT /clients/{clientId}/contacts", AdminOnly(), replaceClientContactsHandler(st))
 
 	r.HandleFunc("GET /engagements", Authenticated(), listEngagementsHandler(st))
 	r.HandleFunc("POST /engagements", AdminOnly(), createEngagementHandler(st))
 	r.HandleFunc("GET /engagements/{engagementId}", Authenticated(), getEngagementHandler(st))
 	r.HandleFunc("PATCH /engagements/{engagementId}", AdminOnly(), updateEngagementHandler(st))
+	r.HandleFunc("GET /engagements/{engagementId}/members", Authenticated(), listEngagementMembersHandler(st))
+	r.HandleFunc("PUT /engagements/{engagementId}/members", AdminOnly(), replaceEngagementMembersHandler(st))
 
 	r.HandleFunc("GET /engagements/{engagementId}/assets", Authenticated(), listAssetsHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/assets", AdminOnly(), createAssetHandler(st))
@@ -58,7 +63,7 @@ func decodeJSON(r *http.Request, v any) error {
 // database failure -- goes through InternalError so its text never reaches the response body.
 func storeErrorProblem(ctx context.Context, err error) Problem {
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoClientLogo):
 		return NotFound("no such resource")
 	case errors.Is(err, store.ErrClientHasEngagements):
 		return Conflict("client still has engagements")
@@ -97,13 +102,13 @@ type clientResponse struct {
 	CreatedAt   string `json:"created_at"`
 }
 
-// newClientResponse converts c to the wire shape. HasLogo is unconditionally false: no store
-// method to check for an uploaded logo exists yet, that lands with the upload route itself in
-// task 5.12.
+// newClientResponse converts c to the wire shape. HasLogo reports only whether one is stored, per
+// the Client schema's own reasoning: the logo bytes themselves are served, not embedded, by
+// GET /clients/{clientId}/logo.
 func newClientResponse(c store.Client) clientResponse {
 	return clientResponse{
 		ID: c.ID, LegalName: c.LegalName, DisplayName: c.DisplayName, Notes: c.Notes,
-		HasLogo: false, IsActive: c.IsActive, CreatedAt: c.CreatedAt,
+		HasLogo: c.LogoPath != nil, IsActive: c.IsActive, CreatedAt: c.CreatedAt,
 	}
 }
 
@@ -276,6 +281,106 @@ func deleteClientHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Client contacts
+//
+// Task 5.12: authorisers appear on the cover of every report for this client's engagements, which
+// is why they are structured data rather than free text -- api/openapi.yaml's own words for it.
+// Reading follows GET /clients/{clientId}'s own authorization (both roles); replacing the whole
+// list is client management, admin only, same as create/update/delete above.
+// ---------------------------------------------------------------------------------------------
+
+// clientContactResponse is api/openapi.yaml's ClientContact schema.
+type clientContactResponse struct {
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Email        *string `json:"email"`
+	Phone        *string `json:"phone"`
+	Role         string  `json:"role"`
+	IsAuthorizer bool    `json:"is_authorizer"`
+}
+
+func newClientContactResponses(contacts []store.ClientContact) []clientContactResponse {
+	resp := make([]clientContactResponse, len(contacts))
+	for i, c := range contacts {
+		resp[i] = clientContactResponse{
+			ID: c.ID, Name: c.Name, Email: c.Email, Phone: c.Phone, Role: c.Role, IsAuthorizer: c.IsAuthorizer,
+		}
+	}
+	return resp
+}
+
+func listClientContactsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		clientID := r.PathValue("clientId")
+		if _, err := st.GetClient(r.Context(), clientID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		contacts, err := st.ListClientContacts(r.Context(), clientID)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newClientContactResponses(contacts))
+	}
+}
+
+type clientContactBody struct {
+	Name         string  `json:"name"`
+	Email        *string `json:"email"`
+	Phone        *string `json:"phone"`
+	Role         string  `json:"role"`
+	IsAuthorizer bool    `json:"is_authorizer"`
+}
+
+func replaceClientContactsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		clientID := r.PathValue("clientId")
+		if _, err := st.GetClient(r.Context(), clientID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body []clientContactBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		in := make([]store.ClientContactInput, len(body))
+		var errs []FieldError
+		for i, b := range body {
+			if b.Name == "" {
+				errs = append(errs, FieldError{Field: fmt.Sprintf("%d.name", i), Code: "required", Message: "name is required"})
+			}
+			in[i] = store.ClientContactInput{Name: b.Name, Email: b.Email, Phone: b.Phone, Role: b.Role, IsAuthorizer: b.IsAuthorizer}
+		}
+		if len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		contacts, err := st.ReplaceClientContacts(r.Context(), clientID, in)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newClientContactResponses(contacts))
 	}
 }
 
@@ -593,6 +698,91 @@ func updateEngagementHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, newEngagementResponse(updated))
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Engagement members
+//
+// Task 5.12: "o vínculo de pentester a engajamento não é cosmético... quem não é membro não vê o
+// engajamento." requireEngagement (above) is what actually enforces that, for every route that
+// takes an engagementId; these two routes are how the membership rows it reads get written and
+// read back. Assignment itself is admin only, the same reasoning as engagement management: a
+// pentester decides nothing about who else is on their own engagement.
+// ---------------------------------------------------------------------------------------------
+
+// engagementMemberResponse is api/openapi.yaml's EngagementMember schema.
+type engagementMemberResponse struct {
+	UserID      string `json:"user_id"`
+	DisplayName string `json:"display_name"`
+	AddedAt     string `json:"added_at"`
+}
+
+func newEngagementMemberResponses(members []store.EngagementMember) []engagementMemberResponse {
+	resp := make([]engagementMemberResponse, len(members))
+	for i, m := range members {
+		resp[i] = engagementMemberResponse{UserID: m.UserID, DisplayName: m.DisplayName, AddedAt: m.AddedAt}
+	}
+	return resp
+}
+
+func listEngagementMembersHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		members, err := st.ListEngagementMembers(r.Context(), engagementID)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newEngagementMemberResponses(members))
+	}
+}
+
+func replaceEngagementMembersHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body struct {
+			UserIDs []string `json:"user_ids"`
+		}
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		members, err := st.SetEngagementMembers(r.Context(), engagementID, body.UserIDs)
+		if err != nil {
+			if errors.Is(err, store.ErrUnknownMember) {
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "user_ids", Code: "invalid", Message: "one or more user_ids do not name an active internal account"},
+				}))
+				return
+			}
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newEngagementMemberResponses(members))
 	}
 }
 

@@ -311,3 +311,45 @@ func TestResetSecondFactorDeactivatesClearsAndIssuesNewToken(t *testing.T) {
 		t.Errorf("expiresAt = %v, want %v", gotExpiresAt, newExpiresAt)
 	}
 }
+
+func TestGetAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester,
+		"placeholder-hash", "token-hash-1", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+
+	got, err := s.GetAccount(ctx, id)
+	if err != nil {
+		t.Fatalf("GetAccount: %v", err)
+	}
+	if got.ID != id || got.Email != "alice@example.com" || got.Role != domain.UserRolePentester {
+		t.Errorf("GetAccount = %+v, want id=%q email=alice@example.com role=pentester", got, id)
+	}
+	if got.IsActive {
+		t.Error("IsActive = true for a freshly invited account, want false until enrolment completes")
+	}
+}
+
+func TestGetAccountNotFound(t *testing.T) {
+	if _, err := newTestStoreWithSchema(t).GetAccount(context.Background(), "does-not-exist"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetAccount(bogus) = %v, want ErrNotFound", err)
+	}
+}
+
+// TestGetAccountExcludesPortalAccounts mirrors ListAccounts' own scope: /users is the internal
+// account roster, per this task's own instruction ("reaproveitando o serviço da tarefa 4.6," which
+// never touches kind = 'client' at all). A portal account id must read as not found here, not as a
+// different kind of account.
+func TestGetAccountExcludesPortalAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	insertRawPortalAccount(t, s, "portal-user-1", c.ID)
+
+	if _, err := s.GetAccount(ctx, "portal-user-1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetAccount(portal account) = %v, want ErrNotFound", err)
+	}
+}
