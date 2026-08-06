@@ -1,0 +1,242 @@
+package httpapi
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/mentesan/peart/internal/domain"
+)
+
+// completeFindingBody is a findingBody with every field docs/prd.md section 4.2 marks Obrigatório
+// filled in -- the shape Publish's own snapshot.Validate() requires before it will create a
+// revision. See internal/store/publish_test.go's completeFindingInput, the store-level equivalent.
+func completeFindingBody(assetID string) findingBody {
+	return findingBody{
+		AssetID:              assetID,
+		Title:                "SQL injection in login",
+		Severity:             string(domain.SeverityCritical),
+		ExecutiveSummary:     "The login endpoint is vulnerable to SQL injection.",
+		TechnicalDescription: "The password parameter is concatenated directly into the query.",
+		Recommendation:       "Use parameterized queries throughout.",
+	}
+}
+
+// TestFindingPublishFullCycleViaHTTP is the round trip the task names directly: create, publish,
+// edit, confirm a read through the published revision still shows the previous content, publish
+// again, confirm the changed fields. It is the one test in this file that walks every route
+// task 5.7 adds, in the order a pentester would actually use them.
+func TestFindingPublishFullCycleViaHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	// Create.
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+	if created.PublicationState != string(domain.PublicationDraft) {
+		t.Fatalf("PublicationState = %q before any publish, want draft", created.PublicationState)
+	}
+	if created.PublishedRevision != nil {
+		t.Fatalf("PublishedRevision = %+v before any publish, want nil", created.PublishedRevision)
+	}
+
+	// Publish: first revision.
+	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, map[string]any{"note": "initial publication"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first publish status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	firstPublish := decodeBody[publishResponse](t, rec)
+	if firstPublish.Unchanged {
+		t.Error("first publish reported Unchanged = true, want false: this is the first revision")
+	}
+	if firstPublish.Revision.Number != 1 {
+		t.Errorf("first Revision.Number = %d, want 1", firstPublish.Revision.Number)
+	}
+	if len(firstPublish.ChangedFields) != 0 {
+		t.Errorf("first publish ChangedFields = %v, want empty: nothing to diff against yet", firstPublish.ChangedFields)
+	}
+	if firstPublish.Revision.Note != "initial publication" {
+		t.Errorf("Revision.Note = %q, want %q", firstPublish.Revision.Note, "initial publication")
+	}
+
+	// Edit the working copy without republishing.
+	rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin, map[string]any{"title": "SQL injection in login (confirmed)"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	edited := decodeBody[findingResponse](t, rec)
+	if edited.PublicationState != string(domain.PublicationPublishedWithPendingChanges) {
+		t.Errorf("PublicationState = %q after an unpublished edit, want published_with_pending_changes", edited.PublicationState)
+	}
+	if edited.Title != "SQL injection in login (confirmed)" {
+		t.Errorf("working copy Title = %q, want the edited value", edited.Title)
+	}
+
+	// The public read (store.GetPublishedSnapshot, the function docs/adr/0006 names as the only one
+	// the portal ever reads through) must still show the previous title: publishing is what moves
+	// this pointer, not editing the working copy.
+	stillPublished, err := st.GetPublishedSnapshot(t.Context(), e.ID, created.ID)
+	if err != nil {
+		t.Fatalf("GetPublishedSnapshot: %v", err)
+	}
+	if stillPublished.Title != "SQL injection in login" {
+		t.Errorf("GetPublishedSnapshot title = %q while an edit is pending, want the original %q",
+			stillPublished.Title, "SQL injection in login")
+	}
+
+	// Publish again: second revision, only title changed.
+	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second publish status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	secondPublish := decodeBody[publishResponse](t, rec)
+	if secondPublish.Unchanged {
+		t.Error("second publish reported Unchanged = true, want false: the title changed")
+	}
+	if secondPublish.Revision.Number != 2 {
+		t.Errorf("second Revision.Number = %d, want 2", secondPublish.Revision.Number)
+	}
+	if len(secondPublish.ChangedFields) != 1 || secondPublish.ChangedFields[0] != "title" {
+		t.Errorf("second publish ChangedFields = %v, want [title]", secondPublish.ChangedFields)
+	}
+
+	// Now the public read reflects the newly published content.
+	nowPublished, err := st.GetPublishedSnapshot(t.Context(), e.ID, created.ID)
+	if err != nil {
+		t.Fatalf("GetPublishedSnapshot: %v", err)
+	}
+	if nowPublished.Title != "SQL injection in login (confirmed)" {
+		t.Errorf("GetPublishedSnapshot title after the second publish = %q, want the confirmed title", nowPublished.Title)
+	}
+
+	// List revisions: newest first.
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/revisions", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list revisions status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	revisions := decodeBody[[]findingRevisionResponse](t, rec)
+	if len(revisions) != 2 || revisions[0].Number != 2 || revisions[1].Number != 1 {
+		t.Fatalf("revisions = %+v, want [number 2, number 1]", revisions)
+	}
+
+	// Diff revision 2 against its predecessor.
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/revisions/2/diff", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("diff status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	diff := decodeBody[revisionDiffResponse](t, rec)
+	if diff.FromNumber != 1 || diff.ToNumber != 2 {
+		t.Errorf("diff numbers = %d -> %d, want 1 -> 2", diff.FromNumber, diff.ToNumber)
+	}
+	if len(diff.ChangedFields) != 1 || diff.ChangedFields[0] != "title" {
+		t.Errorf("diff ChangedFields = %v, want [title]", diff.ChangedFields)
+	}
+
+	// The Finding response's own published_revision now names the second revision.
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID, &admin, nil)
+	final := decodeBody[findingResponse](t, rec)
+	if final.PublishedRevision == nil || final.PublishedRevision.Number != 2 {
+		t.Fatalf("PublishedRevision = %+v, want number 2", final.PublishedRevision)
+	}
+	if final.PublicationState != string(domain.PublicationPublished) {
+		t.Errorf("PublicationState = %q, want published: the pending edit was just published", final.PublicationState)
+	}
+}
+
+func TestPublishFirstRevisionDiffHasNoPredecessor(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+	doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/revisions/1/diff", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	diff := decodeBody[revisionDiffResponse](t, rec)
+	if diff.FromNumber != 0 || diff.ToNumber != 1 {
+		t.Errorf("diff numbers = %d -> %d, want 0 -> 1", diff.FromNumber, diff.ToNumber)
+	}
+	if len(diff.ChangedFields) != 0 {
+		t.Errorf("ChangedFields = %v, want empty: no predecessor to diff against", diff.ChangedFields)
+	}
+}
+
+func TestPublishTwiceWithoutEditingReportsUnchanged(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+	doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+
+	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	second := decodeBody[publishResponse](t, rec)
+	if !second.Unchanged {
+		t.Error("Unchanged = false, want true: nothing was edited between the two publishes")
+	}
+	if second.Revision.Number != 1 {
+		t.Errorf("Revision.Number = %d, want 1: no new revision should have been created", second.Revision.Number)
+	}
+}
+
+func TestPublishRefusedWithIncompleteFindingCreatesNoRevision(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	body := completeFindingBody(a.ID)
+	body.ExecutiveSummary = ""
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, body)
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/revisions", &admin, nil)
+	revisions := decodeBody[[]findingRevisionResponse](t, rec)
+	if len(revisions) != 0 {
+		t.Errorf("revisions = %+v, want none: the refused publish must not create one", revisions)
+	}
+}
+
+func TestPublishNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("publish status = %d, want 404", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/revisions", &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("list revisions status = %d, want 404", rec.Code)
+	}
+}

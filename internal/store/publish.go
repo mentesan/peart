@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -208,6 +209,95 @@ func scanFindingRevisionByID(ctx context.Context, q querier, id string) (Finding
 	}
 	if err := json.Unmarshal([]byte(snapshotJSON), &rev.Snapshot); err != nil {
 		return FindingRevision{}, fmt.Errorf("decode snapshot of finding revision %s: %w", id, err)
+	}
+	return rev, nil
+}
+
+// ListFindingRevisions returns every FindingRevision of findingID, scoped to engagementID with the
+// same belonging check GetFinding applies, newest first -- api/openapi.yaml's own ordering for
+// GET /findings/{findingId}/revisions.
+func (s *Store) ListFindingRevisions(ctx context.Context, engagementID, findingID string) ([]FindingRevision, error) {
+	if err := requireFindingInEngagement(ctx, s.db, engagementID, findingID); err != nil {
+		return nil, fmt.Errorf("store: list revisions of finding %s in engagement %s: %w", findingID, engagementID, err)
+	}
+	revs, err := listFindingRevisions(ctx, s.db, findingID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list revisions of finding %s in engagement %s: %w", findingID, engagementID, err)
+	}
+	return revs, nil
+}
+
+func listFindingRevisions(ctx context.Context, q querier, findingID string) (revs []FindingRevision, err error) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT id, finding_id, number, snapshot, content_hash, note, created_by, created_at
+		FROM finding_revision WHERE finding_id = ? ORDER BY number DESC`, findingID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, rows.Close())
+	}()
+
+	for rows.Next() {
+		var rev FindingRevision
+		var snapshotJSON string
+		if err := rows.Scan(&rev.ID, &rev.FindingID, &rev.Number, &snapshotJSON, &rev.ContentHash, &rev.Note, &rev.CreatedBy, &rev.CreatedAt); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(snapshotJSON), &rev.Snapshot); err != nil {
+			return nil, err
+		}
+		revs = append(revs, rev)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return revs, nil
+}
+
+// GetFindingRevisionByNumber returns the FindingRevision numbered number, of findingID, scoped to
+// engagementID with the same belonging check GetFinding applies. ErrNotFound covers both "no such
+// finding" and "no revision with this number exists yet."
+func (s *Store) GetFindingRevisionByNumber(ctx context.Context, engagementID, findingID string, number int) (FindingRevision, error) {
+	if err := requireFindingInEngagement(ctx, s.db, engagementID, findingID); err != nil {
+		return FindingRevision{}, fmt.Errorf(
+			"store: get revision %d of finding %s in engagement %s: %w", number, findingID, engagementID, err)
+	}
+	rev, err := scanFindingRevisionByNumber(ctx, s.db, findingID, number)
+	if err != nil {
+		return FindingRevision{}, fmt.Errorf(
+			"store: get revision %d of finding %s in engagement %s: %w", number, findingID, engagementID, err)
+	}
+	return rev, nil
+}
+
+func scanFindingRevisionByNumber(ctx context.Context, q querier, findingID string, number int) (FindingRevision, error) {
+	var rev FindingRevision
+	var snapshotJSON string
+	err := q.QueryRowContext(ctx, `
+		SELECT id, finding_id, number, snapshot, content_hash, note, created_by, created_at
+		FROM finding_revision WHERE finding_id = ? AND number = ?`, findingID, number,
+	).Scan(&rev.ID, &rev.FindingID, &rev.Number, &snapshotJSON, &rev.ContentHash, &rev.Note, &rev.CreatedBy, &rev.CreatedAt)
+	if err != nil {
+		return FindingRevision{}, wrapNotFound(err)
+	}
+	if err := json.Unmarshal([]byte(snapshotJSON), &rev.Snapshot); err != nil {
+		return FindingRevision{}, fmt.Errorf("decode snapshot of finding revision %d of finding %s: %w", number, findingID, err)
+	}
+	return rev, nil
+}
+
+// GetFindingRevisionByID returns the FindingRevision identified by id, with no engagement scope
+// parameter at all -- the one deliberate exception in this file, mirroring FindingEngagementID's in
+// finding.go. It exists only so a caller that already holds a scope-checked Finding can resolve the
+// single revision named by that Finding's own PublishedRevisionID (internal/httpapi's
+// published_revision field on the Finding response); id must never come from anywhere else,
+// especially not a client-supplied path or query parameter, since nothing here re-validates which
+// engagement the resulting revision's finding belongs to.
+func (s *Store) GetFindingRevisionByID(ctx context.Context, id string) (FindingRevision, error) {
+	rev, err := scanFindingRevisionByID(ctx, s.db, id)
+	if err != nil {
+		return FindingRevision{}, fmt.Errorf("store: get finding revision %s: %w", id, err)
 	}
 	return rev, nil
 }

@@ -430,3 +430,104 @@ func TestUpdateFindingPendingChangesFollowsPublicationState(t *testing.T) {
 		t.Error("editing a published finding did not set HasPendingChanges = true")
 	}
 }
+
+func TestListFindingRevisionsNewestFirst(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	if _, err := s.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("first Publish: %v", err)
+	}
+	edited := completeFindingInput(a.ID)
+	edited.Title = "Second title"
+	if _, err := s.UpdateFinding(ctx, e.ID, f.ID, edited); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("second Publish: %v", err)
+	}
+
+	revs, err := s.ListFindingRevisions(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("ListFindingRevisions: %v", err)
+	}
+	if len(revs) != 2 || revs[0].Number != 2 || revs[1].Number != 1 {
+		numbers := make([]int, len(revs))
+		for i, r := range revs {
+			numbers[i] = r.Number
+		}
+		t.Fatalf("revision numbers = %v, want [2, 1] (newest first)", numbers)
+	}
+}
+
+func TestListFindingRevisionsWrongEngagementScope(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e1.ID)
+	f := mustCreateCompleteFinding(t, s, e1.ID, a.ID)
+	if _, err := s.Publish(ctx, e1.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	_, err := s.ListFindingRevisions(ctx, e2.ID, f.ID)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("ListFindingRevisions with the wrong engagement scope = %v, want ErrNotFound", err)
+	}
+}
+
+func TestGetFindingRevisionByNumber(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	first, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	got, err := s.GetFindingRevisionByNumber(ctx, e.ID, f.ID, 1)
+	if err != nil {
+		t.Fatalf("GetFindingRevisionByNumber: %v", err)
+	}
+	if got.ID != first.Revision.ID {
+		t.Errorf("GetFindingRevisionByNumber(1) = %+v, want %+v", got, first.Revision)
+	}
+
+	if _, err := s.GetFindingRevisionByNumber(ctx, e.ID, f.ID, 2); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetFindingRevisionByNumber(2) on a finding with only one revision = %v, want ErrNotFound", err)
+	}
+}
+
+func TestGetFindingRevisionByID(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	published, err := s.Publish(ctx, e.ID, f.ID, "a note", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	got, err := s.GetFindingRevisionByID(ctx, published.Revision.ID)
+	if err != nil {
+		t.Fatalf("GetFindingRevisionByID: %v", err)
+	}
+	if got.Note != "a note" || got.Number != 1 {
+		t.Errorf("GetFindingRevisionByID = %+v, want Note=%q Number=1", got, "a note")
+	}
+
+	if _, err := s.GetFindingRevisionByID(ctx, "does-not-exist"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetFindingRevisionByID(bogus) = %v, want ErrNotFound", err)
+	}
+}

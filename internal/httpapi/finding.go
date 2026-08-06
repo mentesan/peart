@@ -102,12 +102,14 @@ type findingResponse struct {
 	LibraryItemID         *string                 `json:"library_item_id"`
 	LibraryItemVersion    *int                    `json:"library_item_version"`
 	Mappings              []domain.FindingMapping `json:"mappings"`
-	// PublishedRevision is always nil today: nothing can populate finding.published_revision_id
-	// until task 5.7 (Publish) exists. Left as a documented gap rather than a store.FindingRevision
-	// reader built ahead of the task that owns finding_revision.
+	// PublishedRevision is nil until the finding has ever been published (f.PublishedRevisionID ==
+	// nil); populated in newFindingResponse via store.GetFindingRevisionByID once task 5.7 (Publish)
+	// gives that a real row to read.
 	PublishedRevision *findingRevisionResponse `json:"published_revision,omitempty"`
 }
 
+// findingRevisionResponse is api/openapi.yaml's FindingRevision schema, shared by the Finding
+// response's published_revision field and every route in publish.go that returns a revision.
 type findingRevisionResponse struct {
 	ID          string `json:"id"`
 	Number      int    `json:"number"`
@@ -115,6 +117,17 @@ type findingRevisionResponse struct {
 	Note        string `json:"note"`
 	CreatedBy   string `json:"created_by"`
 	CreatedAt   string `json:"created_at"`
+}
+
+func newFindingRevisionResponse(rev store.FindingRevision) findingRevisionResponse {
+	var createdBy string
+	if rev.CreatedBy != nil {
+		createdBy = *rev.CreatedBy
+	}
+	return findingRevisionResponse{
+		ID: rev.ID, Number: rev.Number, ContentHash: rev.ContentHash, Note: rev.Note,
+		CreatedBy: createdBy, CreatedAt: rev.CreatedAt,
+	}
 }
 
 // isOverdue mirrors listFindingIDs' own SQL "overdue" predicate in store/finding.go: past
@@ -181,6 +194,17 @@ func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (
 	if mappings == nil {
 		mappings = []domain.FindingMapping{}
 	}
+
+	var publishedRevision *findingRevisionResponse
+	if f.PublishedRevisionID != nil {
+		rev, err := st.GetFindingRevisionByID(ctx, *f.PublishedRevisionID)
+		if err != nil {
+			return findingResponse{}, err
+		}
+		resp := newFindingRevisionResponse(rev)
+		publishedRevision = &resp
+	}
+
 	return findingResponse{
 		findingSummaryResponse: summary,
 		EngagementID:           f.EngagementID,
@@ -201,6 +225,7 @@ func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (
 		LibraryItemID:          f.LibraryItemID,
 		LibraryItemVersion:     f.LibraryItemVersion,
 		Mappings:               mappings,
+		PublishedRevision:      publishedRevision,
 	}, nil
 }
 

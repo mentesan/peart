@@ -36,6 +36,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	r := NewRouter()
 	RegisterEngagementRoutes(r, st)
 	RegisterFindingRoutes(r, st)
+	RegisterPublishRoutes(r, st)
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)
