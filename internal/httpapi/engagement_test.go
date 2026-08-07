@@ -53,6 +53,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	RegisterPublishRoutes(r, st, master, evidenceRoot, t.TempDir())
 	RegisterRetestRoutes(r, st)
 	RegisterCoverageRoutes(r, st)
+	RegisterFrameworkRoutes(r, st)
 	RegisterEvidenceRoutes(r, st, master, evidenceRoot, evidence.DefaultLimits)
 	RegisterUserRoutes(r, st)
 	RegisterClientLogoRoutes(r, st, t.TempDir(), evidence.DefaultLimits)

@@ -92,6 +92,23 @@ func TestSetCoverage(t *testing.T) {
 	if got != cov {
 		t.Errorf("GetCoverage = %+v, want %+v", got, cov)
 	}
+
+	byID, err := s.GetCoverageByID(ctx, cov.ID)
+	if err != nil {
+		t.Fatalf("GetCoverageByID: %v", err)
+	}
+	if byID != cov {
+		t.Errorf("GetCoverageByID = %+v, want %+v", byID, cov)
+	}
+}
+
+func TestGetCoverageByIDNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	if _, err := s.GetCoverageByID(ctx, "does-not-exist"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetCoverageByID(does-not-exist) error = %v, want ErrNotFound", err)
+	}
 }
 
 func TestSetCoverageOverwritesEvenAPreviousManualChoice(t *testing.T) {

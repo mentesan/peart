@@ -254,6 +254,27 @@ func (s *Store) GetCoverage(ctx context.Context, engagementID, assetID, testCase
 	return c, nil
 }
 
+// GetCoverageByID returns the Coverage row identified by id, with no engagement scope of its own to
+// check against: id is a real primary key, not a client-supplied compound lookup the way
+// (assetID, testCaseID) is for GetCoverage, so there is nothing to confirm belongs to anything else.
+// PATCH /coverage/{coverageId} (internal/httpapi) is what does the actual scope check, by reading
+// EngagementID off the row this returns and confirming the actor may see that engagement, the same
+// negation-by-default shape requireFinding uses for /findings/{findingId}.
+func (s *Store) GetCoverageByID(ctx context.Context, id string) (Coverage, error) {
+	var c Coverage
+	err := s.db.QueryRowContext(ctx, `
+		SELECT c.id, c.engagement_id, c.asset_id, c.test_case_id, tc.code, tc.category_id,
+		       c.status, c.reason, c.origin, c.updated_by, c.updated_at
+		FROM coverage c JOIN test_case tc ON tc.id = c.test_case_id
+		WHERE c.id = ?`, id,
+	).Scan(&c.ID, &c.EngagementID, &c.AssetID, &c.TestCaseID, &c.TestCaseCode, &c.CategoryID,
+		&c.Status, &c.Reason, &c.Origin, &c.UpdatedBy, &c.UpdatedAt)
+	if err != nil {
+		return Coverage{}, fmt.Errorf("store: get coverage %s: %w", id, wrapNotFound(err))
+	}
+	return c, nil
+}
+
 // CoverageFilter narrows ListCoverage. A zero value matches every Coverage row of the engagement.
 type CoverageFilter struct {
 	AssetID     string

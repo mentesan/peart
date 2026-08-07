@@ -1,0 +1,134 @@
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestListEngagementFrameworksReturnsOnlyAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	insertRawFramework(t, s, "fw1")
+	insertRawCategory(t, s, "cat1", "fw1")
+	insertRawTestCase(t, s, "tc1", "fw1", "cat1", true)
+	insertRawTestCase(t, s, "tc2", "fw1", "cat1", true)
+	// An inactive test case must not count toward TestCaseCount.
+	insertRawTestCase(t, s, "tc3", "fw1", "cat1", false)
+
+	before, err := s.ListEngagementFrameworks(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("ListEngagementFrameworks before adoption: %v", err)
+	}
+	if len(before) != 0 {
+		t.Fatalf("ListEngagementFrameworks before adoption = %+v, want none: nothing has adopted fw1 yet", before)
+	}
+
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO engagement_framework (engagement_id, framework_id, position) VALUES (?, 'fw1', 0)`, e.ID,
+	); err != nil {
+		t.Fatalf("adopt fw1: %v", err)
+	}
+
+	after, err := s.ListEngagementFrameworks(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("ListEngagementFrameworks after adoption: %v", err)
+	}
+	if len(after) != 1 {
+		t.Fatalf("ListEngagementFrameworks after adoption = %+v, want exactly fw1", after)
+	}
+	if after[0].ID != "fw1" {
+		t.Errorf("ID = %q, want fw1", after[0].ID)
+	}
+	if after[0].TestCaseCount != 2 {
+		t.Errorf("TestCaseCount = %d, want 2 (the inactive test case must not count)", after[0].TestCaseCount)
+	}
+}
+
+func TestListTestCasesExcludesInactiveAndDenormalisesCategoryName(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	insertRawFramework(t, s, "fw1")
+	insertRawCategory(t, s, "cat1", "fw1")
+	insertRawTestCase(t, s, "tc1", "fw1", "cat1", true)
+	insertRawTestCase(t, s, "tc2", "fw1", "cat1", false)
+
+	cases, err := s.ListTestCases(ctx, "fw1", "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	if len(cases) != 1 {
+		t.Fatalf("ListTestCases = %+v, want only the active test case", cases)
+	}
+	if cases[0].ID != "tc1" {
+		t.Errorf("ID = %q, want tc1", cases[0].ID)
+	}
+	// insertRawCategory names a category's own id as its name too, so this is directly comparable.
+	if cases[0].CategoryName != "cat1" {
+		t.Errorf("CategoryName = %q, want cat1", cases[0].CategoryName)
+	}
+}
+
+func TestListTestCasesPaginatesByID(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	_, testCaseIDs := mustSetUpCategory(t, s, 3)
+
+	firstPage, err := s.ListTestCases(ctx, "fw1", "", 2)
+	if err != nil {
+		t.Fatalf("ListTestCases first page: %v", err)
+	}
+	if len(firstPage) != 2 {
+		t.Fatalf("first page = %+v, want 2 rows", firstPage)
+	}
+
+	secondPage, err := s.ListTestCases(ctx, "fw1", firstPage[len(firstPage)-1].ID, 2)
+	if err != nil {
+		t.Fatalf("ListTestCases second page: %v", err)
+	}
+	if len(secondPage) != 1 {
+		t.Fatalf("second page = %+v, want the one remaining row", secondPage)
+	}
+
+	seen := map[string]bool{}
+	for _, tc := range append(firstPage, secondPage...) {
+		seen[tc.ID] = true
+	}
+	for _, id := range testCaseIDs {
+		if !seen[id] {
+			t.Errorf("test case %s never appeared across both pages", id)
+		}
+	}
+}
+
+func TestListTestCasesOnlyThisFramework(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	insertRawFramework(t, s, "fw1")
+	insertRawCategory(t, s, "cat1", "fw1")
+	insertRawTestCase(t, s, "tc1", "fw1", "cat1", true)
+
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO framework (id, slug, name, family, created_at, updated_at)
+		VALUES ('fw2', 'fw2', 'fw2', 'fw2', ?, ?)`, now, now,
+	); err != nil {
+		t.Fatalf("insert raw framework fw2: %v", err)
+	}
+	insertRawCategory(t, s, "cat2", "fw2")
+	insertRawTestCase(t, s, "tc2", "fw2", "cat2", true)
+
+	cases, err := s.ListTestCases(ctx, "fw1", "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	if len(cases) != 1 || cases[0].ID != "tc1" {
+		t.Fatalf("ListTestCases(fw1) = %+v, want just tc1", cases)
+	}
+}

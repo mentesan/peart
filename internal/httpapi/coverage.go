@@ -8,17 +8,17 @@ import (
 	"github.com/mentesan/peart/internal/store"
 )
 
-// RegisterCoverageRoutes registers task 5.9's two routes: list coverage rows and apply a status to
-// a whole category in one bulk action. Authenticated() for both roles, gated by requireEngagement:
-// docs/prd.md lists "cobertura" directly among what a pentester may do in an engagement it is
-// linked to, the same grant finding, publish and retest routes already rely on.
-//
-// PATCH /coverage/{coverageId} (set a single row) is in api/openapi.yaml but out of this task's
-// scope, which names only listing and the bulk action; store.SetCoverage already exists to back it
-// whenever that route is built.
+// RegisterCoverageRoutes registers task 5.9's two routes -- list coverage rows and apply a status to
+// a whole category in one bulk action -- plus PATCH /coverage/{coverageId} (set a single row), added
+// for task 8.9's coverage matrix page once that page's own per-row Salvar action needed it.
+// Authenticated() for both roles, gated by requireEngagement or, for the single-row route,
+// requireFinding's own "resolve the owning engagement from the resource, then check the actor can
+// see it" shape: docs/prd.md lists "cobertura" directly among what a pentester may do in an
+// engagement it is linked to, the same grant finding, publish and retest routes already rely on.
 func RegisterCoverageRoutes(r *Router, st *store.Store) {
 	r.HandleFunc("GET /engagements/{engagementId}/coverage", Authenticated(), listCoverageHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/coverage/bulk", Authenticated(), bulkSetCoverageHandler(st))
+	r.HandleFunc("PATCH /coverage/{coverageId}", Authenticated(), updateCoverageHandler(st))
 }
 
 // coverageResponse is api/openapi.yaml's Coverage schema.
@@ -172,5 +172,76 @@ func bulkSetCoverageHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		writeJSON(w, http.StatusOK, newBulkCoverageResponse(result))
+	}
+}
+
+// coveragePatchBody is PATCH /coverage/{coverageId}'s request body: both fields optional, merged
+// onto the current row -- the same "absent means unchanged" shape findingPatch (finding.go) uses,
+// necessary here because docs/ux-flows.md section 7's per-item adjustment can touch just the status
+// (when the new status needs no reason) without the caller having to restate whatever reason, if
+// any, the row already carried.
+type coveragePatchBody struct {
+	Status *string `json:"status"`
+	Reason *string `json:"reason"`
+}
+
+// updateCoverageHandler sets origin to manual by resolving coverageId to its current row (for
+// EngagementID, AssetID and TestCaseID -- none of which the route's own path carries) and calling
+// SetCoverage, the same store method the docs already describe as "protects the row from later bulk
+// actions": there is no separate write path here, only the lookup PATCH's id-only address needs
+// that a bulk or list call, both scoped by engagementId in the path already, does not.
+func updateCoverageHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		coverageID := r.PathValue("coverageId")
+		current, err := st.GetCoverageByID(r.Context(), coverageID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		if !actor.CanSeeEngagement(r.Context(), current.EngagementID) {
+			WriteProblem(w, storeErrorProblem(r.Context(), store.ErrNotFound))
+			return
+		}
+
+		var body coveragePatchBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		in := store.CoverageInput{Status: current.Status, Reason: current.Reason}
+		if body.Status != nil {
+			status, err := domain.ParseCoverageStatus(*body.Status)
+			if err != nil {
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "status", Code: "invalid", Message: "status is not a recognized value"},
+				}))
+				return
+			}
+			in.Status = status
+		}
+		if body.Reason != nil {
+			in.Reason = *body.Reason
+		}
+
+		userID := actor.UserID
+		updated, err := st.SetCoverage(r.Context(), current.EngagementID, current.AssetID, current.TestCaseID, in, &userID)
+		if err != nil {
+			if errors.Is(err, store.ErrCoverageReasonRequired) {
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "reason", Code: "required", Message: "reason is required when status is not_tested or not_applicable"},
+				}))
+				return
+			}
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		writeJSON(w, http.StatusOK, newCoverageResponse(updated))
 	}
 }

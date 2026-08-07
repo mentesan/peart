@@ -182,3 +182,33 @@ func TestBulkSetCoverageNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 		t.Fatalf("status = %d, want 404", rec.Code)
 	}
 }
+
+// ---------------------------------------------------------------------------------------------
+// Update a single coverage row
+// ---------------------------------------------------------------------------------------------
+
+// TestUpdateCoverageNotFound is the not-found half of updateCoverageHandler: internal/store has no
+// way to create a real coverage row here without a test case, which (internal/store/framework.go's
+// own doc comment) has no exported creation path outside a real catalogue import. The full
+// happy path -- a real row set, validated, and origin becoming manual -- is proven end to end by
+// internal/webtest's coverage matrix browser tests, which do have a way to seed one.
+func TestUpdateCoverageNotFound(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPatch, "/coverage/does-not-exist", &admin, coveragePatchBody{})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUpdateCoverageRequiresAuthentication(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+
+	rec := doRequest(t, mux, http.MethodPatch, "/coverage/some-id", nil, coveragePatchBody{})
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
