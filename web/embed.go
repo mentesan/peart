@@ -13,5 +13,5 @@ import "embed"
 // http.FileServerFS(FS) resolves a request path against it the same way it would against a real
 // directory, index.html included for a request to "/".
 //
-//go:embed index.html components.html shell.css tokens.css components.css js vendor
+//go:embed index.html components.html findings.html shell.css tokens.css components.css js vendor
 var FS embed.FS

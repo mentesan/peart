@@ -108,3 +108,73 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
+
+/* Filter bar and data table: task 8.6's own additions, generic enough for any future list page
+ * (coverage, reports, audit log) to reuse without a page-specific stylesheet. */
+
+.peart-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+  align-items: flex-start;
+  margin-bottom: var(--space-6);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.peart-filter-bar fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.peart-filter-bar legend,
+.peart-filter-bar label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.peart-filter-bar > label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.peart-filter-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 400;
+}
+
+.peart-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.peart-table th,
+.peart-table td {
+  text-align: left;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.peart-table th {
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.peart-table tbody tr:hover {
+  background: var(--color-surface);
+}
+
+.peart-row--overdue td:first-child {
+  border-left: 3px solid var(--color-severity-high);
+}
