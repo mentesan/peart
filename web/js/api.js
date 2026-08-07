@@ -1,0 +1,1413 @@
+// @ts-check
+
+/**
+ * PEART internal API client (api/openapi.yaml). Every page under web/ that needs server data goes
+ * through this module and nothing else: the file's own doc comment there says the interface
+ * consumes this API exclusively, which is the only practical guarantee that the contract is
+ * complete. If a page needs data no function here can produce, the fix is a new endpoint in
+ * api/openapi.yaml and a new function here, never a bespoke fetch() call from inside a page.
+ *
+ * Three cross-cutting concerns are handled once, in fetchRaw and buildApiError below, and nowhere
+ * else in this file: every problem+json error response becomes the same ApiError shape, every
+ * state-changing request carries the CSRF header, and every cursor-paginated list is an async
+ * generator that fetches pages internally so a page component never reads or constructs a cursor.
+ * The low-level request/fetchRaw/paginate helpers are deliberately not exported: exporting a
+ * generic "call this arbitrary path" escape hatch would let a page reach an endpoint this module
+ * has no named function for, exactly the private shortcut the module doc comment above rules out.
+ */
+
+const BASE_PATH = "/api/v1";
+
+// Must match internal/httpapi/middleware.go's csrfCookieName and csrfHeaderName exactly: this is
+// the browser-side half of the same double-submit check, not a second, independent mechanism.
+const CSRF_COOKIE_NAME = "peart_csrf";
+const CSRF_HEADER_NAME = "X-CSRF-Token";
+
+// ---------------------------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @typedef {Object} FieldError
+ * @property {string} [field]
+ * @property {string} [code]
+ * @property {string} [message]
+ */
+
+/**
+ * @typedef {Object} Problem RFC 9457 problem detail: this API's single error shape.
+ * @property {string} [type]
+ * @property {string} [title]
+ * @property {number} status
+ * @property {string} [detail] Never leaks a file path, version or other internal detail.
+ * @property {string} [instance]
+ * @property {FieldError[]} [errors] Field level detail for a validation failure.
+ */
+
+/**
+ * ApiError is the one shape every rejected call from this module throws, whether the server sent a
+ * well-formed application/problem+json body or the response could not be parsed as one at all (a
+ * proxy error page, a dropped connection mid-response). A page only ever needs to handle this one
+ * type, never a per-endpoint error shape.
+ */
+export class ApiError extends Error {
+  /** @param {Problem} problem */
+  constructor(problem) {
+    super(problem.detail || problem.title || `Request failed with status ${problem.status}`);
+    this.name = "ApiError";
+    this.status = problem.status;
+    this.type = problem.type ?? "";
+    this.title = problem.title ?? "";
+    this.detail = problem.detail ?? "";
+    this.instance = problem.instance ?? "";
+    this.errors = problem.errors ?? [];
+  }
+}
+
+/**
+ * buildApiError is the one place a failed response becomes an ApiError, called from fetchRaw alone.
+ * @param {Response} res
+ * @returns {Promise<ApiError>}
+ */
+async function buildApiError(res) {
+  const contentType = res.headers.get("Content-Type") ?? "";
+  if (contentType.includes("json")) {
+    try {
+      const problem = await res.json();
+      return new ApiError({ ...problem, status: problem.status ?? res.status });
+    } catch {
+      // Body claimed to be JSON but was not: fall through to the generic error below.
+    }
+  }
+  return new ApiError({ status: res.status, title: res.statusText });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Request core
+// ---------------------------------------------------------------------------------------------
+
+/** seg encodes one path segment, so an id containing a slash or other reserved byte cannot bend
+ * the route it is placed into -- ids are server generated, but this stays correct regardless. */
+function seg(value) {
+  return encodeURIComponent(String(value));
+}
+
+/** isSafeMethod mirrors internal/httpapi/middleware.go's own isSafeMethod: only these three never
+ * change state, so only these three skip the CSRF header. */
+function isSafeMethod(method) {
+  return method === "GET" || method === "HEAD" || method === "OPTIONS";
+}
+
+/** readCookie reads name's value out of document.cookie, or null if absent. */
+function readCookie(name) {
+  const prefix = name + "=";
+  for (const part of document.cookie.split("; ")) {
+    if (part.startsWith(prefix)) {
+      return decodeURIComponent(part.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+/** buildQuery turns a filters object into a URLSearchParams, skipping undefined/null/"" values and
+ * repeating the key for an array value (severity=critical&severity=high), the same encoding
+ * api/openapi.yaml's array query parameters use. */
+function buildQuery(params) {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params ?? {})) {
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const v of value) q.append(key, String(v));
+    } else {
+      q.append(key, String(value));
+    }
+  }
+  return q;
+}
+
+function buildURL(path, query) {
+  const url = new URL(BASE_PATH + path, window.location.origin);
+  for (const [key, value] of buildQuery(query)) {
+    url.searchParams.append(key, value);
+  }
+  return url;
+}
+
+/**
+ * fetchRaw is the single choke point every call in this module passes through: it attaches the CSRF
+ * header to every state-changing request (isSafeMethod decides which) and turns a non-2xx response
+ * into an ApiError (via buildApiError) before any caller sees it. request, requestBlob and
+ * requestText each wrap this with their own way of reading a successful body.
+ * @param {string} method
+ * @param {string} path
+ * @param {{query?: Record<string, unknown>, headers?: Record<string, string>, body?: BodyInit}} [init]
+ * @returns {Promise<Response>}
+ */
+async function fetchRaw(method, path, init = {}) {
+  const headers = { ...(init.headers ?? {}) };
+  if (!isSafeMethod(method)) {
+    const token = readCookie(CSRF_COOKIE_NAME);
+    if (token) {
+      headers[CSRF_HEADER_NAME] = token;
+    }
+  }
+  const res = await fetch(buildURL(path, init.query), {
+    method,
+    credentials: "same-origin",
+    headers,
+    body: init.body,
+  });
+  if (!res.ok) {
+    throw await buildApiError(res);
+  }
+  return res;
+}
+
+/**
+ * request is the JSON path nearly every function below uses: a JSON body in (unless formData or raw
+ * is given), a JSON body out, 204 or a non-JSON content type both decoding to undefined.
+ * @param {string} method
+ * @param {string} path
+ * @param {{query?: Record<string, unknown>, body?: unknown, formData?: FormData,
+ *   raw?: {contentType: string, data: string}}} [options]
+ * @returns {Promise<any>}
+ */
+async function request(method, path, options = {}) {
+  const headers = {};
+  /** @type {BodyInit | undefined} */
+  let payload;
+  if (options.formData) {
+    payload = options.formData;
+  } else if (options.raw) {
+    headers["Content-Type"] = options.raw.contentType;
+    payload = options.raw.data;
+  } else if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    payload = JSON.stringify(options.body);
+  }
+
+  const res = await fetchRaw(method, path, { query: options.query, headers, body: payload });
+  if (res.status === 204) return undefined;
+  const contentType = res.headers.get("Content-Type") ?? "";
+  return contentType.includes("application/json") ? res.json() : undefined;
+}
+
+/** parseContentDispositionFilename extracts a quoted filename from a Content-Disposition header,
+ * or "" if the header is absent or carries none. */
+function parseContentDispositionFilename(header) {
+  if (!header) return "";
+  const match = /filename="([^"]+)"/.exec(header);
+  return match ? match[1] : "";
+}
+
+/**
+ * requestBlob is for the endpoints that answer with a file (evidence, renditions, logos, reports):
+ * application/octet-stream or an image, never JSON, so it reads the body as a Blob and surfaces
+ * whatever filename the server chose via Content-Disposition.
+ * @param {string} method
+ * @param {string} path
+ * @returns {Promise<{blob: Blob, contentType: string, filename: string}>}
+ */
+async function requestBlob(method, path) {
+  const res = await fetchRaw(method, path);
+  return {
+    blob: await res.blob(),
+    contentType: res.headers.get("Content-Type") ?? "",
+    filename: parseContentDispositionFilename(res.headers.get("Content-Disposition")),
+  };
+}
+
+/**
+ * requestText is for the one endpoint that answers with a plain text file body (a framework
+ * catalogue), not JSON and not a binary download.
+ * @param {string} method
+ * @param {string} path
+ * @returns {Promise<string>}
+ */
+async function requestText(method, path) {
+  const res = await fetchRaw(method, path);
+  return res.text();
+}
+
+/**
+ * paginate is the one place this module ever follows next_cursor. It fetches path with cursor
+ * appended after every caller supplied filter, so a filter object that happened to contain its own
+ * "cursor" key can never override the generator's own -- and yields one array of items per page,
+ * stopping once the server reports no next_cursor. Callers never see the cursor string itself. Not
+ * exported: every list* function below is the only sanctioned way to reach it.
+ * @param {string} path
+ * @param {Record<string, unknown>} [params]
+ * @returns {AsyncGenerator<any[], void, void>}
+ */
+async function* paginate(path, params = {}) {
+  /** @type {string | undefined} */
+  let cursor;
+  while (true) {
+    const page = await request("GET", path, { query: { ...params, cursor } });
+    yield page.items;
+    if (!page.next_cursor) return;
+    cursor = page.next_cursor;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared enums (api/openapi.yaml components/schemas)
+// ---------------------------------------------------------------------------------------------
+
+/** @typedef {("critical"|"high"|"medium"|"low"|"info")} Severity */
+/** @typedef {("vulnerability"|"observation"|"defect")} FindingClass */
+/** @typedef {("open"|"partially_fixed"|"fixed"|"reopened")} VerificationStatus Derived, never writable. */
+/** @typedef {("none"|"risk_accepted"|"false_positive"|"out_of_scope")} Disposition */
+/** @typedef {("draft"|"published"|"published_with_pending_changes")} PublicationState */
+/** @typedef {("tested_no_finding"|"tested_with_finding"|"not_tested"|"not_applicable")} CoverageStatus */
+/** @typedef {("web_app"|"api"|"mobile_app"|"network"|"cloud"|"desktop_app"|"iot"|"other")} AssetKind */
+/** @typedef {("black_box"|"gray_box"|"white_box")} TestType */
+/** @typedef {("planning"|"in_progress"|"reporting"|"closed")} EngagementStatus */
+/** @typedef {("pdf"|"markdown"|"xlsx"|"kit")} ReportFormat */
+/** @typedef {("effective"|"partially_effective"|"ineffective")} RetestResult */
+
+// ---------------------------------------------------------------------------------------------
+// Shared object schemas
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @typedef {Object} Session
+ * @property {string} user_id
+ * @property {string} display_name
+ * @property {("admin"|"pentester")} role
+ * @property {string} locale
+ * @property {string} expires_at
+ */
+
+/**
+ * @typedef {Object} User
+ * @property {string} id
+ * @property {("internal"|"client")} kind
+ * @property {?("admin"|"pentester")} role Present on internal accounts only.
+ * @property {?string} client_id Present on portal accounts only.
+ * @property {string} email
+ * @property {string} display_name
+ * @property {string} locale
+ * @property {boolean} totp_enabled Always true on an active internal account.
+ * @property {boolean} is_active
+ * @property {?string} last_login_at
+ * @property {string} created_at
+ */
+
+/**
+ * @typedef {Object} UserInput
+ * @property {("internal"|"client")} kind
+ * @property {("admin"|"pentester")} [role] Required when kind is internal, refused otherwise.
+ * @property {string} [client_id] Required when kind is client, refused otherwise.
+ * @property {string} email
+ * @property {string} display_name
+ * @property {string} [locale]
+ */
+
+/**
+ * @typedef {Object} Client
+ * @property {string} id
+ * @property {string} legal_name
+ * @property {string} display_name
+ * @property {string} [notes]
+ * @property {boolean} has_logo
+ * @property {boolean} is_active
+ * @property {string} created_at
+ */
+
+/**
+ * @typedef {Object} ClientInput
+ * @property {string} legal_name
+ * @property {string} display_name
+ * @property {string} [notes]
+ * @property {boolean} [is_active]
+ */
+
+/**
+ * @typedef {Object} ClientContact
+ * @property {string} [id]
+ * @property {string} name
+ * @property {?string} [email]
+ * @property {?string} [phone]
+ * @property {string} [role]
+ * @property {boolean} [is_authorizer] Authorisers appear on the report cover.
+ */
+
+/**
+ * @typedef {Object} EngagementMember
+ * @property {string} user_id
+ * @property {string} display_name
+ * @property {string} added_at
+ */
+
+/**
+ * @typedef {Object} Engagement
+ * @property {string} id
+ * @property {string} client_id
+ * @property {string} code Assigned by the server, format YEAR-SEQ. Immutable.
+ * @property {string} title
+ * @property {EngagementStatus} status
+ * @property {?string} lead_user_id
+ * @property {?string} starts_on
+ * @property {?string} ends_on
+ * @property {?string} test_window_start
+ * @property {?string} test_window_end
+ * @property {string[]} source_ips
+ * @property {string} timezone
+ * @property {string} report_locale
+ * @property {?string} portal_profile_id Report profile that governs what the client portal shows.
+ * @property {string} scope_text Restricted Markdown, docs/security.md section 4.3.
+ * @property {string} methodology_text Restricted Markdown.
+ * @property {?string} retention_until
+ * @property {string} retention_owner
+ * @property {string} created_at
+ */
+
+/**
+ * @typedef {Object} EngagementInput
+ * @property {string} client_id
+ * @property {string} title
+ * @property {EngagementStatus} [status]
+ * @property {string} [lead_user_id]
+ * @property {string} [starts_on]
+ * @property {string} [ends_on]
+ * @property {string} [test_window_start]
+ * @property {string} [test_window_end]
+ * @property {string[]} [source_ips]
+ * @property {string} [timezone]
+ * @property {string} [report_locale]
+ * @property {string} [portal_profile_id]
+ * @property {string} [scope_text]
+ * @property {string} [methodology_text]
+ * @property {string} [retention_until]
+ * @property {string} [retention_owner]
+ */
+
+/**
+ * @typedef {Object} Asset
+ * @property {string} id
+ * @property {string} engagement_id
+ * @property {string} name
+ * @property {AssetKind} kind
+ * @property {string} [kind_other]
+ * @property {TestType} [test_type]
+ * @property {string} [scope_text]
+ * @property {number} [position]
+ */
+
+/**
+ * @typedef {Object} AssetInput
+ * @property {string} name
+ * @property {AssetKind} kind
+ * @property {string} [kind_other] Required when kind is `other`.
+ * @property {TestType} [test_type]
+ * @property {string} [scope_text]
+ * @property {number} [position]
+ */
+
+/**
+ * @typedef {Object} Framework
+ * @property {string} id
+ * @property {string} slug
+ * @property {string} name
+ * @property {string} version
+ * @property {string} [description]
+ * @property {boolean} is_seed
+ * @property {number} test_case_count
+ */
+
+/**
+ * @typedef {Object} TestCase
+ * @property {string} id
+ * @property {string} framework_id
+ * @property {string} category_id
+ * @property {string} category_name
+ * @property {string} code Stable identifier from the catalogue file.
+ * @property {string} title
+ * @property {string} [description]
+ */
+
+/**
+ * @typedef {Object} Coverage
+ * @property {string} id
+ * @property {string} asset_id
+ * @property {string} test_case_id
+ * @property {string} test_case_code
+ * @property {string} category_id
+ * @property {CoverageStatus} status
+ * @property {string} [reason]
+ * @property {("default"|"bulk"|"manual")} origin Rows with origin `manual` survive later bulk actions.
+ * @property {string} updated_at
+ */
+
+/**
+ * @typedef {Object} FindingSummary Shape returned by list endpoints. Excludes the long content fields.
+ * @property {string} id
+ * @property {string} display_id
+ * @property {string} asset_id
+ * @property {string} title
+ * @property {FindingClass} class
+ * @property {Severity} severity
+ * @property {?string} severity_adjusted
+ * @property {?number} cvss_score
+ * @property {VerificationStatus} verification_status
+ * @property {Disposition} disposition
+ * @property {PublicationState} publication_state
+ * @property {?string} remediation_due_on
+ * @property {boolean} is_overdue
+ * @property {number} retest_count
+ * @property {?string} locked_by
+ * @property {string} updated_at
+ */
+
+/**
+ * @typedef {Object} Finding
+ * @property {string} id
+ * @property {string} display_id
+ * @property {string} engagement_id
+ * @property {string} asset_id
+ * @property {string} title
+ * @property {FindingClass} class
+ * @property {Severity} severity
+ * @property {?string} severity_adjusted
+ * @property {string} [severity_adjust_reason]
+ * @property {?number} cvss_score
+ * @property {?string} cvss_vector Only accepted when class is `vulnerability`.
+ * @property {VerificationStatus} verification_status
+ * @property {Disposition} disposition
+ * @property {string} [disposition_reason]
+ * @property {PublicationState} publication_state
+ * @property {?string} remediation_due_on
+ * @property {boolean} is_overdue
+ * @property {number} retest_count
+ * @property {?string} locked_by
+ * @property {string} [executive_summary] Restricted Markdown.
+ * @property {string} [technical_description] Restricted Markdown.
+ * @property {string} [recommendation] Restricted Markdown.
+ * @property {string} [defense_note] Restricted Markdown.
+ * @property {string} [deepening_impact] Restricted Markdown.
+ * @property {string} [chain_note] Restricted Markdown.
+ * @property {string} [exploitation_steps] internal_only: never present on the portal surface.
+ * @property {string} [reproduction_checklist] internal_only.
+ * @property {string} [objection_draft] internal_only.
+ * @property {string} [presentation_notes] internal_only.
+ * @property {?string} origin_test_case_id
+ * @property {?string} library_item_id
+ * @property {?number} library_item_version
+ * @property {Mapping[]} mappings
+ * @property {?FindingRevision} published_revision
+ * @property {string} updated_at
+ */
+
+/**
+ * @typedef {Object} FindingInput
+ * @property {string} asset_id
+ * @property {string} title
+ * @property {FindingClass} [class]
+ * @property {Severity} severity
+ * @property {string} [cvss_vector] Only accepted when class is `vulnerability`.
+ * @property {number} [cvss_score]
+ * @property {string} [remediation_due_on]
+ * @property {string} [origin_test_case_id]
+ * @property {string} [executive_summary]
+ * @property {string} [technical_description]
+ * @property {string} [recommendation]
+ * @property {string} [defense_note]
+ * @property {string} [deepening_impact]
+ * @property {string} [chain_note]
+ * @property {string} [exploitation_steps]
+ * @property {string} [reproduction_checklist]
+ * @property {string} [objection_draft]
+ * @property {string} [presentation_notes]
+ */
+
+/**
+ * @typedef {Object} FindingRevision Immutable snapshot of the client facing fields at publication time.
+ * @property {string} id
+ * @property {number} number
+ * @property {string} content_hash
+ * @property {string} [note]
+ * @property {string} created_by
+ * @property {string} created_at
+ */
+
+/**
+ * @typedef {Object} FindingLock
+ * @property {string} finding_id
+ * @property {string} user_id
+ * @property {string} display_name
+ * @property {string} acquired_at
+ * @property {string} expires_at
+ */
+
+/**
+ * @typedef {Object} Mapping
+ * @property {("cwe"|"owasp"|"capec"|"other")} taxonomy
+ * @property {string} code
+ * @property {string} [label]
+ */
+
+/**
+ * @typedef {Object} Retest
+ * @property {string} id
+ * @property {string} finding_id
+ * @property {string} performed_on
+ * @property {RetestResult} result
+ * @property {string} [notes] Restricted Markdown.
+ * @property {string} performed_by
+ * @property {Evidence[]} evidence
+ */
+
+/**
+ * @typedef {Object} RetestInput
+ * @property {string} performed_on
+ * @property {RetestResult} result
+ * @property {string} [notes]
+ */
+
+/**
+ * @typedef {Object} Evidence
+ * @property {string} id
+ * @property {?string} finding_id
+ * @property {?string} retest_id
+ * @property {("image"|"video"|"text"|"document")} kind
+ * @property {string} mime Detected from magic bytes at ingest, never taken from the client.
+ * @property {string} [original_filename] Metadata only. Never used to build a path.
+ * @property {number} size_bytes
+ * @property {string} sha256
+ * @property {string} [caption]
+ * @property {number} [position]
+ * @property {boolean} has_annotation
+ * @property {boolean} rendition_stale True when annotations changed after the last publication.
+ * @property {string} created_at
+ */
+
+/**
+ * @typedef {Object} AnnotationShape
+ * @property {("rect"|"arrow"|"text"|"redaction")} type
+ * @property {number} [x]
+ * @property {number} [y]
+ * @property {number} [width]
+ * @property {number} [height]
+ * @property {number} [x2]
+ * @property {number} [y2]
+ * @property {string} [text]
+ * @property {string} [color]
+ */
+
+/**
+ * @typedef {Object} AttackChainStep
+ * @property {string} finding_id
+ * @property {string} [display_id]
+ * @property {number} position
+ * @property {string} [note]
+ */
+
+/**
+ * @typedef {Object} AttackChain
+ * @property {string} id
+ * @property {string} engagement_id
+ * @property {string} title
+ * @property {string} [summary] Restricted Markdown. Short form used by lean report profiles.
+ * @property {string} [narrative] Restricted Markdown. Full technical flow.
+ * @property {Severity} resulting_severity Authored, not derived.
+ * @property {AttackChainStep[]} steps
+ */
+
+/**
+ * @typedef {Object} AttackChainInputStep
+ * @property {string} finding_id
+ * @property {number} position
+ * @property {string} [note]
+ */
+
+/**
+ * @typedef {Object} AttackChainInput
+ * @property {string} title
+ * @property {string} [summary]
+ * @property {string} [narrative]
+ * @property {Severity} resulting_severity
+ * @property {AttackChainInputStep[]} steps At least two steps.
+ */
+
+/**
+ * @typedef {Object} LibraryItem
+ * @property {string} id
+ * @property {string} title
+ * @property {FindingClass} [class]
+ * @property {Severity} severity
+ * @property {string} [executive_summary]
+ * @property {string} [technical_description]
+ * @property {string} [recommendation]
+ * @property {string} [defense_note]
+ * @property {string} [exploitation_steps]
+ * @property {string[]} [tags]
+ * @property {Mapping[]} [mappings]
+ * @property {number} version
+ * @property {number} usage_count
+ */
+
+/**
+ * @typedef {Object} LibraryItemInput
+ * @property {boolean} [is_active] False retires the item without deleting it (usage_count link).
+ * @property {string} title
+ * @property {FindingClass} [class]
+ * @property {Severity} severity
+ * @property {string} [executive_summary]
+ * @property {string} [technical_description]
+ * @property {string} [recommendation]
+ * @property {string} [defense_note]
+ * @property {string} [exploitation_steps]
+ * @property {string[]} [tags]
+ * @property {Mapping[]} [mappings]
+ */
+
+/**
+ * @typedef {Object} ReportProfileSection
+ * @property {string} [key]
+ * @property {boolean} [enabled]
+ * @property {number} [position]
+ */
+
+/**
+ * @typedef {Object} ReportProfile
+ * @property {string} id
+ * @property {string} [slug]
+ * @property {string} name
+ * @property {boolean} is_builtin
+ * @property {("none"|"summary"|"full")} [chain_mode]
+ * @property {("none"|"category"|"item")} [coverage_detail]
+ * @property {?string} [locale]
+ * @property {string} [watermark_text]
+ * @property {string} [confidentiality_label]
+ * @property {ReportProfileSection[]} [sections]
+ * @property {Object<string, boolean>} [fields]
+ */
+
+/**
+ * @typedef {Object} ReportProfileInput
+ * @property {string} name
+ * @property {("none"|"summary"|"full")} [chain_mode]
+ * @property {("none"|"category"|"item")} [coverage_detail]
+ * @property {string} [locale]
+ * @property {string} [watermark_text]
+ * @property {string} [confidentiality_label]
+ * @property {ReportProfileSection[]} [sections]
+ * @property {Object<string, boolean>} [fields]
+ */
+
+/**
+ * @typedef {Object} GeneratedReport
+ * @property {string} id
+ * @property {string} engagement_id
+ * @property {?string} profile_id
+ * @property {string} profile_name Kept even if the profile is later deleted.
+ * @property {ReportFormat} format
+ * @property {string} locale
+ * @property {("pending"|"ready"|"failed")} status
+ * @property {?number} size_bytes
+ * @property {?string} sha256 Delivery hash. Answers what exactly was handed over.
+ * @property {string[]} revision_ids Delivery manifest, the exact revisions included.
+ * @property {?string} generated_by Null on a system-generated report with no attributed operator.
+ * @property {string} generated_at
+ * @property {?string} released_at Null means the client cannot see this artefact. Set by releaseReport.
+ * @property {?string} released_by
+ * @property {string} error Empty unless status is failed, never null.
+ */
+
+/**
+ * @typedef {Object} AuditEvent Insert only trail. Identifiers and counters, never content field values.
+ * @property {string} id
+ * @property {string} occurred_at
+ * @property {("internal"|"portal"|"cli"|"system")} surface
+ * @property {?string} actor_user_id
+ * @property {("internal"|"client"|"system")} actor_kind
+ * @property {string} [actor_label]
+ * @property {string} action
+ * @property {string} subject_type
+ * @property {string} subject_id
+ * @property {?string} engagement_id
+ * @property {?string} engagement_code
+ * @property {("success"|"failure"|"denied")} result
+ * @property {Object} [detail]
+ */
+
+// ---------------------------------------------------------------------------------------------
+// auth
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Returns totp_required, which is always true for internal accounts; the session only becomes
+ * usable after completeTotp succeeds.
+ * @param {{email: string, password: string}} credentials
+ * @returns {Promise<{totp_required: boolean, challenge_id?: string}>}
+ */
+export function login(credentials) {
+  return request("POST", "/auth/login", { body: credentials });
+}
+
+/**
+ * @param {{challenge_id: string, code?: string, recovery_code?: string}} input
+ * @returns {Promise<Session>}
+ */
+export function completeTotp(input) {
+  return request("POST", "/auth/totp", { body: input });
+}
+
+/**
+ * Requires the current password. Revokes every other session of the account on success.
+ * @param {{current_password: string, new_password: string}} input
+ * @returns {Promise<void>}
+ */
+export function changePassword(input) {
+  return request("POST", "/auth/password", { body: input });
+}
+
+/** @returns {Promise<Session>} */
+export function getSession() {
+  return request("GET", "/auth/session");
+}
+
+/** @returns {Promise<void>} */
+export function logout() {
+  return request("DELETE", "/auth/session");
+}
+
+// ---------------------------------------------------------------------------------------------
+// meta
+// ---------------------------------------------------------------------------------------------
+
+/** @returns {Promise<{status?: string, version?: string, schema_version?: string}>} */
+export function healthz() {
+  return request("GET", "/healthz");
+}
+
+// ---------------------------------------------------------------------------------------------
+// users (admin)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @param {{kind?: ("internal"|"client"), client_id?: string, limit?: number}} [filters]
+ * @returns {AsyncGenerator<User[], void, void>}
+ */
+export function listUsers(filters) {
+  return paginate("/users", filters);
+}
+
+/**
+ * The response carries a single use enrolment link, shown once and never retrievable again; the
+ * server never stores nor returns a password chosen by the administrator.
+ * @param {UserInput} input
+ * @returns {Promise<{user: User, enrolment_url: string}>}
+ */
+export function createUser(input) {
+  return request("POST", "/users", { body: input });
+}
+
+/** @param {string} userId @returns {Promise<User>} */
+export function getUser(userId) {
+  return request("GET", `/users/${seg(userId)}`);
+}
+
+/**
+ * There is no delete; deactivate through is_active instead, which keeps authorship on findings,
+ * revisions and the audit trail intact and revokes every session of the account.
+ * @param {string} userId
+ * @param {{display_name?: string, role?: ("admin"|"pentester"), locale?: string, is_active?: boolean}} patch
+ * @returns {Promise<User>}
+ */
+export function updateUser(userId, patch) {
+  return request("PATCH", `/users/${seg(userId)}`, { body: patch });
+}
+
+/**
+ * Issues a single use, short lived reset link; there is no self-service "forgot my password" flow.
+ * @param {string} userId
+ * @returns {Promise<{reset_url: string}>}
+ */
+export function issuePasswordReset(userId) {
+  return request("POST", `/users/${seg(userId)}/password-reset`);
+}
+
+/**
+ * Deactivates the account and issues a new enrolment link, recorded in the audit trail.
+ * @param {string} userId
+ * @returns {Promise<{enrolment_url: string}>}
+ */
+export function resetUserTotp(userId) {
+  return request("DELETE", `/users/${seg(userId)}/totp`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// clients
+// ---------------------------------------------------------------------------------------------
+
+/** @param {{q?: string, limit?: number}} [filters] @returns {AsyncGenerator<Client[], void, void>} */
+export function listClients(filters) {
+  return paginate("/clients", filters);
+}
+
+/** @param {ClientInput} input @returns {Promise<Client>} */
+export function createClient(input) {
+  return request("POST", "/clients", { body: input });
+}
+
+/** @param {string} clientId @returns {Promise<Client>} */
+export function getClient(clientId) {
+  return request("GET", `/clients/${seg(clientId)}`);
+}
+
+/** @param {string} clientId @param {ClientInput} input @returns {Promise<Client>} */
+export function updateClient(clientId, input) {
+  return request("PATCH", `/clients/${seg(clientId)}`, { body: input });
+}
+
+/** Refused while the client still has engagements. @param {string} clientId @returns {Promise<void>} */
+export function deleteClient(clientId) {
+  return request("DELETE", `/clients/${seg(clientId)}`);
+}
+
+/** @param {string} clientId @returns {Promise<ClientContact[]>} */
+export function listClientContacts(clientId) {
+  return request("GET", `/clients/${seg(clientId)}/contacts`);
+}
+
+/**
+ * Contacts flagged is_authorizer are the people who signed off on the test window and appear on
+ * the cover of every report.
+ * @param {string} clientId @param {ClientContact[]} contacts @returns {Promise<ClientContact[]>}
+ */
+export function replaceClientContacts(clientId, contacts) {
+  return request("PUT", `/clients/${seg(clientId)}/contacts`, { body: contacts });
+}
+
+/**
+ * Goes through the same ingest pipeline as evidence: magic byte detection, dimension check,
+ * re-encode and metadata stripping.
+ * @param {string} clientId @param {File|Blob} file @returns {Promise<Client>}
+ */
+export function uploadClientLogo(clientId, file) {
+  const form = new FormData();
+  form.append("file", file);
+  return request("PUT", `/clients/${seg(clientId)}/logo`, { formData: form });
+}
+
+/** @param {string} clientId @returns {Promise<{blob: Blob, contentType: string, filename: string}>} */
+export function getClientLogo(clientId) {
+  return requestBlob("GET", `/clients/${seg(clientId)}/logo`);
+}
+
+/** @param {string} clientId @returns {Promise<void>} */
+export function deleteClientLogo(clientId) {
+  return request("DELETE", `/clients/${seg(clientId)}/logo`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// engagements
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @param {{client_id?: string, status?: EngagementStatus, limit?: number}} [filters]
+ * @returns {AsyncGenerator<Engagement[], void, void>}
+ */
+export function listEngagements(filters) {
+  return paginate("/engagements", filters);
+}
+
+/** The engagement code is assigned by the server and is immutable.
+ * @param {EngagementInput} input @returns {Promise<Engagement>} */
+export function createEngagement(input) {
+  return request("POST", "/engagements", { body: input });
+}
+
+/** @param {string} engagementId @returns {Promise<Engagement>} */
+export function getEngagement(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}`);
+}
+
+/** @param {string} engagementId @param {EngagementInput} input @returns {Promise<Engagement>} */
+export function updateEngagement(engagementId, input) {
+  return request("PATCH", `/engagements/${seg(engagementId)}`, { body: input });
+}
+
+/**
+ * Irreversible: removes the whole content tree, deletes files on disk and destroys the engagement
+ * data key. Requires the admin role and confirmCode to match the engagement code exactly.
+ * @param {string} engagementId @param {string} confirmCode @returns {Promise<void>}
+ */
+export function purgeEngagement(engagementId, confirmCode) {
+  return request("POST", `/engagements/${seg(engagementId)}/purge`, { body: { confirm_code: confirmCode } });
+}
+
+/** @param {string} engagementId @returns {Promise<Asset[]>} */
+export function listAssets(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}/assets`);
+}
+
+/** @param {string} engagementId @param {AssetInput} input @returns {Promise<Asset>} */
+export function createAsset(engagementId, input) {
+  return request("POST", `/engagements/${seg(engagementId)}/assets`, { body: input });
+}
+
+/**
+ * @param {string} engagementId @param {string} assetId @param {AssetInput} input
+ * @returns {Promise<Asset>}
+ */
+export function updateAsset(engagementId, assetId, input) {
+  return request("PATCH", `/engagements/${seg(engagementId)}/assets/${seg(assetId)}`, { body: input });
+}
+
+/**
+ * Refused while the asset still has findings, which would otherwise be orphaned by the cascade.
+ * @param {string} engagementId @param {string} assetId @returns {Promise<void>}
+ */
+export function deleteAsset(engagementId, assetId) {
+  return request("DELETE", `/engagements/${seg(engagementId)}/assets/${seg(assetId)}`);
+}
+
+/** @param {string} engagementId @returns {Promise<Framework[]>} */
+export function listEngagementFrameworks(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}/frameworks`);
+}
+
+/** @param {string} engagementId @param {string[]} frameworkIds @returns {Promise<Framework[]>} */
+export function replaceEngagementFrameworks(engagementId, frameworkIds) {
+  return request("PUT", `/engagements/${seg(engagementId)}/frameworks`, { body: { framework_ids: frameworkIds } });
+}
+
+/** @param {string} engagementId @returns {Promise<EngagementMember[]>} */
+export function listEngagementMembers(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}/members`);
+}
+
+/**
+ * Assignment scopes visibility: a pentester who is not a member does not see the engagement, and
+ * reaching it directly by id returns not found (docs/security.md section 3.4).
+ * @param {string} engagementId @param {string[]} userIds @returns {Promise<EngagementMember[]>}
+ */
+export function replaceEngagementMembers(engagementId, userIds) {
+  return request("PUT", `/engagements/${seg(engagementId)}/members`, { body: { user_ids: userIds } });
+}
+
+// ---------------------------------------------------------------------------------------------
+// frameworks
+// ---------------------------------------------------------------------------------------------
+
+/** Frameworks are global to the installation (ADR 0003).
+ * @param {{limit?: number}} [filters] @returns {AsyncGenerator<Framework[], void, void>} */
+export function listFrameworks(filters) {
+  return paginate("/frameworks", filters);
+}
+
+/**
+ * Accepts the versionable catalogue format (docs/framework-format.md). Test case codes are stable
+ * and never regenerated. Requires the admin role.
+ * @param {string} catalogueYaml @returns {Promise<Framework>}
+ */
+export function importFramework(catalogueYaml) {
+  return request("POST", "/frameworks/import", { raw: { contentType: "application/yaml", data: catalogueYaml } });
+}
+
+/**
+ * Produces a file equivalent to the one importFramework would accept back (docs/framework-format.md's
+ * round trip promise).
+ * @param {string} frameworkId @returns {Promise<string>}
+ */
+export function exportFramework(frameworkId) {
+  return requestText("GET", `/frameworks/${seg(frameworkId)}/export`);
+}
+
+/**
+ * @param {string} frameworkId @param {{limit?: number}} [filters]
+ * @returns {AsyncGenerator<TestCase[], void, void>}
+ */
+export function listTestCases(frameworkId, filters) {
+  return paginate(`/frameworks/${seg(frameworkId)}/test-cases`, filters);
+}
+
+// ---------------------------------------------------------------------------------------------
+// coverage
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @param {string} engagementId
+ * @param {{asset_id?: string, framework_id?: string, status?: CoverageStatus, limit?: number}} [filters]
+ * @returns {AsyncGenerator<Coverage[], void, void>}
+ */
+export function listCoverage(engagementId, filters) {
+  return paginate(`/engagements/${seg(engagementId)}/coverage`, filters);
+}
+
+/**
+ * Rows previously set individually keep origin `manual` and are never overwritten here.
+ * @param {string} engagementId
+ * @param {{asset_id: string, category_id: string, status: CoverageStatus, reason?: string}} input
+ * @returns {Promise<{written: number, preserved_manual: number}>}
+ */
+export function applyCoverageBulk(engagementId, input) {
+  return request("POST", `/engagements/${seg(engagementId)}/coverage/bulk`, { body: input });
+}
+
+/**
+ * Sets origin to `manual`, which protects the row from later bulk actions.
+ * @param {string} coverageId @param {{status?: CoverageStatus, reason?: string}} patch
+ * @returns {Promise<Coverage>}
+ */
+export function updateCoverage(coverageId, patch) {
+  return request("PATCH", `/coverage/${seg(coverageId)}`, { body: patch });
+}
+
+// ---------------------------------------------------------------------------------------------
+// findings
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @param {string} engagementId
+ * @param {{asset_id?: string, severity?: Severity[], class?: FindingClass,
+ *   verification_status?: VerificationStatus, disposition?: Disposition,
+ *   publication_state?: PublicationState, overdue?: boolean, q?: string,
+ *   sort?: ("severity"|"display_id"|"updated_at"|"remediation_due_on"), limit?: number}} [filters]
+ * @returns {AsyncGenerator<FindingSummary[], void, void>}
+ */
+export function listFindings(engagementId, filters) {
+  return paginate(`/engagements/${seg(engagementId)}/findings`, filters);
+}
+
+/**
+ * When libraryItemId is given, the content fields are copied from the library item at creation
+ * time only; editing the library item afterwards never changes this finding (ADR 0006).
+ * @param {string} engagementId @param {FindingInput} input @param {string} [libraryItemId]
+ * @returns {Promise<Finding>}
+ */
+export function createFinding(engagementId, input, libraryItemId) {
+  const body = libraryItemId ? { ...input, library_item_id: libraryItemId } : input;
+  return request("POST", `/engagements/${seg(engagementId)}/findings`, { body });
+}
+
+/** @param {string} findingId @returns {Promise<Finding>} */
+export function getFinding(findingId) {
+  return request("GET", `/findings/${seg(findingId)}`);
+}
+
+/**
+ * Requires holding the edit lock. Never changes what the portal shows until publishFinding succeeds.
+ * @param {string} findingId @param {FindingInput} input @returns {Promise<Finding>}
+ */
+export function updateFinding(findingId, input) {
+  return request("PATCH", `/findings/${seg(findingId)}`, { body: input });
+}
+
+/** Cascades to revisions, retests, evidence, mappings and chain steps.
+ * @param {string} findingId @returns {Promise<void>} */
+export function deleteFinding(findingId) {
+  return request("DELETE", `/findings/${seg(findingId)}`);
+}
+
+/**
+ * First editor wins. An expired lock is treated as absent and taken over, with an audit record.
+ * @param {string} findingId @returns {Promise<FindingLock>}
+ */
+export function acquireFindingLock(findingId) {
+  return request("POST", `/findings/${seg(findingId)}/lock`);
+}
+
+/** An admin may force release a lock held by someone else.
+ * @param {string} findingId @returns {Promise<void>} */
+export function releaseFindingLock(findingId) {
+  return request("DELETE", `/findings/${seg(findingId)}/lock`);
+}
+
+/**
+ * Validates the draft first: an incomplete draft is refused and the previous revision stays intact
+ * and visible to the client. Publishing with no content change does not create a second revision.
+ * @param {string} findingId @param {string} [note]
+ * @returns {Promise<{revision: FindingRevision, changed_fields: string[], unchanged: boolean}>}
+ */
+export function publishFinding(findingId, note) {
+  return request("POST", `/findings/${seg(findingId)}/publish`, { body: note ? { note } : {} });
+}
+
+/** Newest first. @param {string} findingId @returns {Promise<FindingRevision[]>} */
+export function listFindingRevisions(findingId) {
+  return request("GET", `/findings/${seg(findingId)}/revisions`);
+}
+
+/**
+ * @param {string} findingId @param {number} number
+ * @returns {Promise<{from_number: number, to_number: number, changed_fields: string[]}>}
+ */
+export function diffFindingRevision(findingId, number) {
+  return request("GET", `/findings/${seg(findingId)}/revisions/${seg(number)}/diff`);
+}
+
+/**
+ * Independent of verification_status, which is derived from retests and is never writable. Any
+ * value other than `none` requires a reason.
+ * @param {string} findingId @param {{disposition: Disposition, reason?: string}} input
+ * @returns {Promise<Finding>}
+ */
+export function setFindingDisposition(findingId, input) {
+  return request("PUT", `/findings/${seg(findingId)}/disposition`, { body: input });
+}
+
+/**
+ * @param {string} findingId @param {{severity_adjusted: Severity, reason: string}} input
+ * @returns {Promise<Finding>}
+ */
+export function setSeverityAdjustment(findingId, input) {
+  return request("PUT", `/findings/${seg(findingId)}/severity-adjustment`, { body: input });
+}
+
+/** @param {string} findingId @returns {Promise<void>} */
+export function removeSeverityAdjustment(findingId) {
+  return request("DELETE", `/findings/${seg(findingId)}/severity-adjustment`);
+}
+
+/** @param {string} findingId @param {Mapping[]} mappings @returns {Promise<Mapping[]>} */
+export function replaceFindingMappings(findingId, mappings) {
+  return request("PUT", `/findings/${seg(findingId)}/mappings`, { body: mappings });
+}
+
+// ---------------------------------------------------------------------------------------------
+// retests
+// ---------------------------------------------------------------------------------------------
+
+/** Oldest first. @param {string} findingId @returns {Promise<Retest[]>} */
+export function listRetests(findingId) {
+  return request("GET", `/findings/${seg(findingId)}/retests`);
+}
+
+/**
+ * Recomputes the finding's verification status in the same transaction.
+ * @param {string} findingId @param {RetestInput} input
+ * @returns {Promise<{retest: Retest, verification_status: VerificationStatus}>}
+ */
+export function createRetest(findingId, input) {
+  return request("POST", `/findings/${seg(findingId)}/retests`, { body: input });
+}
+
+/**
+ * A retest has no draft state, so this is how a typo is fixed without disturbing the audit
+ * narrative. Changing the result recomputes the verification status in the same transaction.
+ * @param {string} retestId @param {RetestInput} input
+ * @returns {Promise<{retest: Retest, verification_status: VerificationStatus}>}
+ */
+export function updateRetest(retestId, input) {
+  return request("PATCH", `/retests/${seg(retestId)}`, { body: input });
+}
+
+/** Recomputes the verification status from the remaining cycles.
+ * @param {string} retestId @returns {Promise<void>} */
+export function deleteRetest(retestId) {
+  return request("DELETE", `/retests/${seg(retestId)}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// evidence
+// ---------------------------------------------------------------------------------------------
+
+/** @param {string} findingId @returns {Promise<Evidence[]>} */
+export function listEvidence(findingId) {
+  return request("GET", `/findings/${seg(findingId)}/evidence`);
+}
+
+/**
+ * The declared content type and file name are ignored for every decision: type is detected from
+ * magic bytes, images are re-encoded and metadata is stripped (docs/security.md section 5).
+ * @param {string} findingId @param {File|Blob} file @param {string} [caption]
+ * @returns {Promise<Evidence>}
+ */
+export function uploadEvidence(findingId, file, caption) {
+  const form = new FormData();
+  form.append("file", file);
+  if (caption) form.append("caption", caption);
+  return request("POST", `/findings/${seg(findingId)}/evidence`, { formData: form });
+}
+
+/**
+ * The file itself is immutable: changing it means deleting and uploading again. Only caption and
+ * position are editable here.
+ * @param {string} evidenceId @param {{caption?: string, position?: number}} patch
+ * @returns {Promise<Evidence>}
+ */
+export function updateEvidence(evidenceId, patch) {
+  return request("PATCH", `/evidence/${seg(evidenceId)}`, { body: patch });
+}
+
+/** @param {string} evidenceId @returns {Promise<void>} */
+export function deleteEvidence(evidenceId) {
+  return request("DELETE", `/evidence/${seg(evidenceId)}`);
+}
+
+/**
+ * Lets the pentester see exactly what the client will receive before publishing. 404 while no
+ * rendition exists yet.
+ * @param {string} evidenceId @returns {Promise<{blob: Blob, contentType: string, filename: string}>}
+ */
+export function getEvidenceRendition(evidenceId) {
+  return requestBlob("GET", `/evidence/${seg(evidenceId)}/rendition`);
+}
+
+/** Internal surface only; the portal never serves originals, only flattened renditions.
+ * @param {string} evidenceId @returns {Promise<{blob: Blob, contentType: string, filename: string}>} */
+export function getEvidenceContent(evidenceId) {
+  return requestBlob("GET", `/evidence/${seg(evidenceId)}/content`);
+}
+
+/**
+ * Annotations stay editable; redactions are flattened destructively into the rendition only at
+ * publication time.
+ * @param {string} evidenceId @param {AnnotationShape[]} shapes @returns {Promise<Evidence>}
+ */
+export function setEvidenceAnnotation(evidenceId, shapes) {
+  return request("PUT", `/evidence/${seg(evidenceId)}/annotation`, { body: { shapes } });
+}
+
+// ---------------------------------------------------------------------------------------------
+// chains
+// ---------------------------------------------------------------------------------------------
+
+/** @param {string} engagementId @returns {Promise<AttackChain[]>} */
+export function listAttackChains(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}/attack-chains`);
+}
+
+/**
+ * Steps are ordered. The resulting severity is authored, not derived: chaining often yields a
+ * severity higher than any single component.
+ * @param {string} engagementId @param {AttackChainInput} input @returns {Promise<AttackChain>}
+ */
+export function createAttackChain(engagementId, input) {
+  return request("POST", `/engagements/${seg(engagementId)}/attack-chains`, { body: input });
+}
+
+/** @param {string} chainId @param {AttackChainInput} input @returns {Promise<AttackChain>} */
+export function updateAttackChain(chainId, input) {
+  return request("PATCH", `/attack-chains/${seg(chainId)}`, { body: input });
+}
+
+/** @param {string} chainId @returns {Promise<void>} */
+export function deleteAttackChain(chainId) {
+  return request("DELETE", `/attack-chains/${seg(chainId)}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// library
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @param {{q?: string, tag?: string, limit?: number}} [filters]
+ * @returns {AsyncGenerator<LibraryItem[], void, void>}
+ */
+export function searchLibraryItems(filters) {
+  return paginate("/library/items", filters);
+}
+
+/** @param {LibraryItemInput} input @returns {Promise<LibraryItem>} */
+export function createLibraryItem(input) {
+  return request("POST", "/library/items", { body: input });
+}
+
+/**
+ * Bumps the item version. Never affects an existing finding: library content is copied into a
+ * finding at creation time and never referenced afterwards.
+ * @param {string} itemId @param {LibraryItemInput} input @returns {Promise<LibraryItem>}
+ */
+export function updateLibraryItem(itemId, input) {
+  return request("PATCH", `/library/items/${seg(itemId)}`, { body: input });
+}
+
+// ---------------------------------------------------------------------------------------------
+// profiles
+// ---------------------------------------------------------------------------------------------
+
+/** @returns {Promise<ReportProfile[]>} */
+export function listReportProfiles() {
+  return request("GET", "/report-profiles");
+}
+
+/** @param {ReportProfileInput} input @returns {Promise<ReportProfile>} */
+export function createReportProfile(input) {
+  return request("POST", "/report-profiles", { body: input });
+}
+
+/** @param {string} profileId @param {ReportProfileInput} input @returns {Promise<ReportProfile>} */
+export function updateReportProfile(profileId, input) {
+  return request("PATCH", `/report-profiles/${seg(profileId)}`, { body: input });
+}
+
+/** Refused for a built-in profile and for one assigned as an engagement's portal profile.
+ * @param {string} profileId @returns {Promise<void>} */
+export function deleteReportProfile(profileId) {
+  return request("DELETE", `/report-profiles/${seg(profileId)}`);
+}
+
+/**
+ * Sparse by design: only fields that depart from the profile default are stored. Resolution is
+ * profile default, overridden by the exception when present.
+ * @param {string} profileId @param {string} findingId @param {Object<string, boolean>} overrides
+ * @returns {Promise<void>}
+ */
+export function setReportProfileOverrides(profileId, findingId, overrides) {
+  return request("PUT", `/report-profiles/${seg(profileId)}/overrides/${seg(findingId)}`, { body: overrides });
+}
+
+// ---------------------------------------------------------------------------------------------
+// reports
+// ---------------------------------------------------------------------------------------------
+
+/** Newest first. @param {string} engagementId @returns {Promise<GeneratedReport[]>} */
+export function listGeneratedReports(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}/reports`);
+}
+
+/**
+ * Generation is asynchronous: poll getGeneratedReport until status is `ready`.
+ * @param {string} engagementId @param {{profile_id: string, format: ReportFormat, locale?: string}} input
+ * @returns {Promise<GeneratedReport>}
+ */
+export function generateReport(engagementId, input) {
+  return request("POST", `/engagements/${seg(engagementId)}/reports`, { body: input });
+}
+
+/** Also carries the delivery manifest. @param {string} reportId @returns {Promise<GeneratedReport>} */
+export function getGeneratedReport(reportId) {
+  return request("GET", `/reports/${seg(reportId)}`);
+}
+
+/**
+ * Generating is cheap and repeatable; releasing is a decision. Until this succeeds the artefact
+ * does not exist for the client (the same principle as finding publication, ADR 0006).
+ * @param {string} reportId @returns {Promise<GeneratedReport>}
+ */
+export function releaseReport(reportId) {
+  return request("POST", `/reports/${seg(reportId)}/release`);
+}
+
+/**
+ * Removes the artefact from the portal. What the client already downloaded stays outside PEART's
+ * control either way (docs/security.md section 13).
+ * @param {string} reportId @returns {Promise<void>}
+ */
+export function withdrawReport(reportId) {
+  return request("DELETE", `/reports/${seg(reportId)}`);
+}
+
+/** @param {string} reportId @returns {Promise<{blob: Blob, contentType: string, filename: string}>} */
+export function downloadReport(reportId) {
+  return requestBlob("GET", `/reports/${seg(reportId)}/download`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// admin
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Requires the admin role.
+ * @param {{engagement_id?: string, actor_user_id?: string, action?: string, since?: string,
+ *   limit?: number}} [filters]
+ * @returns {AsyncGenerator<AuditEvent[], void, void>}
+ */
+export function listAuditEvents(filters) {
+  return paginate("/audit-events", filters);
+}
