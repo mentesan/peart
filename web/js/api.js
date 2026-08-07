@@ -1289,6 +1289,21 @@ export function getEvidenceContent(evidenceId) {
 }
 
 /**
+ * evidenceContentURL returns the same URL getEvidenceContent fetches, as a plain string, for a page
+ * that wants to hand a same-origin URL straight to an `<img src>` rather than fetch the bytes into a
+ * Blob itself. This matters beyond convenience: CSP's `img-src 'self'` (docs/security.md section 11)
+ * does not allow a `blob:` object URL, so an `<img>` fed from a Blob or ArrayBuffer is a CSP
+ * violation waiting to happen the moment the browser actually tries to paint it -- pointing the
+ * `<img>` at this same-origin URL directly is what CSP's own 'self' already allows, cookie
+ * authentication included, since a browser always attaches cookies to an image request the same way
+ * it does to a fetch.
+ * @param {string} evidenceId @returns {string}
+ */
+export function evidenceContentURL(evidenceId) {
+  return BASE_PATH + `/evidence/${seg(evidenceId)}/content`;
+}
+
+/**
  * Annotations stay editable; redactions are flattened destructively into the rendition only at
  * publication time.
  * @param {string} evidenceId @param {AnnotationShape[]} shapes @returns {Promise<Evidence>}
