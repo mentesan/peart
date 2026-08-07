@@ -240,3 +240,47 @@ func TestPublishNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 		t.Fatalf("list revisions status = %d, want 404", rec.Code)
 	}
 }
+
+// TestPublishGeneratesRendition confirms the wiring task 7.4 adds: a successful publish leaves a
+// readable evidence_rendition behind for every image attached to the finding, not just a new
+// finding_revision row. The route itself never exposes a rendition; this asserts at the store level,
+// the same way TestFindingPublishFullCycleViaHTTP above already reaches into st for
+// GetPublishedSnapshot.
+func TestPublishGeneratesRendition(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doUploadRequest(t, mux, "/findings/"+created.ID+"/evidence", &admin,
+		"screenshot.png", "image/png", samplePNGBytes(t, 12, 9), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	uploaded := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("publish status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	published := decodeBody[publishResponse](t, rec)
+
+	rendition, err := st.GetEvidenceRendition(t.Context(), e.ID, uploaded.ID)
+	if err != nil {
+		t.Fatalf("GetEvidenceRendition after publish: %v", err)
+	}
+	if rendition.RevisionID == nil || *rendition.RevisionID != published.Revision.ID {
+		t.Errorf("rendition RevisionID = %v, want a pointer to the just-published revision %q",
+			rendition.RevisionID, published.Revision.ID)
+	}
+	if rendition.EncScheme != "none" {
+		t.Errorf("rendition EncScheme = %q, want %q", rendition.EncScheme, "none")
+	}
+}

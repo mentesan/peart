@@ -44,13 +44,15 @@ func newTestStore(t *testing.T) *store.Store {
 
 func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	t.Helper()
+	master := mustGenerateMaster(t)
+	evidenceRoot := t.TempDir()
 	r := NewRouter()
 	RegisterEngagementRoutes(r, st)
 	RegisterFindingRoutes(r, st)
-	RegisterPublishRoutes(r, st)
+	RegisterPublishRoutes(r, st, master, evidenceRoot, t.TempDir())
 	RegisterRetestRoutes(r, st)
 	RegisterCoverageRoutes(r, st)
-	RegisterEvidenceRoutes(r, st, mustGenerateMaster(t), t.TempDir(), evidence.DefaultLimits)
+	RegisterEvidenceRoutes(r, st, master, evidenceRoot, evidence.DefaultLimits)
 	RegisterUserRoutes(r, st)
 	RegisterClientLogoRoutes(r, st, t.TempDir(), evidence.DefaultLimits)
 	mux, err := r.Build()

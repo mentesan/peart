@@ -3,9 +3,11 @@ package httpapi
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -16,8 +18,13 @@ import (
 // part of the same "achados... nos engajamentos aos quais está vinculado" grant docs/prd.md gives a
 // pentester, and requireFinding is what turns that into "a member of the right engagement," on this
 // flat, engagement-independent path exactly as it does for GET and PATCH /findings/{findingId}.
-func RegisterPublishRoutes(r *Router, st *store.Store) {
-	r.HandleFunc("POST /findings/{findingId}/publish", Authenticated(), publishFindingHandler(st))
+//
+// master, evidenceRoot and renditionRoot exist only for the publish route: task 7.4's rendition
+// wiring, docs/data-model.md section 6 invariant 9's "finding evidence at publication" half. list
+// and diff need none of that.
+func RegisterPublishRoutes(r *Router, st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string) {
+	r.HandleFunc("POST /findings/{findingId}/publish", Authenticated(),
+		publishFindingHandler(st, master, evidenceRoot, renditionRoot))
 	r.HandleFunc("GET /findings/{findingId}/revisions", Authenticated(), listFindingRevisionsHandler(st))
 	r.HandleFunc("GET /findings/{findingId}/revisions/{number}/diff", Authenticated(), diffFindingRevisionHandler(st))
 }
@@ -55,7 +62,7 @@ func nonNilStrings(fields []string) []string {
 	return fields
 }
 
-func publishFindingHandler(st *store.Store) http.HandlerFunc {
+func publishFindingHandler(st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, prob, ok := requireRole(r)
 		if !ok {
@@ -85,6 +92,19 @@ func publishFindingHandler(st *store.Store) http.HandlerFunc {
 			}
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
+		}
+
+		// Renditions refresh on every successful publish, not only when Created is true: an
+		// annotation-only edit (shapes are not part of the snapshot hash Publish compares) can
+		// leave a finding's text unchanged while still making its evidence images stale. This runs
+		// after Publish has already committed and never undoes it -- see GenerateRenditions' own
+		// doc comment for why -- so a failure here is logged, not returned to the caller, who
+		// already has the publish they asked for.
+		if err := st.GenerateRenditions(
+			r.Context(), f.EngagementID, findingID, result.Revision.ID, master, evidenceRoot, renditionRoot,
+		); err != nil {
+			slog.ErrorContext(r.Context(), "generate renditions after publish",
+				"engagement_id", f.EngagementID, "finding_id", findingID, "error", err)
 		}
 
 		writeJSON(w, http.StatusOK, publishResponse{
