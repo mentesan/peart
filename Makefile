@@ -77,6 +77,9 @@ spec: ## Validate the OpenAPI contracts, diff them against the registered routes
 .PHONY: sbom
 sbom: ## Generate the SBOM published with each release
 	cyclonedx-gomod mod -json -output sbom.json
+	# cyclonedx-gomod only scans go.mod; web/vendor/ is vendored JavaScript it has no visibility
+	# into, so this second step folds it in as CycloneDX components too (web/vendor/MANIFEST.md).
+	$(GO) run ./cmd/peart sbom-merge-frontend -sbom sbom.json
 
 # ----------------------------------------------------------------- run
 

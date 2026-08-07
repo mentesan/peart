@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/log"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/web"
 )
@@ -121,5 +122,111 @@ func TestWebUIShellHasNoCSPViolations(t *testing.T) {
 
 	if len(violations) > 0 {
 		t.Errorf("CSP violation(s) reported by the browser: %v", violations)
+	}
+}
+
+// fixtureModuleJS defines a trivial, non-business custom element for TestBaseElementRendersLightDOM
+// alone: it exists only to prove the vendored Lit files and web/js/base.js resolve and run together
+// through this server's own CSP and import map, and stays out of web/ entirely so this task adds no
+// business component.
+const fixtureModuleJS = "import { BaseElement } from \"/js/base.js\";\n" +
+	"import { html } from \"lit\";\n" +
+	"\n" +
+	"class FixtureMarker extends BaseElement {\n" +
+	"  render() {\n" +
+	"    return html`<span id=\"probe\">ok</span>`;\n" +
+	"  }\n" +
+	"}\n" +
+	"customElements.define(\"fixture-marker\", FixtureMarker);\n"
+
+// fixtureHTML embeds web.ImportMapScriptContent verbatim, exactly like a real page would, so this
+// test also proves importMapScriptHash (internal/httpapi/middleware.go) is computed from the same
+// bytes a page actually sends -- a mismatch here would surface as a CSP violation, not a silent gap.
+const fixtureHTML = "<!doctype html>\n<html>\n<head>\n<script type=\"importmap\">" +
+	web.ImportMapScriptContent +
+	"</script>\n</head>\n<body>\n<fixture-marker></fixture-marker>\n" +
+	"<script type=\"module\" src=\"/fixture.js\"></script>\n</body>\n</html>\n"
+
+// fixtureProbeExpr waits for FixtureMarker to actually finish its first Lit render -- connection and
+// customElements.define happen before Lit's own async update completes -- then reports whether
+// BaseElement.createRenderRoot attached a shadow root and whether the rendered span is reachable
+// from a document-level querySelector, the two things a shadow root would otherwise hide.
+const fixtureProbeExpr = `(async () => {
+  await customElements.whenDefined("fixture-marker");
+  const el = document.querySelector("fixture-marker");
+  await el.updateComplete;
+  const probe = document.querySelector("#probe");
+  return { hasShadowRoot: el.shadowRoot !== null, probeText: probe ? probe.textContent : null };
+})()`
+
+type fixtureProbeResult struct {
+	HasShadowRoot bool   `json:"hasShadowRoot"`
+	ProbeText     string `json:"probeText"`
+}
+
+// TestBaseElementRendersLightDOM is task 8.2's own required proof, run against a real browser rather
+// than asserted from reading source: a component built on BaseElement (web/js/base.js) renders into
+// light DOM, not a shadow root, and does so while served under this project's real CSP -- the
+// vendored Lit files (web/vendor/) and the inline import map resolve correctly with no exemption
+// beyond importMapScriptHash. The custom element itself is a disposable test fixture, not a business
+// component; docs/adr/0014-frontend-lit-sem-build.md and web/js/base.js's own doc comment explain why
+// the override exists.
+func TestBaseElementRendersLightDOM(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping browser test in -short mode")
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/fixture.html", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(fixtureHTML))
+	})
+	mux.HandleFunc("/fixture.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write([]byte(fixtureModuleJS))
+	})
+	// Everything else -- /js/base.js and every file under /vendor/ the fixture imports -- is the same
+	// web.FS a real page is served from, so this test exercises the actual embedded files.
+	mux.Handle("/", http.FileServerFS(web.FS))
+
+	srv := httptest.NewServer(Chain(SecurityHeaders(false))(mux))
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	var violations []string
+	chromedp.ListenTarget(ctx, func(ev any) {
+		entry, ok := ev.(*log.EventEntryAdded)
+		if !ok || entry.Entry == nil {
+			return
+		}
+		if entry.Entry.Source == log.SourceSecurity || strings.Contains(entry.Entry.Text, "Content Security Policy") {
+			violations = append(violations, entry.Entry.Text)
+		}
+	})
+
+	var result fixtureProbeResult
+	if err := chromedp.Run(ctx,
+		log.Enable(),
+		chromedp.Navigate(srv.URL+"/fixture.html"),
+		chromedp.Evaluate(fixtureProbeExpr, &result, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if len(violations) > 0 {
+		t.Errorf("CSP violation(s) reported by the browser: %v", violations)
+	}
+	if result.HasShadowRoot {
+		t.Error("fixture-marker attached a shadow root; BaseElement.createRenderRoot must return light DOM")
+	}
+	if result.ProbeText != "ok" {
+		t.Errorf("probe text = %q, want %q (rendered content must be reachable from a document-level querySelector)",
+			result.ProbeText, "ok")
 	}
 }

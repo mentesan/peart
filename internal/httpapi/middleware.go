@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
@@ -12,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mentesan/peart/web"
 )
 
 // Middleware is the standard net/http wrapping shape every function in this file returns (or, for
@@ -35,14 +39,27 @@ func Chain(mw ...Middleware) Middleware {
 // Security headers
 // ---------------------------------------------------------------------------------------------
 
+// importMapScriptHash is the CSP script-src exemption for the one inline script every page that
+// imports from "lit" embeds: its own `<script type="importmap">` block, byte for byte
+// web.ImportMapScriptContent (web/importmap.go explains why an inline, hash-allowlisted import map
+// is what this architecture needs, and web/vendor/MANIFEST.md records the empirical test that ruled
+// out an external one). CSP hashes a script's exemption from the literal bytes between its tags, so
+// this is computed from that exact constant rather than copied by hand, keeping the header and every
+// page's own inline block from silently drifting apart.
+var importMapScriptHash = func() string {
+	sum := sha256.Sum256([]byte(web.ImportMapScriptContent))
+	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+}()
+
 // cspHeaderValue is docs/security.md section 11's Content-Security-Policy, spelled out with no
 // unsafe-inline and no unsafe-eval anywhere: CLAUDE.md invariant 14 calls this a front-end
 // architecture restriction, not configuration, and the task's own framing warns it is "a regra mais
 // violada por conveniência na fase 8" -- the day someone building the UI reaches for an inline
 // onclick or a template compiled in the browser. This header is what makes that fail instead of
-// quietly working.
-const cspHeaderValue = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; " +
-	"object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+// quietly working. script-src's one hash exemption is importMapScriptHash, never 'unsafe-inline'.
+var cspHeaderValue = "default-src 'self'; script-src 'self' " + importMapScriptHash + "; " +
+	"style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
+	"form-action 'self'"
 
 // permissionsPolicyValue denies every sensitive browser feature this API's own pages have no
 // legitimate use for.
