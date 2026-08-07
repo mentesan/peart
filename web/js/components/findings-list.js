@@ -2,29 +2,11 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import { CLASS_LABELS, PUBLICATION_LABELS, VERIFICATION_LABELS } from "../labels.js";
 import "./severity-badge.js";
 import "./list-state.js";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
-
-const CLASS_LABELS = {
-  vulnerability: "Vulnerabilidade",
-  observation: "Observação",
-  defect: "Defeito",
-};
-
-const PUBLICATION_LABELS = {
-  draft: "Rascunho",
-  published: "Publicado",
-  published_with_pending_changes: "Publicado, com pendência",
-};
-
-const VERIFICATION_LABELS = {
-  open: "Aberto",
-  partially_fixed: "Parcialmente corrigido",
-  fixed: "Corrigido",
-  reopened: "Reaberto",
-};
 
 /**
  * PeartFindingsList is task 8.6's page component (docs/ux-flows.md section 2's list-state

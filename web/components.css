@@ -178,3 +178,102 @@
 .peart-row--overdue td:first-child {
   border-left: 3px solid var(--color-severity-high);
 }
+
+/* Finding detail and editor (task 8.7). */
+
+.peart-finding-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.peart-finding-header h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.peart-finding-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-finding-locked-notice {
+  color: var(--color-severity-medium);
+  font-weight: 600;
+}
+
+.peart-finding-lock-conflict {
+  padding: var(--space-3);
+  margin-bottom: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-severity-high);
+  border-radius: var(--radius);
+}
+
+.peart-finding-dirty-indicator {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.peart-finding-content {
+  display: grid;
+  grid-template-columns: 12rem 1fr;
+  gap: var(--space-2) var(--space-4);
+}
+
+.peart-finding-content dt {
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.peart-finding-content dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.peart-finding-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.peart-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.peart-field--wide {
+  grid-column: 1 / -1;
+}
+
+.peart-field input,
+.peart-field select,
+.peart-field textarea {
+  font: inherit;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.peart-field-error {
+  color: var(--color-severity-high);
+  font-weight: 600;
+}
+
+.peart-finding-actions {
+  display: flex;
+  gap: var(--space-3);
+}

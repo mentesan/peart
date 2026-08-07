@@ -61,6 +61,16 @@ export class ApiError extends Error {
     this.detail = problem.detail ?? "";
     this.instance = problem.instance ?? "";
     this.errors = problem.errors ?? [];
+    // Some routes extend Problem with fields of their own (api/openapi.yaml's FindingLockConflict,
+    // an allOf over Problem, is the first: holder_display_name and holder_since). Copying every
+    // property the server actually sent, not just the five named above, means a caller that knows a
+    // specific route's extended shape can read it straight off the thrown error without this class
+    // having to name every extension in advance.
+    for (const [key, value] of Object.entries(problem)) {
+      if (!(key in this)) {
+        this[key] = value;
+      }
+    }
   }
 }
 
@@ -1104,7 +1114,10 @@ export function deleteFinding(findingId) {
 }
 
 /**
- * First editor wins. An expired lock is treated as absent and taken over, with an audit record.
+ * Acquires the lock, or renews it if the caller already holds it. First editor wins; an expired
+ * lock is treated as absent and taken over. When another user holds a live lock, the rejected
+ * promise carries an ApiError whose status is 409 and whose holder_display_name/holder_since
+ * fields (api/openapi.yaml's FindingLockConflict) name who and since when.
  * @param {string} findingId @returns {Promise<FindingLock>}
  */
 export function acquireFindingLock(findingId) {
