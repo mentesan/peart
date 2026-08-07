@@ -1,0 +1,598 @@
+package report
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+)
+
+// minimalPDF returns a byte-exact, hand-assembled one-page PDF-1.4 document: real xref offsets
+// computed from what was actually written, not guessed constants, so a bug in this fixture would
+// fail loudly instead of silently exercising pdfcpu's tolerance for a malformed one. It stands in
+// for whatever bytes the real sidecar would have returned, in every test that needs
+// normalizeMetadata or a fake sidecar's /render handler to have a real PDF to work with.
+func minimalPDF() []byte {
+	var buf bytes.Buffer
+	buf.WriteString("%PDF-1.4\n")
+
+	write := func(s string) int {
+		offset := buf.Len()
+		buf.WriteString(s)
+		return offset
+	}
+
+	off1 := write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+	off2 := write("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n")
+	off3 := write("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> >>\nendobj\n")
+
+	xrefOffset := buf.Len()
+	buf.WriteString("xref\n0 4\n0000000000 65535 f \n")
+	for _, off := range []int{off1, off2, off3} {
+		fmt.Fprintf(&buf, "%010d 00000 n \n", off)
+	}
+	buf.WriteString("trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n")
+	fmt.Fprintf(&buf, "%d\n", xrefOffset)
+	buf.WriteString("%%EOF")
+
+	return buf.Bytes()
+}
+
+// pdfInfo parses raw and returns its Info dictionary as plain strings, keyed by PDF field name.
+// Absent from the result entirely, not empty-string, for a field the produced PDF never set.
+func pdfInfo(t *testing.T, raw []byte) map[string]string {
+	t.Helper()
+
+	conf := model.NewDefaultConfiguration()
+	conf.ValidationMode = model.ValidationRelaxed
+	ctx, err := api.ReadValidateAndOptimize(bytes.NewReader(raw), conf)
+	if err != nil {
+		t.Fatalf("parse produced pdf: %v", err)
+	}
+	if ctx.Info == nil {
+		return nil
+	}
+
+	d, err := ctx.DereferenceDict(*ctx.Info)
+	if err != nil {
+		t.Fatalf("dereference info dict: %v", err)
+	}
+
+	out := make(map[string]string, len(d))
+	for k, v := range d {
+		sl, ok := v.(types.StringLiteral)
+		if !ok {
+			continue
+		}
+		s, err := types.StringLiteralToString(sl)
+		if err != nil {
+			t.Fatalf("decode info entry %s: %v", k, err)
+		}
+		out[k] = s
+	}
+	return out
+}
+
+// minimalDocument returns the smallest Document GenerateHTML renders without error: no findings,
+// no assets, only a title, which is enough to exercise Render's own plumbing without pulling in
+// html_test.go's payload machinery.
+func minimalDocument(title string) Document {
+	return Document{
+		Cover: Cover{EngagementTitle: title},
+	}
+}
+
+func TestMinimalPDFFixtureParses(t *testing.T) {
+	conf := model.NewDefaultConfiguration()
+	conf.ValidationMode = model.ValidationRelaxed
+	if _, err := api.ReadValidateAndOptimize(bytes.NewReader(minimalPDF()), conf); err != nil {
+		t.Fatalf("minimalPDF does not parse: %v", err)
+	}
+}
+
+func TestNewClient(t *testing.T) {
+	validDir := t.TempDir()
+	notADir := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(notADir, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ids := domain.NewIDGenerator()
+
+	tests := []struct {
+		name     string
+		baseURL  string
+		token    string
+		workRoot string
+		timeout  time.Duration
+		ids      *domain.IDGenerator
+		wantErr  bool
+	}{
+		{"valid", "http://localhost:8090", "tok", validDir, time.Second, ids, false},
+		{"missing base url", "", "tok", validDir, time.Second, ids, true},
+		{"missing token", "http://localhost:8090", "", validDir, time.Second, ids, true},
+		{"work root does not exist", "http://localhost:8090", "tok", filepath.Join(validDir, "nope"), time.Second, ids, true},
+		{"work root is a file", "http://localhost:8090", "tok", notADir, time.Second, ids, true},
+		{"zero timeout", "http://localhost:8090", "tok", validDir, 0, ids, true},
+		{"negative timeout", "http://localhost:8090", "tok", validDir, -time.Second, ids, true},
+		{"nil id generator", "http://localhost:8090", "tok", validDir, time.Second, nil, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewClient(tt.baseURL, tt.token, tt.workRoot, tt.timeout, tt.ids)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("NewClient() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestCompareVersions(t *testing.T) {
+	tests := []struct {
+		a, b []int
+		want int
+	}{
+		{[]int{68, 0}, []int{68, 0}, 0},
+		{[]int{68, 1}, []int{68, 0}, 1},
+		{[]int{67, 9}, []int{68, 0}, -1},
+		{[]int{68}, []int{68, 0}, -1}, // Python: (68,) < (68, 0)
+		{[]int{68, 0, 1}, []int{68, 0}, 1},
+		{[]int{}, []int{68, 0}, -1},
+		{[]int{69}, []int{68, 0}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%v_vs_%v", tt.a, tt.b), func(t *testing.T) {
+			if got := compareVersions(tt.a, tt.b); got != tt.want {
+				t.Errorf("compareVersions(%v, %v) = %d, want %d", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMeetsMinVersion(t *testing.T) {
+	tests := []struct {
+		raw  string
+		want bool
+	}{
+		{"68.0", true},
+		{"68.1", true},
+		{"69.0", true},
+		{"70", true},
+		{"68.0.1", true},
+		{"68.0rc1", true},
+		{"67.9", false},
+		{"67.99.99", false},
+		{"68", false}, // a bare major with no minor is still older than "68.0"
+		{"not-a-version", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.raw, func(t *testing.T) {
+			if got := meetsMinVersion(tt.raw); got != tt.want {
+				t.Errorf("meetsMinVersion(%q) = %v, want %v", tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestExtensionForMIME(t *testing.T) {
+	tests := []struct {
+		mime    string
+		want    string
+		wantErr bool
+	}{
+		{"image/png", ".png", false},
+		{"image/jpeg", ".jpg", false},
+		{"image/webp", "", true},
+		{"application/pdf", "", true},
+		{"", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.mime, func(t *testing.T) {
+			got, err := extensionForMIME(tt.mime)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("extensionForMIME(%q) error = %v, wantErr %v", tt.mime, err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("extensionForMIME(%q) = %q, want %q", tt.mime, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestStageAssets(t *testing.T) {
+	t.Run("no assets", func(t *testing.T) {
+		jobDir := t.TempDir()
+		paths, err := stageAssets(jobDir, nil)
+		if err != nil {
+			t.Fatalf("stageAssets: %v", err)
+		}
+		if len(paths) != 0 {
+			t.Fatalf("expected no evidence paths, got %v", paths)
+		}
+		if _, err := os.Stat(filepath.Join(jobDir, "assets")); err == nil {
+			t.Fatal("expected no assets directory to be created for zero assets")
+		}
+	})
+
+	t.Run("writes files with index-based names", func(t *testing.T) {
+		jobDir := t.TempDir()
+		assets := []Asset{
+			{ID: "ev-1", MIME: "image/png", Data: []byte("png-bytes")},
+			{ID: "ev-2", MIME: "image/jpeg", Data: []byte("jpeg-bytes")},
+		}
+		paths, err := stageAssets(jobDir, assets)
+		if err != nil {
+			t.Fatalf("stageAssets: %v", err)
+		}
+		if paths["ev-1"] != "assets/0000.png" {
+			t.Errorf("ev-1 path = %q, want assets/0000.png", paths["ev-1"])
+		}
+		if paths["ev-2"] != "assets/0001.jpg" {
+			t.Errorf("ev-2 path = %q, want assets/0001.jpg", paths["ev-2"])
+		}
+		got, err := os.ReadFile(filepath.Join(jobDir, "assets", "0000.png"))
+		if err != nil {
+			t.Fatalf("read staged asset: %v", err)
+		}
+		if string(got) != "png-bytes" {
+			t.Errorf("staged asset content = %q, want %q", got, "png-bytes")
+		}
+	})
+
+	t.Run("unsupported mime is refused", func(t *testing.T) {
+		jobDir := t.TempDir()
+		_, err := stageAssets(jobDir, []Asset{{ID: "ev-1", MIME: "image/webp", Data: []byte("x")}})
+		if err == nil {
+			t.Fatal("expected an error for an unsupported mime type")
+		}
+	})
+}
+
+func TestNormalizeMetadata(t *testing.T) {
+	t.Run("with a title", func(t *testing.T) {
+		out, err := normalizeMetadata(minimalPDF(), "Relatório de Pentest — Acme")
+		if err != nil {
+			t.Fatalf("normalizeMetadata: %v", err)
+		}
+
+		info := pdfInfo(t, out)
+		if info["Title"] != "Relatório de Pentest — Acme" {
+			t.Errorf("Title = %q, want the engagement title preserved, including non-ASCII", info["Title"])
+		}
+		if info["Creator"] != "PEART" {
+			t.Errorf("Creator = %q, want %q", info["Creator"], "PEART")
+		}
+		for _, field := range []string{"Author", "Subject", "Keywords", "Trapped"} {
+			if v, ok := info[field]; ok {
+				t.Errorf("%s = %q, want it stripped entirely", field, v)
+			}
+		}
+		if producer := strings.ToLower(info["Producer"]); strings.Contains(producer, "weasyprint") {
+			t.Errorf("Producer = %q, must never name weasyprint", info["Producer"])
+		}
+	})
+
+	t.Run("without a title", func(t *testing.T) {
+		out, err := normalizeMetadata(minimalPDF(), "")
+		if err != nil {
+			t.Fatalf("normalizeMetadata: %v", err)
+		}
+		info := pdfInfo(t, out)
+		if v, ok := info["Title"]; ok {
+			t.Errorf("Title = %q, want it absent when no title was given", v)
+		}
+		if info["Creator"] != "PEART" {
+			t.Errorf("Creator = %q, want %q", info["Creator"], "PEART")
+		}
+	})
+
+	t.Run("rejects a non-pdf input", func(t *testing.T) {
+		if _, err := normalizeMetadata([]byte("not a pdf"), "x"); err == nil {
+			t.Fatal("expected an error for non-PDF input")
+		}
+	})
+}
+
+// healthResponder returns an http.HandlerFunc that answers /healthz with weasyPrintVersion.
+func healthResponder(weasyPrintVersion string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewEncoder(w).Encode(healthResponse{Status: "ok", WeasyPrint: weasyPrintVersion}); err != nil {
+			panic(err)
+		}
+	}
+}
+
+// newTestClient builds a Client against baseURL with a fresh, empty work root and a short timeout
+// suited to httptest servers.
+func newTestClient(t *testing.T, baseURL, workRoot string) *Client {
+	t.Helper()
+	c, err := NewClient(baseURL, "test-token", workRoot, 2*time.Second, domain.NewIDGenerator())
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	return c
+}
+
+func TestClient_CheckVersion(t *testing.T) {
+	tests := []struct {
+		name         string
+		handler      http.HandlerFunc
+		wantErr      bool
+		wantVerified bool
+	}{
+		{
+			name:         "exact minimum version",
+			handler:      healthResponder("68.0"),
+			wantErr:      false,
+			wantVerified: true,
+		},
+		{
+			name:         "newer version",
+			handler:      healthResponder("70.2"),
+			wantErr:      false,
+			wantVerified: true,
+		},
+		{
+			name:         "older version",
+			handler:      healthResponder("67.9"),
+			wantErr:      true,
+			wantVerified: false,
+		},
+		{
+			name: "non-200 status",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusInternalServerError)
+			},
+			wantErr:      true,
+			wantVerified: false,
+		},
+		{
+			name: "malformed body",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte("not json"))
+			},
+			wantErr:      true,
+			wantVerified: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(tt.handler)
+			defer srv.Close()
+
+			c := newTestClient(t, srv.URL, t.TempDir())
+			err := c.CheckVersion(context.Background())
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("CheckVersion() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if c.verified.Load() != tt.wantVerified {
+				t.Fatalf("verified = %v, want %v", c.verified.Load(), tt.wantVerified)
+			}
+		})
+	}
+
+	t.Run("unreachable sidecar", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		unreachableURL := srv.URL
+		srv.Close()
+
+		c := newTestClient(t, unreachableURL, t.TempDir())
+		if err := c.CheckVersion(context.Background()); err == nil {
+			t.Fatal("expected an error calling an unreachable sidecar")
+		}
+		if c.verified.Load() {
+			t.Fatal("expected verified to remain false")
+		}
+	})
+
+	t.Run("downgrade after a prior successful check locks the client again", func(t *testing.T) {
+		version := "68.0"
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			healthResponder(version)(w, r)
+		}))
+		defer srv.Close()
+
+		c := newTestClient(t, srv.URL, t.TempDir())
+		if err := c.CheckVersion(context.Background()); err != nil {
+			t.Fatalf("first CheckVersion: %v", err)
+		}
+		if !c.verified.Load() {
+			t.Fatal("expected verified after a passing check")
+		}
+
+		version = "60.0"
+		if err := c.CheckVersion(context.Background()); err == nil {
+			t.Fatal("expected an error after the sidecar reports a downgraded version")
+		}
+		if c.verified.Load() {
+			t.Fatal("expected verified to flip back to false after a failing recheck")
+		}
+	})
+}
+
+func TestClient_Render_RequiresVersionCheck(t *testing.T) {
+	workRoot := t.TempDir()
+	c := newTestClient(t, "http://127.0.0.1:0", workRoot)
+
+	if _, err := c.Render(context.Background(), minimalDocument("x"), nil); err == nil {
+		t.Fatal("expected an error when CheckVersion was never called")
+	}
+
+	entries, err := os.ReadDir(workRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected no job directory to be created, found %d entries", len(entries))
+	}
+}
+
+func TestClient_Render_Success(t *testing.T) {
+	workRoot := t.TempDir()
+	var renderCalled bool
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("X-Peart-Token"); got != "test-token" {
+			t.Errorf("sidecar received token %q, want %q", got, "test-token")
+		}
+
+		var req renderRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode render request: %v", err)
+		}
+
+		jobDir := filepath.Join(workRoot, req.JobID)
+		html, err := os.ReadFile(filepath.Join(jobDir, "index.html"))
+		if err != nil {
+			t.Fatalf("sidecar could not read job html: %v", err)
+		}
+		if !strings.Contains(string(html), `src="assets/0000.png"`) {
+			t.Errorf("job html does not reference the staged asset by its job-relative path: %s", html)
+		}
+		if _, err := os.Stat(filepath.Join(jobDir, "assets", "0000.png")); err != nil {
+			t.Errorf("staged asset missing from job directory: %v", err)
+		}
+
+		if err := os.WriteFile(filepath.Join(jobDir, "out.pdf"), minimalPDF(), 0o600); err != nil {
+			t.Fatalf("write fake rendered pdf: %v", err)
+		}
+		renderCalled = true
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"job_id": req.JobID, "size_bytes": len(minimalPDF())})
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, workRoot)
+	if err := c.CheckVersion(context.Background()); err != nil {
+		t.Fatalf("CheckVersion: %v", err)
+	}
+
+	doc := Document{
+		Sections: []SectionKey{SectionCover, SectionFindingsDetail},
+		Cover:    Cover{ClientName: "Acme Corp", EngagementCode: "2026-001", EngagementTitle: "Pentest de Aplicação Web"},
+		AssetGroups: []AssetGroup{{
+			Matrix: []MatrixRow{{DisplayID: "2026-001-01", Title: "SQLi", Class: "vulnerability", Severity: "high"}},
+			Details: []FindingDetail{{
+				MatrixRow:            MatrixRow{DisplayID: "2026-001-01", Title: "SQLi", Class: "vulnerability", Severity: "high"},
+				ExecutiveSummary:     "Prova em anexo: ![prova](evidence:img1)",
+				TechnicalDescription: "Detalhes técnicos.",
+				Recommendation:       "Corrigir a validação de entrada.",
+			}},
+		}},
+	}
+	assets := []Asset{{ID: "img1", MIME: "image/png", Data: []byte("fake-png-bytes")}}
+
+	pdf, err := c.Render(context.Background(), doc, assets)
+	if err != nil {
+		t.Fatalf("Render: %v", err)
+	}
+	if !renderCalled {
+		t.Fatal("sidecar /render was never called")
+	}
+
+	entries, err := os.ReadDir(workRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected the job directory to be destroyed after a successful render, found %d entries", len(entries))
+	}
+
+	info := pdfInfo(t, pdf)
+	if info["Title"] != doc.Cover.EngagementTitle {
+		t.Errorf("Title = %q, want %q", info["Title"], doc.Cover.EngagementTitle)
+	}
+	if info["Creator"] != "PEART" {
+		t.Errorf("Creator = %q, want %q", info["Creator"], "PEART")
+	}
+	if strings.Contains(strings.ToLower(info["Producer"]), "weasyprint") {
+		t.Errorf("Producer = %q, must never name weasyprint", info["Producer"])
+	}
+}
+
+func TestClient_Render_SidecarErrorDestroysJobDir(t *testing.T) {
+	workRoot := t.TempDir()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, workRoot)
+	if err := c.CheckVersion(context.Background()); err != nil {
+		t.Fatalf("CheckVersion: %v", err)
+	}
+
+	if _, err := c.Render(context.Background(), minimalDocument("x"), nil); err == nil {
+		t.Fatal("expected an error when the sidecar fails")
+	}
+
+	entries, err := os.ReadDir(workRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected the job directory to be destroyed after a failed render, found %d entries", len(entries))
+	}
+}
+
+func TestClient_Render_TimeoutDestroysJobDir(t *testing.T) {
+	workRoot := t.TempDir()
+	// release is closed once the test has what it needs from the timed-out client call, so that
+	// the handler this test deliberately stalls can finally return and httptest.Server.Close --
+	// which blocks until every outstanding handler returns -- does not deadlock waiting for it.
+	release := make(chan struct{})
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		w.WriteHeader(http.StatusOK)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c, err := NewClient(srv.URL, "test-token", workRoot, 50*time.Millisecond, domain.NewIDGenerator())
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if err := c.CheckVersion(context.Background()); err != nil {
+		t.Fatalf("CheckVersion: %v", err)
+	}
+
+	_, err = c.Render(context.Background(), minimalDocument("x"), nil)
+	close(release)
+	if err == nil {
+		t.Fatal("expected a timeout error from a sidecar that never responds within the client timeout")
+	}
+
+	entries, readErr := os.ReadDir(workRoot)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected the job directory to be destroyed after a client-side timeout, found %d entries", len(entries))
+	}
+}

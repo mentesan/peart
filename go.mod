@@ -4,6 +4,13 @@ module github.com/mentesan/peart
 // router is a dependency here.
 go 1.26
 
+// Pinned past GO-2026-5856 (crypto/tls Encrypted Client Hello privacy leak, fixed in 1.26.5). Task
+// 7.3's sidecar client is the first thing in this codebase to make an outbound http.Client.Do call
+// reachable from application code, which is what makes govulncheck treat that stdlib vulnerability
+// as reachable rather than merely present. `go` downloads and uses this toolchain automatically per
+// GOTOOLCHAIN=auto, the default, without touching whatever `go` binary is on PATH globally.
+toolchain go1.26.5
+
 require (
 	github.com/yuin/goldmark v1.7.17
 	gopkg.in/yaml.v3 v3.0.1
@@ -47,12 +54,17 @@ require golang.org/x/crypto v0.54.0
 
 require (
 	filippo.io/hpke v0.4.0 // indirect
+	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	github.com/hhrutter/tiff v1.0.6 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
+	github.com/mattn/go-runewidth v0.0.27 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/text v0.40.0 // indirect
 	modernc.org/libc v1.74.4 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
@@ -74,6 +86,19 @@ require github.com/oklog/ulid/v2 v2.1.2
 // flags a dependency's vulnerabilities that the code actually calls, and html.ParseFragment was not
 // reachable from anywhere until this task added a real caller.
 require golang.org/x/net v0.57.0
+
+// Task 7.3's sidecar client (internal/report/render.go) normalises the PDF WeasyPrint returns
+// before it ever reaches a caller, docs/security.md section 6.3: "os metadados do PDF gerado são
+// definidos explicitamente e nunca herdados." That means rewriting a real PDF's Info dictionary and
+// dropping any XMP metadata stream, both binary structures with compressed streams and an xref
+// table that a hand-written patch risks corrupting -- exactly the kind of solved problem this
+// project's own CLAUDE.md says to use a reviewed library for instead of reimplementing by hand.
+// Apache-2.0, matching ADR 0001, pure Go, no CGO. render.go's own normalizeMetadata documents the
+// one tradeoff this choice makes: pdfcpu stamps its own name and version into Producer on every
+// write with no override hook, so that field ends up naming pdfcpu instead of PEART. It is still an
+// improvement over doing nothing, since it removes WeasyPrint's own version number -- the exact
+// fingerprint CVE-2025-68616 makes worth hiding -- and never a filesystem path or OS username.
+require github.com/pdfcpu/pdfcpu v0.14.0
 
 // Versions above are placeholders to be resolved by `go mod tidy`. Every one of them is a
 // dependency of a security product, so each addition needs justification in the PR.

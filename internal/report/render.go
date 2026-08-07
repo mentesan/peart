@@ -1,0 +1,402 @@
+package report
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+)
+
+// sidecarMinVersion is the WeasyPrint version floor ADR 0005 sets, identical to render/app.py's own
+// MIN_VERSION: the fix for CVE-2025-68616, a url_fetcher SSRF bypass via HTTP redirect, landed in
+// 68.0. The two copies cannot share a source, since one is Python and one is Go, so both name the
+// ADR in a comment instead: if this number ever changes, it changes in both places together.
+const sidecarMinVersion = "68.0"
+
+// Asset is one evidence image a render job stages into its own job directory before invoking the
+// sidecar. ID is the id an "evidence:<id>" Markdown image reference names, exactly as
+// EvidencePaths documents. MIME must be image/png or image/jpeg, the only two formats
+// evidence.Ingest and evidence.Render (rendition flattening) ever produce; Render refuses anything
+// else rather than guess a file extension for it.
+type Asset struct {
+	ID   string
+	MIME string
+	Data []byte
+}
+
+// Client renders a Document into a PDF by driving the peart-render sidecar described in ADR 0005
+// and docs/security.md section 6. It holds no engagement data of its own: every field it needs
+// comes in through Render's arguments, and the only state it keeps across calls is the sidecar
+// connection details and whether CheckVersion has ever confirmed the sidecar is safe to use.
+type Client struct {
+	baseURL    string
+	token      string
+	workRoot   string
+	timeout    time.Duration
+	httpClient *http.Client
+	ids        *domain.IDGenerator
+	verified   atomic.Bool
+}
+
+// NewClient returns a Client that calls the sidecar at baseURL, authenticates with token, stages
+// job directories under workRoot -- which must already exist, since it is the mount point of the
+// "work" volume compose.yaml shares with peart-render, not a path this constructor should be
+// creating on the target's behalf -- and bounds every sidecar call by timeout. ids supplies job
+// directory names; internal/domain.NewIDGenerator's monotonic ULIDs are reused here for the same
+// reason internal/domain/ids.go gives for every other identifier in this codebase, so this package
+// does not roll its own.
+//
+// The returned Client refuses to render until CheckVersion has confirmed the sidecar's WeasyPrint
+// build meets sidecarMinVersion; call it once at startup before handing the Client to a caller that
+// will render.
+func NewClient(baseURL, token, workRoot string, timeout time.Duration, ids *domain.IDGenerator) (*Client, error) {
+	if baseURL == "" {
+		return nil, errors.New("report: sidecar base url is required")
+	}
+	if token == "" {
+		return nil, errors.New("report: sidecar token is required")
+	}
+	info, err := os.Stat(workRoot)
+	if err != nil {
+		return nil, fmt.Errorf("report: sidecar work root: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("report: sidecar work root %q is not a directory", workRoot)
+	}
+	if timeout <= 0 {
+		return nil, errors.New("report: sidecar timeout must be positive")
+	}
+	if ids == nil {
+		return nil, errors.New("report: id generator is required")
+	}
+
+	return &Client{
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		token:      token,
+		workRoot:   workRoot,
+		timeout:    timeout,
+		httpClient: &http.Client{},
+		ids:        ids,
+	}, nil
+}
+
+// healthResponse is peart-render's /healthz body, render/app.py's Handler.do_GET.
+type healthResponse struct {
+	Status     string `json:"status"`
+	WeasyPrint string `json:"weasyprint"`
+}
+
+// CheckVersion queries the sidecar's health endpoint and records whether its reported WeasyPrint
+// version meets ADR 0005's minimum. Call it once at process startup and treat a returned error as
+// fatal: an installation whose sidecar cannot be confirmed safe must not start serving report
+// generation at all, the same fail-closed posture docs/security.md asks of every other control in
+// this codebase. Render itself also checks the result of the most recent call, so a Client that
+// skipped this step, or whose sidecar was downgraded after it succeeded, still refuses to render
+// instead of quietly trusting an unverified build.
+func (c *Client) CheckVersion(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/healthz", nil)
+	if err != nil {
+		return fmt.Errorf("report: build sidecar health request: %w", err)
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		c.verified.Store(false)
+		return fmt.Errorf("report: sidecar health check: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		c.verified.Store(false)
+		return fmt.Errorf("report: sidecar health check returned status %d", resp.StatusCode)
+	}
+
+	var health healthResponse
+	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil {
+		c.verified.Store(false)
+		return fmt.Errorf("report: decode sidecar health response: %w", err)
+	}
+
+	if !meetsMinVersion(health.WeasyPrint) {
+		c.verified.Store(false)
+		return fmt.Errorf(
+			"report: sidecar weasyprint %q is older than the %s ADR 0005 requires",
+			health.WeasyPrint, sidecarMinVersion,
+		)
+	}
+
+	c.verified.Store(true)
+	return nil
+}
+
+// meetsMinVersion reports whether raw, a dotted version string such as "68.0" or "68.1.2", is at
+// least sidecarMinVersion. Comparison is component-wise on the leading digits of each dot-separated
+// part, the same rule render/app.py's own parse_version applies, so a suffix like "68.0rc1" still
+// compares as 68.0 instead of failing to parse.
+//
+// The comparison itself has to match Python's tuple ordering exactly, not just its digits: app.py
+// compares two tuples of that shape with Python's own "<", where a tuple that runs out of elements
+// while otherwise equal to a longer one counts as the smaller of the two -- (68,) < (68, 0) is true
+// in Python. A naive "pad the shorter one with zeros" comparison in Go would treat those as equal
+// instead, which would make this function accept a sidecar version string app.py's own check would
+// have refused to start on. compareVersions reproduces the Python rule so the two independent
+// checks -- this one at Go startup, app.py's at sidecar startup -- can never disagree.
+func meetsMinVersion(raw string) bool {
+	return compareVersions(parseVersion(raw), parseVersion(sidecarMinVersion)) >= 0
+}
+
+// compareVersions returns -1, 0 or 1 as a compares less than, equal to or greater than b, applying
+// Python's tuple-ordering rule: once every shared index compares equal, the shorter slice is the
+// smaller of the two, and only a longer slice with no difference so far is the larger one.
+func compareVersions(a, b []int) int {
+	for i := 0; i < len(a) || i < len(b); i++ {
+		hasA, hasB := i < len(a), i < len(b)
+		switch {
+		case hasA && !hasB:
+			return 1
+		case !hasA && hasB:
+			return -1
+		case a[i] < b[i]:
+			return -1
+		case a[i] > b[i]:
+			return 1
+		}
+	}
+	return 0
+}
+
+// parseVersion returns the leading numeric components of raw, stopping at the first
+// dot-separated part that does not begin with a digit.
+func parseVersion(raw string) []int {
+	parts := strings.Split(raw, ".")
+	out := make([]int, 0, len(parts))
+	for _, p := range parts {
+		end := 0
+		for end < len(p) && p[end] >= '0' && p[end] <= '9' {
+			end++
+		}
+		if end == 0 {
+			break
+		}
+		n, err := strconv.Atoi(p[:end])
+		if err != nil {
+			break
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// Render turns doc into a finished PDF. It creates a job directory under the Client's work root,
+// writes doc's HTML and every asset into it, calls the sidecar to render it, reads back the
+// resulting PDF, and destroys the job directory -- on every return path, including an error one,
+// because a job directory that outlives a failed render is exactly the leftover evidence a failed
+// render must not leave on disk. The PDF's own metadata is normalised before it is returned; see
+// normalizeMetadata.
+//
+// Render refuses to run at all until CheckVersion has confirmed the sidecar's WeasyPrint build
+// meets ADR 0005's minimum.
+func (c *Client) Render(ctx context.Context, doc Document, assets []Asset) (pdf []byte, err error) {
+	if !c.verified.Load() {
+		return nil, errors.New("report: sidecar version not verified, call CheckVersion first")
+	}
+
+	jobID := c.ids.NewULID(time.Now().UTC())
+	jobDir := filepath.Join(c.workRoot, jobID)
+	if mkErr := os.MkdirAll(jobDir, 0o700); mkErr != nil {
+		return nil, fmt.Errorf("report: create job directory: %w", mkErr)
+	}
+	defer func() {
+		if rmErr := os.RemoveAll(jobDir); rmErr != nil && err == nil {
+			pdf, err = nil, fmt.Errorf("report: destroy job directory: %w", rmErr)
+		}
+	}()
+
+	evidencePaths, err := stageAssets(jobDir, assets)
+	if err != nil {
+		return nil, fmt.Errorf("report: stage assets: %w", err)
+	}
+
+	html, err := GenerateHTML(doc, evidencePaths)
+	if err != nil {
+		return nil, err
+	}
+	if err = os.WriteFile(filepath.Join(jobDir, "index.html"), []byte(html), 0o600); err != nil {
+		return nil, fmt.Errorf("report: write job html: %w", err)
+	}
+
+	if err = c.callSidecar(ctx, jobID); err != nil {
+		return nil, err
+	}
+
+	raw, err := os.ReadFile(filepath.Join(jobDir, "out.pdf"))
+	if err != nil {
+		return nil, fmt.Errorf("report: read rendered pdf: %w", err)
+	}
+
+	normalized, err := normalizeMetadata(raw, doc.Cover.EngagementTitle)
+	if err != nil {
+		return nil, fmt.Errorf("report: normalize pdf metadata: %w", err)
+	}
+
+	return normalized, nil
+}
+
+// stageAssets writes every asset into jobDir/assets and returns the EvidencePaths map GenerateHTML
+// needs to resolve each "evidence:<id>" reference to the file it just wrote. Filenames are the
+// asset's position in assets, not anything derived from ID, matching CLAUDE.md's "nenhum caminho de
+// arquivo derivado de dado do usuário": ID is not attacker-controlled here (evidence ids are
+// ULIDs this codebase assigns), but a fixed, index-based naming scheme needs no such argument in
+// the first place.
+func stageAssets(jobDir string, assets []Asset) (EvidencePaths, error) {
+	if len(assets) == 0 {
+		return EvidencePaths{}, nil
+	}
+
+	assetsDir := filepath.Join(jobDir, "assets")
+	if err := os.Mkdir(assetsDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create assets directory: %w", err)
+	}
+
+	paths := make(EvidencePaths, len(assets))
+	for i, a := range assets {
+		ext, err := extensionForMIME(a.MIME)
+		if err != nil {
+			return nil, fmt.Errorf("asset %q: %w", a.ID, err)
+		}
+		name := fmt.Sprintf("%04d%s", i, ext)
+		if err := os.WriteFile(filepath.Join(assetsDir, name), a.Data, 0o600); err != nil {
+			return nil, fmt.Errorf("asset %q: write: %w", a.ID, err)
+		}
+		paths[a.ID] = "assets/" + name
+	}
+	return paths, nil
+}
+
+// extensionForMIME returns the file extension peart-render's own mimetypes.guess_type lookup needs
+// to recognise a staged asset. Only the two formats evidence.Ingest and evidence.Render ever
+// produce are accepted; anything else is refused instead of guessed.
+func extensionForMIME(mime string) (string, error) {
+	switch mime {
+	case "image/png":
+		return ".png", nil
+	case "image/jpeg":
+		return ".jpg", nil
+	default:
+		return "", fmt.Errorf("unsupported mime %q", mime)
+	}
+}
+
+// renderRequest is peart-render's /render request body, render/app.py's Handler.do_POST.
+type renderRequest struct {
+	JobID string `json:"job_id"`
+}
+
+// callSidecar posts jobID to the sidecar's /render endpoint and returns once it answers 200. The
+// context deadline is the Client's own timeout applied fresh for this call -- "timeout aplicado do
+// lado do cliente" -- not whatever remained on ctx when Render was called, so one slow render
+// cannot silently borrow time budget meant for another.
+func (c *Client) callSidecar(ctx context.Context, jobID string) error {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+
+	body, err := json.Marshal(renderRequest{JobID: jobID})
+	if err != nil {
+		return fmt.Errorf("report: encode render request: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/render", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("report: build render request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Peart-Token", c.token)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("report: sidecar render timed out: %w", ctx.Err())
+		}
+		return fmt.Errorf("report: call sidecar: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("report: sidecar render failed with status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// normalizeMetadata rewrites raw's PDF metadata to a fixed, PEART-controlled shape before the
+// document ever leaves this function -- docs/security.md section 6.3's "os metadados do PDF gerado
+// são definidos explicitamente e nunca herdados" -- so that no caller downstream has to remember to
+// do it, and it is done exactly once, in the one place task 7.3 asks for.
+//
+// Author, Subject, Keywords and Trapped are removed outright: WeasyPrint has no reason to set them
+// from anything but page content this function was never told to trust for that purpose. Title
+// becomes the report's own engagement title, and Creator becomes the literal "PEART".
+//
+// Producer, CreationDate and ModDate are a deliberate exception. pdfcpu -- github.com/pdfcpu/pdfcpu,
+// Apache-2.0, the pure Go PDF library that performs this rewrite -- stamps its own name, version and
+// the current time into those three fields on every write, unconditionally, with no public option to
+// override them: pkg/pdfcpu/info.go's ensureInfoDict runs on every call to api.Write. What survives
+// is "pdfcpu vX.Y.Z" and a timestamp, never WeasyPrint's own version -- the fingerprint
+// CVE-2025-68616 makes worth hiding, since it names the exact sidecar component that CVE affects --
+// and never a filesystem path or OS username. Patching those three fields byte by byte after
+// pdfcpu's own write would reintroduce the hand-rolled binary parsing this dependency exists to
+// avoid, for a residual leak that names an unrelated open-source library, not this installation's
+// rendering pipeline; see the task's own PR discussion for the fuller tradeoff.
+func normalizeMetadata(raw []byte, title string) ([]byte, error) {
+	conf := model.NewDefaultConfiguration()
+	conf.ValidationMode = model.ValidationRelaxed
+	conf.Cmd = model.ADDPROPERTIES
+
+	ctx, err := api.ReadValidateAndOptimize(bytes.NewReader(raw), conf)
+	if err != nil {
+		return nil, fmt.Errorf("read rendered pdf: %w", err)
+	}
+
+	strip := []string{"Author", "Subject", "Keywords", "Trapped"}
+	if title == "" {
+		strip = append(strip, "Title")
+	}
+	if _, err := pdfcpu.PropertiesRemove(ctx, strip); err != nil {
+		return nil, fmt.Errorf("strip pdf metadata: %w", err)
+	}
+
+	set := map[string]string{"Creator": "PEART"}
+	if title != "" {
+		set["Title"] = title
+	}
+	if err := pdfcpu.PropertiesAdd(ctx, set); err != nil {
+		return nil, fmt.Errorf("set pdf metadata: %w", err)
+	}
+
+	root, err := ctx.Catalog()
+	if err != nil {
+		return nil, fmt.Errorf("read document catalog: %w", err)
+	}
+	root.Delete("Metadata")
+
+	var buf bytes.Buffer
+	if err := api.Write(ctx, &buf, conf); err != nil {
+		return nil, fmt.Errorf("write normalized pdf: %w", err)
+	}
+	return buf.Bytes(), nil
+}
