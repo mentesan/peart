@@ -251,26 +251,48 @@ func TestQueueSubmitAndRunGeneratesReadyReport(t *testing.T) {
 	}
 }
 
-func TestQueueRunFailsUnimplementedFormat(t *testing.T) {
+func TestQueueRunGeneratesEachFormat(t *testing.T) {
+	for _, format := range []domain.ReportFormat{
+		domain.ReportFormatPDF, domain.ReportFormatXLSX, domain.ReportFormatMarkdown, domain.ReportFormatKit,
+	} {
+		t.Run(string(format), func(t *testing.T) {
+			st, db := newQueueTestStore(t)
+			fx := newQueueTestFixture(t, st, db)
+			q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), 1, 1)
+
+			report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, format, "en", nil)
+			if err != nil {
+				t.Fatalf("Submit: %v", err)
+			}
+			q.Close()
+
+			got, err := st.GetGeneratedReport(context.Background(), fx.engagementID, report.ID)
+			if err != nil {
+				t.Fatalf("GetGeneratedReport: %v", err)
+			}
+			if got.Status != domain.ReportStatusReady {
+				t.Fatalf("Status = %q (error %q), want %q", got.Status, got.Error, domain.ReportStatusReady)
+			}
+			if got.SizeBytes == nil || *got.SizeBytes <= 0 {
+				t.Errorf("SizeBytes = %v, want > 0", got.SizeBytes)
+			}
+		})
+	}
+}
+
+func TestQueueSubmitRejectsUnknownFormat(t *testing.T) {
 	st, db := newQueueTestStore(t)
 	fx := newQueueTestFixture(t, st, db)
 	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), 1, 1)
 
-	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatMarkdown, "en", nil)
-	if err != nil {
-		t.Fatalf("Submit: %v", err)
-	}
-	q.Close()
-
-	got, err := st.GetGeneratedReport(context.Background(), fx.engagementID, report.ID)
-	if err != nil {
-		t.Fatalf("GetGeneratedReport: %v", err)
-	}
-	if got.Status != domain.ReportStatusFailed {
-		t.Errorf("Status = %q, want %q", got.Status, domain.ReportStatusFailed)
-	}
-	if got.Error == "" {
-		t.Error("Error = empty, want a reason")
+	// Not one of the four values domain.ParseReportFormat accepts. Submit itself does not validate
+	// format -- that is the HTTP layer's job, submitReportHandler parsing the request body -- but
+	// generated_report.format's own CHECK constraint refuses the insert regardless, a second,
+	// independent layer that run's own defensive default case in its format switch backs up but
+	// never actually has to reach.
+	_, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormat("bogus"), "en", nil)
+	if err == nil {
+		t.Fatal("Submit with an unknown format = nil error, want the CHECK constraint to refuse it")
 	}
 }
 

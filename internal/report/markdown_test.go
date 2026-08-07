@@ -1,0 +1,194 @@
+package report
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/mentesan/peart/internal/content"
+)
+
+func markdownTestDocument() Document {
+	adjusted := "high"
+	return Document{
+		Sections: []SectionKey{
+			SectionCover, SectionEngagementInfo, SectionScopeMethodology,
+			SectionFindingsMatrix, SectionFindingsDetail, SectionCoverageAnnex, SectionConclusion,
+		},
+		Cover: Cover{
+			ClientName: "Acme Corp", EngagementCode: "2026-001", EngagementTitle: "Web app pentest",
+			Assets: []AssetRef{{ID: "asset-1", Name: "app.example.com", Kind: "web_app"}},
+		},
+		ScopeText:       "In scope: app.example.com.",
+		MethodologyText: "OWASP Testing Guide.",
+		Conclusion:      "Overall posture is acceptable.",
+		GroupByAsset:    false,
+		AssetGroups: []AssetGroup{{
+			Matrix: []MatrixRow{
+				{DisplayID: "2026-001-01", Title: "SQLi", Class: "vulnerability", Severity: "critical",
+					SeverityAdjusted: &adjusted, VerificationStatus: "open"},
+			},
+			Details: []FindingDetail{{
+				MatrixRow:            MatrixRow{DisplayID: "2026-001-01", Title: "SQLi", Class: "vulnerability", Severity: "critical", SeverityAdjusted: &adjusted, VerificationStatus: "open"},
+				ExecutiveSummary:     "The login endpoint is vulnerable to SQL injection.",
+				TechnicalDescription: "The password parameter is concatenated directly into the query.",
+				Recommendation:       "Use parameterized queries throughout.",
+				SeverityAdjustReason: "Confirmed remote exploitation without authentication.",
+			}},
+		}},
+		CoverageRows: []CoverageRow{
+			{CategoryID: "auth", TestCaseCode: "AUTH-01", Status: "tested_with_finding", Reason: "See 2026-001-01"},
+		},
+	}
+}
+
+func TestGenerateMarkdownStructure(t *testing.T) {
+	out, err := GenerateMarkdown(markdownTestDocument())
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+
+	for _, want := range []string{
+		"# Acme Corp",
+		"Web app pentest (2026-001)",
+		"## Engagement",
+		"## Scope and methodology",
+		"In scope: app.example.com.",
+		"## Findings matrix",
+		"| ID | Title | Class | Severity | Verification |",
+		"| 2026-001-01 | SQLi | vulnerability | critical → high | open |",
+		"## Findings",
+		"#### 2026-001-01 — SQLi",
+		"##### Executive summary",
+		"The login endpoint is vulnerable to SQL injection.",
+		"##### Severity adjustment",
+		"Confirmed remote exploitation without authentication.",
+		"## Coverage",
+		"| auth | AUTH-01 | tested_with_finding | See 2026-001-01 |",
+		"## Conclusion",
+		"Overall posture is acceptable.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q\n---\n%s", want, out)
+		}
+	}
+}
+
+func TestGenerateMarkdownSkipsInactiveSections(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.Sections = []SectionKey{SectionCover}
+
+	out, err := GenerateMarkdown(doc)
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if strings.Contains(out, "## Findings matrix") {
+		t.Error("output contains the findings matrix section, want it absent: not in doc.Sections")
+	}
+	if strings.Contains(out, "## Conclusion") {
+		t.Error("output contains the conclusion section, want it absent: not in doc.Sections")
+	}
+}
+
+func TestGenerateMarkdownShowsAssetHeadingOnlyWhenGrouped(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.GroupByAsset = true
+	doc.AssetGroups[0].Asset = AssetRef{ID: "asset-1", Name: "app.example.com"}
+
+	out, err := GenerateMarkdown(doc)
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if !strings.Contains(out, "### app.example.com") {
+		t.Error("output does not contain the asset heading, want it present: GroupByAsset is true")
+	}
+}
+
+func TestMarkdownTableCellEscapesPipesAndNewlines(t *testing.T) {
+	got := markdownTableCell("a | b\nc\rd")
+	if strings.ContainsAny(got, "\n\r") {
+		t.Errorf("markdownTableCell(...) = %q, still contains a raw newline or carriage return", got)
+	}
+	if !strings.Contains(got, `\|`) {
+		t.Errorf("markdownTableCell(...) = %q, want the pipe escaped as \\|", got)
+	}
+}
+
+func TestGenerateKitOrganizesByFindingAndAsset(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.GroupByAsset = true
+	doc.AssetGroups[0].Asset = AssetRef{ID: "asset-1", Name: "app.example.com"}
+
+	out, err := GenerateKit(doc)
+	if err != nil {
+		t.Fatalf("GenerateKit: %v", err)
+	}
+
+	// No document structure: none of GenerateMarkdown's own scaffolding appears.
+	for _, absent := range []string{"# Acme Corp", "## Findings matrix", "## Coverage", "## Conclusion"} {
+		if strings.Contains(out, absent) {
+			t.Errorf("kit output contains %q, want the kit to impose no document structure", absent)
+		}
+	}
+
+	for _, want := range []string{
+		"## app.example.com",
+		"### 2026-001-01 — SQLi",
+		"**Executive summary**",
+		"The login endpoint is vulnerable to SQL injection.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("kit output does not contain %q\n---\n%s", want, out)
+		}
+	}
+}
+
+func TestGenerateKitOmitsEmptyFields(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.AssetGroups[0].Details[0].DefenseNote = ""
+	doc.AssetGroups[0].Details[0].ChainNote = ""
+
+	out, err := GenerateKit(doc)
+	if err != nil {
+		t.Fatalf("GenerateKit: %v", err)
+	}
+	if strings.Contains(out, "Defense note") {
+		t.Error("kit output labels an empty Defense note field, want it omitted entirely")
+	}
+	if strings.Contains(out, "Chain note") {
+		t.Error("kit output labels an empty Chain note field, want it omitted entirely")
+	}
+}
+
+// TestGenerateKitFenceSizedToContent is task 7.7's own required property: every code block the kit
+// constructs uses a fence longer than the longest run of backticks the field itself contains, so
+// content cannot close the block early and inject text that reads as if it came from outside that
+// field. Every "markdown"-context corpus payload is exactly this attack, at increasing fence
+// lengths (testdata/payloads/payloads.yaml's own markdown-fence-breakout and markdown-long-fence).
+func TestGenerateKitFenceSizedToContent(t *testing.T) {
+	payloads := loadCorpus(t)
+
+	tested := 0
+	for _, p := range payloads {
+		if !p.hasContext("markdown") {
+			continue
+		}
+		tested++
+		value := p.value(t)
+
+		doc := markdownTestDocument()
+		doc.AssetGroups[0].Details[0].ExecutiveSummary = value
+
+		out, err := GenerateKit(doc)
+		if err != nil {
+			t.Fatalf("payload %s: GenerateKit: %v", p.ID, err)
+		}
+
+		want := content.MarkdownCodeBlock(value, "")
+		if !strings.Contains(out, want) {
+			t.Errorf("payload %s: kit output does not contain the correctly-fenced block for its own content", p.ID)
+		}
+	}
+	if tested == 0 {
+		t.Fatal("no markdown-context payloads in the corpus, which would make this test vacuously pass")
+	}
+}

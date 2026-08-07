@@ -117,15 +117,6 @@ func (q *Queue) run(ctx context.Context, j job) {
 		}
 	}
 
-	// Formats other than PDF have no writer yet: tasks 7.6 (XLSX) and 7.7 (Markdown, kit) build
-	// them. A caller may still ask for one, since all four are valid ReportFormat values by
-	// api/openapi.yaml's own contract; the honest answer right now is a clear, asynchronous
-	// failure, not inventing output for a feature that does not exist yet.
-	if j.Format != domain.ReportFormatPDF {
-		fail("este formato ainda não é suportado", fmt.Errorf("report: format %q not implemented", j.Format))
-		return
-	}
-
 	in, assets, revisionIDs, err := LoadInput(ctx, q.store, j.EngagementID, j.ProfileID, q.renditionRoot)
 	if err != nil {
 		fail("não foi possível carregar os dados do engajamento", err)
@@ -134,13 +125,44 @@ func (q *Queue) run(ctx context.Context, j job) {
 
 	doc := Resolve(in)
 
-	pdf, err := q.render.Render(ctx, doc, assets)
-	if err != nil {
-		fail("falha ao gerar o PDF", err)
+	// assets (staged evidence renditions) is only ever consumed by the PDF path, the one format
+	// whose output actually embeds images; the other three are text or a spreadsheet, and LoadInput
+	// loading it regardless is a deliberately simple, single code path rather than a parameter that
+	// would only ever be conditionally populated for one of four formats.
+	var artifact []byte
+	switch j.Format {
+	case domain.ReportFormatPDF:
+		artifact, err = q.render.Render(ctx, doc, assets)
+		if err != nil {
+			fail("falha ao gerar o PDF", err)
+			return
+		}
+	case domain.ReportFormatXLSX:
+		artifact, err = GenerateXLSX(doc)
+		if err != nil {
+			fail("falha ao gerar a planilha", err)
+			return
+		}
+	case domain.ReportFormatMarkdown:
+		text, genErr := GenerateMarkdown(doc)
+		if genErr != nil {
+			fail("falha ao gerar o markdown", genErr)
+			return
+		}
+		artifact = []byte(text)
+	case domain.ReportFormatKit:
+		text, genErr := GenerateKit(doc)
+		if genErr != nil {
+			fail("falha ao gerar o kit de montagem", genErr)
+			return
+		}
+		artifact = []byte(text)
+	default:
+		fail("este formato ainda não é suportado", fmt.Errorf("report: format %q not implemented", j.Format))
 		return
 	}
 
-	if _, err := q.store.FinalizeGeneratedReport(ctx, j.EngagementID, j.ReportID, pdf, revisionIDs, q.reportRoot); err != nil {
+	if _, err := q.store.FinalizeGeneratedReport(ctx, j.EngagementID, j.ReportID, artifact, revisionIDs, q.reportRoot); err != nil {
 		fail("falha ao salvar o relatório gerado", err)
 		return
 	}
