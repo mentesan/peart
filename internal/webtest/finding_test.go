@@ -129,8 +129,19 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 		})()`, newTitle), nil),
 		chromedp.Text(".peart-finding-dirty-indicator", &afterEdit, chromedp.ByQuery),
 		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
-		chromedp.WaitEnabled(".peart-finding-save", chromedp.ByQuery),
-		chromedp.Text(".peart-finding-dirty-indicator", &afterSave, chromedp.ByQuery),
+		// Poll the dirty indicator's own text directly, not the save button's disabled state as a
+		// timing proxy for it: both properties change in the same synchronous continuation once the
+		// PATCH resolves, but only this is the actual condition the test cares about.
+		chromedp.Evaluate(`(async () => {
+			const el = document.querySelector(".peart-finding-dirty-indicator");
+			const deadline = Date.now() + 5000;
+			while (el.textContent !== "Tudo salvo" && Date.now() < deadline) {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			}
+			return el.textContent;
+		})()`, &afterSave, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
 		chromedp.Click(".peart-finding-stop-editing", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 	); err != nil {

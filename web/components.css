@@ -277,3 +277,23 @@
   display: flex;
   gap: var(--space-3);
 }
+
+/* Publish flow (task 8.8). */
+
+.peart-finding-publish {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.peart-finding-publish-result {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.peart-finding-publish-changed-fields {
+  margin: var(--space-2) 0;
+}

@@ -1,0 +1,203 @@
+package webtest
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// inputFromFinding rebuilds a store.FindingInput from f's own current values, so a test can change
+// exactly one field through UpdateFinding without having to restate every other one -- the same
+// "PATCH merges onto the current record" shape internal/httpapi/finding.go's own findingPatch.applyTo
+// implements for the real route, done here directly against the store for a test that wants to set
+// up state without going through the browser first.
+func inputFromFinding(f store.Finding) store.FindingInput {
+	return store.FindingInput{
+		AssetID: f.AssetID, Title: f.Title, Class: f.Class, Severity: f.Severity,
+		SeverityAdjusted:      f.SeverityAdjusted,
+		SeverityAdjustReason:  f.SeverityAdjustReason,
+		SeverityAdjustedBy:    f.SeverityAdjustedBy,
+		SeverityAdjustedAt:    f.SeverityAdjustedAt,
+		CVSSVector:            f.CVSSVector,
+		CVSSScore:             f.CVSSScore,
+		Disposition:           f.Disposition,
+		DispositionReason:     f.DispositionReason,
+		DispositionBy:         f.DispositionBy,
+		DispositionAt:         f.DispositionAt,
+		RemediationDueOn:      f.RemediationDueOn,
+		ExecutiveSummary:      f.ExecutiveSummary,
+		TechnicalDescription:  f.TechnicalDescription,
+		Recommendation:        f.Recommendation,
+		DefenseNote:           f.DefenseNote,
+		DeepeningImpact:       f.DeepeningImpact,
+		ChainNote:             f.ChainNote,
+		ExploitationSteps:     f.ExploitationSteps,
+		ReproductionChecklist: f.ReproductionChecklist,
+		ObjectionDraft:        f.ObjectionDraft,
+		PresentationNotes:     f.PresentationNotes,
+		OriginTestCaseID:      f.OriginTestCaseID,
+		Mappings:              f.Mappings,
+	}
+}
+
+// TestFindingPublishUnchangedSecondTimeReportsNoNewRevision covers docs/ux-flows.md section 5's
+// "publicar sem alteração de conteúdo não cria revisão e informa isso ao usuário": publishing twice
+// with nothing changed between the two must not pretend a second revision exists.
+func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["info"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var firstResultText, secondResultText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-publish-result", &firstResultText, chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-result .peart-button", chromedp.ByQuery), // dismiss
+		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-publish-result", &secondResultText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(firstResultText, "Revisão 1 publicada") {
+		t.Errorf("first publish result = %q, want it to report revision 1", firstResultText)
+	}
+	if !strings.Contains(secondResultText, "Nenhuma alteração de conteúdo") {
+		t.Errorf("second (no-op) publish result = %q, want the unchanged message", secondResultText)
+	}
+
+	f, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if f.PublishedRevisionID == nil {
+		t.Fatal("finding has no published_revision_id after publishing")
+	}
+	revs, err := app.Store.ListFindingRevisions(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("ListFindingRevisions: %v", err)
+	}
+	if len(revs) != 1 {
+		t.Errorf("revision count after an unchanged second publish = %d, want 1", len(revs))
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingPublishAfterEditShowsChangedFieldsList is the plan's own acceptance line: "campos
+// alterados exibidos após publicar." A first publish establishes a baseline (server-side, so the
+// UI is not what is under test here); changing the title afterward and publishing again must list
+// title's own label among the changed fields.
+func TestFindingPublishAfterEditShowsChangedFieldsList(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["low"]
+	ctx := context.Background()
+
+	if _, err := app.Store.Publish(ctx, app.Demo.EngagementID, findingID, "", nil); err != nil {
+		t.Fatalf("initial Publish: %v", err)
+	}
+	current, err := app.Store.GetFinding(ctx, app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	changed := inputFromFinding(current)
+	changed.Title = "Título alterado diretamente no banco"
+	if _, err := app.Store.UpdateFinding(ctx, app.Demo.EngagementID, findingID, changed); err != nil {
+		t.Fatalf("UpdateFinding: %v", err)
+	}
+
+	browserCtx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	browserCtx, cancel = context.WithTimeout(browserCtx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(browserCtx, t)
+
+	var resultText string
+	if err := chromedp.Run(browserCtx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-publish-result", &resultText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(resultText, "Revisão 2 publicada") {
+		t.Errorf("publish result = %q, want it to report revision 2", resultText)
+	}
+	if !strings.Contains(resultText, "Título") {
+		t.Errorf("publish result = %q, want the changed-fields list to include Título", resultText)
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingPublishMissingRequiredFieldShowsError covers docs/ux-flows.md section 5's own error
+// case: publishing with a required field empty is refused, names what is missing, and creates no
+// revision -- the previous one, if any, stays exactly as it was.
+func TestFindingPublishMissingRequiredFieldShowsError(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["high"]
+	ctx := context.Background()
+
+	current, err := app.Store.GetFinding(ctx, app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	incomplete := inputFromFinding(current)
+	incomplete.Recommendation = ""
+	if _, err := app.Store.UpdateFinding(ctx, app.Demo.EngagementID, findingID, incomplete); err != nil {
+		t.Fatalf("UpdateFinding: %v", err)
+	}
+
+	browserCtx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	browserCtx, cancel = context.WithTimeout(browserCtx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(browserCtx, t)
+
+	var errorText string
+	if err := chromedp.Run(browserCtx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-publish-error", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-publish-error", &errorText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(errorText, "recommendation") {
+		t.Errorf("publish error = %q, want it to name the missing recommendation field", errorText)
+	}
+
+	after, err := app.Store.GetFinding(ctx, app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if after.PublishedRevisionID != nil {
+		t.Error("finding has a published_revision_id after a publish that should have been refused")
+	}
+	watcher.Assert(t)
+}

@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { CLASS_LABELS, SEVERITY_LABELS, PUBLICATION_LABELS, VERIFICATION_LABELS } from "../labels.js";
+import { CLASS_LABELS, SEVERITY_LABELS, PUBLICATION_LABELS, VERIFICATION_LABELS, FIELD_LABELS } from "../labels.js";
 import "./severity-badge.js";
 import "./list-state.js";
 
@@ -11,21 +11,22 @@ import "./list-state.js";
 // treat the lock as abandoned.
 const LOCK_RENEWAL_INTERVAL_MS = 5 * 60 * 1000;
 
-// CONTENT_FIELDS are FindingInput's plain string fields (api/openapi.yaml): always sendable as an
-// empty string with no ambiguity, per this codebase's own convention that "empty" and "not
-// informed" are the same thing for text (GeneratedReport.error's doc comment states this
-// explicitly; api.js's FindingInput typedef mirrors it here).
-const CONTENT_FIELDS = [
-  { key: "executive_summary", label: "Resumo executivo" },
-  { key: "technical_description", label: "Descrição técnica" },
-  { key: "recommendation", label: "Recomendação" },
-  { key: "defense_note", label: "Nota de defesa" },
-  { key: "deepening_impact", label: "Aprofundamento de impacto" },
-  { key: "chain_note", label: "Nota de encadeamento" },
-  { key: "exploitation_steps", label: "Passos de exploração (interno)" },
-  { key: "reproduction_checklist", label: "Checklist de reprodução (interno)" },
-  { key: "objection_draft", label: "Minuta de contestação (interno)" },
-  { key: "presentation_notes", label: "Notas de apresentação (interno)" },
+// CONTENT_FIELD_KEYS are FindingInput's plain string fields (api/openapi.yaml), in the order the
+// edit form lays them out; always sendable as an empty string with no ambiguity, per this
+// codebase's own convention that "empty" and "not informed" are the same thing for text
+// (GeneratedReport.error's doc comment states this explicitly; api.js's FindingInput typedef
+// mirrors it here). Labels come from labels.js's shared FIELD_LABELS.
+const CONTENT_FIELD_KEYS = [
+  "executive_summary",
+  "technical_description",
+  "recommendation",
+  "defense_note",
+  "deepening_impact",
+  "chain_note",
+  "exploitation_steps",
+  "reproduction_checklist",
+  "objection_draft",
+  "presentation_notes",
 ];
 
 /**
@@ -91,11 +92,20 @@ export class PeartFindingEditor extends BaseElement {
       this.findingId = new URLSearchParams(location.search).get("id") || "";
     }
     this._load();
+    // finding-publish.js dispatches this at document level (composed: true) on every successful
+    // publish; the two components otherwise never reference each other directly (see that file's
+    // own doc comment). A reload picks up the new published_revision/publication_state without the
+    // publish component having to know anything about this one's internal state.
+    this._onPublished = () => this._load();
+    document.addEventListener("peart-published", this._onPublished);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     this._stopRenewal();
+    if (this._onPublished) {
+      document.removeEventListener("peart-published", this._onPublished);
+    }
   }
 
   async _load() {
@@ -205,7 +215,7 @@ export class PeartFindingEditor extends BaseElement {
       class: this._form.class,
       severity: this._form.severity,
     };
-    for (const { key } of CONTENT_FIELDS) {
+    for (const key of CONTENT_FIELD_KEYS) {
       input[key] = this._form[key] ?? "";
     }
     // cvss_vector, cvss_score and remediation_due_on are nullable server-side; PATCH only writes a
@@ -290,9 +300,9 @@ export class PeartFindingEditor extends BaseElement {
     const f = this._finding;
     return html`
       <dl class="peart-finding-content">
-        ${CONTENT_FIELDS.map(
-          ({ key, label }) => html`
-            <dt>${label}</dt>
+        ${CONTENT_FIELD_KEYS.map(
+          (key) => html`
+            <dt>${FIELD_LABELS[key] ?? key}</dt>
             <dd>${f[key] || "—"}</dd>
           `,
         )}
@@ -310,17 +320,17 @@ export class PeartFindingEditor extends BaseElement {
       ${this._saveError ? html`<p class="peart-finding-lock-conflict">${this._saveError}</p>` : ""}
 
       <form class="peart-finding-form" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
-        ${this._renderInput("title", "Título", { required: true })}
-        ${this._renderSelect("class", "Classe", CLASS_LABELS, { required: true })}
-        ${this._renderSelect("severity", "Severidade", SEVERITY_LABELS, { required: true })}
+        ${this._renderInput("title", FIELD_LABELS.title, { required: true })}
+        ${this._renderSelect("class", FIELD_LABELS.class, CLASS_LABELS, { required: true })}
+        ${this._renderSelect("severity", FIELD_LABELS.severity, SEVERITY_LABELS, { required: true })}
         ${this._form.class === "vulnerability"
           ? html`
-              ${this._renderInput("cvss_vector", "Vetor CVSS")}
-              ${this._renderInput("cvss_score", "Nota CVSS", { type: "number" })}
+              ${this._renderInput("cvss_vector", FIELD_LABELS.cvss_vector)}
+              ${this._renderInput("cvss_score", FIELD_LABELS.cvss_score, { type: "number" })}
             `
           : ""}
-        ${this._renderInput("remediation_due_on", "Prazo de remediação", { type: "date" })}
-        ${CONTENT_FIELDS.map(({ key, label }) => this._renderTextarea(key, label))}
+        ${this._renderInput("remediation_due_on", FIELD_LABELS.remediation_due_on, { type: "date" })}
+        ${CONTENT_FIELD_KEYS.map((key) => this._renderTextarea(key, FIELD_LABELS[key] ?? key))}
       </form>
 
       <div class="peart-finding-actions">
