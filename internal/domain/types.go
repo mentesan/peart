@@ -417,3 +417,69 @@ func (r UserRole) Valid() bool {
 	}
 	return false
 }
+
+// ReportFormat is a generated report's output format. Values match the CHECK on
+// generated_report.format in migrations/0001_init.sql.
+type ReportFormat string
+
+const (
+	ReportFormatPDF      ReportFormat = "pdf"
+	ReportFormatMarkdown ReportFormat = "markdown"
+	ReportFormatXLSX     ReportFormat = "xlsx"
+	ReportFormatKit      ReportFormat = "kit"
+)
+
+// ErrInvalidReportFormat means a value is not one of the four report formats the schema allows.
+var ErrInvalidReportFormat = errors.New("domain: invalid report format")
+
+// ParseReportFormat converts s to a ReportFormat, refusing anything outside the CHECK constraint on
+// generated_report.format.
+func ParseReportFormat(s string) (ReportFormat, error) {
+	v := ReportFormat(s)
+	if !v.Valid() {
+		return "", fmt.Errorf("%w: %q", ErrInvalidReportFormat, s)
+	}
+	return v, nil
+}
+
+// Valid reports whether f is one of the four defined report formats.
+func (f ReportFormat) Valid() bool {
+	switch f {
+	case ReportFormatPDF, ReportFormatMarkdown, ReportFormatXLSX, ReportFormatKit:
+		return true
+	}
+	return false
+}
+
+// ReportStatus is a generated report's own lifecycle, task 7.4's asynchronous generation: a row is
+// born pending and moves to exactly one of ready or failed, never back. Values match the CHECK on
+// generated_report.status in migrations/0004_report_generation_state.sql.
+type ReportStatus string
+
+const (
+	ReportStatusPending ReportStatus = "pending"
+	ReportStatusReady   ReportStatus = "ready"
+	ReportStatusFailed  ReportStatus = "failed"
+)
+
+// ErrInvalidReportStatus means a value is not one of the three report statuses the schema allows.
+var ErrInvalidReportStatus = errors.New("domain: invalid report status")
+
+// ParseReportStatus converts s to a ReportStatus, refusing anything outside the CHECK constraint on
+// generated_report.status.
+func ParseReportStatus(s string) (ReportStatus, error) {
+	v := ReportStatus(s)
+	if !v.Valid() {
+		return "", fmt.Errorf("%w: %q", ErrInvalidReportStatus, s)
+	}
+	return v, nil
+}
+
+// Valid reports whether s is one of the three defined report statuses.
+func (s ReportStatus) Valid() bool {
+	switch s {
+	case ReportStatusPending, ReportStatusReady, ReportStatusFailed:
+		return true
+	}
+	return false
+}

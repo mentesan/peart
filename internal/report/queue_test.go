@@ -1,0 +1,304 @@
+package report
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/mentesan/peart/internal/crypto"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/evidence"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// newQueueTestStore returns a fresh, migrated Store, plus the raw *sql.DB backing it: package
+// report has no store-layer method yet to create a report_profile row (that CRUD is a different,
+// not-yet-built task), so tests that need one insert it directly, the same way
+// internal/store/profile_test.go's own insertRawReportProfile does from inside that package.
+func newQueueTestStore(t *testing.T) (*store.Store, *sql.DB) {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "peart.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(context.Background(), db); err != nil {
+		t.Fatalf("store.Migrate: %v", err)
+	}
+	return store.New(db), db
+}
+
+func mustInsertReportProfile(t *testing.T, db *sql.DB, id string) {
+	t.Helper()
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := db.ExecContext(context.Background(), `
+		INSERT INTO report_profile (
+			id, slug, name, is_builtin, chain_mode, coverage_detail, watermark_text, confidentiality_label,
+			created_at, updated_at
+		) VALUES (?, ?, ?, 0, 'summary', 'category', 'CONFIDENTIAL', 'Client Eyes Only', ?, ?)`,
+		id, id, id, now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert report_profile: %v", err)
+	}
+}
+
+func mustGenerateQueueMaster(t *testing.T) *crypto.MasterIdentity {
+	t.Helper()
+	m, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("GenerateMasterIdentity: %v", err)
+	}
+	return m
+}
+
+func mustIngestPNGResult(t *testing.T, width, height int) *evidence.Result {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: 128, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode sample png: %v", err)
+	}
+	result, err := evidence.Ingest(bytes.NewReader(buf.Bytes()), int64(buf.Len()), evidence.DefaultLimits)
+	if err != nil {
+		t.Fatalf("Ingest: %v", err)
+	}
+	return result
+}
+
+// queueTestFixture is one publishable finding, with one image evidence item already rendered
+// (GenerateRenditions run, as internal/httpapi's real publish handler now also does), plus the
+// report profile LoadInput will resolve against. It gives TestQueue's happy-path test everything
+// LoadInput reads: a real published snapshot, a real rendition file on disk, a real profile row.
+type queueTestFixture struct {
+	engagementID, profileID string
+	evidenceRoot            string
+	renditionRoot           string
+	master                  *crypto.MasterIdentity
+}
+
+func newQueueTestFixture(t *testing.T, st *store.Store, db *sql.DB) queueTestFixture {
+	t.Helper()
+	ctx := context.Background()
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a, err := st.CreateAsset(ctx, e.ID, store.AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "SQL injection in login", Severity: domain.SeverityCritical,
+		ExecutiveSummary:     "The login endpoint is vulnerable to SQL injection.",
+		TechnicalDescription: "The password parameter is concatenated directly into the query.",
+		Recommendation:       "Use parameterized queries throughout.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	master := mustGenerateQueueMaster(t)
+	evidenceRoot, renditionRoot := t.TempDir(), t.TempDir()
+
+	if _, err := st.CreateEvidence(
+		ctx, e.ID, f.ID, mustIngestPNGResult(t, 12, 9), "screenshot.png", "", nil, master, evidenceRoot,
+	); err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+
+	pub, err := st.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if err := st.GenerateRenditions(ctx, e.ID, f.ID, pub.Revision.ID, master, evidenceRoot, renditionRoot); err != nil {
+		t.Fatalf("GenerateRenditions: %v", err)
+	}
+
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+
+	return queueTestFixture{
+		engagementID: e.ID, profileID: profileID,
+		evidenceRoot: evidenceRoot, renditionRoot: renditionRoot, master: master,
+	}
+}
+
+// fakeSidecar starts an httptest server answering /healthz and /render the way peart-render does,
+// producing minimalPDF() as the rendered output. It returns a *Client already past CheckVersion, so
+// tests can call Render (or, transitively, Queue.Submit) immediately.
+func fakeSidecar(t *testing.T) *Client {
+	t.Helper()
+	workRoot := t.TempDir()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
+		var req renderRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode render request: %v", err)
+		}
+		jobDir := filepath.Join(workRoot, req.JobID)
+		if err := os.MkdirAll(jobDir, 0o700); err != nil {
+			t.Fatalf("create fake job dir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(jobDir, "out.pdf"), minimalPDF(), 0o600); err != nil {
+			t.Fatalf("write fake rendered pdf: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"job_id": req.JobID, "size_bytes": len(minimalPDF())})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "test-token", workRoot, 2*time.Second, domain.NewIDGenerator())
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if err := c.CheckVersion(context.Background()); err != nil {
+		t.Fatalf("CheckVersion: %v", err)
+	}
+	return c
+}
+
+func TestQueueSubmitUnknownProfile(t *testing.T) {
+	st, _ := newQueueTestStore(t)
+	q := NewQueue(st, fakeSidecar(t), mustGenerateQueueMaster(t), t.TempDir(), t.TempDir(), 1, 1)
+	defer q.Close()
+
+	e, err := st.CreateEngagement(context.Background(), store.EngagementInput{
+		ClientID: mustQueueClient(t, st).ID, Title: "x",
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+
+	_, err = q.Submit(context.Background(), e.ID, "no-such-profile", domain.ReportFormatPDF, "en", nil)
+	if !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("Submit with an unknown profile = %v, want it to wrap store.ErrNotFound", err)
+	}
+}
+
+func mustQueueClient(t *testing.T, st *store.Store) store.Client {
+	t.Helper()
+	c, err := st.CreateClient(context.Background(), store.ClientInput{LegalName: "x", DisplayName: "x", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	return c
+}
+
+func TestQueueSubmitAndRunGeneratesReadyReport(t *testing.T) {
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	reportRoot := t.TempDir()
+	q := NewQueue(st, fakeSidecar(t), fx.master, fx.renditionRoot, reportRoot, 2, 4)
+
+	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatPDF, "pt-BR", nil)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	if report.Status != domain.ReportStatusPending {
+		t.Errorf("Status right after Submit = %q, want %q", report.Status, domain.ReportStatusPending)
+	}
+
+	q.Close() // waits for the worker to finish the one job just submitted
+
+	got, err := st.GetGeneratedReport(context.Background(), fx.engagementID, report.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport: %v", err)
+	}
+	if got.Status != domain.ReportStatusReady {
+		t.Fatalf("Status after Close = %q (error %q), want %q", got.Status, got.Error, domain.ReportStatusReady)
+	}
+	if got.SizeBytes == nil || *got.SizeBytes <= 0 {
+		t.Errorf("SizeBytes = %v, want > 0", got.SizeBytes)
+	}
+	if got.SHA256 == nil || len(*got.SHA256) != 64 {
+		t.Errorf("SHA256 = %v, want a 64-character hex digest", got.SHA256)
+	}
+	if got.StoragePath == nil {
+		t.Fatal("StoragePath = nil, want it set")
+	}
+
+	onDisk, err := os.ReadFile(filepath.Join(reportRoot, *got.StoragePath))
+	if err != nil {
+		t.Fatalf("read report file: %v", err)
+	}
+	if len(onDisk) == 0 {
+		t.Error("report file on disk is empty")
+	}
+}
+
+func TestQueueRunFailsUnimplementedFormat(t *testing.T) {
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	q := NewQueue(st, fakeSidecar(t), fx.master, fx.renditionRoot, t.TempDir(), 1, 1)
+
+	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatMarkdown, "en", nil)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	q.Close()
+
+	got, err := st.GetGeneratedReport(context.Background(), fx.engagementID, report.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport: %v", err)
+	}
+	if got.Status != domain.ReportStatusFailed {
+		t.Errorf("Status = %q, want %q", got.Status, domain.ReportStatusFailed)
+	}
+	if got.Error == "" {
+		t.Error("Error = empty, want a reason")
+	}
+}
+
+func TestQueueSubmitFailsClosedWhenBacklogIsFull(t *testing.T) {
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+
+	// Zero workers: nothing ever drains the channel, so the very first Submit already finds it full
+	// (queueDepth 0 means an unbuffered channel, whose non-blocking send always fails with no
+	// receiver ready).
+	q := NewQueue(st, fakeSidecar(t), fx.master, fx.renditionRoot, t.TempDir(), 0, 0)
+
+	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	if report.Status != domain.ReportStatusFailed {
+		t.Errorf("Status = %q, want %q: a full backlog must fail closed, not leave a pending row nothing will ever run", report.Status, domain.ReportStatusFailed)
+	}
+	if report.Error == "" {
+		t.Error("Error = empty, want a reason the caller can show")
+	}
+
+	got, err := st.GetGeneratedReport(context.Background(), fx.engagementID, report.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport: %v", err)
+	}
+	if got.Status != domain.ReportStatusFailed {
+		t.Errorf("persisted Status = %q, want %q", got.Status, domain.ReportStatusFailed)
+	}
+}

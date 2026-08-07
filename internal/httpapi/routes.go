@@ -5,6 +5,7 @@ import (
 
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/evidence"
+	"github.com/mentesan/peart/internal/report"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -37,5 +38,6 @@ func AllRoutePatterns() []string {
 	RegisterEvidenceRoutes(r, (*store.Store)(nil), (*crypto.MasterIdentity)(nil), "", evidence.Limits{})
 	RegisterUserRoutes(r, (*store.Store)(nil))
 	RegisterClientLogoRoutes(r, (*store.Store)(nil), "", evidence.Limits{})
+	RegisterReportRoutes(r, (*store.Store)(nil), (*report.Queue)(nil))
 	return r.Patterns()
 }

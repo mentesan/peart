@@ -1,0 +1,151 @@
+package report
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+
+	"github.com/mentesan/peart/internal/crypto"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// job is everything a worker needs to run one generation end to end, so it never has to look
+// anything up beyond what Submit already resolved.
+type job struct {
+	EngagementID string
+	ReportID     string
+	ProfileID    string
+	Format       domain.ReportFormat
+}
+
+// Queue runs report generation asynchronously, bounded to a fixed number of concurrent renders:
+// "a geração é a operação mais cara do sistema e um alvo natural de exaustão de recursos" is this
+// task's own requirement, not an optimisation to add later. jobs is a bounded channel, not an
+// unbounded goroutine per Submit call: a request that arrives once the backlog is already full does
+// not block the caller and does not grow the backlog without limit -- the row Submit already created
+// is marked failed immediately instead, with a reason safe to show as-is. Two separate limits are at
+// work: workers (passed to NewQueue) bounds how many renders run at once, the expensive part;
+// queueDepth bounds how many accepted-but-not-yet-started jobs may wait behind them.
+type Queue struct {
+	store         *store.Store
+	render        *Client
+	master        *crypto.MasterIdentity
+	renditionRoot string
+	reportRoot    string
+	jobs          chan job
+	wg            sync.WaitGroup
+}
+
+// NewQueue starts workers goroutines, each pulling from a channel of depth queueDepth until Close is
+// called. st persists state, render drives the sidecar (task 7.3's Client), master and the two root
+// paths are what FinalizeGeneratedReport and LoadInput need to encrypt the finished artefact and
+// read evidence renditions respectively.
+func NewQueue(
+	st *store.Store, render *Client, master *crypto.MasterIdentity,
+	renditionRoot, reportRoot string, workers, queueDepth int,
+) *Queue {
+	q := &Queue{
+		store: st, render: render, master: master,
+		renditionRoot: renditionRoot, reportRoot: reportRoot,
+		jobs: make(chan job, queueDepth),
+	}
+	for i := 0; i < workers; i++ {
+		q.wg.Add(1)
+		go q.worker()
+	}
+	return q
+}
+
+func (q *Queue) worker() {
+	defer q.wg.Done()
+	for j := range q.jobs {
+		q.run(context.Background(), j)
+	}
+}
+
+// Close stops accepting new jobs and waits for every already-admitted one to finish running. It
+// does not cancel a render already in progress.
+func (q *Queue) Close() {
+	close(q.jobs)
+	q.wg.Wait()
+}
+
+// Submit accepts a new generation request. It validates profileID by loading it -- a caller naming
+// a profile that does not exist gets an error before anything is written, the 422 api/openapi.yaml
+// declares for this route -- then creates the pending row docs/ux-flows.md section 8's polling loop
+// needs to exist from the instant the route answers 202, and hands the job to a worker if one is
+// free.
+//
+// A full backlog does not block Submit's caller: the row already created is marked failed
+// immediately, with a reason the caller can show to a pentester as-is, rather than leaving a pending
+// row that would never actually run.
+func (q *Queue) Submit(
+	ctx context.Context, engagementID, profileID string, format domain.ReportFormat, locale string, requestedBy *string,
+) (store.GeneratedReport, error) {
+	profile, err := q.store.GetReportProfile(ctx, profileID)
+	if err != nil {
+		return store.GeneratedReport{}, fmt.Errorf("report: submit: %w", err)
+	}
+
+	report, err := q.store.CreateGeneratedReport(ctx, engagementID, &profileID, profile.Name, format, locale, requestedBy)
+	if err != nil {
+		return store.GeneratedReport{}, fmt.Errorf("report: submit: %w", err)
+	}
+
+	select {
+	case q.jobs <- job{EngagementID: engagementID, ReportID: report.ID, ProfileID: profileID, Format: format}:
+	default:
+		const reason = "fila de geração cheia, tente novamente em alguns minutos"
+		if err := q.store.MarkReportFailed(ctx, engagementID, report.ID, reason); err != nil {
+			return store.GeneratedReport{}, fmt.Errorf("report: submit: mark queue-full failure: %w", err)
+		}
+		report.Status, report.Error = domain.ReportStatusFailed, reason
+	}
+
+	return report, nil
+}
+
+// run executes one job end to end: load, resolve, render, encrypt, persist. Every failure path ends
+// in MarkReportFailed with a reason safe to show a pentester -- docs/ux-flows.md section 8, "sem
+// expor caminho de arquivo, versão de ferramenta ou detalhe interno" -- while the real error goes to
+// the server log, the same split publish.go's own rendition-generation error handling already uses.
+func (q *Queue) run(ctx context.Context, j job) {
+	fail := func(reason string, err error) {
+		slog.ErrorContext(ctx, "report generation failed",
+			"report_id", j.ReportID, "engagement_id", j.EngagementID, "error", err)
+		if markErr := q.store.MarkReportFailed(ctx, j.EngagementID, j.ReportID, reason); markErr != nil {
+			slog.ErrorContext(ctx, "mark report failed",
+				"report_id", j.ReportID, "engagement_id", j.EngagementID, "error", markErr)
+		}
+	}
+
+	// Formats other than PDF have no writer yet: tasks 7.6 (XLSX) and 7.7 (Markdown, kit) build
+	// them. A caller may still ask for one, since all four are valid ReportFormat values by
+	// api/openapi.yaml's own contract; the honest answer right now is a clear, asynchronous
+	// failure, not inventing output for a feature that does not exist yet.
+	if j.Format != domain.ReportFormatPDF {
+		fail("este formato ainda não é suportado", fmt.Errorf("report: format %q not implemented", j.Format))
+		return
+	}
+
+	in, assets, err := LoadInput(ctx, q.store, j.EngagementID, j.ProfileID, q.renditionRoot)
+	if err != nil {
+		fail("não foi possível carregar os dados do engajamento", err)
+		return
+	}
+
+	doc := Resolve(in)
+
+	pdf, err := q.render.Render(ctx, doc, assets)
+	if err != nil {
+		fail("falha ao gerar o PDF", err)
+		return
+	}
+
+	if _, err := q.store.FinalizeGeneratedReport(ctx, j.EngagementID, j.ReportID, pdf, q.master, q.reportRoot); err != nil {
+		fail("falha ao salvar o relatório gerado", err)
+		return
+	}
+}
