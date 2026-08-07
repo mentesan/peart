@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -31,7 +30,6 @@ type job struct {
 type Queue struct {
 	store         *store.Store
 	render        *Client
-	master        *crypto.MasterIdentity
 	renditionRoot string
 	reportRoot    string
 	jobs          chan job
@@ -39,15 +37,13 @@ type Queue struct {
 }
 
 // NewQueue starts workers goroutines, each pulling from a channel of depth queueDepth until Close is
-// called. st persists state, render drives the sidecar (task 7.3's Client), master and the two root
-// paths are what FinalizeGeneratedReport and LoadInput need to encrypt the finished artefact and
-// read evidence renditions respectively.
-func NewQueue(
-	st *store.Store, render *Client, master *crypto.MasterIdentity,
-	renditionRoot, reportRoot string, workers, queueDepth int,
-) *Queue {
+// called. st persists state, render drives the sidecar (task 7.3's Client), the two root paths are
+// what LoadInput reads evidence renditions from and FinalizeGeneratedReport writes the finished
+// artefact to -- both plaintext, both under a root the portal process can eventually read from too;
+// see FinalizeGeneratedReport's own doc comment for why the report itself is never encrypted.
+func NewQueue(st *store.Store, render *Client, renditionRoot, reportRoot string, workers, queueDepth int) *Queue {
 	q := &Queue{
-		store: st, render: render, master: master,
+		store: st, render: render,
 		renditionRoot: renditionRoot, reportRoot: reportRoot,
 		jobs: make(chan job, queueDepth),
 	}
@@ -107,10 +103,10 @@ func (q *Queue) Submit(
 	return report, nil
 }
 
-// run executes one job end to end: load, resolve, render, encrypt, persist. Every failure path ends
-// in MarkReportFailed with a reason safe to show a pentester -- docs/ux-flows.md section 8, "sem
-// expor caminho de arquivo, versão de ferramenta ou detalhe interno" -- while the real error goes to
-// the server log, the same split publish.go's own rendition-generation error handling already uses.
+// run executes one job end to end: load, resolve, render, persist. Every failure path ends in
+// MarkReportFailed with a reason safe to show a pentester -- docs/ux-flows.md section 8, "sem expor
+// caminho de arquivo, versão de ferramenta ou detalhe interno" -- while the real error goes to the
+// server log, the same split publish.go's own rendition-generation error handling already uses.
 func (q *Queue) run(ctx context.Context, j job) {
 	fail := func(reason string, err error) {
 		slog.ErrorContext(ctx, "report generation failed",
@@ -130,7 +126,7 @@ func (q *Queue) run(ctx context.Context, j job) {
 		return
 	}
 
-	in, assets, err := LoadInput(ctx, q.store, j.EngagementID, j.ProfileID, q.renditionRoot)
+	in, assets, revisionIDs, err := LoadInput(ctx, q.store, j.EngagementID, j.ProfileID, q.renditionRoot)
 	if err != nil {
 		fail("não foi possível carregar os dados do engajamento", err)
 		return
@@ -144,7 +140,7 @@ func (q *Queue) run(ctx context.Context, j job) {
 		return
 	}
 
-	if _, err := q.store.FinalizeGeneratedReport(ctx, j.EngagementID, j.ReportID, pdf, q.master, q.reportRoot); err != nil {
+	if _, err := q.store.FinalizeGeneratedReport(ctx, j.EngagementID, j.ReportID, pdf, revisionIDs, q.reportRoot); err != nil {
 		fail("falha ao salvar o relatório gerado", err)
 		return
 	}

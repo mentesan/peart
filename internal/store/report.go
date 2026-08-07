@@ -1,17 +1,16 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -58,7 +57,7 @@ func (s *Store) CreateGeneratedReport(
 		now := time.Now().UTC()
 		r := GeneratedReport{
 			ID: s.ids.NewULID(now), EngagementID: engagementID, ProfileID: profileID, ProfileName: profileName,
-			Format: format, Locale: locale, Status: domain.ReportStatusPending, EncScheme: "age",
+			Format: format, Locale: locale, Status: domain.ReportStatusPending, EncScheme: "none",
 			GeneratedBy: generatedBy, GeneratedAt: formatTime(now),
 		}
 		if _, err := tx.ExecContext(ctx, `
@@ -78,6 +77,35 @@ func (s *Store) CreateGeneratedReport(
 		return GeneratedReport{}, fmt.Errorf("store: create generated report for engagement %s: %w", engagementID, err)
 	}
 	return result, nil
+}
+
+// ListReportRevisions returns the delivery manifest FinalizeGeneratedReport recorded for reportID,
+// scoped to engagementID: the finding_revision ids docs/prd.md section 12.1 asks a generated report
+// to answer for, months later. Empty, not an error, for a report that never reached ready -- there
+// is no manifest to have written yet.
+func (s *Store) ListReportRevisions(ctx context.Context, engagementID, reportID string) ([]string, error) {
+	if err := requireReportInEngagement(ctx, s.db, engagementID, reportID); err != nil {
+		return nil, fmt.Errorf("store: list revisions of report %s in engagement %s: %w", reportID, engagementID, err)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT revision_id FROM generated_report_revision WHERE report_id = ? ORDER BY revision_id`, reportID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list revisions of report %s in engagement %s: %w", reportID, engagementID, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("store: list revisions of report %s in engagement %s: %w", reportID, engagementID, err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list revisions of report %s in engagement %s: %w", reportID, engagementID, err)
+	}
+	return ids, nil
 }
 
 // ReportScope resolves reportID to its owning engagement, the same shape EvidenceScope and
@@ -151,56 +179,41 @@ func reportFilePath(root, storagePath string) string {
 	return filepath.Join(root, filepath.FromSlash(storagePath))
 }
 
-// FinalizeGeneratedReport encrypts plaintext to reportID's own storage path under root, using
-// engagementID's data key -- the same age construction and per-engagement key hierarchy
-// CreateEvidence uses -- and moves the row from pending to ready with the delivery hash and size.
-// Called exactly once per report, by the queue worker that just finished rendering; never by
-// anything reachable from a client request.
+// FinalizeGeneratedReport writes plaintext to reportID's own storage path under root, records the
+// delivery manifest -- revisionIDs, the exact finding_revision rows this artefact was built from,
+// docs/prd.md section 12.1 -- and moves the row from pending to ready with the delivery hash and
+// size, all in one transaction: a report is never ready without the manifest that answers, months
+// later, exactly what went into it. Called exactly once per report, by the queue worker that just
+// finished rendering; never by anything reachable from a client request.
 //
-// Both size_bytes and sha256 are computed over plaintext, before encryption, not over the
-// ciphertext this function goes on to write to disk. This is a deliberate divergence from
-// CreateEvidence, whose SHA256 covers ciphertext on disk for a different purpose entirely --
-// verifying the stored file itself was never corrupted. GeneratedReport's own SHA256 field "answers
-// what exactly was handed over" (its doc comment, api/openapi.yaml): the download route decrypts
-// before a client ever receives a byte, mirroring WriteEvidenceContent's own pattern, so the only
-// hash a client can actually verify their download against is the plaintext's.
+// The artefact is stored unencrypted, not wrapped in the engagement's data key the way evidence is:
+// the portal process that eventually serves a released report holds no crypto.MasterIdentity at
+// all (ADR 0007) and structurally cannot decrypt anything, the same reasoning
+// GenerateRenditions (rendition.go) already applies to evidence renditions. "Gerar não é entregar"
+// is enforced by released_at IS NULL -- an application-level gate portal.ReadService checks on
+// every read -- not by cryptography; docs/security.md section 13 already declares the database
+// itself, which holds the same content in the clear, unencrypted by design.
 func (s *Store) FinalizeGeneratedReport(
-	ctx context.Context, engagementID, reportID string, plaintext []byte, master *crypto.MasterIdentity, root string,
+	ctx context.Context, engagementID, reportID string, plaintext []byte, revisionIDs []string, root string,
 ) (GeneratedReport, error) {
 	sum := sha256.Sum256(plaintext)
 	digest := hex.EncodeToString(sum[:])
+	storagePath := engagementID + "/" + reportID
+	fullPath := reportFilePath(root, storagePath)
+
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0o700); err != nil {
+		return GeneratedReport{}, fmt.Errorf(
+			"store: finalize report %s in engagement %s: create report directory: %w", reportID, engagementID, err)
+	}
+	if err := os.WriteFile(fullPath, plaintext, 0o600); err != nil {
+		return GeneratedReport{}, fmt.Errorf(
+			"store: finalize report %s in engagement %s: write report file: %w", reportID, engagementID, err)
+	}
 
 	var result GeneratedReport
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if err := requireReportInEngagement(ctx, tx, engagementID, reportID); err != nil {
 			return err
-		}
-		// ensureEngagementIdentity, not getEngagementIdentity: a report can be the first thing
-		// that ever needs this engagement's data key, for an engagement whose findings carry no
-		// evidence at all. CreateEvidence makes the same choice for the same reason.
-		identity, err := ensureEngagementIdentity(ctx, tx, master, engagementID)
-		if err != nil {
-			return err
-		}
-
-		storagePath := engagementID + "/" + reportID
-		fullPath := reportFilePath(root, storagePath)
-		if err := os.MkdirAll(filepath.Dir(fullPath), 0o700); err != nil {
-			return fmt.Errorf("create report directory: %w", err)
-		}
-		f, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			return fmt.Errorf("create report file: %w", err)
-		}
-		defer func() { _ = f.Close() }()
-
-		if err := crypto.EncryptFile(f, identity.Recipient(), bytes.NewReader(plaintext)); err != nil {
-			_ = os.Remove(fullPath)
-			return fmt.Errorf("encrypt report file: %w", err)
-		}
-		if err := f.Sync(); err != nil {
-			_ = os.Remove(fullPath)
-			return fmt.Errorf("sync report file: %w", err)
 		}
 
 		if _, err := tx.ExecContext(ctx, `
@@ -208,14 +221,24 @@ func (s *Store) FinalizeGeneratedReport(
 			WHERE id = ?`,
 			storagePath, int64(len(plaintext)), digest, reportID,
 		); err != nil {
-			_ = os.Remove(fullPath)
 			return fmt.Errorf("mark generated_report %s ready: %w", reportID, err)
 		}
 
+		for _, revisionID := range revisionIDs {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO generated_report_revision (report_id, revision_id) VALUES (?, ?)`,
+				reportID, revisionID,
+			); err != nil {
+				return fmt.Errorf("record manifest revision %s: %w", revisionID, err)
+			}
+		}
+
+		var err error
 		result, err = scanGeneratedReport(ctx, tx, engagementID, reportID)
 		return err
 	})
 	if err != nil {
+		_ = os.Remove(fullPath)
 		return GeneratedReport{}, fmt.Errorf("store: finalize report %s in engagement %s: %w", reportID, engagementID, err)
 	}
 	return result, nil
@@ -242,4 +265,70 @@ func (s *Store) MarkReportFailed(ctx context.Context, engagementID, reportID, re
 		return fmt.Errorf("store: mark report %s failed in engagement %s: %w", reportID, engagementID, err)
 	}
 	return nil
+}
+
+// ErrReportNotReady means ReleaseGeneratedReport was asked to release a report whose status is not
+// ready: still pending, or failed. api/openapi.yaml's own 409 for POST /reports/{reportId}/release.
+var ErrReportNotReady = errors.New("store: report is not ready")
+
+// ReleaseGeneratedReport makes reportID visible to the client portal, scoped to engagementID:
+// docs/prd.md section 12.1, "gerar não é entregar." migrations/0004's own CHECK
+// (released_at IS NULL OR status = 'ready') enforces the same rule this function checks first, so a
+// release can never succeed against anything but a ready report even if this check were bypassed.
+func (s *Store) ReleaseGeneratedReport(ctx context.Context, engagementID, reportID string, releasedBy *string) (GeneratedReport, error) {
+	var result GeneratedReport
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		r, err := scanGeneratedReport(ctx, tx, engagementID, reportID)
+		if err != nil {
+			return err
+		}
+		if r.Status != domain.ReportStatusReady {
+			return ErrReportNotReady
+		}
+
+		now := formatTime(time.Now().UTC())
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE generated_report SET released_at = ?, released_by = ? WHERE id = ?`, now, releasedBy, reportID,
+		); err != nil {
+			return fmt.Errorf("release generated_report %s: %w", reportID, err)
+		}
+
+		result, err = scanGeneratedReport(ctx, tx, engagementID, reportID)
+		return err
+	})
+	if err != nil {
+		return GeneratedReport{}, fmt.Errorf("store: release report %s in engagement %s: %w", reportID, engagementID, err)
+	}
+	return result, nil
+}
+
+// WithdrawGeneratedReport removes reportID from the client portal, scoped to engagementID, by
+// clearing released_at and released_by. It is idempotent -- withdrawing an already-unreleased or
+// never-released report is not an error, the same way DELETE routes elsewhere in this codebase
+// treat "already in the target state" as success, not a conflict.
+//
+// The file on disk is left exactly where it is: docs/security.md section 13 already declares that
+// what a client downloaded while released is out of this system's control, and this artefact was
+// never encrypted to begin with (FinalizeGeneratedReport's own doc comment), so there is no key to
+// destroy and no re-encryption step that would meaningfully change what withdrawal protects.
+func (s *Store) WithdrawGeneratedReport(ctx context.Context, engagementID, reportID string) (GeneratedReport, error) {
+	var result GeneratedReport
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := requireReportInEngagement(ctx, tx, engagementID, reportID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE generated_report SET released_at = NULL, released_by = NULL WHERE id = ?`, reportID,
+		); err != nil {
+			return fmt.Errorf("withdraw generated_report %s: %w", reportID, err)
+		}
+
+		var err error
+		result, err = scanGeneratedReport(ctx, tx, engagementID, reportID)
+		return err
+	})
+	if err != nil {
+		return GeneratedReport{}, fmt.Errorf("store: withdraw report %s in engagement %s: %w", reportID, engagementID, err)
+	}
+	return result, nil
 }

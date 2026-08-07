@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/report"
 	"github.com/mentesan/peart/internal/store"
@@ -126,7 +125,6 @@ func fakeRenderSidecar(t *testing.T) *report.Client {
 type reportsTestFixture struct {
 	engagement store.Engagement
 	profileID  string
-	master     *crypto.MasterIdentity
 	root       string
 }
 
@@ -150,7 +148,7 @@ func newReportsTestFixture(t *testing.T, st *store.Store, db *sql.DB) reportsTes
 	profileID := "profile-" + e.ID
 	mustInsertTestReportProfile(t, db, profileID)
 
-	return reportsTestFixture{engagement: e, profileID: profileID, master: mustGenerateMaster(t), root: t.TempDir()}
+	return reportsTestFixture{engagement: e, profileID: profileID, root: t.TempDir()}
 }
 
 func newReportsTestMux(t *testing.T, st *store.Store, q *report.Queue) *http.ServeMux {
@@ -169,7 +167,7 @@ func newReportsTestMux(t *testing.T, st *store.Store, q *report.Queue) *http.Ser
 func TestSubmitReportFullCycleViaHTTP(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), fx.master, t.TempDir(), fx.root, 2, 4)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
 	mux := newReportsTestMux(t, st, q)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -207,7 +205,7 @@ func TestSubmitReportFullCycleViaHTTP(t *testing.T) {
 func TestSubmitReportValidatesBody(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), fx.master, t.TempDir(), fx.root, 1, 1)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 1, 1)
 	mux := newReportsTestMux(t, st, q)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -233,7 +231,7 @@ func TestSubmitReportValidatesBody(t *testing.T) {
 func TestReportRoutesNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), fx.master, t.TempDir(), fx.root, 1, 1)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 1, 1)
 	mux := newReportsTestMux(t, st, q)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -249,5 +247,87 @@ func TestReportRoutesNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 	}
 	if rec := doRequest(t, mux, http.MethodGet, "/reports/"+submitted.ID, &nonMember, nil); rec.Code != http.StatusNotFound {
 		t.Errorf("get status = %d, want 404", rec.Code)
+	}
+}
+
+func TestReleaseReportRequiresReady(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	// workers=0, queueDepth=0: Submit's own job never runs, so the report stays pending forever,
+	// exactly the state this test needs.
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 0, 0)
+	mux := newReportsTestMux(t, st, q)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+		map[string]any{"profile_id": fx.profileID, "format": "pdf"})
+	submitted := decodeBody[generatedReportResponse](t, rec)
+	if submitted.Status != "failed" {
+		t.Fatalf("submit status with no workers = %q, want %q (backlog full)", submitted.Status, "failed")
+	}
+
+	rec = doRequest(t, mux, http.MethodPost, "/reports/"+submitted.ID+"/release", &admin, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("release status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReleaseAndWithdrawReportFullCycle(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
+	mux := newReportsTestMux(t, st, q)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+		map[string]any{"profile_id": fx.profileID, "format": "pdf"})
+	submitted := decodeBody[generatedReportResponse](t, rec)
+	q.Close()
+
+	rec = doRequest(t, mux, http.MethodPost, "/reports/"+submitted.ID+"/release", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("release status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	released := decodeBody[generatedReportResponse](t, rec)
+	if released.ReleasedAt == nil {
+		t.Error("ReleasedAt = nil after release, want it set")
+	}
+	if released.ReleasedBy == nil || *released.ReleasedBy != admin.UserID {
+		t.Errorf("ReleasedBy = %v, want a pointer to %q", released.ReleasedBy, admin.UserID)
+	}
+
+	rec = doRequest(t, mux, http.MethodDelete, "/reports/"+submitted.ID+"/release", &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("withdraw status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/reports/"+submitted.ID, &admin, nil)
+	got := decodeBody[generatedReportResponse](t, rec)
+	if got.ReleasedAt != nil {
+		t.Errorf("ReleasedAt = %v after withdrawal, want nil", got.ReleasedAt)
+	}
+	if got.Status != "ready" {
+		t.Errorf("Status = %q after withdrawal, want it to stay %q", got.Status, "ready")
+	}
+}
+
+func TestReleaseWithdrawNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
+	mux := newReportsTestMux(t, st, q)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+		map[string]any{"profile_id": fx.profileID, "format": "pdf"})
+	submitted := decodeBody[generatedReportResponse](t, rec)
+	q.Close()
+
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+	if rec := doRequest(t, mux, http.MethodPost, "/reports/"+submitted.ID+"/release", &nonMember, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("release status = %d, want 404", rec.Code)
+	}
+	if rec := doRequest(t, mux, http.MethodDelete, "/reports/"+submitted.ID+"/release", &nonMember, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("withdraw status = %d, want 404", rec.Code)
 	}
 }

@@ -30,6 +30,7 @@ services:
       - data:/var/lib/peart
       - evidence:/var/lib/peart/evidence
       - renditions:/var/lib/peart/renditions
+      - reports:/var/lib/peart/reports
       - work:/work
       # The master key lives outside the data volume so that it never lands in a backup of it.
       - ./secrets/master.key:/etc/peart/master.key:ro
@@ -60,9 +61,14 @@ services:
       # read-only bind mount breaks the process instead of protecting it. The portal opens the
       # database with mode=ro in the DSN, which the driver enforces. See docs/data-model.md.
       - data:/var/lib/peart
-      # Renditions only. The portal has no mount for `evidence` and no mount for the master key:
-      # compromising the internet-facing process must not reach original evidence or the key.
+      # Renditions and generated reports only, both read-only. The portal has no mount for
+      # `evidence` and no mount for the master key: compromising the internet-facing process must
+      # not reach original evidence or the key. Neither renditions nor generated reports are
+      # encrypted with it in the first place -- see internal/store/rendition.go and
+      # internal/store/report.go's FinalizeGeneratedReport -- so read-only is the whole boundary
+      # here, not a second layer on top of a key this process was never going to have anyway.
       - renditions:/var/lib/peart/renditions:ro
+      - reports:/var/lib/peart/reports:ro
     security_opt:
       - no-new-privileges:true
 
@@ -102,4 +108,5 @@ volumes:
   data:
   evidence:
   renditions:
+  reports:
   work:

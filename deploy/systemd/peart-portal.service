@@ -33,10 +33,15 @@ SystemCallFilter=@system-service
 # enforcement is the mode=ro DSN, which the driver applies. See docs/data-model.md section 2.
 ReadWritePaths=/var/lib/peart/db
 
-# Renditions only. This unit must never gain access to /var/lib/peart/evidence nor to the master
-# key: the whole point of a separate surface is that compromising the internet-facing process
-# does not reach original evidence or decryption material.
+# Renditions and generated reports only. This unit must never gain access to
+# /var/lib/peart/evidence nor to the master key: the whole point of a separate surface is that
+# compromising the internet-facing process does not reach original evidence or decryption
+# material. Neither renditions nor generated reports are encrypted with that key in the first
+# place (internal/store/rendition.go, internal/store/report.go's FinalizeGeneratedReport), so
+# read-only enforcement is the whole boundary for these two paths, not a second layer on top of a
+# key this process was never going to have anyway.
 ReadOnlyPaths=/var/lib/peart/renditions
+ReadOnlyPaths=/var/lib/peart/reports
 InaccessiblePaths=/var/lib/peart/evidence
 InaccessiblePaths=/etc/peart/master.key
 

@@ -1,16 +1,16 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"os"
 	"reflect"
+	"sort"
 	"testing"
+	"time"
 
-	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -34,8 +34,8 @@ func TestCreateGeneratedReportStartsPending(t *testing.T) {
 	if r.Error != "" {
 		t.Errorf("Error = %q, want empty on a pending row", r.Error)
 	}
-	if r.EncScheme != "age" {
-		t.Errorf("EncScheme = %q, want %q", r.EncScheme, "age")
+	if r.EncScheme != "none" {
+		t.Errorf("EncScheme = %q, want %q: the portal has no master key and must read this file directly", r.EncScheme, "none")
 	}
 
 	got, err := s.GetGeneratedReport(ctx, e.ID, r.ID)
@@ -55,7 +55,7 @@ func TestCreateGeneratedReportUnknownEngagement(t *testing.T) {
 	}
 }
 
-func TestFinalizeGeneratedReportEncryptsAndHashesPlaintext(t *testing.T) {
+func TestFinalizeGeneratedReportWritesPlaintextAndManifest(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
@@ -64,11 +64,12 @@ func TestFinalizeGeneratedReportEncryptsAndHashesPlaintext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
-	master := mustGenerateMaster(t)
 	root := t.TempDir()
 	plaintext := []byte("%PDF-1.4 pretend report bytes")
+	revisionIDs := []string{"rev-1", "rev-2"}
+	insertFindingRevisionStubs(t, s, revisionIDs)
 
-	got, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, plaintext, master, root)
+	got, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, plaintext, revisionIDs, root)
 	if err != nil {
 		t.Fatalf("FinalizeGeneratedReport: %v", err)
 	}
@@ -76,45 +77,67 @@ func TestFinalizeGeneratedReportEncryptsAndHashesPlaintext(t *testing.T) {
 		t.Errorf("Status = %q, want %q", got.Status, domain.ReportStatusReady)
 	}
 	if got.SizeBytes == nil || *got.SizeBytes != int64(len(plaintext)) {
-		t.Errorf("SizeBytes = %v, want %d (the plaintext length)", got.SizeBytes, len(plaintext))
+		t.Errorf("SizeBytes = %v, want %d", got.SizeBytes, len(plaintext))
 	}
 	wantSum := sha256.Sum256(plaintext)
 	wantDigest := hex.EncodeToString(wantSum[:])
 	if got.SHA256 == nil || *got.SHA256 != wantDigest {
-		t.Errorf("SHA256 = %v, want %q (the plaintext digest, not the on-disk ciphertext's)", got.SHA256, wantDigest)
+		t.Errorf("SHA256 = %v, want %q", got.SHA256, wantDigest)
 	}
 	if got.StoragePath == nil {
 		t.Fatal("StoragePath = nil, want it set")
+	}
+	if got.EncScheme != "none" {
+		t.Errorf("EncScheme = %q, want %q", got.EncScheme, "none")
 	}
 
 	onDisk, err := os.ReadFile(reportFilePath(root, *got.StoragePath))
 	if err != nil {
 		t.Fatalf("read report file: %v", err)
 	}
-	if bytes.Equal(onDisk, plaintext) {
-		t.Error("report file on disk equals the plaintext byte for byte, want it encrypted")
+	if string(onDisk) != string(plaintext) {
+		t.Errorf("report file on disk = %q, want the plaintext %q verbatim: nothing here encrypts it", onDisk, plaintext)
 	}
 
-	var decrypted bytes.Buffer
-	identity, err := crypto.UnwrapEngagementIdentity(master, mustEngagementDataKey(t, ctx, s, e.ID))
+	gotRevisions, err := s.ListReportRevisions(ctx, e.ID, r.ID)
 	if err != nil {
-		t.Fatalf("UnwrapEngagementIdentity: %v", err)
+		t.Fatalf("ListReportRevisions: %v", err)
 	}
-	if err := crypto.DecryptFile(&decrypted, identity, bytes.NewReader(onDisk)); err != nil {
-		t.Fatalf("DecryptFile: %v", err)
-	}
-	if !bytes.Equal(decrypted.Bytes(), plaintext) {
-		t.Errorf("decrypted report file = %q, want %q", decrypted.Bytes(), plaintext)
+	sort.Strings(gotRevisions)
+	if !reflect.DeepEqual(gotRevisions, revisionIDs) {
+		t.Errorf("ListReportRevisions = %v, want %v", gotRevisions, revisionIDs)
 	}
 }
 
-func mustEngagementDataKey(t *testing.T, ctx context.Context, s *Store, engagementID string) []byte {
+// insertFindingRevisionStubs writes minimal finding_revision rows so that generated_report_revision
+// (report_id, revision_id REFERENCES finding_revision) accepts revisionIDs as real foreign keys.
+func insertFindingRevisionStubs(t *testing.T, s *Store, revisionIDs []string) {
 	t.Helper()
-	var wrapped []byte
-	if err := s.db.QueryRowContext(ctx, `SELECT data_key_enc FROM engagement WHERE id = ?`, engagementID).Scan(&wrapped); err != nil {
-		t.Fatalf("read data_key_enc: %v", err)
+	ctx := context.Background()
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	for i, id := range revisionIDs {
+		if _, err := s.db.ExecContext(ctx, `
+			INSERT INTO finding_revision (id, finding_id, number, snapshot, content_hash, note, created_at)
+			VALUES (?, ?, ?, '{}', ?, '', ?)`,
+			id, f.ID, i+1, id+"-hash", formatTime(time.Now().UTC()),
+		); err != nil {
+			t.Fatalf("insert finding_revision stub %s: %v", id, err)
+		}
 	}
-	return wrapped
+}
+
+func TestGetGeneratedReportUnknown(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	if _, err := s.GetGeneratedReport(ctx, e.ID, "no-such-report"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetGeneratedReport for an unknown id = %v, want ErrNotFound", err)
+	}
 }
 
 func TestMarkReportFailed(t *testing.T) {
@@ -156,9 +179,8 @@ func TestFinalizeOrFailReportScopedToEngagement(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
-	master := mustGenerateMaster(t)
 
-	if _, err := s.FinalizeGeneratedReport(ctx, e2.ID, r.ID, []byte("x"), master, t.TempDir()); !errors.Is(err, ErrNotFound) {
+	if _, err := s.FinalizeGeneratedReport(ctx, e2.ID, r.ID, []byte("x"), nil, t.TempDir()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("FinalizeGeneratedReport from a different engagement = %v, want ErrNotFound", err)
 	}
 	if err := s.MarkReportFailed(ctx, e2.ID, r.ID, "reason"); !errors.Is(err, ErrNotFound) {
@@ -174,13 +196,93 @@ func TestFinalizeOrFailReportScopedToEngagement(t *testing.T) {
 	}
 }
 
-func TestGetGeneratedReportUnknown(t *testing.T) {
+func TestReleaseGeneratedReportRequiresReady(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
 
-	if _, err := s.GetGeneratedReport(ctx, e.ID, "no-such-report"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("GetGeneratedReport for an unknown id = %v, want ErrNotFound", err)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser); !errors.Is(err, ErrReportNotReady) {
+		t.Errorf("ReleaseGeneratedReport on a pending report = %v, want ErrReportNotReady", err)
+	}
+
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	got, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser)
+	if err != nil {
+		t.Fatalf("ReleaseGeneratedReport on a ready report: %v", err)
+	}
+	if got.ReleasedAt == nil {
+		t.Error("ReleasedAt = nil, want it set")
+	}
+	if got.ReleasedBy == nil || *got.ReleasedBy != releaser {
+		t.Errorf("ReleasedBy = %v, want a pointer to %q", got.ReleasedBy, releaser)
+	}
+}
+
+func TestWithdrawGeneratedReportClearsReleaseAndIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	got, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID)
+	if err != nil {
+		t.Fatalf("WithdrawGeneratedReport: %v", err)
+	}
+	if got.ReleasedAt != nil || got.ReleasedBy != nil {
+		t.Errorf("ReleasedAt/ReleasedBy = %v/%v after withdrawal, want both nil", got.ReleasedAt, got.ReleasedBy)
+	}
+	if got.Status != domain.ReportStatusReady {
+		t.Errorf("Status = %q after withdrawal, want it to stay %q: withdrawal is not deletion", got.Status, domain.ReportStatusReady)
+	}
+
+	// Idempotent: withdrawing an already-unreleased report is not an error.
+	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID); err != nil {
+		t.Errorf("second WithdrawGeneratedReport = %v, want nil", err)
+	}
+}
+
+func TestReleaseOrWithdrawScopedToEngagement(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e1.ID, r.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+
+	if _, err := s.ReleaseGeneratedReport(ctx, e2.ID, r.ID, &releaser); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ReleaseGeneratedReport from a different engagement = %v, want ErrNotFound", err)
+	}
+	if _, err := s.WithdrawGeneratedReport(ctx, e2.ID, r.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("WithdrawGeneratedReport from a different engagement = %v, want ErrNotFound", err)
 	}
 }

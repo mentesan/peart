@@ -40,48 +40,56 @@ const loadPageSize = 200
 // report rather than blocking generation on it, the same "drop what cannot be vouched for" rule
 // GenerateHTML's own resolveImg already applies to a dangling evidence: reference it was never
 // staged for.
-func LoadInput(ctx context.Context, st *store.Store, engagementID, profileID, renditionRoot string) (Input, []Asset, error) {
+//
+// The third return value is every included finding's PublishedRevisionID, in no particular order:
+// task 7.5's delivery manifest, docs/prd.md section 12.1's "revisões incluídas." It is not part of
+// Input or ResolvedFinding -- Resolve has no use for a revision's own id, only its content -- so
+// LoadInput hands it back separately, for FinalizeGeneratedReport to record once rendering succeeds.
+func LoadInput(
+	ctx context.Context, st *store.Store, engagementID, profileID, renditionRoot string,
+) (Input, []Asset, []string, error) {
 	profile, err := st.GetReportProfile(ctx, profileID)
 	if err != nil {
-		return Input{}, nil, fmt.Errorf("report: load profile %s: %w", profileID, err)
+		return Input{}, nil, nil, fmt.Errorf("report: load profile %s: %w", profileID, err)
 	}
 	sections, err := st.ListReportProfileSections(ctx, profileID)
 	if err != nil {
-		return Input{}, nil, fmt.Errorf("report: load sections of profile %s: %w", profileID, err)
+		return Input{}, nil, nil, fmt.Errorf("report: load sections of profile %s: %w", profileID, err)
 	}
 	fieldDefaults, err := st.ListReportProfileFields(ctx, profileID)
 	if err != nil {
-		return Input{}, nil, fmt.Errorf("report: load field defaults of profile %s: %w", profileID, err)
+		return Input{}, nil, nil, fmt.Errorf("report: load field defaults of profile %s: %w", profileID, err)
 	}
 
 	engagement, err := st.GetEngagement(ctx, engagementID)
 	if err != nil {
-		return Input{}, nil, fmt.Errorf("report: load engagement %s: %w", engagementID, err)
+		return Input{}, nil, nil, fmt.Errorf("report: load engagement %s: %w", engagementID, err)
 	}
 	client, err := st.GetClient(ctx, engagement.ClientID)
 	if err != nil {
-		return Input{}, nil, fmt.Errorf("report: load client %s: %w", engagement.ClientID, err)
+		return Input{}, nil, nil, fmt.Errorf("report: load client %s: %w", engagement.ClientID, err)
 	}
 	contacts, err := st.ListClientContacts(ctx, engagement.ClientID)
 	if err != nil {
-		return Input{}, nil, fmt.Errorf("report: load contacts of client %s: %w", engagement.ClientID, err)
+		return Input{}, nil, nil, fmt.Errorf("report: load contacts of client %s: %w", engagement.ClientID, err)
 	}
 	assets, err := st.ListAssets(ctx, engagementID)
 	if err != nil {
-		return Input{}, nil, fmt.Errorf("report: load assets of engagement %s: %w", engagementID, err)
+		return Input{}, nil, nil, fmt.Errorf("report: load assets of engagement %s: %w", engagementID, err)
 	}
 	coverage, err := listAllCoverage(ctx, st, engagementID)
 	if err != nil {
-		return Input{}, nil, fmt.Errorf("report: load coverage of engagement %s: %w", engagementID, err)
+		return Input{}, nil, nil, fmt.Errorf("report: load coverage of engagement %s: %w", engagementID, err)
 	}
 
 	all, err := listAllFindings(ctx, st, engagementID)
 	if err != nil {
-		return Input{}, nil, fmt.Errorf("report: load findings of engagement %s: %w", engagementID, err)
+		return Input{}, nil, nil, fmt.Errorf("report: load findings of engagement %s: %w", engagementID, err)
 	}
 
 	var findings []ResolvedFinding
 	var reportAssets []Asset
+	var revisionIDs []string
 	for _, f := range all {
 		if f.PublishedRevisionID == nil {
 			continue
@@ -89,11 +97,11 @@ func LoadInput(ctx context.Context, st *store.Store, engagementID, profileID, re
 
 		snapshot, err := st.GetPublishedSnapshot(ctx, engagementID, f.ID)
 		if err != nil {
-			return Input{}, nil, fmt.Errorf("report: load published snapshot of finding %s: %w", f.ID, err)
+			return Input{}, nil, nil, fmt.Errorf("report: load published snapshot of finding %s: %w", f.ID, err)
 		}
 		overrides, err := st.ListReportProfileFieldOverrides(ctx, profileID, f.ID)
 		if err != nil {
-			return Input{}, nil, fmt.Errorf("report: load field overrides of finding %s: %w", f.ID, err)
+			return Input{}, nil, nil, fmt.Errorf("report: load field overrides of finding %s: %w", f.ID, err)
 		}
 		findings = append(findings, ResolvedFinding{
 			Snapshot:           snapshot,
@@ -102,10 +110,11 @@ func LoadInput(ctx context.Context, st *store.Store, engagementID, profileID, re
 			DispositionReason:  f.DispositionReason,
 			FieldOverrides:     overrides,
 		})
+		revisionIDs = append(revisionIDs, *f.PublishedRevisionID)
 
 		assetsForFinding, err := loadFindingAssets(ctx, st, engagementID, f.ID, renditionRoot)
 		if err != nil {
-			return Input{}, nil, err
+			return Input{}, nil, nil, err
 		}
 		reportAssets = append(reportAssets, assetsForFinding...)
 	}
@@ -115,7 +124,7 @@ func LoadInput(ctx context.Context, st *store.Store, engagementID, profileID, re
 		Client: client, Contacts: contacts, Engagement: engagement, Assets: assets,
 		Findings: findings, Coverage: coverage,
 	}
-	return in, reportAssets, nil
+	return in, reportAssets, revisionIDs, nil
 }
 
 // loadFindingAssets returns one report.Asset per image evidence item findingID has a rendition for.

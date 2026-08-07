@@ -10,16 +10,19 @@ import (
 	"github.com/mentesan/peart/internal/store"
 )
 
-// RegisterReportRoutes registers task 7.4's two routes: submit a generation job and poll its state.
-// Both are Authenticated(): generating a report is part of the same "achados... nos engajamentos aos
-// quais está vinculado" grant every other engagement-scoped route already relies on.
+// RegisterReportRoutes registers tasks 7.4 and 7.5's routes: submit a generation job, poll its
+// state, release it to the client portal, and withdraw it. All Authenticated(): generating and
+// releasing a report is part of the same "achados... nos engajamentos aos quais está vinculado"
+// grant every other engagement-scoped route already relies on.
 //
-// List (GET .../reports), release, download and delete are in api/openapi.yaml but out of this
-// task's scope, which names only making generation itself asynchronous and consultable; each is its
-// own task -- 7.5's delivery manifest in particular is what release and download actually need.
+// List (GET .../reports) and download (GET /reports/{reportId}/download) are in api/openapi.yaml
+// but out of this task's scope, which names the delivery manifest, release and withdrawal, not the
+// internal surface's own download path.
 func RegisterReportRoutes(r *Router, st *store.Store, q *report.Queue) {
 	r.HandleFunc("POST /engagements/{engagementId}/reports", Authenticated(), submitReportHandler(st, q))
 	r.HandleFunc("GET /reports/{reportId}", Authenticated(), getReportHandler(st))
+	r.HandleFunc("POST /reports/{reportId}/release", Authenticated(), releaseReportHandler(st))
+	r.HandleFunc("DELETE /reports/{reportId}/release", Authenticated(), withdrawReportHandler(st))
 }
 
 // requireReportScope resolves reportID to its owning engagement and confirms actor may see it, the
@@ -55,14 +58,18 @@ type generatedReportResponse struct {
 	Error        string   `json:"error"`
 }
 
-func newGeneratedReportResponse(r store.GeneratedReport) generatedReportResponse {
+// newGeneratedReportResponse builds the response body, fetching the delivery manifest fresh: a
+// report only has one once FinalizeGeneratedReport has run, so revisionIDs comes back empty for
+// anything still pending or failed, never an error worth failing the whole response over.
+func newGeneratedReportResponse(ctx context.Context, st *store.Store, r store.GeneratedReport) generatedReportResponse {
+	revisionIDs, err := st.ListReportRevisions(ctx, r.EngagementID, r.ID)
+	if err != nil || revisionIDs == nil {
+		revisionIDs = []string{}
+	}
 	return generatedReportResponse{
 		ID: r.ID, EngagementID: r.EngagementID, ProfileID: r.ProfileID, ProfileName: r.ProfileName,
 		Format: string(r.Format), Locale: r.Locale, Status: string(r.Status),
-		SizeBytes: r.SizeBytes, SHA256: r.SHA256,
-		// Always empty until task 7.5's delivery manifest (generated_report_revision) exists; this
-		// route never writes that table.
-		RevisionIDs: []string{},
+		SizeBytes: r.SizeBytes, SHA256: r.SHA256, RevisionIDs: revisionIDs,
 		GeneratedBy: r.GeneratedBy, GeneratedAt: r.GeneratedAt,
 		ReleasedAt: r.ReleasedAt, ReleasedBy: r.ReleasedBy, Error: r.Error,
 	}
@@ -130,7 +137,7 @@ func submitReportHandler(st *store.Store, q *report.Queue) http.HandlerFunc {
 			return
 		}
 
-		writeJSON(w, http.StatusAccepted, newGeneratedReportResponse(result))
+		writeJSON(w, http.StatusAccepted, newGeneratedReportResponse(r.Context(), st, result))
 	}
 }
 
@@ -155,6 +162,61 @@ func getReportHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		writeJSON(w, http.StatusOK, newGeneratedReportResponse(result))
+		writeJSON(w, http.StatusOK, newGeneratedReportResponse(r.Context(), st, result))
+	}
+}
+
+// releaseReportHandler backs POST /reports/{reportId}/release: docs/prd.md section 12.1, "gerar não
+// é entregar." A report not yet ready gets the 409 api/openapi.yaml declares for this route.
+func releaseReportHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		reportID := r.PathValue("reportId")
+		engagementID, err := requireReportScope(r.Context(), st, actor, reportID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		userID := actor.UserID
+		result, err := st.ReleaseGeneratedReport(r.Context(), engagementID, reportID, &userID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		writeJSON(w, http.StatusOK, newGeneratedReportResponse(r.Context(), st, result))
+	}
+}
+
+// withdrawReportHandler backs DELETE /reports/{reportId}/release: removes the artefact from the
+// portal, keeping both the release and the withdrawal in the audit trail, docs/security.md section
+// 13's own declared limit on what withdrawal can still control.
+func withdrawReportHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		reportID := r.PathValue("reportId")
+		engagementID, err := requireReportScope(r.Context(), st, actor, reportID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		if _, err := st.WithdrawGeneratedReport(r.Context(), engagementID, reportID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

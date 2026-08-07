@@ -69,6 +69,8 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("client still has engagements")
 	case errors.Is(err, store.ErrAssetHasFindings):
 		return Conflict("asset still has findings")
+	case errors.Is(err, store.ErrReportNotReady):
+		return Conflict("report is not ready")
 	default:
 		return InternalError(ctx, err)
 	}
