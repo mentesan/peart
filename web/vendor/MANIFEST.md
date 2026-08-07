@@ -37,7 +37,10 @@ both packages' `exports` maps route it only through their `node` condition, whic
 assumed from the dependency list.
 
 A future task that needs a directive or a decorator vendors that one additional file when it
-actually needs it, the same way this task vendored exactly six.
+actually needs it, the same way this task vendored exactly six -- task 8.9 is that future task, for
+exactly one: `repeat`, needed for the coverage matrix (docs/adr/0014-frontend-lit-sem-build.md's own
+text: "a única tela onde desempenho de atualização importa," hundreds to over a thousand rows,
+`repeat`'s keyed reconciliation is what lets updating one row's status skip re-diffing the rest).
 
 - `lit/index.js` -- the "lit" import in application code resolves here.
 - `lit-element/lit-element.js` -- `LitElement` itself.
@@ -45,6 +48,17 @@ actually needs it, the same way this task vendored exactly six.
 - `lit-html/is-server.js` -- re-exported by `lit/index.js`; a single `const isServer = false`.
 - `@lit/reactive-element/reactive-element.js` -- `ReactiveElement`, the class `LitElement` extends.
 - `@lit/reactive-element/css-tag.js` -- `css`, `CSSResult`, `unsafeCSS`.
+- `lit/directives/repeat.js` -- task 8.9. A one-line re-export shim: `export*from"lit-html/directives/repeat.js"`,
+  matching application code's own `import { repeat } from "lit/directives/repeat.js"`.
+- `lit-html/directives/repeat.js` -- task 8.9. `repeat`'s real implementation, keyed list
+  reconciliation (see its own extensive doc comment for the algorithm).
+- `lit-html/directive.js` -- task 8.9. `Directive`, `directive()`, `PartType`: what any directive,
+  `repeat` included, is built from. No bare-specifier imports of its own, so no import map entry.
+- `lit-html/directive-helpers.js` -- task 8.9. `insertPart`, `removePart`, `setChildPartValue`,
+  `getCommittedValue`, `setCommittedValue`: the low-level DOM part manipulation `repeat`'s own
+  reconciliation algorithm calls directly. Imports `./lit-html.js` by relative path, so it too needs
+  no import map entry of its own -- only `lit/directives/repeat.js` and
+  `lit-html/directives/repeat.js` are ever imported by their bare npm-style name.
 
 ### Resolving bare specifiers without a bundler
 

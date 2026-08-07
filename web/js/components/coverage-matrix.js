@@ -1,0 +1,387 @@
+// @ts-check
+import { html } from "lit";
+import { repeat } from "lit/directives/repeat.js";
+import { BaseElement } from "../base.js";
+import * as api from "../api.js";
+import { COVERAGE_STATUS_LABELS, COVERAGE_STATUSES_REQUIRING_REASON } from "../labels.js";
+import "./list-state.js";
+
+/**
+ * PeartCoverageMatrix is task 8.9's page component: docs/ux-flows.md section 7's coverage screen
+ * for one asset, grouped by framework and category, with a per-category bulk action and per-item
+ * adjustment. It is the one screen ADR 0014's own text singles out for update performance --
+ * hundreds to over a thousand rows -- so every list here renders through lit/directives/repeat.js
+ * with a stable key (a row's own coverage id, or its test case id when no coverage row exists yet),
+ * never a bare array map: changing one row's status only ever patches that row's own DOM subtree,
+ * not the whole matrix.
+ *
+ * A test case with no coverage row at all is real, expected state, not an error: nothing in this
+ * codebase auto-creates a coverage row when a framework is adopted (there is no adoption route
+ * either, yet), so a just-started asset's test cases start with none. Such a row is synthesized
+ * locally as {id: null, status: "not_tested", origin: "default"} for display, matching what the
+ * schema's own DEFAULT would produce if a row existed -- and its per-row Salvar action is disabled,
+ * because there is no coverage id yet to PATCH. The bulk action is the only way to cover it for the
+ * first time, which is also true of the real API: POST .../coverage/bulk upserts, PATCH
+ * /coverage/{id} does not.
+ *
+ * @element peart-coverage-matrix
+ * @attr {string} engagement-id
+ * @attr {string} asset-id
+ */
+export class PeartCoverageMatrix extends BaseElement {
+  static properties = {
+    engagementId: { type: String, attribute: "engagement-id" },
+    assetId: { type: String, attribute: "asset-id" },
+    _status: { state: true },
+    _errorMessage: { state: true },
+    _categories: { state: true },
+  };
+
+  constructor() {
+    super();
+    this.engagementId = "";
+    this.assetId = "";
+    this._status = "loading";
+    this._errorMessage = "";
+    /** @type {Array<CategoryGroup>} */
+    this._categories = [];
+    /** @type {Map<string, {status: string, reason: string, applying: boolean, message: string, error: string}>} */
+    this._bulkState = new Map();
+    /** @type {Map<string, {status: string, reason: string}>} */
+    this._localEdits = new Map();
+    /** @type {Set<string>} */
+    this._savingRows = new Set();
+    /** @type {Map<string, string>} */
+    this._rowErrors = new Map();
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    const params = new URLSearchParams(location.search);
+    if (!this.engagementId) this.engagementId = params.get("engagement") || "";
+    if (!this.assetId) this.assetId = params.get("asset") || "";
+    this._load();
+  }
+
+  async _load() {
+    if (!this.engagementId || !this.assetId) {
+      this._status = "error";
+      this._errorMessage = "Nenhum ativo selecionado.";
+      return;
+    }
+    this._status = "loading";
+    try {
+      const frameworks = await api.listEngagementFrameworks(this.engagementId);
+
+      /** @type {Map<string, import("../api.js").TestCase & {frameworkName: string}>} */
+      const testCasesById = new Map();
+      for (const framework of frameworks) {
+        const cases = await api.collectAllPages(api.listTestCases(framework.id));
+        for (const testCase of cases) {
+          testCasesById.set(testCase.id, { ...testCase, frameworkName: framework.name });
+        }
+      }
+
+      const coverageRows = await api.collectAllPages(
+        api.listCoverage(this.engagementId, { asset_id: this.assetId }),
+      );
+      /** @type {Map<string, import("../api.js").Coverage>} */
+      const coverageByTestCaseId = new Map();
+      for (const row of coverageRows) coverageByTestCaseId.set(row.test_case_id, row);
+
+      /** @type {Map<string, CategoryGroup>} */
+      const groups = new Map();
+      for (const testCase of testCasesById.values()) {
+        const key = `${testCase.framework_id}:${testCase.category_id}`;
+        if (!groups.has(key)) {
+          groups.set(key, {
+            key,
+            frameworkName: testCase.frameworkName,
+            categoryId: testCase.category_id,
+            categoryName: testCase.category_name,
+            rows: [],
+          });
+        }
+        const coverage = coverageByTestCaseId.get(testCase.id) ?? {
+          id: null,
+          asset_id: this.assetId,
+          test_case_id: testCase.id,
+          test_case_code: testCase.code,
+          category_id: testCase.category_id,
+          status: "not_tested",
+          reason: "",
+          origin: "default",
+          updated_at: "",
+        };
+        groups.get(key).rows.push({ testCaseId: testCase.id, code: testCase.code, title: testCase.title, coverage });
+      }
+
+      const categories = Array.from(groups.values());
+      categories.sort(
+        (a, b) => a.frameworkName.localeCompare(b.frameworkName) || a.categoryName.localeCompare(b.categoryName),
+      );
+      for (const category of categories) {
+        category.rows.sort((a, b) => a.code.localeCompare(b.code));
+      }
+
+      this._categories = categories;
+      this._status = categories.length === 0 ? "empty" : "ready";
+    } catch (err) {
+      this._status = "error";
+      this._errorMessage = err && err.detail ? err.detail : "Não foi possível carregar a cobertura.";
+    }
+  }
+
+  /** @param {string} key */
+  _bulkStateFor(key) {
+    let state = this._bulkState.get(key);
+    if (!state) {
+      state = { status: "", reason: "", applying: false, message: "", error: "" };
+      this._bulkState.set(key, state);
+    }
+    return state;
+  }
+
+  /** @param {string} key @param {"status"|"reason"} field @param {string} value */
+  _setBulkField(key, field, value) {
+    const state = this._bulkStateFor(key);
+    state[field] = value;
+    state.error = "";
+    this.requestUpdate();
+  }
+
+  /** @param {CategoryGroup} category */
+  async _applyBulk(category) {
+    const state = this._bulkStateFor(category.key);
+    if (!state.status) {
+      state.error = "Selecione um status.";
+      this.requestUpdate();
+      return;
+    }
+    if (COVERAGE_STATUSES_REQUIRING_REASON.includes(state.status) && !state.reason) {
+      state.error = "Motivo é obrigatório para este status.";
+      this.requestUpdate();
+      return;
+    }
+    state.error = "";
+    state.applying = true;
+    state.message = "";
+    this.requestUpdate();
+
+    try {
+      const result = await api.applyCoverageBulk(this.engagementId, {
+        asset_id: this.assetId,
+        category_id: category.categoryId,
+        status: state.status,
+        reason: state.reason,
+      });
+      state.message = `${result.written} atualizado(s), ${result.preserved_manual} preservado(s) por já terem sido definidos manualmente.`;
+      // Optimistic local update, not a re-fetch: a manually set row (origin "manual") is exactly
+      // what the server itself preserved, so it is left untouched here too; every other row in the
+      // category picks up the new status without this page ever re-downloading the whole matrix.
+      for (const row of category.rows) {
+        if (row.coverage.origin !== "manual") {
+          row.coverage = { ...row.coverage, id: row.coverage.id, status: state.status, reason: state.reason, origin: "bulk" };
+          this._localEdits.delete(row.testCaseId);
+        }
+      }
+      this._categories = [...this._categories];
+    } catch (err) {
+      state.error = err && err.detail ? err.detail : "Não foi possível aplicar a ação em massa.";
+    } finally {
+      state.applying = false;
+      this.requestUpdate();
+    }
+  }
+
+  /** @param {Row} row @param {"status"|"reason"} field @param {string} value */
+  _setRowField(row, field, value) {
+    const current = this._localEdits.get(row.testCaseId) ?? { status: row.coverage.status, reason: row.coverage.reason };
+    this._localEdits.set(row.testCaseId, { ...current, [field]: value });
+    this._rowErrors.delete(row.testCaseId);
+    this.requestUpdate();
+  }
+
+  /** @param {Row} row */
+  async _saveRow(row) {
+    const edit = this._localEdits.get(row.testCaseId);
+    if (!edit || !row.coverage.id) return;
+    if (COVERAGE_STATUSES_REQUIRING_REASON.includes(edit.status) && !edit.reason) {
+      this._rowErrors.set(row.testCaseId, "Motivo é obrigatório para este status.");
+      this.requestUpdate();
+      return;
+    }
+    this._rowErrors.delete(row.testCaseId);
+    this._savingRows.add(row.testCaseId);
+    this.requestUpdate();
+    try {
+      row.coverage = await api.updateCoverage(row.coverage.id, { status: edit.status, reason: edit.reason });
+      this._localEdits.delete(row.testCaseId);
+      this._categories = [...this._categories];
+    } catch (err) {
+      this._rowErrors.set(row.testCaseId, err && err.detail ? err.detail : "Não foi possível salvar.");
+    } finally {
+      this._savingRows.delete(row.testCaseId);
+      this.requestUpdate();
+    }
+  }
+
+  /** @param {Row[]} rows */
+  _countsFor(rows) {
+    /** @type {Record<string, number>} */
+    const counts = {};
+    for (const key of Object.keys(COVERAGE_STATUS_LABELS)) counts[key] = 0;
+    for (const row of rows) counts[row.coverage.status] = (counts[row.coverage.status] ?? 0) + 1;
+    return counts;
+  }
+
+  render() {
+    if (this._status === "loading") {
+      return html`<peart-list-state state="loading" message="Carregando cobertura..."></peart-list-state>`;
+    }
+    if (this._status === "error") {
+      return html`<peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>`;
+    }
+    if (this._status === "empty") {
+      return html`<peart-list-state
+        state="empty"
+        message="Nenhum framework adotado por este engajamento tem casos de teste."
+      ></peart-list-state>`;
+    }
+    return html`${repeat(this._categories, (category) => category.key, (category) => this._renderCategory(category))}`;
+  }
+
+  /** @param {CategoryGroup} category */
+  _renderCategory(category) {
+    const counts = this._countsFor(category.rows);
+    const bulk = this._bulkStateFor(category.key);
+    return html`
+      <section class="peart-coverage-category">
+        <header class="peart-coverage-category-header">
+          <h3>${category.frameworkName} — ${category.categoryName}</h3>
+          <div class="peart-coverage-counts">
+            ${Object.entries(COVERAGE_STATUS_LABELS).map(
+              ([status, label]) => html`<span>${label}: ${counts[status] ?? 0}</span>`,
+            )}
+          </div>
+          <div class="peart-coverage-bulk">
+            <select
+              class="peart-coverage-bulk-status"
+              @change=${(/** @type {Event} */ e) => this._setBulkField(category.key, "status", /** @type {HTMLSelectElement} */ (e.target).value)}
+            >
+              <option value="" ?selected=${bulk.status === ""}>Aplicar status a toda a categoria...</option>
+              ${Object.entries(COVERAGE_STATUS_LABELS).map(
+                ([value, label]) => html`<option value=${value} ?selected=${bulk.status === value}>${label}</option>`,
+              )}
+            </select>
+            ${COVERAGE_STATUSES_REQUIRING_REASON.includes(bulk.status)
+              ? html`<input
+                  type="text"
+                  class="peart-coverage-bulk-reason"
+                  placeholder="Motivo"
+                  .value=${bulk.reason}
+                  @input=${(/** @type {Event} */ e) => this._setBulkField(category.key, "reason", /** @type {HTMLInputElement} */ (e.target).value)}
+                />`
+              : ""}
+            <button
+              type="button"
+              class="peart-button peart-button--secondary peart-coverage-bulk-apply"
+              ?disabled=${bulk.applying}
+              @click=${() => this._applyBulk(category)}
+            >
+              ${bulk.applying ? "Aplicando..." : "Aplicar"}
+            </button>
+          </div>
+          ${bulk.error ? html`<p class="peart-field-error peart-coverage-bulk-error">${bulk.error}</p>` : ""}
+          ${bulk.message ? html`<p class="peart-coverage-bulk-message">${bulk.message}</p>` : ""}
+        </header>
+        <table class="peart-table">
+          <thead>
+            <tr>
+              <th>Código</th>
+              <th>Caso de teste</th>
+              <th>Status</th>
+              <th>Motivo</th>
+              <th>Origem</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${repeat(category.rows, (row) => row.testCaseId, (row) => this._renderRow(row))}
+          </tbody>
+        </table>
+      </section>
+    `;
+  }
+
+  /** @param {Row} row */
+  _renderRow(row) {
+    const edit = this._localEdits.get(row.testCaseId);
+    const status = edit ? edit.status : row.coverage.status;
+    const reason = edit ? edit.reason : row.coverage.reason;
+    const dirty = !!edit;
+    const saving = this._savingRows.has(row.testCaseId);
+    const rowError = this._rowErrors.get(row.testCaseId);
+    const canSaveIndividually = row.coverage.id !== null;
+
+    return html`
+      <tr class="peart-coverage-row" data-test-case-id=${row.testCaseId}>
+        <td>${row.code}</td>
+        <td>${row.title}</td>
+        <td>
+          <select
+            ?disabled=${!canSaveIndividually}
+            @change=${(/** @type {Event} */ e) => this._setRowField(row, "status", /** @type {HTMLSelectElement} */ (e.target).value)}
+          >
+            ${Object.entries(COVERAGE_STATUS_LABELS).map(
+              ([value, label]) => html`<option value=${value} ?selected=${status === value}>${label}</option>`,
+            )}
+          </select>
+        </td>
+        <td>
+          ${COVERAGE_STATUSES_REQUIRING_REASON.includes(status)
+            ? html`<input
+                type="text"
+                .value=${reason ?? ""}
+                ?disabled=${!canSaveIndividually}
+                @input=${(/** @type {Event} */ e) => this._setRowField(row, "reason", /** @type {HTMLInputElement} */ (e.target).value)}
+              />`
+            : ""}
+        </td>
+        <td>${row.coverage.origin === "manual" ? "Manual" : row.coverage.origin === "bulk" ? "Em massa" : "Padrão"}</td>
+        <td>
+          ${dirty && canSaveIndividually
+            ? html`<button
+                type="button"
+                class="peart-button peart-button--primary peart-coverage-row-save"
+                ?disabled=${saving}
+                @click=${() => this._saveRow(row)}
+              >
+                ${saving ? "Salvando..." : "Salvar"}
+              </button>`
+            : ""}
+          ${rowError ? html`<span class="peart-field-error peart-coverage-row-error">${rowError}</span>` : ""}
+        </td>
+      </tr>
+    `;
+  }
+}
+
+customElements.define("peart-coverage-matrix", PeartCoverageMatrix);
+
+/**
+ * @typedef {Object} Row
+ * @property {string} testCaseId
+ * @property {string} code
+ * @property {string} title
+ * @property {import("../api.js").Coverage} coverage
+ */
+
+/**
+ * @typedef {Object} CategoryGroup
+ * @property {string} key
+ * @property {string} frameworkName
+ * @property {string} categoryId
+ * @property {string} categoryName
+ * @property {Row[]} rows
+ */

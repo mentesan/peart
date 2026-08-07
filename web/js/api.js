@@ -260,6 +260,25 @@ async function* paginate(path, params = {}) {
   }
 }
 
+/**
+ * collectAllPages exhausts a list* function's async generator into one flat array, fetching every
+ * page there is. It is exported, unlike paginate itself: a page that needs the complete set to
+ * group or count client-side (the coverage matrix, docs/adr/0014-frontend-lit-sem-build.md's own
+ * "única tela onde desempenho de atualização importa" -- hundreds to over a thousand rows) has a
+ * real reason to give up incremental "carregar mais" loading, and this is the one sanctioned way to
+ * do it: through a real pager, not a raw request a page would otherwise have no way to make.
+ * @template T
+ * @param {AsyncGenerator<T[], void, void>} pager
+ * @returns {Promise<T[]>}
+ */
+export async function collectAllPages(pager) {
+  const all = [];
+  for await (const page of pager) {
+    all.push(...page);
+  }
+  return all;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Shared enums (api/openapi.yaml components/schemas)
 // ---------------------------------------------------------------------------------------------

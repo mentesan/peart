@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -35,6 +36,16 @@ type App struct {
 	Master *crypto.MasterIdentity
 	Server *httptest.Server
 	Demo   DemoData
+	// DB is the raw connection New() built Store from. internal/store deliberately exposes no
+	// accessor for it (store.go: "its connection pool is unexported and there is no accessor for
+	// it, so a method defined outside this package has no way to reach the database directly"),
+	// and this field does not weaken that for production code -- App only ever exists inside a
+	// test binary. It exists for exactly one kind of gap: a fixture that needs state no exported
+	// Store method can produce yet, the way framework and test_case rows currently do (there is no
+	// production path to create either outside a catalogue import api/openapi.yaml declares but
+	// internal/httpapi does not implement). Reach for Store first; DB is for when Store genuinely
+	// has no method for what a test needs to set up.
+	DB *sql.DB
 }
 
 // New boots an App: temporary database, migrated; a fresh master identity; every non-report route
@@ -74,6 +85,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterPublishRoutes(apiRouter, st, master, evidenceRoot, renditionRoot)
 	httpapi.RegisterRetestRoutes(apiRouter, st)
 	httpapi.RegisterCoverageRoutes(apiRouter, st)
+	httpapi.RegisterFrameworkRoutes(apiRouter, st)
 	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, evidenceRoot, evidence.DefaultLimits)
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterClientLogoRoutes(apiRouter, st, logoRoot, evidence.DefaultLimits)
@@ -105,7 +117,7 @@ func New(t *testing.T) *App {
 		t.Fatalf("webtest: seed demo data: %v", err)
 	}
 
-	return &App{Store: st, Master: master, Server: srv, Demo: demo}
+	return &App{Store: st, Master: master, Server: srv, Demo: demo, DB: db}
 }
 
 // BaseURL returns the origin a test navigates chromedp to, and the origin LoginAs installs a cookie

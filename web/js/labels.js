@@ -39,6 +39,22 @@ export const VERIFICATION_LABELS = {
   reopened: "Reaberto",
 };
 
+/** @type {Record<string, string>} */
+export const COVERAGE_STATUS_LABELS = {
+  tested_no_finding: "Testado, sem achado",
+  tested_with_finding: "Testado, com achado",
+  not_tested: "Não testado",
+  not_applicable: "Não aplicável",
+};
+
+/**
+ * COVERAGE_STATUSES_REQUIRING_REASON are CoverageStatus values docs/ux-flows.md section 7 requires
+ * a reason for -- both here and, authoritatively, server-side; this list only lets the coverage
+ * page ask for one before making a request that would otherwise be refused for missing it.
+ * @type {string[]}
+ */
+export const COVERAGE_STATUSES_REQUIRING_REASON = ["not_tested", "not_applicable"];
+
 /**
  * FIELD_LABELS names every field a finding's editable content can be known by, keyed exactly as
  * internal/domain/revision.go's FindingSnapshot json tags name them -- the same strings
