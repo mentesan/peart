@@ -70,6 +70,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterHealthRoute(apiRouter)
 	httpapi.RegisterEngagementRoutes(apiRouter, st)
 	httpapi.RegisterFindingRoutes(apiRouter, st)
+	httpapi.RegisterFindingLockRoutes(apiRouter, st)
 	httpapi.RegisterPublishRoutes(apiRouter, st, master, evidenceRoot, renditionRoot)
 	httpapi.RegisterRetestRoutes(apiRouter, st)
 	httpapi.RegisterCoverageRoutes(apiRouter, st)

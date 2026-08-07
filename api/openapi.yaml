@@ -1074,7 +1074,7 @@ paths:
           description: Held by another user
           content:
             application/problem+json:
-              schema: { $ref: "#/components/schemas/Problem" }
+              schema: { $ref: "#/components/schemas/FindingLockConflict" }
     delete:
       tags: [findings]
       summary: Release the edit lock
@@ -2316,6 +2316,18 @@ components:
         display_name: { type: string }
         acquired_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
+
+    FindingLockConflict:
+      description: |
+        The 409 Problem for POST /findings/{findingId}/lock, extended with exactly what
+        docs/ux-flows.md section 5 asks the interface to show while another pentester edits:
+        "quem e desde quando."
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          properties:
+            holder_display_name: { type: string }
+            holder_since: { type: string, format: date-time }
 
     Mapping:
       type: object

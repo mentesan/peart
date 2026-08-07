@@ -32,6 +32,7 @@ func AllRoutePatterns() []string {
 	RegisterHealthRoute(r)
 	RegisterEngagementRoutes(r, (*store.Store)(nil))
 	RegisterFindingRoutes(r, (*store.Store)(nil))
+	RegisterFindingLockRoutes(r, (*store.Store)(nil))
 	RegisterPublishRoutes(r, (*store.Store)(nil), (*crypto.MasterIdentity)(nil), "", "")
 	RegisterRetestRoutes(r, (*store.Store)(nil))
 	RegisterCoverageRoutes(r, (*store.Store)(nil))
