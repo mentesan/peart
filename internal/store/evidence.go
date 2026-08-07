@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -46,6 +47,12 @@ type Evidence struct {
 	// requiring a second round trip per row.
 	HasAnnotation  bool
 	RenditionStale bool
+	// Shapes is the current annotation, empty when evidence_annotation has no row for this evidence
+	// at all -- the ordinary state before SetEvidenceAnnotation is ever called. Read alongside the
+	// row for the same reason HasAnnotation is: without it, re-opening an already annotated evidence
+	// item for editing has no way to show what is already there, and a caller saving from a blank
+	// canvas would silently discard it.
+	Shapes evidence.Shapes
 }
 
 // ErrAnnotationRequiresImage means SetEvidenceAnnotation was asked to annotate evidence whose Kind
@@ -213,19 +220,44 @@ const evidenceSelectColumns = `
 		SELECT 1 FROM evidence_rendition er
 		JOIN evidence_annotation ea ON ea.evidence_id = er.evidence_id
 		WHERE er.evidence_id = e.id AND er.shapes_hash != ea.shapes_hash
-	)`
+	),
+	ann.shapes`
+
+// evidenceFromClause left-joins evidence_annotation once, aliased distinctly from the EXISTS
+// subqueries' own "ea" alias above (each scoped to its own subquery, but kept visually distinct
+// regardless): a row with no annotation at all -- the ordinary state before SetEvidenceAnnotation
+// is ever called -- must still return the evidence row, with ann.shapes simply NULL, not disappear
+// from an inner join.
+const evidenceFromClause = `evidence e LEFT JOIN evidence_annotation ann ON ann.evidence_id = e.id`
+
+// decodeShapes parses raw's JSON text into evidence.Shapes, or returns an empty Shapes if raw is
+// NULL (no evidence_annotation row exists for this evidence at all).
+func decodeShapes(raw sql.NullString) (evidence.Shapes, error) {
+	if !raw.Valid || raw.String == "" {
+		return evidence.Shapes{}, nil
+	}
+	var shapes evidence.Shapes
+	if err := json.Unmarshal([]byte(raw.String), &shapes); err != nil {
+		return nil, fmt.Errorf("decode annotation shapes: %w", err)
+	}
+	return shapes, nil
+}
 
 func scanEvidenceRow(row *sql.Row) (Evidence, error) {
 	var e Evidence
 	var kind string
+	var rawShapes sql.NullString
 	err := row.Scan(&e.ID, &e.EngagementID, &e.FindingID, &e.RetestID, &kind, &e.MIME, &e.OriginalFilename,
 		&e.StoragePath, &e.SizeBytes, &e.SHA256, &e.EncScheme, &e.Caption, &e.Position, &e.CreatedBy, &e.CreatedAt,
-		&e.HasAnnotation, &e.RenditionStale,
+		&e.HasAnnotation, &e.RenditionStale, &rawShapes,
 	)
 	if err != nil {
 		return Evidence{}, wrapNotFound(err)
 	}
 	e.Kind = evidence.Kind(kind)
+	if e.Shapes, err = decodeShapes(rawShapes); err != nil {
+		return Evidence{}, err
+	}
 	return e, nil
 }
 
@@ -234,7 +266,7 @@ func scanEvidenceRow(row *sql.Row) (Evidence, error) {
 // one that does not exist, the same belonging check GetFinding applies.
 func (s *Store) GetEvidence(ctx context.Context, engagementID, evidenceID string) (Evidence, error) {
 	row := s.db.QueryRowContext(ctx, `SELECT `+evidenceSelectColumns+`
-		FROM evidence e WHERE e.id = ? AND e.engagement_id = ?`, evidenceID, engagementID)
+		FROM `+evidenceFromClause+` WHERE e.id = ? AND e.engagement_id = ?`, evidenceID, engagementID)
 	e, err := scanEvidenceRow(row)
 	if err != nil {
 		return Evidence{}, fmt.Errorf("store: get evidence %s in engagement %s: %w", evidenceID, engagementID, err)
@@ -262,7 +294,7 @@ func (s *Store) ListEvidence(ctx context.Context, engagementID, findingID string
 	}
 
 	rows, err := s.db.QueryContext(ctx, `SELECT `+evidenceSelectColumns+`
-		FROM evidence e WHERE e.finding_id = ? ORDER BY e.position, e.id`, findingID)
+		FROM `+evidenceFromClause+` WHERE e.finding_id = ? ORDER BY e.position, e.id`, findingID)
 	if err != nil {
 		return nil, fmt.Errorf("store: list evidence of finding %s in engagement %s: %w", findingID, engagementID, err)
 	}
@@ -273,13 +305,17 @@ func (s *Store) ListEvidence(ctx context.Context, engagementID, findingID string
 	for rows.Next() {
 		var e Evidence
 		var kind string
+		var rawShapes sql.NullString
 		if err := rows.Scan(&e.ID, &e.EngagementID, &e.FindingID, &e.RetestID, &kind, &e.MIME, &e.OriginalFilename,
 			&e.StoragePath, &e.SizeBytes, &e.SHA256, &e.EncScheme, &e.Caption, &e.Position, &e.CreatedBy, &e.CreatedAt,
-			&e.HasAnnotation, &e.RenditionStale,
+			&e.HasAnnotation, &e.RenditionStale, &rawShapes,
 		); err != nil {
 			return nil, fmt.Errorf("store: list evidence of finding %s in engagement %s: %w", findingID, engagementID, err)
 		}
 		e.Kind = evidence.Kind(kind)
+		if e.Shapes, err = decodeShapes(rawShapes); err != nil {
+			return nil, fmt.Errorf("store: list evidence of finding %s in engagement %s: %w", findingID, engagementID, err)
+		}
 		items = append(items, e)
 	}
 	if err := rows.Err(); err != nil {

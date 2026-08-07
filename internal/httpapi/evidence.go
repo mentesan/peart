@@ -56,27 +56,36 @@ func requireEvidenceScope(ctx context.Context, st *store.Store, actor Actor, evi
 
 // evidenceResponse is api/openapi.yaml's Evidence schema.
 type evidenceResponse struct {
-	ID               string  `json:"id"`
-	FindingID        *string `json:"finding_id"`
-	RetestID         *string `json:"retest_id"`
-	Kind             string  `json:"kind"`
-	MIME             string  `json:"mime"`
-	OriginalFilename string  `json:"original_filename"`
-	SizeBytes        int64   `json:"size_bytes"`
-	SHA256           string  `json:"sha256"`
-	Caption          string  `json:"caption"`
-	Position         int     `json:"position"`
-	HasAnnotation    bool    `json:"has_annotation"`
-	RenditionStale   bool    `json:"rendition_stale"`
-	CreatedAt        string  `json:"created_at"`
+	ID               string          `json:"id"`
+	FindingID        *string         `json:"finding_id"`
+	RetestID         *string         `json:"retest_id"`
+	Kind             string          `json:"kind"`
+	MIME             string          `json:"mime"`
+	OriginalFilename string          `json:"original_filename"`
+	SizeBytes        int64           `json:"size_bytes"`
+	SHA256           string          `json:"sha256"`
+	Caption          string          `json:"caption"`
+	Position         int             `json:"position"`
+	HasAnnotation    bool            `json:"has_annotation"`
+	RenditionStale   bool            `json:"rendition_stale"`
+	Shapes           evidence.Shapes `json:"shapes"`
+	CreatedAt        string          `json:"created_at"`
 }
 
+// newEvidenceResponse never lets Shapes marshal as JSON null: evidence.Shapes is a slice, and a nil
+// one -- the ordinary state before SetEvidenceAnnotation is ever called -- would otherwise encode
+// that way, when api/openapi.yaml's array schema means an empty list, the same reasoning
+// newFindingResponse (finding.go) already applies to Mappings.
 func newEvidenceResponse(e store.Evidence) evidenceResponse {
+	shapes := e.Shapes
+	if shapes == nil {
+		shapes = evidence.Shapes{}
+	}
 	return evidenceResponse{
 		ID: e.ID, FindingID: e.FindingID, RetestID: e.RetestID, Kind: string(e.Kind), MIME: e.MIME,
 		OriginalFilename: e.OriginalFilename, SizeBytes: e.SizeBytes, SHA256: e.SHA256,
 		Caption: e.Caption, Position: e.Position, HasAnnotation: e.HasAnnotation,
-		RenditionStale: e.RenditionStale, CreatedAt: e.CreatedAt,
+		RenditionStale: e.RenditionStale, Shapes: shapes, CreatedAt: e.CreatedAt,
 	}
 }
 

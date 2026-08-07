@@ -416,3 +416,51 @@ func TestSetEvidenceAnnotationReplacesPreviousShapes(t *testing.T) {
 		t.Errorf("evidence_annotation rows = %d, want 1: the upsert must not create a second row", n)
 	}
 }
+
+// TestGetEvidenceReturnsShapes proves GetEvidence and ListEvidence read back what
+// SetEvidenceAnnotation wrote, empty before it is ever called: without this, reopening an already
+// annotated evidence item has no way to show what is already there, and saving from a blank canvas
+// would silently discard it.
+func TestGetEvidenceReturnsShapes(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+	master := mustGenerateMaster(t)
+	root := t.TempDir()
+	ev, err := s.CreateEvidence(ctx, e.ID, f.ID, mustIngestPNG(t, 20, 15), "a.png", "", nil, master, root)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+
+	before, err := s.GetEvidence(ctx, e.ID, ev.ID)
+	if err != nil {
+		t.Fatalf("GetEvidence before annotation: %v", err)
+	}
+	if len(before.Shapes) != 0 {
+		t.Errorf("Shapes before any annotation = %+v, want none", before.Shapes)
+	}
+
+	shapes := evidence.Shapes{{Type: evidence.ShapeRedaction, X: 1, Y: 2, Width: 3, Height: 4}}
+	if _, err := s.SetEvidenceAnnotation(ctx, e.ID, ev.ID, shapes, nil, master, root); err != nil {
+		t.Fatalf("SetEvidenceAnnotation: %v", err)
+	}
+
+	after, err := s.GetEvidence(ctx, e.ID, ev.ID)
+	if err != nil {
+		t.Fatalf("GetEvidence after annotation: %v", err)
+	}
+	if len(after.Shapes) != 1 || after.Shapes[0].Type != evidence.ShapeRedaction {
+		t.Fatalf("Shapes after annotation = %+v, want one redaction shape", after.Shapes)
+	}
+
+	list, err := s.ListEvidence(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("ListEvidence: %v", err)
+	}
+	if len(list) != 1 || len(list[0].Shapes) != 1 {
+		t.Fatalf("ListEvidence = %+v, want the same one shape", list)
+	}
+}

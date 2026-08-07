@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
@@ -15,7 +16,30 @@ import (
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
+	"github.com/mentesan/peart/internal/store"
 )
+
+// TestEvidenceResponseShapesNeverNull is the mapping this task's addition is about: a nil
+// store.Evidence.Shapes -- the ordinary state before SetEvidenceAnnotation is ever called -- must
+// serialize as an empty JSON array, matching api/openapi.yaml's array schema, never JSON null.
+func TestEvidenceResponseShapesNeverNull(t *testing.T) {
+	resp := newEvidenceResponse(store.Evidence{ID: "ev-1", Kind: evidence.KindImage, MIME: "image/png"})
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	shapes, ok := decoded["shapes"].([]any)
+	if !ok {
+		t.Fatalf(`"shapes" = %v (%T), want a JSON array, not null`, decoded["shapes"], decoded["shapes"])
+	}
+	if len(shapes) != 0 {
+		t.Errorf("shapes = %v, want empty", shapes)
+	}
+}
 
 func samplePNGBytes(t *testing.T, width, height int) []byte {
 	t.Helper()

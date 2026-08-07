@@ -2381,6 +2381,14 @@ components:
           type: boolean
           readOnly: true
           description: True when annotations changed after the last publication.
+        shapes:
+          type: array
+          readOnly: true
+          description: |
+            The current annotation, empty until PUT .../annotation is ever called. Read only here:
+            it changes exclusively through that route, which returns the same Evidence this field
+            appears on, updated.
+          items: { $ref: "#/components/schemas/AnnotationShape" }
         created_at: { type: string, format: date-time }
 
     AnnotationShape:

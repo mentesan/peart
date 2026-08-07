@@ -608,6 +608,8 @@ export async function collectAllPages(pager) {
  * @property {number} [position]
  * @property {boolean} has_annotation
  * @property {boolean} rendition_stale True when annotations changed after the last publication.
+ * @property {AnnotationShape[]} shapes The current annotation. Empty until setEvidenceAnnotation is
+ *   ever called. Changes only through that call, which returns this same Evidence, updated.
  * @property {string} created_at
  */
 
