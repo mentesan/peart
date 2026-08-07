@@ -1,5 +1,27 @@
 package domain
 
+// ChainMode is how a report profile shows attack chains, matching the CHECK on
+// report_profile.chain_mode. docs/prd.md section 10: "se a cadeia não for seção ativa, nenhum dos
+// modos aparece" -- ChainMode alone never decides whether the section renders at all, only how,
+// once ReportProfileSection says it is active.
+type ChainMode string
+
+const (
+	ChainModeNone    ChainMode = "none"
+	ChainModeSummary ChainMode = "summary"
+	ChainModeFull    ChainMode = "full"
+)
+
+// CoverageDetail is how much of the coverage matrix a report profile's coverage annex shows,
+// matching the CHECK on report_profile.coverage_detail.
+type CoverageDetail string
+
+const (
+	CoverageDetailNone     CoverageDetail = "none"
+	CoverageDetailCategory CoverageDetail = "category"
+	CoverageDetailItem     CoverageDetail = "item"
+)
+
 // FieldVisibility resolves whether one field of one finding appears in a report profile's output.
 // Precedence, per docs/prd.md section 10: the profile's own default applies, overridden by the
 // per-finding exception when one exists for that field. A field neither map mentions is not

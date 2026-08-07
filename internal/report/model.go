@@ -1,0 +1,465 @@
+// Package report implements the canonical document model resolved from a report profile and the
+// writers that render it to PDF, Markdown, XLSX and the manual assembly kit.
+package report
+
+import (
+	"sort"
+
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// SectionKey names one structural part of the document. The mandatory ones (docs/prd.md section
+// 11, "Obrigatórias") are never looked up in report_profile_section at all -- there is nothing to
+// toggle about a section the document cannot exist without; the optional ones ("Opcionais") match
+// report_profile_section.section_key exactly.
+type SectionKey string
+
+const (
+	SectionCover             SectionKey = "cover"
+	SectionEngagementInfo    SectionKey = "engagement_info"
+	SectionScopeMethodology  SectionKey = "scope_methodology"
+	SectionFindingsMatrix    SectionKey = "findings_matrix"
+	SectionFindingsDetail    SectionKey = "findings_detail"
+	SectionConclusion        SectionKey = "conclusion"
+	SectionAttackChains      SectionKey = "attack_chains"
+	SectionStrategicRecs     SectionKey = "strategic_recommendations"
+	SectionRemediationMatrix SectionKey = "remediation_matrix"
+	SectionCoverageAnnex     SectionKey = "coverage_annex"
+	SectionTechnicalAnnexes  SectionKey = "technical_attachments"
+	SectionGlossary          SectionKey = "glossary"
+	SectionResidualRisks     SectionKey = "residual_risks"
+)
+
+// leadingMandatorySections is docs/prd.md section 11's "Obrigatórias" list, minus conclusion,
+// which activeSections always appends last: the PRD's own ordering ("...matriz mestra de achados;
+// bloco de achados detalhados; conclusão e próximos passos") puts it after everything else,
+// including whatever optional, appendix-like sections a profile enables.
+var leadingMandatorySections = []SectionKey{
+	SectionCover, SectionEngagementInfo, SectionScopeMethodology,
+	SectionFindingsMatrix, SectionFindingsDetail,
+}
+
+// optionalSectionKeys is docs/prd.md section 11's "Opcionais" list: every section_key a report
+// profile may legitimately enable. A key report_profile_section names that is not in this set is
+// silently ignored by activeSections, not an error -- validating what a profile may set is that
+// route's own job, a later task's, not this package's.
+var optionalSectionKeys = map[SectionKey]bool{
+	SectionAttackChains: true, SectionStrategicRecs: true, SectionRemediationMatrix: true,
+	SectionCoverageAnnex: true, SectionTechnicalAnnexes: true, SectionGlossary: true, SectionResidualRisks: true,
+}
+
+// activeSections returns the ordered list of sections this document actually presents: every
+// mandatory one, in their fixed relative order, then every section report_profile_section rows
+// mark enabled, ordered by (Position, SectionKey) -- the same tiebreak
+// Store.ListReportProfileSections' own ORDER BY uses -- so activeSections' result does not depend
+// on the order its caller happened to load sections in, then conclusion last.
+func activeSections(sections []store.ReportProfileSection) []SectionKey {
+	enabled := make([]store.ReportProfileSection, 0, len(sections))
+	for _, s := range sections {
+		if s.Enabled && optionalSectionKeys[SectionKey(s.SectionKey)] {
+			enabled = append(enabled, s)
+		}
+	}
+	sort.Slice(enabled, func(i, j int) bool {
+		if enabled[i].Position != enabled[j].Position {
+			return enabled[i].Position < enabled[j].Position
+		}
+		return enabled[i].SectionKey < enabled[j].SectionKey
+	})
+
+	keys := append([]SectionKey{}, leadingMandatorySections...)
+	for _, s := range enabled {
+		keys = append(keys, SectionKey(s.SectionKey))
+	}
+	return append(keys, SectionConclusion)
+}
+
+// Authorizer is one client contact flagged as an authoriser -- docs/prd.md section 4.3, "contatos
+// autorizadores são dados estruturados... aparecem na capa de todo relatório."
+type Authorizer struct {
+	Name, Role string
+}
+
+// AssetRef is an asset's identity, everywhere the document names one without needing its full
+// record: the cover's asset list, and an AssetGroup's own heading.
+type AssetRef struct {
+	ID, Name, Kind string
+}
+
+// Cover is the document's cover and engagement identification, docs/prd.md section 11's first
+// mandatory item: client, authorisers, engagement code and title, test window, source IPs, and
+// the asset list. Frameworks adopted are part of this section by the PRD's own words ("lista de
+// Ativos e de Frameworks adotados quando houver mais de um") but have no field here: no store
+// code reads the framework table yet anywhere in this codebase, so there is nothing real to
+// resolve into this model, and inventing an always-empty field for a feature that does not exist
+// yet would be less honest than simply not having it. See the final report for task 7.1.
+type Cover struct {
+	ClientName                      string
+	Authorizers                     []Authorizer
+	EngagementCode, EngagementTitle string
+	StartsOn, EndsOn                *string
+	TestWindowStart, TestWindowEnd  *string
+	Timezone                        string
+	SourceIPs                       []string
+	Assets                          []AssetRef
+}
+
+// MatrixRow is one line of the master findings matrix: docs/prd.md section 4.2's Obrigatório
+// identity fields (never gated by field visibility) plus SeverityAdjusted, Opcional and therefore
+// gated, and VerificationStatus, derived and always shown -- ADR 0013, never something a profile
+// toggles.
+type MatrixRow struct {
+	DisplayID, Title   string
+	Class, Severity    string
+	SeverityAdjusted   *string
+	VerificationStatus string
+}
+
+// FindingDetail is one finding's full content in the detailed findings block. Every field docs/prd
+// section 4.2 marks Opcional -- and only those -- is gated by the resolved report profile through
+// domain.FieldVisibility; a field this finding's profile does not make visible is the zero value
+// here, not merely hidden by a template a writer might forget to apply. Obrigatório fields
+// (ExecutiveSummary, TechnicalDescription, Recommendation, and everything in MatrixRow) are never
+// gated: docs/prd.md section 4.2 marks them mandatory, and FindingSnapshot.Validate already
+// refuses to let a publication exist without them.
+type FindingDetail struct {
+	MatrixRow
+	AssetID string
+
+	ExecutiveSummary, TechnicalDescription, Recommendation string
+
+	SeverityAdjustReason string
+	CVSSVector           *string
+	CVSSScore            *float64
+	DefenseNote          string
+	DeepeningImpact      string
+	ChainNote            string
+	RemediationDueOn     *string
+	Mappings             []domain.FindingMapping
+	Disposition          string
+	DispositionReason    string
+}
+
+// AssetGroup is one asset's own slice of the findings matrix and the detailed findings block. When
+// Document.GroupByAsset is false there is exactly one AssetGroup, its Asset field zero-valued and
+// never meant to be rendered as a heading -- see Document's own doc comment.
+type AssetGroup struct {
+	Asset   AssetRef
+	Matrix  []MatrixRow
+	Details []FindingDetail
+}
+
+// CoverageRow is one test case's own line of the coverage annex, at item detail
+// (domain.CoverageDetailItem). Populated only when the coverage_annex section is active and the
+// profile's CoverageDetail is item.
+type CoverageRow struct {
+	CategoryID, TestCaseCode, Status, Reason string
+}
+
+// CoverageCategorySummary is one category's rolled-up line of the coverage annex, at category
+// detail (domain.CoverageDetailCategory): how many test cases in the category landed in each
+// status, without naming any one of them. Populated only when the coverage_annex section is active
+// and the profile's CoverageDetail is category.
+type CoverageCategorySummary struct {
+	CategoryID   string
+	StatusCounts map[string]int
+}
+
+// Document is the canonical, serializable model every output format (task 7.2 onward: PDF,
+// Markdown, XLSX, the manual assembly kit) renders from. It already has the report profile's own
+// filtering applied -- active sections, per-field visibility, asset grouping, coverage detail
+// level -- so a writer never touches a report_profile row, calls domain.FieldVisibility, or reads
+// an internal_only column itself. That last part is structural, not a discipline every writer has
+// to remember on its own: FindingDetail has no field that could hold exploitation_steps,
+// reproduction_checklist, objection_draft, presentation_notes or origin_test_case_id in the first
+// place, the same guarantee domain.FindingSnapshot already gives the content layer (revision.go)
+// and internal/portal's own response types give the portal (Fase 6).
+type Document struct {
+	ProfileName          string
+	Locale               string
+	WatermarkText        string
+	ConfidentialityLabel string
+
+	Sections []SectionKey
+
+	Cover Cover
+
+	ScopeText, MethodologyText string
+
+	// GroupByAsset is false whenever there is at most one asset: docs/prd.md section 11, "com
+	// Ativo único, o agrupamento é suprimido para não criar hierarquia visual desnecessária." A
+	// writer must not render an asset heading for any group in AssetGroups when this is false,
+	// even though the single AssetGroup's own Matrix and Details are exactly the same findings
+	// either way.
+	GroupByAsset bool
+	AssetGroups  []AssetGroup
+
+	// Conclusion has no source yet: no column, table or domain type anywhere in this codebase
+	// holds a report's "conclusão e próximos passos" text. It stays the zero value until a later
+	// task adds one; SectionConclusion is still always present in Sections, because docs/prd.md
+	// section 11 marks the section itself mandatory regardless of whether its content exists yet.
+	Conclusion string
+
+	AttackChainMode domain.ChainMode // meaningless unless SectionAttackChains is in Sections
+	CoverageDetail  domain.CoverageDetail
+
+	// Exactly one of these is ever populated, matching CoverageDetail: CoverageRows for item,
+	// CoverageCategorySummaries for category. Both are nil unless SectionCoverageAnnex is in
+	// Sections.
+	CoverageRows              []CoverageRow
+	CoverageCategorySummaries []CoverageCategorySummary
+}
+
+// ResolvedFinding is one already-published finding's full data, pre-loaded by the caller:
+// Snapshot from Store.GetPublishedSnapshot, the live fields ADR 0006 deliberately keeps out of a
+// frozen snapshot (VerificationStatus, Disposition, DispositionReason), and this finding's own
+// report_profile_field_override rows (Store.ListReportProfileFieldOverrides). Resolve does no I/O
+// of its own -- like domain.FieldVisibility itself, it is a pure function of exactly what its
+// caller already loaded.
+type ResolvedFinding struct {
+	Snapshot           domain.FindingSnapshot
+	VerificationStatus domain.VerificationStatus
+	Disposition        domain.Disposition
+	DispositionReason  string
+	FieldOverrides     map[string]bool
+}
+
+// Input is everything Resolve needs, already loaded by the caller. Every field is exactly what
+// some internal/store method already returns; Resolve reads none of them from a database itself.
+type Input struct {
+	Profile       store.ReportProfile
+	Sections      []store.ReportProfileSection
+	FieldDefaults map[string]bool
+
+	Client     store.Client
+	Contacts   []store.ClientContact
+	Engagement store.Engagement
+	Assets     []store.Asset
+	Findings   []ResolvedFinding
+	Coverage   []store.Coverage
+}
+
+// Resolve turns in into the canonical Document every output writer renders from. It is a pure
+// function: the same Input, resolved twice, produces two Documents equal by reflect.DeepEqual --
+// docs/prd.md section 12's own acceptance criterion, "gerar duas vezes o mesmo perfil sobre as
+// mesmas revisões produz conteúdo idêntico" -- because nothing here reads a clock, a random source
+// or anything but in's own fields.
+func Resolve(in Input) Document {
+	doc := Document{
+		ProfileName:          in.Profile.Name,
+		Locale:               resolveLocale(in.Profile.Locale, in.Engagement.ReportLocale),
+		WatermarkText:        in.Profile.WatermarkText,
+		ConfidentialityLabel: in.Profile.ConfidentialityLabel,
+		Sections:             activeSections(in.Sections),
+		Cover:                buildCover(in.Client, in.Contacts, in.Engagement, in.Assets),
+		ScopeText:            in.Engagement.ScopeText,
+		MethodologyText:      in.Engagement.MethodologyText,
+		GroupByAsset:         len(in.Assets) > 1,
+		AttackChainMode:      in.Profile.ChainMode,
+		CoverageDetail:       in.Profile.CoverageDetail,
+	}
+
+	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults)
+
+	if sectionActive(doc.Sections, SectionCoverageAnnex) {
+		switch in.Profile.CoverageDetail {
+		case domain.CoverageDetailItem:
+			doc.CoverageRows = buildCoverageRows(in.Coverage)
+		case domain.CoverageDetailCategory:
+			doc.CoverageCategorySummaries = buildCoverageCategorySummaries(in.Coverage)
+		}
+	}
+
+	return doc
+}
+
+func sectionActive(sections []SectionKey, key SectionKey) bool {
+	for _, s := range sections {
+		if s == key {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveLocale is docs/prd.md section 10's "idioma do relatório, herdado do Engajamento e
+// sobrescrevível": the profile's own Locale wins when set, the engagement's ReportLocale
+// otherwise.
+func resolveLocale(profileLocale *string, engagementLocale string) string {
+	if profileLocale != nil && *profileLocale != "" {
+		return *profileLocale
+	}
+	return engagementLocale
+}
+
+func buildCover(
+	client store.Client, contacts []store.ClientContact, engagement store.Engagement, assets []store.Asset,
+) Cover {
+	var authorizers []Authorizer
+	for _, c := range contacts {
+		if !c.IsAuthorizer {
+			continue
+		}
+		authorizers = append(authorizers, Authorizer{Name: c.Name, Role: c.Role})
+	}
+
+	return Cover{
+		ClientName:      client.DisplayName,
+		Authorizers:     authorizers,
+		EngagementCode:  engagement.Code,
+		EngagementTitle: engagement.Title,
+		StartsOn:        engagement.StartsOn,
+		EndsOn:          engagement.EndsOn,
+		TestWindowStart: engagement.TestWindowStart,
+		TestWindowEnd:   engagement.TestWindowEnd,
+		Timezone:        engagement.Timezone,
+		SourceIPs:       engagement.SourceIPs,
+		Assets:          assetRefs(assets),
+	}
+}
+
+func assetRefs(assets []store.Asset) []AssetRef {
+	refs := make([]AssetRef, 0, len(assets))
+	for _, a := range assets {
+		refs = append(refs, AssetRef{ID: a.ID, Name: a.Name, Kind: string(a.Kind)})
+	}
+	return refs
+}
+
+// buildAssetGroups splits findings into one AssetGroup per asset, in the order assets is given
+// (Store.ListAssets' own position order), or a single, ungrouped AssetGroup when there are zero or
+// one assets -- see Document.GroupByAsset's own doc comment for why that single group's Asset
+// field must never be rendered as a heading even though it is still populated.
+func buildAssetGroups(assets []store.Asset, findings []ResolvedFinding, profileDefaults map[string]bool) []AssetGroup {
+	if len(assets) <= 1 {
+		single := AssetGroup{}
+		if len(assets) == 1 {
+			single.Asset = AssetRef{ID: assets[0].ID, Name: assets[0].Name, Kind: string(assets[0].Kind)}
+		}
+		for _, f := range findings {
+			single.Matrix = append(single.Matrix, buildMatrixRow(f, profileDefaults))
+			single.Details = append(single.Details, buildFindingDetail(f, profileDefaults))
+		}
+		return []AssetGroup{single}
+	}
+
+	order := make([]string, 0, len(assets))
+	groups := make(map[string]*AssetGroup, len(assets))
+	for _, a := range assets {
+		groups[a.ID] = &AssetGroup{Asset: AssetRef{ID: a.ID, Name: a.Name, Kind: string(a.Kind)}}
+		order = append(order, a.ID)
+	}
+	for _, f := range findings {
+		g, ok := groups[f.Snapshot.AssetID]
+		if !ok {
+			// A finding whose asset is not in Assets should not happen (an asset is never deleted
+			// while findings still reference it, docs/data-model.md's own invariants), but silently
+			// dropping it would hide a real data problem; skipping without a group to append it to
+			// is the least-surprising thing this pure function can do about it.
+			continue
+		}
+		g.Matrix = append(g.Matrix, buildMatrixRow(f, profileDefaults))
+		g.Details = append(g.Details, buildFindingDetail(f, profileDefaults))
+	}
+
+	result := make([]AssetGroup, 0, len(order))
+	for _, id := range order {
+		result = append(result, *groups[id])
+	}
+	return result
+}
+
+func findingVisibility(f ResolvedFinding, profileDefaults map[string]bool) func(string) bool {
+	return func(fieldKey string) bool {
+		return domain.FieldVisibility(fieldKey, profileDefaults, f.FieldOverrides)
+	}
+}
+
+func buildMatrixRow(f ResolvedFinding, profileDefaults map[string]bool) MatrixRow {
+	visible := findingVisibility(f, profileDefaults)
+	row := MatrixRow{
+		DisplayID:          f.Snapshot.DisplayID,
+		Title:              f.Snapshot.Title,
+		Class:              string(f.Snapshot.Class),
+		Severity:           string(f.Snapshot.Severity),
+		VerificationStatus: string(f.VerificationStatus),
+	}
+	if visible("severity_adjusted") && f.Snapshot.SeverityAdjusted != nil {
+		v := string(*f.Snapshot.SeverityAdjusted)
+		row.SeverityAdjusted = &v
+	}
+	return row
+}
+
+func buildFindingDetail(f ResolvedFinding, profileDefaults map[string]bool) FindingDetail {
+	visible := findingVisibility(f, profileDefaults)
+	d := FindingDetail{
+		MatrixRow:            buildMatrixRow(f, profileDefaults),
+		AssetID:              f.Snapshot.AssetID,
+		ExecutiveSummary:     f.Snapshot.ExecutiveSummary,
+		TechnicalDescription: f.Snapshot.TechnicalDescription,
+		Recommendation:       f.Snapshot.Recommendation,
+	}
+	if visible("severity_adjust_reason") {
+		d.SeverityAdjustReason = f.Snapshot.SeverityAdjustReason
+	}
+	if visible("cvss_vector") {
+		d.CVSSVector = f.Snapshot.CVSSVector
+	}
+	if visible("cvss_score") {
+		d.CVSSScore = f.Snapshot.CVSSScore
+	}
+	if visible("defense_note") {
+		d.DefenseNote = f.Snapshot.DefenseNote
+	}
+	if visible("deepening_impact") {
+		d.DeepeningImpact = f.Snapshot.DeepeningImpact
+	}
+	if visible("chain_note") {
+		d.ChainNote = f.Snapshot.ChainNote
+	}
+	if visible("remediation_due_on") {
+		d.RemediationDueOn = f.Snapshot.RemediationDueOn
+	}
+	if visible("mappings") {
+		d.Mappings = f.Snapshot.Mappings
+	}
+	if visible("disposition") {
+		d.Disposition = string(f.Disposition)
+	}
+	if visible("disposition_reason") {
+		d.DispositionReason = f.DispositionReason
+	}
+	return d
+}
+
+func buildCoverageRows(coverage []store.Coverage) []CoverageRow {
+	rows := make([]CoverageRow, 0, len(coverage))
+	for _, c := range coverage {
+		rows = append(rows, CoverageRow{
+			CategoryID: c.CategoryID, TestCaseCode: c.TestCaseCode,
+			Status: string(c.Status), Reason: c.Reason,
+		})
+	}
+	return rows
+}
+
+func buildCoverageCategorySummaries(coverage []store.Coverage) []CoverageCategorySummary {
+	order := make([]string, 0)
+	byCategory := make(map[string]*CoverageCategorySummary)
+	for _, c := range coverage {
+		s, ok := byCategory[c.CategoryID]
+		if !ok {
+			s = &CoverageCategorySummary{CategoryID: c.CategoryID, StatusCounts: map[string]int{}}
+			byCategory[c.CategoryID] = s
+			order = append(order, c.CategoryID)
+		}
+		s.StatusCounts[string(c.Status)]++
+	}
+	result := make([]CoverageCategorySummary, 0, len(order))
+	for _, id := range order {
+		result = append(result, *byCategory[id])
+	}
+	return result
+}

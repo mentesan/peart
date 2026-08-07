@@ -1,0 +1,410 @@
+package report
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+func newTestStore(t *testing.T) *store.Store {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "peart.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+	if err := store.Migrate(context.Background(), db); err != nil {
+		t.Fatalf("store.Migrate: %v", err)
+	}
+	return store.New(db)
+}
+
+func mustCreateClient(t *testing.T, st *store.Store) store.Client {
+	t.Helper()
+	c, err := st.CreateClient(context.Background(), store.ClientInput{
+		LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	return c
+}
+
+func mustCreateEngagement(t *testing.T, st *store.Store, clientID string) store.Engagement {
+	t.Helper()
+	e, err := st.CreateEngagement(context.Background(), store.EngagementInput{
+		ClientID: clientID, Title: "Q1 web app test", SourceIPs: []string{"203.0.113.10"},
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	return e
+}
+
+func mustCreateAsset(t *testing.T, st *store.Store, engagementID, name string) store.Asset {
+	t.Helper()
+	a, err := st.CreateAsset(context.Background(), engagementID, store.AssetInput{
+		Name: name, Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	return a
+}
+
+// internalOnlyMarker is planted in every internal_only field a fixture finding creates.
+// TestResolveNeverExposesInternalOnlyContent greps the entire resolved Document for it.
+const internalOnlyMarker = "TOP-SECRET-INTERNAL-ONLY-4f8a9"
+
+func mustCreateResolvedFinding(
+	t *testing.T, st *store.Store, engagementID, assetID string, mutate func(*store.FindingInput),
+) ResolvedFinding {
+	t.Helper()
+	in := store.FindingInput{
+		AssetID: assetID, Title: "SQL Injection in login form",
+		Class: domain.FindingClassVulnerability, Severity: domain.SeverityHigh,
+		ExecutiveSummary:     "An attacker can bypass authentication.",
+		TechnicalDescription: "The login form concatenates SQL.",
+		Recommendation:       "Use parameterised queries.",
+		ChainNote:            "Chained with PEART-0002 for full account takeover.",
+		DispositionReason:    "",
+
+		ExploitationSteps:     internalOnlyMarker,
+		ReproductionChecklist: internalOnlyMarker,
+		ObjectionDraft:        internalOnlyMarker,
+		PresentationNotes:     internalOnlyMarker,
+	}
+	if mutate != nil {
+		mutate(&in)
+	}
+
+	f, err := st.CreateFinding(context.Background(), engagementID, in, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	result, err := st.Publish(context.Background(), engagementID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	published, err := st.GetFinding(context.Background(), engagementID, f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+
+	return ResolvedFinding{
+		Snapshot:           result.Revision.Snapshot,
+		VerificationStatus: published.VerificationStatus,
+		Disposition:        published.Disposition,
+		DispositionReason:  published.DispositionReason,
+	}
+}
+
+// TestResolveSingleAssetSuppressesGrouping is the task's own named acceptance test: docs/prd.md
+// section 11, "com Ativo único, o agrupamento é suprimido para não criar hierarquia visual
+// desnecessária."
+func TestResolveSingleAssetSuppressesGrouping(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	asset := mustCreateAsset(t, st, e.ID, "app.example.com")
+	finding := mustCreateResolvedFinding(t, st, e.ID, asset.ID, nil)
+
+	doc := Resolve(Input{
+		Profile:    store.ReportProfile{Name: "Técnico completo"},
+		Client:     client,
+		Engagement: e,
+		Assets:     []store.Asset{asset},
+		Findings:   []ResolvedFinding{finding},
+	})
+
+	if doc.GroupByAsset {
+		t.Error("GroupByAsset = true, want false: a single asset must suppress grouping")
+	}
+	if len(doc.AssetGroups) != 1 {
+		t.Fatalf("len(AssetGroups) = %d, want 1", len(doc.AssetGroups))
+	}
+	if len(doc.AssetGroups[0].Matrix) != 1 || len(doc.AssetGroups[0].Details) != 1 {
+		t.Fatalf("AssetGroups[0] = %+v, want the one finding in both Matrix and Details", doc.AssetGroups[0])
+	}
+}
+
+// TestResolveMultipleAssetsGroupsByAsset is the negative control for the rule above: with more
+// than one asset, grouping must turn back on.
+func TestResolveMultipleAssetsGroupsByAsset(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	assetA := mustCreateAsset(t, st, e.ID, "app.example.com")
+	assetB := mustCreateAsset(t, st, e.ID, "api.example.com")
+	findingA := mustCreateResolvedFinding(t, st, e.ID, assetA.ID, nil)
+	findingB := mustCreateResolvedFinding(t, st, e.ID, assetB.ID, func(in *store.FindingInput) {
+		in.Title = "IDOR in order API"
+	})
+
+	doc := Resolve(Input{
+		Profile:    store.ReportProfile{Name: "Técnico completo"},
+		Client:     client,
+		Engagement: e,
+		Assets:     []store.Asset{assetA, assetB},
+		Findings:   []ResolvedFinding{findingA, findingB},
+	})
+
+	if !doc.GroupByAsset {
+		t.Error("GroupByAsset = false, want true: two assets must group")
+	}
+	if len(doc.AssetGroups) != 2 {
+		t.Fatalf("len(AssetGroups) = %d, want 2", len(doc.AssetGroups))
+	}
+	if doc.AssetGroups[0].Asset.ID != assetA.ID || doc.AssetGroups[1].Asset.ID != assetB.ID {
+		t.Fatalf("groups not in asset order: %+v", doc.AssetGroups)
+	}
+	if len(doc.AssetGroups[0].Matrix) != 1 || len(doc.AssetGroups[1].Matrix) != 1 {
+		t.Fatalf("expected exactly one finding per group: %+v", doc.AssetGroups)
+	}
+}
+
+func TestResolveFieldVisibilityProfileDefault(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	asset := mustCreateAsset(t, st, e.ID, "app.example.com")
+	finding := mustCreateResolvedFinding(t, st, e.ID, asset.ID, nil)
+
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: client, Engagement: e,
+		Assets: []store.Asset{asset}, Findings: []ResolvedFinding{finding},
+		FieldDefaults: map[string]bool{"chain_note": true},
+	})
+
+	if doc.AssetGroups[0].Details[0].ChainNote == "" {
+		t.Fatal("ChainNote is empty, want the profile default to make it visible")
+	}
+}
+
+func TestResolveFieldHiddenByDefault(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	asset := mustCreateAsset(t, st, e.ID, "app.example.com")
+	finding := mustCreateResolvedFinding(t, st, e.ID, asset.ID, nil)
+
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: client, Engagement: e,
+		Assets: []store.Asset{asset}, Findings: []ResolvedFinding{finding},
+	})
+
+	if got := doc.AssetGroups[0].Details[0].ChainNote; got != "" {
+		t.Fatalf("ChainNote = %q, want empty: negação por padrão with no profile default", got)
+	}
+}
+
+func TestResolveFieldVisibilityFindingOverride(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	asset := mustCreateAsset(t, st, e.ID, "app.example.com")
+	finding := mustCreateResolvedFinding(t, st, e.ID, asset.ID, nil)
+	finding.FieldOverrides = map[string]bool{"chain_note": true}
+
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: client, Engagement: e,
+		Assets: []store.Asset{asset}, Findings: []ResolvedFinding{finding},
+		FieldDefaults: map[string]bool{"chain_note": false},
+	})
+
+	if doc.AssetGroups[0].Details[0].ChainNote == "" {
+		t.Fatal("ChainNote is empty, want the per-finding override to beat the profile default")
+	}
+}
+
+// TestResolveNeverExposesInternalOnlyContent mirrors
+// internal/portal.TestGetFindingNeverTouchesInternalOnlyColumns: every internal_only field of the
+// fixture finding carries the same marker string, and the whole resolved Document is JSON-encoded
+// and grepped for it. FindingDetail has no field that could hold exploitation_steps,
+// reproduction_checklist, objection_draft, presentation_notes or origin_test_case_id in the first
+// place -- this proves there is no path for the marker to travel even if a future edit to this
+// file accidentally wired one of those in.
+func TestResolveNeverExposesInternalOnlyContent(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	asset := mustCreateAsset(t, st, e.ID, "app.example.com")
+	finding := mustCreateResolvedFinding(t, st, e.ID, asset.ID, nil)
+	// A malformed or malicious profile row naming an internal_only key as visible must not matter:
+	// domain.FieldVisibility refuses it unconditionally.
+	finding.FieldOverrides = map[string]bool{
+		"exploitation_steps": true, "reproduction_checklist": true,
+		"objection_draft": true, "presentation_notes": true, "origin_test_case_id": true,
+	}
+
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: client, Engagement: e,
+		Assets: []store.Asset{asset}, Findings: []ResolvedFinding{finding},
+		FieldDefaults: map[string]bool{
+			"exploitation_steps": true, "reproduction_checklist": true,
+			"objection_draft": true, "presentation_notes": true, "origin_test_case_id": true,
+		},
+	})
+
+	encoded, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	if strings.Contains(string(encoded), internalOnlyMarker) {
+		t.Fatalf("internal_only marker leaked into the resolved document: %s", encoded)
+	}
+}
+
+func TestResolveIsDeterministic(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	assetA := mustCreateAsset(t, st, e.ID, "app.example.com")
+	assetB := mustCreateAsset(t, st, e.ID, "api.example.com")
+	findingA := mustCreateResolvedFinding(t, st, e.ID, assetA.ID, nil)
+	findingB := mustCreateResolvedFinding(t, st, e.ID, assetB.ID, func(in *store.FindingInput) {
+		in.Title = "IDOR in order API"
+	})
+
+	in := Input{
+		Profile: store.ReportProfile{
+			Name: "x", ChainMode: domain.ChainModeSummary, CoverageDetail: domain.CoverageDetailItem,
+		},
+		Sections:      []store.ReportProfileSection{{SectionKey: "coverage_annex", Enabled: true, Position: 0}},
+		FieldDefaults: map[string]bool{"chain_note": true},
+		Client:        client, Engagement: e, Assets: []store.Asset{assetA, assetB},
+		Findings: []ResolvedFinding{findingA, findingB},
+		Coverage: []store.Coverage{
+			{CategoryID: "auth", TestCaseCode: "AUTH-01", Status: domain.CoverageTestedNoFinding},
+		},
+	}
+
+	first := Resolve(in)
+	second := Resolve(in)
+	if !reflect.DeepEqual(first, second) {
+		t.Fatalf("Resolve is not deterministic:\nfirst:  %+v\nsecond: %+v", first, second)
+	}
+}
+
+func TestResolveSectionOrdering(t *testing.T) {
+	sections := []store.ReportProfileSection{
+		{SectionKey: "glossary", Enabled: true, Position: 2},
+		{SectionKey: "attack_chains", Enabled: true, Position: 0},
+		{SectionKey: "residual_risks", Enabled: false, Position: 1},
+		{SectionKey: "not_a_real_section", Enabled: true, Position: 0},
+	}
+
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Sections: sections,
+		Client: store.Client{}, Engagement: store.Engagement{},
+	})
+
+	want := []SectionKey{
+		SectionCover, SectionEngagementInfo, SectionScopeMethodology, SectionFindingsMatrix, SectionFindingsDetail,
+		SectionAttackChains, SectionGlossary, SectionConclusion,
+	}
+	if !reflect.DeepEqual(doc.Sections, want) {
+		t.Fatalf("Sections = %v, want %v", doc.Sections, want)
+	}
+}
+
+func TestResolveCoverIdentifiesEngagementAndAuthorizers(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	asset := mustCreateAsset(t, st, e.ID, "app.example.com")
+	contacts, err := st.ReplaceClientContacts(context.Background(), client.ID, []store.ClientContactInput{
+		{Name: "Jane Doe", Role: "CISO", IsAuthorizer: true},
+		{Name: "John Roe", Role: "IT support", IsAuthorizer: false},
+	})
+	if err != nil {
+		t.Fatalf("ReplaceClientContacts: %v", err)
+	}
+
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: client, Contacts: contacts, Engagement: e,
+		Assets: []store.Asset{asset},
+	})
+
+	if doc.Cover.EngagementCode != e.Code || doc.Cover.EngagementTitle != e.Title {
+		t.Fatalf("Cover engagement identity = %+v, want code %q title %q", doc.Cover, e.Code, e.Title)
+	}
+	if len(doc.Cover.SourceIPs) != 1 || doc.Cover.SourceIPs[0] != "203.0.113.10" {
+		t.Fatalf("Cover.SourceIPs = %v", doc.Cover.SourceIPs)
+	}
+	if len(doc.Cover.Authorizers) != 1 || doc.Cover.Authorizers[0].Name != "Jane Doe" {
+		t.Fatalf("Cover.Authorizers = %+v, want only Jane Doe", doc.Cover.Authorizers)
+	}
+	if len(doc.Cover.Assets) != 1 || doc.Cover.Assets[0].ID != asset.ID {
+		t.Fatalf("Cover.Assets = %+v", doc.Cover.Assets)
+	}
+}
+
+func TestResolveCoverageAnnexItemDetail(t *testing.T) {
+	doc := Resolve(Input{
+		Profile:  store.ReportProfile{Name: "x", CoverageDetail: domain.CoverageDetailItem},
+		Sections: []store.ReportProfileSection{{SectionKey: "coverage_annex", Enabled: true}},
+		Client:   store.Client{}, Engagement: store.Engagement{},
+		Coverage: []store.Coverage{
+			{CategoryID: "auth", TestCaseCode: "AUTH-01", Status: domain.CoverageTestedNoFinding},
+			{CategoryID: "auth", TestCaseCode: "AUTH-02", Status: domain.CoverageTestedWithFinding},
+		},
+	})
+
+	if len(doc.CoverageRows) != 2 {
+		t.Fatalf("len(CoverageRows) = %d, want 2", len(doc.CoverageRows))
+	}
+	if doc.CoverageCategorySummaries != nil {
+		t.Fatalf("CoverageCategorySummaries = %+v, want nil at item detail", doc.CoverageCategorySummaries)
+	}
+}
+
+func TestResolveCoverageAnnexCategoryDetail(t *testing.T) {
+	doc := Resolve(Input{
+		Profile:  store.ReportProfile{Name: "x", CoverageDetail: domain.CoverageDetailCategory},
+		Sections: []store.ReportProfileSection{{SectionKey: "coverage_annex", Enabled: true}},
+		Client:   store.Client{}, Engagement: store.Engagement{},
+		Coverage: []store.Coverage{
+			{CategoryID: "auth", TestCaseCode: "AUTH-01", Status: domain.CoverageTestedNoFinding},
+			{CategoryID: "auth", TestCaseCode: "AUTH-02", Status: domain.CoverageTestedWithFinding},
+			{CategoryID: "injection", TestCaseCode: "INJ-01", Status: domain.CoverageNotTested},
+		},
+	})
+
+	if doc.CoverageRows != nil {
+		t.Fatalf("CoverageRows = %+v, want nil at category detail", doc.CoverageRows)
+	}
+	if len(doc.CoverageCategorySummaries) != 2 {
+		t.Fatalf("len(CoverageCategorySummaries) = %d, want 2", len(doc.CoverageCategorySummaries))
+	}
+	auth := doc.CoverageCategorySummaries[0]
+	wrong := auth.CategoryID != "auth" ||
+		auth.StatusCounts["tested_no_finding"] != 1 || auth.StatusCounts["tested_with_finding"] != 1
+	if wrong {
+		t.Fatalf("auth summary = %+v", auth)
+	}
+}
+
+func TestResolveCoverageAnnexNotPopulatedWhenSectionInactive(t *testing.T) {
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x", CoverageDetail: domain.CoverageDetailItem},
+		Client:  store.Client{}, Engagement: store.Engagement{},
+		Coverage: []store.Coverage{
+			{CategoryID: "auth", TestCaseCode: "AUTH-01", Status: domain.CoverageTestedNoFinding},
+		},
+	})
+
+	if doc.CoverageRows != nil {
+		t.Fatalf("CoverageRows = %+v, want nil: coverage_annex section is not active", doc.CoverageRows)
+	}
+}
