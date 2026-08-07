@@ -1,0 +1,566 @@
+package report
+
+import (
+	"bytes"
+	"fmt"
+	"html/template"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/mentesan/peart/internal/content"
+	"github.com/mentesan/peart/internal/domain"
+	gohtml "golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
+)
+
+// EvidencePaths is the allowlist GenerateHTML resolves evidence:<id> image references against,
+// keyed by evidence id exactly as a Markdown image destination names it (see content.EvidenceScheme
+// and content's own allowedImageURL). It is built by the caller, from whatever renditions this
+// render job staged into its own working directory: GenerateHTML has no I/O of its own and does not
+// decide what belongs in the map, only refuses to reference anything the map does not name.
+type EvidencePaths map[string]string
+
+// GenerateHTML renders doc into the complete HTML document the PDF sidecar (a later task) consumes.
+// This is layer one of docs/security.md section 6.2's three-layer PDF rendering defence, and the
+// primary one: the custom url_fetcher (layer two) and the render process's own lack of network
+// access (layer three) both exist because this layer might fail, but if it holds, neither of them
+// ever sees an attacker-controlled URL to begin with. The returned string carries no href, src or
+// other reference attribute pointing anywhere but a local, allowlisted asset path.
+//
+// The narrative content fields docs/security.md section 4.3 defines the restricted Markdown subset
+// for -- executive summary, technical description, recommendation, defense note, deepening impact,
+// chain note, the severity-adjustment and disposition reasons, scope and methodology text, and a
+// coverage row's reason -- are rendered through content.Renderer, which already keeps a link or
+// image outside its own allowlist (http/https/mailto for links, evidence:<id> for images) from
+// becoming a live reference. This function then goes further than content.Renderer, on top of that:
+// docs/security.md section 4.2 lists the PDF-intermediate context as the same rules as the regular
+// HTML one "plus the guarantee that no external reference can be emitted," with no carve-out for a
+// link a human would only ever click, not something the renderer fetches. So every surviving
+// evidence:<id> image is resolved to the local path evidence names, or dropped outright when its id
+// is not in evidence -- a dangling evidence: URL must never survive, since nothing downstream
+// understands that scheme -- and every surviving <a href> is unwrapped into its own visible text,
+// the destination appended in parentheses so it stays readable without ever being a live reference.
+//
+// Every other piece of text this function places on the page -- titles, names, identifiers, dates,
+// labels -- is short, single line, and nowhere documented as accepting Markdown syntax; it goes
+// through html/template's own contextual escaping instead of content.Renderer, which is enough to
+// keep it from introducing a tag or attribute of its own and does not wrap a title in the
+// block-level markup content.Renderer would produce.
+//
+// Sections docs/prd.md section 11 lists as Opcionais but that have no data source yet anywhere in
+// this codebase -- attack_chains, strategic_recommendations, remediation_matrix,
+// technical_attachments, glossary, residual_risks, per task 7.1's own documented scope cut -- are
+// not rendered at all here, even when Document.Sections marks them active: emitting an empty
+// placeholder for content that does not exist would invent presentation for a feature the codebase
+// does not have yet, which docs/prd.md's own discipline on speculative work rules out.
+func GenerateHTML(doc Document, evidence EvidencePaths) (string, error) {
+	renderer := content.NewRenderer()
+	view, err := buildPageView(doc, renderer, evidence)
+	if err != nil {
+		return "", err
+	}
+
+	var buf bytes.Buffer
+	if err := pageTemplate.Execute(&buf, view); err != nil {
+		return "", fmt.Errorf("report: render html: %w", err)
+	}
+	return buf.String(), nil
+}
+
+// pageView is what pageTemplate actually walks. Every field content.Renderer touched is
+// template.HTML, already safe to emit unescaped; every other field is a plain string or a slice of
+// plain strings, left to html/template's own contextual escaping.
+type pageView struct {
+	ProfileName, Locale, WatermarkText, ConfidentialityLabel string
+	ActiveSections                                           map[string]bool
+
+	Cover coverView
+
+	ScopeText, MethodologyText template.HTML
+
+	GroupByAsset bool
+	AssetGroups  []assetGroupView
+
+	Conclusion string
+
+	CoverageRows              []coverageRowView
+	CoverageCategorySummaries []CoverageCategorySummary
+}
+
+// Active reports whether key is one of doc.Sections. Exported so pageTemplate can call it directly
+// as a method on the pipeline value; text/template cannot see ActiveSections' unexported use inside
+// a closure, only exported fields and methods.
+func (v pageView) Active(key string) bool {
+	return v.ActiveSections[key]
+}
+
+type coverView struct {
+	ClientName                                                 string
+	Authorizers                                                []Authorizer
+	EngagementCode, EngagementTitle                            string
+	StartsOn, EndsOn, TestWindowStart, TestWindowEnd, Timezone string
+	SourceIPs                                                  []string
+	Assets                                                     []AssetRef
+}
+
+type matrixRowView struct {
+	DisplayID, Title, Class, Severity, SeverityAdjusted, VerificationStatus string
+}
+
+type assetGroupView struct {
+	Asset   AssetRef
+	Matrix  []matrixRowView
+	Details []findingDetailView
+}
+
+type findingDetailView struct {
+	matrixRowView
+	AssetID string
+
+	ExecutiveSummary, TechnicalDescription, Recommendation template.HTML
+	SeverityAdjustReason                                   template.HTML
+	CVSSVector, CVSSScore                                  string
+	DefenseNote, DeepeningImpact, ChainNote                template.HTML
+	RemediationDueOn                                       string
+	Mappings                                               []domain.FindingMapping
+	Disposition                                            string
+	DispositionReason                                      template.HTML
+}
+
+type coverageRowView struct {
+	CategoryID, TestCaseCode, Status string
+	Reason                           template.HTML
+}
+
+func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePaths) (pageView, error) {
+	scopeHTML, err := renderMarkdown(renderer, doc.ScopeText, evidence)
+	if err != nil {
+		return pageView{}, err
+	}
+	methodologyHTML, err := renderMarkdown(renderer, doc.MethodologyText, evidence)
+	if err != nil {
+		return pageView{}, err
+	}
+
+	groups := make([]assetGroupView, 0, len(doc.AssetGroups))
+	for _, g := range doc.AssetGroups {
+		gv, err := buildAssetGroupView(g, renderer, evidence)
+		if err != nil {
+			return pageView{}, err
+		}
+		groups = append(groups, gv)
+	}
+
+	coverageRows := make([]coverageRowView, 0, len(doc.CoverageRows))
+	for _, r := range doc.CoverageRows {
+		reasonHTML, err := renderMarkdown(renderer, r.Reason, evidence)
+		if err != nil {
+			return pageView{}, err
+		}
+		coverageRows = append(coverageRows, coverageRowView{
+			CategoryID: r.CategoryID, TestCaseCode: r.TestCaseCode, Status: r.Status, Reason: reasonHTML,
+		})
+	}
+
+	active := make(map[string]bool, len(doc.Sections))
+	for _, s := range doc.Sections {
+		active[string(s)] = true
+	}
+
+	return pageView{
+		ProfileName: doc.ProfileName, Locale: doc.Locale,
+		WatermarkText: doc.WatermarkText, ConfidentialityLabel: doc.ConfidentialityLabel,
+		ActiveSections: active,
+		Cover:          buildCoverView(doc.Cover),
+		ScopeText:      scopeHTML, MethodologyText: methodologyHTML,
+		GroupByAsset: doc.GroupByAsset, AssetGroups: groups,
+		Conclusion:                doc.Conclusion,
+		CoverageRows:              coverageRows,
+		CoverageCategorySummaries: doc.CoverageCategorySummaries,
+	}, nil
+}
+
+func buildCoverView(c Cover) coverView {
+	return coverView{
+		ClientName:      c.ClientName,
+		Authorizers:     c.Authorizers,
+		EngagementCode:  c.EngagementCode,
+		EngagementTitle: c.EngagementTitle,
+		StartsOn:        derefString(c.StartsOn),
+		EndsOn:          derefString(c.EndsOn),
+		TestWindowStart: derefString(c.TestWindowStart),
+		TestWindowEnd:   derefString(c.TestWindowEnd),
+		Timezone:        c.Timezone,
+		SourceIPs:       c.SourceIPs,
+		Assets:          c.Assets,
+	}
+}
+
+func buildAssetGroupView(g AssetGroup, renderer *content.Renderer, evidence EvidencePaths) (assetGroupView, error) {
+	matrix := make([]matrixRowView, 0, len(g.Matrix))
+	for _, r := range g.Matrix {
+		matrix = append(matrix, buildMatrixRowView(r))
+	}
+
+	details := make([]findingDetailView, 0, len(g.Details))
+	for _, d := range g.Details {
+		dv, err := buildFindingDetailView(d, renderer, evidence)
+		if err != nil {
+			return assetGroupView{}, err
+		}
+		details = append(details, dv)
+	}
+
+	return assetGroupView{Asset: g.Asset, Matrix: matrix, Details: details}, nil
+}
+
+func buildMatrixRowView(r MatrixRow) matrixRowView {
+	return matrixRowView{
+		DisplayID: r.DisplayID, Title: r.Title, Class: r.Class, Severity: r.Severity,
+		SeverityAdjusted: derefString(r.SeverityAdjusted), VerificationStatus: r.VerificationStatus,
+	}
+}
+
+func buildFindingDetailView(
+	d FindingDetail, renderer *content.Renderer, evidence EvidencePaths,
+) (findingDetailView, error) {
+	executive, err := renderMarkdown(renderer, d.ExecutiveSummary, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
+	technical, err := renderMarkdown(renderer, d.TechnicalDescription, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
+	recommendation, err := renderMarkdown(renderer, d.Recommendation, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
+	severityReason, err := renderMarkdown(renderer, d.SeverityAdjustReason, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
+	defenseNote, err := renderMarkdown(renderer, d.DefenseNote, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
+	deepeningImpact, err := renderMarkdown(renderer, d.DeepeningImpact, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
+	chainNote, err := renderMarkdown(renderer, d.ChainNote, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
+	dispositionReason, err := renderMarkdown(renderer, d.DispositionReason, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
+
+	return findingDetailView{
+		matrixRowView: buildMatrixRowView(d.MatrixRow),
+		AssetID:       d.AssetID,
+
+		ExecutiveSummary: executive, TechnicalDescription: technical, Recommendation: recommendation,
+		SeverityAdjustReason: severityReason,
+		CVSSVector:           derefString(d.CVSSVector), CVSSScore: formatScore(d.CVSSScore),
+		DefenseNote: defenseNote, DeepeningImpact: deepeningImpact, ChainNote: chainNote,
+		RemediationDueOn: derefString(d.RemediationDueOn), Mappings: d.Mappings,
+		Disposition: d.Disposition, DispositionReason: dispositionReason,
+	}, nil
+}
+
+func derefString(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func formatScore(p *float64) string {
+	if p == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*p, 'f', -1, 64)
+}
+
+// renderMarkdown turns raw restricted Markdown into a safe HTML fragment: content.Renderer applies
+// docs/security.md section 4.3's subset, then resolveEvidenceImages resolves what survived as an
+// evidence:<id> image reference against evidence, or drops the image. The result is marked
+// template.HTML deliberately: it has already been through goldmark's own entity escaping and this
+// function's own evidence-path substitution, and passing it through html/template's escaper again
+// would double-encode entities in the visible text.
+func renderMarkdown(renderer *content.Renderer, raw string, evidence EvidencePaths) (template.HTML, error) {
+	if raw == "" {
+		return "", nil
+	}
+	rendered, err := renderer.ToHTML(raw)
+	if err != nil {
+		return "", fmt.Errorf("report: render content: %w", err)
+	}
+	resolved, err := resolveEvidenceImages(rendered, evidence)
+	if err != nil {
+		return "", err
+	}
+	return template.HTML(resolved), nil
+}
+
+// resolveEvidenceImages walks fragment, an already-rendered content.Renderer.ToHTML output, and
+// applies the two neutralisations docs/security.md section 6.2's layer one needs on top of what
+// content.Renderer already guarantees:
+//
+//   - every <img src="evidence:<id>"> becomes the local path evidence[id] names, or is removed
+//     entirely when id is not in evidence -- the image references a rendition this render job
+//     never staged, and the only safe fallback for a reference this function cannot vouch for is
+//     no image, not a guess;
+//   - every <a href="..."> is unwrapped into its own visible text, the href appended in
+//     parentheses when it differs from the label. content.Renderer's own allowlist (http, https,
+//     mailto) is correct for the regular in-app HTML context docs/security.md section 4.2 also
+//     names, where a human clicks a link; the PDF-intermediate HTML context in the same table adds
+//     "a guarantee that no external reference can be emitted" on top of that allowlist, with no
+//     carve-out for an inert href. Unwrapping instead of stripping keeps the destination visible,
+//     which is what section 4.1's preservation rule asks for even when the link itself cannot
+//     survive as a live reference.
+func resolveEvidenceImages(fragment string, evidence EvidencePaths) (string, error) {
+	nodes, err := gohtml.ParseFragment(strings.NewReader(fragment), &gohtml.Node{
+		Type: gohtml.ElementNode, Data: "body", DataAtom: atom.Body,
+	})
+	if err != nil {
+		return "", fmt.Errorf("report: parse rendered content: %w", err)
+	}
+
+	for _, n := range nodes {
+		sanitizeReferences(n, evidence)
+	}
+
+	var buf bytes.Buffer
+	for _, n := range nodes {
+		if err := gohtml.Render(&buf, n); err != nil {
+			return "", fmt.Errorf("report: render resolved content: %w", err)
+		}
+	}
+	return buf.String(), nil
+}
+
+// sanitizeReferences mutates every <img> and <a> under n in place. Children are collected before
+// mutation, since removing or replacing a node while iterating its siblings by NextSibling would
+// skip whatever followed it.
+func sanitizeReferences(n *gohtml.Node, evidence EvidencePaths) {
+	children := make([]*gohtml.Node, 0)
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		children = append(children, c)
+	}
+
+	for _, c := range children {
+		switch {
+		case c.Type == gohtml.ElementNode && c.Data == "img":
+			resolveImg(n, c, evidence)
+		case c.Type == gohtml.ElementNode && c.Data == "a":
+			unwrapLink(n, c)
+		default:
+			sanitizeReferences(c, evidence)
+		}
+	}
+}
+
+func resolveImg(parent, img *gohtml.Node, evidence EvidencePaths) {
+	id, ok := evidenceID(img)
+	var path string
+	if ok {
+		path, ok = evidence[id]
+	}
+	if !ok {
+		parent.RemoveChild(img)
+		return
+	}
+	for i, a := range img.Attr {
+		if a.Key == "src" {
+			img.Attr[i].Val = path
+		}
+	}
+}
+
+// unwrapLink replaces an <a> element with a single text node: its own visible text, followed by
+// its href in parentheses when the two differ. An autolink, where goldmark set the label to the
+// same string as the destination, collapses to just that string instead of repeating it.
+func unwrapLink(parent, a *gohtml.Node) {
+	href := attrValue(a, "href")
+	text := collectText(a)
+
+	replacement := text
+	if href != "" && href != text {
+		replacement = text + " (" + href + ")"
+	}
+
+	parent.InsertBefore(&gohtml.Node{Type: gohtml.TextNode, Data: replacement}, a)
+	parent.RemoveChild(a)
+}
+
+func attrValue(n *gohtml.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+// collectText concatenates every text node under n, depth first.
+func collectText(n *gohtml.Node) string {
+	var buf strings.Builder
+	var walk func(*gohtml.Node)
+	walk = func(node *gohtml.Node) {
+		if node.Type == gohtml.TextNode {
+			buf.WriteString(node.Data)
+		}
+		for c := node.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(n)
+	return buf.String()
+}
+
+// evidenceID extracts the id from an <img> whose src is an evidence:<id> reference, matching
+// exactly how content's own allowedImageURL recognised it as one in the first place.
+func evidenceID(img *gohtml.Node) (string, bool) {
+	for _, a := range img.Attr {
+		if a.Key != "src" {
+			continue
+		}
+		parsed, err := url.Parse(a.Val)
+		if err != nil || !strings.EqualFold(parsed.Scheme, content.EvidenceScheme) {
+			return "", false
+		}
+		if parsed.Opaque != "" {
+			return parsed.Opaque, true
+		}
+		return strings.TrimPrefix(parsed.Path, "/"), true
+	}
+	return "", false
+}
+
+var pageTemplate = template.Must(template.New("report").Parse(pageTemplateSource))
+
+const pageTemplateSource = `<!DOCTYPE html>
+<html lang="{{.Locale}}">
+<head>
+<meta charset="utf-8">
+<title>{{.Cover.EngagementTitle}}</title>
+</head>
+<body>
+{{if .WatermarkText}}<div class="watermark">{{.WatermarkText}}</div>{{end}}
+{{if .ConfidentialityLabel}}<p class="confidentiality">{{.ConfidentialityLabel}}</p>{{end}}
+
+{{if .Active "cover"}}
+<section id="cover">
+<h1>{{.Cover.ClientName}}</h1>
+<p>{{.Cover.EngagementTitle}} ({{.Cover.EngagementCode}})</p>
+<ul class="authorizers">
+{{range .Cover.Authorizers}}<li>{{.Name}} — {{.Role}}</li>
+{{end}}</ul>
+</section>
+{{end}}
+
+{{if .Active "engagement_info"}}
+<section id="engagement-info">
+<h2>Engagement</h2>
+<table>
+<tr><th>Start</th><td>{{.Cover.StartsOn}}</td></tr>
+<tr><th>End</th><td>{{.Cover.EndsOn}}</td></tr>
+<tr><th>Test window</th><td>{{.Cover.TestWindowStart}} – {{.Cover.TestWindowEnd}} ({{.Cover.Timezone}})</td></tr>
+<tr><th>Source IPs</th><td>{{range .Cover.SourceIPs}}{{.}} {{end}}</td></tr>
+</table>
+<h3>Assets</h3>
+<ul>
+{{range .Cover.Assets}}<li>{{.Name}} ({{.Kind}})</li>
+{{end}}</ul>
+</section>
+{{end}}
+
+{{if .Active "scope_methodology"}}
+<section id="scope-methodology">
+<h2>Scope and methodology</h2>
+<div class="scope">{{.ScopeText}}</div>
+<div class="methodology">{{.MethodologyText}}</div>
+</section>
+{{end}}
+
+{{if .Active "findings_matrix"}}
+<section id="findings-matrix">
+<h2>Findings matrix</h2>
+{{range .AssetGroups}}
+{{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
+<table>
+<tr><th>ID</th><th>Title</th><th>Class</th><th>Severity</th><th>Verification</th></tr>
+{{range .Matrix}}<tr>
+<td>{{.DisplayID}}</td><td>{{.Title}}</td><td>{{.Class}}</td>
+<td>{{.Severity}}{{if .SeverityAdjusted}} → {{.SeverityAdjusted}}{{end}}</td>
+<td>{{.VerificationStatus}}</td>
+</tr>
+{{end}}</table>
+{{end}}
+</section>
+{{end}}
+
+{{if .Active "findings_detail"}}
+<section id="findings-detail">
+<h2>Findings</h2>
+{{range .AssetGroups}}
+{{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
+{{range .Details}}
+<article id="finding-{{.DisplayID}}">
+<h4>{{.DisplayID}} — {{.Title}}</h4>
+<p>{{.Class}} · {{.Severity}}{{if .SeverityAdjusted}} → {{.SeverityAdjusted}}{{end}} · {{.VerificationStatus}}</p>
+<h5>Executive summary</h5>
+{{.ExecutiveSummary}}
+<h5>Technical description</h5>
+{{.TechnicalDescription}}
+<h5>Recommendation</h5>
+{{.Recommendation}}
+{{if .SeverityAdjustReason}}<h5>Severity adjustment</h5>{{.SeverityAdjustReason}}{{end}}
+{{if .CVSSVector}}<p>CVSS: {{.CVSSVector}}{{if .CVSSScore}} ({{.CVSSScore}}){{end}}</p>{{end}}
+{{if .DefenseNote}}<h5>Defense note</h5>{{.DefenseNote}}{{end}}
+{{if .DeepeningImpact}}<h5>Impact deepening</h5>{{.DeepeningImpact}}{{end}}
+{{if .ChainNote}}<h5>Chain note</h5>{{.ChainNote}}{{end}}
+{{if .RemediationDueOn}}<p>Remediation due {{.RemediationDueOn}}</p>{{end}}
+{{if .Mappings}}<ul class="mappings">
+{{range .Mappings}}<li>{{.Taxonomy}} {{.Code}} — {{.Label}}</li>
+{{end}}</ul>{{end}}
+{{if .Disposition}}<p>Disposition: {{.Disposition}}
+{{if .DispositionReason}} — {{.DispositionReason}}{{end}}</p>{{end}}
+</article>
+{{end}}
+{{end}}
+</section>
+{{end}}
+
+{{if .Active "coverage_annex"}}
+<section id="coverage-annex">
+<h2>Coverage</h2>
+{{if .CoverageRows}}<table>
+<tr><th>Category</th><th>Test case</th><th>Status</th><th>Reason</th></tr>
+{{range .CoverageRows}}<tr>
+<td>{{.CategoryID}}</td><td>{{.TestCaseCode}}</td><td>{{.Status}}</td><td>{{.Reason}}</td>
+</tr>
+{{end}}</table>{{end}}
+{{if .CoverageCategorySummaries}}<table>
+<tr><th>Category</th><th>Status counts</th></tr>
+{{range .CoverageCategorySummaries}}<tr>
+<td>{{.CategoryID}}</td>
+<td>{{range $status, $count := .StatusCounts}}{{$status}}: {{$count}} {{end}}</td>
+</tr>
+{{end}}</table>{{end}}
+</section>
+{{end}}
+
+{{if .Active "conclusion"}}
+<section id="conclusion">
+<h2>Conclusion</h2>
+<p>{{.Conclusion}}</p>
+</section>
+{{end}}
+</body>
+</html>
+`

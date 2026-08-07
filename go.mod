@@ -43,7 +43,7 @@ require golang.org/x/image v0.44.0
 // in); task 4.1 is the first thing that imports it directly, for the same reason as every other
 // primitive in this project -- a reviewed, standard implementation of a construction that is easy
 // to get quietly wrong by hand, not something to reimplement from the RFC. Pure Go, no CGO.
-require golang.org/x/crypto v0.45.0
+require golang.org/x/crypto v0.54.0
 
 require (
 	filippo.io/hpke v0.4.0 // indirect
@@ -64,10 +64,16 @@ require (
 // problem with a well-tested library, not one worth re-solving. Pure Go, no CGO.
 require github.com/oklog/ulid/v2 v2.1.2
 
-// Test only. The corpus suite parses rendered output the way a browser would, instead of matching
-// patterns against it: a string check for an event handler attribute fires on correctly escaped
-// text and would fail a working implementation.
-require golang.org/x/net v0.47.0
+// Started as test only (the corpus suite parses rendered output the way a browser would, instead of
+// matching patterns against it, since a string check for an event handler attribute fires on
+// correctly escaped text and would fail a working implementation). Task 7.2 makes it a production
+// dependency too: internal/report/html.go parses and re-serialises content.Renderer's own output to
+// resolve evidence:<id> images and unwrap links, the same parse-mutate-render technique. Pinned to
+// v0.57.0, not the v0.47.0 the corpus suite alone needed, specifically to close GO-2026-5025
+// (incorrect handling of namespaced elements in foreign content, fixed in v0.55.0): govulncheck only
+// flags a dependency's vulnerabilities that the code actually calls, and html.ParseFragment was not
+// reachable from anywhere until this task added a real caller.
+require golang.org/x/net v0.57.0
 
 // Versions above are placeholders to be resolved by `go mod tidy`. Every one of them is a
 // dependency of a security product, so each addition needs justification in the PR.

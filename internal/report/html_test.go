@@ -1,0 +1,286 @@
+package report
+
+import (
+	"encoding/hex"
+	"os"
+	"regexp"
+	"strings"
+	"testing"
+
+	gohtml "golang.org/x/net/html"
+	"gopkg.in/yaml.v3"
+)
+
+// corpusPath mirrors internal/content/corpus_test.go's own constant: one file governs what
+// "hostile content" means across every package that renders it, this one included.
+const corpusPath = "../../testdata/payloads/payloads.yaml"
+
+type payload struct {
+	ID          string   `yaml:"id"`
+	Input       string   `yaml:"input"`
+	InputHex    string   `yaml:"input_hex"`
+	Disposition string   `yaml:"disposition"`
+	Contexts    []string `yaml:"contexts"`
+}
+
+func (p payload) value(t *testing.T) string {
+	t.Helper()
+	if p.InputHex != "" {
+		raw, err := hex.DecodeString(p.InputHex)
+		if err != nil {
+			t.Fatalf("payload %s: decode input_hex: %v", p.ID, err)
+		}
+		return string(raw)
+	}
+	return p.Input
+}
+
+func (p payload) hasContext(name string) bool {
+	for _, c := range p.Contexts {
+		if c == name {
+			return true
+		}
+	}
+	return false
+}
+
+func loadCorpus(t *testing.T) []payload {
+	t.Helper()
+	raw, err := os.ReadFile(corpusPath)
+	if err != nil {
+		t.Fatalf("read corpus: %v", err)
+	}
+	var doc struct {
+		Payloads []payload `yaml:"payloads"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse corpus: %v", err)
+	}
+	if len(doc.Payloads) == 0 {
+		t.Fatal("corpus is empty, which would make every test below vacuously pass")
+	}
+	return doc.Payloads
+}
+
+// documentWithPayload plants s in every field GenerateHTML places on the page: the plain,
+// html/template-escaped ones (client name, asset name, finding title) and the ones content.Renderer
+// runs as restricted Markdown (executive summary, technical description, recommendation, chain
+// note, disposition reason, scope, methodology, a coverage row's reason). One Document exercises
+// every code path GenerateHTML has, per payload, in a single call.
+func documentWithPayload(s string) Document {
+	return Document{
+		Sections: []SectionKey{
+			SectionCover, SectionEngagementInfo, SectionScopeMethodology,
+			SectionFindingsMatrix, SectionFindingsDetail, SectionCoverageAnnex, SectionConclusion,
+		},
+		Cover: Cover{
+			ClientName: s,
+			Assets:     []AssetRef{{ID: "asset-1", Name: s, Kind: "web_app"}},
+		},
+		ScopeText:       s,
+		MethodologyText: s,
+		GroupByAsset:    false,
+		AssetGroups: []AssetGroup{{
+			Matrix: []MatrixRow{{DisplayID: "2026-001-01", Title: s, Class: "vulnerability", Severity: "high"}},
+			Details: []FindingDetail{{
+				MatrixRow:            MatrixRow{DisplayID: "2026-001-01", Title: s, Class: "vulnerability", Severity: "high"},
+				ExecutiveSummary:     s,
+				TechnicalDescription: s,
+				Recommendation:       s,
+				ChainNote:            s,
+				Disposition:          "risk_accepted",
+				DispositionReason:    s,
+			}},
+		}},
+		CoverageRows: []CoverageRow{{CategoryID: "auth", TestCaseCode: "AUTH-01", Status: "tested_no_finding", Reason: s}},
+	}
+}
+
+// forbiddenSchemes are checked against every attribute of every element in GenerateHTML's output.
+// file is never legitimate anywhere; the network schemes are never legitimate either, because
+// GenerateHTML unwraps every <a href> into visible text (see unwrapLink) and only ever writes a
+// local, allowlisted path into an <img src> (see resolveImg) -- there is no attribute left in the
+// output where a network reference could still be correct.
+var forbiddenSchemes = map[string]bool{
+	"file": true, "http": true, "https": true, "ftp": true, "ftps": true, "ws": true, "wss": true,
+}
+
+var schemeChars = regexp.MustCompile(`^[a-z][a-z0-9+.-]*$`)
+
+// attributeScheme returns the lowercase scheme of a raw attribute value, or the empty string when
+// the value is not a URL with a scheme (a relative path, plain text, or a bare local filename).
+func attributeScheme(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	i := strings.IndexByte(trimmed, ':')
+	if i <= 0 {
+		return ""
+	}
+	candidate := strings.ToLower(strings.TrimSpace(trimmed[:i]))
+	if !schemeChars.MatchString(candidate) {
+		return ""
+	}
+	return candidate
+}
+
+// scanForForbiddenReferences parses out, the way a browser or WeasyPrint's own HTML parser would,
+// and reports every attribute anywhere in the tree whose value resolves to a forbidden scheme. It
+// does not special case which attribute or which element carries it -- src, href, poster, a
+// hand rolled data-* attribute -- because docs/security.md section 6.2 draws no such distinction
+// either: "the emitted HTML cannot contain any external reference at all."
+func scanForForbiddenReferences(t *testing.T, out string) []string {
+	t.Helper()
+	doc, err := gohtml.Parse(strings.NewReader(out))
+	if err != nil {
+		t.Fatalf("parse generated html: %v", err)
+	}
+
+	var problems []string
+	var walk func(*gohtml.Node)
+	walk = func(n *gohtml.Node) {
+		if n.Type == gohtml.ElementNode {
+			for _, attr := range n.Attr {
+				scheme := attributeScheme(attr.Val)
+				if scheme != "" && forbiddenSchemes[scheme] {
+					problems = append(problems, "<"+n.Data+" "+attr.Key+"> carries scheme "+scheme+": "+attr.Val)
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return problems
+}
+
+// TestGenerateHTMLNeverEmitsNetworkOrFileReference is the test task 7.2 exists to add. Layer one of
+// docs/security.md section 6.2's PDF rendering defence is only as good as this: if the intermediate
+// HTML never carries a network or file: scheme in any attribute, the renderer's own url_fetcher has
+// no attacker-controlled URL to be tricked into requesting, no matter how it is configured.
+func TestGenerateHTMLNeverEmitsNetworkOrFileReference(t *testing.T) {
+	for _, p := range loadCorpus(t) {
+		if p.Disposition != "preserve" || !p.hasContext("pdf_html") {
+			continue
+		}
+
+		t.Run(p.ID, func(t *testing.T) {
+			doc := documentWithPayload(p.value(t))
+			out, err := GenerateHTML(doc, EvidencePaths{"legit-evidence-id": "evidence/legit-evidence-id.png"})
+			if err != nil {
+				t.Fatalf("GenerateHTML: %v", err)
+			}
+
+			for _, problem := range scanForForbiddenReferences(t, out) {
+				t.Errorf("output carries an external reference: %s", problem)
+			}
+		})
+	}
+}
+
+// TestGenerateHTMLResolvesAllowlistedEvidenceImage is the counterweight to the negative test above:
+// an evidence reference this render job did stage still has to survive as a real, local image.
+func TestGenerateHTMLResolvesAllowlistedEvidenceImage(t *testing.T) {
+	doc := documentWithFinding(FindingDetail{
+		MatrixRow:        MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+		ExecutiveSummary: "See the capture below.\n\n![capture](evidence:01HQ8Z1J0000000000000000)",
+	})
+
+	out, err := GenerateHTML(doc, EvidencePaths{"01HQ8Z1J0000000000000000": "evidence/01HQ8Z1J0000000000000000.png"})
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(out, `src="evidence/01HQ8Z1J0000000000000000.png"`) {
+		t.Errorf("allowlisted evidence image did not survive as a local path: %s", out)
+	}
+}
+
+// TestGenerateHTMLDropsImageNotInEvidence proves an evidence reference this render job never
+// staged does not fall back to leaving the evidence: URL in the output -- see resolveImg's own doc
+// comment for why that would be worse than dropping the image.
+func TestGenerateHTMLDropsImageNotInEvidence(t *testing.T) {
+	doc := documentWithFinding(FindingDetail{
+		MatrixRow:        MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+		ExecutiveSummary: "![missing](evidence:00000000000000000000000000)",
+	})
+
+	out, err := GenerateHTML(doc, EvidencePaths{})
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if strings.Contains(out, "<img") {
+		t.Errorf("image with an id not in the allowlist survived: %s", out)
+	}
+	if strings.Contains(out, "evidence:") {
+		t.Errorf("dangling evidence: scheme survived into the output: %s", out)
+	}
+}
+
+// TestGenerateHTMLUnwrapsLegitimateLinks proves the extra guarantee GenerateHTML adds on top of
+// content.Renderer: even a link content.Renderer's own allowlist accepts (http, https, mailto)
+// never becomes a live href in the PDF-intermediate HTML, per docs/security.md section 6.2.
+func TestGenerateHTMLUnwrapsLegitimateLinks(t *testing.T) {
+	doc := documentWithFinding(FindingDetail{
+		MatrixRow:        MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+		ExecutiveSummary: "See [OWASP](https://owasp.org/) for background.",
+	})
+
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if strings.Contains(out, "<a ") || strings.Contains(out, "href=") {
+		t.Errorf("a legitimate link still produced a live anchor: %s", out)
+	}
+	if !strings.Contains(out, "OWASP (https://owasp.org/)") {
+		t.Errorf("link label and destination did not survive as visible text: %s", out)
+	}
+}
+
+// TestGenerateHTMLEscapesPlainFields proves that fields never routed through content.Renderer --
+// titles, names -- still cannot introduce markup: html/template's own contextual escaping is what
+// is relied on for them, and this is the test that would catch a regression to string concatenation.
+func TestGenerateHTMLEscapesPlainFields(t *testing.T) {
+	doc := documentWithPayload(`<script>alert(1)</script>`)
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if strings.Contains(out, "<script>") {
+		t.Fatalf("payload was interpreted as markup: %s", out)
+	}
+	if !strings.Contains(out, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Errorf("payload was silenced instead of escaped: %s", out)
+	}
+}
+
+// TestGenerateHTMLSkipsSectionsWithoutPayload asserts task 7.1's own scope cut holds all the way
+// through HTML generation: a section with no data source anywhere in the codebase yet must not
+// produce even an empty placeholder, which would invent presentation for content that does not
+// exist.
+func TestGenerateHTMLSkipsSectionsWithoutPayload(t *testing.T) {
+	doc := documentWithPayload("x")
+	doc.Sections = append(doc.Sections, SectionAttackChains, SectionGlossary, SectionResidualRisks)
+
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	for _, id := range []string{"attack-chains", "glossary", "residual-risks"} {
+		if strings.Contains(out, `id="`+id+`"`) {
+			t.Errorf("section %s was rendered despite having no data source", id)
+		}
+	}
+}
+
+// documentWithFinding is the minimal single-finding fixture the more targeted tests in this file
+// build on, where documentWithPayload's broader multi-field fixture would obscure which field is
+// under test.
+func documentWithFinding(d FindingDetail) Document {
+	return Document{
+		Sections: []SectionKey{SectionFindingsDetail},
+		AssetGroups: []AssetGroup{{
+			Matrix:  []MatrixRow{d.MatrixRow},
+			Details: []FindingDetail{d},
+		}},
+	}
+}
