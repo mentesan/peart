@@ -62,6 +62,11 @@ require (
 	github.com/mattn/go-runewidth v0.0.27 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/richardlehane/mscfb v1.0.7 // indirect
+	github.com/richardlehane/msoleps v1.0.6 // indirect
+	github.com/tiendc/go-deepcopy v1.7.2 // indirect
+	github.com/xuri/efp v0.0.1 // indirect
+	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/text v0.40.0 // indirect
@@ -99,6 +104,20 @@ require golang.org/x/net v0.57.0
 // improvement over doing nothing, since it removes WeasyPrint's own version number -- the exact
 // fingerprint CVE-2025-68616 makes worth hiding -- and never a filesystem path or OS username.
 require github.com/pdfcpu/pdfcpu v0.14.0
+
+// Task 7.6's XLSX export (internal/report/xlsx.go). This is deliberately the one heavy dependency
+// in this module -- the task's own instruction says so -- because the alternative is writing the
+// OOXML spreadsheet format's XML, zip packaging and shared-string table by hand, precisely the
+// binary/structured-format reimplementation CLAUDE.md warns against for anything a reviewed library
+// already solves, and doubly so here: the whole point of this task is that a cell must never be
+// written in a way a spreadsheet application could still interpret as a formula, which depends on
+// getting the OOXML cell type attribute exactly right. excelize is the de facto standard for this in
+// Go -- actively maintained, BSD-3-Clause (compatible with ADR 0001), pure Go, no CGO -- and its
+// SetCellStr, the only writer xlsx.go calls, sets an explicit shared-string cell type and strips any
+// existing formula element, which is the exact guarantee docs/security.md section 4.2's spreadsheet
+// row asks for. SetCellValue (type inference) and SetCellFormula are never called anywhere in this
+// codebase.
+require github.com/xuri/excelize/v2 v2.11.0
 
 // Versions above are placeholders to be resolved by `go mod tidy`. Every one of them is a
 // dependency of a security product, so each addition needs justification in the PR.
