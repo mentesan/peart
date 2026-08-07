@@ -1,0 +1,132 @@
+package portal
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/mentesan/peart/internal/store"
+)
+
+// ErrArtifactEncrypted means the rendition or report this process was asked to serve has
+// enc_scheme = 'age'. This process holds no crypto.MasterIdentity (ADR 0007) and structurally
+// cannot unwrap the engagement identity that would decrypt it, so store.ErrNotFound would be
+// actively misleading here: the artifact exists and belongs to the caller, it is simply
+// unreadable by a process built to never hold the key.
+//
+// Nothing in this codebase yet writes an evidence_rendition or a released generated_report row at
+// all -- task 6.3's own note, still true -- so this is not a bug reachable today. It is a
+// documented boundary for whoever builds that writer: ADR 0008 defaults enc_scheme to 'age' for
+// every artifact table, evidence, evidence_rendition and generated_report alike, with no exception
+// carved out for the two this file serves. A rendition or a portal-bound report has to be written
+// with enc_scheme = 'none' specifically, or the portal can never serve it -- see the final report
+// for task 6.5, which raises this rather than resolving it unilaterally.
+var ErrArtifactEncrypted = errors.New("portal: artifact is encrypted; this process holds no key to decrypt it")
+
+// PortalRenditionContent is what GetRenditionContent returns for api/openapi-portal.yaml's
+// GET /evidence/{renditionId}.
+type PortalRenditionContent struct {
+	Data     []byte
+	MIME     string
+	Filename string
+}
+
+// GetRenditionContent returns the bytes of the rendition identified by renditionID, scoped to
+// actor's client. ADR 0007: "serve exclusivamente as renditions client_facing... nunca o arquivo
+// original" -- this reads only evidence_rendition.storage_path, under renditionRoot, never
+// evidence.storage_path or the evidence root the internal surface uses; there is no path in this
+// function that could reach the original file even by mistake, because it never queries the
+// column that names it.
+//
+// A rendition attached directly to finding evidence is only reachable once its finding is
+// published, the same gate GetFinding applies to the evidence it lists; a rendition attached to
+// retest evidence has no such gate, matching ADR 0006's "reteste... visível ao cliente
+// imediatamente, decoupled from publication." Either way, or renditionID naming nothing at all, or
+// naming a rendition of a different client's engagement, all return store.ErrNotFound
+// indistinguishably.
+func (r *ReadService) GetRenditionContent(
+	ctx context.Context, actor Actor, renditionID string,
+) (PortalRenditionContent, error) {
+	row := r.db.QueryRowContext(ctx, `
+		SELECT er.storage_path, er.enc_scheme, e.mime, e.original_filename
+		FROM evidence_rendition er
+		JOIN evidence e ON e.id = er.evidence_id
+		JOIN engagement eng ON eng.id = e.engagement_id
+		LEFT JOIN finding f ON f.id = e.finding_id
+		WHERE er.id = ? AND eng.client_id = ?
+		  AND (e.finding_id IS NULL OR f.published_revision_id IS NOT NULL)`,
+		renditionID, actor.ClientID)
+
+	var storagePath, encScheme, mime, filename string
+	if err := row.Scan(&storagePath, &encScheme, &mime, &filename); err != nil {
+		return PortalRenditionContent{}, fmt.Errorf("portal: get rendition %s: %w", renditionID, wrapNotFound(err))
+	}
+	if encScheme != "none" {
+		return PortalRenditionContent{}, fmt.Errorf("portal: get rendition %s: %w", renditionID, ErrArtifactEncrypted)
+	}
+
+	data, err := os.ReadFile(filepath.Join(r.renditionRoot, storagePath))
+	if err != nil {
+		return PortalRenditionContent{}, fmt.Errorf("portal: read rendition %s: %w", renditionID, err)
+	}
+	return PortalRenditionContent{Data: data, MIME: mime, Filename: filename}, nil
+}
+
+// PortalReportContent is what GetReportContent returns for api/openapi-portal.yaml's
+// GET /reports/{reportId}/download.
+type PortalReportContent struct {
+	Data     []byte
+	Filename string
+}
+
+// GetReportContent returns the bytes of the report identified by reportID, scoped to actor's
+// client. released_at IS NOT NULL is checked here independently of ListReports (task 6.3): a
+// report visible in a list fetched a moment ago is not proof it is still downloadable now, the
+// task's own instruction -- "apenas artefatos com released_at preenchido são listados ou
+// baixáveis" -- names both, not one implying the other. A report withdrawn between the two calls
+// must refuse the download exactly as if it had never been released.
+//
+// Every call is audited, success or denial: docs/security.md section 9's own minimum list names
+// "download de relatório" directly, distinct from the generation event a later, internal-surface
+// task will audit on its own side.
+func (r *ReadService) GetReportContent(ctx context.Context, actor Actor, reportID string) (PortalReportContent, error) {
+	row := r.db.QueryRowContext(ctx, `
+		SELECT gr.storage_path, gr.enc_scheme, gr.format
+		FROM generated_report gr
+		JOIN engagement e ON e.id = gr.engagement_id
+		WHERE gr.id = ? AND e.client_id = ? AND gr.released_at IS NOT NULL`,
+		reportID, actor.ClientID)
+
+	var storagePath, encScheme, format string
+	if err := row.Scan(&storagePath, &encScheme, &format); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			r.auditReportAccess(ctx, actor, reportID, store.AuditResultDenied)
+		}
+		return PortalReportContent{}, fmt.Errorf("portal: get report %s: %w", reportID, wrapNotFound(err))
+	}
+	if encScheme != "none" {
+		return PortalReportContent{}, fmt.Errorf("portal: get report %s: %w", reportID, ErrArtifactEncrypted)
+	}
+
+	data, err := os.ReadFile(filepath.Join(r.reportRoot, storagePath))
+	if err != nil {
+		return PortalReportContent{}, fmt.Errorf("portal: read report %s: %w", reportID, err)
+	}
+
+	r.auditReportAccess(ctx, actor, reportID, store.AuditResultSuccess)
+	return PortalReportContent{Data: data, Filename: "report." + format}, nil
+}
+
+// auditReportAccess records docs/security.md section 9's own minimum: "download de relatório."
+// See auditEngagementAccess (read.go) for why the write itself never fails the caller.
+func (r *ReadService) auditReportAccess(ctx context.Context, actor Actor, reportID string, result store.AuditResult) {
+	userID, clientID := actor.UserID, actor.ClientID
+	_, _ = r.audit.RecordAuditEvent(ctx, store.AuditEventInput{
+		Surface: store.AuditSurfacePortal, ActorUserID: &userID, ActorKind: store.AuditActorClient,
+		Action: "portal.report.download", SubjectType: "report", SubjectID: reportID,
+		ClientID: &clientID, Result: result,
+	})
+}

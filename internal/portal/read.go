@@ -38,14 +38,17 @@ var _ AuditRecorder = (*store.Store)(nil)
 // layer (revision.go), reproduced here at the query layer for everything this file reads besides
 // the snapshot. See TestGetFindingNeverTouchesInternalOnlyColumns.
 type ReadService struct {
-	db    *sql.DB
-	audit AuditRecorder
+	db                        *sql.DB
+	audit                     AuditRecorder
+	renditionRoot, reportRoot string
 }
 
 // NewReadService returns a ReadService backed by db for reads and audit for the one write it is
-// allowed to make.
-func NewReadService(db *sql.DB, audit AuditRecorder) *ReadService {
-	return &ReadService{db: db, audit: audit}
+// allowed to make. renditionRoot and reportRoot are where GetRenditionContent and
+// GetReportContent (download.go, task 6.5) read a served file's bytes from; see that file's own
+// doc comment for why this process can only ever serve a file whose enc_scheme is 'none'.
+func NewReadService(db *sql.DB, audit AuditRecorder, renditionRoot, reportRoot string) *ReadService {
+	return &ReadService{db: db, audit: audit, renditionRoot: renditionRoot, reportRoot: reportRoot}
 }
 
 // wrapNotFound translates sql.ErrNoRows into store.ErrNotFound, the sentinel every scoped lookup

@@ -30,7 +30,7 @@ func newTestReadFixture(t *testing.T) (*store.Store, *sql.DB, *ReadService) {
 		}
 	})
 	st := store.New(db)
-	return st, db, NewReadService(db, st)
+	return st, db, NewReadService(db, st, t.TempDir(), t.TempDir())
 }
 
 // testActor returns an Actor for clientID with an arbitrary, non-persisted user id: audit_event
