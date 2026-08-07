@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/mentesan/peart/internal/content"
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // GenerateMarkdown renders doc as a single, self-contained Markdown document, docs/prd.md section
@@ -175,14 +176,32 @@ func writeMarkdownCoverageAnnex(b *strings.Builder, doc Document) {
 		b.WriteString("| Category | Status counts |\n")
 		b.WriteString("| --- | --- |\n")
 		for _, s := range doc.CoverageCategorySummaries {
-			counts := make([]string, 0, len(s.StatusCounts))
-			for status, count := range s.StatusCounts {
-				counts = append(counts, fmt.Sprintf("%s: %d", status, count))
-			}
-			fmt.Fprintf(b, "| %s | %s |\n", markdownTableCell(s.CategoryID), markdownTableCell(strings.Join(counts, ", ")))
+			fmt.Fprintf(b, "| %s | %s |\n", markdownTableCell(s.CategoryID), markdownTableCell(formatStatusCounts(s.StatusCounts)))
 		}
 		b.WriteString("\n")
 	}
+}
+
+// coverageStatusOrder is domain.CoverageStatus's own four values, fixed once here so
+// formatStatusCounts never has to range over a map: a plain Go range over map[string]int, unlike
+// html/template's own {{range}}, is not sorted, and would make two generations over the same
+// coverage rows disagree on the order "tested_no_finding: 3, not_tested: 1" appears in -- exactly
+// the class of bug task 7.8 asks this package to be free of.
+var coverageStatusOrder = []domain.CoverageStatus{
+	domain.CoverageTestedNoFinding, domain.CoverageTestedWithFinding,
+	domain.CoverageNotTested, domain.CoverageNotApplicable,
+}
+
+// formatStatusCounts renders counts in coverageStatusOrder's fixed order, skipping any status this
+// category never saw rather than printing "status: 0".
+func formatStatusCounts(counts map[string]int) string {
+	parts := make([]string, 0, len(counts))
+	for _, status := range coverageStatusOrder {
+		if n, ok := counts[string(status)]; ok {
+			parts = append(parts, fmt.Sprintf("%s: %d", status, n))
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // markdownTableCell makes s safe to place inside a Markdown table cell: a literal newline or
