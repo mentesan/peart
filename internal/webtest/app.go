@@ -1,0 +1,114 @@
+package webtest
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"github.com/mentesan/peart/internal/crypto"
+	"github.com/mentesan/peart/internal/evidence"
+	"github.com/mentesan/peart/internal/httpapi"
+	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/web"
+)
+
+// App is a real, fully wired PEART internal server -- a real temporary SQLite database, migrated and
+// seeded with demonstration data, every currently implemented route family registered -- ready for a
+// browser test to drive with chromedp. New boots one and registers its own teardown with t.Cleanup;
+// nothing about App needs to be closed by its caller.
+//
+// The API and the UI are mounted the way CLAUDE.md's own layout table describes production doing it:
+// the API under /api/v1, the static shell and its assets at the root, both served from the same
+// origin. api/openapi.yaml's servers entry and web/js/api.js's own BASE_PATH both already assume
+// this, so App is the first place in this codebase that assembles it for real, ahead of the
+// cmd/peart serve command a later task still owes.
+//
+// Report generation (RegisterReportRoutes, report.Queue) is deliberately not wired in: it needs a
+// running render sidecar, real or faked, and no browser test needs one yet. A future task that
+// browser-tests report generation extends App the way internal/report/queue_test.go's own
+// fakeSidecar already shows how to fake that sidecar, rather than this package guessing at the shape
+// speculatively.
+type App struct {
+	Store  *store.Store
+	Master *crypto.MasterIdentity
+	Server *httptest.Server
+	Demo   DemoData
+}
+
+// New boots an App: temporary database, migrated; a fresh master identity; every non-report route
+// family registered and reachable at BaseURL(); demonstration data already seeded. It fails the test
+// immediately (t.Fatalf) on any setup error, the same convention every other must* test helper in
+// this codebase already uses -- a browser test's own body should never have to handle a setup
+// failure that has nothing to do with what it is actually testing.
+func New(t *testing.T) *App {
+	t.Helper()
+	ctx := context.Background()
+
+	dbPath := filepath.Join(t.TempDir(), "peart.db")
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("webtest: open database: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(ctx, db); err != nil {
+		t.Fatalf("webtest: migrate database: %v", err)
+	}
+	st := store.New(db)
+
+	master, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("webtest: generate master identity: %v", err)
+	}
+
+	evidenceRoot := t.TempDir()
+	renditionRoot := t.TempDir()
+	logoRoot := t.TempDir()
+
+	apiRouter := httpapi.NewRouter()
+	httpapi.RegisterHealthRoute(apiRouter)
+	httpapi.RegisterEngagementRoutes(apiRouter, st)
+	httpapi.RegisterFindingRoutes(apiRouter, st)
+	httpapi.RegisterPublishRoutes(apiRouter, st, master, evidenceRoot, renditionRoot)
+	httpapi.RegisterRetestRoutes(apiRouter, st)
+	httpapi.RegisterCoverageRoutes(apiRouter, st)
+	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, evidenceRoot, evidence.DefaultLimits)
+	httpapi.RegisterUserRoutes(apiRouter, st)
+	httpapi.RegisterClientLogoRoutes(apiRouter, st, logoRoot, evidence.DefaultLimits)
+	apiMux, err := apiRouter.Build()
+	if err != nil {
+		t.Fatalf("webtest: build API router: %v", err)
+	}
+
+	uiRouter := httpapi.NewRouter()
+	httpapi.RegisterWebUIRoutes(uiRouter, web.FS)
+	uiMux, err := uiRouter.Build()
+	if err != nil {
+		t.Fatalf("webtest: build UI router: %v", err)
+	}
+
+	top := http.NewServeMux()
+	top.Handle("/api/v1/", http.StripPrefix("/api/v1", apiMux))
+	top.Handle("/", uiMux)
+
+	// secureTransport is false: httptest.NewServer is plain HTTP, and HSTS on a connection that will
+	// never be TLS-capable is the exact misconfiguration SecurityHeaders' own doc comment warns
+	// against (internal/httpapi/webui_test.go already establishes this same convention).
+	handler := httpapi.Chain(httpapi.Recover, httpapi.SecurityHeaders(false), sessionBridge(st), httpapi.CSRF)(top)
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	demo, err := seedDemo(ctx, st)
+	if err != nil {
+		t.Fatalf("webtest: seed demo data: %v", err)
+	}
+
+	return &App{Store: st, Master: master, Server: srv, Demo: demo}
+}
+
+// BaseURL returns the origin a test navigates chromedp to, and the origin LoginAs installs a cookie
+// for.
+func (a *App) BaseURL() string {
+	return a.Server.URL
+}
