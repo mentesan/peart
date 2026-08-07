@@ -1,0 +1,55 @@
+/* Layout for the page shell every internal-surface route repeats: header, navigation, content area
+ * (docs/adr/0014-frontend-lit-sem-build.md, task 8.1). Internal-surface only -- the portal has its
+ * own layout, sharing nothing here beyond tokens.css.
+ */
+
+html {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+body {
+  margin: 0;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-6);
+  background: var(--color-brand);
+  color: var(--color-text-on-brand);
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.app-nav {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.app-nav a {
+  color: var(--color-text-on-brand);
+  text-decoration: none;
+}
+
+.app-nav a:hover,
+.app-nav a:focus-visible {
+  text-decoration: underline;
+}
+
+.app-content {
+  padding: var(--space-6);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}

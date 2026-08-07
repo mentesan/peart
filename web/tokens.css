@@ -1,0 +1,53 @@
+/* PEART design tokens: the only stylesheet shared between the internal surface and the client
+ * portal (docs/adr/0014-frontend-lit-sem-build.md, "nada é compartilhado além dos tokens CSS"). A
+ * page or component reads these custom properties; it never defines a competing palette of its
+ * own, and no value here is ever generated from user content -- CLAUDE.md invariant 14, no style
+ * built from data.
+ *
+ * Brand accent matches web/theme/report.css's own --brand-accent, so a client recognises the same
+ * identity in the web UI, the portal and the delivered report.
+ */
+
+:root {
+  /* ---------------------------------------------------------------------------------- color */
+  --color-brand: #1d4ed8;
+  --color-text-on-brand: #ffffff;
+
+  --color-bg: #ffffff;
+  --color-surface: #f8fafc;
+  --color-surface-raised: #ffffff;
+  --color-border: #e2e8f0;
+
+  --color-text: #0f172a;
+  --color-text-muted: #64748b;
+
+  --color-focus-ring: #2563eb;
+
+  /* domain.Severity's five values, fixed in this order everywhere the system names them. */
+  --color-severity-critical: #7f1d1d;
+  --color-severity-high: #b91c1c;
+  --color-severity-medium: #b45309;
+  --color-severity-low: #1d4ed8;
+  --color-severity-info: #475569;
+
+  /* ---------------------------------------------------------------------------------- type */
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+
+  --font-size-sm: 0.875rem;
+  --font-size-base: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.5rem;
+
+  --line-height-base: 1.5;
+
+  /* ---------------------------------------------------------------------------------- space */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --radius: 0.375rem;
+}

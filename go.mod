@@ -54,8 +54,13 @@ require golang.org/x/crypto v0.54.0
 
 require (
 	filippo.io/hpke v0.4.0 // indirect
+	github.com/chromedp/sysutil v1.1.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
+	github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68 // indirect
+	github.com/gobwas/httphead v0.1.0 // indirect
+	github.com/gobwas/pool v0.2.1 // indirect
+	github.com/gobwas/ws v1.4.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hhrutter/tiff v1.0.6 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
@@ -118,6 +123,20 @@ require github.com/pdfcpu/pdfcpu v0.14.0
 // row asks for. SetCellValue (type inference) and SetCellFormula are never called anywhere in this
 // codebase.
 require github.com/xuri/excelize/v2 v2.11.0
+
+// Task 8.1's own required test: load the real page shell in a real browser and fail if the CSP this
+// server sends is actually violated, not merely absent from the page's source. ADR 0014 commits to
+// this by name -- "testes de navegador em Go, com chromedp dirigindo Chrome headless contra o
+// servidor real" -- and to Chromium staying a development-only dependency, the same status it never
+// had as a PDF renderer (ADR 0005): nothing here ships in a release binary, govulncheck's own
+// reachability analysis already only flags what production code calls, and this is exclusively a
+// _test.go caller. MIT license. cdproto is chromedp's own Chrome DevTools Protocol bindings, pulled
+// in directly because webui_test.go listens for log.EventEntryAdded itself rather than only calling
+// chromedp's higher-level actions.
+require (
+	github.com/chromedp/cdproto v0.0.0-20260714215040-dc233986426f
+	github.com/chromedp/chromedp v0.16.0
+)
 
 // Versions above are placeholders to be resolved by `go mod tidy`. Every one of them is a
 // dependency of a security product, so each addition needs justification in the PR.
