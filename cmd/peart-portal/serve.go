@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +17,8 @@ import (
 
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/portal"
+	"github.com/mentesan/peart/web"
+	webportal "github.com/mentesan/peart/web/portal"
 )
 
 // shutdownTimeout bounds how long runServe waits for in-flight requests to finish after ctx is
@@ -23,6 +27,12 @@ import (
 // any of them to flush a buffer already held in memory (ReadService's own download methods buffer
 // the whole file before writing, so nothing here waits on further disk or network I/O).
 const shutdownTimeout = 5 * time.Second
+
+// apiPrefix is api/openapi-portal.yaml's own servers.url. internal/portal's Router registers every
+// pattern unprefixed (task 8.11-8.12), the same convention internal/httpapi uses for the internal
+// surface's own /api/v1: the contract documents where a reverse proxy or, here, this process's own
+// top-level mux mounts the API, and the router underneath never has to know its own prefix.
+const apiPrefix = "/portal/api/v1"
 
 // serveConfig is cmdServe's parsed flags, named so runServe's signature stays readable with this
 // many of them -- two filesystem paths and a security-relevant bool are exactly the kind of
@@ -38,7 +48,7 @@ type serveConfig struct {
 // cmdServe parses the serve subcommand's flags, binds the listen address, and starts the portal
 // process: it opens both connections this process ever holds (portal.OpenDB read only,
 // portal.OpenSessionStore read write, ADR 0007's one documented exception for the session and the
-// audit trail), builds the full router from tasks 8.11 and 8.12, and serves until asked to stop.
+// audit trail), builds the full router from tasks 8.11-8.14, and serves until asked to stop.
 //
 // -rendition-root and -report-root name the same two directories internal/report.Queue writes to
 // on the internal surface (NewQueue's own doc comment: "both under a root the portal process can
@@ -85,9 +95,21 @@ func cmdServe(args []string) int {
 	return runServe(ctx, cfg, ln, os.Stdout, os.Stderr)
 }
 
-// runServe opens the portal's two database connections, builds the router and middleware chain,
-// serves on ln until ctx is done, then shuts down gracefully and closes both connections on the
-// way out.
+// importMapScriptHash computes the CSP script-src exemption for content's own bytes, the same
+// SHA-256-of-the-literal-inline-script scheme internal/httpapi/middleware.go uses for the internal
+// surface's own import map. Recomputed inline here, rather than imported from internal/httpapi:
+// four lines of a standard hashing scheme is a smaller, more honest dependency than importing a
+// whole unrelated surface's package into this binary's wiring for it.
+func importMapScriptHash(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+}
+
+// runServe opens the portal's two database connections, builds the API and static-shell routers
+// separately and combines them into one top-level mux under apiPrefix (mirroring how
+// internal/webtest.App wires the internal surface's own API and UI routers together, ahead of a
+// cmd/peart serve command that does not exist yet), wraps that in the middleware chain, serves on
+// ln until ctx is done, then shuts down gracefully and closes both connections on the way out.
 //
 // It takes an already-bound net.Listener rather than an address string so a caller -- cmdServe for
 // a real deployment, a test for an ephemeral 127.0.0.1:0 port it can then make real requests
@@ -133,29 +155,37 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 	authSvc := portal.NewAuthService(sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
 	readSvc := portal.NewReadService(db, sessionStore, cfg.renditionRoot, cfg.reportRoot)
 
-	r := portal.NewRouter()
-	portal.RegisterHealthRoute(r)
-	portal.RegisterAuthRoutes(r, authSvc, readSvc)
-	portal.RegisterReadRoutes(r, authSvc, readSvc)
-	portal.RegisterDownloadRoutes(r, authSvc, readSvc)
 	// AccessLog is passed to Build, not chained around the returned mux from the outside: see
 	// Router.Build's own doc comment for why only middleware wired this way can read the
 	// Authorization Build attaches to each request's context.
-	mux, err := r.Build(portal.AccessLog)
+	apiRouter := portal.NewRouter()
+	portal.RegisterHealthRoute(apiRouter)
+	portal.RegisterAuthRoutes(apiRouter, authSvc, readSvc)
+	portal.RegisterReadRoutes(apiRouter, authSvc, readSvc)
+	portal.RegisterDownloadRoutes(apiRouter, authSvc, readSvc)
+	apiMux, err := apiRouter.Build(portal.AccessLog)
 	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "serve: %v\n", err)
+		_, _ = fmt.Fprintf(errOut, "serve: build API router: %v\n", err)
 		return 1
 	}
 
-	// importMapScriptHash is "" until task 8.14 builds web/portal/ and its own import map: see
-	// portal.SecurityHeaders' own doc comment for why this is the correct value now, not a
-	// placeholder to remember to fix. This process serves no page yet for the CSP to exempt a
-	// script for.
+	uiRouter := portal.NewRouter()
+	portal.RegisterWebUIRoutes(uiRouter, webportal.FS, web.TokensCSS())
+	uiMux, err := uiRouter.Build(portal.AccessLog)
+	if err != nil {
+		_, _ = fmt.Fprintf(errOut, "serve: build UI router: %v\n", err)
+		return 1
+	}
+
+	top := http.NewServeMux()
+	top.Handle(apiPrefix+"/", http.StripPrefix(apiPrefix, apiMux))
+	top.Handle("/", uiMux)
+
 	handler := portal.Chain(
 		portal.Recover,
-		portal.SecurityHeaders("", cfg.secureTransport),
+		portal.SecurityHeaders(importMapScriptHash(webportal.ImportMapScriptContent), cfg.secureTransport),
 		portal.CSRF,
-	)(mux)
+	)(top)
 
 	server := &http.Server{Handler: handler}
 	serveErr := make(chan error, 1)

@@ -192,6 +192,31 @@ func TestCSRFCookieNameDiffersFromInternalSurface(t *testing.T) {
 	}
 }
 
+// TestCSRFCookiePathIsRootNotPortal is a real regression: the CSRF cookie once carried
+// Path=/portal, matching the session cookie's own convention, which made it invisible to
+// document.cookie on every page web/portal actually ships (all served from the bare root, not
+// under /portal) -- task 8.14's own browser test caught this as a 403 on logout. Unlike the
+// session cookie, this one exists specifically for JavaScript to read back into a header, so its
+// Path has to cover the pages that need to read it, not just the API paths it gets attached to.
+func TestCSRFCookiePathIsRootNotPortal(t *testing.T) {
+	handler := CSRF(http.HandlerFunc(okHandler))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	var found bool
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == csrfCookieName {
+			found = true
+			if c.Path != "/" {
+				t.Errorf("CSRF cookie Path = %q, want %q so pages served from the bare root can read it", c.Path, "/")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("CSRF cookie was not issued on the GET request")
+	}
+}
+
 // ---------------------------------------------------------------------------------------------
 // Rate limiting
 // ---------------------------------------------------------------------------------------------

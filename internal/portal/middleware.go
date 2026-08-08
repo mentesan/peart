@@ -99,6 +99,17 @@ const csrfHeaderName = "X-CSRF-Token"
 // on every state-changing request. The portal has no route that accepts a bearer token -- every
 // request is either anonymous or cookie-authenticated -- so unlike internal/httpapi.CSRF this has
 // no Authorization-header bypass branch.
+//
+// The cookie's Path is "/", not "/portal": unlike the session cookie (auth.CookiePath, HttpOnly,
+// never read by JavaScript, only ever attached to a request automatically), this cookie exists
+// specifically so same-origin script can read it back into the header -- and a browser only
+// exposes a cookie through document.cookie to a page whose own path the cookie's Path attribute
+// covers. web/portal's pages are served from the bare root while the API lives under
+// /portal/api/v1 (cmd/peart-portal's own apiPrefix); a cookie scoped to "/portal" is invisible to
+// document.cookie on every page this surface actually ships, which is exactly the bug task 8.14's
+// own browser test caught: logout failed with 403 "missing or invalid CSRF token" because
+// web/portal/js/api.js could never see the cookie it needed to echo back. Path "/" still reaches
+// every request under apiPrefix (a prefix match), so this loses nothing CSRF needs.
 func CSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(csrfCookieName)
@@ -107,7 +118,7 @@ func CSRF(next http.Handler) http.Handler {
 				http.SetCookie(w, &http.Cookie{
 					Name:     csrfCookieName,
 					Value:    token,
-					Path:     "/portal",
+					Path:     "/",
 					Secure:   true,
 					SameSite: http.SameSiteLaxMode,
 					// Deliberately not HttpOnly: the whole point is that same-origin script can

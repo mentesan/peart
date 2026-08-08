@@ -1,0 +1,76 @@
+/* Layout for the page shell every portal route repeats: header, navigation, content area
+ * (docs/adr/0014-frontend-lit-sem-build.md, task 8.14). Portal only -- the internal surface has
+ * its own layout, sharing nothing here beyond tokens.css.
+ */
+
+html {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  color: var(--color-text);
+  background: var(--color-bg);
+}
+
+body {
+  margin: 0;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding: var(--space-4) var(--space-6);
+  background: var(--color-brand);
+  color: var(--color-text-on-brand);
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.app-header-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--font-size-sm);
+}
+
+.app-nav {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.app-nav a,
+.app-header-identity a,
+.app-header-identity button {
+  color: var(--color-text-on-brand);
+  text-decoration: none;
+  background: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.app-nav a:hover,
+.app-nav a:focus-visible,
+.app-header-identity a:hover,
+.app-header-identity a:focus-visible,
+.app-header-identity button:hover,
+.app-header-identity button:focus-visible {
+  text-decoration: underline;
+}
+
+.app-content {
+  padding: var(--space-6);
+  max-width: 64rem;
+  margin: 0 auto;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}

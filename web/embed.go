@@ -15,3 +15,19 @@ import "embed"
 //
 //go:embed index.html components.html findings.html finding.html coverage.html shell.css tokens.css components.css js vendor
 var FS embed.FS
+
+// TokensCSS returns tokens.css's own bytes, embedded once in FS above. web/portal (task 8.14)
+// reads it through this function, at server startup, to serve /tokens.css on its own origin from
+// the exact same bytes -- true sharing, not a hand-copied duplicate that could drift -- the one
+// asset docs/adr/0014-frontend-lit-sem-build.md and tokens.css's own header comment name as shared
+// between the internal surface and the client portal ("nada compartilhado além dos tokens CSS").
+// The go:embed directive above guarantees tokens.css exists in FS at compile time, so the error
+// path here is unreachable in practice; it panics rather than returning an error a caller would
+// have no sensible way to recover from.
+func TokensCSS() []byte {
+	data, err := FS.ReadFile("tokens.css")
+	if err != nil {
+		panic("web: tokens.css missing from the embedded FS: " + err.Error())
+	}
+	return data
+}

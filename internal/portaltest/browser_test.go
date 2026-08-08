@@ -1,0 +1,431 @@
+package portaltest
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/webtest"
+)
+
+func newBrowserContext(t *testing.T) (context.Context, *webtest.Watcher) {
+	t.Helper()
+	webtest.RequireChrome(t)
+	ctx, cancel := chromedp.NewContext(context.Background())
+	t.Cleanup(cancel)
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	t.Cleanup(cancel)
+	watcher := webtest.NewWatcher(ctx, t)
+	return ctx, watcher
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 1: authentication
+// ---------------------------------------------------------------------------------------------
+
+// TestLoginNoTOTPRedirectsToEngagementList is docs/ux-flows.md section 9 step 1's simple path.
+func TestLoginNoTOTPRedirectsToEngagementList(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+
+	var url string
+	if err := chromedp.Run(ctx,
+		LoginViaUI(app.BaseURL(), app.Demo.TenantA.Email, app.Demo.TenantA.Password),
+		chromedp.Location(&url),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.HasSuffix(url, "/") {
+		t.Errorf("url after login = %q, want the engagement list at the origin root", url)
+	}
+	watcher.Assert(t)
+}
+
+// TestLoginTOTPRedirectsToEngagementList is step 1's second factor path.
+func TestLoginTOTPRedirectsToEngagementList(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+
+	var url string
+	if err := chromedp.Run(ctx,
+		CompleteTotpLoginViaUI(app.BaseURL(), app.Demo.TenantA.TOTPEmail, app.Demo.TenantA.TOTPPassword, app.Demo.TenantA.TOTPSecret),
+		chromedp.Location(&url),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.HasSuffix(url, "/") {
+		t.Errorf("url after TOTP login = %q, want the engagement list at the origin root", url)
+	}
+	watcher.Assert(t)
+}
+
+func TestLoginWrongPasswordShowsErrorAndDoesNotRedirect(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+
+	var errorText, url string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(app.BaseURL()+"/login.html"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		chromedp.SendKeys(`input[name="email"]`, app.Demo.TenantA.Email, chromedp.ByQuery),
+		chromedp.SendKeys(`input[name="password"]`, "wrong password entirely", chromedp.ByQuery),
+		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-login-error`, chromedp.ByQuery),
+		chromedp.Text(`.peart-login-error`, &errorText, chromedp.ByQuery),
+		chromedp.Location(&url),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if errorText == "" {
+		t.Error("no error message shown for a wrong password")
+	}
+	if !strings.HasSuffix(url, "/login.html") {
+		t.Errorf("url after failed login = %q, want to stay on /login.html", url)
+	}
+	watcher.Assert(t)
+}
+
+// TestUnauthenticatedVisitRedirectsToLogin proves the client-side guard every protected page
+// relies on (peart-header-identity): a page loaded with no session cookie at all bounces to
+// /login.html before showing anything.
+func TestUnauthenticatedVisitRedirectsToLogin(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+
+	var url string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(app.BaseURL()+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		chromedp.Location(&url),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.HasSuffix(url, "/login.html") {
+		t.Errorf("url = %q, want redirected to /login.html", url)
+	}
+	watcher.Assert(t)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 2: engagement list
+// ---------------------------------------------------------------------------------------------
+
+func TestEngagementListShowsOnlyOwnEngagement(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var pageText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/"),
+		chromedp.WaitVisible(`.peart-engagement-card`, chromedp.ByQuery),
+		chromedp.Text(`.app-content`, &pageText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(pageText, "acme") {
+		t.Errorf("page does not mention tenant A's own engagement: %q", pageText)
+	}
+	if strings.Contains(pageText, "beta") {
+		t.Errorf("page mentions tenant B's engagement, want it invisible: %q", pageText)
+	}
+	watcher.Assert(t)
+}
+
+func TestEngagementListShowsIdentityAndLogsOut(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var identityText, urlAfterLogout string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/"),
+		chromedp.WaitVisible(`.app-header-identity`, chromedp.ByQuery),
+		chromedp.Text(`.app-header-identity`, &identityText, chromedp.ByQuery),
+		chromedp.Click(`.app-header-identity button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		chromedp.Location(&urlAfterLogout),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(identityText, "acme") {
+		t.Errorf("identity text = %q, want it to name the client", identityText)
+	}
+	if !strings.HasSuffix(urlAfterLogout, "/login.html") {
+		t.Errorf("url after logout = %q, want /login.html", urlAfterLogout)
+	}
+	watcher.Assert(t)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Steps 3 and 6: engagement detail, findings and reports
+// ---------------------------------------------------------------------------------------------
+
+func TestEngagementDetailShowsScopeAssetsAndFindings(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var pageText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
+		chromedp.WaitVisible(`.peart-table`, chromedp.ByQuery),
+		chromedp.Text(`.app-content`, &pageText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(pageText, "acme.example.com") {
+		t.Errorf("page does not show the engagement's own asset: %q", pageText)
+	}
+	if !strings.Contains(pageText, "Injeção de SQL") {
+		t.Errorf("page does not show the published finding: %q", pageText)
+	}
+	if strings.Contains(pageText, "Rascunho nunca publicado") {
+		t.Errorf("page shows the draft finding, want it invisible: %q", pageText)
+	}
+	watcher.Assert(t)
+}
+
+func TestEngagementDetailFindingsFilterBySeverity(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var rowCountBefore, rowCountAfter int
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
+		chromedp.WaitVisible(`.peart-table tbody tr`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-table tbody tr").length`, &rowCountBefore),
+		chromedp.SetValue(`.peart-filter-bar select:first-of-type`, "low", chromedp.ByQuery),
+		chromedp.Evaluate(
+			`document.querySelector(".peart-filter-bar select:first-of-type").dispatchEvent(new Event("change", {bubbles:true}))`,
+			nil,
+		),
+		chromedp.Poll(`document.querySelectorAll(".peart-table tbody tr, .peart-list-state").length > 0`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-table tbody tr").length`, &rowCountAfter),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if rowCountBefore == 0 {
+		t.Fatal("no findings shown before filtering; fixture assumption broken")
+	}
+	if rowCountAfter != 0 {
+		t.Errorf("filtering by severity=low returned %d rows, want 0 (the fixture's only published finding is high)", rowCountAfter)
+	}
+	watcher.Assert(t)
+}
+
+func TestEngagementDetailReportsTabShowsOnlyReleased(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var tabText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
+		chromedp.WaitVisible(`.peart-tab`, chromedp.ByQuery),
+		chromedp.Click(`.peart-tabs .peart-tab:nth-of-type(2)`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
+		chromedp.Text(`.app-content`, &tabText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(tabText, "deadbeefcafe") {
+		t.Errorf("reports tab does not show the released report's hash: %q", tabText)
+	}
+	watcher.Assert(t)
+}
+
+func TestEngagementDetailNotFoundForOtherTenant(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var pageText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantB.EngagementID),
+		chromedp.WaitVisible(`.peart-list-state--error`, chromedp.ByQuery),
+		chromedp.Text(`.app-content`, &pageText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(pageText), "não encontrado") {
+		t.Errorf("page text = %q, want a not-found message for another tenant's engagement", pageText)
+	}
+	watcher.Assert(t)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 4: finding detail
+// ---------------------------------------------------------------------------------------------
+
+func TestFindingDetailShowsContentEvidenceAndRetests(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var pageText string
+	var imageLoaded bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
+		chromedp.WaitVisible(`.peart-finding-content`, chromedp.ByQuery),
+		chromedp.Text(`.app-content`, &pageText, chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-evidence-list img")?.complete === true &&
+			document.querySelector(".peart-evidence-list img").naturalWidth > 0`, &imageLoaded),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(pageText, "Um atacante pode contornar a autenticação") {
+		t.Errorf("page does not show the executive summary: %q", pageText)
+	}
+	if !imageLoaded {
+		t.Error("evidence rendition image did not load")
+	}
+	if !strings.Contains(pageText, "Correção confirmada") {
+		t.Errorf("page does not show the retest note: %q", pageText)
+	}
+	if !strings.Contains(pageText, "Efetivo") {
+		t.Errorf("page does not show the retest result: %q", pageText)
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingDetailNeverExposesInternalOnlyContent is CLAUDE.md invariant 6 and docs/ux-flows.md
+// section 9's own "o que não acontece" made concrete against a real rendered page, not just the
+// API response: no internal_only field name, no editor identity, no list of changed fields
+// anywhere in the finding page's own text.
+func TestFindingDetailNeverExposesInternalOnlyContent(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var html string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
+		chromedp.WaitVisible(`.peart-finding-content`, chromedp.ByQuery),
+		chromedp.OuterHTML("html", &html),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	for _, forbidden := range []string{"exploitation_steps", "reproduction_checklist", "objection_draft", "presentation_notes", "changed_fields", "locked_by"} {
+		if strings.Contains(html, forbidden) {
+			t.Errorf("rendered page contains internal-only marker %q", forbidden)
+		}
+	}
+	watcher.Assert(t)
+}
+
+func TestFindingDetailUnderRevisionIndicator(t *testing.T) {
+	app := New(t)
+	// Editing the published finding without republishing sets has_pending_changes, which
+	// ReadService.GetFinding surfaces as under_revision -- the neutral indicator step 5 asks for,
+	// with no detail of what is changing.
+	f, err := app.Store.GetFinding(context.Background(), app.Demo.TenantA.EngagementID, app.Demo.TenantA.PublishedFindingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if _, err := app.Store.UpdateFinding(context.Background(), app.Demo.TenantA.EngagementID, app.Demo.TenantA.PublishedFindingID, store.FindingInput{
+		AssetID: f.AssetID, Title: f.Title, Class: f.Class, Severity: f.Severity,
+		ExecutiveSummary: "Resumo em edição, ainda não publicado.",
+	}); err != nil {
+		t.Fatalf("UpdateFinding: %v", err)
+	}
+
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var pageText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.PublishedFindingID),
+		chromedp.WaitVisible(`.peart-under-revision-badge`, chromedp.ByQuery),
+		chromedp.Text(`.app-content`, &pageText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	// The client keeps seeing the previously published content, not the edit in progress.
+	if !strings.Contains(pageText, "Um atacante pode contornar a autenticação") {
+		t.Errorf("page shows the edit in progress instead of the last published content: %q", pageText)
+	}
+	if strings.Contains(pageText, "ainda não publicado") {
+		t.Errorf("page leaked the unpublished edit: %q", pageText)
+	}
+	watcher.Assert(t)
+}
+
+func TestFindingDetailNotFoundForDraftEvenToOwner(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var pageText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantA.DraftFindingID),
+		chromedp.WaitVisible(`.peart-list-state--error`, chromedp.ByQuery),
+		chromedp.Text(`.app-content`, &pageText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(pageText), "não encontrado") {
+		t.Errorf("page text = %q, want a not-found message for a never-published finding", pageText)
+	}
+	watcher.Assert(t)
+}
+
+func TestFindingDetailNotFoundForOtherTenant(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var pageText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.TenantB.PublishedFindingID),
+		chromedp.WaitVisible(`.peart-list-state--error`, chromedp.ByQuery),
+		chromedp.Text(`.app-content`, &pageText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(pageText), "não encontrado") {
+		t.Errorf("page text = %q, want a not-found message for another tenant's finding", pageText)
+	}
+	watcher.Assert(t)
+}
+
+// TestEvidenceRenditionRequiresSession proves the rendition URL the finding page points <img> at
+// is not a public file: fetched with no session cookie at all, it must fail exactly like any other
+// protected route, never serve the bytes to an anonymous request just because it looks like a
+// static asset path.
+func TestEvidenceRenditionRequiresSession(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+
+	var status int
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(app.BaseURL()+"/"),
+		chromedp.Evaluate(
+			`fetch("`+apiPrefix+`/evidence/`+app.Demo.TenantA.RenditionID+`").then(r => r.status)`,
+			&status,
+			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) },
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if status != 401 {
+		t.Errorf("status = %d, want 401 for an unauthenticated rendition fetch", status)
+	}
+	watcher.Assert(t)
+}

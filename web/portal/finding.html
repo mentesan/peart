@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PEART — Achado</title>
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/components.css">
+<script type="importmap">
+{"imports":{"lit":"/vendor/lit/index.js","lit-element/lit-element.js":"/vendor/lit-element/lit-element.js","lit-html":"/vendor/lit-html/lit-html.js","lit-html/is-server.js":"/vendor/lit-html/is-server.js","@lit/reactive-element":"/vendor/@lit/reactive-element/reactive-element.js","@lit/reactive-element/css-tag.js":"/vendor/@lit/reactive-element/css-tag.js"}}
+</script>
+</head>
+<body>
+<header class="app-header">
+<h1>PEART</h1>
+<peart-header-identity></peart-header-identity>
+</header>
+<main class="app-content">
+<nav class="app-nav"><a href="/">Engajamentos</a></nav>
+<peart-finding-detail></peart-finding-detail>
+</main>
+<script type="module" src="/js/components/header-identity.js"></script>
+<script type="module" src="/js/components/finding-detail.js"></script>
+</body>
+</html>

@@ -1,0 +1,453 @@
+// @ts-check
+
+/**
+ * PEART client portal API client (api/openapi-portal.yaml). Every portal page that needs server
+ * data goes through this module and nothing else. It is a new, independent client written against
+ * the portal's own contract, not derived from web/js/api.js: the two APIs are separate documents
+ * (ADR 0007) and this module shares no code with the internal surface's own client, per task 8.14's
+ * acceptance line.
+ *
+ * This surface is read only: every route below except login, TOTP completion and logout is a GET,
+ * and there is no write function here to add -- api/openapi-portal.yaml declares none.
+ */
+
+const BASE_PATH = "/portal/api/v1";
+
+// Must match internal/portal/middleware.go's csrfCookieName and csrfHeaderName exactly: the
+// browser-side half of the same double-submit check. Deliberately distinct from the internal
+// surface's own peart_csrf -- see that file's own doc comment for why.
+const CSRF_COOKIE_NAME = "peart_portal_csrf";
+const CSRF_HEADER_NAME = "X-CSRF-Token";
+
+// ---------------------------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @typedef {Object} Problem RFC 9457 problem detail: this API's single error shape.
+ * @property {string} [type]
+ * @property {string} [title]
+ * @property {number} status
+ * @property {string} [detail] Never leaks a file path, version or other internal detail.
+ * @property {string} [instance]
+ */
+
+/**
+ * ApiError is the one shape every rejected call from this module throws, whether the server sent a
+ * well-formed application/problem+json body or the response could not be parsed as one at all. A
+ * page only ever needs to handle this one type.
+ */
+export class ApiError extends Error {
+  /** @param {Problem} problem */
+  constructor(problem) {
+    super(problem.detail || problem.title || `Request failed with status ${problem.status}`);
+    this.name = "ApiError";
+    this.status = problem.status;
+    this.type = problem.type ?? "";
+    this.title = problem.title ?? "";
+    this.detail = problem.detail ?? "";
+    this.instance = problem.instance ?? "";
+  }
+}
+
+/**
+ * @param {Response} res
+ * @returns {Promise<ApiError>}
+ */
+async function buildApiError(res) {
+  const contentType = res.headers.get("Content-Type") ?? "";
+  if (contentType.includes("json")) {
+    try {
+      const problem = await res.json();
+      return new ApiError({ ...problem, status: problem.status ?? res.status });
+    } catch {
+      // Body claimed to be JSON but was not: fall through to the generic error below.
+    }
+  }
+  return new ApiError({ status: res.status, title: res.statusText });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Request core
+// ---------------------------------------------------------------------------------------------
+
+/** seg encodes one path segment, so an id containing a slash or other reserved byte cannot bend
+ * the route it is placed into -- ids are server generated, but this stays correct regardless. */
+function seg(value) {
+  return encodeURIComponent(String(value));
+}
+
+/** isSafeMethod mirrors internal/portal/middleware.go's own isSafeMethod: only these three never
+ * change state, so only these three skip the CSRF header. */
+function isSafeMethod(method) {
+  return method === "GET" || method === "HEAD" || method === "OPTIONS";
+}
+
+/** readCookie reads name's value out of document.cookie, or null if absent. */
+function readCookie(name) {
+  const prefix = name + "=";
+  for (const part of document.cookie.split("; ")) {
+    if (part.startsWith(prefix)) {
+      return decodeURIComponent(part.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+/** buildQuery turns a filters object into a URLSearchParams, skipping undefined/null/"" values and
+ * repeating the key for an array value (severity=critical&severity=high), the same encoding
+ * api/openapi-portal.yaml's array query parameters use. */
+function buildQuery(params) {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params ?? {})) {
+    if (value === undefined || value === null || value === "") continue;
+    if (Array.isArray(value)) {
+      for (const v of value) q.append(key, String(v));
+    } else {
+      q.append(key, String(value));
+    }
+  }
+  return q;
+}
+
+function buildURL(path, query) {
+  const url = new URL(BASE_PATH + path, window.location.origin);
+  for (const [key, value] of buildQuery(query)) {
+    url.searchParams.append(key, value);
+  }
+  return url;
+}
+
+/**
+ * fetchRaw is the single choke point every call in this module passes through: it attaches the CSRF
+ * header to every state-changing request and turns a non-2xx response into an ApiError before any
+ * caller sees it.
+ * @param {string} method
+ * @param {string} path
+ * @param {{query?: Record<string, unknown>, headers?: Record<string, string>, body?: BodyInit}} [init]
+ * @returns {Promise<Response>}
+ */
+async function fetchRaw(method, path, init = {}) {
+  const headers = { ...(init.headers ?? {}) };
+  if (!isSafeMethod(method)) {
+    const token = readCookie(CSRF_COOKIE_NAME);
+    if (token) {
+      headers[CSRF_HEADER_NAME] = token;
+    }
+  }
+  const res = await fetch(buildURL(path, init.query), {
+    method,
+    credentials: "same-origin",
+    headers,
+    body: init.body,
+  });
+  if (!res.ok) {
+    throw await buildApiError(res);
+  }
+  return res;
+}
+
+/**
+ * request is the JSON path nearly every function below uses: a JSON body in, a JSON body out, 204
+ * or a non-JSON content type both decoding to undefined.
+ * @param {string} method
+ * @param {string} path
+ * @param {{query?: Record<string, unknown>, body?: unknown}} [options]
+ * @returns {Promise<any>}
+ */
+async function request(method, path, options = {}) {
+  const headers = {};
+  /** @type {BodyInit | undefined} */
+  let payload;
+  if (options.body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    payload = JSON.stringify(options.body);
+  }
+
+  const res = await fetchRaw(method, path, { query: options.query, headers, body: payload });
+  if (res.status === 204) return undefined;
+  const contentType = res.headers.get("Content-Type") ?? "";
+  return contentType.includes("application/json") ? res.json() : undefined;
+}
+
+/** parseContentDispositionFilename extracts a quoted filename from a Content-Disposition header,
+ * or "" if the header is absent or carries none. */
+function parseContentDispositionFilename(header) {
+  if (!header) return "";
+  const match = /filename="([^"]+)"/.exec(header);
+  return match ? match[1] : "";
+}
+
+/**
+ * requestBlob is for the two endpoints that answer with a file: evidence renditions and report
+ * downloads, never JSON.
+ * @param {string} method
+ * @param {string} path
+ * @returns {Promise<{blob: Blob, contentType: string, filename: string}>}
+ */
+async function requestBlob(method, path) {
+  const res = await fetchRaw(method, path);
+  return {
+    blob: await res.blob(),
+    contentType: res.headers.get("Content-Type") ?? "",
+    filename: parseContentDispositionFilename(res.headers.get("Content-Disposition")),
+  };
+}
+
+/**
+ * paginate is the one place this module ever follows next_cursor. Not exported: listFindings is
+ * the only sanctioned way to reach it. The server does not yet page past the first `limit` items
+ * (internal/portal/handlers_read.go's own doc comment on this), so this yields at most one page
+ * today; it stays a real generator so a caller never has to change once server-side paging exists.
+ * @param {string} path
+ * @param {Record<string, unknown>} [params]
+ * @returns {AsyncGenerator<any[], void, void>}
+ */
+async function* paginate(path, params = {}) {
+  /** @type {string | undefined} */
+  let cursor;
+  while (true) {
+    const page = await request("GET", path, { query: { ...params, cursor } });
+    yield page.items;
+    if (!page.next_cursor) return;
+    cursor = page.next_cursor;
+  }
+}
+
+/**
+ * collectAllPages exhausts a list* function's async generator into one flat array. Exported, unlike
+ * paginate itself, for a page that wants the complete set rather than incremental loading.
+ * @template T
+ * @param {AsyncGenerator<T[], void, void>} pager
+ * @returns {Promise<T[]>}
+ */
+export async function collectAllPages(pager) {
+  const all = [];
+  for await (const page of pager) {
+    all.push(...page);
+  }
+  return all;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Shared enums (api/openapi-portal.yaml components/schemas)
+// ---------------------------------------------------------------------------------------------
+
+/** @typedef {("critical"|"high"|"medium"|"low"|"info")} Severity */
+/** @typedef {("vulnerability"|"observation"|"defect")} FindingClass */
+/** @typedef {("open"|"partially_fixed"|"fixed"|"reopened")} VerificationStatus */
+/** @typedef {("none"|"risk_accepted"|"false_positive"|"out_of_scope")} Disposition */
+/** @typedef {("effective"|"partially_effective"|"ineffective")} RetestResult */
+/** @typedef {("pdf"|"markdown"|"xlsx")} ReportFormat */
+
+// ---------------------------------------------------------------------------------------------
+// Shared object schemas
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @typedef {Object} PortalSession
+ * @property {string} user_id
+ * @property {string} display_name
+ * @property {string} client_name
+ * @property {string} locale
+ * @property {string} expires_at
+ */
+
+/**
+ * @typedef {Object} PortalAsset
+ * @property {string} id
+ * @property {string} name
+ * @property {string} kind
+ */
+
+/**
+ * @typedef {Object} PortalEngagement
+ * @property {string} id
+ * @property {string} code
+ * @property {string} title
+ * @property {?string} starts_on
+ * @property {?string} ends_on
+ * @property {?string} test_window_start
+ * @property {?string} test_window_end
+ * @property {string} timezone
+ * @property {string} scope_text
+ * @property {string} methodology_text
+ * @property {PortalAsset[]} assets
+ * @property {Record<string, number>} finding_counts Counts of published findings by severity.
+ */
+
+/**
+ * @typedef {Object} PortalFindingSummary
+ * @property {string} id
+ * @property {string} display_id
+ * @property {string} asset_id
+ * @property {string} title
+ * @property {FindingClass} class
+ * @property {Severity} severity
+ * @property {?string} severity_adjusted
+ * @property {VerificationStatus} verification_status
+ * @property {Disposition} disposition
+ * @property {?string} remediation_due_on
+ * @property {boolean} under_revision True while the consultancy is editing. No further detail.
+ * @property {string} published_at
+ */
+
+/**
+ * @typedef {Object} PortalMapping
+ * @property {string} taxonomy
+ * @property {string} code
+ * @property {string} label
+ */
+
+/**
+ * @typedef {Object} PortalEvidenceRef Rendition metadata only, never the original file.
+ * @property {string} rendition_id
+ * @property {string} kind
+ * @property {string} caption
+ * @property {number} position
+ */
+
+/**
+ * @typedef {Object} PortalRetest
+ * @property {string} performed_on
+ * @property {RetestResult} result
+ * @property {string} notes
+ * @property {PortalEvidenceRef[]} evidence
+ */
+
+/**
+ * @typedef {PortalFindingSummary & {
+ *   severity_adjust_reason: string, cvss_vector: ?string, cvss_score: ?number,
+ *   disposition_reason: string, executive_summary: string, technical_description: string,
+ *   recommendation: string, defense_note: string, deepening_impact: string, chain_note: string,
+ *   mappings: PortalMapping[], evidence: PortalEvidenceRef[], retests: PortalRetest[],
+ *   revision_number: number
+ * }} PortalFinding
+ */
+
+/**
+ * @typedef {Object} PortalReport
+ * @property {string} id
+ * @property {ReportFormat} format
+ * @property {string} locale
+ * @property {number} size_bytes
+ * @property {string} sha256 Lets the client verify the file was not altered after delivery.
+ * @property {string} generated_at
+ */
+
+// ---------------------------------------------------------------------------------------------
+// auth
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @param {{email: string, password: string}} credentials
+ * @returns {Promise<{totp_required: boolean, challenge_id?: string}>}
+ */
+export function login(credentials) {
+  return request("POST", "/auth/login", { body: credentials });
+}
+
+/**
+ * @param {{challenge_id: string, code: string}} input
+ * @returns {Promise<PortalSession>}
+ */
+export function completeTotp(input) {
+  return request("POST", "/auth/totp", { body: input });
+}
+
+/** @returns {Promise<PortalSession>} */
+export function getSession() {
+  return request("GET", "/auth/session");
+}
+
+/** Idempotent: succeeds even with no active session. @returns {Promise<void>} */
+export function logout() {
+  return request("DELETE", "/auth/session");
+}
+
+// ---------------------------------------------------------------------------------------------
+// meta
+// ---------------------------------------------------------------------------------------------
+
+/** @returns {Promise<{status?: string}>} */
+export function healthz() {
+  return request("GET", "/healthz");
+}
+
+// ---------------------------------------------------------------------------------------------
+// engagements
+// ---------------------------------------------------------------------------------------------
+
+/** Scope comes from the session, never from a parameter. @returns {Promise<PortalEngagement[]>} */
+export function listEngagements() {
+  return request("GET", "/engagements");
+}
+
+/** An engagement of another client answers not found, never forbidden.
+ * @param {string} engagementId @returns {Promise<PortalEngagement>} */
+export function getEngagement(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// findings
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @param {string} engagementId
+ * @param {{severity?: Severity[], class?: FindingClass, verification_status?: VerificationStatus,
+ *   limit?: number}} [filters]
+ * @returns {AsyncGenerator<PortalFindingSummary[], void, void>}
+ */
+export function listFindings(engagementId, filters) {
+  return paginate(`/engagements/${seg(engagementId)}/findings`, filters);
+}
+
+/**
+ * Returns the latest published revision. While the consultancy is editing, this keeps returning
+ * the same content, with under_revision true and no further detail.
+ * @param {string} findingId @returns {Promise<PortalFinding>}
+ */
+export function getFinding(findingId) {
+  return request("GET", `/findings/${seg(findingId)}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// evidence
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * renditionURL returns the same URL a rendition's bytes are served from, as a plain string, for an
+ * `<img src>` to reference directly rather than fetching a Blob into an object URL: CSP's
+ * `img-src 'self'` does not allow `blob:`, and a same-origin URL already carries the session
+ * cookie the way a normal image request does.
+ * @param {string} renditionId @returns {string}
+ */
+export function renditionURL(renditionId) {
+  return BASE_PATH + `/evidence/${seg(renditionId)}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// reports
+// ---------------------------------------------------------------------------------------------
+
+/** Newest first, released artefacts only. @param {string} engagementId @returns {Promise<PortalReport[]>} */
+export function listReports(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}/reports`);
+}
+
+/** @param {string} reportId @returns {Promise<{blob: Blob, contentType: string, filename: string}>} */
+export function downloadReport(reportId) {
+  return requestBlob("GET", `/reports/${seg(reportId)}/download`);
+}
+
+/**
+ * reportDownloadURL returns the same URL downloadReport fetches, as a plain string, for a page
+ * that wants a plain `<a href>` download link instead of fetching the bytes into a Blob itself --
+ * the same reasoning renditionURL documents, and, like it, the one sanctioned way a page reaches
+ * this path without hand-building it.
+ * @param {string} reportId @returns {string}
+ */
+export function reportDownloadURL(reportId) {
+  return BASE_PATH + `/reports/${seg(reportId)}/download`;
+}

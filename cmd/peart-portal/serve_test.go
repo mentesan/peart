@@ -77,17 +77,28 @@ func TestRunServeAnswersHealthzThenShutsDownCleanly(t *testing.T) {
 	client := &http.Client{Timeout: time.Second}
 	url := "http://" + addr
 
-	mustGetEventually(t, client, url+"/healthz", http.StatusOK)
+	mustGetEventually(t, client, url+apiPrefix+"/healthz", http.StatusOK)
 
 	// A protected route with no session cookie must answer 401, not hang or panic: proof the full
 	// router, not just the health probe, is actually wired to this listener.
-	resp, err := client.Get(url + "/engagements")
+	resp, err := client.Get(url + apiPrefix + "/engagements")
 	if err != nil {
-		t.Fatalf("GET /engagements: %v", err)
+		t.Fatalf("GET %s/engagements: %v", apiPrefix, err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("GET /engagements status = %d, want 401", resp.StatusCode)
+		t.Errorf("GET %s/engagements status = %d, want 401", apiPrefix, resp.StatusCode)
+	}
+
+	// The static shell is mounted at the bare root, not under apiPrefix: the same listener answers
+	// both, task 8.14's own combination of tasks 8.11-8.13's API with the portal's own pages.
+	shellResp, err := client.Get(url + "/login.html")
+	if err != nil {
+		t.Fatalf("GET /login.html: %v", err)
+	}
+	_ = shellResp.Body.Close()
+	if shellResp.StatusCode != http.StatusOK {
+		t.Errorf("GET /login.html status = %d, want 200", shellResp.StatusCode)
 	}
 
 	cancel()
@@ -105,7 +116,7 @@ func TestRunServeAnswersHealthzThenShutsDownCleanly(t *testing.T) {
 	}
 
 	// The listener must actually be closed now, not merely stopped accepting new logical routes.
-	if _, err := client.Get(url + "/healthz"); err == nil {
+	if _, err := client.Get(url + apiPrefix + "/healthz"); err == nil {
 		t.Error("GET /healthz succeeded after shutdown, want the connection refused")
 	}
 }
