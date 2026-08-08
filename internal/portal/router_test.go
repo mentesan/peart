@@ -20,7 +20,7 @@ func TestRouterBuildFailsOnRouteWithoutAuthorization(t *testing.T) {
 	r := NewRouter()
 	r.HandleFunc("GET /engagements", Authorization{}, noopHandler)
 
-	mux, err := r.Build()
+	mux, err := r.Build(nil)
 	if err == nil {
 		t.Fatal("Build succeeded on a route registered with no authorization declaration, want a refusal")
 	}
@@ -41,7 +41,7 @@ func TestRouterBuildReportsEveryMissingDeclarationTogether(t *testing.T) {
 	r.HandleFunc("GET /two", Authorization{}, noopHandler)
 	r.HandleFunc("GET /three", Public(), noopHandler) // valid, must not appear in the error
 
-	_, err := r.Build()
+	_, err := r.Build(nil)
 	if err == nil {
 		t.Fatal("Build succeeded despite two undeclared routes")
 	}
@@ -58,7 +58,7 @@ func TestRouterBuildFailsOnDuplicatePattern(t *testing.T) {
 	r.HandleFunc("GET /engagements", Authenticated(), noopHandler)
 	r.HandleFunc("GET /engagements", Authenticated(), noopHandler)
 
-	_, err := r.Build()
+	_, err := r.Build(nil)
 	if !errors.Is(err, ErrDuplicateRoute) {
 		t.Fatalf("err = %v, want ErrDuplicateRoute", err)
 	}
@@ -69,7 +69,7 @@ func TestRouterBuildSucceedsWithValidDeclarations(t *testing.T) {
 	r.HandleFunc("GET /healthz", Public(), noopHandler)
 	r.HandleFunc("GET /engagements", Authenticated(), noopHandler)
 
-	mux, err := r.Build()
+	mux, err := r.Build(nil)
 	if err != nil {
 		t.Fatalf("Build() err = %v, want nil", err)
 	}
@@ -90,7 +90,7 @@ func TestAuthorizationFromContextRoundTrips(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	mux, err := r.Build()
+	mux, err := r.Build(nil)
 	if err != nil {
 		t.Fatalf("Build() err = %v", err)
 	}
@@ -101,6 +101,39 @@ func TestAuthorizationFromContextRoundTrips(t *testing.T) {
 	}
 	if seen != Authenticated() {
 		t.Fatalf("seen = %v, want Authenticated()", seen)
+	}
+}
+
+// TestBuildInnerMiddlewareSeesAuthorizationContext is the reason Build takes inner Middleware at
+// all, rather than leaving every caller to wrap the returned *http.ServeMux from the outside:
+// middleware wrapping the mux from outside is handed the original request, never the one
+// withAuthorization constructs several layers deeper inside the mux's own dispatch, so
+// AuthorizationFromContext would always read the zero value there. inner, applied here instead,
+// sees the real, resolved Authorization.
+func TestBuildInnerMiddlewareSeesAuthorizationContext(t *testing.T) {
+	r := NewRouter()
+	r.HandleFunc("GET /engagements", Authenticated(), noopHandler)
+
+	var seenFromInner Authorization
+	var foundFromInner bool
+	inner := Middleware(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			seenFromInner, foundFromInner = AuthorizationFromContext(req.Context())
+			next.ServeHTTP(w, req)
+		})
+	})
+
+	mux, err := r.Build(inner)
+	if err != nil {
+		t.Fatalf("Build() err = %v", err)
+	}
+	mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/engagements", nil))
+
+	if !foundFromInner {
+		t.Fatal("inner middleware could not see the Authorization Build attached to the request")
+	}
+	if seenFromInner != Authenticated() {
+		t.Fatalf("seenFromInner = %v, want Authenticated()", seenFromInner)
 	}
 }
 

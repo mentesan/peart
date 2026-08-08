@@ -3,9 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"net"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mentesan/peart/internal/store"
 )
@@ -23,26 +26,20 @@ func mustCreateTestDB(t *testing.T) string {
 	return path
 }
 
-// TestRunServeOpensReadOnlyAndStopsOnContextCancel passes an already-cancelled context, so
-// runServe returns immediately after opening the connection instead of waiting on a real OS
-// signal, and confirms it reports readiness and exits clean.
-func TestRunServeOpensReadOnlyAndStopsOnContextCancel(t *testing.T) {
-	path := mustCreateTestDB(t)
+func testServeConfig(t *testing.T, dbPath string) serveConfig {
+	t.Helper()
+	return serveConfig{
+		dbPath: dbPath, renditionRoot: t.TempDir(), reportRoot: t.TempDir(), secureTransport: false,
+	}
+}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	var out, errOut bytes.Buffer
-	code := runServe(ctx, path, &out, &errOut)
-	if code != 0 {
-		t.Fatalf("code = %d, want 0, stderr = %s", code, errOut.String())
+func mustListen(t *testing.T) net.Listener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("net.Listen: %v", err)
 	}
-	if !strings.Contains(out.String(), "connected, read only") {
-		t.Errorf("stdout = %q, want a readiness message", out.String())
-	}
-	if errOut.Len() != 0 {
-		t.Errorf("stderr = %q, want empty", errOut.String())
-	}
+	return ln
 }
 
 func TestRunServeFailsOnMissingDatabase(t *testing.T) {
@@ -52,11 +49,86 @@ func TestRunServeFailsOnMissingDatabase(t *testing.T) {
 	cancel()
 
 	var out, errOut bytes.Buffer
-	code := runServe(ctx, path, &out, &errOut)
+	code := runServe(ctx, testServeConfig(t, path), mustListen(t), &out, &errOut)
 	if code != 1 {
 		t.Fatalf("code = %d, want 1", code)
 	}
 	if errOut.Len() == 0 {
 		t.Error("stderr is empty, want the open failure reported")
 	}
+}
+
+// TestRunServeAnswersHealthzThenShutsDownCleanly is task 8.13's own acceptance criterion, made
+// concrete: subir o processo, fazer uma requisição HTTP real a /healthz e a uma rota protegida sem
+// sessão, conferir os códigos de resposta, e confirmar que o cancelamento do contexto encerra o
+// listener em vez de deixá-lo pendurado.
+func TestRunServeAnswersHealthzThenShutsDownCleanly(t *testing.T) {
+	dbPath := mustCreateTestDB(t)
+	ln := mustListen(t)
+	addr := ln.Addr().String()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	var out, errOut bytes.Buffer
+	go func() {
+		done <- runServe(ctx, testServeConfig(t, dbPath), ln, &out, &errOut)
+	}()
+
+	client := &http.Client{Timeout: time.Second}
+	url := "http://" + addr
+
+	mustGetEventually(t, client, url+"/healthz", http.StatusOK)
+
+	// A protected route with no session cookie must answer 401, not hang or panic: proof the full
+	// router, not just the health probe, is actually wired to this listener.
+	resp, err := client.Get(url + "/engagements")
+	if err != nil {
+		t.Fatalf("GET /engagements: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /engagements status = %d, want 401", resp.StatusCode)
+	}
+
+	cancel()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("runServe returned %d after shutdown, want 0, stderr = %s", code, errOut.String())
+		}
+	case <-time.After(shutdownTimeout + time.Second):
+		t.Fatal("runServe did not return after ctx was cancelled: the listener was left hanging")
+	}
+
+	if !strings.Contains(out.String(), "listening on") {
+		t.Errorf("stdout = %q, want a readiness message naming the listen address", out.String())
+	}
+
+	// The listener must actually be closed now, not merely stopped accepting new logical routes.
+	if _, err := client.Get(url + "/healthz"); err == nil {
+		t.Error("GET /healthz succeeded after shutdown, want the connection refused")
+	}
+}
+
+// mustGetEventually retries url with a short backoff until it answers wantStatus or the deadline
+// passes: the spawned goroutine's Serve has not necessarily reached its accept loop the instant
+// runServe's own goroutine is scheduled, and this is the ordinary, non-flaky way to wait for a
+// real listener to come up in a test, rather than a fixed sleep.
+func mustGetEventually(t *testing.T, client *http.Client, url string, wantStatus int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		resp, err := client.Get(url)
+		if err == nil {
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != wantStatus {
+				t.Fatalf("GET %s status = %d, want %d", url, resp.StatusCode, wantStatus)
+			}
+			return
+		}
+		lastErr = err
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("GET %s never succeeded before the deadline: %v", url, lastErr)
 }

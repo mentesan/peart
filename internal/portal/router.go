@@ -105,7 +105,18 @@ var ErrDuplicateRoute = errors.New("portal: route pattern registered more than o
 // Build validates every registration this Router has accumulated and, only if all of them are
 // valid and none collide, wires them into a fresh *http.ServeMux and returns it. Every problem
 // found is reported together, joined into one error, rather than stopping at the first.
-func (rt *Router) Build() (*http.ServeMux, error) {
+//
+// inner, if non-nil, wraps each individual registered handler, applied AFTER the Authorization
+// context is attached (withAuthorization runs outermost, inner second, the real handler
+// innermost). This is deliberately not "wrap the whole *http.ServeMux this returns from outside":
+// AuthorizationFromContext only ever sees the value withAuthorization set on the request it was
+// actually called with, and a request passed to a *http.ServeMux is never the same request object
+// any per-route context injection inside that mux later constructs -- context flows down through a
+// call chain, never back up to a caller that already dispatched into it. AccessLog is exactly the
+// middleware this matters for: pass it here, not in an outer Chain, or its own "authorization"
+// field always reads the zero value. SecurityHeaders, CSRF and Recover need no per-route data and
+// belong in an outer Chain wrapping the *http.ServeMux this returns, same as before.
+func (rt *Router) Build(inner Middleware) (*http.ServeMux, error) {
 	var problems []error
 
 	seen := make(map[string]bool, len(rt.registrations))
@@ -124,7 +135,11 @@ func (rt *Router) Build() (*http.ServeMux, error) {
 
 	mux := http.NewServeMux()
 	for _, r := range rt.registrations {
-		mux.Handle(r.pattern, withAuthorization(r.authz, r.handler))
+		h := r.handler
+		if inner != nil {
+			h = inner(h)
+		}
+		mux.Handle(r.pattern, withAuthorization(r.authz, h))
 	}
 	return mux, nil
 }
