@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/mentesan/peart/internal/httpapi"
+	"github.com/mentesan/peart/internal/portal"
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -198,6 +199,22 @@ func TestRealSpecHasNoBlockingDivergence(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	code := runSpecDiff(httpapi.AllRoutePatterns(), specRoutes, false, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("spec-diff found blocking divergence:\n%s", errOut.String())
+	}
+}
+
+// TestRealPortalSpecHasNoBlockingDivergence is TestRealSpecHasNoBlockingDivergence's counterpart
+// for the portal surface, task 8.12's own acceptance criterion: "spec-diff cobre as duas
+// superfícies sem divergência."
+func TestRealPortalSpecHasNoBlockingDivergence(t *testing.T) {
+	specRoutes, err := loadSpecRoutes(filepath.Join("..", "..", "api", "openapi-portal.yaml"))
+	if err != nil {
+		t.Fatalf("loadSpecRoutes: %v", err)
+	}
+
+	var out, errOut bytes.Buffer
+	code := runSpecDiff(portal.AllRoutePatterns(), specRoutes, false, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("spec-diff found blocking divergence:\n%s", errOut.String())
 	}

@@ -341,6 +341,11 @@ var _ auth.AccountStore = (*Store)(nil)
 // master identity ADR 0009 requires; internal/portal's login reads it back the same way it was
 // written, so this struct is not introducing a new gap, only reading the existing one honestly. See
 // TestGetPortalCredentialReturnsSecretAsStored.
+//
+// DisplayName and Locale were left out of task 6.2's original scope ("nothing display-oriented")
+// because login and Authenticate never needed them; task 8.12 added them once GET /auth/session
+// needed to answer with more than an account identifier, and both columns already existed on
+// user_account for every account kind, so this is an additive read, not a new column.
 type PortalCredential struct {
 	UserID        string
 	ClientID      string
@@ -348,11 +353,16 @@ type PortalCredential struct {
 	TOTPEnabled   bool
 	TOTPSecretEnc []byte
 	IsActive      bool
+	DisplayName   string
+	Locale        string
 }
 
 func scanPortalCredential(row *sql.Row) (PortalCredential, error) {
 	var c PortalCredential
-	err := row.Scan(&c.UserID, &c.ClientID, &c.PasswordHash, &c.TOTPEnabled, &c.TOTPSecretEnc, &c.IsActive)
+	err := row.Scan(
+		&c.UserID, &c.ClientID, &c.PasswordHash, &c.TOTPEnabled, &c.TOTPSecretEnc, &c.IsActive,
+		&c.DisplayName, &c.Locale,
+	)
 	if err != nil {
 		return PortalCredential{}, wrapNotFound(err)
 	}
@@ -365,7 +375,7 @@ func scanPortalCredential(row *sql.Row) (PortalCredential, error) {
 // GetAccount must never expose to a caller listing or displaying accounts.
 func (s *Store) GetPortalCredential(ctx context.Context, email string) (PortalCredential, error) {
 	c, err := scanPortalCredential(s.db.QueryRowContext(ctx, `
-		SELECT id, client_id, password_hash, totp_enabled, totp_secret_enc, is_active
+		SELECT id, client_id, password_hash, totp_enabled, totp_secret_enc, is_active, display_name, locale
 		FROM user_account WHERE email = ? AND kind = 'client'`, email))
 	if err != nil {
 		return PortalCredential{}, fmt.Errorf("store: get portal credential: %w", err)
@@ -378,7 +388,7 @@ func (s *Store) GetPortalCredential(ctx context.Context, email string) (PortalCr
 // client_id every scoped query after it requires, since a session row itself carries only user_id.
 func (s *Store) GetPortalCredentialByID(ctx context.Context, userID string) (PortalCredential, error) {
 	c, err := scanPortalCredential(s.db.QueryRowContext(ctx, `
-		SELECT id, client_id, password_hash, totp_enabled, totp_secret_enc, is_active
+		SELECT id, client_id, password_hash, totp_enabled, totp_secret_enc, is_active, display_name, locale
 		FROM user_account WHERE id = ? AND kind = 'client'`, userID))
 	if err != nil {
 		return PortalCredential{}, fmt.Errorf("store: get portal credential %s: %w", userID, err)

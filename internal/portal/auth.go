@@ -59,11 +59,15 @@ func NewAuthService(
 	return &AuthService{store: sessionStore, checker: checker, attempts: attempts, signer: signer, timeouts: timeouts}
 }
 
-// LoginResult is what Login and CompleteTOTP return: either a ready-to-send session Cookie, or,
-// when the account has TOTP enabled, a ChallengeID the caller must present to CompleteTOTP next.
-// Exactly one of the two is ever set.
+// LoginResult is what Login and CompleteTOTP return: either a ready-to-send session Cookie plus the
+// Actor it belongs to, or, when the account has TOTP enabled, a ChallengeID the caller must present
+// to CompleteTOTP next. Exactly one of Cookie and ChallengeID is ever set; Actor is only meaningful
+// alongside Cookie. Actor rides along here, rather than requiring a second Authenticate call, so
+// POST /auth/totp's handler (task 8.12) can answer with a full PortalSession -- display name,
+// client name, expiry -- from the same round trip that established the session.
 type LoginResult struct {
 	Cookie       *http.Cookie
+	Actor        Actor
 	ChallengeID  string
 	TOTPRequired bool
 }
@@ -115,7 +119,7 @@ func (a *AuthService) Login(
 	if cred.TOTPEnabled {
 		return LoginResult{ChallengeID: a.signer.Issue(email, now), TOTPRequired: true}, nil
 	}
-	return a.establishSession(ctx, cred.UserID, ip, userAgent, now)
+	return a.establishSession(ctx, cred, ip, userAgent, now)
 }
 
 // CompleteTOTP verifies challengeID and code -- api/openapi-portal.yaml's /auth/totp -- and returns
@@ -147,22 +151,29 @@ func (a *AuthService) CompleteTOTP(
 		return LoginResult{}, ErrInvalidChallenge
 	}
 
-	return a.establishSession(ctx, cred.UserID, ip, userAgent, now)
+	return a.establishSession(ctx, cred, ip, userAgent, now)
 }
 
 func (a *AuthService) establishSession(
-	ctx context.Context, userID, ip, userAgent string, now time.Time,
+	ctx context.Context, cred store.PortalCredential, ip, userAgent string, now time.Time,
 ) (LoginResult, error) {
-	rec, token, err := a.store.CreateSession(ctx, userID, auth.SurfacePortal, ip, userAgent, now, a.timeouts)
+	rec, token, err := a.store.CreateSession(ctx, cred.UserID, auth.SurfacePortal, ip, userAgent, now, a.timeouts)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("portal: establish session: %w", err)
 	}
 	a.audit(ctx, store.AuditEventInput{
-		Surface: store.AuditSurfacePortal, ActorUserID: &userID, ActorKind: store.AuditActorClient,
-		Action: "portal.login", SubjectType: "user_account", SubjectID: userID,
+		Surface: store.AuditSurfacePortal, ActorUserID: &cred.UserID, ActorKind: store.AuditActorClient,
+		Action: "portal.login", SubjectType: "user_account", SubjectID: cred.UserID,
 		Result: store.AuditResultSuccess, IP: ip, UserAgent: userAgent,
 	})
-	return LoginResult{Cookie: auth.NewSessionCookie(auth.SurfacePortal, token, rec.ExpiresAt)}, nil
+	actor := Actor{
+		UserID: cred.UserID, ClientID: cred.ClientID,
+		DisplayName: cred.DisplayName, Locale: cred.Locale, ExpiresAt: rec.ExpiresAt,
+	}
+	return LoginResult{
+		Cookie: auth.NewSessionCookie(auth.SurfacePortal, token, rec.ExpiresAt),
+		Actor:  actor,
+	}, nil
 }
 
 // Actor is the authenticated client account behind a valid portal session: enough to scope every
@@ -170,9 +181,18 @@ func (a *AuthService) establishSession(
 // Cliente vinculado à conta." A session row itself carries only a user id, so Authenticate resolves
 // ClientID via GetPortalCredentialByID on every call, not something a later task should have to
 // duplicate.
+//
+// DisplayName, Locale and ExpiresAt were left off Actor by task 6.2's original scope, which had no
+// caller that needed them; task 8.12 added them once GET /auth/session needed to answer with more
+// than an account identifier. Both Authenticate and establishSession already have the PortalCredential
+// and, respectively, the auth.SessionRecord these come from in scope, so carrying them onto Actor
+// costs no extra query -- cheaper than a second GetPortalCredentialByID from the handler.
 type Actor struct {
-	UserID   string
-	ClientID string
+	UserID      string
+	ClientID    string
+	DisplayName string
+	Locale      string
+	ExpiresAt   time.Time
 }
 
 // ErrNoSession means r carries no valid portal session: no cookie, an unknown token, or a session
@@ -210,7 +230,10 @@ func (a *AuthService) Authenticate(ctx context.Context, r *http.Request, now tim
 	if err := a.store.TouchSession(ctx, rec.ID, now); err != nil {
 		return Actor{}, fmt.Errorf("portal: authenticate: %w", err)
 	}
-	return Actor{UserID: cred.UserID, ClientID: cred.ClientID}, nil
+	return Actor{
+		UserID: cred.UserID, ClientID: cred.ClientID,
+		DisplayName: cred.DisplayName, Locale: cred.Locale, ExpiresAt: rec.ExpiresAt,
+	}, nil
 }
 
 // Logout revokes r's portal session, if it has one -- api/openapi-portal.yaml's DELETE

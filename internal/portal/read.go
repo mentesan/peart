@@ -668,6 +668,24 @@ func (r *ReadService) listRetests(ctx context.Context, findingID string) ([]Port
 }
 
 // ---------------------------------------------------------------------------------------------
+// Session
+// ---------------------------------------------------------------------------------------------
+
+// GetClientName returns the display name of the client identified by clientID -- the one piece of
+// client-facing data GET /auth/session (task 8.12) needs that AuthService.Actor does not already
+// carry, since AuthService only ever reads user_account, never client. Not audited: reading the
+// name of your own client is not among docs/security.md section 9's minimum list of client access
+// events, unlike an engagement or a finding.
+func (r *ReadService) GetClientName(ctx context.Context, clientID string) (string, error) {
+	var name string
+	err := r.db.QueryRowContext(ctx, `SELECT display_name FROM client WHERE id = ?`, clientID).Scan(&name)
+	if err != nil {
+		return "", fmt.Errorf("portal: get client name %s: %w", clientID, wrapNotFound(err))
+	}
+	return name, nil
+}
+
+// ---------------------------------------------------------------------------------------------
 // Reports
 // ---------------------------------------------------------------------------------------------
 

@@ -405,6 +405,12 @@ func TestGetPortalCredentialReturnsSecretAsStored(t *testing.T) {
 	if !got.IsActive {
 		t.Error("IsActive = false, want true")
 	}
+	if got.DisplayName != "cred-1" {
+		t.Errorf("DisplayName = %q, want %q (insertRawPortalAccountWithCredential sets it to id)", got.DisplayName, "cred-1")
+	}
+	if got.Locale != "en" {
+		t.Errorf("Locale = %q, want the schema default %q", got.Locale, "en")
+	}
 }
 
 func TestGetPortalCredentialNotFound(t *testing.T) {
