@@ -208,7 +208,10 @@ A CSP proíbe `unsafe-inline` e `unsafe-eval`, o que é restrição de arquitetu
 | 8.8 | Fluxo de publicação | componente de publicação | Campos alterados exibidos após publicar |
 | 8.9 | Cobertura em massa | `web/coverage.html` e componentes | Informa escritas e preservadas; sem travar a tela |
 | 8.10 | Anotação de evidência | componente de canvas | Tarja marcada como redação, não como retângulo |
-| 8.11 | Páginas do portal | `web/portal/` | Nada compartilhado além dos tokens CSS |
+| 8.11 | Roteador e middleware do portal | `internal/portal/router.go`, `internal/portal/middleware.go` | Rota sem autorização declarada impede a inicialização; cópia própria, nunca import de `httpapi` |
+| 8.12 | Rotas HTTP do portal | `internal/portal/handlers*.go` | Toda rota do contrato responde; `spec-diff` cobre as duas superfícies sem divergência |
+| 8.13 | Processo servindo HTTP | `cmd/peart-portal/serve.go` | `peart-portal` escuta e responde `/healthz` de verdade, não só abre o banco |
+| 8.14 | Páginas do portal | `web/portal/` | Nada compartilhado além dos tokens CSS |
 
 ---
 
@@ -234,7 +237,7 @@ A CSP proíbe `unsafe-inline` e `unsafe-eval`, o que é restrição de arquitetu
 |---|---|---|
 | M1: regras em código | Domínio e persistência com teste verde, sem HTTP | 0 a 2 |
 | M2: primeira fatia vertical | Criar, publicar e ler um achado pela API | 3 a 5 |
-| M3: cliente enxerga | Portal exibindo achado publicado com rendition | 6 |
+| M3: cliente enxerga | Portal exibindo achado publicado com rendition | 6, 8 (8.11 a 8.14) |
 | M4: relatório sai | PDF, XLSX e kit gerados a partir de perfil | 7 |
 | M5: utilizável | Engajamento real de ponta a ponta pela interface | 8 a 9 |
 

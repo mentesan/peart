@@ -1009,7 +1009,7 @@ Contexto: `docs/adr/0014-frontend-lit-sem-build.md`
 > Documente como rodar localmente e marque os testes para que possam ser pulados quando não houver
 > Chromium disponível.
 
-### 8.6 a 8.11 Páginas
+### 8.6 a 8.10 Páginas
 
 Contexto: `docs/ux-flows.md`, `api/openapi.yaml`, `web/js/base.js`
 
@@ -1026,6 +1026,100 @@ Contexto: `docs/ux-flows.md`, `api/openapi.yaml`, `web/js/base.js`
 > importa, então use chaves estáveis e atualize apenas o que mudou.
 >
 > Acrescente o teste de navegador correspondente na mesma tarefa.
+
+### 8.11 Roteador e middleware do portal
+
+Contexto: `docs/adr/0007-separacao-das-superficies-http.md`, `internal/httpapi/router.go`,
+`internal/httpapi/middleware.go`
+
+> Tarefa 8.11 do plano. A fase 6 construiu a camada de serviço do portal (`AuthService`,
+> `ReadService`), mas nenhuma delas está alcançável por HTTP: não existe roteador, nem middleware,
+> nem verificação de autorização declarada para a superfície do portal. Esta tarefa fecha essa
+> lacuna, antes de qualquer rota de negócio, do mesmo jeito que a 5.1 veio antes da primeira rota
+> interna.
+>
+> Implemente `internal/portal/router.go` sobre `net/http.ServeMux`, com o mesmo requisito da 5.1:
+> toda rota registrada declara explicitamente sua exigência de autenticação (as rotas de login e
+> `/healthz` são as únicas exceções), e uma rota sem declaração impede a construção do roteador,
+> verificado no boot. Escreva o teste que prova isso.
+>
+> Implemente `internal/portal/middleware.go` com cabeçalhos de segurança, CSRF, limitação de taxa,
+> auditoria de acesso e recuperação de panic — equivalentes aos de `internal/httpapi/middleware.go`,
+> mas como código próprio do pacote `portal`. **Não extraia um pacote compartilhado entre `portal` e
+> `httpapi` para isso.** O ADR 0007 já pesou essa troca e aceitou o custo: "dois roteadores, dois
+> conjuntos de middleware e uma disciplina permanente de não compartilhar handlers", porque uma
+> dependência compartilhada nesse ponto é exatamente o tipo de acoplamento que a separação de
+> superfícies existe para evitar. `internal/portal` continua sem importar `internal/httpapi`.
+>
+> O middleware de autenticação chama `AuthService.Authenticate` e injeta o `Actor` no contexto da
+> requisição para as rotas seguintes consumirem. Esta tarefa não implementa handler de negócio
+> nenhum: o roteador pode nascer sem nenhuma rota registrada além de `/healthz`, e o teste de boot é
+> o critério de aceite.
+
+### 8.12 Rotas HTTP do portal
+
+Contexto: `api/openapi-portal.yaml`, `internal/portal/auth.go`, `internal/portal/read.go`,
+`internal/portal/download.go`
+
+> Tarefa 8.12 do plano. Ligue cada rota do contrato a um handler fino sobre o roteador da tarefa
+> 8.11 e os serviços já existentes e testados (`AuthService`, `ReadService`). A lógica pesada já
+> está pronta; esta tarefa decodifica requisição, chama o serviço, codifica resposta no formato do
+> contrato e mapeia erro para `Problem`.
+>
+> Cubra as onze rotas de `api/openapi-portal.yaml`: `/healthz`, `/auth/login`, `/auth/totp`,
+> `/auth/session` (GET e DELETE), `/engagements`, `/engagements/{id}`,
+> `/engagements/{id}/findings`, `/findings/{id}`, `/evidence/{renditionId}`,
+> `/engagements/{id}/reports`, `/reports/{id}/download`.
+>
+> Estenda o `spec-diff` da tarefa 5.11 para cobrir também `api/openapi-portal.yaml` contra o
+> roteador do portal, se ainda não cobrir. Rota registrada e ausente da spec, rota na spec e não
+> registrada, e método diferente, tudo isso já tem que falhar o `make check` para as duas
+> superfícies, não só para a interna.
+>
+> Teste de autorização por rota: sem sessão, cada rota protegida devolve o mesmo erro que uma rota
+> inexistente devolveria, nunca uma distinção que confirme que a rota existe.
+
+### 8.13 Processo servindo HTTP
+
+Contexto: `cmd/peart-portal/serve.go`, `cmd/peart/serve.go` (equivalente na superfície interna, se
+existir)
+
+> Tarefa 8.13 do plano. `runServe` hoje abre o banco e bloqueia em `ctx.Done()`; ele nunca chama
+> `http.ListenAndServe`. Ligue o roteador e a cadeia de middleware das tarefas 8.11 e 8.12 a um
+> `http.Server` de verdade, com desligamento gracioso no cancelamento do contexto.
+>
+> Teste de integração: subir o processo, fazer uma requisição HTTP real a `/healthz` e a uma rota
+> protegida sem sessão, conferir os códigos de resposta, e confirmar que o cancelamento do contexto
+> encerra o listener em vez de deixá-lo pendurado.
+
+### 8.14 Páginas do portal
+
+Contexto: `docs/ux-flows.md` seção 9, `api/openapi-portal.yaml`, `docs/adr/0007-*.md`,
+`docs/adr/0014-frontend-lit-sem-build.md`
+
+> Tarefa 8.14 do plano. Implemente a interface do portal do cliente, sobre as rotas das tarefas
+> 8.11 a 8.13, seguindo os seis passos de `docs/ux-flows.md` seção 9: autenticação com segundo
+> fator opcional, lista de engajamentos com contagem por severidade, engajamento com escopo, ativos
+> e achados filtráveis por severidade, classe e estado de verificação, detalhe do achado com
+> evidências e histórico de retestes, indicador neutro para achado em revisão, e aba de relatórios
+> com hash de cada arquivo.
+>
+> `web/portal/` é uma árvore independente de `web/`: vendorização própria do Lit, elemento-base
+> próprio, mapa de importação próprio e um cliente de API novo escrito contra
+> `api/openapi-portal.yaml`, nunca reaproveitando `web/js/api.js`. O critério de aceite da tarefa —
+> "nada compartilhado além dos tokens CSS" — é literal, não uma meta aproximada.
+>
+> Siga a seção "o que não acontece" da 9: o portal não mostra rascunho, campo interno, identidade de
+> quem edita, lista de campos alterados, nem evidência original — só as renditions já com a redação
+> aplicada. Nenhuma ação de escrita existe nesta interface.
+>
+> O erro de acessar engajamento de outro cliente é "não encontrado", nunca "proibido", em toda
+> página que leia por identificador.
+>
+> Acrescente o teste de navegador correspondente na mesma tarefa. Como `internal/webtest.App`
+> hoje sobe apenas o roteador da superfície interna, esta tarefa também precisa de um harness
+> equivalente para o portal — decida se ele nasce dentro de `internal/webtest` ou como pacote
+> próprio, e diga o motivo da escolha.
 
 ---
 
