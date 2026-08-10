@@ -236,6 +236,33 @@ func clientIP(r *http.Request) string {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Session
+// ---------------------------------------------------------------------------------------------
+
+// SessionActor resolves the caller's internal session, if any, into an Actor attached to the
+// request context (WithActor, actor.go) before running next -- the gap flagged since task 4.2,
+// closed here. It is applied globally, in Chain, not per route: a request with no session, an
+// unknown token, or an expired one simply reaches next with no Actor attached, exactly as if this
+// middleware were not there at all. A Public route never needed one; an Authenticated or
+// RequireRole route's own requireRole call (actor.go) is what turns the absence into 401 or 403 --
+// this middleware only ever populates, it never itself refuses a request. See
+// internal/webtest/session.go's sessionBridge, the test-only version this makes real: that one
+// still exists because it also has to build synthetic sessions cmd/peart's login route now makes
+// unnecessary for a real server, only for a test harness driving a browser directly.
+func SessionActor(authSvc *AuthService) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			actor, err := authSvc.Authenticate(r.Context(), r, time.Now())
+			if err != nil {
+				next.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(WithActor(r.Context(), actor)))
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
 // Access log
 // ---------------------------------------------------------------------------------------------
 

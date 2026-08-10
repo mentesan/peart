@@ -457,3 +457,93 @@ func TestGetPortalCredentialByIDExcludesInternalAccounts(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
+
+// TestGetInternalCredentialRoundTrip covers task 9.9's own new read path: an active, fully
+// enrolled internal account's credential comes back with the fields AuthService.Login needs, byte
+// for byte.
+func TestGetInternalCredentialRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(
+		ctx, "alice@example.com", "Alice", domain.UserRoleAdmin, "placeholder", "t1", expiresAt,
+	)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	secret := []byte{0x01, 0x02, 0x03, 0xff}
+	if err := s.CompleteEnrollment(ctx, id, "t1", "argon2id$real-hash", secret, nil); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+
+	got, err := s.GetInternalCredential(ctx, "alice@example.com")
+	if err != nil {
+		t.Fatalf("GetInternalCredential: %v", err)
+	}
+	if got.UserID != id || got.Role != domain.UserRoleAdmin || got.PasswordHash != "argon2id$real-hash" {
+		t.Fatalf("got = %+v", got)
+	}
+	if !got.TOTPEnabled || !got.IsActive || got.DisplayName != "Alice" {
+		t.Errorf("got = %+v, want TOTPEnabled=true IsActive=true DisplayName=Alice", got)
+	}
+	if string(got.TOTPSecretEnc) != string(secret) {
+		t.Errorf("TOTPSecretEnc = %v, want %v (stored as-is, per the flagged encryption gap)", got.TOTPSecretEnc, secret)
+	}
+}
+
+func TestGetInternalCredentialUnknownEmail(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	if _, err := s.GetInternalCredential(ctx, "nobody@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestGetInternalCredentialExcludesPortalAccounts is GetInternalCredential's own belonging check:
+// a client-kind account sharing no email with any internal one must never be reachable through this
+// method, the same isolation GetPortalCredential's own exclusion test already proves in reverse.
+func TestGetInternalCredentialExcludesPortalAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	insertRawPortalAccountWithCredential(t, s, "portal-1", c.ID, "portal-only@example.com", "hash", false, nil, true)
+
+	if _, err := s.GetInternalCredential(ctx, "portal-only@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestGetInternalCredentialByIDRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(
+		ctx, "bob@example.com", "Bob", domain.UserRolePentester, "placeholder", "t2", expiresAt,
+	)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if err := s.CompleteEnrollment(ctx, id, "t2", "hash", []byte("secret"), nil); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+
+	got, err := s.GetInternalCredentialByID(ctx, id)
+	if err != nil {
+		t.Fatalf("GetInternalCredentialByID: %v", err)
+	}
+	if got.UserID != id || got.Role != domain.UserRolePentester || got.DisplayName != "Bob" {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+func TestGetInternalCredentialByIDExcludesPortalAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	insertRawPortalAccountWithCredential(t, s, "portal-2", c.ID, "portal2@example.com", "hash", false, nil, true)
+
+	if _, err := s.GetInternalCredentialByID(ctx, "portal-2"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}

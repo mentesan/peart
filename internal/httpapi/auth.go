@@ -1,0 +1,502 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// InternalSessionStore is what this file's login and session handling need from persistence:
+// looking up an internal account's credential, creating and validating its session, checking
+// engagement membership for the Actor a successful authentication produces, and recording the one
+// write docs/security.md section 9 allows alongside it, the audit event. *store.Store implements
+// it; the interface itself is what keeps every other write method *store.Store carries structurally
+// unreachable through a value of this type, the same discipline internal/portal.PortalSessionStore
+// already established for the portal's own equivalent.
+type InternalSessionStore interface {
+	GetInternalCredential(ctx context.Context, email string) (store.InternalCredential, error)
+	GetInternalCredentialByID(ctx context.Context, userID string) (store.InternalCredential, error)
+	CreateSession(
+		ctx context.Context, userID string, surface auth.Surface, ip, userAgent string,
+		now time.Time, timeouts auth.Timeouts,
+	) (auth.SessionRecord, string, error)
+	GetSessionByTokenHash(ctx context.Context, tokenHash string, surface auth.Surface) (auth.SessionRecord, error)
+	TouchSession(ctx context.Context, id string, lastSeenAt time.Time) error
+	RevokeSession(ctx context.Context, id string, revokedAt time.Time) error
+	IsEngagementMember(ctx context.Context, engagementID, userID string) (bool, error)
+	RecordAuditEvent(ctx context.Context, in store.AuditEventInput) (store.AuditEvent, error)
+}
+
+var _ InternalSessionStore = (*store.Store)(nil)
+
+// ---------------------------------------------------------------------------------------------
+// Challenge (login -> TOTP handoff)
+// ---------------------------------------------------------------------------------------------
+
+// ChallengeTTL is how long a TOTP challenge stays redeemable after a correct password: long enough
+// to type a six digit code, short enough that a challenge sitting in a browser tab or a proxy log
+// is not a standing risk. Identical to internal/portal's own ChallengeTTL, on purpose -- the two
+// surfaces share nothing in code, but there is no reason for an operator to see a different wait
+// tolerance on one than the other.
+const ChallengeTTL = 5 * time.Minute
+
+// ChallengeSigner issues and verifies the challenge_id POST /auth/login and POST /auth/totp
+// exchange between them: proof that a password already checked out, for an account whose second
+// factor -- TOTP is mandatory for every active internal account, migrations/0001_init.sql's own
+// CHECK -- is still pending. This is internal/httpapi's own copy of internal/portal's
+// ChallengeSigner (challenge.go there): task 9.9's own instruction is to mirror the portal's design
+// without importing its package, the same "cópia própria, nunca import de httpapi" docs/security.md
+// section 3.1 already requires in the other direction.
+//
+// It is never persisted, in memory or in the database, and key is generated fresh every time the
+// process starts: a challenge in flight when the process restarts is lost, and the person logs in
+// again, the same tradeoff internal/auth's own InMemoryAttemptTracker takes for lockout state.
+type ChallengeSigner struct {
+	key []byte
+}
+
+// NewChallengeSigner returns a ChallengeSigner with a fresh, random 256 bit key from crypto/rand.
+func NewChallengeSigner() (*ChallengeSigner, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("httpapi: new challenge signer: %w", err)
+	}
+	return &ChallengeSigner{key: key}, nil
+}
+
+// Issue returns a challenge_id proving subject's password already checked out, redeemable until now
+// plus ChallengeTTL. subject is the login's own email, never re-looked-up by id: the challenge is
+// opaque to the client either way, and using email avoids a second store method just to translate a
+// user id back to the email GetInternalCredential already takes.
+func (c *ChallengeSigner) Issue(subject string, now time.Time) string {
+	payload := subject + "|" + strconv.FormatInt(now.Add(ChallengeTTL).Unix(), 10)
+	mac := hmac.New(sha256.New, c.key)
+	_, _ = mac.Write([]byte(payload)) // hash.Hash.Write never returns an error, per its own doc comment.
+	return base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// ErrInvalidChallenge means challengeID does not verify: malformed, wrong signature or expired. One
+// error for all three, the same "usuário inexistente e senha incorreta" indistinguishability
+// docs/security.md section 3.2 requires of login itself -- a caller probing challenge_id values
+// learns nothing about which part was wrong.
+var ErrInvalidChallenge = errors.New("httpapi: invalid or expired challenge")
+
+// Verify returns the subject a valid, unexpired challengeID was issued for.
+func (c *ChallengeSigner) Verify(challengeID string, now time.Time) (subject string, err error) {
+	encodedPayload, encodedSig, ok := strings.Cut(challengeID, ".")
+	if !ok {
+		return "", ErrInvalidChallenge
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(encodedPayload)
+	if err != nil {
+		return "", ErrInvalidChallenge
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(encodedSig)
+	if err != nil {
+		return "", ErrInvalidChallenge
+	}
+
+	mac := hmac.New(sha256.New, c.key)
+	_, _ = mac.Write(payload)
+	if !hmac.Equal(sig, mac.Sum(nil)) {
+		return "", ErrInvalidChallenge
+	}
+
+	subject, expiresField, ok := strings.Cut(string(payload), "|")
+	if !ok {
+		return "", ErrInvalidChallenge
+	}
+	expiresUnix, err := strconv.ParseInt(expiresField, 10, 64)
+	if err != nil {
+		return "", ErrInvalidChallenge
+	}
+	if !now.Before(time.Unix(expiresUnix, 0)) {
+		return "", ErrInvalidChallenge
+	}
+	return subject, nil
+}
+
+// ---------------------------------------------------------------------------------------------
+// AuthService
+// ---------------------------------------------------------------------------------------------
+
+// AuthService implements the internal surface's own login, mandatory second factor, session
+// validation and logout -- the gap flagged since task 4.2, closed here rather than left for
+// whichever task first stood up cmd/peart serve, since standing that up with no way to authenticate
+// anyone would not be a real entrypoint. Every call below threads auth.SurfaceInternal through
+// itself rather than taking it as a parameter, so an internal session can never be created against,
+// or validated against, the portal's own cookie name and path.
+type AuthService struct {
+	store    InternalSessionStore
+	checker  *auth.CredentialChecker
+	attempts *auth.InMemoryAttemptTracker
+	signer   *ChallengeSigner
+	timeouts auth.Timeouts
+}
+
+// NewAuthService returns an AuthService ready to use. checker, attempts and signer are constructed
+// once by the caller and passed in: no hidden mutable global state, the same discipline each of
+// their own doc comments requires.
+func NewAuthService(
+	sessionStore InternalSessionStore, checker *auth.CredentialChecker, attempts *auth.InMemoryAttemptTracker,
+	signer *ChallengeSigner, timeouts auth.Timeouts,
+) *AuthService {
+	return &AuthService{store: sessionStore, checker: checker, attempts: attempts, signer: signer, timeouts: timeouts}
+}
+
+// LoginResult is what Login and CompleteTOTP return: either a ready-to-send session Cookie plus the
+// Actor it belongs to, or a ChallengeID the caller must present to CompleteTOTP next. Exactly one of
+// Cookie and ChallengeID is ever set; Actor is only meaningful alongside Cookie. TOTPRequired is
+// true on every successful password check against an active internal account -- see
+// store.InternalCredential's own doc comment on why that is never actually optional here, unlike
+// the portal's identically-shaped LoginResult.
+type LoginResult struct {
+	Cookie       *http.Cookie
+	Actor        Actor
+	ChallengeID  string
+	TOTPRequired bool
+}
+
+// ErrLocked means the account or the origin IP is within its progressive lockout window
+// (docs/security.md section 3.2) and the attempt was refused without touching the password at all.
+var ErrLocked = errors.New("httpapi: too many attempts, try again later")
+
+func attemptKeys(email, ip string) (accountKey, originKey string) {
+	return "account:" + email, "origin:" + ip
+}
+
+// Login verifies email and password and either returns a session Cookie directly (an account
+// without TOTP enabled, which no active internal account is, per store.InternalCredential's own
+// doc comment -- this branch exists for the same reason every other caller in this codebase checks
+// a fact instead of trusting a constraint it did not just read) or a ChallengeID for CompleteTOTP.
+// Every failure path -- no such account, wrong password, a deactivated account -- returns the same
+// auth.ErrInvalidCredentials docs/security.md section 3.2 requires, and does the same amount of
+// work through auth.CredentialChecker regardless of which one actually happened.
+func (a *AuthService) Login(
+	ctx context.Context, email, password, ip, userAgent string, now time.Time,
+) (LoginResult, error) {
+	accountKey, originKey := attemptKeys(email, ip)
+	if a.attempts.IsLocked(accountKey, now) || a.attempts.IsLocked(originKey, now) {
+		return LoginResult{}, ErrLocked
+	}
+
+	cred, err := a.store.GetInternalCredential(ctx, email)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return LoginResult{}, fmt.Errorf("httpapi: login: %w", err)
+	}
+	// A deactivated account is folded into "does not exist" for the credential check itself, so a
+	// correct password against a deactivated account costs the same work and returns the same error
+	// as a wrong password: docs/security.md section 3.2's indistinguishability, extended to account
+	// state, not only account existence.
+	accountUsable := err == nil && cred.IsActive
+
+	if checkErr := a.checker.Check(password, accountUsable, cred.PasswordHash); checkErr != nil {
+		a.attempts.RecordFailure(accountKey, now)
+		a.attempts.RecordFailure(originKey, now)
+		a.audit(ctx, store.AuditEventInput{
+			Surface: store.AuditSurfaceInternal, ActorKind: store.AuditActorInternal,
+			Action: "internal.login", SubjectType: "user_account", SubjectID: cred.UserID,
+			Result: store.AuditResultDenied, IP: ip, UserAgent: userAgent,
+		})
+		return LoginResult{}, auth.ErrInvalidCredentials
+	}
+	a.attempts.RecordSuccess(accountKey)
+	a.attempts.RecordSuccess(originKey)
+
+	if cred.TOTPEnabled {
+		return LoginResult{ChallengeID: a.signer.Issue(email, now), TOTPRequired: true}, nil
+	}
+	return a.establishSession(ctx, cred, ip, userAgent, now)
+}
+
+// CompleteTOTP verifies challengeID and code -- POST /auth/totp -- and returns a session Cookie.
+// Every failure -- an expired or forged challenge, an account that stopped being usable between the
+// two steps, a wrong code -- returns the same ErrInvalidChallenge: a caller probing this endpoint
+// against a stolen challenge_id learns nothing about which part was wrong, the same reasoning
+// ChallengeSigner's own doc comment gives for challenge_id itself.
+//
+// Recovery codes are deliberately not accepted here: api/openapi.yaml's own schema allows one, but
+// consuming one requires reading and rewriting recovery_code rows this package has no store method
+// for yet (only the enrollment-time insert exists, internal/store/account.go's own
+// CompleteEnrollment). Left as a known gap for whoever adds that store support, not silently
+// dropped: task 9.9's own scope is login, TOTP and session.
+func (a *AuthService) CompleteTOTP(
+	ctx context.Context, challengeID, code, ip, userAgent string, now time.Time,
+) (LoginResult, error) {
+	email, err := a.signer.Verify(challengeID, now)
+	if err != nil {
+		return LoginResult{}, ErrInvalidChallenge
+	}
+
+	cred, err := a.store.GetInternalCredential(ctx, email)
+	if err != nil || !cred.IsActive || !cred.TOTPEnabled {
+		return LoginResult{}, ErrInvalidChallenge
+	}
+
+	// TOTPSecretEnc is read as stored, per internal/store/account.go's own already-flagged gap: not
+	// actually encrypted yet (CreateInternalAccount's own doc comment).
+	if _, ok := auth.VerifyTOTP(cred.TOTPSecretEnc, code, now, 0); !ok {
+		a.audit(ctx, store.AuditEventInput{
+			Surface: store.AuditSurfaceInternal, ActorKind: store.AuditActorInternal,
+			Action: "internal.login_totp", SubjectType: "user_account", SubjectID: cred.UserID,
+			Result: store.AuditResultDenied, IP: ip, UserAgent: userAgent,
+		})
+		return LoginResult{}, ErrInvalidChallenge
+	}
+
+	return a.establishSession(ctx, cred, ip, userAgent, now)
+}
+
+func (a *AuthService) establishSession(
+	ctx context.Context, cred store.InternalCredential, ip, userAgent string, now time.Time,
+) (LoginResult, error) {
+	rec, token, err := a.store.CreateSession(ctx, cred.UserID, auth.SurfaceInternal, ip, userAgent, now, a.timeouts)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("httpapi: establish session: %w", err)
+	}
+	a.audit(ctx, store.AuditEventInput{
+		Surface: store.AuditSurfaceInternal, ActorUserID: &cred.UserID, ActorKind: store.AuditActorInternal,
+		Action: "internal.login", SubjectType: "user_account", SubjectID: cred.UserID,
+		Result: store.AuditResultSuccess, IP: ip, UserAgent: userAgent,
+	})
+	actor := Actor{
+		UserID: cred.UserID, Role: cred.Role, DisplayName: cred.DisplayName, Locale: cred.Locale,
+		ExpiresAt:          rec.ExpiresAt,
+		IsEngagementMember: a.membershipFunc(cred.UserID),
+	}
+	return LoginResult{
+		Cookie: auth.NewSessionCookie(auth.SurfaceInternal, token, rec.ExpiresAt),
+		Actor:  actor,
+	}, nil
+}
+
+// membershipFunc closes over userID so an Actor's own IsEngagementMember never needs its caller to
+// pass a user id back in: Actor.CanSeeEngagement (actor.go) calls it with only the engagement id.
+func (a *AuthService) membershipFunc(userID string) func(context.Context, string) (bool, error) {
+	return func(ctx context.Context, engagementID string) (bool, error) {
+		return a.store.IsEngagementMember(ctx, engagementID, userID)
+	}
+}
+
+// ErrNoSession means r carries no valid internal session: no cookie, an unknown token, or a session
+// that failed auth.SessionRecord.IsValid (revoked, expired, or idle past the inactivity timeout).
+// One error for all of them: the difference is not this package's to expose any more than
+// ErrInvalidCredentials distinguishes "no such account" from "wrong password."
+var ErrNoSession = errors.New("httpapi: no valid session")
+
+// Authenticate resolves r's internal session cookie to an Actor, touching last_seen_at on success --
+// docs/security.md section 3.3's sliding inactivity timeout -- and refusing with ErrNoSession
+// otherwise. SessionActor (middleware.go) calls this for every request; GET /auth/session's own
+// handler reads the Actor it left in context, the same way every other route in this package does.
+func (a *AuthService) Authenticate(ctx context.Context, r *http.Request, now time.Time) (Actor, error) {
+	token, err := auth.SessionTokenFromRequest(r, auth.SurfaceInternal)
+	if err != nil {
+		return Actor{}, ErrNoSession
+	}
+
+	rec, err := a.store.GetSessionByTokenHash(ctx, auth.HashSessionToken(token), auth.SurfaceInternal)
+	if err != nil {
+		return Actor{}, ErrNoSession
+	}
+	if !rec.IsValid(now, a.timeouts) {
+		return Actor{}, ErrNoSession
+	}
+
+	cred, err := a.store.GetInternalCredentialByID(ctx, rec.UserID)
+	if err != nil {
+		return Actor{}, ErrNoSession
+	}
+	if !cred.IsActive {
+		return Actor{}, ErrNoSession
+	}
+
+	if err := a.store.TouchSession(ctx, rec.ID, now); err != nil {
+		return Actor{}, fmt.Errorf("httpapi: authenticate: %w", err)
+	}
+	return Actor{
+		UserID: cred.UserID, Role: cred.Role, DisplayName: cred.DisplayName, Locale: cred.Locale,
+		ExpiresAt:          rec.ExpiresAt,
+		IsEngagementMember: a.membershipFunc(cred.UserID),
+	}, nil
+}
+
+// Logout revokes r's internal session, if it has one -- DELETE /auth/session. It is idempotent by
+// design: no cookie, an unknown token, or a session already revoked all succeed silently, the same
+// way RevokeSession itself does, so a client that calls logout twice, or after its session already
+// expired, never sees an error for it.
+func (a *AuthService) Logout(ctx context.Context, r *http.Request, ip, userAgent string, now time.Time) error {
+	token, err := auth.SessionTokenFromRequest(r, auth.SurfaceInternal)
+	if err != nil {
+		return nil
+	}
+
+	rec, err := a.store.GetSessionByTokenHash(ctx, auth.HashSessionToken(token), auth.SurfaceInternal)
+	if err != nil {
+		return nil
+	}
+
+	if err := a.store.RevokeSession(ctx, rec.ID, now); err != nil {
+		return fmt.Errorf("httpapi: logout: %w", err)
+	}
+	a.audit(ctx, store.AuditEventInput{
+		Surface: store.AuditSurfaceInternal, ActorUserID: &rec.UserID, ActorKind: store.AuditActorInternal,
+		Action: "internal.logout", SubjectType: "user_account", SubjectID: rec.UserID,
+		Result: store.AuditResultSuccess, IP: ip, UserAgent: userAgent,
+	})
+	return nil
+}
+
+// audit records in, discarding its own error: an audit write that failed after the security
+// decision it documents already succeeded or failed is a logging problem, not a reason to change
+// that decision or fail the request a second time over it. CLAUDE.md's own rule against a silent
+// `_` still applies -- this comment is the justification, not the discard itself.
+func (a *AuthService) audit(ctx context.Context, in store.AuditEventInput) {
+	_, _ = a.store.RecordAuditEvent(ctx, in)
+}
+
+// ---------------------------------------------------------------------------------------------
+// HTTP routes
+// ---------------------------------------------------------------------------------------------
+
+// RegisterAuthRoutes registers every route under /auth against authSvc: api/openapi.yaml's
+// POST /auth/login, POST /auth/totp, GET /auth/session and DELETE /auth/session. Login and TOTP
+// completion are each rate limited per client IP -- docs/security.md section 11's "limitação de
+// taxa nas rotas de autenticação" -- on top of the account/origin lockout AuthService already
+// enforces itself: two independent defenses against two different costs, a flood of requests
+// regardless of target, and repeated guesses against one account.
+func RegisterAuthRoutes(r *Router, authSvc *AuthService) {
+	loginLimiter := NewRateLimiter(10, time.Minute)
+	totpLimiter := NewRateLimiter(10, time.Minute)
+
+	r.Handle("POST /auth/login", Public(), loginLimiter.Middleware(loginHandler(authSvc)))
+	r.Handle("POST /auth/totp", Public(), totpLimiter.Middleware(totpHandler(authSvc)))
+	r.Handle("GET /auth/session", Authenticated(), getSessionHandler())
+	// DELETE /auth/session is declared Public(), not Authenticated(): AuthService.Logout is
+	// deliberately idempotent for a request with no cookie, an unknown token, or an already-revoked
+	// session -- the contract documents only "204 Session terminated", no 401 -- so gating it behind
+	// Authenticated() would turn an already-logged-out client's second call into a failure the
+	// contract never promised.
+	r.Handle("DELETE /auth/session", Public(), logoutHandler(authSvc))
+}
+
+type loginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type loginResponse struct {
+	TOTPRequired bool   `json:"totp_required"`
+	ChallengeID  string `json:"challenge_id,omitempty"`
+}
+
+// loginHandler is POST /auth/login: api/openapi.yaml's own response only ever carries
+// totp_required and, when true, challenge_id -- never the full Session, even on the rare success
+// path that skips TOTP. A caller learns the rest from GET /auth/session, once the Set-Cookie header
+// this handler writes on that path is attached to the next request.
+func loginHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body loginRequest
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, Unauthorized("invalid request body"))
+			return
+		}
+
+		result, err := authSvc.Login(r.Context(), body.Email, body.Password, clientIP(r), r.UserAgent(), time.Now())
+		switch {
+		case err == nil:
+			if result.Cookie != nil {
+				http.SetCookie(w, result.Cookie)
+			}
+			writeJSON(w, http.StatusOK, loginResponse{TOTPRequired: result.TOTPRequired, ChallengeID: result.ChallengeID})
+		case errors.Is(err, ErrLocked):
+			WriteProblem(w, TooManyRequests("too many attempts, try again later"))
+		case errors.Is(err, auth.ErrInvalidCredentials):
+			WriteProblem(w, Unauthorized("invalid email or password"))
+		default:
+			WriteProblem(w, InternalError(r.Context(), err))
+		}
+	}
+}
+
+type totpRequest struct {
+	ChallengeID string `json:"challenge_id"`
+	Code        string `json:"code"`
+}
+
+// totpHandler is POST /auth/totp: on success it answers with the full Session, unlike /auth/login,
+// since this is the step that actually establishes the session for a mandatory-TOTP account.
+func totpHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body totpRequest
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, Unauthorized("invalid request body"))
+			return
+		}
+
+		result, err := authSvc.CompleteTOTP(r.Context(), body.ChallengeID, body.Code, clientIP(r), r.UserAgent(), time.Now())
+		if err != nil {
+			if errors.Is(err, ErrInvalidChallenge) {
+				WriteProblem(w, Unauthorized("invalid or expired challenge"))
+				return
+			}
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		http.SetCookie(w, result.Cookie)
+		writeSession(w, result.Actor)
+	}
+}
+
+// getSessionHandler is GET /auth/session, reached only once SessionActor has already resolved the
+// caller's Actor -- requireRole (actor.go) is what turns a missing one into 401, the same
+// declare-then-enforce split every other route in this package already uses.
+func getSessionHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		writeSession(w, actor)
+	}
+}
+
+type sessionResponse struct {
+	UserID      string    `json:"user_id"`
+	DisplayName string    `json:"display_name"`
+	Role        string    `json:"role"`
+	Locale      string    `json:"locale"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+
+// writeSession writes the Session response body, shared by the two routes that ever answer with
+// one: POST /auth/totp on success, and GET /auth/session.
+func writeSession(w http.ResponseWriter, actor Actor) {
+	writeJSON(w, http.StatusOK, sessionResponse{
+		UserID: actor.UserID, DisplayName: actor.DisplayName, Role: string(actor.Role),
+		Locale: actor.Locale, ExpiresAt: actor.ExpiresAt,
+	})
+}
+
+// logoutHandler is DELETE /auth/session: always 204, per AuthService.Logout's own idempotency.
+func logoutHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := authSvc.Logout(r.Context(), r, clientIP(r), r.UserAgent(), time.Now()); err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

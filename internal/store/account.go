@@ -331,6 +331,67 @@ func (s *Store) ResetSecondFactor(ctx context.Context, userID, newTokenHash stri
 
 var _ auth.AccountStore = (*Store)(nil)
 
+// InternalCredential is the subset of an internal-kind user_account row login needs: enough to
+// verify a password and a TOTP code, and nothing display-oriented beyond what GET /auth/session
+// (api/openapi.yaml's Session schema) itself answers with. Mirrors PortalCredential exactly, one
+// scan below, for the same reason that one is not merged with GetAccount: login needs a password
+// hash and a TOTP secret GetAccount must never expose to a caller listing or displaying accounts.
+//
+// TOTPEnabled is true for every active internal account without exception --
+// migrations/0001_init.sql's own CHECK enforces it (`kind = 'client' OR totp_enabled = 1 OR
+// is_active = 0`) -- but AuthService.Login still branches on it explicitly rather than assuming the
+// invariant, the same way every other caller in this codebase checks a fact instead of trusting a
+// constraint it did not just read.
+type InternalCredential struct {
+	UserID        string
+	Role          domain.UserRole
+	PasswordHash  string
+	TOTPEnabled   bool
+	TOTPSecretEnc []byte
+	IsActive      bool
+	DisplayName   string
+	Locale        string
+}
+
+func scanInternalCredential(row *sql.Row) (InternalCredential, error) {
+	var c InternalCredential
+	var role string
+	err := row.Scan(
+		&c.UserID, &role, &c.PasswordHash, &c.TOTPEnabled, &c.TOTPSecretEnc, &c.IsActive,
+		&c.DisplayName, &c.Locale,
+	)
+	if err != nil {
+		return InternalCredential{}, wrapNotFound(err)
+	}
+	c.Role = domain.UserRole(role)
+	return c, nil
+}
+
+// GetInternalCredential returns the credential of the internal-kind account identified by email, or
+// ErrNotFound if none exists.
+func (s *Store) GetInternalCredential(ctx context.Context, email string) (InternalCredential, error) {
+	c, err := scanInternalCredential(s.db.QueryRowContext(ctx, `
+		SELECT id, role, password_hash, totp_enabled, totp_secret_enc, is_active, display_name, locale
+		FROM user_account WHERE email = ? AND kind = 'internal'`, email))
+	if err != nil {
+		return InternalCredential{}, fmt.Errorf("store: get internal credential: %w", err)
+	}
+	return c, nil
+}
+
+// GetInternalCredentialByID is GetInternalCredential's counterpart keyed by id: what
+// internal/httpapi.AuthService.Authenticate needs to resolve a session's user_id back to a role and
+// display name, since a session row itself carries only user_id.
+func (s *Store) GetInternalCredentialByID(ctx context.Context, userID string) (InternalCredential, error) {
+	c, err := scanInternalCredential(s.db.QueryRowContext(ctx, `
+		SELECT id, role, password_hash, totp_enabled, totp_secret_enc, is_active, display_name, locale
+		FROM user_account WHERE id = ? AND kind = 'internal'`, userID))
+	if err != nil {
+		return InternalCredential{}, fmt.Errorf("store: get internal credential %s: %w", userID, err)
+	}
+	return c, nil
+}
+
 // PortalCredential is the subset of a client-kind user_account row task 6.2's login needs: enough
 // to verify a password and, if enabled, a TOTP code, and nothing display-oriented -- no locale, no
 // last_login_at. ClientID is what every subsequent portal query scopes by, per docs/security.md

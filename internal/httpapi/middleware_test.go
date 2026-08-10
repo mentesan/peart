@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/domain"
 )
 
 func okHandler(w http.ResponseWriter, r *http.Request) {
@@ -347,4 +350,111 @@ func TestChainRecoverCatchesPanicFromInnerMiddleware(t *testing.T) {
 			t.Fatalf("status = %d, want 500", rec.Code)
 		}
 	})
+}
+
+// ---------------------------------------------------------------------------------------------
+// Session
+// ---------------------------------------------------------------------------------------------
+
+// echoActorHandler writes "actor" if SessionActor attached one to the request context, "none"
+// otherwise -- enough for these tests to observe what the middleware did without a real route.
+func echoActorHandler(w http.ResponseWriter, r *http.Request) {
+	if _, ok := ActorFromContext(r.Context()); ok {
+		_, _ = w.Write([]byte("actor"))
+		return
+	}
+	_, _ = w.Write([]byte("none"))
+}
+
+func TestSessionActorAttachesActorForAValidSessionCookie(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	authSvc := newTestAuthService(st)
+	now := time.Now()
+
+	login, err := authSvc.Login(t.Context(), "alice@example.com", testPassword, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	code := auth.GenerateTOTP(secret, now)
+	result, err := authSvc.CompleteTOTP(t.Context(), login.ChallengeID, code, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("CompleteTOTP: %v", err)
+	}
+
+	handler := SessionActor(authSvc)(http.HandlerFunc(echoActorHandler))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.AddCookie(result.Cookie)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Body.String() != "actor" {
+		t.Errorf("body = %q, want %q", rec.Body.String(), "actor")
+	}
+}
+
+// TestSessionActorPassesThroughSilentlyWithNoValidSession is the middleware's own core contract:
+// it never itself refuses a request, whatever the reason a session did not resolve -- no cookie,
+// an unknown token, or one belonging to the wrong surface. requireRole (actor.go), reached later in
+// the chain a real route builds, is what turns the absence into a 401 for a route that needed one.
+func TestSessionActorPassesThroughSilentlyWithNoValidSession(t *testing.T) {
+	st := newTestStore(t)
+	authSvc := newTestAuthService(st)
+	handler := SessionActor(authSvc)(http.HandlerFunc(echoActorHandler))
+
+	tests := []struct {
+		name   string
+		cookie *http.Cookie
+	}{
+		{"no cookie at all", nil},
+		{"unknown token", &http.Cookie{Name: "peart_session", Value: "not-a-real-token"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			if tt.cookie != nil {
+				req.AddCookie(tt.cookie)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200 (SessionActor itself never refuses)", rec.Code)
+			}
+			if rec.Body.String() != "none" {
+				t.Errorf("body = %q, want %q", rec.Body.String(), "none")
+			}
+		})
+	}
+}
+
+// TestSessionActorIntegratesWithRequireRole is the end-to-end proof: a route declared
+// Authenticated(), reached with no session, is refused by requireRole precisely because
+// SessionActor left no Actor in context -- the two are designed to compose, not tested only in
+// isolation from each other.
+func TestSessionActorIntegratesWithRequireRole(t *testing.T) {
+	st := newTestStore(t)
+	authSvc := newTestAuthService(st)
+
+	r := NewRouter()
+	r.HandleFunc("GET /whoami", Authenticated(), func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := requireRole(r); !ok {
+			WriteProblem(w, Unauthorized("authentication required"))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux, err := r.Build()
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	handler := SessionActor(authSvc)(mux)
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/whoami", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401 with no session", rec.Code)
+	}
 }
