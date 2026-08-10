@@ -44,7 +44,7 @@ func TestGenerateXLSXHeadersAndRows(t *testing.T) {
 		}
 	}
 
-	wantRow1 := []string{"2026-001-01", "SQLi", "vulnerability", "critical", "high", "open"}
+	wantRow1 := []string{"2026-001-01", "SQLi", "Vulnerability", "Critical", "High", "Open"}
 	for i, want := range wantRow1 {
 		cell, _ := excelize.CoordinatesToCellName(i+1, 2)
 		got, err := f.GetCellValue(findingsSheetName, cell)

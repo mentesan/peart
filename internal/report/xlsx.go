@@ -11,11 +11,17 @@ import (
 const findingsSheetName = "Findings"
 
 // xlsxHeaders is xlsxRowValues' own column order, named once so the two never drift apart.
-func xlsxHeaders(groupByAsset bool) []string {
+func xlsxHeaders(groupByAsset bool, labels Labels) []string {
 	if groupByAsset {
-		return []string{"ID", "Asset", "Title", "Class", "Severity", "Severity Adjusted", "Verification"}
+		return []string{
+			labels.ColumnID, labels.ColumnAsset, labels.ColumnTitle, labels.ColumnClass,
+			labels.ColumnSeverity, labels.ColumnSeverityAdjusted, labels.ColumnVerification,
+		}
 	}
-	return []string{"ID", "Title", "Class", "Severity", "Severity Adjusted", "Verification"}
+	return []string{
+		labels.ColumnID, labels.ColumnTitle, labels.ColumnClass,
+		labels.ColumnSeverity, labels.ColumnSeverityAdjusted, labels.ColumnVerification,
+	}
 }
 
 // GenerateXLSX renders doc's findings matrix into a single-sheet XLSX workbook, docs/prd.md section
@@ -41,15 +47,16 @@ func GenerateXLSX(doc Document) ([]byte, error) {
 		return nil, fmt.Errorf("report: rename xlsx sheet: %w", err)
 	}
 	sheet = findingsSheetName
+	labels := ResolveLabels(doc.Locale)
 
-	if err := writeXLSXRow(f, sheet, 1, xlsxHeaders(doc.GroupByAsset)); err != nil {
+	if err := writeXLSXRow(f, sheet, 1, xlsxHeaders(doc.GroupByAsset, labels)); err != nil {
 		return nil, err
 	}
 
 	row := 2
 	for _, group := range doc.AssetGroups {
 		for _, m := range group.Matrix {
-			if err := writeXLSXRow(f, sheet, row, xlsxRowValues(doc.GroupByAsset, group.Asset.Name, m)); err != nil {
+			if err := writeXLSXRow(f, sheet, row, xlsxRowValues(doc.GroupByAsset, group.Asset.Name, m, labels)); err != nil {
 				return nil, err
 			}
 			row++
@@ -65,15 +72,17 @@ func GenerateXLSX(doc Document) ([]byte, error) {
 
 // xlsxRowValues is xlsxHeaders' own column order, one MatrixRow at a time. SeverityAdjusted is
 // empty, not "<nil>" or similar, when the finding's severity was never adjusted.
-func xlsxRowValues(groupByAsset bool, assetName string, m MatrixRow) []string {
+func xlsxRowValues(groupByAsset bool, assetName string, m MatrixRow, labels Labels) []string {
 	adjusted := ""
 	if m.SeverityAdjusted != nil {
-		adjusted = *m.SeverityAdjusted
+		adjusted = labels.SeverityLabel(*m.SeverityAdjusted)
 	}
+	class, severity := labels.ClassLabel(m.Class), labels.SeverityLabel(m.Severity)
+	verification := labels.VerificationLabel(m.VerificationStatus)
 	if groupByAsset {
-		return []string{m.DisplayID, assetName, m.Title, m.Class, m.Severity, adjusted, m.VerificationStatus}
+		return []string{m.DisplayID, assetName, m.Title, class, severity, adjusted, verification}
 	}
-	return []string{m.DisplayID, m.Title, m.Class, m.Severity, adjusted, m.VerificationStatus}
+	return []string{m.DisplayID, m.Title, class, severity, adjusted, verification}
 }
 
 // writeXLSXRow writes values across row, starting at column 1, applying both of GenerateXLSX's own

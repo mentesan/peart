@@ -1,0 +1,212 @@
+package report
+
+import "github.com/mentesan/peart/internal/domain"
+
+// Labels is the report's own translation catalogue: section titles, table headers and the
+// severity/class/verification/disposition/coverage captions every writer (html.go, markdown.go,
+// xlsx.go) places on the page. docs/prd.md section 16 calls this catalogue independent of the
+// interface one (internal/i18n): its language is resolved once, from Document.Locale --
+// Engagement.ReportLocale, overridable per ReportProfile.Locale, resolveLocale in model.go -- and
+// never from a session, a request header or anything the pentester's own interface happens to be
+// set to. This package does not import internal/i18n, and nothing in internal/i18n imports this
+// package; see internal/i18n/doc.go for why the two must never be confused.
+//
+// The manual assembly kit (GenerateKit, markdown.go) is deliberately not translated: it is a
+// drafting aid for the pentester's own working copy, not one of docs/prd.md section 12's three
+// delivered report formats, and its labels stay in the source language of the code that emits
+// them.
+type Labels struct {
+	SectionEngagement       string
+	SubsectionAssets        string
+	SectionScopeMethodology string
+	SectionFindingsMatrix   string
+	SectionFindingsDetail   string
+	SectionCoverage         string
+	SectionConclusion       string
+
+	ColumnStart, ColumnEnd, ColumnTestWindow, ColumnSourceIPs string
+
+	ColumnID, ColumnAsset, ColumnTitle              string
+	ColumnClass, ColumnSeverity, ColumnVerification string
+	ColumnSeverityAdjusted                          string
+
+	ColumnCategory, ColumnTestCase, ColumnStatus, ColumnReason, ColumnStatusCounts string
+
+	HeadingExecutiveSummary, HeadingTechnicalDescription, HeadingRecommendation string
+	HeadingSeverityAdjustment, HeadingDefenseNote, HeadingImpactDeepening       string
+	HeadingChainNote                                                            string
+
+	RemediationDuePrefix, DispositionPrefix string
+
+	Class              map[domain.FindingClass]string
+	Severity           map[domain.Severity]string
+	VerificationStatus map[domain.VerificationStatus]string
+	Disposition        map[domain.Disposition]string
+	CoverageStatus     map[domain.CoverageStatus]string
+}
+
+// reportDefaultLocale is this catalogue's own default and fallback, matching the interface
+// catalogue's default (docs/prd.md section 16, "idioma padrão inglês") -- the two happen to agree,
+// not because one derives from the other.
+const reportDefaultLocale = "en"
+
+// reportCatalogues holds every locale this package ships a full Labels value for. Unlike the
+// interface catalogue (internal/i18n), a report locale is never partially translated from a
+// versioned JSON file a translator PRs in: docs/prd.md section 16 draws that "arquivo versionado,
+// PR de tradução" requirement around the interface catalogue specifically, and every key here is a
+// compiled Go value this package's own tests already prove complete for every locale in this map.
+var reportCatalogues = map[string]Labels{
+	reportDefaultLocale: enLabels,
+	"pt-BR":             ptBRLabels,
+}
+
+// ResolveLabels returns locale's own Labels, falling back to English (reportDefaultLocale) for any
+// locale this package does not ship a full catalogue for -- the same "chave ausente cai para o
+// inglês" fallback docs/prd.md section 16 states for the interface catalogue, applied here at the
+// whole-catalogue level since a report locale is never partially translated.
+func ResolveLabels(locale string) Labels {
+	if l, ok := reportCatalogues[locale]; ok {
+		return l
+	}
+	return enLabels
+}
+
+var enLabels = Labels{
+	SectionEngagement:       "Engagement",
+	SubsectionAssets:        "Assets",
+	SectionScopeMethodology: "Scope and methodology",
+	SectionFindingsMatrix:   "Findings matrix",
+	SectionFindingsDetail:   "Findings",
+	SectionCoverage:         "Coverage",
+	SectionConclusion:       "Conclusion",
+
+	ColumnStart: "Start", ColumnEnd: "End", ColumnTestWindow: "Test window", ColumnSourceIPs: "Source IPs",
+
+	ColumnID: "ID", ColumnAsset: "Asset", ColumnTitle: "Title",
+	ColumnClass: "Class", ColumnSeverity: "Severity", ColumnVerification: "Verification",
+	ColumnSeverityAdjusted: "Severity Adjusted",
+
+	ColumnCategory: "Category", ColumnTestCase: "Test case", ColumnStatus: "Status",
+	ColumnReason: "Reason", ColumnStatusCounts: "Status counts",
+
+	HeadingExecutiveSummary: "Executive summary", HeadingTechnicalDescription: "Technical description",
+	HeadingRecommendation: "Recommendation", HeadingSeverityAdjustment: "Severity adjustment",
+	HeadingDefenseNote: "Defense note", HeadingImpactDeepening: "Impact deepening", HeadingChainNote: "Chain note",
+
+	RemediationDuePrefix: "Remediation due", DispositionPrefix: "Disposition",
+
+	Class: map[domain.FindingClass]string{
+		domain.FindingClassVulnerability: "Vulnerability",
+		domain.FindingClassObservation:   "Observation",
+		domain.FindingClassDefect:        "Defect",
+	},
+	Severity: map[domain.Severity]string{
+		domain.SeverityCritical: "Critical", domain.SeverityHigh: "High", domain.SeverityMedium: "Medium",
+		domain.SeverityLow: "Low", domain.SeverityInfo: "Info",
+	},
+	VerificationStatus: map[domain.VerificationStatus]string{
+		domain.VerificationOpen: "Open", domain.VerificationPartiallyFixed: "Partially fixed",
+		domain.VerificationFixed: "Fixed", domain.VerificationReopened: "Reopened",
+	},
+	Disposition: map[domain.Disposition]string{
+		domain.DispositionNone: "None", domain.DispositionRiskAccepted: "Risk accepted",
+		domain.DispositionFalsePositive: "False positive", domain.DispositionOutOfScope: "Out of scope",
+	},
+	CoverageStatus: map[domain.CoverageStatus]string{
+		domain.CoverageTestedNoFinding: "Tested, no finding", domain.CoverageTestedWithFinding: "Tested, with finding",
+		domain.CoverageNotTested: "Not tested", domain.CoverageNotApplicable: "Not applicable",
+	},
+}
+
+var ptBRLabels = Labels{
+	SectionEngagement:       "Engajamento",
+	SubsectionAssets:        "Ativos",
+	SectionScopeMethodology: "Escopo e metodologia",
+	SectionFindingsMatrix:   "Matriz de achados",
+	SectionFindingsDetail:   "Achados",
+	SectionCoverage:         "Cobertura",
+	SectionConclusion:       "Conclusão",
+
+	ColumnStart: "Início", ColumnEnd: "Fim", ColumnTestWindow: "Janela de teste", ColumnSourceIPs: "IPs de origem",
+
+	ColumnID: "ID", ColumnAsset: "Ativo", ColumnTitle: "Título",
+	ColumnClass: "Classe", ColumnSeverity: "Severidade", ColumnVerification: "Verificação",
+	ColumnSeverityAdjusted: "Severidade Ajustada",
+
+	ColumnCategory: "Categoria", ColumnTestCase: "Caso de teste", ColumnStatus: "Status",
+	ColumnReason: "Motivo", ColumnStatusCounts: "Contagem por status",
+
+	HeadingExecutiveSummary: "Resumo executivo", HeadingTechnicalDescription: "Descrição técnica",
+	HeadingRecommendation: "Recomendação", HeadingSeverityAdjustment: "Ajuste de severidade",
+	HeadingDefenseNote: "Nota de defesa", HeadingImpactDeepening: "Aprofundamento de impacto",
+	HeadingChainNote: "Nota de encadeamento",
+
+	RemediationDuePrefix: "Prazo de remediação", DispositionPrefix: "Disposição",
+
+	Class: map[domain.FindingClass]string{
+		domain.FindingClassVulnerability: "Vulnerabilidade",
+		domain.FindingClassObservation:   "Observação",
+		domain.FindingClassDefect:        "Defeito",
+	},
+	Severity: map[domain.Severity]string{
+		domain.SeverityCritical: "Crítica", domain.SeverityHigh: "Alta", domain.SeverityMedium: "Média",
+		domain.SeverityLow: "Baixa", domain.SeverityInfo: "Informativa",
+	},
+	VerificationStatus: map[domain.VerificationStatus]string{
+		domain.VerificationOpen: "Aberto", domain.VerificationPartiallyFixed: "Parcialmente corrigido",
+		domain.VerificationFixed: "Corrigido", domain.VerificationReopened: "Reaberto",
+	},
+	Disposition: map[domain.Disposition]string{
+		domain.DispositionNone: "Nenhuma", domain.DispositionRiskAccepted: "Risco aceito",
+		domain.DispositionFalsePositive: "Falso positivo", domain.DispositionOutOfScope: "Fora de escopo",
+	},
+	CoverageStatus: map[domain.CoverageStatus]string{
+		domain.CoverageTestedNoFinding: "Testado, sem achado", domain.CoverageTestedWithFinding: "Testado, com achado",
+		domain.CoverageNotTested: "Não testado", domain.CoverageNotApplicable: "Não aplicável",
+	},
+}
+
+// ClassLabel returns c's caption in l, or c itself when l.Class has no entry for it -- the same
+// fallback web/js/labels.js's own severityLabels() ?? pattern uses, so an enum value this
+// catalogue has not caught up with still renders as something, never a blank cell.
+func (l Labels) ClassLabel(c string) string {
+	if v, ok := l.Class[domain.FindingClass(c)]; ok {
+		return v
+	}
+	return c
+}
+
+// SeverityLabel returns s's caption in l, or s itself when unmapped.
+func (l Labels) SeverityLabel(s string) string {
+	if v, ok := l.Severity[domain.Severity(s)]; ok {
+		return v
+	}
+	return s
+}
+
+// VerificationLabel returns v's caption in l, or v itself when unmapped.
+func (l Labels) VerificationLabel(v string) string {
+	if lbl, ok := l.VerificationStatus[domain.VerificationStatus(v)]; ok {
+		return lbl
+	}
+	return v
+}
+
+// DispositionLabel returns d's caption in l, or d itself when unmapped. domain.DispositionNone's
+// own caption ("None" / "Nenhuma") is a real translation, not a special case: a writer that only
+// calls this when Disposition != "" (html.go and markdown.go both do, matching FindingDetail's own
+// convention that DispositionNone renders as no line at all) never reaches it.
+func (l Labels) DispositionLabel(d string) string {
+	if v, ok := l.Disposition[domain.Disposition(d)]; ok {
+		return v
+	}
+	return d
+}
+
+// CoverageStatusLabel returns s's caption in l, or s itself when unmapped.
+func (l Labels) CoverageStatusLabel(s string) string {
+	if v, ok := l.CoverageStatus[domain.CoverageStatus(s)]; ok {
+		return v
+	}
+	return s
+}

@@ -55,7 +55,7 @@ func TestGenerateMarkdownStructure(t *testing.T) {
 		"In scope: app.example.com.",
 		"## Findings matrix",
 		"| ID | Title | Class | Severity | Verification |",
-		"| 2026-001-01 | SQLi | vulnerability | critical → high | open |",
+		"| 2026-001-01 | SQLi | Vulnerability | Critical → High | Open |",
 		"## Findings",
 		"#### 2026-001-01 — SQLi",
 		"##### Executive summary",
@@ -63,7 +63,7 @@ func TestGenerateMarkdownStructure(t *testing.T) {
 		"##### Severity adjustment",
 		"Confirmed remote exploitation without authentication.",
 		"## Coverage",
-		"| auth | AUTH-01 | tested_with_finding | See 2026-001-01 |",
+		"| auth | AUTH-01 | Tested, with finding | See 2026-001-01 |",
 		"## Conclusion",
 		"Overall posture is acceptable.",
 	} {

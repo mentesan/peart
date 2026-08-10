@@ -25,27 +25,28 @@ import (
 // section, 4 for a finding's own heading).
 func GenerateMarkdown(doc Document) (string, error) {
 	var b strings.Builder
+	labels := ResolveLabels(doc.Locale)
 
 	if sectionActive(doc.Sections, SectionCover) {
 		writeMarkdownCover(&b, doc.Cover)
 	}
 	if sectionActive(doc.Sections, SectionEngagementInfo) {
-		writeMarkdownEngagementInfo(&b, doc.Cover)
+		writeMarkdownEngagementInfo(&b, doc.Cover, labels)
 	}
 	if sectionActive(doc.Sections, SectionScopeMethodology) {
-		writeMarkdownScopeMethodology(&b, doc)
+		writeMarkdownScopeMethodology(&b, doc, labels)
 	}
 	if sectionActive(doc.Sections, SectionFindingsMatrix) {
-		writeMarkdownFindingsMatrix(&b, doc)
+		writeMarkdownFindingsMatrix(&b, doc, labels)
 	}
 	if sectionActive(doc.Sections, SectionFindingsDetail) {
-		writeMarkdownFindingsDetail(&b, doc)
+		writeMarkdownFindingsDetail(&b, doc, labels)
 	}
 	if sectionActive(doc.Sections, SectionCoverageAnnex) {
-		writeMarkdownCoverageAnnex(&b, doc)
+		writeMarkdownCoverageAnnex(&b, doc, labels)
 	}
 	if sectionActive(doc.Sections, SectionConclusion) && doc.Conclusion != "" {
-		fmt.Fprintf(&b, "## Conclusion\n\n%s\n\n", doc.Conclusion)
+		fmt.Fprintf(&b, "## %s\n\n%s\n\n", labels.SectionConclusion, doc.Conclusion)
 	}
 
 	return b.String(), nil
@@ -59,72 +60,73 @@ func writeMarkdownCover(b *strings.Builder, c Cover) {
 	b.WriteString("\n")
 }
 
-func writeMarkdownEngagementInfo(b *strings.Builder, c Cover) {
-	b.WriteString("## Engagement\n\n")
-	fmt.Fprintf(b, "- Start: %s\n", derefString(c.StartsOn))
-	fmt.Fprintf(b, "- End: %s\n", derefString(c.EndsOn))
-	fmt.Fprintf(b, "- Test window: %s – %s (%s)\n", derefString(c.TestWindowStart), derefString(c.TestWindowEnd), c.Timezone)
-	fmt.Fprintf(b, "- Source IPs: %s\n\n", strings.Join(c.SourceIPs, " "))
+func writeMarkdownEngagementInfo(b *strings.Builder, c Cover, labels Labels) {
+	fmt.Fprintf(b, "## %s\n\n", labels.SectionEngagement)
+	fmt.Fprintf(b, "- %s: %s\n", labels.ColumnStart, derefString(c.StartsOn))
+	fmt.Fprintf(b, "- %s: %s\n", labels.ColumnEnd, derefString(c.EndsOn))
+	fmt.Fprintf(b, "- %s: %s – %s (%s)\n", labels.ColumnTestWindow, derefString(c.TestWindowStart), derefString(c.TestWindowEnd), c.Timezone)
+	fmt.Fprintf(b, "- %s: %s\n\n", labels.ColumnSourceIPs, strings.Join(c.SourceIPs, " "))
 
-	b.WriteString("### Assets\n\n")
+	fmt.Fprintf(b, "### %s\n\n", labels.SubsectionAssets)
 	for _, a := range c.Assets {
 		fmt.Fprintf(b, "- %s (%s)\n", a.Name, a.Kind)
 	}
 	b.WriteString("\n")
 }
 
-func writeMarkdownScopeMethodology(b *strings.Builder, doc Document) {
-	fmt.Fprintf(b, "## Scope and methodology\n\n%s\n\n%s\n\n", doc.ScopeText, doc.MethodologyText)
+func writeMarkdownScopeMethodology(b *strings.Builder, doc Document, labels Labels) {
+	fmt.Fprintf(b, "## %s\n\n%s\n\n%s\n\n", labels.SectionScopeMethodology, doc.ScopeText, doc.MethodologyText)
 }
 
-func writeMarkdownFindingsMatrix(b *strings.Builder, doc Document) {
-	b.WriteString("## Findings matrix\n\n")
+func writeMarkdownFindingsMatrix(b *strings.Builder, doc Document, labels Labels) {
+	fmt.Fprintf(b, "## %s\n\n", labels.SectionFindingsMatrix)
 	for _, group := range doc.AssetGroups {
 		if doc.GroupByAsset {
 			fmt.Fprintf(b, "### %s\n\n", group.Asset.Name)
 		}
-		b.WriteString("| ID | Title | Class | Severity | Verification |\n")
+		fmt.Fprintf(b, "| %s | %s | %s | %s | %s |\n",
+			labels.ColumnID, labels.ColumnTitle, labels.ColumnClass, labels.ColumnSeverity, labels.ColumnVerification)
 		b.WriteString("| --- | --- | --- | --- | --- |\n")
 		for _, m := range group.Matrix {
-			severity := m.Severity
+			severity := labels.SeverityLabel(m.Severity)
 			if m.SeverityAdjusted != nil {
-				severity = fmt.Sprintf("%s → %s", m.Severity, *m.SeverityAdjusted)
+				severity = fmt.Sprintf("%s → %s", severity, labels.SeverityLabel(*m.SeverityAdjusted))
 			}
 			fmt.Fprintf(b, "| %s | %s | %s | %s | %s |\n",
-				markdownTableCell(m.DisplayID), markdownTableCell(m.Title), markdownTableCell(m.Class),
-				markdownTableCell(severity), markdownTableCell(m.VerificationStatus))
+				markdownTableCell(m.DisplayID), markdownTableCell(m.Title), markdownTableCell(labels.ClassLabel(m.Class)),
+				markdownTableCell(severity), markdownTableCell(labels.VerificationLabel(m.VerificationStatus)))
 		}
 		b.WriteString("\n")
 	}
 }
 
-func writeMarkdownFindingsDetail(b *strings.Builder, doc Document) {
-	b.WriteString("## Findings\n\n")
+func writeMarkdownFindingsDetail(b *strings.Builder, doc Document, labels Labels) {
+	fmt.Fprintf(b, "## %s\n\n", labels.SectionFindingsDetail)
 	for _, group := range doc.AssetGroups {
 		if doc.GroupByAsset {
 			fmt.Fprintf(b, "### %s\n\n", group.Asset.Name)
 		}
 		for _, d := range group.Details {
-			writeMarkdownFindingDetail(b, d)
+			writeMarkdownFindingDetail(b, d, labels)
 		}
 	}
 }
 
-func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail) {
+func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail, labels Labels) {
 	fmt.Fprintf(b, "#### %s — %s\n\n", d.DisplayID, d.Title)
 
-	severity := d.Severity
+	severity := labels.SeverityLabel(d.Severity)
 	if d.SeverityAdjusted != nil {
-		severity = fmt.Sprintf("%s → %s", d.Severity, *d.SeverityAdjusted)
+		severity = fmt.Sprintf("%s → %s", severity, labels.SeverityLabel(*d.SeverityAdjusted))
 	}
-	fmt.Fprintf(b, "%s · %s · %s\n\n", d.Class, severity, d.VerificationStatus)
+	fmt.Fprintf(b, "%s · %s · %s\n\n", labels.ClassLabel(d.Class), severity, labels.VerificationLabel(d.VerificationStatus))
 
-	fmt.Fprintf(b, "##### Executive summary\n\n%s\n\n", d.ExecutiveSummary)
-	fmt.Fprintf(b, "##### Technical description\n\n%s\n\n", d.TechnicalDescription)
-	fmt.Fprintf(b, "##### Recommendation\n\n%s\n\n", d.Recommendation)
+	fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingExecutiveSummary, d.ExecutiveSummary)
+	fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingTechnicalDescription, d.TechnicalDescription)
+	fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingRecommendation, d.Recommendation)
 
 	if d.SeverityAdjustReason != "" {
-		fmt.Fprintf(b, "##### Severity adjustment\n\n%s\n\n", d.SeverityAdjustReason)
+		fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingSeverityAdjustment, d.SeverityAdjustReason)
 	}
 	if d.CVSSVector != nil {
 		b.WriteString("CVSS: " + *d.CVSSVector)
@@ -134,16 +136,16 @@ func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail) {
 		b.WriteString("\n\n")
 	}
 	if d.DefenseNote != "" {
-		fmt.Fprintf(b, "##### Defense note\n\n%s\n\n", d.DefenseNote)
+		fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingDefenseNote, d.DefenseNote)
 	}
 	if d.DeepeningImpact != "" {
-		fmt.Fprintf(b, "##### Impact deepening\n\n%s\n\n", d.DeepeningImpact)
+		fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingImpactDeepening, d.DeepeningImpact)
 	}
 	if d.ChainNote != "" {
-		fmt.Fprintf(b, "##### Chain note\n\n%s\n\n", d.ChainNote)
+		fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingChainNote, d.ChainNote)
 	}
 	if d.RemediationDueOn != nil {
-		fmt.Fprintf(b, "Remediation due %s\n\n", *d.RemediationDueOn)
+		fmt.Fprintf(b, "%s %s\n\n", labels.RemediationDuePrefix, *d.RemediationDueOn)
 	}
 	for _, m := range d.Mappings {
 		fmt.Fprintf(b, "- %s %s — %s\n", m.Taxonomy, m.Code, m.Label)
@@ -152,7 +154,7 @@ func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail) {
 		b.WriteString("\n")
 	}
 	if d.Disposition != "" {
-		b.WriteString("Disposition: " + d.Disposition)
+		b.WriteString(labels.DispositionPrefix + ": " + labels.DispositionLabel(d.Disposition))
 		if d.DispositionReason != "" {
 			b.WriteString(" — " + d.DispositionReason)
 		}
@@ -160,23 +162,23 @@ func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail) {
 	}
 }
 
-func writeMarkdownCoverageAnnex(b *strings.Builder, doc Document) {
-	b.WriteString("## Coverage\n\n")
+func writeMarkdownCoverageAnnex(b *strings.Builder, doc Document, labels Labels) {
+	fmt.Fprintf(b, "## %s\n\n", labels.SectionCoverage)
 	if len(doc.CoverageRows) > 0 {
-		b.WriteString("| Category | Test case | Status | Reason |\n")
+		fmt.Fprintf(b, "| %s | %s | %s | %s |\n", labels.ColumnCategory, labels.ColumnTestCase, labels.ColumnStatus, labels.ColumnReason)
 		b.WriteString("| --- | --- | --- | --- |\n")
 		for _, r := range doc.CoverageRows {
 			fmt.Fprintf(b, "| %s | %s | %s | %s |\n",
 				markdownTableCell(r.CategoryID), markdownTableCell(r.TestCaseCode),
-				markdownTableCell(r.Status), markdownTableCell(r.Reason))
+				markdownTableCell(labels.CoverageStatusLabel(r.Status)), markdownTableCell(r.Reason))
 		}
 		b.WriteString("\n")
 	}
 	if len(doc.CoverageCategorySummaries) > 0 {
-		b.WriteString("| Category | Status counts |\n")
+		fmt.Fprintf(b, "| %s | %s |\n", labels.ColumnCategory, labels.ColumnStatusCounts)
 		b.WriteString("| --- | --- |\n")
 		for _, s := range doc.CoverageCategorySummaries {
-			fmt.Fprintf(b, "| %s | %s |\n", markdownTableCell(s.CategoryID), markdownTableCell(formatStatusCounts(s.StatusCounts)))
+			fmt.Fprintf(b, "| %s | %s |\n", markdownTableCell(s.CategoryID), markdownTableCell(formatStatusCounts(s.StatusCounts, labels)))
 		}
 		b.WriteString("\n")
 	}
@@ -194,11 +196,11 @@ var coverageStatusOrder = []domain.CoverageStatus{
 
 // formatStatusCounts renders counts in coverageStatusOrder's fixed order, skipping any status this
 // category never saw rather than printing "status: 0".
-func formatStatusCounts(counts map[string]int) string {
+func formatStatusCounts(counts map[string]int, labels Labels) string {
 	parts := make([]string, 0, len(counts))
 	for _, status := range coverageStatusOrder {
 		if n, ok := counts[string(status)]; ok {
-			parts = append(parts, fmt.Sprintf("%s: %d", status, n))
+			parts = append(parts, fmt.Sprintf("%s: %d", labels.CoverageStatusLabel(string(status)), n))
 		}
 	}
 	return strings.Join(parts, ", ")

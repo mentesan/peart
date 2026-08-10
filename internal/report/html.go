@@ -74,6 +74,7 @@ func GenerateHTML(doc Document, evidence EvidencePaths) (string, error) {
 type pageView struct {
 	ProfileName, Locale, WatermarkText, ConfidentialityLabel string
 	ActiveSections                                           map[string]bool
+	Labels                                                   Labels
 
 	Cover coverView
 
@@ -171,9 +172,9 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 	return pageView{
 		ProfileName: doc.ProfileName, Locale: doc.Locale,
 		WatermarkText: doc.WatermarkText, ConfidentialityLabel: doc.ConfidentialityLabel,
-		ActiveSections: active,
-		Cover:          buildCoverView(doc.Cover),
-		ScopeText:      scopeHTML, MethodologyText: methodologyHTML,
+		ActiveSections: active, Labels: ResolveLabels(doc.Locale),
+		Cover:     buildCoverView(doc.Cover),
+		ScopeText: scopeHTML, MethodologyText: methodologyHTML,
 		GroupByAsset: doc.GroupByAsset, AssetGroups: groups,
 		Conclusion:                doc.Conclusion,
 		CoverageRows:              coverageRows,
@@ -465,14 +466,14 @@ const pageTemplateSource = `<!DOCTYPE html>
 
 {{if .Active "engagement_info"}}
 <section id="engagement-info">
-<h2>Engagement</h2>
+<h2>{{.Labels.SectionEngagement}}</h2>
 <table>
-<tr><th>Start</th><td>{{.Cover.StartsOn}}</td></tr>
-<tr><th>End</th><td>{{.Cover.EndsOn}}</td></tr>
-<tr><th>Test window</th><td>{{.Cover.TestWindowStart}} – {{.Cover.TestWindowEnd}} ({{.Cover.Timezone}})</td></tr>
-<tr><th>Source IPs</th><td>{{range .Cover.SourceIPs}}{{.}} {{end}}</td></tr>
+<tr><th>{{.Labels.ColumnStart}}</th><td>{{.Cover.StartsOn}}</td></tr>
+<tr><th>{{.Labels.ColumnEnd}}</th><td>{{.Cover.EndsOn}}</td></tr>
+<tr><th>{{.Labels.ColumnTestWindow}}</th><td>{{.Cover.TestWindowStart}} – {{.Cover.TestWindowEnd}} ({{.Cover.Timezone}})</td></tr>
+<tr><th>{{.Labels.ColumnSourceIPs}}</th><td>{{range .Cover.SourceIPs}}{{.}} {{end}}</td></tr>
 </table>
-<h3>Assets</h3>
+<h3>{{.Labels.SubsectionAssets}}</h3>
 <ul>
 {{range .Cover.Assets}}<li>{{.Name}} ({{.Kind}})</li>
 {{end}}</ul>
@@ -481,7 +482,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 
 {{if .Active "scope_methodology"}}
 <section id="scope-methodology">
-<h2>Scope and methodology</h2>
+<h2>{{.Labels.SectionScopeMethodology}}</h2>
 <div class="scope">{{.ScopeText}}</div>
 <div class="methodology">{{.MethodologyText}}</div>
 </section>
@@ -489,15 +490,15 @@ const pageTemplateSource = `<!DOCTYPE html>
 
 {{if .Active "findings_matrix"}}
 <section id="findings-matrix">
-<h2>Findings matrix</h2>
+<h2>{{.Labels.SectionFindingsMatrix}}</h2>
 {{range .AssetGroups}}
 {{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
 <table>
-<tr><th>ID</th><th>Title</th><th>Class</th><th>Severity</th><th>Verification</th></tr>
+<tr><th>{{$.Labels.ColumnID}}</th><th>{{$.Labels.ColumnTitle}}</th><th>{{$.Labels.ColumnClass}}</th><th>{{$.Labels.ColumnSeverity}}</th><th>{{$.Labels.ColumnVerification}}</th></tr>
 {{range .Matrix}}<tr>
-<td>{{.DisplayID}}</td><td>{{.Title}}</td><td>{{.Class}}</td>
-<td>{{.Severity}}{{if .SeverityAdjusted}} → {{.SeverityAdjusted}}{{end}}</td>
-<td>{{.VerificationStatus}}</td>
+<td>{{.DisplayID}}</td><td>{{.Title}}</td><td>{{$.Labels.ClassLabel .Class}}</td>
+<td>{{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}}</td>
+<td>{{$.Labels.VerificationLabel .VerificationStatus}}</td>
 </tr>
 {{end}}</table>
 {{end}}
@@ -506,29 +507,29 @@ const pageTemplateSource = `<!DOCTYPE html>
 
 {{if .Active "findings_detail"}}
 <section id="findings-detail">
-<h2>Findings</h2>
+<h2>{{.Labels.SectionFindingsDetail}}</h2>
 {{range .AssetGroups}}
 {{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
 {{range .Details}}
 <article id="finding-{{.DisplayID}}">
 <h4>{{.DisplayID}} — {{.Title}}</h4>
-<p>{{.Class}} · {{.Severity}}{{if .SeverityAdjusted}} → {{.SeverityAdjusted}}{{end}} · {{.VerificationStatus}}</p>
-<h5>Executive summary</h5>
+<p>{{$.Labels.ClassLabel .Class}} · {{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}} · {{$.Labels.VerificationLabel .VerificationStatus}}</p>
+<h5>{{$.Labels.HeadingExecutiveSummary}}</h5>
 {{.ExecutiveSummary}}
-<h5>Technical description</h5>
+<h5>{{$.Labels.HeadingTechnicalDescription}}</h5>
 {{.TechnicalDescription}}
-<h5>Recommendation</h5>
+<h5>{{$.Labels.HeadingRecommendation}}</h5>
 {{.Recommendation}}
-{{if .SeverityAdjustReason}}<h5>Severity adjustment</h5>{{.SeverityAdjustReason}}{{end}}
+{{if .SeverityAdjustReason}}<h5>{{$.Labels.HeadingSeverityAdjustment}}</h5>{{.SeverityAdjustReason}}{{end}}
 {{if .CVSSVector}}<p>CVSS: {{.CVSSVector}}{{if .CVSSScore}} ({{.CVSSScore}}){{end}}</p>{{end}}
-{{if .DefenseNote}}<h5>Defense note</h5>{{.DefenseNote}}{{end}}
-{{if .DeepeningImpact}}<h5>Impact deepening</h5>{{.DeepeningImpact}}{{end}}
-{{if .ChainNote}}<h5>Chain note</h5>{{.ChainNote}}{{end}}
-{{if .RemediationDueOn}}<p>Remediation due {{.RemediationDueOn}}</p>{{end}}
+{{if .DefenseNote}}<h5>{{$.Labels.HeadingDefenseNote}}</h5>{{.DefenseNote}}{{end}}
+{{if .DeepeningImpact}}<h5>{{$.Labels.HeadingImpactDeepening}}</h5>{{.DeepeningImpact}}{{end}}
+{{if .ChainNote}}<h5>{{$.Labels.HeadingChainNote}}</h5>{{.ChainNote}}{{end}}
+{{if .RemediationDueOn}}<p>{{$.Labels.RemediationDuePrefix}} {{.RemediationDueOn}}</p>{{end}}
 {{if .Mappings}}<ul class="mappings">
 {{range .Mappings}}<li>{{.Taxonomy}} {{.Code}} — {{.Label}}</li>
 {{end}}</ul>{{end}}
-{{if .Disposition}}<p>Disposition: {{.Disposition}}
+{{if .Disposition}}<p>{{$.Labels.DispositionPrefix}}: {{$.Labels.DispositionLabel .Disposition}}
 {{if .DispositionReason}} — {{.DispositionReason}}{{end}}</p>{{end}}
 </article>
 {{end}}
@@ -538,18 +539,18 @@ const pageTemplateSource = `<!DOCTYPE html>
 
 {{if .Active "coverage_annex"}}
 <section id="coverage-annex">
-<h2>Coverage</h2>
+<h2>{{.Labels.SectionCoverage}}</h2>
 {{if .CoverageRows}}<table>
-<tr><th>Category</th><th>Test case</th><th>Status</th><th>Reason</th></tr>
+<tr><th>{{$.Labels.ColumnCategory}}</th><th>{{$.Labels.ColumnTestCase}}</th><th>{{$.Labels.ColumnStatus}}</th><th>{{$.Labels.ColumnReason}}</th></tr>
 {{range .CoverageRows}}<tr>
-<td>{{.CategoryID}}</td><td>{{.TestCaseCode}}</td><td>{{.Status}}</td><td>{{.Reason}}</td>
+<td>{{.CategoryID}}</td><td>{{.TestCaseCode}}</td><td>{{$.Labels.CoverageStatusLabel .Status}}</td><td>{{.Reason}}</td>
 </tr>
 {{end}}</table>{{end}}
 {{if .CoverageCategorySummaries}}<table>
-<tr><th>Category</th><th>Status counts</th></tr>
+<tr><th>{{$.Labels.ColumnCategory}}</th><th>{{$.Labels.ColumnStatusCounts}}</th></tr>
 {{range .CoverageCategorySummaries}}<tr>
 <td>{{.CategoryID}}</td>
-<td>{{range $status, $count := .StatusCounts}}{{$status}}: {{$count}} {{end}}</td>
+<td>{{range $status, $count := .StatusCounts}}{{$.Labels.CoverageStatusLabel $status}}: {{$count}} {{end}}</td>
 </tr>
 {{end}}</table>{{end}}
 </section>
@@ -557,7 +558,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 
 {{if .Active "conclusion"}}
 <section id="conclusion">
-<h2>Conclusion</h2>
+<h2>{{.Labels.SectionConclusion}}</h2>
 <p>{{.Conclusion}}</p>
 </section>
 {{end}}
