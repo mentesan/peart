@@ -237,6 +237,16 @@ A CSP proíbe `unsafe-inline` e `unsafe-eval`, o que é restrição de arquitetu
 | 9.16 | Expurgo de engajamento | `internal/httpapi/engagement.go` | Após expurgo nenhuma consulta retorna dado do engajamento; auditoria registra a operação |
 | 9.17 | Completar autenticação da superfície interna | `internal/httpapi/auth.go` | Troca da própria senha exige a senha atual; reset por admin encerra as sessões existentes do usuário |
 | 9.18 | Download de relatório e leitura de auditoria | `internal/httpapi/reports.go`, `internal/httpapi/audit.go` | Download recusa relatório ainda não gerado; listagem de auditoria é paginada e só leitura |
+| 9.19 | Ajuste pontual de achado por HTTP | `internal/httpapi/finding.go` | `PUT/DELETE .../severity-adjustment`, `PUT .../mappings` e `GET /evidence/{id}/rendition` registrados |
+
+A 9.19 ficou de fora do levantamento que gerou a 9.12–9.18: `spec-diff` continua listando essas três
+rotas como não registradas depois da 9.15. `internal/httpapi/finding.go` já documenta duas delas como
+fora de escopo desde a tarefa 5.6: `findingPatch.applyTo` carrega `SeverityAdjusted` e `Mappings` do
+registro atual sem tocar no corpo da requisição, então hoje não existe nenhuma rota HTTP que grave
+esses dois campos num achado real (a cópia de item de biblioteca é o único caminho que os popula,
+indiretamente). `GET /evidence/{id}/rendition` também segue sem rota, documentado desde a tarefa 5.10.
+Nenhuma bloqueia a geração de relatório, mas "severidade autorada pelo pentester" — o mesmo princípio
+que já vale para cadeia de ataque — fica sem rota própria para achado avulso até a 9.19 existir.
 
 A 9.9 e a 9.10 existem porque nenhuma tarefa anterior fechou o gap aberto desde a 4.2:
 `internal/httpapi/actor.go` já documentava, desde então, "no session-to-request middleware exists

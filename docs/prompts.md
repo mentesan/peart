@@ -1340,6 +1340,22 @@ Contexto: `internal/httpapi/reports.go`, `internal/store/audit.go`, `internal/ht
 > ainda não é "gerado". `GET /audit-events` é paginado e só leitura — a auditoria continua
 > apenas-inserção (invariante 12 do `CLAUDE.md`), esta tarefa só lê o que já é gravado.
 
+### 9.19 Ajuste pontual de achado por HTTP
+
+Contexto: `internal/httpapi/finding.go`, `internal/store/finding.go`, `internal/httpapi/evidence.go`
+
+> Tarefa 9.19 do plano. Implemente `PUT`/`DELETE /findings/{id}/severity-adjustment`,
+> `PUT /findings/{id}/mappings` e `GET /evidence/{id}/rendition`.
+>
+> `internal/httpapi/finding.go` já documenta a lacuna desde a tarefa 5.6: `findingPatch.applyTo`
+> carrega `SeverityAdjusted` e `Mappings` do registro atual sem tocar no corpo da requisição, porque
+> nenhuma rota grava nenhum dos dois campos hoje. A cópia de item de biblioteca é o único caminho que
+> os popula, indiretamente, e só uma vez, na criação.
+>
+> A rota de rendition foi documentada como fora de escopo desde a tarefa 5.10, quando nenhum caminho
+> de publicação ainda gerava uma. Recusa clara quando a evidência não tem rendition ainda, em vez de
+> 404 indistinguível de "evidência não existe".
+
 ---
 
 ## Quando o agente propuser algo diferente do plano
