@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -142,4 +143,24 @@ func mustGetEventually(t *testing.T, client *http.Client, url string, wantStatus
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("GET %s never succeeded before the deadline: %v", url, lastErr)
+}
+
+func TestCmdServeFailsOnMissingConfigFile(t *testing.T) {
+	if code := cmdServe([]string{"-config", filepath.Join(t.TempDir(), "does-not-exist.yaml")}); code != 2 {
+		t.Fatalf("cmdServe: exit code %d, want 2", code)
+	}
+}
+
+// TestCmdServeFailsOnInvalidConfig confirms cmdServe actually calls Validate, not just Load: a
+// config file that parses fine but leaves a required field empty must still be refused before this
+// process ever tries to bind a socket.
+func TestCmdServeFailsOnInvalidConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	// Missing every required field; Load succeeds (it is well-formed YAML), Validate must not.
+	if err := os.WriteFile(path, []byte("db_path: /tmp/peart.db\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if code := cmdServe([]string{"-config", path}); code != 2 {
+		t.Fatalf("cmdServe: exit code %d, want 2", code)
+	}
 }

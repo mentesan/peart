@@ -6,7 +6,7 @@
 # Both cmd/peart and cmd/peart-portal read this same file (--config), matching
 # deploy/systemd/peart.service and peart-portal.service.
 
-# Paths PEART reads and writes. All four must already exist and be writable by the peart user,
+# Paths PEART reads and writes. All five must already exist and be writable by the peart user,
 # except master_key_path's own parent directory: internal/crypto.EnsureMasterIdentity creates the
 # key file itself, on first boot, if it is not already there.
 db_path: /var/lib/peart/db/peart.db
@@ -14,6 +14,7 @@ master_key_path: /etc/peart/master.key
 evidence_root: /var/lib/peart/evidence
 rendition_root: /var/lib/peart/renditions
 report_root: /var/lib/peart/reports
+logo_root: /var/lib/peart/logos
 
 # Listen addresses for the two HTTP surfaces (CLAUDE.md's own "dois binários, três processos com
 # sidecar"). Each binary only ever reads its own section.
@@ -30,11 +31,15 @@ portal:
 tls: true
 accept_insecure_http: false
 
-# The WeasyPrint rendering sidecar (render/app.py, deploy/systemd/peart-render.service). token is
-# the shared secret render/app.py itself reads from PEART_RENDER_TOKEN and checks against every
-# request's X-Peart-Token header; generate a real one (e.g. `openssl rand -hex 32`) and set the
-# same value in both places. CHANGE_ME below is a placeholder Validate refuses outright, not a
-# default this system will silently run with.
+# The WeasyPrint rendering sidecar (render/app.py, deploy/systemd/peart-render.service). base_url
+# below is the systemd/bare-metal default (deploy/systemd/peart-render.service's own
+# PEART_RENDER_HOST=127.0.0.1); a compose.yaml deployment needs http://peart-render:8090 instead,
+# the service name Docker's own DNS resolves on the shared network. token is the shared secret
+# render/app.py itself reads from PEART_RENDER_TOKEN and checks against every request's
+# X-Peart-Token header; generate a real one (e.g. `openssl rand -hex 32`) and set the same value in
+# both places -- or, for a compose deployment, set it once in .env, per compose.yaml's own comment.
+# CHANGE_ME below is a placeholder Validate refuses outright, not a default this system will
+# silently run with.
 render:
   base_url: "http://127.0.0.1:8090"
   token: "CHANGE_ME"

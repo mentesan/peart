@@ -1,0 +1,175 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/mentesan/peart/internal/store"
+)
+
+// backupFlags is the flag set shared by cmdBackup and cmdBackupRoundtrip: which database and which
+// two file roots to include, and where the installation's master key lives, so both commands
+// refuse to include it (store.Backup's own exclusion, applied here by naming the same path both
+// subcommands must be told about).
+type backupFlags struct {
+	dbPath, evidenceRoot, renditionRoot, masterKeyPath string
+}
+
+func registerBackupFlags(fs *flag.FlagSet) *backupFlags {
+	f := &backupFlags{}
+	fs.StringVar(&f.dbPath, "db", "", "path to the SQLite database (required)")
+	fs.StringVar(&f.evidenceRoot, "evidence-root", "", "directory holding evidence files, included in the backup if set")
+	fs.StringVar(&f.renditionRoot, "rendition-root", "",
+		"directory holding evidence renditions, included in the backup if set")
+	fs.StringVar(&f.masterKeyPath, "key", "",
+		"path to the master identity file, always excluded from the backup even if it lives under one of the roots above")
+	return f
+}
+
+// cmdBackup parses the backup subcommand's flags and writes one artifact into -out: a
+// gzip-compressed tar of a consistent VACUUM INTO database snapshot plus, when named, every file
+// under -evidence-root and -rendition-root, docs/security.md section 8's own required shape.
+func cmdBackup(args []string) int {
+	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	f := registerBackupFlags(fs)
+	out := fs.String("out", "", "directory to write the backup artifact into (required)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if f.dbPath == "" {
+		writeln(os.Stderr, "backup: -db is required")
+		return 2
+	}
+	if *out == "" {
+		writeln(os.Stderr, "backup: -out is required")
+		return 2
+	}
+
+	return runBackup(*f, *out, os.Stdout, os.Stderr)
+}
+
+// runBackup opens dbPath and writes one timestamped artifact into outDir, which must already
+// exist: creating it silently would hide a typo'd path in exactly the command an operator runs
+// when they most need the result to be trustworthy.
+func runBackup(f backupFlags, outDir string, out, errOut io.Writer) int {
+	db, err := store.Open(f.dbPath)
+	if err != nil {
+		writef(errOut, "backup: %v\n", err)
+		return 1
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			writef(errOut, "backup: close database: %v\n", err)
+		}
+	}()
+	st := store.New(db)
+
+	artifactPath := filepath.Join(outDir, "peart-backup-"+time.Now().UTC().Format("20060102T150405Z")+".tar.gz")
+	manifest, err := st.Backup(context.Background(), store.BackupOptions{
+		EvidenceRoot: f.evidenceRoot, RenditionRoot: f.renditionRoot, MasterKeyPath: f.masterKeyPath, PeartVersion: version,
+	}, artifactPath)
+	if err != nil {
+		writef(errOut, "backup: %v\n", err)
+		return 1
+	}
+
+	writef(out, "backup: wrote %s (%d files)\n", artifactPath, len(manifest.Files))
+	return 0
+}
+
+// cmdBackupRoundtrip parses the backup-roundtrip subcommand's flags and runs runBackupRoundtrip:
+// docs/prd.md's own release acceptance criterion, "ciclo completo de backup e restore verificado
+// automaticamente," made into a command an operator -- or a release pipeline -- can actually
+// invoke, not only a unit test asserting the same property against internal/store directly.
+func cmdBackupRoundtrip(args []string) int {
+	fs := flag.NewFlagSet("backup-roundtrip", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	f := registerBackupFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if f.dbPath == "" {
+		writeln(os.Stderr, "backup-roundtrip: -db is required")
+		return 2
+	}
+	return runBackupRoundtrip(*f, os.Stdout, os.Stderr)
+}
+
+// runBackupRoundtrip backs dbPath up into a fresh temporary directory, restores the database and
+// both file roots (when named) into a second temporary directory the artifact itself never
+// touches, and opens the restored database to confirm it is a real, queryable SQLite file, not
+// merely bytes that happened to pass their own checksum. Every temporary directory is removed
+// before this function returns, success or failure: this command's job is proving the cycle works,
+// not leaving a copy of the engagement's own data lying around afterward.
+func runBackupRoundtrip(f backupFlags, out, errOut io.Writer) int {
+	ctx := context.Background()
+
+	db, err := store.Open(f.dbPath)
+	if err != nil {
+		writef(errOut, "backup-roundtrip: %v\n", err)
+		return 1
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			writef(errOut, "backup-roundtrip: close database: %v\n", err)
+		}
+	}()
+	st := store.New(db)
+
+	workDir, err := os.MkdirTemp("", "peart-backup-roundtrip-*")
+	if err != nil {
+		writef(errOut, "backup-roundtrip: %v\n", err)
+		return 1
+	}
+	defer func() { _ = os.RemoveAll(workDir) }()
+
+	artifactPath := filepath.Join(workDir, "backup.tar.gz")
+	manifest, err := st.Backup(ctx, store.BackupOptions{
+		EvidenceRoot: f.evidenceRoot, RenditionRoot: f.renditionRoot, MasterKeyPath: f.masterKeyPath, PeartVersion: version,
+	}, artifactPath)
+	if err != nil {
+		writef(errOut, "backup-roundtrip: backup: %v\n", err)
+		return 1
+	}
+
+	restoredDBPath := filepath.Join(workDir, "restored.db")
+	if _, err := store.RestoreDatabase(ctx, artifactPath, restoredDBPath); err != nil {
+		writef(errOut, "backup-roundtrip: restore database: %v\n", err)
+		return 1
+	}
+	restoredDB, err := store.Open(restoredDBPath)
+	if err != nil {
+		writef(errOut, "backup-roundtrip: open restored database: %v\n", err)
+		return 1
+	}
+	defer func() { _ = restoredDB.Close() }()
+	var schemaVersionCount int
+	row := restoredDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migration`)
+	if err := row.Scan(&schemaVersionCount); err != nil {
+		writef(errOut, "backup-roundtrip: query restored database: %v\n", err)
+		return 1
+	}
+
+	if f.evidenceRoot != "" || f.renditionRoot != "" {
+		restoredEvidenceRoot, restoredRenditionRoot := "", ""
+		if f.evidenceRoot != "" {
+			restoredEvidenceRoot = filepath.Join(workDir, "evidence")
+		}
+		if f.renditionRoot != "" {
+			restoredRenditionRoot = filepath.Join(workDir, "renditions")
+		}
+		if _, err := store.RestoreFiles(ctx, artifactPath, restoredEvidenceRoot, restoredRenditionRoot); err != nil {
+			writef(errOut, "backup-roundtrip: restore files: %v\n", err)
+			return 1
+		}
+	}
+
+	writef(out, "backup-roundtrip: OK, %d files verified, restored database has %d applied migration(s)\n",
+		len(manifest.Files), schemaVersionCount)
+	return 0
+}

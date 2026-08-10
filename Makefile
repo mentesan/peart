@@ -9,6 +9,7 @@ BIN      := bin
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS  := -X main.version=$(VERSION)
 DB       ?= ./data/peart.db
+CONFIG   ?= ./config.yaml
 
 .PHONY: help
 help: ## Show this help
@@ -96,12 +97,12 @@ seed: ## Populate a complete fictional engagement for evaluation and screenshots
 	$(GO) run ./cmd/peart seed --db $(DB)
 
 .PHONY: run
-run: ## Start the internal surface
-	$(GO) run ./cmd/peart serve --db $(DB)
+run: ## Start the internal surface. Needs ./config.yaml (cp config.example.yaml config.yaml and edit it).
+	$(GO) run ./cmd/peart serve --config $(CONFIG)
 
 .PHONY: run-portal
-run-portal: ## Start the client portal
-	$(GO) run ./cmd/peart-portal serve --db $(DB)
+run-portal: ## Start the client portal. Needs the same ./config.yaml as `make run`.
+	$(GO) run ./cmd/peart-portal serve --config $(CONFIG)
 
 # ----------------------------------------------------------------- ops
 

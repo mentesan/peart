@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/config"
 	"github.com/mentesan/peart/internal/portal"
 	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
@@ -46,54 +47,51 @@ type serveConfig struct {
 	secureTransport           bool
 }
 
-// cmdServe parses the serve subcommand's flags, binds the listen address, and starts the portal
-// process: it opens both connections this process ever holds (portal.OpenDB read only,
-// portal.OpenSessionStore read write, ADR 0007's one documented exception for the session and the
-// audit trail), builds the full router from tasks 8.11-8.14, and serves until asked to stop.
+// cmdServe parses the serve subcommand's one flag, loads and validates the configuration it names,
+// binds the listen address, and starts the portal process: it opens both connections this process
+// ever holds (portal.OpenDB read only, portal.OpenSessionStore read write, ADR 0007's one
+// documented exception for the session and the audit trail), builds the full router from tasks
+// 8.11-8.14, and serves until asked to stop.
 //
-// -rendition-root and -report-root name the same two directories internal/report.Queue writes to
-// on the internal surface (NewQueue's own doc comment: "both under a root the portal process can
-// eventually read from too") -- this is that read, now wired to an actual server. Neither flag
-// names a directory this process ever writes to: every route this package registers is a read, per
-// ADR 0007.
-//
-// It deliberately takes no flag naming a master key file and no flag naming the evidence root:
-// this process never receives the encryption master key and never opens the evidence root
-// (renditions only, never originals). There is nothing here to wire up wrong, because there is
-// nowhere to put it.
+// -config defaults to /etc/peart/config.yaml, the path deploy/systemd/peart-portal.service and
+// compose.yaml both already assume; a local development checkout points it at ./config.yaml
+// (make run-portal) instead. cfg.RenditionRoot and cfg.ReportRoot name the same two directories
+// internal/report.Queue writes to on the internal surface (NewQueue's own doc comment: "both under
+// a root the portal process can eventually read from too") -- this is that read. Neither this
+// process reads cfg.MasterKeyPath nor cfg.EvidenceRoot at all: it never receives the encryption
+// master key and never opens the evidence root (renditions only, never originals). There is
+// nothing here to wire up wrong, because there is nowhere to put it.
 func cmdServe(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	dbPath := fs.String("db", "", "path to the SQLite database (required)")
-	addr := fs.String("addr", ":8081", "address to listen on")
-	renditionRoot := fs.String("rendition-root", "./data/renditions",
-		"directory holding evidence renditions, shared with the internal surface's report queue")
-	reportRoot := fs.String("report-root", "./data/reports",
-		"directory holding generated reports, shared with the internal surface's report queue")
-	secureTransport := fs.Bool("secure-transport", true,
-		"whether this process sits behind a TLS-terminating reverse proxy (controls the Strict-Transport-Security header)")
+	configPath := fs.String("config", "/etc/peart/config.yaml", "path to the configuration file")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *dbPath == "" {
-		fmt.Fprintln(os.Stderr, "serve: -db is required")
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
+		return 2
+	}
+	if err := cfg.Validate(); err != nil {
+		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
 		return 2
 	}
 
-	ln, err := net.Listen("tcp", *addr)
+	ln, err := net.Listen("tcp", cfg.Portal.ListenAddr)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "serve: listen on %s: %v\n", *addr, err)
+		fmt.Fprintf(os.Stderr, "serve: listen on %s: %v\n", cfg.Portal.ListenAddr, err)
 		return 1
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	cfg := serveConfig{
-		dbPath: *dbPath, renditionRoot: *renditionRoot, reportRoot: *reportRoot,
-		secureTransport: *secureTransport,
-	}
-	return runServe(ctx, cfg, ln, os.Stdout, os.Stderr)
+	return runServe(ctx, serveConfig{
+		dbPath: cfg.DBPath, renditionRoot: cfg.RenditionRoot, reportRoot: cfg.ReportRoot,
+		secureTransport: cfg.TLS,
+	}, ln, os.Stdout, os.Stderr)
 }
 
 // importMapScriptHash computes the CSP script-src exemption for content's own bytes, the same

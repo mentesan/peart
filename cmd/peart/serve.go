@@ -1,0 +1,241 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/config"
+	"github.com/mentesan/peart/internal/crypto"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/evidence"
+	"github.com/mentesan/peart/internal/httpapi"
+	"github.com/mentesan/peart/internal/report"
+	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/locales"
+	"github.com/mentesan/peart/web"
+)
+
+// shutdownTimeout bounds how long runServe waits for in-flight requests to finish after ctx is
+// cancelled before forcing the listener closed, the same value and reasoning
+// cmd/peart-portal/serve.go's own constant already documents: a file download is this surface's
+// longest-running ordinary request, and a few seconds is ample for one already held in memory to
+// flush.
+const shutdownTimeout = 5 * time.Second
+
+// reportQueueWorkers and reportQueueDepth bound the internal surface's own report.Queue: how many
+// renders may run at once, and how many accepted-but-not-yet-started jobs may wait behind them.
+// docs/security.md section 11 names report generation by name as "a operação mais custosa do
+// sistema e um alvo natural de exaustão de recursos" -- these two numbers are that bound, not
+// something a config file needs to expose yet: neither is security sensitive the way a secret or a
+// TLS posture is, and a fixed, conservative default is enough until real load says otherwise.
+const (
+	reportQueueWorkers = 2
+	reportQueueDepth   = 16
+)
+
+// cmdServe parses the serve subcommand's one flag, loads and validates the configuration it names,
+// binds the listen address, and starts the internal surface process: it opens the database, ensures
+// the installation's master identity exists (crypto.EnsureMasterIdentity, generating one on first
+// boot), wires the authentication routes task 9.9 built, every route family Fase 5 built, and the
+// report generation queue, then serves until asked to stop.
+//
+// -config defaults to /etc/peart/config.yaml, the path deploy/systemd/peart.service and
+// compose.yaml both already assume; a local development checkout points it at ./config.yaml
+// (make run) instead.
+func cmdServe(args []string) int {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	configPath := fs.String("config", "/etc/peart/config.yaml", "path to the configuration file")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	cfg, err := loadServeConfig(*configPath)
+	if err != nil {
+		writef(os.Stderr, "serve: %v\n", err)
+		return 2
+	}
+
+	ln, err := net.Listen("tcp", cfg.Internal.ListenAddr)
+	if err != nil {
+		writef(os.Stderr, "serve: listen on %s: %v\n", cfg.Internal.ListenAddr, err)
+		return 1
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	return runServe(ctx, cfg, ln, os.Stdout, os.Stderr)
+}
+
+// loadServeConfig loads and validates configPath, applying the one environment-variable override
+// this command honors: PEART_RENDER_TOKEN, if set, replaces render.token from the file. This is
+// the one secret this process and the render sidecar (render/app.py's own PEART_RENDER_TOKEN) must
+// agree on byte for byte, and compose.yaml already injects it into both from the same .env entry
+// via environment-variable substitution -- config.yaml has no equivalent substitution syntax of
+// its own, so this is what lets that one shared value stay in one place for a compose deployment
+// instead of needing to be copied into config.yaml by hand and kept in sync forever after. A
+// deployment with no environment variable set for this, like the systemd path, is unaffected:
+// render.token in config.yaml is still what runs. The override is applied before Validate, so a
+// config file still shipping the CHANGE_ME placeholder is accepted when the environment supplies
+// the real value, and still refused when it does not.
+func loadServeConfig(configPath string) (config.Config, error) {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return config.Config{}, err
+	}
+	if token := os.Getenv("PEART_RENDER_TOKEN"); token != "" {
+		cfg.Render.Token = token
+	}
+	if err := cfg.Validate(); err != nil {
+		return config.Config{}, err
+	}
+	return cfg, nil
+}
+
+// runServe opens the database and the installation's master identity, builds the API and static
+// shell routers separately and combines them into one top-level mux (mirroring
+// cmd/peart-portal/serve.go's own runServe), wraps that in the middleware chain, serves on ln until
+// ctx is done, then shuts down gracefully and closes what it opened on the way out.
+//
+// Split from cmdServe, the same way cmd/peart-portal's own runServe is, so a test can pass an
+// already-cancelled context and observe the open/close/error handling without waiting on a real OS
+// signal.
+func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errOut io.Writer) int {
+	db, err := store.Open(cfg.DBPath)
+	if err != nil {
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			writef(errOut, "serve: close database: %v\n", err)
+		}
+	}()
+	st := store.New(db)
+
+	master, _, err := crypto.EnsureMasterIdentity(cfg.MasterKeyPath)
+	if err != nil {
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
+
+	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	if err != nil {
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
+	signer, err := httpapi.NewChallengeSigner()
+	if err != nil {
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
+	authSvc := httpapi.NewAuthService(st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+
+	renderTimeout, err := time.ParseDuration(cfg.Render.Timeout)
+	if err != nil {
+		// Unreachable once cfg.Validate has run, which cmdServe always calls first; still checked
+		// explicitly rather than trusted, the same discipline store.InternalCredential's own doc
+		// comment gives for TOTPEnabled and a schema CHECK.
+		writef(errOut, "serve: render.timeout: %v\n", err)
+		return 1
+	}
+	renderClient, err := report.NewClient(
+		cfg.Render.BaseURL, cfg.Render.Token, cfg.Render.WorkRoot, renderTimeout, domain.NewIDGenerator(),
+	)
+	if err != nil {
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
+	// Best effort, not fatal: report generation is one feature among many this surface serves, and
+	// refusing every route -- findings, coverage, evidence, auth -- because the render sidecar
+	// happens to still be starting would be a worse availability tradeoff than a report submission
+	// failing cleanly until this succeeds. Client.Render itself refuses to run before this has
+	// succeeded at least once (NewClient's own doc comment).
+	if err := renderClient.CheckVersion(ctx); err != nil {
+		slog.WarnContext(ctx, "render sidecar version check failed at startup, report generation will fail until it succeeds",
+			"error", err)
+	}
+	reportQueue := report.NewQueue(
+		st, renderClient, cfg.RenditionRoot, cfg.ReportRoot, reportQueueWorkers, reportQueueDepth,
+	)
+	defer reportQueue.Close()
+
+	apiRouter := httpapi.NewRouter()
+	httpapi.RegisterHealthRoute(apiRouter)
+	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
+	httpapi.RegisterEngagementRoutes(apiRouter, st)
+	httpapi.RegisterFindingRoutes(apiRouter, st)
+	httpapi.RegisterFindingLockRoutes(apiRouter, st)
+	httpapi.RegisterPublishRoutes(apiRouter, st, master, cfg.EvidenceRoot, cfg.RenditionRoot)
+	httpapi.RegisterRetestRoutes(apiRouter, st)
+	httpapi.RegisterCoverageRoutes(apiRouter, st)
+	httpapi.RegisterFrameworkRoutes(apiRouter, st)
+	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, cfg.EvidenceRoot, evidence.DefaultLimits)
+	httpapi.RegisterUserRoutes(apiRouter, st)
+	httpapi.RegisterClientLogoRoutes(apiRouter, st, cfg.LogoRoot, evidence.DefaultLimits)
+	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue)
+	apiMux, err := apiRouter.Build()
+	if err != nil {
+		writef(errOut, "serve: build API router: %v\n", err)
+		return 1
+	}
+
+	uiRouter := httpapi.NewRouter()
+	httpapi.RegisterWebUIRoutes(uiRouter, web.FS, locales.FS)
+	uiMux, err := uiRouter.Build()
+	if err != nil {
+		writef(errOut, "serve: build UI router: %v\n", err)
+		return 1
+	}
+
+	top := http.NewServeMux()
+	top.Handle("/api/v1/", http.StripPrefix("/api/v1", apiMux))
+	top.Handle("/", uiMux)
+
+	handler := httpapi.Chain(
+		httpapi.Recover,
+		httpapi.AccessLog,
+		httpapi.SecurityHeaders(cfg.TLS),
+		httpapi.SessionActor(authSvc),
+		httpapi.CSRF,
+	)(top)
+
+	server := &http.Server{Handler: handler}
+	serveErr := make(chan error, 1)
+	go func() {
+		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- err
+			return
+		}
+		serveErr <- nil
+	}()
+
+	writef(out, "peart: listening on %s\n", ln.Addr())
+
+	select {
+	case err := <-serveErr:
+		if err != nil {
+			writef(errOut, "serve: %v\n", err)
+			return 1
+		}
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			writef(errOut, "serve: shutdown: %v\n", err)
+			return 1
+		}
+	}
+	return 0
+}

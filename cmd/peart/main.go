@@ -35,6 +35,14 @@ func main() {
 		os.Exit(cmdSeed(os.Args[2:]))
 	case "config":
 		os.Exit(cmdConfig(os.Args[2:]))
+	case "serve":
+		os.Exit(cmdServe(os.Args[2:]))
+	case "migrate":
+		os.Exit(cmdMigrate(os.Args[2:]))
+	case "backup":
+		os.Exit(cmdBackup(os.Args[2:]))
+	case "backup-roundtrip":
+		os.Exit(cmdBackupRoundtrip(os.Args[2:]))
 	default:
 		fmt.Fprintf(os.Stderr, "peart: unknown command %q\n", os.Args[1])
 		os.Exit(2)

@@ -14,6 +14,7 @@ master_key_path: /etc/peart/master.key
 evidence_root: /var/lib/peart/evidence
 rendition_root: /var/lib/peart/renditions
 report_root: /var/lib/peart/reports
+logo_root: /var/lib/peart/logos
 internal:
   listen_addr: ":8080"
 portal:

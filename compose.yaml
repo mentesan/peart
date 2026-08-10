@@ -17,6 +17,11 @@ services:
   peart:
     image: ghcr.io/mentesan/peart:latest
     restart: unless-stopped
+    # -config's own default (/etc/peart/config.yaml) already matches the mount below, so `serve`
+    # needs no further argument. config.yaml's own render.base_url must read
+    # http://peart-render:8090 for this compose network's own DNS to resolve it -- config.example.yaml
+    # ships the bare-metal/systemd default (127.0.0.1:8090) instead, since the two deployment
+    # topologies genuinely need different values here.
     command: ["serve"]
     # Bound to loopback on purpose. Put it behind a reverse proxy that terminates TLS, or behind
     # the consultancy VPN. The service refuses to start on plain HTTP without an explicit flag.
@@ -31,11 +36,16 @@ services:
       - evidence:/var/lib/peart/evidence
       - renditions:/var/lib/peart/renditions
       - reports:/var/lib/peart/reports
+      - logos:/var/lib/peart/logos
       - work:/work
       # The master key lives outside the data volume so that it never lands in a backup of it.
       - ./secrets/master.key:/etc/peart/master.key:ro
     environment:
-      PEART_RENDER_URL: http://peart-render:8090
+      # The one secret this process and peart-render must agree on byte for byte, from the same
+      # .env entry both containers read: cmd/peart serve prefers this environment variable over
+      # config.yaml's own render.token when it is set (cmd/peart/serve.go's own loadServeConfig),
+      # so the shared value lives in one place instead of being copied into config.yaml by hand and
+      # kept in sync forever after.
       PEART_RENDER_TOKEN: ${PEART_RENDER_TOKEN:?set PEART_RENDER_TOKEN in .env}
     security_opt:
       - no-new-privileges:true
@@ -109,4 +119,5 @@ volumes:
   evidence:
   renditions:
   reports:
+  logos:
   work:

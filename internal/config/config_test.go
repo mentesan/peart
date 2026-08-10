@@ -17,6 +17,7 @@ master_key_path: /etc/peart/master.key
 evidence_root: /var/lib/peart/evidence
 rendition_root: /var/lib/peart/renditions
 report_root: /var/lib/peart/reports
+logo_root: /var/lib/peart/logos
 internal:
   listen_addr: ":8080"
 portal:
@@ -121,6 +122,7 @@ func TestValidateRequiredFields(t *testing.T) {
 		{"evidence_root", func(c *Config) { c.EvidenceRoot = "" }},
 		{"rendition_root", func(c *Config) { c.RenditionRoot = "" }},
 		{"report_root", func(c *Config) { c.ReportRoot = "" }},
+		{"logo_root", func(c *Config) { c.LogoRoot = "" }},
 		{"internal.listen_addr", func(c *Config) { c.Internal.ListenAddr = "" }},
 		{"portal.listen_addr", func(c *Config) { c.Portal.ListenAddr = "" }},
 		{"render.base_url", func(c *Config) { c.Render.BaseURL = "" }},

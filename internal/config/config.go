@@ -47,6 +47,10 @@ type Config struct {
 	EvidenceRoot  string `yaml:"evidence_root"`
 	RenditionRoot string `yaml:"rendition_root"`
 	ReportRoot    string `yaml:"report_root"`
+	// LogoRoot is where client logos (internal/httpapi.RegisterClientLogoRoutes) are written --
+	// its own root, never evidence_root: a logo is client branding, not evidence, and the two must
+	// never share retention, encryption or access rules by accident of sharing a directory.
+	LogoRoot string `yaml:"logo_root"`
 
 	Internal SurfaceConfig `yaml:"internal"`
 	Portal   SurfaceConfig `yaml:"portal"`
@@ -102,6 +106,7 @@ func (cfg Config) Validate() error {
 		{"evidence_root", cfg.EvidenceRoot},
 		{"rendition_root", cfg.RenditionRoot},
 		{"report_root", cfg.ReportRoot},
+		{"logo_root", cfg.LogoRoot},
 		{"internal.listen_addr", cfg.Internal.ListenAddr},
 		{"portal.listen_addr", cfg.Portal.ListenAddr},
 		{"render.base_url", cfg.Render.BaseURL},
