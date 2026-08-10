@@ -1,53 +1,74 @@
 // @ts-check
+import { t } from "./i18n.js";
 
 /**
- * Portuguese display labels for api.js's enum typedefs, the portal's own copy: nothing here is
- * imported from web/js/labels.js (task 8.14's own acceptance line), even where a label happens to
- * read the same word for word.
+ * Display labels for api.js's enum typedefs, the portal's own copy: nothing here is imported from
+ * web/js/labels.js (task 8.14's own acceptance line), even where a label happens to read the same
+ * word for word.
+ *
+ * Each is a function, not a top-level constant, and reads the portal's own interface catalogue
+ * (web/portal/js/i18n.js, docs/prd.md section 16) at call time rather than at module load time: a
+ * top-level `const X = { critical: t("severity.critical"), ... }` would evaluate before the
+ * catalogue has necessarily finished loading, since ES module top-level code runs synchronously on
+ * import while the catalogue fetch is asynchronous. Calling one of these from inside a component's
+ * own render() is always safe -- web/portal/js/base.js's BaseElement guarantees the catalogue is
+ * loaded before any component's first render runs at all.
  */
 
-/** @type {Record<string, string>} */
-export const SEVERITY_LABELS = {
-  critical: "Crítica",
-  high: "Alta",
-  medium: "Média",
-  low: "Baixa",
-  info: "Informativa",
-};
+/** @returns {Record<string, string>} */
+export function severityLabels() {
+  return {
+    critical: t("severity.critical"),
+    high: t("severity.high"),
+    medium: t("severity.medium"),
+    low: t("severity.low"),
+    info: t("severity.info"),
+  };
+}
 
-/** @type {Record<string, string>} */
-export const CLASS_LABELS = {
-  vulnerability: "Vulnerabilidade",
-  observation: "Observação",
-  defect: "Defeito",
-};
+/** @returns {Record<string, string>} */
+export function classLabels() {
+  return {
+    vulnerability: t("class.vulnerability"),
+    observation: t("class.observation"),
+    defect: t("class.defect"),
+  };
+}
 
-/** @type {Record<string, string>} */
-export const VERIFICATION_LABELS = {
-  open: "Aberto",
-  partially_fixed: "Parcialmente corrigido",
-  fixed: "Corrigido",
-  reopened: "Reaberto",
-};
+/** @returns {Record<string, string>} */
+export function verificationLabels() {
+  return {
+    open: t("verification.open"),
+    partially_fixed: t("verification.partiallyFixed"),
+    fixed: t("verification.fixed"),
+    reopened: t("verification.reopened"),
+  };
+}
 
-/** @type {Record<string, string>} */
-export const DISPOSITION_LABELS = {
-  none: "Nenhuma",
-  risk_accepted: "Risco aceito",
-  false_positive: "Falso positivo",
-  out_of_scope: "Fora de escopo",
-};
+/** @returns {Record<string, string>} */
+export function dispositionLabels() {
+  return {
+    none: t("disposition.none"),
+    risk_accepted: t("disposition.riskAccepted"),
+    false_positive: t("disposition.falsePositive"),
+    out_of_scope: t("disposition.outOfScope"),
+  };
+}
 
-/** @type {Record<string, string>} */
-export const RETEST_RESULT_LABELS = {
-  effective: "Efetivo",
-  partially_effective: "Parcialmente efetivo",
-  ineffective: "Inefetivo",
-};
+/** @returns {Record<string, string>} */
+export function retestResultLabels() {
+  return {
+    effective: t("retestResult.effective"),
+    partially_effective: t("retestResult.partiallyEffective"),
+    ineffective: t("retestResult.ineffective"),
+  };
+}
 
-/** @type {Record<string, string>} */
-export const REPORT_FORMAT_LABELS = {
-  pdf: "PDF",
-  markdown: "Markdown",
-  xlsx: "Planilha (XLSX)",
-};
+/** @returns {Record<string, string>} */
+export function reportFormatLabels() {
+  return {
+    pdf: t("reportFormat.pdf"),
+    markdown: t("reportFormat.markdown"),
+    xlsx: t("reportFormat.xlsx"),
+  };
+}

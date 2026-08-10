@@ -46,7 +46,7 @@ export class PeartLoginForm extends BaseElement {
         window.location.href = "/";
       }
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : "Falha inesperada.";
+      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
     } finally {
       this._busy = false;
     }
@@ -61,7 +61,7 @@ export class PeartLoginForm extends BaseElement {
       await api.completeTotp({ challenge_id: this._challengeId, code: this._code });
       window.location.href = "/";
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : "Falha inesperada.";
+      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
     } finally {
       this._busy = false;
     }
@@ -78,10 +78,10 @@ export class PeartLoginForm extends BaseElement {
 
   _renderCredentialsStep() {
     return html`
-      <h2>Entrar</h2>
+      <h2>${this.t("login.heading")}</h2>
       <form @submit=${this._submitCredentials}>
         <div class="peart-login-field">
-          <label for="email">E-mail</label>
+          <label for="email">${this.t("common.email")}</label>
           <input
             id="email" name="email" type="email" required autocomplete="username"
             .value=${this._email}
@@ -89,7 +89,7 @@ export class PeartLoginForm extends BaseElement {
           >
         </div>
         <div class="peart-login-field">
-          <label for="password">Senha</label>
+          <label for="password">${this.t("common.password")}</label>
           <input
             id="password" name="password" type="password" required autocomplete="current-password"
             .value=${this._password}
@@ -97,7 +97,7 @@ export class PeartLoginForm extends BaseElement {
           >
         </div>
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._busy}>
-          Entrar
+          ${this.t("common.signIn")}
         </button>
       </form>
     `;
@@ -105,10 +105,10 @@ export class PeartLoginForm extends BaseElement {
 
   _renderTotpStep() {
     return html`
-      <h2>Código de verificação</h2>
+      <h2>${this.t("login.totpHeading")}</h2>
       <form @submit=${this._submitTotp}>
         <div class="peart-login-field">
-          <label for="code">Código do aplicativo autenticador</label>
+          <label for="code">${this.t("login.totpCodeLabel")}</label>
           <input
             id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required
             .value=${this._code}
@@ -116,7 +116,7 @@ export class PeartLoginForm extends BaseElement {
           >
         </div>
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._busy}>
-          Confirmar
+          ${this.t("common.confirm")}
         </button>
       </form>
     `;

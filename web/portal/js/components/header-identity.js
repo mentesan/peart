@@ -63,7 +63,7 @@ export class PeartHeaderIdentity extends BaseElement {
     return html`
       <div class="app-header-identity">
         <span>${this._session.display_name} · ${this._session.client_name}</span>
-        <button type="button" @click=${this._logout}>Sair</button>
+        <button type="button" @click=${this._logout}>${this.t("common.signOut")}</button>
       </div>
     `;
   }

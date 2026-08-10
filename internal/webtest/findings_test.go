@@ -138,7 +138,7 @@ func TestFindingsListMissingEngagementShowsError(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	if !strings.Contains(errorText, "Nenhum engajamento selecionado") {
+	if !strings.Contains(errorText, "No engagement selected") {
 		t.Errorf("error state text = %q, want it to mention the missing engagement", errorText)
 	}
 	watcher.Assert(t)

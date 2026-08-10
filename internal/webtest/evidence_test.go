@@ -103,20 +103,20 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-shape-list", &shapeListText, chromedp.ByQuery),
 		chromedp.Click(".peart-evidence-save", chromedp.ByQuery),
-		chromedp.Evaluate(waitForDirtyIndicatorExpr("Tudo salvo"), &dirtyAfterSave,
+		chromedp.Evaluate(waitForDirtyIndicatorExpr("All saved"), &dirtyAfterSave,
 			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	if !strings.Contains(shapeListText, "Tarja (redação)") {
+	if !strings.Contains(shapeListText, "Redaction") {
 		t.Fatalf("shape list = %q, want it to name the redaction tool", shapeListText)
 	}
-	if strings.Contains(shapeListText, "Retângulo") {
+	if strings.Contains(shapeListText, "Rectangle") {
 		t.Fatalf("shape list = %q, drawing with the redaction tool must never produce a rect", shapeListText)
 	}
-	if dirtyAfterSave != "Tudo salvo" {
-		t.Errorf("dirty indicator after saving = %q, want %q", dirtyAfterSave, "Tudo salvo")
+	if dirtyAfterSave != "All saved" {
+		t.Errorf("dirty indicator after saving = %q, want %q", dirtyAfterSave, "All saved")
 	}
 
 	items, err := app.Store.ListEvidence(context.Background(), app.Demo.EngagementID, findingID)
@@ -167,7 +167,7 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
 		chromedp.Click(".peart-evidence-save", chromedp.ByQuery),
-		chromedp.Evaluate(waitForDirtyIndicatorExpr("Tudo salvo"), nil,
+		chromedp.Evaluate(waitForDirtyIndicatorExpr("All saved"), nil,
 			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
 
 		// A fresh navigation: the annotator has to load this from the API, not from any state kept

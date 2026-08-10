@@ -75,10 +75,10 @@ func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	if !strings.Contains(firstResultText, "Revisão 1 publicada") {
+	if !strings.Contains(firstResultText, "Revision 1 published") {
 		t.Errorf("first publish result = %q, want it to report revision 1", firstResultText)
 	}
-	if !strings.Contains(secondResultText, "Nenhuma alteração de conteúdo") {
+	if !strings.Contains(secondResultText, "No content change") {
 		t.Errorf("second (no-op) publish result = %q, want the unchanged message", secondResultText)
 	}
 
@@ -141,11 +141,11 @@ func TestFindingPublishAfterEditShowsChangedFieldsList(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	if !strings.Contains(resultText, "Revisão 2 publicada") {
+	if !strings.Contains(resultText, "Revision 2 published") {
 		t.Errorf("publish result = %q, want it to report revision 2", resultText)
 	}
-	if !strings.Contains(resultText, "Título") {
-		t.Errorf("publish result = %q, want the changed-fields list to include Título", resultText)
+	if !strings.Contains(resultText, "Title") {
+		t.Errorf("publish result = %q, want the changed-fields list to include Title", resultText)
 	}
 	watcher.Assert(t)
 }

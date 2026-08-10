@@ -87,10 +87,10 @@ func TestFindingEditorShowsReadOnlyDetail(t *testing.T) {
 	if !strings.Contains(headerText, "Achado de demonstração") {
 		t.Errorf("header = %q, want it to contain the seeded title", headerText)
 	}
-	if !strings.Contains(publicationText, "Rascunho") {
+	if !strings.Contains(publicationText, "Draft") {
 		t.Errorf("meta = %q, want it to show the draft publication state (never published)", publicationText)
 	}
-	if !strings.Contains(publicationText, "Nunca publicado") {
+	if !strings.Contains(publicationText, "Never published") {
 		t.Errorf("meta = %q, want it to say the finding was never published", publicationText)
 	}
 	watcher.Assert(t)
@@ -135,7 +135,7 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 		chromedp.Evaluate(`(async () => {
 			const el = document.querySelector(".peart-finding-dirty-indicator");
 			const deadline = Date.now() + 5000;
-			while (el.textContent !== "Tudo salvo" && Date.now() < deadline) {
+			while (el.textContent !== "All saved" && Date.now() < deadline) {
 				await new Promise((resolve) => setTimeout(resolve, 20));
 			}
 			return el.textContent;
@@ -148,14 +148,14 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	if beforeEdit != "Tudo salvo" {
-		t.Errorf("dirty indicator right after acquiring the lock = %q, want %q", beforeEdit, "Tudo salvo")
+	if beforeEdit != "All saved" {
+		t.Errorf("dirty indicator right after acquiring the lock = %q, want %q", beforeEdit, "All saved")
 	}
-	if afterEdit != "Não salvo" {
-		t.Errorf("dirty indicator after typing = %q, want %q", afterEdit, "Não salvo")
+	if afterEdit != "Unsaved" {
+		t.Errorf("dirty indicator after typing = %q, want %q", afterEdit, "Unsaved")
 	}
-	if afterSave != "Tudo salvo" {
-		t.Errorf("dirty indicator after saving = %q, want %q", afterSave, "Tudo salvo")
+	if afterSave != "All saved" {
+		t.Errorf("dirty indicator after saving = %q, want %q", afterSave, "All saved")
 	}
 
 	updated, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, app.Demo.FindingID["high"])
@@ -277,7 +277,7 @@ func TestFindingEditorMissingIdShowsError(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	if !strings.Contains(errorText, "Nenhum achado selecionado") {
+	if !strings.Contains(errorText, "No finding selected") {
 		t.Errorf("error text = %q, want it to mention the missing finding", errorText)
 	}
 	watcher.Assert(t)

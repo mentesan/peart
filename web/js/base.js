@@ -1,5 +1,6 @@
 // @ts-check
 import { LitElement } from "lit";
+import { ensureCatalogLoaded, t } from "./i18n.js";
 
 /**
  * BaseElement is the base class every PEART component extends instead of LitElement directly. It
@@ -32,5 +33,31 @@ export class BaseElement extends LitElement {
    */
   createRenderRoot() {
     return this;
+  }
+
+  /**
+   * Awaits the interface string catalogue (web/js/i18n.js) before calling super.connectedCallback,
+   * which is what actually starts Lit's own reactive update cycle -- so the very first render()
+   * this element ever runs already has every t() call answered from the right locale, instead of
+   * painting an empty string and re-rendering a moment later. A subclass overriding
+   * connectedCallback must still call super.connectedCallback() the way any LitElement subclass
+   * already has to; it does not need to await it itself; the delay is transparent to a caller that
+   * only calls it, not one that also awaits it for its own synchronous-looking code to depend on.
+   */
+  async connectedCallback() {
+    await ensureCatalogLoaded();
+    super.connectedCallback();
+  }
+
+  /**
+   * t looks up key in the interface catalogue loaded for the current session's locale, falling
+   * back to English (docs/prd.md section 16). Exposed as a method, not just the module export,
+   * so a subclass's own render() reads `this.t(key)` the same way it reads any other inherited
+   * member.
+   * @param {string} key
+   * @returns {string}
+   */
+  t(key) {
+    return t(key);
   }
 }

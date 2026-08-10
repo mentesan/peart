@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { FIELD_LABELS } from "../labels.js";
+import { fieldLabels } from "../labels.js";
 
 /**
  * PeartFindingPublish is task 8.8's own component: the one action docs/ux-flows.md section 5 keeps
@@ -70,7 +70,7 @@ export class PeartFindingPublish extends BaseElement {
       // is missing (title, executive_summary, technical_description or recommendation),
       // docs/ux-flows.md section 5's own "indica o que falta." No revision was created; the
       // previous one, if any, is untouched.
-      this._errorMessage = err && err.detail ? err.detail : "Não foi possível publicar.";
+      this._errorMessage = err && err.detail ? err.detail : this.t("findingPublish.error");
     } finally {
       this._publishing = false;
     }
@@ -89,7 +89,7 @@ export class PeartFindingPublish extends BaseElement {
           ?disabled=${this._publishing}
           @click=${this._publish}
         >
-          ${this._publishing ? "Publicando..." : "Publicar"}
+          ${this._publishing ? this.t("findingPublish.publishing") : this.t("common.publish")}
         </button>
 
         ${this._errorMessage
@@ -102,26 +102,31 @@ export class PeartFindingPublish extends BaseElement {
 
   _renderResult() {
     const result = this._result;
+    const fields = fieldLabels();
     if (result.unchanged) {
       return html`
         <div class="peart-finding-publish-result">
-          <p>Nenhuma alteração de conteúdo; nenhuma revisão nova foi criada.</p>
-          <button type="button" class="peart-button peart-button--secondary" @click=${this._dismiss}>Dispensar</button>
+          <p>${this.t("findingPublish.unchanged")}</p>
+          <button type="button" class="peart-button peart-button--secondary" @click=${this._dismiss}>
+            ${this.t("common.dismiss")}
+          </button>
         </div>
       `;
     }
     return html`
       <div class="peart-finding-publish-result">
-        <p>Revisão ${result.revisionNumber} publicada.</p>
+        <p>${this.t("findingEditor.revisionPrefix")} ${result.revisionNumber} ${this.t("findingPublish.published")}</p>
         ${result.changedFields.length > 0
           ? html`
-              <p>Campos alterados:</p>
+              <p>${this.t("findingPublish.changedFieldsLabel")}</p>
               <ul class="peart-finding-publish-changed-fields">
-                ${result.changedFields.map((field) => html`<li>${FIELD_LABELS[field] ?? field}</li>`)}
+                ${result.changedFields.map((field) => html`<li>${fields[field] ?? field}</li>`)}
               </ul>
             `
           : ""}
-        <button type="button" class="peart-button peart-button--secondary" @click=${this._dismiss}>Dispensar</button>
+        <button type="button" class="peart-button peart-button--secondary" @click=${this._dismiss}>
+          ${this.t("common.dismiss")}
+        </button>
       </div>
     `;
   }

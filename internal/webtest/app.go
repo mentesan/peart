@@ -12,6 +12,7 @@ import (
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/httpapi"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
 )
 
@@ -95,7 +96,7 @@ func New(t *testing.T) *App {
 	}
 
 	uiRouter := httpapi.NewRouter()
-	httpapi.RegisterWebUIRoutes(uiRouter, web.FS)
+	httpapi.RegisterWebUIRoutes(uiRouter, web.FS, locales.FS)
 	uiMux, err := uiRouter.Build()
 	if err != nil {
 		t.Fatalf("webtest: build UI router: %v", err)

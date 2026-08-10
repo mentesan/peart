@@ -117,10 +117,10 @@ func TestCoverageMatrixShowsGroupedCategoriesWithCounts(t *testing.T) {
 	if categoryCount != 2 {
 		t.Fatalf("category sections rendered = %d, want 2", categoryCount)
 	}
-	if !strings.Contains(countsTextA, "Testado, sem achado: 1") {
+	if !strings.Contains(countsTextA, "Tested, no finding: 1") {
 		t.Errorf("category A counts = %q, want it to include the one manually set row", countsTextA)
 	}
-	if !strings.Contains(countsTextA, "Não testado: 2") {
+	if !strings.Contains(countsTextA, "Not tested: 2") {
 		t.Errorf("category A counts = %q, want the other two (no coverage row yet) counted as not tested", countsTextA)
 	}
 	watcher.Assert(t)
@@ -160,13 +160,13 @@ func TestCoverageMatrixBulkApplyInformsWrittenAndPreserved(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	if !strings.Contains(messageText, "2 atualizado(s)") || !strings.Contains(messageText, "1 preservado(s)") {
+	if !strings.Contains(messageText, "2 updated") || !strings.Contains(messageText, "1 preserved") {
 		t.Errorf("bulk apply message = %q, want it to report 2 written and 1 preserved", messageText)
 	}
-	if !strings.Contains(countsAfter, "Testado, com achado: 2") {
+	if !strings.Contains(countsAfter, "Tested, with finding: 2") {
 		t.Errorf("counts after bulk apply = %q, want 2 rows now tested_with_finding", countsAfter)
 	}
-	if !strings.Contains(countsAfter, "Testado, sem achado: 1") {
+	if !strings.Contains(countsAfter, "Tested, no finding: 1") {
 		t.Errorf("counts after bulk apply = %q, want the manually set row preserved as tested_no_finding", countsAfter)
 	}
 	watcher.Assert(t)
@@ -218,7 +218,7 @@ func TestCoverageMatrixIndividualEditRequiresReasonAndSaves(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	if !strings.Contains(rowErrorText, "Motivo é obrigatório") {
+	if !strings.Contains(rowErrorText, "A reason is required") {
 		t.Errorf("row error before filling a reason = %q, want it to demand a reason", rowErrorText)
 	}
 	if strings.TrimSpace(originText) != "Manual" {

@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { CLASS_LABELS, SEVERITY_LABELS, PUBLICATION_LABELS, VERIFICATION_LABELS, FIELD_LABELS } from "../labels.js";
+import { classLabels, severityLabels, publicationLabels, verificationLabels, fieldLabels } from "../labels.js";
 import "./severity-badge.js";
 import "./list-state.js";
 
@@ -15,7 +15,7 @@ const LOCK_RENEWAL_INTERVAL_MS = 5 * 60 * 1000;
 // edit form lays them out; always sendable as an empty string with no ambiguity, per this
 // codebase's own convention that "empty" and "not informed" are the same thing for text
 // (GeneratedReport.error's doc comment states this explicitly; api.js's FindingInput typedef
-// mirrors it here). Labels come from labels.js's shared FIELD_LABELS.
+// mirrors it here). Labels come from labels.js's shared fieldLabels().
 const CONTENT_FIELD_KEYS = [
   "executive_summary",
   "technical_description",
@@ -86,8 +86,11 @@ export class PeartFindingEditor extends BaseElement {
     this._renewTimer = null;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
+  async connectedCallback() {
+    // Awaited, not fire-and-forget: _load's own "no id" branch calls this.t() straight away,
+    // outside render(), so it needs the same catalog-ready guarantee BaseElement gives render()
+    // itself -- see BaseElement.connectedCallback's own doc comment.
+    await super.connectedCallback();
     if (!this.findingId) {
       this.findingId = new URLSearchParams(location.search).get("id") || "";
     }
@@ -111,7 +114,7 @@ export class PeartFindingEditor extends BaseElement {
   async _load() {
     if (!this.findingId) {
       this._status = "error";
-      this._errorMessage = "Nenhum achado selecionado.";
+      this._errorMessage = this.t("findingEditor.noneSelected");
       return;
     }
     this._status = "loading";
@@ -120,7 +123,7 @@ export class PeartFindingEditor extends BaseElement {
       this._status = "ready";
     } catch (err) {
       this._status = "error";
-      this._errorMessage = err && err.detail ? err.detail : "Não foi possível carregar o achado.";
+      this._errorMessage = err && err.detail ? err.detail : this.t("findingEditor.loadError");
     }
   }
 
@@ -155,7 +158,7 @@ export class PeartFindingEditor extends BaseElement {
       if (err && err.status === 409) {
         this._lockConflict = { holderDisplayName: err.holder_display_name, holderSince: err.holder_since };
       } else {
-        this._errorMessage = err && err.detail ? err.detail : "Não foi possível adquirir a trava de edição.";
+        this._errorMessage = err && err.detail ? err.detail : this.t("findingEditor.lockAcquireError");
       }
       return;
     }
@@ -188,7 +191,7 @@ export class PeartFindingEditor extends BaseElement {
       // the pentester may still copy their text out before leaving.
       this._stopRenewal();
       this._editing = false;
-      this._saveError = "A trava de edição foi perdida. Suas alterações não foram salvas.";
+      this._saveError = this.t("findingEditor.lockLostError");
     }
   }
 
@@ -237,7 +240,7 @@ export class PeartFindingEditor extends BaseElement {
       this._finding = await api.updateFinding(this.findingId, this._buildInput());
       this._savedForm = { ...this._form };
     } catch (err) {
-      this._saveError = err && err.detail ? err.detail : "Não foi possível salvar.";
+      this._saveError = err && err.detail ? err.detail : this.t("common.saveError");
       this._saveFieldErrors = (err && err.errors) || [];
     } finally {
       this._saving = false;
@@ -258,7 +261,7 @@ export class PeartFindingEditor extends BaseElement {
 
   render() {
     if (this._status === "loading") {
-      return html`<peart-list-state state="loading" message="Carregando achado..."></peart-list-state>`;
+      return html`<peart-list-state state="loading" message=${this.t("findingEditor.loading")}></peart-list-state>`;
     }
     if (this._status === "error") {
       return html`<peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>`;
@@ -268,28 +271,34 @@ export class PeartFindingEditor extends BaseElement {
 
   _renderReadOnly() {
     const f = this._finding;
+    const classes = classLabels();
+    const publications = publicationLabels();
+    const verifications = verificationLabels();
     return html`
       <div class="peart-finding-header">
         <h2>${f.display_id} — ${f.title}</h2>
         <div class="peart-finding-meta">
           <peart-severity-badge severity=${f.severity_adjusted ?? f.severity}></peart-severity-badge>
-          <span>${CLASS_LABELS[f.class] ?? f.class}</span>
-          <span>${PUBLICATION_LABELS[f.publication_state] ?? f.publication_state}</span>
-          <span>${VERIFICATION_LABELS[f.verification_status] ?? f.verification_status}</span>
-          ${f.published_revision ? html`<span>Revisão ${f.published_revision.number}</span>` : html`<span>Nunca publicado</span>`}
-          ${f.locked_by ? html`<span class="peart-finding-locked-notice">Em edição por outro usuário</span>` : ""}
+          <span>${classes[f.class] ?? f.class}</span>
+          <span>${publications[f.publication_state] ?? f.publication_state}</span>
+          <span>${verifications[f.verification_status] ?? f.verification_status}</span>
+          ${f.published_revision
+            ? html`<span>${this.t("findingEditor.revisionPrefix")} ${f.published_revision.number}</span>`
+            : html`<span>${this.t("findingEditor.neverPublished")}</span>`}
+          ${f.locked_by ? html`<span class="peart-finding-locked-notice">${this.t("findingEditor.lockedByOther")}</span>` : ""}
         </div>
       </div>
 
       ${this._lockConflict
         ? html`<p class="peart-finding-lock-conflict">
-            Editado por ${this._lockConflict.holderDisplayName} desde ${this._lockConflict.holderSince}.
+            ${this.t("findingEditor.editedByPrefix")} ${this._lockConflict.holderDisplayName}
+            ${this.t("findingEditor.editedSince")} ${this._lockConflict.holderSince}.
           </p>`
         : ""}
       ${this._errorMessage ? html`<p class="peart-finding-lock-conflict">${this._errorMessage}</p>` : ""}
 
       <button type="button" class="peart-button peart-button--primary peart-finding-edit" @click=${this._startEditing}>
-        Editar
+        ${this.t("common.edit")}
       </button>
 
       ${this._renderContentReadOnly()}
@@ -298,11 +307,12 @@ export class PeartFindingEditor extends BaseElement {
 
   _renderContentReadOnly() {
     const f = this._finding;
+    const fields = fieldLabels();
     return html`
       <dl class="peart-finding-content">
         ${CONTENT_FIELD_KEYS.map(
           (key) => html`
-            <dt>${FIELD_LABELS[key] ?? key}</dt>
+            <dt>${fields[key] ?? key}</dt>
             <dd>${f[key] || "—"}</dd>
           `,
         )}
@@ -311,26 +321,27 @@ export class PeartFindingEditor extends BaseElement {
   }
 
   _renderEditor() {
+    const fields = fieldLabels();
     return html`
       <div class="peart-finding-header">
-        <h2>${this._finding.display_id} — editando</h2>
-        <span class="peart-finding-dirty-indicator">${this._isDirty ? "Não salvo" : "Tudo salvo"}</span>
+        <h2>${this._finding.display_id} — ${this.t("findingEditor.editingSuffix")}</h2>
+        <span class="peart-finding-dirty-indicator">${this._isDirty ? this.t("findingEditor.dirty") : this.t("findingEditor.clean")}</span>
       </div>
 
       ${this._saveError ? html`<p class="peart-finding-lock-conflict">${this._saveError}</p>` : ""}
 
       <form class="peart-finding-form" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
-        ${this._renderInput("title", FIELD_LABELS.title, { required: true })}
-        ${this._renderSelect("class", FIELD_LABELS.class, CLASS_LABELS, { required: true })}
-        ${this._renderSelect("severity", FIELD_LABELS.severity, SEVERITY_LABELS, { required: true })}
+        ${this._renderInput("title", fields.title, { required: true })}
+        ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
+        ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
         ${this._form.class === "vulnerability"
           ? html`
-              ${this._renderInput("cvss_vector", FIELD_LABELS.cvss_vector)}
-              ${this._renderInput("cvss_score", FIELD_LABELS.cvss_score, { type: "number" })}
+              ${this._renderInput("cvss_vector", fields.cvss_vector)}
+              ${this._renderInput("cvss_score", fields.cvss_score, { type: "number" })}
             `
           : ""}
-        ${this._renderInput("remediation_due_on", FIELD_LABELS.remediation_due_on, { type: "date" })}
-        ${CONTENT_FIELD_KEYS.map((key) => this._renderTextarea(key, FIELD_LABELS[key] ?? key))}
+        ${this._renderInput("remediation_due_on", fields.remediation_due_on, { type: "date" })}
+        ${CONTENT_FIELD_KEYS.map((key) => this._renderTextarea(key, fields[key] ?? key))}
       </form>
 
       <div class="peart-finding-actions">
@@ -340,10 +351,10 @@ export class PeartFindingEditor extends BaseElement {
           ?disabled=${this._saving}
           @click=${this._save}
         >
-          ${this._saving ? "Salvando..." : "Salvar"}
+          ${this._saving ? this.t("common.saving") : this.t("common.save")}
         </button>
         <button type="button" class="peart-button peart-button--secondary peart-finding-stop-editing" @click=${this._stopEditing}>
-          Concluir edição
+          ${this.t("findingEditor.finishEditing")}
         </button>
       </div>
     `;

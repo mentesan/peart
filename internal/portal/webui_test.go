@@ -8,10 +8,10 @@ import (
 	"testing/fstest"
 )
 
-func newWebUITestMux(t *testing.T, pages fs.FS, tokensCSS []byte) http.Handler {
+func newWebUITestMux(t *testing.T, pages fs.FS, tokensCSS []byte, localeCatalogs fs.FS) http.Handler {
 	t.Helper()
 	r := NewRouter()
-	RegisterWebUIRoutes(r, pages, tokensCSS)
+	RegisterWebUIRoutes(r, pages, tokensCSS, localeCatalogs)
 	mux, err := r.Build(nil)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -23,7 +23,7 @@ func TestWebUIServesEmbeddedIndex(t *testing.T) {
 	pages := fstest.MapFS{
 		"index.html": &fstest.MapFile{Data: []byte("<!doctype html><html><body>portal shell</body></html>")},
 	}
-	mux := newWebUITestMux(t, pages, []byte(":root{}"))
+	mux := newWebUITestMux(t, pages, []byte(":root{}"), fstest.MapFS{})
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -42,7 +42,7 @@ func TestWebUIServesEmbeddedIndex(t *testing.T) {
 func TestTokensCSSServedFromInjectedBytes(t *testing.T) {
 	pages := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("shell")}}
 	sharedBytes := []byte(":root{--color-brand:#1d4ed8;}")
-	mux := newWebUITestMux(t, pages, sharedBytes)
+	mux := newWebUITestMux(t, pages, sharedBytes, fstest.MapFS{})
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/tokens.css", nil))
@@ -57,9 +57,31 @@ func TestTokensCSSServedFromInjectedBytes(t *testing.T) {
 	}
 }
 
-func TestWebUIRoutesAreBothPublic(t *testing.T) {
+// TestLocaleCatalogsServedFromInjectedFS is task 9.5's own proof for this surface: /locales/*.json
+// answers from whatever fs.FS the caller injected -- locales.FS in production -- the same
+// dependency-injection shape tokensCSS and pages already use.
+func TestLocaleCatalogsServedFromInjectedFS(t *testing.T) {
+	pages := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("shell")}}
+	localeCatalogs := fstest.MapFS{"en.json": &fstest.MapFile{Data: []byte(`{"k":"v"}`)}}
+	mux := newWebUITestMux(t, pages, []byte("x"), localeCatalogs)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/locales/en.json", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if rec.Body.String() != `{"k":"v"}` {
+		t.Errorf("body = %q, want the injected catalogue bytes", rec.Body.String())
+	}
+}
+
+func TestWebUIRoutesAreAllPublic(t *testing.T) {
 	r := NewRouter()
-	RegisterWebUIRoutes(r, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("x")}}, []byte("x"))
+	RegisterWebUIRoutes(r,
+		fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("x")}},
+		[]byte("x"),
+		fstest.MapFS{"en.json": &fstest.MapFile{Data: []byte("{}")}},
+	)
 
 	for _, pattern := range r.Patterns() {
 		found := false

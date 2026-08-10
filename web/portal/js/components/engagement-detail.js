@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "/js/base.js";
 import * as api from "/js/api.js";
-import { SEVERITY_LABELS, CLASS_LABELS, VERIFICATION_LABELS, REPORT_FORMAT_LABELS } from "/js/labels.js";
+import { severityLabels, classLabels, verificationLabels, reportFormatLabels } from "/js/labels.js";
 
 /**
  * PeartEngagementDetail is docs/ux-flows.md section 9 steps 3 and 6, one component since both tabs
@@ -108,20 +108,22 @@ export class PeartEngagementDetail extends BaseElement {
 
   render() {
     if (this._state === "loading") {
-      return html`<div class="peart-list-state">Carregando engajamento…</div>`;
+      return html`<div class="peart-list-state">${this.t("engagementDetail.loading")}</div>`;
     }
     if (this._state === "not-found") {
-      return html`<div class="peart-list-state peart-list-state--error">Engajamento não encontrado.</div>`;
+      return html`<div class="peart-list-state peart-list-state--error">${this.t("engagementDetail.notFound")}</div>`;
     }
     if (this._state === "error") {
-      return html`<div class="peart-list-state peart-list-state--error">Falha ao carregar o engajamento.</div>`;
+      return html`<div class="peart-list-state peart-list-state--error">${this.t("engagementDetail.loadError")}</div>`;
     }
     const e = /** @type {import("/js/api.js").PortalEngagement} */ (this._engagement);
     return html`
       <div class="peart-engagement-header">
         <h2>${e.code} — ${e.title}</h2>
         <div class="peart-engagement-meta">
-          ${e.starts_on ? html`<span>${e.starts_on} a ${e.ends_on ?? "—"}</span>` : ""}
+          ${e.starts_on
+            ? html`<span>${e.starts_on} ${this.t("engagementList.dateRangeSeparator")} ${e.ends_on ?? "—"}</span>`
+            : ""}
           <span>${e.timezone}</span>
         </div>
         <p>${e.scope_text}</p>
@@ -132,9 +134,9 @@ export class PeartEngagementDetail extends BaseElement {
 
       <div class="peart-tabs" role="tablist">
         <button class="peart-tab" role="tab" aria-selected=${this._tab === "findings"}
-          @click=${() => this._selectTab("findings")}>Achados</button>
+          @click=${() => this._selectTab("findings")}>${this.t("common.findings")}</button>
         <button class="peart-tab" role="tab" aria-selected=${this._tab === "reports"}
-          @click=${() => this._selectTab("reports")}>Relatórios</button>
+          @click=${() => this._selectTab("reports")}>${this.t("common.reports")}</button>
       </div>
 
       ${this._tab === "findings" ? this._renderFindingsTab() : this._renderReportsTab()}
@@ -142,52 +144,55 @@ export class PeartEngagementDetail extends BaseElement {
   }
 
   _renderFindingsTab() {
+    const severities = severityLabels();
+    const classes = classLabels();
+    const verifications = verificationLabels();
     return html`
       <div class="peart-filter-bar">
         <label>
-          Severidade
+          ${this.t("field.severity")}
           <select @change=${(/** @type {Event} */ e) => {
             this._severityFilter = /** @type {HTMLSelectElement} */ (e.target).value;
             this._loadFindings();
           }}>
-            <option value="">Todas</option>
-            ${Object.entries(SEVERITY_LABELS).map(([v, l]) => html`<option value=${v}>${l}</option>`)}
+            <option value="">${this.t("common.allFeminine")}</option>
+            ${Object.entries(severities).map(([v, l]) => html`<option value=${v}>${l}</option>`)}
           </select>
         </label>
         <label>
-          Classe
+          ${this.t("field.class")}
           <select @change=${(/** @type {Event} */ e) => {
             this._classFilter = /** @type {HTMLSelectElement} */ (e.target).value;
             this._loadFindings();
           }}>
-            <option value="">Todas</option>
-            ${Object.entries(CLASS_LABELS).map(([v, l]) => html`<option value=${v}>${l}</option>`)}
+            <option value="">${this.t("common.allFeminine")}</option>
+            ${Object.entries(classes).map(([v, l]) => html`<option value=${v}>${l}</option>`)}
           </select>
         </label>
         <label>
-          Estado de verificação
+          ${this.t("engagementDetail.verificationStateLabel")}
           <select @change=${(/** @type {Event} */ e) => {
             this._verificationFilter = /** @type {HTMLSelectElement} */ (e.target).value;
             this._loadFindings();
           }}>
-            <option value="">Todos</option>
-            ${Object.entries(VERIFICATION_LABELS).map(([v, l]) => html`<option value=${v}>${l}</option>`)}
+            <option value="">${this.t("common.allMasculine")}</option>
+            ${Object.entries(verifications).map(([v, l]) => html`<option value=${v}>${l}</option>`)}
           </select>
         </label>
       </div>
 
       ${this._findingsState === "loading"
-        ? html`<div class="peart-list-state">Carregando achados…</div>`
+        ? html`<div class="peart-list-state">${this.t("engagementDetail.loadingFindings")}</div>`
         : this._findingsState === "error"
-          ? html`<div class="peart-list-state peart-list-state--error">Falha ao carregar os achados.</div>`
+          ? html`<div class="peart-list-state peart-list-state--error">${this.t("engagementDetail.findingsLoadError")}</div>`
           : this._findings.length === 0
-            ? html`<div class="peart-list-state">Nenhum achado publicado com esses filtros.</div>`
+            ? html`<div class="peart-list-state">${this.t("engagementDetail.findingsEmpty")}</div>`
             : html`
               <table class="peart-table">
                 <thead>
                   <tr>
-                    <th>ID</th><th>Título</th><th>Severidade</th><th>Classe</th>
-                    <th>Verificação</th><th></th>
+                    <th>${this.t("common.id")}</th><th>${this.t("field.title")}</th><th>${this.t("field.severity")}</th>
+                    <th>${this.t("field.class")}</th><th>${this.t("common.verificationLabel")}</th><th></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -196,16 +201,18 @@ export class PeartEngagementDetail extends BaseElement {
                       <td>${f.display_id}</td>
                       <td>
                         <a href="/finding.html?id=${encodeURIComponent(f.id)}">${f.title}</a>
-                        ${f.under_revision ? html`<span class="peart-under-revision-badge">Em revisão</span>` : ""}
+                        ${f.under_revision
+                          ? html`<span class="peart-under-revision-badge">${this.t("engagementDetail.underRevision")}</span>`
+                          : ""}
                       </td>
                       <td>
                         <span class="peart-severity-badge peart-severity-badge--${f.severity_adjusted ?? f.severity}">
-                          ${SEVERITY_LABELS[f.severity_adjusted ?? f.severity] ?? f.severity}
+                          ${severities[f.severity_adjusted ?? f.severity] ?? f.severity}
                         </span>
                       </td>
-                      <td>${CLASS_LABELS[f.class] ?? f.class}</td>
-                      <td>${VERIFICATION_LABELS[f.verification_status] ?? f.verification_status}</td>
-                      <td><a href="/finding.html?id=${encodeURIComponent(f.id)}">Ver</a></td>
+                      <td>${classes[f.class] ?? f.class}</td>
+                      <td>${verifications[f.verification_status] ?? f.verification_status}</td>
+                      <td><a href="/finding.html?id=${encodeURIComponent(f.id)}">${this.t("common.view")}</a></td>
                     </tr>
                   `)}
                 </tbody>
@@ -216,27 +223,31 @@ export class PeartEngagementDetail extends BaseElement {
 
   _renderReportsTab() {
     if (this._reportsState === "loading") {
-      return html`<div class="peart-list-state">Carregando relatórios…</div>`;
+      return html`<div class="peart-list-state">${this.t("engagementDetail.loadingReports")}</div>`;
     }
     if (this._reportsState === "error") {
-      return html`<div class="peart-list-state peart-list-state--error">Falha ao carregar os relatórios.</div>`;
+      return html`<div class="peart-list-state peart-list-state--error">${this.t("engagementDetail.reportsLoadError")}</div>`;
     }
     if (this._reports.length === 0) {
-      return html`<div class="peart-list-state">Nenhum relatório liberado ainda.</div>`;
+      return html`<div class="peart-list-state">${this.t("engagementDetail.reportsEmpty")}</div>`;
     }
+    const formats = reportFormatLabels();
     return html`
       <table class="peart-table">
         <thead>
-          <tr><th>Formato</th><th>Gerado em</th><th>Tamanho</th><th>SHA-256</th><th></th></tr>
+          <tr>
+            <th>${this.t("engagementDetail.formatHeader")}</th><th>${this.t("engagementDetail.generatedAtHeader")}</th>
+            <th>${this.t("engagementDetail.sizeHeader")}</th><th>SHA-256</th><th></th>
+          </tr>
         </thead>
         <tbody>
           ${this._reports.map((r) => html`
             <tr>
-              <td>${REPORT_FORMAT_LABELS[r.format] ?? r.format}</td>
+              <td>${formats[r.format] ?? r.format}</td>
               <td>${r.generated_at}</td>
-              <td>${r.size_bytes.toLocaleString("pt-BR")} bytes</td>
+              <td>${r.size_bytes.toLocaleString()} ${this.t("engagementDetail.bytesSuffix")}</td>
               <td class="peart-report-hash">${r.sha256}</td>
-              <td><a href=${api.reportDownloadURL(r.id)}>Baixar</a></td>
+              <td><a href=${api.reportDownloadURL(r.id)}>${this.t("common.download")}</a></td>
             </tr>
           `)}
         </tbody>

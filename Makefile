@@ -30,7 +30,7 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check vet lint vuln spec test ## Everything CI runs
+check: fmt-check vet lint vuln spec test i18n-check ## Everything CI runs
 
 .PHONY: fmt
 fmt: ## Format the code
@@ -73,6 +73,10 @@ spec: ## Validate the OpenAPI contracts, diff them against the registered routes
 	# fields and the schema every migration produces (task 5.13), internal surface only; that half
 	# has no -strict gate and always fails on a real divergence.
 	$(GO) run ./cmd/peart spec-diff -spec api/openapi.yaml -portal-spec api/openapi-portal.yaml
+
+.PHONY: i18n-check
+i18n-check: ## Report interface catalogue keys missing from a translation. Warning only, never fails the build.
+	$(GO) run ./cmd/peart i18n-check -locales locales
 
 .PHONY: sbom
 sbom: ## Generate the SBOM published with each release

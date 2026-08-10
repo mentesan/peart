@@ -20,7 +20,8 @@ import { BaseElement } from "../base.js";
  *   the safest default: an unrecognised state should look like nothing was found, not hang silently
  *   on a spinner or claim a failure that did not happen.
  * @attr {string} message Shown under the state's own icon. Falls back to a generic sentence per
- *   state when omitted, so a caller in a hurry still gets a usable screen.
+ *   state (interface catalogue, docs/prd.md section 16) when omitted, so a caller in a hurry still
+ *   gets a usable screen.
  * @fires peart-retry When the error state's retry button is activated. Bubbles and crosses shadow
  *   boundaries (composed: true) even though this element itself renders into light DOM, so a page
  *   that wraps this element inside another custom element still observes the event at the document.
@@ -51,23 +52,23 @@ export class PeartListState extends BaseElement {
       return html`
         <div class="peart-list-state peart-list-state--loading" role="status" aria-live="polite">
           <span class="peart-list-state__spinner" aria-hidden="true"></span>
-          <p>${this.message || "Carregando..."}</p>
+          <p>${this.message || this.t("listState.loading")}</p>
         </div>
       `;
     }
     if (this.state === "error") {
       return html`
         <div class="peart-list-state peart-list-state--error" role="alert">
-          <p>${this.message || "Não foi possível carregar os dados."}</p>
+          <p>${this.message || this.t("listState.error")}</p>
           <button type="button" class="peart-button peart-button--secondary" @click=${this._handleRetry}>
-            Tentar novamente
+            ${this.t("listState.retry")}
           </button>
         </div>
       `;
     }
     return html`
       <div class="peart-list-state peart-list-state--empty">
-        <p>${this.message || "Nada encontrado."}</p>
+        <p>${this.message || this.t("listState.empty")}</p>
         <slot name="action"></slot>
       </div>
     `;

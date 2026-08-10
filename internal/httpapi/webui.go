@@ -17,6 +17,12 @@ import (
 // index.html and any other path to the matching embedded file -- and is Public(): the shell itself
 // reveals nothing, and there is no session or login page yet for an authenticated gate to redirect
 // an anonymous request to.
-func RegisterWebUIRoutes(r *Router, pages fs.FS) {
+//
+// localeCatalogs (locales.FS in production, task 9.5) is served separately, at /locales/, for
+// web/js/i18n.js's own runtime to fetch: docs/prd.md section 16's interface catalogue, shared
+// between this surface and the portal the same way tokens.css is, since both read the very same
+// files, injected here rather than imported directly for the same reason pages is.
+func RegisterWebUIRoutes(r *Router, pages fs.FS, localeCatalogs fs.FS) {
+	r.Handle("/locales/", Public(), http.StripPrefix("/locales/", http.FileServerFS(localeCatalogs)))
 	r.Handle("/", Public(), http.FileServerFS(pages))
 }

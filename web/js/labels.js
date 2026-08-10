@@ -1,62 +1,82 @@
 // @ts-check
+import { t } from "./i18n.js";
 
 /**
- * Portuguese display labels for api.js's enum typedefs, shared by every page that shows one of
- * these values so the same value never gets a second, slightly different translation somewhere
- * else. Pulled out once web/js/components/finding-editor.js needed the same maps
- * web/js/components/findings-list.js already had -- the second real use is what earns a shared
- * module, not the first.
+ * Display labels for api.js's enum typedefs, shared by every page that shows one of these values so
+ * the same value never gets a second, slightly different translation somewhere else. Pulled out
+ * once web/js/components/finding-editor.js needed the same maps web/js/components/findings-list.js
+ * already had -- the second real use is what earns a shared module, not the first.
+ *
+ * Each is a function, not a top-level constant, and reads the interface catalogue (web/js/i18n.js,
+ * docs/prd.md section 16) at call time rather than at module load time: a top-level `const X = {
+ * critical: t("severity.critical"), ... }` would evaluate before the catalogue has necessarily
+ * finished loading, since ES module top-level code runs synchronously on import while the catalogue
+ * fetch is asynchronous. Calling one of these from inside a component's own render() is always safe
+ * -- web/js/base.js's BaseElement guarantees the catalogue is loaded before any component's first
+ * render runs at all.
  */
 
-/** @type {Record<string, string>} */
-export const SEVERITY_LABELS = {
-  critical: "Crítica",
-  high: "Alta",
-  medium: "Média",
-  low: "Baixa",
-  info: "Informativa",
-};
+/** @returns {Record<string, string>} */
+export function severityLabels() {
+  return {
+    critical: t("severity.critical"),
+    high: t("severity.high"),
+    medium: t("severity.medium"),
+    low: t("severity.low"),
+    info: t("severity.info"),
+  };
+}
 
-/** @type {Record<string, string>} */
-export const CLASS_LABELS = {
-  vulnerability: "Vulnerabilidade",
-  observation: "Observação",
-  defect: "Defeito",
-};
+/** @returns {Record<string, string>} */
+export function classLabels() {
+  return {
+    vulnerability: t("class.vulnerability"),
+    observation: t("class.observation"),
+    defect: t("class.defect"),
+  };
+}
 
-/** @type {Record<string, string>} */
-export const PUBLICATION_LABELS = {
-  draft: "Rascunho",
-  published: "Publicado",
-  published_with_pending_changes: "Publicado, com pendência",
-};
+/** @returns {Record<string, string>} */
+export function publicationLabels() {
+  return {
+    draft: t("publication.draft"),
+    published: t("publication.published"),
+    published_with_pending_changes: t("publication.publishedWithPendingChanges"),
+  };
+}
 
-/** @type {Record<string, string>} */
-export const VERIFICATION_LABELS = {
-  open: "Aberto",
-  partially_fixed: "Parcialmente corrigido",
-  fixed: "Corrigido",
-  reopened: "Reaberto",
-};
+/** @returns {Record<string, string>} */
+export function verificationLabels() {
+  return {
+    open: t("verification.open"),
+    partially_fixed: t("verification.partiallyFixed"),
+    fixed: t("verification.fixed"),
+    reopened: t("verification.reopened"),
+  };
+}
 
-/** @type {Record<string, string>} */
-export const COVERAGE_STATUS_LABELS = {
-  tested_no_finding: "Testado, sem achado",
-  tested_with_finding: "Testado, com achado",
-  not_tested: "Não testado",
-  not_applicable: "Não aplicável",
-};
+/** @returns {Record<string, string>} */
+export function coverageStatusLabels() {
+  return {
+    tested_no_finding: t("coverageStatus.testedNoFinding"),
+    tested_with_finding: t("coverageStatus.testedWithFinding"),
+    not_tested: t("coverageStatus.notTested"),
+    not_applicable: t("coverageStatus.notApplicable"),
+  };
+}
 
 /**
  * COVERAGE_STATUSES_REQUIRING_REASON are CoverageStatus values docs/ux-flows.md section 7 requires
  * a reason for -- both here and, authoritatively, server-side; this list only lets the coverage
- * page ask for one before making a request that would otherwise be refused for missing it.
+ * page ask for one before making a request that would otherwise be refused for missing it. Not a
+ * label, so not a function reading the catalogue: these are the enum's own wire values, the same
+ * in every locale.
  * @type {string[]}
  */
 export const COVERAGE_STATUSES_REQUIRING_REASON = ["not_tested", "not_applicable"];
 
 /**
- * FIELD_LABELS names every field a finding's editable content can be known by, keyed exactly as
+ * fieldLabels names every field a finding's editable content can be known by, keyed exactly as
  * internal/domain/revision.go's FindingSnapshot json tags name them -- the same strings
  * POST /findings/{id}/publish's changed_fields lists (domain.Diff's own doc comment: "the sorted
  * API field names, per the Finding schema"). web/js/components/finding-editor.js's edit form and
@@ -67,28 +87,30 @@ export const COVERAGE_STATUSES_REQUIRING_REASON = ["not_tested", "not_applicable
  * exploitation_steps, reproduction_checklist, objection_draft and presentation_notes as
  * internal_only) but are still edited in the working copy, so the editor's own form needs a label
  * for them too; kept in the same map rather than a second one for exactly one caller to maintain.
- * @type {Record<string, string>}
+ * @returns {Record<string, string>}
  */
-export const FIELD_LABELS = {
-  display_id: "ID",
-  asset_id: "Ativo",
-  title: "Título",
-  class: "Classe",
-  severity: "Severidade",
-  severity_adjusted: "Severidade ajustada",
-  severity_adjust_reason: "Motivo do ajuste de severidade",
-  cvss_vector: "Vetor CVSS",
-  cvss_score: "Nota CVSS",
-  remediation_due_on: "Prazo de remediação",
-  executive_summary: "Resumo executivo",
-  technical_description: "Descrição técnica",
-  recommendation: "Recomendação",
-  defense_note: "Nota de defesa",
-  deepening_impact: "Aprofundamento de impacto",
-  chain_note: "Nota de encadeamento",
-  mappings: "Mapeamentos (CWE/OWASP)",
-  exploitation_steps: "Passos de exploração (interno)",
-  reproduction_checklist: "Checklist de reprodução (interno)",
-  objection_draft: "Minuta de contestação (interno)",
-  presentation_notes: "Notas de apresentação (interno)",
-};
+export function fieldLabels() {
+  return {
+    display_id: t("field.displayId"),
+    asset_id: t("field.assetId"),
+    title: t("field.title"),
+    class: t("field.class"),
+    severity: t("field.severity"),
+    severity_adjusted: t("field.severityAdjusted"),
+    severity_adjust_reason: t("field.severityAdjustReason"),
+    cvss_vector: t("field.cvssVector"),
+    cvss_score: t("field.cvssScore"),
+    remediation_due_on: t("field.remediationDueOn"),
+    executive_summary: t("field.executiveSummary"),
+    technical_description: t("field.technicalDescription"),
+    recommendation: t("field.recommendation"),
+    defense_note: t("field.defenseNote"),
+    deepening_impact: t("field.deepeningImpact"),
+    chain_note: t("field.chainNote"),
+    mappings: t("field.mappings"),
+    exploitation_steps: t("field.exploitationSteps"),
+    reproduction_checklist: t("field.reproductionChecklist"),
+    objection_draft: t("field.objectionDraft"),
+    presentation_notes: t("field.presentationNotes"),
+  };
+}

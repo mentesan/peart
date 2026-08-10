@@ -76,6 +76,12 @@ jobs:
         # An untested backup is not a backup.
         run: go test -race -run 'TestBackupRoundTrip' ./...
 
+      - name: Interface catalogue completeness
+        # A key missing from a translation falls back to English by design (docs/prd.md section
+        # 16); this is a warning surfaced in the job log, never a reason to fail the build. See
+        # cmd/peart/i18ncheck.go.
+        run: go run ./cmd/peart i18n-check -locales locales
+
   vuln:
     name: Vulnerable dependencies
     runs-on: ubuntu-latest

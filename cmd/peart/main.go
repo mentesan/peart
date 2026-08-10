@@ -29,6 +29,8 @@ func main() {
 		os.Exit(cmdSpecDiff(os.Args[2:]))
 	case "sbom-merge-frontend":
 		os.Exit(cmdSbomMergeFrontend(os.Args[2:]))
+	case "i18n-check":
+		os.Exit(cmdI18nCheck(os.Args[2:]))
 	default:
 		fmt.Fprintf(os.Stderr, "peart: unknown command %q\n", os.Args[1])
 		os.Exit(2)

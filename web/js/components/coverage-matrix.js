@@ -3,7 +3,7 @@ import { html } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { COVERAGE_STATUS_LABELS, COVERAGE_STATUSES_REQUIRING_REASON } from "../labels.js";
+import { coverageStatusLabels, COVERAGE_STATUSES_REQUIRING_REASON } from "../labels.js";
 import "./list-state.js";
 
 /**
@@ -55,8 +55,11 @@ export class PeartCoverageMatrix extends BaseElement {
     this._rowErrors = new Map();
   }
 
-  connectedCallback() {
-    super.connectedCallback();
+  async connectedCallback() {
+    // Awaited, not fire-and-forget: _load's own "no asset" branch calls this.t() straight away,
+    // outside render(), so it needs the same catalog-ready guarantee BaseElement gives render()
+    // itself -- see BaseElement.connectedCallback's own doc comment.
+    await super.connectedCallback();
     const params = new URLSearchParams(location.search);
     if (!this.engagementId) this.engagementId = params.get("engagement") || "";
     if (!this.assetId) this.assetId = params.get("asset") || "";
@@ -66,7 +69,7 @@ export class PeartCoverageMatrix extends BaseElement {
   async _load() {
     if (!this.engagementId || !this.assetId) {
       this._status = "error";
-      this._errorMessage = "Nenhum ativo selecionado.";
+      this._errorMessage = this.t("coverageMatrix.noAssetSelected");
       return;
     }
     this._status = "loading";
@@ -128,7 +131,7 @@ export class PeartCoverageMatrix extends BaseElement {
       this._status = categories.length === 0 ? "empty" : "ready";
     } catch (err) {
       this._status = "error";
-      this._errorMessage = err && err.detail ? err.detail : "Não foi possível carregar a cobertura.";
+      this._errorMessage = err && err.detail ? err.detail : this.t("coverageMatrix.loadError");
     }
   }
 
@@ -154,12 +157,12 @@ export class PeartCoverageMatrix extends BaseElement {
   async _applyBulk(category) {
     const state = this._bulkStateFor(category.key);
     if (!state.status) {
-      state.error = "Selecione um status.";
+      state.error = this.t("coverageMatrix.selectStatusRequired");
       this.requestUpdate();
       return;
     }
     if (COVERAGE_STATUSES_REQUIRING_REASON.includes(state.status) && !state.reason) {
-      state.error = "Motivo é obrigatório para este status.";
+      state.error = this.t("coverageMatrix.reasonRequired");
       this.requestUpdate();
       return;
     }
@@ -175,7 +178,9 @@ export class PeartCoverageMatrix extends BaseElement {
         status: state.status,
         reason: state.reason,
       });
-      state.message = `${result.written} atualizado(s), ${result.preserved_manual} preservado(s) por já terem sido definidos manualmente.`;
+      state.message =
+        `${result.written} ${this.t("coverageMatrix.bulkResultWritten")}, ` +
+        `${result.preserved_manual} ${this.t("coverageMatrix.bulkResultPreserved")}`;
       // Optimistic local update, not a re-fetch: a manually set row (origin "manual") is exactly
       // what the server itself preserved, so it is left untouched here too; every other row in the
       // category picks up the new status without this page ever re-downloading the whole matrix.
@@ -187,7 +192,7 @@ export class PeartCoverageMatrix extends BaseElement {
       }
       this._categories = [...this._categories];
     } catch (err) {
-      state.error = err && err.detail ? err.detail : "Não foi possível aplicar a ação em massa.";
+      state.error = err && err.detail ? err.detail : this.t("coverageMatrix.bulkApplyError");
     } finally {
       state.applying = false;
       this.requestUpdate();
@@ -207,7 +212,7 @@ export class PeartCoverageMatrix extends BaseElement {
     const edit = this._localEdits.get(row.testCaseId);
     if (!edit || !row.coverage.id) return;
     if (COVERAGE_STATUSES_REQUIRING_REASON.includes(edit.status) && !edit.reason) {
-      this._rowErrors.set(row.testCaseId, "Motivo é obrigatório para este status.");
+      this._rowErrors.set(row.testCaseId, this.t("coverageMatrix.reasonRequired"));
       this.requestUpdate();
       return;
     }
@@ -219,7 +224,7 @@ export class PeartCoverageMatrix extends BaseElement {
       this._localEdits.delete(row.testCaseId);
       this._categories = [...this._categories];
     } catch (err) {
-      this._rowErrors.set(row.testCaseId, err && err.detail ? err.detail : "Não foi possível salvar.");
+      this._rowErrors.set(row.testCaseId, err && err.detail ? err.detail : this.t("common.saveError"));
     } finally {
       this._savingRows.delete(row.testCaseId);
       this.requestUpdate();
@@ -230,23 +235,20 @@ export class PeartCoverageMatrix extends BaseElement {
   _countsFor(rows) {
     /** @type {Record<string, number>} */
     const counts = {};
-    for (const key of Object.keys(COVERAGE_STATUS_LABELS)) counts[key] = 0;
+    for (const key of Object.keys(coverageStatusLabels())) counts[key] = 0;
     for (const row of rows) counts[row.coverage.status] = (counts[row.coverage.status] ?? 0) + 1;
     return counts;
   }
 
   render() {
     if (this._status === "loading") {
-      return html`<peart-list-state state="loading" message="Carregando cobertura..."></peart-list-state>`;
+      return html`<peart-list-state state="loading" message=${this.t("coverageMatrix.loading")}></peart-list-state>`;
     }
     if (this._status === "error") {
       return html`<peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>`;
     }
     if (this._status === "empty") {
-      return html`<peart-list-state
-        state="empty"
-        message="Nenhum framework adotado por este engajamento tem casos de teste."
-      ></peart-list-state>`;
+      return html`<peart-list-state state="empty" message=${this.t("coverageMatrix.emptyMessage")}></peart-list-state>`;
     }
     return html`${repeat(this._categories, (category) => category.key, (category) => this._renderCategory(category))}`;
   }
@@ -255,22 +257,21 @@ export class PeartCoverageMatrix extends BaseElement {
   _renderCategory(category) {
     const counts = this._countsFor(category.rows);
     const bulk = this._bulkStateFor(category.key);
+    const statuses = coverageStatusLabels();
     return html`
       <section class="peart-coverage-category">
         <header class="peart-coverage-category-header">
           <h3>${category.frameworkName} — ${category.categoryName}</h3>
           <div class="peart-coverage-counts">
-            ${Object.entries(COVERAGE_STATUS_LABELS).map(
-              ([status, label]) => html`<span>${label}: ${counts[status] ?? 0}</span>`,
-            )}
+            ${Object.entries(statuses).map(([status, label]) => html`<span>${label}: ${counts[status] ?? 0}</span>`)}
           </div>
           <div class="peart-coverage-bulk">
             <select
               class="peart-coverage-bulk-status"
               @change=${(/** @type {Event} */ e) => this._setBulkField(category.key, "status", /** @type {HTMLSelectElement} */ (e.target).value)}
             >
-              <option value="" ?selected=${bulk.status === ""}>Aplicar status a toda a categoria...</option>
-              ${Object.entries(COVERAGE_STATUS_LABELS).map(
+              <option value="" ?selected=${bulk.status === ""}>${this.t("coverageMatrix.bulkPlaceholder")}</option>
+              ${Object.entries(statuses).map(
                 ([value, label]) => html`<option value=${value} ?selected=${bulk.status === value}>${label}</option>`,
               )}
             </select>
@@ -278,7 +279,7 @@ export class PeartCoverageMatrix extends BaseElement {
               ? html`<input
                   type="text"
                   class="peart-coverage-bulk-reason"
-                  placeholder="Motivo"
+                  placeholder=${this.t("coverageMatrix.reasonHeader")}
                   .value=${bulk.reason}
                   @input=${(/** @type {Event} */ e) => this._setBulkField(category.key, "reason", /** @type {HTMLInputElement} */ (e.target).value)}
                 />`
@@ -289,7 +290,7 @@ export class PeartCoverageMatrix extends BaseElement {
               ?disabled=${bulk.applying}
               @click=${() => this._applyBulk(category)}
             >
-              ${bulk.applying ? "Aplicando..." : "Aplicar"}
+              ${bulk.applying ? this.t("coverageMatrix.applying") : this.t("common.apply")}
             </button>
           </div>
           ${bulk.error ? html`<p class="peart-field-error peart-coverage-bulk-error">${bulk.error}</p>` : ""}
@@ -298,11 +299,11 @@ export class PeartCoverageMatrix extends BaseElement {
         <table class="peart-table">
           <thead>
             <tr>
-              <th>Código</th>
-              <th>Caso de teste</th>
-              <th>Status</th>
-              <th>Motivo</th>
-              <th>Origem</th>
+              <th>${this.t("coverageMatrix.codeHeader")}</th>
+              <th>${this.t("coverageMatrix.testCaseHeader")}</th>
+              <th>${this.t("common.status")}</th>
+              <th>${this.t("coverageMatrix.reasonHeader")}</th>
+              <th>${this.t("coverageMatrix.originHeader")}</th>
               <th></th>
             </tr>
           </thead>
@@ -323,6 +324,12 @@ export class PeartCoverageMatrix extends BaseElement {
     const saving = this._savingRows.has(row.testCaseId);
     const rowError = this._rowErrors.get(row.testCaseId);
     const canSaveIndividually = row.coverage.id !== null;
+    const originLabel =
+      row.coverage.origin === "manual"
+        ? this.t("coverageMatrix.originManual")
+        : row.coverage.origin === "bulk"
+          ? this.t("coverageMatrix.originBulk")
+          : this.t("coverageMatrix.originDefault");
 
     return html`
       <tr class="peart-coverage-row" data-test-case-id=${row.testCaseId}>
@@ -333,7 +340,7 @@ export class PeartCoverageMatrix extends BaseElement {
             ?disabled=${!canSaveIndividually}
             @change=${(/** @type {Event} */ e) => this._setRowField(row, "status", /** @type {HTMLSelectElement} */ (e.target).value)}
           >
-            ${Object.entries(COVERAGE_STATUS_LABELS).map(
+            ${Object.entries(coverageStatusLabels()).map(
               ([value, label]) => html`<option value=${value} ?selected=${status === value}>${label}</option>`,
             )}
           </select>
@@ -348,7 +355,7 @@ export class PeartCoverageMatrix extends BaseElement {
               />`
             : ""}
         </td>
-        <td>${row.coverage.origin === "manual" ? "Manual" : row.coverage.origin === "bulk" ? "Em massa" : "Padrão"}</td>
+        <td>${originLabel}</td>
         <td>
           ${dirty && canSaveIndividually
             ? html`<button
@@ -357,7 +364,7 @@ export class PeartCoverageMatrix extends BaseElement {
                 ?disabled=${saving}
                 @click=${() => this._saveRow(row)}
               >
-                ${saving ? "Salvando..." : "Salvar"}
+                ${saving ? this.t("common.saving") : this.t("common.save")}
               </button>`
             : ""}
           ${rowError ? html`<span class="peart-field-error peart-coverage-row-error">${rowError}</span>` : ""}

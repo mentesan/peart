@@ -259,7 +259,7 @@ func TestEngagementDetailNotFoundForOtherTenant(t *testing.T) {
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
-	if !strings.Contains(strings.ToLower(pageText), "não encontrado") {
+	if !strings.Contains(strings.ToLower(pageText), "not found") {
 		t.Errorf("page text = %q, want a not-found message for another tenant's engagement", pageText)
 	}
 	watcher.Assert(t)
@@ -295,7 +295,7 @@ func TestFindingDetailShowsContentEvidenceAndRetests(t *testing.T) {
 	if !strings.Contains(pageText, "Correção confirmada") {
 		t.Errorf("page does not show the retest note: %q", pageText)
 	}
-	if !strings.Contains(pageText, "Efetivo") {
+	if !strings.Contains(pageText, "Effective") {
 		t.Errorf("page does not show the retest result: %q", pageText)
 	}
 	watcher.Assert(t)
@@ -379,7 +379,7 @@ func TestFindingDetailNotFoundForDraftEvenToOwner(t *testing.T) {
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
-	if !strings.Contains(strings.ToLower(pageText), "não encontrado") {
+	if !strings.Contains(strings.ToLower(pageText), "not found") {
 		t.Errorf("page text = %q, want a not-found message for a never-published finding", pageText)
 	}
 	watcher.Assert(t)
@@ -399,7 +399,7 @@ func TestFindingDetailNotFoundForOtherTenant(t *testing.T) {
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
-	if !strings.Contains(strings.ToLower(pageText), "não encontrado") {
+	if !strings.Contains(strings.ToLower(pageText), "not found") {
 		t.Errorf("page text = %q, want a not-found message for another tenant's finding", pageText)
 	}
 	watcher.Assert(t)

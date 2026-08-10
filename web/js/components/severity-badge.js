@@ -3,25 +3,14 @@ import { html } from "lit";
 import { BaseElement } from "../base.js";
 
 /**
- * SEVERITY_LABELS is the one place a Severity enum value (api/openapi.yaml, internal/domain's
- * Severity) becomes the Portuguese word a pentester reads. Every consumer of this component gets
- * the label for free instead of re-deriving it, which is what keeps every severity display in the
- * interface using the same five words.
- * @type {Record<string, string>}
- */
-const SEVERITY_LABELS = {
-  critical: "Crítica",
-  high: "Alta",
-  medium: "Média",
-  low: "Baixa",
-  info: "Informativa",
-};
-
-/**
  * PeartSeverityBadge renders one Severity value as a colored pill carrying its own text label, never
  * color alone (docs/ux-flows.md section 1: "cor nunca é o único portador de informação"). That single
  * decision is what survives daltonism, black-and-white printing and a screen reader in the same
  * stroke -- removing the label would quietly break the report's own print path along with this page.
+ *
+ * The label itself comes from the interface catalogue (docs/prd.md section 16, task 9.5), keyed
+ * `severity.<value>` -- the same five keys web/js/labels.js's own severityLabel reads, so a
+ * severity is never worded two different ways depending which component happens to show it.
  *
  * Visuals live in web/components.css as plain classes (`.peart-severity-badge--<severity>`), not in a
  * Lit `static styles` block: web/js/base.js's light DOM override means a style block would never be
@@ -45,7 +34,7 @@ export class PeartSeverityBadge extends BaseElement {
   }
 
   render() {
-    const label = SEVERITY_LABELS[this.severity] ?? this.severity;
+    const label = this.t("severity." + this.severity) || this.severity;
     return html`<span class="peart-severity-badge peart-severity-badge--${this.severity}">${label}</span>`;
   }
 }

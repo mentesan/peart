@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "/js/base.js";
 import * as api from "/js/api.js";
-import { SEVERITY_LABELS, CLASS_LABELS, VERIFICATION_LABELS, DISPOSITION_LABELS, RETEST_RESULT_LABELS } from "/js/labels.js";
+import { severityLabels, classLabels, verificationLabels, dispositionLabels, retestResultLabels } from "/js/labels.js";
 
 /**
  * PeartFindingDetail is docs/ux-flows.md section 9 step 4: the fields destined for the client,
@@ -52,43 +52,52 @@ export class PeartFindingDetail extends BaseElement {
 
   render() {
     if (this._state === "loading") {
-      return html`<div class="peart-list-state">Carregando achado…</div>`;
+      return html`<div class="peart-list-state">${this.t("findingDetail.loading")}</div>`;
     }
     if (this._state === "not-found") {
-      return html`<div class="peart-list-state peart-list-state--error">Achado não encontrado.</div>`;
+      return html`<div class="peart-list-state peart-list-state--error">${this.t("findingDetail.notFound")}</div>`;
     }
     if (this._state === "error") {
-      return html`<div class="peart-list-state peart-list-state--error">Falha ao carregar o achado.</div>`;
+      return html`<div class="peart-list-state peart-list-state--error">${this.t("findingDetail.loadError")}</div>`;
     }
     const f = /** @type {import("/js/api.js").PortalFinding} */ (this._finding);
     const severity = f.severity_adjusted ?? f.severity;
+    const severities = severityLabels();
+    const classes = classLabels();
+    const verifications = verificationLabels();
+    const dispositions = dispositionLabels();
     return html`
       <div class="peart-finding-header">
         <h2>${f.display_id} — ${f.title}</h2>
         <span class="peart-severity-badge peart-severity-badge--${severity}">
-          ${SEVERITY_LABELS[severity] ?? severity}
+          ${severities[severity] ?? severity}
         </span>
-        ${f.under_revision ? html`<span class="peart-under-revision-badge">Em revisão</span>` : ""}
+        ${f.under_revision ? html`<span class="peart-under-revision-badge">${this.t("engagementDetail.underRevision")}</span>` : ""}
       </div>
 
       <dl class="peart-finding-content">
-        <dt>Classe</dt><dd>${CLASS_LABELS[f.class] ?? f.class}</dd>
-        <dt>Estado de verificação</dt><dd>${VERIFICATION_LABELS[f.verification_status] ?? f.verification_status}</dd>
+        <dt>${this.t("field.class")}</dt><dd>${classes[f.class] ?? f.class}</dd>
+        <dt>${this.t("engagementDetail.verificationStateLabel")}</dt>
+        <dd>${verifications[f.verification_status] ?? f.verification_status}</dd>
         ${f.disposition !== "none"
-          ? html`<dt>Disposição</dt><dd>${DISPOSITION_LABELS[f.disposition] ?? f.disposition}${
+          ? html`<dt>${this.t("findingDetail.dispositionLabel")}</dt><dd>${dispositions[f.disposition] ?? f.disposition}${
               f.disposition_reason ? html` — ${f.disposition_reason}` : ""
             }</dd>`
           : ""}
-        ${f.remediation_due_on ? html`<dt>Prazo de remediação</dt><dd>${f.remediation_due_on}</dd>` : ""}
-        ${f.executive_summary ? html`<dt>Resumo executivo</dt><dd>${f.executive_summary}</dd>` : ""}
-        ${f.technical_description ? html`<dt>Descrição técnica</dt><dd>${f.technical_description}</dd>` : ""}
-        ${f.recommendation ? html`<dt>Recomendação</dt><dd>${f.recommendation}</dd>` : ""}
-        ${f.cvss_vector ? html`<dt>Vetor CVSS</dt><dd>${f.cvss_vector} (${f.cvss_score ?? "—"})</dd>` : ""}
-        ${f.defense_note ? html`<dt>Nota de defesa</dt><dd>${f.defense_note}</dd>` : ""}
-        ${f.deepening_impact ? html`<dt>Aprofundamento de impacto</dt><dd>${f.deepening_impact}</dd>` : ""}
-        ${f.chain_note ? html`<dt>Nota de encadeamento</dt><dd>${f.chain_note}</dd>` : ""}
+        ${f.remediation_due_on ? html`<dt>${this.t("field.remediationDueOn")}</dt><dd>${f.remediation_due_on}</dd>` : ""}
+        ${f.executive_summary ? html`<dt>${this.t("field.executiveSummary")}</dt><dd>${f.executive_summary}</dd>` : ""}
+        ${f.technical_description
+          ? html`<dt>${this.t("field.technicalDescription")}</dt><dd>${f.technical_description}</dd>`
+          : ""}
+        ${f.recommendation ? html`<dt>${this.t("field.recommendation")}</dt><dd>${f.recommendation}</dd>` : ""}
+        ${f.cvss_vector
+          ? html`<dt>${this.t("field.cvssVector")}</dt><dd>${f.cvss_vector} (${f.cvss_score ?? "—"})</dd>`
+          : ""}
+        ${f.defense_note ? html`<dt>${this.t("field.defenseNote")}</dt><dd>${f.defense_note}</dd>` : ""}
+        ${f.deepening_impact ? html`<dt>${this.t("field.deepeningImpact")}</dt><dd>${f.deepening_impact}</dd>` : ""}
+        ${f.chain_note ? html`<dt>${this.t("field.chainNote")}</dt><dd>${f.chain_note}</dd>` : ""}
         ${f.mappings.length > 0
-          ? html`<dt>Mapeamentos</dt><dd>${f.mappings.map((m) => `${m.taxonomy.toUpperCase()} ${m.code}`).join(", ")}</dd>`
+          ? html`<dt>${this.t("field.mappings")}</dt><dd>${f.mappings.map((m) => `${m.taxonomy.toUpperCase()} ${m.code}`).join(", ")}</dd>`
           : ""}
       </dl>
 
@@ -100,12 +109,12 @@ export class PeartFindingDetail extends BaseElement {
   /** @param {import("/js/api.js").PortalEvidenceRef[]} evidence */
   _renderEvidence(evidence) {
     return html`
-      <h3>Evidências</h3>
+      <h3>${this.t("findingDetail.evidenceHeading")}</h3>
       <ul class="peart-evidence-list">
         ${evidence.map((e) => html`
           <li>
             ${e.kind === "image"
-              ? html`<img src=${api.renditionURL(e.rendition_id)} alt=${e.caption || "Evidência"}>`
+              ? html`<img src=${api.renditionURL(e.rendition_id)} alt=${e.caption || this.t("findingDetail.evidenceAlt")}>`
               : html`<a href=${api.renditionURL(e.rendition_id)}>${e.caption || e.kind}</a>`}
             ${e.caption ? html`<div class="peart-evidence-caption">${e.caption}</div>` : ""}
           </li>
@@ -116,14 +125,15 @@ export class PeartFindingDetail extends BaseElement {
 
   /** @param {import("/js/api.js").PortalRetest[]} retests */
   _renderRetests(retests) {
+    const results = retestResultLabels();
     return html`
-      <h3>Histórico de retestes</h3>
+      <h3>${this.t("findingDetail.retestHistoryHeading")}</h3>
       <ul class="peart-retest-list">
         ${retests.map((r) => html`
           <li class="peart-retest-item">
             <div>
               <span>${r.performed_on}</span> —
-              <span class="peart-retest-result">${RETEST_RESULT_LABELS[r.result] ?? r.result}</span>
+              <span class="peart-retest-result">${results[r.result] ?? r.result}</span>
             </div>
             ${r.notes ? html`<div>${r.notes}</div>` : ""}
             ${r.evidence.length > 0 ? this._renderEvidence(r.evidence) : ""}

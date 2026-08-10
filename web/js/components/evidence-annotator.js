@@ -2,16 +2,20 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import { t } from "../i18n.js";
 import "./list-state.js";
 
 /** @typedef {import("../api.js").AnnotationShape} AnnotationShape */
 
-const TOOL_LABELS = {
-  rect: "Retângulo",
-  arrow: "Seta",
-  text: "Texto",
-  redaction: "Tarja (redação)",
-};
+/** @returns {Record<string, string>} */
+function toolLabels() {
+  return {
+    rect: t("evidenceAnnotator.toolRect"),
+    arrow: t("evidenceAnnotator.toolArrow"),
+    text: t("evidenceAnnotator.toolText"),
+    redaction: t("evidenceAnnotator.toolRedaction"),
+  };
+}
 
 /**
  * PeartEvidenceAnnotator is task 8.10's component: docs/ux-flows.md section 4, steps 5-6 --
@@ -72,8 +76,11 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._drawingShape = null;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
+  async connectedCallback() {
+    // Awaited, not fire-and-forget: _load's own "no id" branch calls this.t() straight away,
+    // outside render(), so it needs the same catalog-ready guarantee BaseElement gives render()
+    // itself -- see BaseElement.connectedCallback's own doc comment.
+    await super.connectedCallback();
     if (!this.findingId) {
       this.findingId = new URLSearchParams(location.search).get("id") || "";
     }
@@ -87,7 +94,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
   async _load() {
     if (!this.findingId) {
       this._status = "error";
-      this._errorMessage = "Nenhum achado selecionado.";
+      this._errorMessage = this.t("findingEditor.noneSelected");
       return;
     }
     this._status = "loading";
@@ -96,7 +103,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
       this._status = "ready";
     } catch (err) {
       this._status = "error";
-      this._errorMessage = err && err.detail ? err.detail : "Não foi possível carregar a evidência.";
+      this._errorMessage = err && err.detail ? err.detail : this.t("evidenceAnnotator.loadError");
     }
   }
 
@@ -115,7 +122,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
       const created = await api.uploadEvidence(this.findingId, file);
       this._items = [...this._items, created];
     } catch (err) {
-      this._errorMessage = err && err.detail ? err.detail : "Não foi possível anexar a evidência.";
+      this._errorMessage = err && err.detail ? err.detail : this.t("evidenceAnnotator.uploadError");
     } finally {
       this._uploading = false;
     }
@@ -137,7 +144,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
       this.requestUpdate();
     };
     img.onerror = () => {
-      this._saveError = "Não foi possível carregar a imagem.";
+      this._saveError = this.t("evidenceAnnotator.imageLoadError");
       this.requestUpdate();
     };
     img.src = api.evidenceContentURL(item.id);
@@ -168,7 +175,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
       this._savedShapes = [...updated.shapes];
       this._shapes = [...updated.shapes];
     } catch (err) {
-      this._saveError = err && err.detail ? err.detail : "Não foi possível salvar as anotações.";
+      this._saveError = err && err.detail ? err.detail : this.t("evidenceAnnotator.saveError");
     } finally {
       this._saving = false;
     }
@@ -192,7 +199,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
   _onCanvasMouseDown(event) {
     const point = this._canvasPoint(event);
     if (this._tool === "text") {
-      const text = window.prompt("Texto da anotação:");
+      const text = window.prompt(this.t("evidenceAnnotator.textPrompt"));
       if (text) {
         this._shapes = [...this._shapes, { type: "text", x: point.x, y: point.y, text, color: this._color }];
       }
@@ -289,7 +296,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
 
   render() {
     if (this._status === "loading") {
-      return html`<peart-list-state state="loading" message="Carregando evidências..."></peart-list-state>`;
+      return html`<peart-list-state state="loading" message=${this.t("evidenceAnnotator.loading")}></peart-list-state>`;
     }
     if (this._status === "error") {
       return html`<peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>`;
@@ -300,26 +307,28 @@ export class PeartEvidenceAnnotator extends BaseElement {
         tabindex="0"
         @paste=${this._handlePaste}
       >
-        ${this._uploading ? "Enviando..." : "Cole aqui (Ctrl+V) uma captura de tela para anexar como evidência."}
+        ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
       </div>
       ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
 
       ${this._items.length === 0
-        ? html`<peart-list-state state="empty" message="Nenhuma evidência anexada ainda."></peart-list-state>`
+        ? html`<peart-list-state state="empty" message=${this.t("evidenceAnnotator.empty")}></peart-list-state>`
         : html`
             <ul class="peart-evidence-list">
               ${this._items.map(
                 (item) => html`
                   <li class="peart-evidence-item">
                     <span>${item.original_filename || item.kind}</span>
-                    ${item.has_annotation ? html`<span class="peart-evidence-annotated-badge">Anotada</span>` : ""}
+                    ${item.has_annotation
+                      ? html`<span class="peart-evidence-annotated-badge">${this.t("evidenceAnnotator.annotatedBadge")}</span>`
+                      : ""}
                     ${item.kind === "image"
                       ? html`<button
                           type="button"
                           class="peart-button peart-button--secondary peart-evidence-annotate"
                           @click=${() => this._selectEvidence(item)}
                         >
-                          Anotar
+                          ${this.t("evidenceAnnotator.annotateButton")}
                         </button>`
                       : ""}
                   </li>
@@ -333,10 +342,11 @@ export class PeartEvidenceAnnotator extends BaseElement {
   }
 
   _renderCanvas() {
+    const tools = toolLabels();
     return html`
       <div class="peart-evidence-canvas-wrap">
         <div class="peart-evidence-toolbar">
-          ${Object.entries(TOOL_LABELS).map(
+          ${Object.entries(tools).map(
             ([tool, label]) => html`
               <button
                 type="button"
@@ -365,9 +375,9 @@ export class PeartEvidenceAnnotator extends BaseElement {
           ${this._shapes.map(
             (shape, i) => html`
               <li>
-                ${TOOL_LABELS[shape.type] ?? shape.type}
+                ${tools[shape.type] ?? shape.type}
                 <button type="button" class="peart-button peart-button--secondary" @click=${() => this._removeShape(i)}>
-                  Remover
+                  ${this.t("common.remove")}
                 </button>
               </li>
             `,
@@ -377,16 +387,18 @@ export class PeartEvidenceAnnotator extends BaseElement {
         ${this._saveError ? html`<p class="peart-field-error">${this._saveError}</p>` : ""}
 
         <div class="peart-evidence-canvas-actions">
-          <span class="peart-finding-dirty-indicator">${this._isDirty ? "Não salvo" : "Tudo salvo"}</span>
+          <span class="peart-finding-dirty-indicator">${this._isDirty ? this.t("findingEditor.dirty") : this.t("findingEditor.clean")}</span>
           <button
             type="button"
             class="peart-button peart-button--primary peart-evidence-save"
             ?disabled=${this._saving}
             @click=${this._saveAnnotation}
           >
-            ${this._saving ? "Salvando..." : "Salvar anotações"}
+            ${this._saving ? this.t("common.saving") : this.t("evidenceAnnotator.saveAnnotations")}
           </button>
-          <button type="button" class="peart-button peart-button--secondary" @click=${this._closeCanvas}>Fechar</button>
+          <button type="button" class="peart-button peart-button--secondary" @click=${this._closeCanvas}>
+            ${this.t("common.close")}
+          </button>
         </div>
       </div>
     `;

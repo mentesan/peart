@@ -13,6 +13,7 @@ import (
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/portal"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
 	webportal "github.com/mentesan/peart/web/portal"
 )
@@ -88,7 +89,7 @@ func New(t *testing.T) *App {
 	}
 
 	uiRouter := portal.NewRouter()
-	portal.RegisterWebUIRoutes(uiRouter, webportal.FS, web.TokensCSS())
+	portal.RegisterWebUIRoutes(uiRouter, webportal.FS, web.TokensCSS(), locales.FS)
 	uiMux, err := uiRouter.Build(portal.AccessLog)
 	if err != nil {
 		t.Fatalf("portaltest: build UI router: %v", err)

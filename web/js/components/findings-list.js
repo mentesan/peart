@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { CLASS_LABELS, PUBLICATION_LABELS, VERIFICATION_LABELS } from "../labels.js";
+import { classLabels, publicationLabels, verificationLabels } from "../labels.js";
 import "./severity-badge.js";
 import "./list-state.js";
 
@@ -51,8 +51,11 @@ export class PeartFindingsList extends BaseElement {
     this._pager = null;
   }
 
-  connectedCallback() {
-    super.connectedCallback();
+  async connectedCallback() {
+    // Awaited, not fire-and-forget: _reload's own "no engagement" branch calls this.t() straight
+    // away, outside render(), so it needs the same catalog-ready guarantee BaseElement gives
+    // render() itself -- see BaseElement.connectedCallback's own doc comment.
+    await super.connectedCallback();
     if (!this.engagementId) {
       this.engagementId = new URLSearchParams(location.search).get("engagement") || "";
     }
@@ -78,7 +81,7 @@ export class PeartFindingsList extends BaseElement {
   _reload() {
     if (!this.engagementId) {
       this._status = "error";
-      this._errorMessage = "Nenhum engajamento selecionado.";
+      this._errorMessage = this.t("findingsList.noEngagementSelected");
       return;
     }
     this._items = [];
@@ -106,7 +109,7 @@ export class PeartFindingsList extends BaseElement {
       this._status = this._items.length === 0 ? "empty" : "ready";
     } catch (err) {
       this._status = "error";
-      this._errorMessage = err && err.detail ? err.detail : "Não foi possível carregar os achados.";
+      this._errorMessage = err && err.detail ? err.detail : this.t("findingsList.loadError");
     }
   }
 
@@ -139,7 +142,7 @@ export class PeartFindingsList extends BaseElement {
     return html`
       <form class="peart-filter-bar" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
         <fieldset>
-          <legend>Severidade</legend>
+          <legend>${this.t("field.severity")}</legend>
           ${SEVERITIES.map(
             (sev) => html`
               <label class="peart-filter-check">
@@ -157,19 +160,19 @@ export class PeartFindingsList extends BaseElement {
           )}
         </fieldset>
         <label>
-          Classe
+          ${this.t("field.class")}
           <select name="class" @change=${this._setClass}>
-            <option value="" ?selected=${this.findingClass === ""}>Todas</option>
-            ${Object.entries(CLASS_LABELS).map(
+            <option value="" ?selected=${this.findingClass === ""}>${this.t("common.allFeminine")}</option>
+            ${Object.entries(classLabels()).map(
               ([value, label]) => html`<option value=${value} ?selected=${this.findingClass === value}>${label}</option>`,
             )}
           </select>
         </label>
         <label>
-          Estado
+          ${this.t("findingsList.stateLabel")}
           <select name="publicationState" @change=${this._setPublicationState}>
-            <option value="" ?selected=${this.publicationState === ""}>Todos</option>
-            ${Object.entries(PUBLICATION_LABELS).map(
+            <option value="" ?selected=${this.publicationState === ""}>${this.t("common.allMasculine")}</option>
+            ${Object.entries(publicationLabels()).map(
               ([value, label]) => html`<option value=${value} ?selected=${this.publicationState === value}>${label}</option>`,
             )}
           </select>
@@ -177,7 +180,7 @@ export class PeartFindingsList extends BaseElement {
       </form>
 
       ${this._status === "loading"
-        ? html`<peart-list-state state="loading" message="Carregando achados..."></peart-list-state>`
+        ? html`<peart-list-state state="loading" message=${this.t("findingsList.loadingFindings")}></peart-list-state>`
         : ""}
       ${this._status === "error"
         ? html`<peart-list-state
@@ -187,7 +190,7 @@ export class PeartFindingsList extends BaseElement {
           ></peart-list-state>`
         : ""}
       ${this._status === "empty"
-        ? html`<peart-list-state state="empty" message="Nenhum achado encontrado para os filtros atuais.">
+        ? html`<peart-list-state state="empty" message=${this.t("findingsList.emptyFiltered")}>
             ${this._hasActiveFilters
               ? html`<button
                   slot="action"
@@ -195,7 +198,7 @@ export class PeartFindingsList extends BaseElement {
                   class="peart-button peart-button--secondary peart-findings-clear-filters"
                   @click=${this._clearFilters}
                 >
-                  Limpar filtros
+                  ${this.t("common.clearFilters")}
                 </button>`
               : ""}
           </peart-list-state>`
@@ -205,17 +208,20 @@ export class PeartFindingsList extends BaseElement {
   }
 
   _renderTable() {
+    const classes = classLabels();
+    const publications = publicationLabels();
+    const verifications = verificationLabels();
     return html`
       <table class="peart-table">
         <thead>
           <tr>
-            <th>ID</th>
-            <th>Título</th>
-            <th>Classe</th>
-            <th>Severidade</th>
-            <th>Estado</th>
-            <th>Verificação</th>
-            <th>Atualizado em</th>
+            <th>${this.t("common.id")}</th>
+            <th>${this.t("field.title")}</th>
+            <th>${this.t("field.class")}</th>
+            <th>${this.t("field.severity")}</th>
+            <th>${this.t("findingsList.stateLabel")}</th>
+            <th>${this.t("common.verificationLabel")}</th>
+            <th>${this.t("common.updatedAt")}</th>
           </tr>
         </thead>
         <tbody>
@@ -224,10 +230,10 @@ export class PeartFindingsList extends BaseElement {
               <tr class=${f.is_overdue ? "peart-row--overdue" : ""}>
                 <td><a href="/finding.html?id=${encodeURIComponent(f.id)}">${f.display_id}</a></td>
                 <td>${f.title}</td>
-                <td>${CLASS_LABELS[f.class] ?? f.class}</td>
+                <td>${classes[f.class] ?? f.class}</td>
                 <td><peart-severity-badge severity=${f.severity_adjusted ?? f.severity}></peart-severity-badge></td>
-                <td>${PUBLICATION_LABELS[f.publication_state] ?? f.publication_state}</td>
-                <td>${VERIFICATION_LABELS[f.verification_status] ?? f.verification_status}</td>
+                <td>${publications[f.publication_state] ?? f.publication_state}</td>
+                <td>${verifications[f.verification_status] ?? f.verification_status}</td>
                 <td>${f.updated_at}</td>
               </tr>
             `,
@@ -240,7 +246,7 @@ export class PeartFindingsList extends BaseElement {
             class="peart-button peart-button--secondary peart-findings-load-more"
             @click=${this._loadNextPage}
           >
-            Carregar mais
+            ${this.t("common.loadMore")}
           </button>`
         : ""}
     `;

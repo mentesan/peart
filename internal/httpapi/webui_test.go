@@ -12,13 +12,14 @@ import (
 	"github.com/chromedp/cdproto/log"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
 )
 
 func newWebUITestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	r := NewRouter()
-	RegisterWebUIRoutes(r, web.FS)
+	RegisterWebUIRoutes(r, web.FS, locales.FS)
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -55,6 +56,21 @@ func TestWebUISecurityHeaders(t *testing.T) {
 	}
 	if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
 		t.Errorf("X-Content-Type-Options = %q, want %q", got, "nosniff")
+	}
+}
+
+// TestLocaleCatalogsServedFromRealFS is task 9.5's own proof for this surface: /locales/en.json
+// answers with the real, embedded locales.FS content, not a placeholder.
+func TestLocaleCatalogsServedFromRealFS(t *testing.T) {
+	srv := newWebUITestServer(t)
+
+	resp, err := http.Get(srv.URL + "/locales/en.json")
+	if err != nil {
+		t.Fatalf("GET /locales/en.json: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
 }
 

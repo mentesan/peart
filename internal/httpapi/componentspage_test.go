@@ -158,12 +158,14 @@ func TestComponentsPageSeverityAndListStates(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
+	// This anonymous test server has no session for web/js/i18n.js to read a locale from, so the
+	// interface catalogue (task 9.5) falls back to its own default, English.
 	wantLabels := map[string]string{
-		"critical": "Crítica",
-		"high":     "Alta",
-		"medium":   "Média",
-		"low":      "Baixa",
-		"info":     "Informativa",
+		"critical": "Critical",
+		"high":     "High",
+		"medium":   "Medium",
+		"low":      "Low",
+		"info":     "Informational",
 	}
 	for severity, wantLabel := range wantLabels {
 		info, ok := got.BySeverity[severity]
