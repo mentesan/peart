@@ -227,7 +227,19 @@ A CSP proíbe `unsafe-inline` e `unsafe-eval`, o que é restrição de arquitetu
 | 9.6 | Idioma do relatório | `internal/report/labels.go` | Independente do idioma da interface |
 | 9.7 | Dados de demonstração | `cmd/peart/seed.go` | Engajamento fictício completo, com achados publicados |
 | 9.8 | Configuração | `config.example.yaml`, `internal/config/` | Despejo de configuração mascara valor sensível |
-| 9.9 | Release | workflow de release | Binários assinados, SBOM, imagem por digest |
+| 9.9 | Autenticação da superfície interna | `internal/httpapi/auth.go`, `internal/httpapi/middleware.go` | Login, TOTP e sessão respondem por HTTP; middleware popula `Actor` a partir de sessão real |
+| 9.10 | Processos de produção | `cmd/peart/serve.go`, `cmd/peart/migrate.go`, `cmd/peart/backup.go` | `peart serve`, `peart migrate` e `peart backup` existem e funcionam; systemd e compose sobem sem editar comando ou flag |
+| 9.11 | Release | workflow de release | Binários assinados, SBOM, imagem por digest |
+
+A 9.9 e a 9.10 existem porque nenhuma tarefa anterior fechou o gap aberto desde a 4.2:
+`internal/httpapi/actor.go` já documentava, desde então, "no session-to-request middleware exists
+yet". A superfície interna nunca ganhou rota de login própria — ao contrário do portal (Fase 6),
+que tem `internal/portal/handlers_auth.go` completo — e `cmd/peart` nunca ganhou um comando `serve`;
+`internal/webtest` só funciona hoje porque cria sessão direto via `store.CreateSession`, sem HTTP,
+o que nenhum usuário real pode fazer. Lançar um binário assinado que não autentica ninguém não é um
+release, é teatro. A 9.9 vem antes da 9.10 pela mesma razão que a 5.1 veio antes das rotas de
+negócio: `cmd/peart serve` juntando rotas sem sessão real seria infraestrutura em torno de um
+buraco, não a correção dele.
 
 ---
 

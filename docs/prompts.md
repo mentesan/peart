@@ -1209,11 +1209,42 @@ Contexto: `docs/security.md` seção 11
 > O comando que imprime a configuração corrente mascara todo valor sensível. Teste isso procurando
 > na saída o valor de cada segredo configurado.
 
-### 9.9 Release
+### 9.9 Autenticação da superfície interna
+
+Contexto: `internal/httpapi/actor.go`, `internal/portal/handlers_auth.go`, `docs/security.md` seção 3
+
+> Tarefa 9.9 do plano. Implemente login, TOTP e sessão da superfície interna por HTTP.
+>
+> O gap está documentado desde a tarefa 4.2: `internal/httpapi/actor.go` só define o carregador,
+> nunca preenchido a partir de uma sessão real. O portal já tem o par completo
+> (`internal/portal/handlers_auth.go`, `AuthService`); espelhe o mesmo desenho para a superfície
+> interna, sem importar do pacote do portal.
+>
+> Middleware que popula `Actor` a partir do cookie de sessão, com o mesmo tratamento de sessão
+> inválida ou expirada que o portal já tem. Teste negação por padrão quando não há sessão, e que a
+> segunda conta criada pela CLI (tarefa 4.6) consegue logar de verdade.
+
+### 9.10 Processos de produção
+
+Contexto: `cmd/peart-portal/serve.go`, `internal/config/`, `deploy/systemd/`, `compose.yaml`
+
+> Tarefa 9.10 do plano. Implemente `peart serve`, `peart migrate` e `peart backup`.
+>
+> `cmd/peart` não tem nenhum dos três hoje; `deploy/systemd/peart.service` e `compose.yaml` já
+> assumem `peart serve --config`, e `make migrate`/`make backup`/`make backup-roundtrip` falham.
+> `cmd/peart-portal serve` também não aceita `--config` ainda, apesar do systemd unit já chamá-lo
+> assim; use `internal/config` (tarefa 9.8) nos dois.
+>
+> `serve` sobe a superfície interna completa, com a autenticação da tarefa 9.9 já wireada.
+> `migrate` e `backup`/`backup-roundtrip` expõem o que `internal/store` já tem e já testa.
+>
+> Corrija os dois `deploy/systemd/*.service` e o `compose.yaml` para bater com a interface real.
+
+### 9.11 Release
 
 Contexto: `.github/workflows/ci.yml`, `docs/security.md` seção 12
 
-> Tarefa 9.9 do plano. Implemente o workflow de release.
+> Tarefa 9.11 do plano. Implemente o workflow de release.
 >
 > Binários com `-trimpath`, assinados. SBOM gerado e publicado junto. Imagem base fixada por digest.
 > Dependências Python do sidecar fixadas por versão e hash, com `--require-hashes` na instalação.
