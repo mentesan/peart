@@ -37,7 +37,7 @@ func TestRecordAuditEventDefaultsAndRoundTrip(t *testing.T) {
 		t.Errorf("Result = %q, want the default %q", recorded.Result, AuditResultSuccess)
 	}
 
-	list, err := s.ListAuditEvents(ctx, AuditEventFilter{EngagementID: e.ID})
+	list, err := s.ListAuditEvents(ctx, AuditEventFilter{EngagementID: e.ID}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}
@@ -83,12 +83,118 @@ func TestListAuditEventsFilterByEngagement(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	list, err := s.ListAuditEvents(ctx, AuditEventFilter{EngagementID: e1.ID})
+	list, err := s.ListAuditEvents(ctx, AuditEventFilter{EngagementID: e1.ID}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}
 	if len(list) != 1 || list[0].Action != "a" {
 		t.Errorf("ListAuditEvents(engagement filter) = %+v, want just event \"a\"", list)
+	}
+}
+
+func TestListAuditEventsFilterByActorAndAction(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	alice, bob := "alice", "bob"
+
+	if _, err := s.RecordAuditEvent(ctx, AuditEventInput{
+		Surface: AuditSurfaceInternal, ActorUserID: &alice, Action: "internal.login",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordAuditEvent(ctx, AuditEventInput{
+		Surface: AuditSurfaceInternal, ActorUserID: &bob, Action: "internal.login",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RecordAuditEvent(ctx, AuditEventInput{
+		Surface: AuditSurfaceInternal, ActorUserID: &alice, Action: "internal.logout",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	byActor, err := s.ListAuditEvents(ctx, AuditEventFilter{ActorUserID: alice}, "", 1000)
+	if err != nil {
+		t.Fatalf("ListAuditEvents(actor): %v", err)
+	}
+	if len(byActor) != 2 {
+		t.Errorf("ListAuditEvents(actor=alice) = %d events, want 2", len(byActor))
+	}
+
+	byAction, err := s.ListAuditEvents(ctx, AuditEventFilter{Action: "internal.logout"}, "", 1000)
+	if err != nil {
+		t.Fatalf("ListAuditEvents(action): %v", err)
+	}
+	if len(byAction) != 1 || byAction[0].ActorUserID == nil || *byAction[0].ActorUserID != alice {
+		t.Errorf("ListAuditEvents(action=internal.logout) = %+v, want just alice's logout", byAction)
+	}
+}
+
+// TestListAuditEventsFilterBySince backdates one event by raw SQL, since RecordAuditEvent always
+// stamps occurred_at from the real clock and this package exposes no way to inject a fake one: the
+// property under test is the WHERE clause's own comparison, not that time passes during a test.
+func TestListAuditEventsFilterBySince(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	old, err := s.RecordAuditEvent(ctx, AuditEventInput{Surface: AuditSurfaceSystem, Action: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE audit_event SET occurred_at = '2020-01-01T00:00:00Z' WHERE id = ?`, old.ID,
+	); err != nil {
+		t.Fatalf("backdate old event: %v", err)
+	}
+	if _, err := s.RecordAuditEvent(ctx, AuditEventInput{Surface: AuditSurfaceSystem, Action: "recent"}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.ListAuditEvents(ctx, AuditEventFilter{Since: "2025-01-01T00:00:00Z"}, "", 1000)
+	if err != nil {
+		t.Fatalf("ListAuditEvents(since): %v", err)
+	}
+	for _, ev := range got {
+		if ev.Action == "old" {
+			t.Errorf("ListAuditEvents(since=2025-01-01) included the backdated 2020 event: %+v", ev)
+		}
+	}
+	found := false
+	for _, ev := range got {
+		if ev.Action == "recent" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("ListAuditEvents(since=2025-01-01) did not include the recent event")
+	}
+}
+
+func TestListAuditEventsPagination(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	for i := 0; i < 3; i++ {
+		if _, err := s.RecordAuditEvent(ctx, AuditEventInput{Surface: AuditSurfaceSystem, Action: "tick"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	first, err := s.ListAuditEvents(ctx, AuditEventFilter{}, "", 2)
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	if len(first) != 2 {
+		t.Fatalf("got %d events, want 2", len(first))
+	}
+	second, err := s.ListAuditEvents(ctx, AuditEventFilter{}, first[len(first)-1].ID, 2)
+	if err != nil {
+		t.Fatalf("ListAuditEvents (second page): %v", err)
+	}
+	if len(second) != 1 {
+		t.Fatalf("got %d events on the second page, want 1", len(second))
+	}
+	if second[0].ID == first[0].ID || second[0].ID == first[1].ID {
+		t.Fatalf("second page repeats a row from the first: %+v / %+v", first, second)
 	}
 }
 

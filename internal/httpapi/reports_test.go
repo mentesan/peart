@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,12 +152,12 @@ func newReportsTestFixture(t *testing.T, st *store.Store, db *sql.DB) reportsTes
 	return reportsTestFixture{engagement: e, profileID: profileID, root: t.TempDir()}
 }
 
-func newReportsTestMux(t *testing.T, st *store.Store, q *report.Queue) *http.ServeMux {
+func newReportsTestMux(t *testing.T, st *store.Store, q *report.Queue, root string) *http.ServeMux {
 	t.Helper()
 	r := NewRouter()
 	RegisterEngagementRoutes(r, st, t.TempDir(), t.TempDir(), t.TempDir())
 	RegisterFindingRoutes(r, st)
-	RegisterReportRoutes(r, st, q)
+	RegisterReportRoutes(r, st, q, root)
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -168,7 +169,7 @@ func TestSubmitReportFullCycleViaHTTP(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
 	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
-	mux := newReportsTestMux(t, st, q)
+	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
 	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
@@ -200,13 +201,66 @@ func TestSubmitReportFullCycleViaHTTP(t *testing.T) {
 	if got.SHA256 == nil || len(*got.SHA256) != 64 {
 		t.Errorf("SHA256 = %v, want a 64-character hex digest", got.SHA256)
 	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/reports/"+submitted.ID+"/download", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("download status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/octet-stream" {
+		t.Errorf("Content-Type = %q, want application/octet-stream", ct)
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Error("X-Content-Type-Options is not nosniff")
+	}
+	if disposition := rec.Header().Get("Content-Disposition"); !strings.Contains(disposition, "report.pdf") {
+		t.Errorf("Content-Disposition = %q, want it to name report.pdf", disposition)
+	}
+	if rec.Body.Len() == 0 {
+		t.Error("download body is empty, want the rendered artefact bytes")
+	}
+}
+
+func TestDownloadReportRequiresReady(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 0, 0)
+	mux := newReportsTestMux(t, st, q, fx.root)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+		map[string]any{"profile_id": fx.profileID, "format": "pdf"})
+	submitted := decodeBody[generatedReportResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodGet, "/reports/"+submitted.ID+"/download", &admin, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("download status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDownloadReportNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
+	mux := newReportsTestMux(t, st, q, fx.root)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+		map[string]any{"profile_id": fx.profileID, "format": "pdf"})
+	submitted := decodeBody[generatedReportResponse](t, rec)
+	q.Close()
+
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+	rec = doRequest(t, mux, http.MethodGet, "/reports/"+submitted.ID+"/download", &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("download status = %d, want 404", rec.Code)
+	}
 }
 
 func TestSubmitReportValidatesBody(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
 	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 1, 1)
-	mux := newReportsTestMux(t, st, q)
+	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
 	tests := []struct {
@@ -232,7 +286,7 @@ func TestReportRoutesNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
 	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 1, 1)
-	mux := newReportsTestMux(t, st, q)
+	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
 	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
@@ -256,7 +310,7 @@ func TestReleaseReportRequiresReady(t *testing.T) {
 	// workers=0, queueDepth=0: Submit's own job never runs, so the report stays pending forever,
 	// exactly the state this test needs.
 	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 0, 0)
-	mux := newReportsTestMux(t, st, q)
+	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
 	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
@@ -276,7 +330,7 @@ func TestReleaseAndWithdrawReportFullCycle(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
 	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
-	mux := newReportsTestMux(t, st, q)
+	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
 	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
@@ -315,7 +369,7 @@ func TestReleaseWithdrawNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
 	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
-	mux := newReportsTestMux(t, st, q)
+	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
 	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,

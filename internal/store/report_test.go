@@ -129,6 +129,86 @@ func insertFindingRevisionStubs(t *testing.T, s *Store, revisionIDs []string) {
 	}
 }
 
+func TestGetGeneratedReportContentReturnsBytesWhenReady(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	root := t.TempDir()
+	plaintext := []byte("%PDF-1.4 pretend report bytes")
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, plaintext, nil, root); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	got, data, err := s.GetGeneratedReportContent(ctx, e.ID, r.ID, root)
+	if err != nil {
+		t.Fatalf("GetGeneratedReportContent: %v", err)
+	}
+	if string(data) != string(plaintext) {
+		t.Errorf("data = %q, want %q verbatim", data, plaintext)
+	}
+	if got.Status != domain.ReportStatusReady {
+		t.Errorf("Status = %q, want %q", got.Status, domain.ReportStatusReady)
+	}
+}
+
+func TestGetGeneratedReportContentRefusesUnlessReady(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+
+	if _, _, err := s.GetGeneratedReportContent(ctx, e.ID, r.ID, t.TempDir()); !errors.Is(err, ErrReportNotReady) {
+		t.Errorf("GetGeneratedReportContent on a pending report = %v, want ErrReportNotReady", err)
+	}
+
+	if err := s.MarkReportFailed(ctx, e.ID, r.ID, "boom"); err != nil {
+		t.Fatalf("MarkReportFailed: %v", err)
+	}
+	if _, _, err := s.GetGeneratedReportContent(ctx, e.ID, r.ID, t.TempDir()); !errors.Is(err, ErrReportNotReady) {
+		t.Errorf("GetGeneratedReportContent on a failed report = %v, want ErrReportNotReady", err)
+	}
+}
+
+func TestGetGeneratedReportContentUnknown(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	if _, _, err := s.GetGeneratedReportContent(ctx, e.ID, "no-such-report", t.TempDir()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetGeneratedReportContent for an unknown id = %v, want ErrNotFound", err)
+	}
+}
+
+func TestGetGeneratedReportContentScopedToEngagement(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	root := t.TempDir()
+	if _, err := s.FinalizeGeneratedReport(ctx, e1.ID, r.ID, []byte("x"), nil, root); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	if _, _, err := s.GetGeneratedReportContent(ctx, e2.ID, r.ID, root); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetGeneratedReportContent from a different engagement = %v, want ErrNotFound", err)
+	}
+}
+
 func TestGetGeneratedReportUnknown(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

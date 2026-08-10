@@ -273,7 +273,7 @@ func TestPortalIsolationOwnDataStillReachable(t *testing.T) {
 
 func assertDeniedAuditEvent(t *testing.T, st *store.Store, action, subjectID, actorUserID string) {
 	t.Helper()
-	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}

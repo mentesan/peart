@@ -668,7 +668,7 @@ func TestGetEngagementRecordsAuditOnSuccess(t *testing.T) {
 		t.Fatalf("GetEngagement: %v", err)
 	}
 
-	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}
@@ -701,7 +701,7 @@ func TestGetEngagementRecordsAuditOnDenial(t *testing.T) {
 		t.Fatalf("GetEngagement: err = %v, want store.ErrNotFound", err)
 	}
 
-	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}
@@ -728,7 +728,7 @@ func TestGetFindingRecordsAuditOnSuccess(t *testing.T) {
 		t.Fatalf("GetFinding: %v", err)
 	}
 
-	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}
@@ -753,7 +753,7 @@ func TestGetFindingRecordsAuditOnDenial(t *testing.T) {
 		t.Fatalf("GetFinding: err = %v, want store.ErrNotFound", err)
 	}
 
-	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}

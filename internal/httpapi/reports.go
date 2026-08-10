@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"mime"
 	"net/http"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -10,17 +11,17 @@ import (
 	"github.com/mentesan/peart/internal/store"
 )
 
-// RegisterReportRoutes registers tasks 7.4 and 7.5's routes: submit a generation job, poll its
-// state, release it to the client portal, and withdraw it. All Authenticated(): generating and
-// releasing a report is part of the same "achados... nos engajamentos aos quais está vinculado"
-// grant every other engagement-scoped route already relies on.
+// RegisterReportRoutes registers tasks 7.4, 7.5 and 9.18's routes: submit a generation job, poll
+// its state, download the artefact, release it to the client portal, and withdraw it. All
+// Authenticated(): generating, downloading and releasing a report is part of the same "achados...
+// nos engajamentos aos quais está vinculado" grant every other engagement-scoped route already
+// relies on.
 //
-// List (GET .../reports) and download (GET /reports/{reportId}/download) are in api/openapi.yaml
-// but out of this task's scope, which names the delivery manifest, release and withdrawal, not the
-// internal surface's own download path.
-func RegisterReportRoutes(r *Router, st *store.Store, q *report.Queue) {
+// List (GET .../reports) is in api/openapi.yaml but out of scope here; no task has named it yet.
+func RegisterReportRoutes(r *Router, st *store.Store, q *report.Queue, reportRoot string) {
 	r.HandleFunc("POST /engagements/{engagementId}/reports", Authenticated(), submitReportHandler(st, q))
 	r.HandleFunc("GET /reports/{reportId}", Authenticated(), getReportHandler(st))
+	r.HandleFunc("GET /reports/{reportId}/download", Authenticated(), downloadReportHandler(st, reportRoot))
 	r.HandleFunc("POST /reports/{reportId}/release", Authenticated(), releaseReportHandler(st))
 	r.HandleFunc("DELETE /reports/{reportId}/release", Authenticated(), withdrawReportHandler(st))
 }
@@ -163,6 +164,42 @@ func getReportHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		writeJSON(w, http.StatusOK, newGeneratedReportResponse(r.Context(), st, result))
+	}
+}
+
+// downloadReportHandler backs GET /reports/{reportId}/download: the internal surface's own path to
+// the artefact, distinct from the portal's, which only ever reads a released report. The headers
+// mirror getEvidenceContentHandler and exportFrameworkHandler's own download hygiene. Unlike
+// evidence this needs no crypto.MasterIdentity: GetGeneratedReportContent's own doc comment already
+// explains why the artefact is unencrypted on disk.
+func downloadReportHandler(st *store.Store, reportRoot string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		reportID := r.PathValue("reportId")
+		engagementID, err := requireReportScope(r.Context(), st, actor, reportID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		result, data, err := st.GetGeneratedReportContent(r.Context(), engagementID, reportID, reportRoot)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		filename := "report." + string(result.Format)
+		h := w.Header()
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
 	}
 }
 

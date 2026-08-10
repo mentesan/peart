@@ -173,20 +173,39 @@ func defaultResult(r AuditResult) AuditResult {
 	return r
 }
 
-// AuditEventFilter narrows ListAuditEvents. A zero value matches every event.
+// AuditEventFilter narrows ListAuditEvents. A zero value matches every event. Since matches
+// occurred_at >= Since, in the same RFC3339 form formatTime already stores it in, so a caller (the
+// HTTP layer's own query parameter decode) can pass a time.Time formatted the same way without this
+// package needing to parse it back out.
 type AuditEventFilter struct {
 	EngagementID string
+	ActorUserID  string
+	Action       string
+	Since        string
 }
 
-// ListAuditEvents returns every AuditEvent matching filter, oldest first.
-func (s *Store) ListAuditEvents(ctx context.Context, filter AuditEventFilter) (events []AuditEvent, err error) {
+// ListAuditEvents returns every AuditEvent matching filter, keyset paginated by id (a ULID, so also
+// occurrence order) starting strictly after the id named by after, up to limit rows -- the same
+// shape ListTestCases and ListFrameworks already use, for the same reason: a fixed, stable sort the
+// cursor can key off, not necessarily the display order a caller might otherwise prefer.
+func (s *Store) ListAuditEvents(
+	ctx context.Context, filter AuditEventFilter, after string, limit int,
+) (events []AuditEvent, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, occurred_at, surface, actor_user_id, actor_kind, actor_label, action,
 		       subject_type, subject_id, engagement_id, engagement_code, client_id,
 		       result, ip, user_agent, detail
 		FROM audit_event
-		WHERE ? = '' OR engagement_id = ?
-		ORDER BY occurred_at, id`, filter.EngagementID, filter.EngagementID)
+		WHERE (? = '' OR engagement_id = ?)
+		  AND (? = '' OR actor_user_id = ?)
+		  AND (? = '' OR action = ?)
+		  AND (? = '' OR occurred_at >= ?)
+		  AND (? = '' OR id > ?)
+		ORDER BY id
+		LIMIT ?`,
+		filter.EngagementID, filter.EngagementID, filter.ActorUserID, filter.ActorUserID,
+		filter.Action, filter.Action, filter.Since, filter.Since, after, after, limit,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("store: list audit events: %w", err)
 	}

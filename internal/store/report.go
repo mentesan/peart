@@ -130,6 +130,33 @@ func (s *Store) GetGeneratedReport(ctx context.Context, engagementID, reportID s
 	return r, nil
 }
 
+// GetGeneratedReportContent returns reportID's own artefact bytes together with its metadata,
+// scoped to engagementID. Refused with ErrReportNotReady unless status is "ready" -- a pending or
+// failed report has no storage_path to read at all, the same check ReleaseGeneratedReport already
+// makes before letting a report reach the portal. Unlike WriteEvidenceContent this needs no
+// crypto.MasterIdentity: FinalizeGeneratedReport's own doc comment is explicit that the artefact is
+// written unencrypted, "gerar não é entregar" enforced by released_at rather than by cryptography.
+func (s *Store) GetGeneratedReportContent(
+	ctx context.Context, engagementID, reportID, root string,
+) (GeneratedReport, []byte, error) {
+	r, err := scanGeneratedReport(ctx, s.db, engagementID, reportID)
+	if err != nil {
+		return GeneratedReport{}, nil, fmt.Errorf(
+			"store: get content of report %s in engagement %s: %w", reportID, engagementID, err)
+	}
+	if r.Status != domain.ReportStatusReady || r.StoragePath == nil {
+		return GeneratedReport{}, nil, fmt.Errorf(
+			"store: get content of report %s in engagement %s: %w", reportID, engagementID, ErrReportNotReady)
+	}
+
+	data, err := os.ReadFile(reportFilePath(root, *r.StoragePath))
+	if err != nil {
+		return GeneratedReport{}, nil, fmt.Errorf(
+			"store: get content of report %s in engagement %s: read file: %w", reportID, engagementID, err)
+	}
+	return r, data, nil
+}
+
 func scanGeneratedReport(ctx context.Context, q querier, engagementID, reportID string) (GeneratedReport, error) {
 	var r GeneratedReport
 	var format, status string

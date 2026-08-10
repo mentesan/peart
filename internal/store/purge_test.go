@@ -156,7 +156,7 @@ func TestPurgeEngagementRemovesAllDataDeletesFilesAndKeepsAuditRecord(t *testing
 	}
 
 	// The purge's own audit record survives.
-	events, err := s.ListAuditEvents(ctx, AuditEventFilter{EngagementID: e.ID})
+	events, err := s.ListAuditEvents(ctx, AuditEventFilter{EngagementID: e.ID}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}

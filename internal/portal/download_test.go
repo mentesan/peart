@@ -353,7 +353,7 @@ func TestGetReportContentRecordsAuditOnSuccessAndDenial(t *testing.T) {
 	if _, err := rs.GetReportContent(context.Background(), actor, "report-1"); err != nil {
 		t.Fatalf("GetReportContent: %v", err)
 	}
-	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	events, err := st.ListAuditEvents(context.Background(), store.AuditEventFilter{}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}
@@ -365,7 +365,7 @@ func TestGetReportContentRecordsAuditOnSuccessAndDenial(t *testing.T) {
 	if _, err := rs.GetReportContent(context.Background(), actor, "does-not-exist"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("err = %v, want store.ErrNotFound", err)
 	}
-	events, err = st.ListAuditEvents(context.Background(), store.AuditEventFilter{})
+	events, err = st.ListAuditEvents(context.Background(), store.AuditEventFilter{}, "", 1000)
 	if err != nil {
 		t.Fatalf("ListAuditEvents: %v", err)
 	}
