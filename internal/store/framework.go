@@ -35,11 +35,135 @@ type Framework struct {
 	DerivedFromID *string
 }
 
+// ListFrameworks returns every framework the installation has, keyset paginated by id (a ULID, so
+// also import order) -- the same shape ListTestCases already uses for the same reason: a fixed,
+// stable order pagination can key off, not necessarily a display order.
+func (s *Store) ListFrameworks(ctx context.Context, after string, limit int) (frameworks []Framework, err error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed,
+		       (SELECT count(*) FROM test_case tc WHERE tc.framework_id = f.id AND tc.is_active = 1)
+		FROM framework f
+		WHERE ? = '' OR f.id > ?
+		ORDER BY f.id
+		LIMIT ?`,
+		after, after, limit,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: list frameworks: %w", err)
+	}
+	defer func() {
+		err = errors.Join(err, rows.Close())
+	}()
+
+	for rows.Next() {
+		var f Framework
+		if err := rows.Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.TestCaseCount); err != nil {
+			return nil, fmt.Errorf("store: list frameworks: scan: %w", err)
+		}
+		frameworks = append(frameworks, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list frameworks: %w", err)
+	}
+	return frameworks, nil
+}
+
+// ErrUnknownFramework means SetEngagementFrameworks was asked to adopt a frameworkID that does not
+// name an existing framework. Mirrors ErrUnknownMember (SetEngagementMembers): the id is checked
+// against the installation's own catalogue, not merely a syntactic string.
+var ErrUnknownFramework = errors.New("store: not a known framework")
+
+// SetEngagementFrameworks replaces engagementID's entire adopted-framework set with frameworkIDs,
+// the same PUT-the-whole-list semantics and delete-then-insert transaction SetEngagementMembers
+// already uses for the same reason: a caller never observes a partial list. Adopting a framework
+// here is exactly what freezes it (IsFrameworkAdopted derives from engagement_framework's own
+// existence, docs/framework-format.md section 4); removing the only engagement that had adopted one
+// un-freezes it just as automatically, with no separate code path for either direction.
+//
+// It returns ErrNotFound if engagementID does not name an existing Engagement, or
+// ErrUnknownFramework naming the first offending id if any entry in frameworkIDs is not a known
+// framework.
+func (s *Store) SetEngagementFrameworks(
+	ctx context.Context, engagementID string, frameworkIDs []string,
+) ([]Framework, error) {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var exists int
+		existsErr := tx.QueryRowContext(ctx,
+			`SELECT count(*) FROM engagement WHERE id = ?`, engagementID,
+		).Scan(&exists)
+		if existsErr != nil {
+			return fmt.Errorf("check engagement %s exists: %w", engagementID, existsErr)
+		}
+		if exists == 0 {
+			return ErrNotFound
+		}
+
+		deduped := make([]string, 0, len(frameworkIDs))
+		seen := make(map[string]bool, len(frameworkIDs))
+		for _, id := range frameworkIDs {
+			if !seen[id] {
+				seen[id] = true
+				deduped = append(deduped, id)
+			}
+		}
+
+		for _, id := range deduped {
+			var frameworkExists int
+			checkErr := tx.QueryRowContext(ctx,
+				`SELECT count(*) FROM framework WHERE id = ?`, id,
+			).Scan(&frameworkExists)
+			if checkErr != nil {
+				return fmt.Errorf("check framework %s exists: %w", id, checkErr)
+			}
+			if frameworkExists == 0 {
+				return fmt.Errorf("%w: %s", ErrUnknownFramework, id)
+			}
+		}
+
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM engagement_framework WHERE engagement_id = ?`, engagementID,
+		); err != nil {
+			return fmt.Errorf("clear frameworks of engagement %s: %w", engagementID, err)
+		}
+		for position, id := range deduped {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO engagement_framework (engagement_id, framework_id, position) VALUES (?, ?, ?)`,
+				engagementID, id, position,
+			); err != nil {
+				return fmt.Errorf("insert framework %s of engagement %s: %w", id, engagementID, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: set frameworks of engagement %s: %w", engagementID, err)
+	}
+	return s.ListEngagementFrameworks(ctx, engagementID)
+}
+
+// ExportFramework returns the framework identified by id, marshalled back into the catalogue file
+// format (framework.Export), under its own original family, version and locale identity --
+// docs/framework-format.md section 5's own closing promise, "exportar um framework produz de volta
+// um arquivo equivalente ao importado," made reachable by HTTP rather than only proven by
+// TestImportExportRoundTripIsEquivalent against an in-memory Catalogue.
+func (s *Store) ExportFramework(ctx context.Context, id string) ([]byte, error) {
+	fw, err := s.GetFramework(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("store: export framework %s: %w", id, err)
+	}
+	cat, err := s.loadFrameworkAsCatalogue(ctx, fw, fw.Family, fw.Version, fw.Locale)
+	if err != nil {
+		return nil, fmt.Errorf("store: export framework %s: %w", id, err)
+	}
+	data, err := framework.Export(cat)
+	if err != nil {
+		return nil, fmt.Errorf("store: export framework %s: %w", id, err)
+	}
+	return data, nil
+}
+
 // ListEngagementFrameworks returns the frameworks engagementID has adopted, in adoption order
-// (engagement_framework.position, then name to break ties deterministically). There is no write
-// side to this yet -- adopting a framework (PUT /engagements/{id}/frameworks) has no store method of
-// its own, so engagement_framework has no rows in a fresh installation; this method only reads
-// whatever it finds, the same as ListCoverage never assumes coverage rows exist either.
+// (engagement_framework.position, then name to break ties deterministically).
 func (s *Store) ListEngagementFrameworks(ctx context.Context, engagementID string) (frameworks []Framework, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed,

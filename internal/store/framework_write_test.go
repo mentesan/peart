@@ -307,3 +307,157 @@ func TestGetFrameworkNotFound(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestListFrameworksPagination(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	first, err := s.CreateFramework(ctx, testCatalogue("list-a", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework(a): %v", err)
+	}
+	second, err := s.CreateFramework(ctx, testCatalogue("list-b", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework(b): %v", err)
+	}
+
+	page, err := s.ListFrameworks(ctx, "", 1)
+	if err != nil {
+		t.Fatalf("ListFrameworks: %v", err)
+	}
+	if len(page) != 1 || page[0].ID != first.ID {
+		t.Fatalf("page = %+v, want just %q", page, first.ID)
+	}
+
+	rest, err := s.ListFrameworks(ctx, page[0].ID, 50)
+	if err != nil {
+		t.Fatalf("ListFrameworks (second page): %v", err)
+	}
+	if len(rest) != 1 || rest[0].ID != second.ID {
+		t.Fatalf("rest = %+v, want just %q", rest, second.ID)
+	}
+}
+
+func TestSetEngagementFrameworksAdoptsAndFreezes(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	fw, err := s.CreateFramework(ctx, testCatalogue("adopt-http", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+
+	adopted, err := s.SetEngagementFrameworks(ctx, e.ID, []string{fw.ID})
+	if err != nil {
+		t.Fatalf("SetEngagementFrameworks: %v", err)
+	}
+	if len(adopted) != 1 || adopted[0].ID != fw.ID {
+		t.Fatalf("adopted = %+v", adopted)
+	}
+
+	isAdopted, err := s.IsFrameworkAdopted(ctx, fw.ID)
+	if err != nil {
+		t.Fatalf("IsFrameworkAdopted: %v", err)
+	}
+	if !isAdopted {
+		t.Error("IsFrameworkAdopted = false right after SetEngagementFrameworks adopted it")
+	}
+	_, updateErr := s.UpdateFramework(ctx, fw.ID, FrameworkUpdateInput{Name: "Renamed"})
+	if !errors.Is(updateErr, ErrFrameworkAdopted) {
+		t.Errorf("UpdateFramework after adoption: err = %v, want ErrFrameworkAdopted", updateErr)
+	}
+}
+
+func TestSetEngagementFrameworksReplacesThePreviousSet(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	fw1, err := s.CreateFramework(ctx, testCatalogue("replace-a", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework(a): %v", err)
+	}
+	fw2, err := s.CreateFramework(ctx, testCatalogue("replace-b", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework(b): %v", err)
+	}
+
+	if _, err := s.SetEngagementFrameworks(ctx, e.ID, []string{fw1.ID}); err != nil {
+		t.Fatalf("SetEngagementFrameworks(fw1): %v", err)
+	}
+	got, err := s.SetEngagementFrameworks(ctx, e.ID, []string{fw2.ID})
+	if err != nil {
+		t.Fatalf("SetEngagementFrameworks(fw2): %v", err)
+	}
+	if len(got) != 1 || got[0].ID != fw2.ID {
+		t.Fatalf("got = %+v, want only fw2", got)
+	}
+
+	stillAdopted, err := s.IsFrameworkAdopted(ctx, fw1.ID)
+	if err != nil {
+		t.Fatalf("IsFrameworkAdopted(fw1): %v", err)
+	}
+	if stillAdopted {
+		t.Error("IsFrameworkAdopted(fw1) = true, want false: no engagement adopts it anymore")
+	}
+}
+
+func TestSetEngagementFrameworksUnknownFramework(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	_, err := s.SetEngagementFrameworks(ctx, e.ID, []string{"does-not-exist"})
+	if !errors.Is(err, ErrUnknownFramework) {
+		t.Fatalf("err = %v, want ErrUnknownFramework", err)
+	}
+}
+
+func TestSetEngagementFrameworksUnknownEngagement(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("orphan", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+
+	_, err = s.SetEngagementFrameworks(ctx, "does-not-exist", []string{fw.ID})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestExportFrameworkRoundTripsThroughImport(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	cat := testCatalogue("export-family", "2.0", "pt-BR")
+	fw, err := s.CreateFramework(ctx, cat, false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+
+	data, err := s.ExportFramework(ctx, fw.ID)
+	if err != nil {
+		t.Fatalf("ExportFramework: %v", err)
+	}
+
+	reimported, err := framework.Import(data)
+	if err != nil {
+		t.Fatalf("framework.Import(exported data): %v", err)
+	}
+	if reimported.Family != cat.Family || reimported.Version != cat.Version || reimported.Locale != cat.Locale {
+		t.Errorf("identity = %+v, want %s/%s/%s", reimported, cat.Family, cat.Version, cat.Locale)
+	}
+	if len(reimported.Categories) != len(cat.Categories) {
+		t.Fatalf("categories = %+v, want %d", reimported.Categories, len(cat.Categories))
+	}
+}
+
+func TestExportFrameworkNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	if _, err := s.ExportFramework(ctx, "does-not-exist"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}

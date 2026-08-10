@@ -1,12 +1,48 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/mentesan/peart/internal/framework"
 	"github.com/mentesan/peart/internal/store"
 )
+
+// mustCreateTestFramework creates a small, valid framework directly through the store, the same
+// shortcut internal/store/framework_write_test.go's own testCatalogue takes: importFrameworkHandler
+// is exercised separately, through the real route, by the import tests below.
+func mustCreateTestFramework(t *testing.T, st *store.Store, family string) store.Framework {
+	t.Helper()
+	fw, err := st.CreateFramework(context.Background(), &framework.Catalogue{
+		Schema: framework.SupportedSchema, Family: family, Version: "1.0", Locale: "en",
+		Name: "Test Framework",
+		Categories: []framework.Category{
+			{Code: "CAT1", Name: "Category One", Tests: []framework.TestCase{{Code: "T1", Title: "First test"}}},
+		},
+	}, false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	return fw
+}
+
+const validCatalogueYAML = `
+schema: peart.framework/v1
+family: import-test
+version: "1.0"
+locale: en
+name: Imported Catalogue
+categories:
+  - code: CAT1
+    name: Category One
+    tests:
+      - code: T1
+        title: First test
+`
 
 // ---------------------------------------------------------------------------------------------
 // Response shapes: internal/store has no exported way to create a framework or test case outside
@@ -129,6 +165,225 @@ func TestListTestCasesRequiresAuthentication(t *testing.T) {
 	mux := newTestMux(t, st)
 
 	rec := doRequest(t, mux, http.MethodGet, "/frameworks/some-framework/test-cases", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// List every framework in the installation
+// ---------------------------------------------------------------------------------------------
+
+func TestListFrameworksEmpty(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/frameworks", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	page := decodeBody[Page[frameworkResponse]](t, rec)
+	if len(page.Items) != 0 {
+		t.Fatalf("items = %+v, want none", page.Items)
+	}
+}
+
+func TestListFrameworksIncludesCreatedOnes(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	mustCreateTestFramework(t, st, "list-family")
+
+	rec := doRequest(t, mux, http.MethodGet, "/frameworks", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	page := decodeBody[Page[frameworkResponse]](t, rec)
+	if len(page.Items) != 1 {
+		t.Fatalf("items = %+v, want 1", page.Items)
+	}
+}
+
+func TestListFrameworksRequiresAuthentication(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+
+	rec := doRequest(t, mux, http.MethodGet, "/frameworks", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Replace an engagement's adopted frameworks
+// ---------------------------------------------------------------------------------------------
+
+func TestReplaceEngagementFrameworksAdopts(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	fw := mustCreateTestFramework(t, st, "adopt-family")
+	admin := adminActor()
+
+	body := map[string]any{"framework_ids": []string{fw.ID}}
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/frameworks", &admin, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	items := decodeBody[[]frameworkResponse](t, rec)
+	if len(items) != 1 || items[0].ID != fw.ID {
+		t.Fatalf("items = %+v", items)
+	}
+
+	adopted, err := st.IsFrameworkAdopted(context.Background(), fw.ID)
+	if err != nil {
+		t.Fatalf("IsFrameworkAdopted: %v", err)
+	}
+	if !adopted {
+		t.Error("IsFrameworkAdopted = false after PUT adopted it")
+	}
+}
+
+func TestReplaceEngagementFrameworksForbiddenForPentester(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	pentester := pentesterActor(memberOf(e.ID))
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/frameworks", &pentester,
+		map[string]any{"framework_ids": []string{}})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: adopting frameworks is admin only", rec.Code)
+	}
+}
+
+func TestReplaceEngagementFrameworksUnknownFramework(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/frameworks", &admin,
+		map[string]any{"framework_ids": []string{"does-not-exist"}})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Import a catalogue file
+// ---------------------------------------------------------------------------------------------
+
+func TestImportFrameworkCreatesFramework(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	req := httptest.NewRequest(http.MethodPost, "/frameworks/import", bytes.NewBufferString(validCatalogueYAML))
+	req.Header.Set("Content-Type", "application/yaml")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req.WithContext(WithActor(req.Context(), admin)))
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[frameworkResponse](t, rec)
+	if got.ID == "" || got.Name != "Imported Catalogue" {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+func TestImportFrameworkRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	pentester := pentesterActor(nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/frameworks/import", bytes.NewBufferString(validCatalogueYAML))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req.WithContext(WithActor(req.Context(), pentester)))
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestImportFrameworkRejectsMalformedCatalogue(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	req := httptest.NewRequest(http.MethodPost, "/frameworks/import", bytes.NewBufferString("not: [valid"))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req.WithContext(WithActor(req.Context(), admin)))
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestImportFrameworkRejectsUnknownField(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	req := httptest.NewRequest(http.MethodPost, "/frameworks/import",
+		bytes.NewBufferString(validCatalogueYAML+"not_a_real_field: oops\n"))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req.WithContext(WithActor(req.Context(), admin)))
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Export a framework as a catalogue file
+// ---------------------------------------------------------------------------------------------
+
+func TestExportFrameworkRoundTrips(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "export-family")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/frameworks/"+fw.ID+"/export", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/yaml" {
+		t.Errorf("Content-Type = %q, want application/yaml", ct)
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Error("missing X-Content-Type-Options: nosniff")
+	}
+
+	reimported, err := framework.Import(rec.Body.Bytes())
+	if err != nil {
+		t.Fatalf("framework.Import(exported body): %v", err)
+	}
+	if reimported.Family != "export-family" {
+		t.Errorf("Family = %q, want export-family", reimported.Family)
+	}
+}
+
+func TestExportFrameworkNotFound(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/frameworks/does-not-exist/export", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+func TestExportFrameworkRequiresAuthentication(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "auth-family")
+
+	rec := doRequest(t, mux, http.MethodGet, "/frameworks/"+fw.ID+"/export", nil, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", rec.Code)
 	}
