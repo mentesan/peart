@@ -2,14 +2,24 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"time"
+
+	"github.com/mentesan/peart/internal/framework"
 )
 
 // Framework is one row of the framework table: a named, versioned test methodology catalogue,
 // global to the installation (ADR 0003), never scoped to any one engagement or client. TestCaseCount
 // is not a column; it is counted live from test_case on every read, the same denormalisation
 // api/openapi.yaml's own Framework schema asks for.
+//
+// Family, Locale, License, Attribution and DerivedFromID back docs/framework-format.md sections 4
+// and 7 (migrations/0002_framework_provenance.sql): Family plus Version plus Locale is the
+// catalogue's identity, unique across the installation; License and Attribution carry provenance
+// for a catalogue derived from an external methodology; DerivedFromID records which framework a
+// customised copy came from, when it came from one.
 type Framework struct {
 	ID            string
 	Slug          string
@@ -18,6 +28,11 @@ type Framework struct {
 	Description   string
 	IsSeed        bool
 	TestCaseCount int
+	Family        string
+	Locale        string
+	License       string
+	Attribution   string
+	DerivedFromID *string
 }
 
 // ListEngagementFrameworks returns the frameworks engagementID has adopted, in adoption order
@@ -102,4 +117,265 @@ func (s *Store) ListTestCases(ctx context.Context, frameworkID, after string, li
 		return nil, fmt.Errorf("store: list test cases of framework %s: %w", frameworkID, err)
 	}
 	return cases, nil
+}
+
+// ErrFrameworkAdopted means frameworkID is referenced by at least one engagement_framework row.
+// docs/framework-format.md section 4: "depois que um engajamento o adota, ele é imutável." There is
+// no status column backing this -- IsFrameworkAdopted derives it live from the adoption link itself,
+// which is the one fact that can never go stale relative to a cached flag.
+var ErrFrameworkAdopted = errors.New("store: framework is adopted by an engagement and is immutable")
+
+// ErrFrameworkIdentityConflict means the family, version and locale CreateFramework or
+// DeriveFramework was asked to write already identify an existing framework
+// (idx_framework_identity, migrations/0002_framework_provenance.sql).
+var ErrFrameworkIdentityConflict = errors.New("store: a framework with this family, version and locale already exists")
+
+// GetFramework returns the Framework identified by id, or ErrNotFound.
+func (s *Store) GetFramework(ctx context.Context, id string) (Framework, error) {
+	return getFramework(ctx, s.db, id)
+}
+
+func getFramework(ctx context.Context, q querier, id string) (Framework, error) {
+	var f Framework
+	var derivedFromID sql.NullString
+	err := q.QueryRowContext(ctx, `
+		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed,
+		       (SELECT count(*) FROM test_case tc WHERE tc.framework_id = f.id AND tc.is_active = 1),
+		       f.family, f.locale, f.license, f.attribution, f.derived_from_id
+		FROM framework f WHERE f.id = ?`, id,
+	).Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.TestCaseCount,
+		&f.Family, &f.Locale, &f.License, &f.Attribution, &derivedFromID)
+	if err != nil {
+		return Framework{}, fmt.Errorf("store: get framework %s: %w", id, wrapNotFound(err))
+	}
+	if derivedFromID.Valid {
+		f.DerivedFromID = &derivedFromID.String
+	}
+	return f, nil
+}
+
+// IsFrameworkAdopted reports whether frameworkID is frozen: at least one engagement has adopted it.
+// This is the single source of truth every write in this file consults before mutating a framework
+// or its content -- docs/framework-format.md section 4's "congelamento é derivado da existência de
+// vínculo, sem coluna de estado."
+func (s *Store) IsFrameworkAdopted(ctx context.Context, frameworkID string) (bool, error) {
+	return isFrameworkAdopted(ctx, s.db, frameworkID)
+}
+
+func isFrameworkAdopted(ctx context.Context, q querier, frameworkID string) (bool, error) {
+	var adopted bool
+	err := q.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM engagement_framework WHERE framework_id = ?)`, frameworkID,
+	).Scan(&adopted)
+	if err != nil {
+		return false, fmt.Errorf("store: check adoption of framework %s: %w", frameworkID, err)
+	}
+	return adopted, nil
+}
+
+// frameworkSlug is the identity docs/framework-format.md section 2 worked example spells out --
+// "owasp-wstg-4.2-en" -- family, version and locale joined by hyphens. It is a display and
+// diagnostic convenience only; family+version+locale, not slug, is what idx_framework_identity
+// actually enforces.
+func frameworkSlug(family, version, locale string) string {
+	return family + "-" + version + "-" + locale
+}
+
+// CreateFramework persists cat -- already parsed and validated by framework.Import -- as a new
+// framework, together with its categories and test cases, in one transaction: every id,
+// created_at and updated_at is assigned here, never carried in from the file. isSeed marks the
+// catalogue shipped with the installation (framework.is_seed); every catalogue an administrator
+// imports afterward passes false.
+//
+// A family+version+locale identity already in use is refused with ErrFrameworkIdentityConflict --
+// docs/framework-format.md section 5 step 7's own conflict check, enforced here by
+// idx_framework_identity rather than a separate SELECT, so the check and the insert can never race
+// against a concurrent import of the same identity. The gentler half of step 7 -- silently
+// replacing an existing, still-unadopted catalogue of the same identity instead of refusing
+// outright -- is deliberately not implemented: docs/framework-format.md phrases that as
+// "reimportado à vontade," a distinct operation from a first import, and no caller of this method
+// exists yet to need it.
+func (s *Store) CreateFramework(ctx context.Context, cat *framework.Catalogue, isSeed bool) (Framework, error) {
+	return s.createFramework(ctx, cat, isSeed, nil)
+}
+
+func (s *Store) createFramework(ctx context.Context, cat *framework.Catalogue, isSeed bool, derivedFromID *string) (fw Framework, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := formatTime(time.Now().UTC())
+		fw = Framework{
+			ID: s.ids.NewULID(time.Now().UTC()), Slug: frameworkSlug(cat.Family, cat.Version, cat.Locale),
+			Name: cat.Name, Version: cat.Version, Description: cat.Description, IsSeed: isSeed,
+			Family: cat.Family, Locale: cat.Locale, License: cat.Source.License,
+			Attribution: cat.Source.Attribution, DerivedFromID: derivedFromID,
+		}
+
+		var sourceURL, derivedFrom any
+		if cat.Source.URL != "" {
+			sourceURL = cat.Source.URL
+		}
+		if derivedFromID != nil {
+			derivedFrom = *derivedFromID
+		}
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO framework (
+				id, slug, name, version, description, source_url, is_seed, is_active,
+				family, locale, license, attribution, derived_from_id, created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+			fw.ID, fw.Slug, fw.Name, fw.Version, fw.Description, sourceURL, fw.IsSeed,
+			fw.Family, fw.Locale, fw.License, fw.Attribution, derivedFrom, now, now,
+		)
+		if err != nil {
+			if isConstraintViolation(err) {
+				return fmt.Errorf("%w: family=%s version=%s locale=%s", ErrFrameworkIdentityConflict, fw.Family, fw.Version, fw.Locale)
+			}
+			return fmt.Errorf("insert framework: %w", err)
+		}
+
+		for _, category := range cat.Categories {
+			categoryID := s.ids.NewULID(time.Now().UTC())
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO test_case_category (id, framework_id, code, name) VALUES (?, ?, ?, ?)`,
+				categoryID, fw.ID, category.Code, category.Name,
+			); err != nil {
+				return fmt.Errorf("insert category %s: %w", category.Code, err)
+			}
+
+			for _, tc := range category.Tests {
+				if _, err := tx.ExecContext(ctx, `
+					INSERT INTO test_case (id, framework_id, category_id, code, title, description, is_active)
+					VALUES (?, ?, ?, ?, ?, ?, 1)`,
+					s.ids.NewULID(time.Now().UTC()), fw.ID, categoryID, tc.Code, tc.Title, tc.Description,
+				); err != nil {
+					return fmt.Errorf("insert test case %s: %w", tc.Code, err)
+				}
+			}
+			fw.TestCaseCount += len(category.Tests)
+		}
+		return nil
+	})
+	if err != nil {
+		return Framework{}, err
+	}
+	return fw, nil
+}
+
+// FrameworkUpdateInput is UpdateFramework's patch: the two fields docs/framework-format.md section
+// 4 means by "pode ser corrigido... à vontade" while a framework is not yet adopted. Nothing about
+// a framework's identity (family, version, locale) or its content (categories, test cases) is
+// editable through this method; correcting content is a reimport, and identity is fixed at
+// creation, per section 4's own "versão nova é um framework novo."
+type FrameworkUpdateInput struct {
+	Name        string
+	Description string
+}
+
+// UpdateFramework corrects name and description of the framework identified by id. Refused with
+// ErrFrameworkAdopted once any engagement has adopted it: docs/framework-format.md section 4's
+// freeze rule, checked here rather than left to a UNIQUE or CHECK constraint, because "adopted"
+// is a join against engagement_framework, not a property the framework row can enforce on itself.
+func (s *Store) UpdateFramework(ctx context.Context, id string, in FrameworkUpdateInput) (fw Framework, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		// Checked and written inside the same transaction, not as two separate round trips:
+		// SQLite's own transaction isolation is what makes "not adopted" still true at the
+		// moment of the UPDATE, not merely at the moment this method started.
+		adopted, err := isFrameworkAdopted(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if adopted {
+			return ErrFrameworkAdopted
+		}
+
+		now := formatTime(time.Now().UTC())
+		result, err := tx.ExecContext(ctx,
+			`UPDATE framework SET name = ?, description = ?, updated_at = ? WHERE id = ?`,
+			in.Name, in.Description, now, id,
+		)
+		if err != nil {
+			return fmt.Errorf("update framework %s: %w", id, err)
+		}
+		if err := requireRowsAffected(result); err != nil {
+			return fmt.Errorf("update framework %s: %w", id, err)
+		}
+
+		fw, err = getFramework(ctx, tx, id)
+		return err
+	})
+	if err != nil {
+		return Framework{}, err
+	}
+	return fw, nil
+}
+
+// DeriveFramework creates an independent copy of sourceFrameworkID under a new family, version and
+// locale identity: every category and active test case duplicated with fresh ids, DerivedFromID set
+// to sourceFrameworkID for provenance only. docs/framework-format.md section 4: "customização é
+// derivação... nada muda retroativamente em relatório já entregue" -- editing the derived copy
+// afterward never reaches the source, because nothing beyond DerivedFromID ties the two together.
+//
+// It works regardless of whether the source is itself adopted: deriving reads the source, it does
+// not write to it, so the source's own freeze (if any) is irrelevant here.
+func (s *Store) DeriveFramework(ctx context.Context, sourceFrameworkID, family, version, locale string) (Framework, error) {
+	source, err := s.GetFramework(ctx, sourceFrameworkID)
+	if err != nil {
+		return Framework{}, fmt.Errorf("store: derive framework from %s: %w", sourceFrameworkID, err)
+	}
+
+	cat, err := s.loadFrameworkAsCatalogue(ctx, source, family, version, locale)
+	if err != nil {
+		return Framework{}, fmt.Errorf("store: derive framework from %s: %w", sourceFrameworkID, err)
+	}
+
+	return s.createFramework(ctx, cat, false, &sourceFrameworkID)
+}
+
+// loadFrameworkAsCatalogue reads source's categories and active test cases and assembles them,
+// together with the new identity DeriveFramework was asked for, into a framework.Catalogue --
+// reusing createFramework's own insert path instead of a second, parallel copy-in-SQL
+// implementation that could drift from it.
+func (s *Store) loadFrameworkAsCatalogue(ctx context.Context, source Framework, family, version, locale string) (*framework.Catalogue, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT cat.id, cat.code, cat.name, tc.code, tc.title, tc.description
+		FROM test_case_category cat
+		LEFT JOIN test_case tc ON tc.category_id = cat.id AND tc.is_active = 1
+		WHERE cat.framework_id = ?
+		ORDER BY cat.id, tc.id`,
+		source.ID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("load categories and test cases of framework %s: %w", source.ID, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	categories := make([]framework.Category, 0)
+	index := make(map[string]int) // category id -> index in categories
+	for rows.Next() {
+		var categoryID, categoryCode, categoryName string
+		var testCode, testTitle, testDescription sql.NullString
+		if err := rows.Scan(&categoryID, &categoryCode, &categoryName, &testCode, &testTitle, &testDescription); err != nil {
+			return nil, fmt.Errorf("scan category/test case of framework %s: %w", source.ID, err)
+		}
+
+		i, ok := index[categoryID]
+		if !ok {
+			categories = append(categories, framework.Category{Code: categoryCode, Name: categoryName})
+			i = len(categories) - 1
+			index[categoryID] = i
+		}
+		if testCode.Valid {
+			categories[i].Tests = append(categories[i].Tests, framework.TestCase{
+				Code: testCode.String, Title: testTitle.String, Description: testDescription.String,
+			})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("load categories and test cases of framework %s: %w", source.ID, err)
+	}
+
+	return &framework.Catalogue{
+		Schema: framework.SupportedSchema, Family: family, Version: version, Locale: locale,
+		Name: source.Name, Description: source.Description,
+		Source:     framework.Source{License: source.License, Attribution: source.Attribution},
+		Categories: categories,
+	}, nil
 }
