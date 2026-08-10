@@ -39,7 +39,12 @@ services:
       - logos:/var/lib/peart/logos
       - work:/work
       # The master key lives outside the data volume so that it never lands in a backup of it.
-      - ./secrets/master.key:/etc/peart/master.key:ro
+      # Not :ro: internal/crypto.EnsureMasterIdentity generates and writes this file itself on
+      # first boot if it is empty. README.md's own installation steps pre-create it owned by this
+      # image's nonroot UID (65532) before the first `docker compose up -d`, both because a bind
+      # mount whose host source does not exist at all becomes a directory, not a file, and because
+      # a file owned by another UID would leave the container unable to write the generated key.
+      - ./secrets/master.key:/etc/peart/master.key
     environment:
       # The one secret this process and peart-render must agree on byte for byte, from the same
       # .env entry both containers read: cmd/peart serve prefers this environment variable over

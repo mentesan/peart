@@ -3,9 +3,10 @@
 **Pentest Execution And Reporting Tool.** Ferramenta de execução e relatório de pentest para
 consultorias de segurança, auto-hospedada e open source.
 
-> **Estado do projeto: fase de concepção.** A arquitetura, o modelo de dados, os contratos de API e
-> a política de segurança estão definidos e versionados neste repositório. A implementação ainda não
-> começou. Consulte `docs/` antes de contribuir com código.
+> **Estado do projeto: implementação completa, ainda sem release publicado.** A arquitetura, o
+> modelo de dados, os contratos de API e a política de segurança estão definidos e versionados
+> neste repositório, e o plano de implementação em `docs/implementation-plan.md` está concluído.
+> Consulte `docs/` antes de contribuir com código.
 
 ---
 
@@ -76,8 +77,15 @@ Docker Compose é o caminho primário e suportado.
 git clone https://github.com/mentesan/peart.git
 cd peart
 cp config.example.yaml config.yaml
+cp .env.example .env               # edite PEART_RENDER_TOKEN com o valor de `openssl rand -hex 32`
+mkdir -p secrets && touch secrets/master.key && sudo chown 65532:65532 secrets/master.key
 docker compose up -d
 ```
+
+O `chown` para 65532 é o usuário sem privilégio embutido na imagem base (`distroless/static-debian12:nonroot`),
+o mesmo que os processos `peart` e `peart-portal` rodam: sem ele, o processo não consegue escrever a
+chave que gera sozinho no primeiro boot, e sem pré-criar o arquivo, o Docker monta um diretório vazio
+no lugar dele em vez de um arquivo.
 
 No primeiro acesso o sistema exige a criação do administrador, incluindo a inscrição do segundo
 fator. Não existe credencial padrão.
