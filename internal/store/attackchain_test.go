@@ -200,3 +200,166 @@ func TestListAttackChains(t *testing.T) {
 		t.Errorf("chains not in creation order: %+v", got)
 	}
 }
+
+func TestCreateAttackChainWithSteps(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f1 := mustCreateFinding(t, s, e.ID, a.ID)
+	f2 := mustCreateFinding(t, s, e.ID, a.ID)
+
+	chain, steps, err := s.CreateAttackChainWithSteps(ctx, e.ID, AttackChainInput{
+		Title: "SSRF to full compromise", ResultingSeverity: domain.SeverityCritical,
+	}, []AttackChainStepInput{
+		{FindingID: f1.ID, Position: 0, Note: "Initial foothold."},
+		{FindingID: f2.ID, Position: 1, Note: "Privilege escalation."},
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateAttackChainWithSteps: %v", err)
+	}
+	if chain.ID == "" || chain.Title != "SSRF to full compromise" {
+		t.Fatalf("chain = %+v", chain)
+	}
+	if len(steps) != 2 || steps[0].FindingID != f1.ID || steps[1].FindingID != f2.ID {
+		t.Fatalf("steps = %+v", steps)
+	}
+	if steps[0].DisplayID == "" {
+		t.Error("DisplayID is empty, want the joined finding display id")
+	}
+}
+
+func TestCreateAttackChainWithStepsRejectsForeignFinding(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	other := mustCreateEngagement(t, s, c.ID)
+	otherAsset := mustCreateAsset(t, s, other.ID)
+	foreign := mustCreateFinding(t, s, other.ID, otherAsset.ID)
+
+	_, _, err := s.CreateAttackChainWithSteps(ctx, e.ID, AttackChainInput{
+		Title: "X", ResultingSeverity: domain.SeverityHigh,
+	}, []AttackChainStepInput{{FindingID: foreign.ID, Position: 0}}, nil)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+
+	chains, listErr := s.ListAttackChains(ctx, e.ID)
+	if listErr != nil {
+		t.Fatalf("ListAttackChains: %v", listErr)
+	}
+	if len(chains) != 0 {
+		t.Fatalf("chains = %+v, want none: the whole create must have rolled back", chains)
+	}
+}
+
+func TestUpdateAttackChainReplacesSteps(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f1 := mustCreateFinding(t, s, e.ID, a.ID)
+	f2 := mustCreateFinding(t, s, e.ID, a.ID)
+	f3 := mustCreateFinding(t, s, e.ID, a.ID)
+
+	chain, _, err := s.CreateAttackChainWithSteps(ctx, e.ID, AttackChainInput{
+		Title: "Draft", ResultingSeverity: domain.SeverityLow,
+	}, []AttackChainStepInput{{FindingID: f1.ID, Position: 0}, {FindingID: f2.ID, Position: 1}}, nil)
+	if err != nil {
+		t.Fatalf("CreateAttackChainWithSteps: %v", err)
+	}
+
+	updated, steps, err := s.UpdateAttackChain(ctx, e.ID, chain.ID, AttackChainInput{
+		Title: "Final", ResultingSeverity: domain.SeverityCritical,
+	}, []AttackChainStepInput{{FindingID: f3.ID, Position: 0, Note: "Replaced."}})
+	if err != nil {
+		t.Fatalf("UpdateAttackChain: %v", err)
+	}
+	if updated.Title != "Final" || updated.ResultingSeverity != domain.SeverityCritical {
+		t.Fatalf("chain = %+v", updated)
+	}
+	if len(steps) != 1 || steps[0].FindingID != f3.ID {
+		t.Fatalf("steps = %+v, want the old step set fully replaced", steps)
+	}
+}
+
+func TestUpdateAttackChainUnknownChain(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	_, _, err := s.UpdateAttackChain(ctx, e.ID, "does-not-exist",
+		AttackChainInput{Title: "x", ResultingSeverity: domain.SeverityLow}, nil)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDeleteAttackChainCascadesSteps(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f1 := mustCreateFinding(t, s, e.ID, a.ID)
+	f2 := mustCreateFinding(t, s, e.ID, a.ID)
+	chain, _, err := s.CreateAttackChainWithSteps(ctx, e.ID, AttackChainInput{
+		Title: "Disposable", ResultingSeverity: domain.SeverityLow,
+	}, []AttackChainStepInput{{FindingID: f1.ID, Position: 0}, {FindingID: f2.ID, Position: 1}}, nil)
+	if err != nil {
+		t.Fatalf("CreateAttackChainWithSteps: %v", err)
+	}
+
+	if err := s.DeleteAttackChain(ctx, e.ID, chain.ID); err != nil {
+		t.Fatalf("DeleteAttackChain: %v", err)
+	}
+	if _, err := s.GetAttackChain(ctx, chain.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetAttackChain after delete: err = %v, want ErrNotFound", err)
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM attack_chain_step WHERE chain_id = ?`, chain.ID); n != 0 {
+		t.Errorf("attack_chain_step rows remaining = %d, want 0", n)
+	}
+}
+
+func TestDeleteAttackChainWrongEngagement(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	other := mustCreateEngagement(t, s, c.ID)
+	chain, err := s.CreateAttackChain(ctx, e.ID, AttackChainInput{Title: "X", ResultingSeverity: domain.SeverityLow}, nil)
+	if err != nil {
+		t.Fatalf("CreateAttackChain: %v", err)
+	}
+
+	if err := s.DeleteAttackChain(ctx, other.ID, chain.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestAttackChainEngagementID(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	chain, err := s.CreateAttackChain(ctx, e.ID, AttackChainInput{Title: "X", ResultingSeverity: domain.SeverityLow}, nil)
+	if err != nil {
+		t.Fatalf("CreateAttackChain: %v", err)
+	}
+
+	got, err := s.AttackChainEngagementID(ctx, chain.ID)
+	if err != nil {
+		t.Fatalf("AttackChainEngagementID: %v", err)
+	}
+	if got != e.ID {
+		t.Errorf("got = %q, want %q", got, e.ID)
+	}
+
+	if _, err := s.AttackChainEngagementID(ctx, "does-not-exist"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
