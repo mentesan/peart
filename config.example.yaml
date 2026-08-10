@@ -32,16 +32,21 @@ tls: true
 accept_insecure_http: false
 
 # The WeasyPrint rendering sidecar (render/app.py, deploy/systemd/peart-render.service). base_url
-# below is the systemd/bare-metal default (deploy/systemd/peart-render.service's own
-# PEART_RENDER_HOST=127.0.0.1); a compose.yaml deployment needs http://peart-render:8090 instead,
-# the service name Docker's own DNS resolves on the shared network. token is the shared secret
-# render/app.py itself reads from PEART_RENDER_TOKEN and checks against every request's
-# X-Peart-Token header; generate a real one (e.g. `openssl rand -hex 32`) and set the same value in
-# both places -- or, for a compose deployment, set it once in .env, per compose.yaml's own comment.
-# CHANGE_ME below is a placeholder Validate refuses outright, not a default this system will
-# silently run with.
+# and work_root below are compose.yaml's own values, Docker Compose being the primary, supported
+# path this file's own README installation steps use verbatim: base_url resolves peart-render by
+# its compose service name, on the network Docker's own DNS provides, and work_root
+# (internal/report.NewClient's own doc comment) is the mount point of the "work" volume compose.yaml
+# shares between the peart and peart-render containers, which must already exist as a real directory
+# by the time this process starts. A systemd/bare-metal install needs both changed instead:
+# base_url to http://127.0.0.1:8090 (deploy/systemd/peart-render.service's own
+# PEART_RENDER_HOST=127.0.0.1) and work_root to /var/lib/peart/work (that same unit's
+# PEART_RENDER_WORK). token is the shared secret render/app.py itself reads from PEART_RENDER_TOKEN
+# and checks against every request's X-Peart-Token header; generate a real one (e.g.
+# `openssl rand -hex 32`) and set the same value in both places -- or, for a compose deployment, set
+# it once in .env, per compose.yaml's own comment. CHANGE_ME below is a placeholder Validate refuses
+# outright, not a default this system will silently run with.
 render:
-  base_url: "http://127.0.0.1:8090"
+  base_url: "http://peart-render:8090"
   token: "CHANGE_ME"
-  work_root: /var/lib/peart/work
+  work_root: /work
   timeout: 60s

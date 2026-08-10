@@ -125,6 +125,43 @@ func TestOpenReadOnlyRejectsWrites(t *testing.T) {
 	}
 }
 
+// TestOpenCreatesMissingParentDirectory is the fix for a real first-boot bug: config.example.yaml's
+// db_path nests one level below the volume root a fresh install mounts
+// (/var/lib/peart/db/peart.db under /var/lib/peart), and SQLite creates a missing database file on
+// open but never a missing parent directory. A completely fresh Docker volume or systemd
+// StateDirectory reproduced this as "unable to open database file (14)" before Open grew its own
+// os.MkdirAll, on both "peart serve" and "peart migrate" (they share this same function).
+func TestOpenCreatesMissingParentDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db", "peart.db")
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open with a missing parent directory: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, db) })
+
+	if _, err := os.Stat(filepath.Dir(path)); err != nil {
+		t.Errorf("parent directory was not created: %v", err)
+	}
+}
+
+// TestOpenReadOnlyDoesNotCreateMissingParentDirectory is Open's own directory-creation fix, checked
+// against its read-only twin: a portal started before the internal surface has ever run must still
+// fail loudly, exactly like TestOpenReadOnlyDoesNotCreateMissingFile already requires for the file
+// itself, not silently create the directory a write path would need.
+func TestOpenReadOnlyDoesNotCreateMissingParentDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db", "peart.db")
+
+	if db, err := OpenReadOnly(path); err == nil {
+		closeT(t, db)
+		t.Fatal("OpenReadOnly with a missing parent directory succeeded, want an error")
+	}
+
+	if _, statErr := os.Stat(filepath.Dir(path)); statErr == nil {
+		t.Fatal("OpenReadOnly created the parent directory it was only supposed to read from")
+	}
+}
+
 // TestOpenReadOnlyDoesNotCreateMissingFile guards the other half of "not by filesystem
 // permissions, by mode=ro": the driver always requests SQLITE_OPEN_CREATE from the C layer, and
 // mode=ro has to actually override that, or a portal started before the database exists would

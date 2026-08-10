@@ -74,7 +74,7 @@ func cmdServe(args []string) int {
 		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
 		return 2
 	}
-	if err := cfg.Validate(); err != nil {
+	if err := cfg.ValidatePortal(); err != nil {
 		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
 		return 2
 	}

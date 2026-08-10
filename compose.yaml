@@ -54,8 +54,17 @@ services:
       PEART_RENDER_TOKEN: ${PEART_RENDER_TOKEN:?set PEART_RENDER_TOKEN in .env}
     security_opt:
       - no-new-privileges:true
+    # condition: service_healthy, not the plain "container started" depends_on gives by default:
+    # cmd/peart/serve.go calls Client.CheckVersion exactly once at startup and only warns on
+    # failure, permanently leaving report generation refused (internal/report.Client.Render's own
+    # "sidecar version not verified") for the rest of this container's life -- there is no retry
+    # loop anywhere to self-heal a race against peart-render's own Python startup. Gating on the
+    # HEALTHCHECK render/Dockerfile already declares, instead of only on the process having started,
+    # closes that race the same way "peart-render Up (healthy)" in `docker compose ps` already
+    # promises an operator reading it.
     depends_on:
-      - peart-render
+      peart-render:
+        condition: service_healthy
 
   peart-portal:
     image: ghcr.io/mentesan/peart:latest

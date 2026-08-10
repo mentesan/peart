@@ -136,6 +136,94 @@ func TestEnsureMasterIdentityLoadsOnSubsequentCalls(t *testing.T) {
 	}
 }
 
+// TestEnsureMasterIdentityGeneratesOverAnEmptyPlaceholderFile is the fix for a real deployment
+// bug: README.md's own install steps have the operator "touch secrets/master.key" before the first
+// boot, solely so compose.yaml's bind mount resolves to an empty file rather than Docker
+// substituting a directory for a missing source. Before this fix, EnsureMasterIdentity treated that
+// pre-created empty file exactly like a real key file already there and tried to load it,
+// failing "no identities found" on every single first boot.
+func TestEnsureMasterIdentityGeneratesOverAnEmptyPlaceholderFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "master.key")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatalf("create empty placeholder: %v", err)
+	}
+
+	id, generated, err := EnsureMasterIdentity(path)
+	if err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if !generated {
+		t.Fatal("generated = false against an empty placeholder file, want true")
+	}
+	if id == nil {
+		t.Fatal("identity is nil")
+	}
+
+	reloaded, err := LoadMasterIdentity(path)
+	if err != nil {
+		t.Fatalf("load after ensure: %v", err)
+	}
+	if reloaded.Recipient().String() != id.Recipient().String() {
+		t.Fatal("the identity persisted to disk does not match the one EnsureMasterIdentity returned")
+	}
+}
+
+// TestEnsureMasterIdentityOverwritesEmptyPlaceholderWithoutDirectoryWritePermission is the precise
+// scenario the fix targets: a bind-mounted placeholder file grants write access to the file itself
+// (README's own "chown 65532:65532 secrets/master.key"), never to its containing directory. If this
+// used os.Remove-then-create instead of truncating the existing file in place, it would need write
+// permission on dir too and fail exactly the way a real "docker compose up" first boot did.
+func TestEnsureMasterIdentityOverwritesEmptyPlaceholderWithoutDirectoryWritePermission(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("running as root bypasses the permission check this test relies on")
+	}
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "master.key")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatalf("create empty placeholder: %v", err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatalf("make directory read-only: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) }) // let t.TempDir's own cleanup remove it
+
+	id, generated, err := EnsureMasterIdentity(path)
+	if err != nil {
+		t.Fatalf("ensure with a read-only containing directory: %v", err)
+	}
+	if !generated {
+		t.Error("generated = false, want true")
+	}
+	if id == nil {
+		t.Fatal("identity is nil")
+	}
+}
+
+// TestEnsureMasterIdentityNeverOverwritesARealKey is the safety half of the same fix: only a
+// strictly empty file is ever treated as a placeholder. A file that already holds a real key --
+// however short, even garbage that fails to parse -- must still be refused, the same guarantee
+// Save's own O_EXCL gives against a direct call, so a config pointed at the wrong path can never
+// silently orphan an installation's real evidence.
+func TestEnsureMasterIdentityNeverOverwritesARealKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "master.key")
+	if err := os.WriteFile(path, []byte("not a real age identity\n"), 0o600); err != nil {
+		t.Fatalf("seed non-empty file: %v", err)
+	}
+
+	if _, _, err := EnsureMasterIdentity(path); err == nil {
+		t.Fatal("ensure over a non-empty, unparsable file succeeded, want an error")
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read file after failed ensure: %v", err)
+	}
+	if string(data) != "not a real age identity\n" {
+		t.Errorf("file content changed after a failed ensure: %q", data)
+	}
+}
+
 func TestLoadMasterIdentityRejectsMissingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "does-not-exist.key")
 

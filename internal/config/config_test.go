@@ -149,6 +149,69 @@ func TestValidateRequiredFields(t *testing.T) {
 	}
 }
 
+// TestValidatePortalIgnoresRenderBlock is the fix for a real deployment-blocking bug: cmd/peart-
+// portal never reads cfg.Render at all (cmd/peart-portal/serve.go's own cmdServe doc comment), and
+// compose.yaml only injects PEART_RENDER_TOKEN into the peart and peart-render services, never
+// peart-portal. Validate() alone made every portal boot fail against an otherwise-correct config
+// carrying the example file's own unedited render.token placeholder. ValidatePortal must accept
+// exactly that shape, while still catching every other required field this process does depend on.
+func TestValidatePortalIgnoresRenderBlock(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Render = RenderConfig{}
+	if err := cfg.ValidatePortal(); err != nil {
+		t.Errorf("ValidatePortal with an entirely empty render block = %v, want nil", err)
+	}
+
+	cfg.Render.Token = insecurePlaceholder
+	if err := cfg.ValidatePortal(); err != nil {
+		t.Errorf("ValidatePortal with the placeholder render.token = %v, want nil", err)
+	}
+}
+
+func TestValidatePortalStillRequiresNonRenderFields(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*Config)
+	}{
+		{"db_path", func(c *Config) { c.DBPath = "" }},
+		{"master_key_path", func(c *Config) { c.MasterKeyPath = "" }},
+		{"evidence_root", func(c *Config) { c.EvidenceRoot = "" }},
+		{"rendition_root", func(c *Config) { c.RenditionRoot = "" }},
+		{"report_root", func(c *Config) { c.ReportRoot = "" }},
+		{"logo_root", func(c *Config) { c.LogoRoot = "" }},
+		{"internal.listen_addr", func(c *Config) { c.Internal.ListenAddr = "" }},
+		{"portal.listen_addr", func(c *Config) { c.Portal.ListenAddr = "" }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(writeConfig(t, validYAML))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			tt.mutate(&cfg)
+			if err := cfg.ValidatePortal(); err == nil {
+				t.Fatalf("ValidatePortal: want an error for %s, got nil", tt.name)
+			}
+		})
+	}
+}
+
+func TestValidatePortalStillRefusesInsecureHTTP(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.TLS = false
+	cfg.AcceptInsecureHTTP = false
+	if err := cfg.ValidatePortal(); err == nil {
+		t.Fatal("ValidatePortal: want an error for tls: false with no explicit acceptance, got nil")
+	}
+}
+
 // TestMaskedRedactsTheSecretAndNothingElse is this task's own required proof, docs/security.md
 // section 11: "o comando que imprime a configuração corrente mascara todo valor sensível. Teste
 // isso procurando na saída o valor de cada segredo configurado." Masked's own output is what

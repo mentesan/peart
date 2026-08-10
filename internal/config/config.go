@@ -91,13 +91,30 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// Validate reports every way cfg is not safe or complete enough to run with: a required path left
-// empty, the render sidecar left unconfigured or still carrying the example file's own placeholder
-// token, an unparsable render timeout, or TLS disabled with no explicit acknowledgement of the
-// risk. It stops at the first problem, in field order, rather than collecting every one: an
-// operator fixes a config file top to bottom, and reporting problem two before problem one is
-// fixed would only have described state that is about to change anyway.
+// Validate reports every way cfg is not safe or complete enough for cmd/peart, the internal
+// surface, to run with: a required path left empty, the render sidecar left unconfigured or still
+// carrying the example file's own placeholder token, an unparsable render timeout, or TLS disabled
+// with no explicit acknowledgement of the risk. It stops at the first problem, in field order,
+// rather than collecting every one: an operator fixes a config file top to bottom, and reporting
+// problem two before problem one is fixed would only have described state that is about to change
+// anyway.
 func (cfg Config) Validate() error {
+	if err := cfg.validateCommon(); err != nil {
+		return err
+	}
+	return cfg.validateRender()
+}
+
+// ValidatePortal is cmd/peart-portal's own entry point, checking everything Validate does except
+// the render.* block: cmd/peart-portal/serve.go's own cmdServe doc comment is explicit that this
+// process never reads cfg.Render at all, so an empty or still-placeholder render.token -- which
+// only cmd/peart's own PEART_RENDER_TOKEN environment override, not this process, is set up to
+// supply on top of the shared config file -- must never be what blocks the portal from starting.
+func (cfg Config) ValidatePortal() error {
+	return cfg.validateCommon()
+}
+
+func (cfg Config) validateCommon() error {
 	for _, field := range []struct {
 		name, value string
 	}{
@@ -109,6 +126,24 @@ func (cfg Config) Validate() error {
 		{"logo_root", cfg.LogoRoot},
 		{"internal.listen_addr", cfg.Internal.ListenAddr},
 		{"portal.listen_addr", cfg.Portal.ListenAddr},
+	} {
+		if field.value == "" {
+			return fmt.Errorf("config: %s is required", field.name)
+		}
+	}
+
+	if !cfg.TLS && !cfg.AcceptInsecureHTTP {
+		return errors.New("config: tls is false; set accept_insecure_http: true to acknowledge running " +
+			"without TLS termination, or terminate TLS in front of this service")
+	}
+
+	return nil
+}
+
+func (cfg Config) validateRender() error {
+	for _, field := range []struct {
+		name, value string
+	}{
 		{"render.base_url", cfg.Render.BaseURL},
 		{"render.work_root", cfg.Render.WorkRoot},
 	} {
@@ -133,11 +168,6 @@ func (cfg Config) Validate() error {
 	}
 	if d <= 0 {
 		return fmt.Errorf("config: render.timeout %q must be positive", cfg.Render.Timeout)
-	}
-
-	if !cfg.TLS && !cfg.AcceptInsecureHTTP {
-		return errors.New("config: tls is false; set accept_insecure_http: true to acknowledge running " +
-			"without TLS termination, or terminate TLS in front of this service")
 	}
 
 	return nil

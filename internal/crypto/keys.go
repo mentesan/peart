@@ -73,7 +73,7 @@ func LoadMasterIdentity(path string) (*MasterIdentity, error) {
 // file: silently replacing an installation's master identity would make every engagement key it
 // already wraps permanently unrecoverable, which is exactly the loss docs/security.md section 7.3
 // asks the operator to be warned about, not something this function does to them by accident.
-func (m *MasterIdentity) Save(path string) (err error) {
+func (m *MasterIdentity) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("crypto: save master identity: %w", err)
 	}
@@ -81,6 +81,14 @@ func (m *MasterIdentity) Save(path string) (err error) {
 	if err != nil {
 		return fmt.Errorf("crypto: save master identity: %w", err)
 	}
+	return m.writeAndClose(f)
+}
+
+// writeAndClose writes m's identity text into the already-open f and closes it, the shared tail
+// both Save (a brand new file) and EnsureMasterIdentity's empty-placeholder case (an existing file,
+// truncated in place) need identically once each has decided, its own way, which *os.File to hand
+// it.
+func (m *MasterIdentity) writeAndClose(f *os.File) (err error) {
 	defer func() {
 		err = errors.Join(err, f.Close())
 	}()
@@ -103,18 +111,44 @@ func (m *MasterIdentity) Save(path string) (err error) {
 // generated reports which of the two happened, so a caller (the eventual first-boot flow) knows
 // whether to show the operator the "here is your new master identity, store it separately" warning
 // docs/security.md section 7.3 asks for.
+//
+// A path that exists but is empty is treated the same as one that does not exist at all: the
+// documented Docker bootstrap (README.md, compose.yaml) has the operator "touch secrets/master.key"
+// and chown it to the service's own uid before the first "docker compose up", solely so the bind
+// mount resolves to a file Docker mounts into, not a directory Docker would substitute for a
+// missing source. That grants write access to the file itself, never to its containing directory
+// (a single-file bind mount has no reason to touch the directory's own ownership), so the empty
+// placeholder is overwritten in place -- opened and truncated, the same descriptor Save's own
+// O_CREATE|O_EXCL path would refuse to hand back a second time -- rather than removed first, which
+// would need exactly the directory permission this bootstrap never grants. This can never destroy
+// real key material: an empty file was never a valid identity to begin with, and LoadMasterIdentity
+// would already have refused it with "0 identities, want exactly 1" the moment it was non-empty.
 func EnsureMasterIdentity(path string) (identity *MasterIdentity, generated bool, err error) {
-	if _, statErr := os.Stat(path); statErr == nil {
+	stat, statErr := os.Stat(path)
+	switch {
+	case statErr != nil && !errors.Is(statErr, os.ErrNotExist):
+		return nil, false, fmt.Errorf("crypto: ensure master identity: %w", statErr)
+	case statErr == nil && stat.Size() > 0:
 		identity, err = LoadMasterIdentity(path)
 		return identity, false, err
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return nil, false, fmt.Errorf("crypto: ensure master identity: %w", statErr)
 	}
 
 	identity, err = GenerateMasterIdentity()
 	if err != nil {
 		return nil, false, err
 	}
+
+	if statErr == nil {
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			return nil, false, fmt.Errorf("crypto: ensure master identity: overwrite empty placeholder %s: %w", path, err)
+		}
+		if err := identity.writeAndClose(f); err != nil {
+			return nil, false, err
+		}
+		return identity, true, nil
+	}
+
 	if err := identity.Save(path); err != nil {
 		return nil, false, err
 	}
