@@ -33,6 +33,8 @@ func main() {
 		os.Exit(cmdI18nCheck(os.Args[2:]))
 	case "seed":
 		os.Exit(cmdSeed(os.Args[2:]))
+	case "config":
+		os.Exit(cmdConfig(os.Args[2:]))
 	default:
 		fmt.Fprintf(os.Stderr, "peart: unknown command %q\n", os.Args[1])
 		os.Exit(2)

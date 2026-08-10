@@ -1,0 +1,42 @@
+# PEART configuration. Copy to /etc/peart/config.yaml (mode 0600, owned by the peart user) and
+# edit every value below -- this file, loaded verbatim, is deliberately refused by
+# internal/config.Config.Validate: render.token is still the placeholder no real deployment should
+# run with, and there is no default it could fall back to instead. See docs/security.md section 11.
+#
+# Both cmd/peart and cmd/peart-portal read this same file (--config), matching
+# deploy/systemd/peart.service and peart-portal.service.
+
+# Paths PEART reads and writes. All four must already exist and be writable by the peart user,
+# except master_key_path's own parent directory: internal/crypto.EnsureMasterIdentity creates the
+# key file itself, on first boot, if it is not already there.
+db_path: /var/lib/peart/db/peart.db
+master_key_path: /etc/peart/master.key
+evidence_root: /var/lib/peart/evidence
+rendition_root: /var/lib/peart/renditions
+report_root: /var/lib/peart/reports
+
+# Listen addresses for the two HTTP surfaces (CLAUDE.md's own "dois binários, três processos com
+# sidecar"). Each binary only ever reads its own section.
+internal:
+  listen_addr: ":8080"
+portal:
+  listen_addr: ":8081"
+
+# tls: true means this deployment sits behind a reverse proxy that terminates TLS (or terminates
+# TLS itself in front of PEART; PEART's own HTTP server never does). It is what turns on the
+# Strict-Transport-Security header. Leaving it false refuses to start unless
+# accept_insecure_http is also true -- docs/security.md section 11's own required behavior, not a
+# convenience default: a plain-HTTP deployment is a real, explicit choice, never an accident.
+tls: true
+accept_insecure_http: false
+
+# The WeasyPrint rendering sidecar (render/app.py, deploy/systemd/peart-render.service). token is
+# the shared secret render/app.py itself reads from PEART_RENDER_TOKEN and checks against every
+# request's X-Peart-Token header; generate a real one (e.g. `openssl rand -hex 32`) and set the
+# same value in both places. CHANGE_ME below is a placeholder Validate refuses outright, not a
+# default this system will silently run with.
+render:
+  base_url: "http://127.0.0.1:8090"
+  token: "CHANGE_ME"
+  work_root: /var/lib/peart/work
+  timeout: 60s

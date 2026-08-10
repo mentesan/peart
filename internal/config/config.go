@@ -1,0 +1,148 @@
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// redacted replaces every sensitive field's value in Masked's output. A fixed, unmistakable
+// placeholder, not an empty string: an empty value could be misread as "not configured," while
+// this can only be read as "configured, value withheld."
+const redacted = "REDACTED"
+
+// insecurePlaceholder is the literal value config.example.yaml ships Render.Token with.
+// Validate refuses it explicitly, on top of the plain emptiness check: docs/security.md
+// section 11's "sem credencial padrão" means the example file must never work unedited, not just
+// that an empty field is caught.
+const insecurePlaceholder = "CHANGE_ME"
+
+// SurfaceConfig is the one setting specific to each of the two HTTP surfaces PEART runs.
+type SurfaceConfig struct {
+	ListenAddr string `yaml:"listen_addr"`
+}
+
+// RenderConfig is how peart and peart-portal reach the WeasyPrint rendering sidecar
+// (render/app.py): a base URL, the shared bearer Token render/app.py itself calls
+// PEART_RENDER_TOKEN and checks against the X-Peart-Token header (internal/report/render.go),
+// the work root staged files are written under, and how long a single render is allowed to run.
+type RenderConfig struct {
+	BaseURL  string `yaml:"base_url"`
+	Token    string `yaml:"token"`
+	WorkRoot string `yaml:"work_root"`
+	Timeout  string `yaml:"timeout"`
+}
+
+// Config is PEART's own configuration, one shared file both binaries read
+// (deploy/systemd/peart.service and peart-portal.service both pass the same
+// --config /etc/peart/config.yaml): every setting either process needs to boot, plus the two
+// surface-specific listen addresses.
+type Config struct {
+	DBPath        string `yaml:"db_path"`
+	MasterKeyPath string `yaml:"master_key_path"`
+	EvidenceRoot  string `yaml:"evidence_root"`
+	RenditionRoot string `yaml:"rendition_root"`
+	ReportRoot    string `yaml:"report_root"`
+
+	Internal SurfaceConfig `yaml:"internal"`
+	Portal   SurfaceConfig `yaml:"portal"`
+
+	// TLS is true when this deployment sits behind a reverse proxy that terminates TLS (or
+	// terminates TLS itself, though PEART's own HTTP server never does; docs/security.md
+	// section 11's own "para o caso legítimo de operar atrás de proxy reverso que termina TLS").
+	// It is what SecurityHeaders' own secureTransport parameter is built from -- true sends HSTS,
+	// matching "com TLS, envia HSTS" -- and Validate refuses false unless AcceptInsecureHTTP is
+	// also explicitly true.
+	TLS bool `yaml:"tls"`
+	// AcceptInsecureHTTP is docs/security.md section 11's own "flag explícita de aceitação de
+	// risco": the only way to run with TLS false. Its own name is the warning; there is
+	// deliberately no shorter or friendlier alias for it.
+	AcceptInsecureHTTP bool `yaml:"accept_insecure_http"`
+
+	Render RenderConfig `yaml:"render"`
+}
+
+// Load reads and parses path as a Config. Unknown top-level keys are refused (yaml.v3's
+// KnownFields), the same discipline internal/framework.Import applies to a catalogue file, for the
+// same reason: a typo'd key here should be a load error, not a silently ignored setting an
+// operator believes took effect. Load does not call Validate; a caller that wants a config it can
+// actually run with calls both, in order -- see cmd/peart/config.go's own cmdConfig for why a dump
+// command wants the two kept separate.
+func Load(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("config: read %s: %w", path, err)
+	}
+
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	var cfg Config
+	if err := dec.Decode(&cfg); err != nil {
+		return Config{}, fmt.Errorf("config: parse %s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// Validate reports every way cfg is not safe or complete enough to run with: a required path left
+// empty, the render sidecar left unconfigured or still carrying the example file's own placeholder
+// token, an unparsable render timeout, or TLS disabled with no explicit acknowledgement of the
+// risk. It stops at the first problem, in field order, rather than collecting every one: an
+// operator fixes a config file top to bottom, and reporting problem two before problem one is
+// fixed would only have described state that is about to change anyway.
+func (cfg Config) Validate() error {
+	for _, field := range []struct {
+		name, value string
+	}{
+		{"db_path", cfg.DBPath},
+		{"master_key_path", cfg.MasterKeyPath},
+		{"evidence_root", cfg.EvidenceRoot},
+		{"rendition_root", cfg.RenditionRoot},
+		{"report_root", cfg.ReportRoot},
+		{"internal.listen_addr", cfg.Internal.ListenAddr},
+		{"portal.listen_addr", cfg.Portal.ListenAddr},
+		{"render.base_url", cfg.Render.BaseURL},
+		{"render.work_root", cfg.Render.WorkRoot},
+	} {
+		if field.value == "" {
+			return fmt.Errorf("config: %s is required", field.name)
+		}
+	}
+
+	if cfg.Render.Token == "" {
+		return errors.New("config: render.token is required; there is no default")
+	}
+	if cfg.Render.Token == insecurePlaceholder {
+		return fmt.Errorf("config: render.token is still the example file's own placeholder %q", insecurePlaceholder)
+	}
+
+	if cfg.Render.Timeout == "" {
+		return errors.New("config: render.timeout is required")
+	}
+	d, err := time.ParseDuration(cfg.Render.Timeout)
+	if err != nil {
+		return fmt.Errorf("config: render.timeout %q: %w", cfg.Render.Timeout, err)
+	}
+	if d <= 0 {
+		return fmt.Errorf("config: render.timeout %q must be positive", cfg.Render.Timeout)
+	}
+
+	if !cfg.TLS && !cfg.AcceptInsecureHTTP {
+		return errors.New("config: tls is false; set accept_insecure_http: true to acknowledge running " +
+			"without TLS termination, or terminate TLS in front of this service")
+	}
+
+	return nil
+}
+
+// Masked returns a copy of cfg with every sensitive field replaced by redacted. It is the only
+// form of a Config this package's own caller should ever print, log, or otherwise let leave the
+// process: see cmd/peart/config.go's cmdConfig, the command docs/security.md section 11 requires
+// to mask every secret in its own output.
+func (cfg Config) Masked() Config {
+	cfg.Render.Token = redacted
+	return cfg
+}
