@@ -75,6 +75,12 @@ func TestImportShippedASVSCatalogue(t *testing.T) {
 	mustImportShippedCatalogue(t, "../../catalogs/owasp-asvs-5.0.0-en.yaml", "owasp-asvs", "5.0.0")
 }
 
+// TestImportShippedWSTGCatalogue is task 9.4's own proof that its converter's real output
+// (tools/wstg-import) keeps passing this package's importer.
+func TestImportShippedWSTGCatalogue(t *testing.T) {
+	mustImportShippedCatalogue(t, "../../catalogs/owasp-wstg-4.2-en.yaml", "owasp-wstg", "4.2")
+}
+
 // minimalValidCatalogue is the smallest file every negative test below mutates one thing in, so
 // each test isolates exactly the property it means to check.
 const minimalValidCatalogue = `

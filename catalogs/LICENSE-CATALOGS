@@ -22,6 +22,19 @@ Copyright (c) The OWASP Foundation and the ASVS project contributors.
 
 --------------------------------------------------------------------------------
 
+owasp-wstg-4.2-en.yaml
+
+Derived from the OWASP Web Security Testing Guide, version 4.2
+(https://owasp.org/www-project-web-security-testing-guide/), converted by
+tools/wstg-import from the project's checklists/checklist.json.
+
+Licence: Creative Commons Attribution-ShareAlike 4.0 International
+(CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+
+Copyright (c) The OWASP Foundation and the WSTG project contributors.
+
+--------------------------------------------------------------------------------
+
 CC BY-SA 4.0 requires that a derivative work be distributed under the same
 licence and carry attribution to the original. This file and each derived
 catalogue's own source.attribution field are that attribution; the derived

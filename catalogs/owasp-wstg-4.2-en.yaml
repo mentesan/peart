@@ -1,0 +1,816 @@
+schema: peart.framework/v1
+family: owasp-wstg
+version: "4.2"
+locale: en
+name: OWASP Web Security Testing Guide 4.2
+source:
+    url: https://owasp.org/www-project-web-security-testing-guide/
+    license: CC-BY-SA-4.0
+    attribution: Derived from the OWASP Web Security Testing Guide, licensed under CC BY-SA 4.0.
+    retrieved: "2026-08-10"
+    converter: tools/wstg-import
+suggested_asset_kinds:
+    - web_app
+    - api
+categories:
+    - code: WSTG-APIT
+      name: API Testing
+      tests:
+        - code: WSTG-APIT-01
+          title: API Reconnaissance
+          description: |-
+            - Find all API endpoints supported by the backend server code, documented or undocumented.
+            - Find all parameters for each endpoint supported by the backend server, documented or undocumented.
+            - Discover interesting data related to APIs in HTML and JavaScript sent to clients.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/12-API_Testing/01-API_Reconnaissance)
+        - code: WSTG-APIT-02
+          title: API Broken Object Level Authorization
+          description: |-
+            - The objective of this test is to identify whether the API enforces proper **object-level authorization** checks, ensuring that users can only access and manipulate objects they are authorized to interact with.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/12-API_Testing/02-API_Broken_Object_Level_Authorization)
+        - code: WSTG-APIT-03
+          title: Testing for Excessive Data Exposure
+          description: |-
+            - Identify API responses that contain more data than what the client application displays or requires.
+            - Detect sensitive fields returned in API responses such as password hashes, authentication tokens, internal object IDs, PII, or infrastructure details.
+            - Determine whether the API relies on client-side filtering rather than server-side field selection to control data exposure.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/12-API_Testing/03-Testing_for_Excessive_Data_Exposure)
+        - code: WSTG-APIT-04
+          title: API Broken Function Level Authorization
+          description: |-
+            - The goal of this test is to determine if the API enforces **role or privilege-based access control** to restrict users from accessing or executing functions they are not authorized to use. This ensures that function-level security boundaries are properly enforced.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/12-API_Testing/04-API_Broken_Function_Level_Authorization)
+        - code: WSTG-APIT-99
+          title: Testing GraphQL
+          description: |-
+            - Assess that a secure and production-ready configuration is deployed.
+            - Validate all input fields against generic attacks.
+            - Ensure that proper access controls are applied.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/12-API_Testing/99-Testing_GraphQL)
+    - code: WSTG-ATHN
+      name: Authentication Testing
+      tests:
+        - code: WSTG-ATHN-01
+          title: Testing for Credentials Transported over an Encrypted Channel
+          description: "- \n\n[WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/01-Testing_for_Credentials_Transported_over_an_Encrypted_Channel)"
+        - code: WSTG-ATHN-02
+          title: Testing for Default Credentials
+          description: |-
+            - Determine whether the application has any user accounts with default passwords.
+            - Review whether new user accounts are created with weak or predictable passwords.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/02-Testing_for_Default_Credentials)
+        - code: WSTG-ATHN-03
+          title: Testing for Weak Lock Out Mechanism
+          description: |-
+            - Evaluate the account lockout mechanism's ability to mitigate brute force password guessing.
+            - Evaluate the unlock mechanism's resistance to unauthorized account unlocking.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/03-Testing_for_Weak_Lock_Out_Mechanism)
+        - code: WSTG-ATHN-04
+          title: Testing for Bypassing Authentication Schema
+          description: |-
+            - Ensure that authentication is applied across all services that require it.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/04-Testing_for_Bypassing_Authentication_Schema)
+        - code: WSTG-ATHN-05
+          title: Testing for Vulnerable Remember Password
+          description: |-
+            - Validate that the generated session is managed securely and do not put the user's credentials in danger.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/05-Testing_for_Vulnerable_Remember_Password)
+        - code: WSTG-ATHN-06
+          title: Testing for Browser Cache Weaknesses
+          description: |-
+            - Review if the application stores sensitive information on the client-side.
+            - Review if access can occur without authorization.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/06-Testing_for_Browser_Cache_Weaknesses)
+        - code: WSTG-ATHN-07
+          title: Testing for Weak Authentication Methods
+          description: |-
+            - Determine the resistance of the application against brute force password guessing using available password dictionaries by evaluating the length, complexity, reuse, and aging requirements of passwords.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/07-Testing_for_Weak_Authentication_Methods)
+        - code: WSTG-ATHN-08
+          title: Testing for Weak Security Question Answer
+          description: |-
+            - Determine the complexity and how straight-forward the questions are.
+            - Assess possible user answers and brute force capabilities.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/08-Testing_for_Weak_Security_Question_Answer)
+        - code: WSTG-ATHN-09
+          title: Testing for Weak Password Change or Reset Functionalities
+          description: |-
+            - Determine whether the password change and reset functionality allows accounts to be compromised.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/09-Testing_for_Weak_Password_Change_or_Reset_Functionalities)
+        - code: WSTG-ATHN-10
+          title: Testing for Weaker Authentication in Alternative Channel
+          description: |-
+            - Identify alternative authentication channels.
+            - Assess the security measures used and if any bypasses exists on the alternative channels.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/10-Testing_for_Weaker_Authentication_in_Alternative_Channel)
+        - code: WSTG-ATHN-11
+          title: Testing Multi-Factor Authentication (MFA)
+          description: |-
+            - Identify the type of MFA used by the application.
+            - Determine whether the MFA implementation is robust and secure.
+            - Attempt to bypass the MFA.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/11-Testing_Multi-Factor_Authentication)
+    - code: WSTG-ATHZ
+      name: Authorization Testing
+      tests:
+        - code: WSTG-ATHZ-01
+          title: Testing Directory Traversal File Include
+          description: |-
+            - Identify injection points that pertain to path traversal.
+            - Assess bypassing techniques and identify the extent of path traversal.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/05-Authorization_Testing/01-Testing_Directory_Traversal_File_Include)
+        - code: WSTG-ATHZ-02
+          title: Testing for Bypassing Authorization Schema
+          description: |-
+            - Assess if unauthenticated, horizontal, or vertical access is possible.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/05-Authorization_Testing/02-Testing_for_Bypassing_Authorization_Schema)
+        - code: WSTG-ATHZ-03
+          title: Testing for Privilege Escalation
+          description: |-
+            - Identify injection points related to privilege manipulation.
+            - Fuzz or otherwise attempt to bypass security measures.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/05-Authorization_Testing/03-Testing_for_Privilege_Escalation)
+        - code: WSTG-ATHZ-04
+          title: Testing for Insecure Direct Object References
+          description: |-
+            - Identify points where object references may occur.
+            - Assess the access control measures and if they're vulnerable to IDOR.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/05-Authorization_Testing/04-Testing_for_Insecure_Direct_Object_References)
+        - code: WSTG-ATHZ-05
+          title: Testing for OAuth Weaknesses
+          description: |-
+            - Determine if OAuth2 implementation is vulnerable or using a deprecated or custom implementation.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/05-Authorization_Testing/05-Testing_for_OAuth_Weaknesses)
+    - code: WSTG-BUSL
+      name: Business Logic Testing
+      tests:
+        - code: WSTG-BUSL-01
+          title: Test Business Logic Data Validation
+          description: |-
+            - Identify data injection points.
+            - Validate that all checks are occurring on the backend and can't be bypassed.
+            - Attempt to break the format of the expected data and analyze how the application is handling it.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/01-Test_Business_Logic_Data_Validation)
+        - code: WSTG-BUSL-02
+          title: Test Ability to Forge Requests
+          description: |-
+            - Review the project documentation looking for guessable, predictable, or hidden functionality of fields.
+            - Insert logically valid data in order to bypass normal business logic workflow.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/02-Test_Ability_to_Forge_Requests)
+        - code: WSTG-BUSL-03
+          title: Test Integrity Checks
+          description: |-
+            - Review the project documentation for components of the system that move, store, or handle data.
+            - Determine what type of data is logically acceptable by the component and what types the system should guard against.
+            - Determine who should be allowed to modify or read that data in each component.
+            - Attempt to insert, update, or delete data values used by each component that should not be allowed per the business logic workflow.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/03-Test_Integrity_Checks)
+        - code: WSTG-BUSL-04
+          title: Test for Process Timing
+          description: |-
+            - Review the project documentation for system functionality that may be impacted by time.
+            - Develop and execute misuse cases.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/04-Test_for_Process_Timing)
+        - code: WSTG-BUSL-05
+          title: Test Number of Times a Function Can Be Used Limits
+          description: |-
+            - Identify functions that must set limits to the times they can be called.
+            - Assess if there is a logical limit set on the functions and if it is properly validated.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/05-Test_Number_of_Times_a_Function_Can_Be_Used_Limits)
+        - code: WSTG-BUSL-06
+          title: Testing for the Circumvention of Work Flows
+          description: |-
+            - Review the project documentation for methods to skip or go through steps in the application process in a different order from the intended business logic flow.
+            - Develop a misuse case and try to circumvent every logic flow identified.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/06-Testing_for_the_Circumvention_of_Work_Flows)
+        - code: WSTG-BUSL-07
+          title: Test Defenses Against Application Misuse
+          description: |-
+            - Generate notes from all tests conducted against the system.
+            - Review which tests had a different functionality based on aggressive input.
+            - Understand the defenses in place and verify if they are enough to protect the system against bypassing techniques.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/07-Test_Defenses_Against_Application_Misuse)
+        - code: WSTG-BUSL-08
+          title: Test Upload of Unexpected File Types
+          description: |-
+            - Review the project documentation for file types that are rejected by the system.
+            - Verify that the unwelcomed file types are rejected and handled safely.
+            - Verify that file batch uploads are secure and do not allow any bypass against the set security measures.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/08-Test_Upload_of_Unexpected_File_Types)
+        - code: WSTG-BUSL-09
+          title: Test Upload of Malicious Files
+          description: |-
+            - Identify the file upload functionality.
+            - Review the project documentation to identify what file types are considered acceptable, and what types would be considered dangerous or malicious.
+            - If documentation is not available then consider what would be appropriate based on the purpose of the application.
+            - Determine how the uploaded files are processed.
+            - Obtain or create a set of malicious files for testing.
+            - Try to upload the malicious files to the application and determine whether it is accepted and processed.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/09-Test_Upload_of_Malicious_Files)
+        - code: WSTG-BUSL-10
+          title: Test Payment Functionality
+          description: |-
+            - Determine whether the business logic for the e-commerce functionality is robust.
+            - Understand how the payment functionality works.
+            - Determine whether the payment functionality is secure.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/10-Test-Payment-Functionality)
+    - code: WSTG-CLNT
+      name: Client-side Testing
+      tests:
+        - code: WSTG-CLNT-01
+          title: Testing for DOM-Based Cross Site Scripting
+          description: |-
+            - Identify DOM sinks.
+            - Build payloads that pertain to every sink type.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/01-Testing_for_DOM-based_Cross_Site_Scripting)
+        - code: WSTG-CLNT-02
+          title: Testing for JavaScript Execution
+          description: |-
+            - Identify sinks and possible JavaScript injection points.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/02-Testing_for_JavaScript_Execution)
+        - code: WSTG-CLNT-03
+          title: Testing for HTML Injection
+          description: |-
+            - Identify HTML injection points and assess the severity of the injected content.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/03-Testing_for_HTML_Injection)
+        - code: WSTG-CLNT-04
+          title: Testing for Client-side URL Redirect
+          description: |-
+            - Identify injection points that handle URLs or paths.
+            - Assess the locations that the system could redirect to.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/04-Testing_for_Client-side_URL_Redirect)
+        - code: WSTG-CLNT-05
+          title: Testing for CSS Injection
+          description: |-
+            - Identify CSS injection points.
+            - Assess the impact of the injection.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/05-Testing_for_CSS_Injection)
+        - code: WSTG-CLNT-06
+          title: Testing for Client-side Resource Manipulation
+          description: |-
+            - Identify sinks with weak input validation.
+            - Assess the impact of the resource manipulation.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/06-Testing_for_Client-side_Resource_Manipulation)
+        - code: WSTG-CLNT-07
+          title: Testing Cross Origin Resource Sharing
+          description: |-
+            - Identify endpoints that implement CORS.
+            - Ensure that the CORS configuration is secure or harmless.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/07-Testing_Cross_Origin_Resource_Sharing)
+        - code: WSTG-CLNT-09
+          title: Testing for Clickjacking
+          description: |-
+            - Assess application vulnerability to clickjacking attacks.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/09-Testing_for_Clickjacking)
+        - code: WSTG-CLNT-10
+          title: Testing WebSockets
+          description: |-
+            - Identify the usage of WebSockets.
+            - Assess its implementation by using the same tests on normal HTTP channels.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/10-Testing_WebSockets)
+        - code: WSTG-CLNT-11
+          title: Testing Web Messaging
+          description: |-
+            - Assess the security of the message's origin.
+            - Validate that it's using safe methods and validating its input.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/11-Testing_Web_Messaging)
+        - code: WSTG-CLNT-12
+          title: Testing Browser Storage
+          description: |-
+            - Determine whether the site is storing sensitive data in client-side storage.
+            - The code handling of the storage objects should be examined for possibilities of injection attacks, such as utilizing unvalidated input or vulnerable libraries.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/12-Testing_Browser_Storage)
+        - code: WSTG-CLNT-13
+          title: Testing for Cross Site Script Inclusion
+          description: |-
+            - Locate sensitive data across the system.
+            - Assess the leakage of sensitive data through various techniques.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/13-Testing_for_Cross_Site_Script_Inclusion)
+        - code: WSTG-CLNT-14
+          title: Testing for Reverse Tabnabbing
+          description: "- \n\n[WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/14-Testing_for_Reverse_Tabnabbing)"
+        - code: WSTG-CLNT-15
+          title: Testing for Client-side Template Injection
+          description: |-
+            - Identify the client-side framework and its version used by the application.
+            - Detect injection points where user input is reflected into the DOM and processed by the template engine.
+            - Assess if the injection allows for arbitrary JavaScript execution (XSS) via the template syntax.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/15-Testing_for_Client-Side_Template_Injection)
+    - code: WSTG-CONF
+      name: Configuration and Deployment Management Testing
+      tests:
+        - code: WSTG-CONF-01
+          title: Test Network Infrastructure Configuration
+          description: |-
+            - Review the applications' configurations set across the network and validate that they are not vulnerable.
+            - Validate that used frameworks and systems are secure and not susceptible to known vulnerabilities due to unmaintained software or default settings and credentials.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/01-Test_Network_Infrastructure_Configuration)
+        - code: WSTG-CONF-02
+          title: Test Application Platform Configuration
+          description: |-
+            - Ensure that default and known files have been removed.
+            - Validate that no debugging code or extensions are left in the production environments.
+            - Review the logging mechanisms set in place for the application.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/02-Test_Application_Platform_Configuration)
+        - code: WSTG-CONF-03
+          title: Test File Extensions Handling for Sensitive Information
+          description: |-
+            - Enumerate sensitive file extensions that might contain raw data such as scripts or credentials
+            - Validate that no system framework bypasses exist for the rules that have been set
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/03-Test_File_Extensions_Handling_for_Sensitive_Information)
+        - code: WSTG-CONF-04
+          title: Review Old Backup and Unreferenced Files for Sensitive Information
+          description: |-
+            - Find and analyse unreferenced files that might contain sensitive information.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/04-Review_Old_Backup_and_Unreferenced_Files_for_Sensitive_Information)
+        - code: WSTG-CONF-05
+          title: Enumerate Infrastructure and Application Admin Interfaces
+          description: |-
+            - Identify hidden administrator interfaces and functionality.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/05-Enumerate_Infrastructure_and_Application_Admin_Interfaces)
+        - code: WSTG-CONF-06
+          title: Test HTTP Methods
+          description: |-
+            - Enumerate supported HTTP methods.
+            - Test for access control bypass.
+            - Test HTTP method overriding techniques.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/06-Test_HTTP_Methods)
+        - code: WSTG-CONF-07
+          title: Test HTTP Strict Transport Security
+          description: |-
+            - Review the HSTS header and its validity.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/07-Test_HTTP_Strict_Transport_Security)
+        - code: WSTG-CONF-09
+          title: Test File Permission
+          description: |-
+            - Review and identify any rogue file permissions.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/09-Test_File_Permission)
+        - code: WSTG-CONF-10
+          title: Test for Subdomain Takeover
+          description: |-
+            - Enumerate all possible domains (previous and current).
+            - Identify any forgotten or misconfigured domains.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/10-Test_for_Subdomain_Takeover)
+        - code: WSTG-CONF-11
+          title: Test Cloud Storage
+          description: |-
+            - Assess that the access control configuration for the storage services is properly in place.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/11-Test_Cloud_Storage)
+        - code: WSTG-CONF-12
+          title: Testing for Content Security Policy
+          description: |-
+            - Review the Content-Security-Policy header or meta element to identify misconfigurations.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/12-Test_for_Content_Security_Policy)
+        - code: WSTG-CONF-13
+          title: Test Path Confusion
+          description: |-
+            - Make sure application paths are configured correctly.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/13-Test_for_Path_Confusion)
+        - code: WSTG-CONF-14
+          title: Test Other HTTP Security Header Misconfigurations
+          description: |-
+            - Identify improperly configured security headers.
+            - Assess the impact of misconfigured security headers.
+            - Validate the correct implementation of required security headers.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/14-Test_Other_HTTP_Security_Header_Misconfigurations)
+    - code: WSTG-CRYP
+      name: Testing for Weak Cryptography
+      tests:
+        - code: WSTG-CRYP-01
+          title: Testing for Weak Transport Layer Security
+          description: |-
+            - Validate the service configuration.
+            - Review the digital certificate's cryptographic strength and validity.
+            - Ensure that the TLS security is not bypassable and is properly implemented across the application.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/01-Testing_for_Weak_Transport_Layer_Security)
+        - code: WSTG-CRYP-02
+          title: Testing for Padding Oracle
+          description: |-
+            - Identify encrypted messages that rely on padding.
+            - Attempt to break the padding of the encrypted messages and analyze the returned error messages for further analysis.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/02-Testing_for_Padding_Oracle)
+        - code: WSTG-CRYP-03
+          title: Testing for Sensitive Information Sent via Unencrypted Channels
+          description: |-
+            - Identify sensitive information transmitted through the various channels.
+            - Assess the privacy and security of the channels used.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/03-Testing_for_Sensitive_Information_Sent_via_Unencrypted_Channels)
+        - code: WSTG-CRYP-04
+          title: Testing for Weak Cryptographic Primitives
+          description: |-
+            - Provide a guideline for the identification weak encryption or hashing uses and implementations.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/04-Testing_for_Weak_Cryptographic_Primitives)
+    - code: WSTG-ERRH
+      name: Testing for Error Handling
+      tests:
+        - code: WSTG-ERRH-01
+          title: Testing for Improper Error Handling
+          description: |-
+            - Identify existing error output.
+            - Analyze the different output returned.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/08-Testing_for_Error_Handling/01-Testing_For_Improper_Error_Handling)
+        - code: WSTG-ERRH-02
+          title: Testing for Stack Traces
+          description: "- \n\n[WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/08-Testing_for_Error_Handling/02-Testing_for_Stack_Traces)"
+    - code: WSTG-IDNT
+      name: Identity Management Testing
+      tests:
+        - code: WSTG-IDNT-01
+          title: Test Role Definitions
+          description: |-
+            - Identify and document roles used by the application.
+            - Attempt to switch, change, or access another role.
+            - Review the granularity of the roles and the needs behind the permissions given.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/01-Test_Role_Definitions)
+        - code: WSTG-IDNT-02
+          title: Test User Registration Process
+          description: |-
+            - Verify that the identity requirements for user registration are aligned with business and security requirements.
+            - Validate the registration process.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/02-Test_User_Registration_Process)
+        - code: WSTG-IDNT-03
+          title: Test Account Provisioning Process
+          description: |-
+            - Verify which accounts may provision other accounts and of what type.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/03-Test_Account_Provisioning_Process)
+        - code: WSTG-IDNT-04
+          title: Testing for Account Enumeration and Guessable User Account
+          description: |-
+            - Review processes that pertain to user identification (*e.g.* registration, login, etc.).
+            - Enumerate users where possible through response analysis.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/04-Testing_for_Account_Enumeration_and_Guessable_User_Account)
+        - code: WSTG-IDNT-05
+          title: Testing for Weak or Unenforced Username Policy
+          description: "- \n\n[WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/03-Identity_Management_Testing/05-Testing_for_Weak_or_Unenforced_Username_Policy)"
+    - code: WSTG-INFO
+      name: Information Gathering
+      tests:
+        - code: WSTG-INFO-01
+          title: Conduct Search Engine Discovery Reconnaissance for Information Leakage
+          description: |-
+            - Identify what sensitive design and configuration information of the application, system, or organization is exposed directly (on the organization's site) or indirectly (via third-party services).
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/01-Conduct_Search_Engine_Discovery_Reconnaissance_for_Information_Leakage)
+        - code: WSTG-INFO-02
+          title: Fingerprint Web Server
+          description: |-
+            - Determine the version and type of a running web server to enable further discovery of any known vulnerabilities.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/02-Fingerprint_Web_Server)
+        - code: WSTG-INFO-03
+          title: Review Webserver Metafiles for Information Leakage
+          description: |-
+            - Identify hidden or obfuscated paths and functionality through the analysis of metadata files.
+            - Extract and map other information that could lead to a better understanding of the systems at hand.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/03-Review_Webserver_Metafiles_for_Information_Leakage)
+        - code: WSTG-INFO-04
+          title: Attack Surface Identification
+          description: |-
+            - Enumerate all web applications within scope.
+            - Identify DNS names, domains, and virtual hosts associated with the target.
+            - Discover additional domains and subdomains using passive and active DNS techniques.
+            - Analyze digital certificates and Certificate Transparency logs for additional hostnames.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/04-Attack_Surface_Identification)
+        - code: WSTG-INFO-05
+          title: Review Web Page Content for Information Leakage
+          description: |-
+            - Review web page comments, metadata, and redirect bodies to find any information leakage.
+            - Gather JavaScript files and review the JS code to better understand the application and to find any information leakage.
+            - Identify if source map files or other frontend debug files exist.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/05-Review_Web_Page_Content_for_Information_Leakage)
+        - code: WSTG-INFO-06
+          title: Identify Application Entry Points
+          description: |-
+            - Identify possible entry and injection points through request and response analysis.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/06-Identify_Application_Entry_Points)
+        - code: WSTG-INFO-07
+          title: Map Execution Paths Through Application
+          description: |-
+            - Map the target application and understand the principal workflows.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/07-Map_Execution_Paths_Through_Application)
+        - code: WSTG-INFO-08
+          title: Fingerprint Web Application Framework
+          description: |-
+            - Fingerprint the components used by the web applications.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/08-Fingerprint_Web_Application_Framework)
+        - code: WSTG-INFO-09
+          title: Fingerprint Web Application
+          description: "- \n\n[WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/09-Fingerprint_Web_Application)"
+        - code: WSTG-INFO-10
+          title: Map Application Architecture
+          description: |-
+            - Understand the architecture of the application and the technologies in use.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/10-Map_Application_Architecture)
+    - code: WSTG-INPV
+      name: Input Validation Testing
+      tests:
+        - code: WSTG-INPV-01
+          title: Testing for Reflected Cross Site Scripting
+          description: |-
+            - Identify variables that are reflected in responses.
+            - Assess the input they accept and the encoding that gets applied on return (if any).
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/01-Testing_for_Reflected_Cross_Site_Scripting)
+        - code: WSTG-INPV-02
+          title: Testing for Stored Cross Site Scripting
+          description: |-
+            - Identify stored input that is reflected on the client-side.
+            - Assess the input they accept and the encoding that gets applied on return (if any).
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/02-Testing_for_Stored_Cross_Site_Scripting)
+        - code: WSTG-INPV-03
+          title: Testing for HTTP Verb Tampering
+          description: "- \n\n[WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/03-Testing_for_HTTP_Verb_Tampering)"
+        - code: WSTG-INPV-04
+          title: Testing for HTTP Parameter Pollution
+          description: |-
+            - Identify the back end and the parsing method used.
+            - Assess injection points and try bypassing input filters using HPP.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/04-Testing_for_HTTP_Parameter_Pollution)
+        - code: WSTG-INPV-05
+          title: Testing for SQL Injection
+          description: |-
+            - Identify SQL injection points.
+            - Assess the severity of the injection and the level of access that can be achieved through it.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/05-Testing_for_SQL_Injection)
+        - code: WSTG-INPV-06
+          title: Testing for LDAP Injection
+          description: |-
+            - Identify LDAP injection points.
+            - Assess the severity of the injection.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/06-Testing_for_LDAP_Injection)
+        - code: WSTG-INPV-07
+          title: Testing for XML Injection
+          description: |-
+            - Identify XML injection points.
+            - Assess the types of exploits that can be attained and their severities.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/07-Testing_for_XML_Injection)
+        - code: WSTG-INPV-08
+          title: Testing for SSI Injection
+          description: |-
+            - Identify SSI injection points.
+            - Assess the severity of the injection.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/08-Testing_for_SSI_Injection)
+        - code: WSTG-INPV-09
+          title: Testing for XPath Injection
+          description: |-
+            - Identify XPATH injection points.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/09-Testing_for_XPath_Injection)
+        - code: WSTG-INPV-10
+          title: Testing for IMAP SMTP Injection
+          description: |-
+            - Identify IMAP/SMTP injection points.
+            - Understand the data flow and deployment structure of the system.
+            - Assess the injection impacts.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/10-Testing_for_IMAP_SMTP_Injection)
+        - code: WSTG-INPV-11
+          title: Testing for Code Injection
+          description: |-
+            - Identify injection points where you can inject code into the application.
+            - Assess the injection severity.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/11-Testing_for_Code_Injection)
+        - code: WSTG-INPV-12
+          title: Testing for Command Injection
+          description: |-
+            - Identify and assess command injection points.
+            - Bypass special characters and OS commands filter.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/12-Testing_for_Command_Injection)
+        - code: WSTG-INPV-13
+          title: Testing for Format String Injection
+          description: |-
+            - Assess whether injecting format string conversion specifiers into user-controlled fields causes undesired behavior from the application.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/13-Testing_for_Format_String_Injection)
+        - code: WSTG-INPV-14
+          title: Testing for Incubated Vulnerability
+          description: |-
+            - Identify injections that are stored and require a recall step to the stored injection.
+            - Understand how a recall step could occur.
+            - Set listeners or activate the recall step if possible.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/14-Testing_for_Incubated_Vulnerability)
+        - code: WSTG-INPV-15
+          title: Testing for HTTP Response Splitting
+          description: |-
+            - Identify user-controlled input that is reflected into HTTP response headers.
+            - Assess whether CR (`\r`) and LF (`\n`) characters can be injected into response headers.
+            - Determine the potential impact of successful HTTP Response Splitting attacks, such as cache poisoning or client-side exploitation.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/15-Testing_for_HTTP_Response_Splitting)
+        - code: WSTG-INPV-16
+          title: Testing for HTTP Request Smuggling
+          description: |-
+            - Identify request boundary inconsistencies between frontend and backend components
+            - Detect classic CL/TE desynchronization vulnerabilities
+            - Evaluate protocol translation logic (HTTP/2 → HTTP/1.1)
+            - Assess H2C upgrade handling and downgrade safety
+            - Confirm backend request queue poisoning
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/16-Testing_for_HTTP_Request_Smuggling)
+        - code: WSTG-INPV-17
+          title: Testing for Host Header Injection
+          description: |-
+            - Assess if the Host header is being parsed dynamically in the application.
+            - Bypass security controls that rely on the header.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/17-Testing_for_Host_Header_Injection)
+        - code: WSTG-INPV-18
+          title: Testing for Server-side Template Injection
+          description: |-
+            - Detect template injection vulnerability points.
+            - Identify the templating engine.
+            - Build the exploit.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/18-Testing_for_Server-side_Template_Injection)
+        - code: WSTG-INPV-19
+          title: Testing for Server-Side Request Forgery
+          description: |-
+            - Identify SSRF injection points.
+            - Test if the injection points are exploitable.
+            - Asses the severity of the vulnerability.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/19-Testing_for_Server-Side_Request_Forgery)
+        - code: WSTG-INPV-20
+          title: Testing for Mass Assignment
+          description: |-
+            - Identify requests that modify objects
+            - Assess if it is possible to modify fields never intended to be modified from outside
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/20-Testing_for_Mass_Assignment)
+        - code: WSTG-INPV-21
+          title: Testing for CSV Injection
+          description: |-
+            - Identify CSV/spreadsheet export features that include untrusted input.
+            - Verify whether attacker-controlled values are interpreted as formulas when the export is opened in common spreadsheet applications.
+            - Check whether separator/quote injection can move a dangerous prefix to the start of a cell.
+            - Validate whether mitigations remain effective in Microsoft Excel after saving and re-opening the CSV.
+            - Assess practical impact based on who opens the export and how it is used.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/21-Testing_for_CSV_Injection)
+        - code: WSTG-INPV-22
+          title: Testing for Prototype Pollution
+          description: |-
+            - Identify functions and libraries that recursively merge, clone, or assign user-controlled properties.
+            - Determine whether user input can reach and modify `Object.prototype`.
+            - Identify gadgets that turn prototype pollution into a concrete impact.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/22-Testing_for_Prototype_Pollution)
+    - code: WSTG-SESS
+      name: Session Management Testing
+      tests:
+        - code: WSTG-SESS-01
+          title: Testing for Session Management Schema
+          description: |-
+            - Gather session tokens, for the same user and for different users where possible.
+            - Analyze and ensure that enough randomness exists to stop session forging attacks.
+            - Modify cookies that are not signed and contain information that can be manipulated.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/01-Testing_for_Session_Management_Schema)
+        - code: WSTG-SESS-02
+          title: Testing for Cookies Attributes
+          description: |-
+            - Ensure that the proper security configuration is set for cookies.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/02-Testing_for_Cookies_Attributes)
+        - code: WSTG-SESS-03
+          title: Testing for Session Fixation
+          description: |-
+            - Analyze the authentication mechanism and its flow.
+            - Force cookies and assess the impact.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/03-Testing_for_Session_Fixation)
+        - code: WSTG-SESS-04
+          title: Testing for Exposed Session Variables
+          description: |-
+            - Ensure that proper encryption is implemented.
+            - Review the caching configuration.
+            - Assess the channel and methods' security.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/04-Testing_for_Exposed_Session_Variables)
+        - code: WSTG-SESS-05
+          title: Testing for Cross Site Request Forgery
+          description: |-
+            - Determine whether it is possible to initiate requests on a user's behalf that are not initiated by the user.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/05-Testing_for_Cross_Site_Request_Forgery)
+        - code: WSTG-SESS-06
+          title: Testing for Logout Functionality
+          description: |-
+            - Assess the logout UI.
+            - Analyze the session timeout and if the session is properly killed after logout.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/06-Testing_for_Logout_Functionality)
+        - code: WSTG-SESS-07
+          title: Testing Session Timeout
+          description: |-
+            - Validate that a hard session timeout exists.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/07-Testing_Session_Timeout)
+        - code: WSTG-SESS-08
+          title: Testing for Session Puzzling
+          description: |-
+            - Identify all session variables.
+            - Break the logical flow of session generation.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/08-Testing_for_Session_Puzzling)
+        - code: WSTG-SESS-09
+          title: Testing for Session Hijacking
+          description: |-
+            - Identify vulnerable session cookies.
+            - Hijack vulnerable cookies and assess the risk level.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/09-Testing_for_Session_Hijacking)
+        - code: WSTG-SESS-10
+          title: Testing JSON Web Tokens
+          description: |-
+            - Determine whether the JWTs expose sensitive information.
+            - Determine whether the JWTs can be tampered with or modified.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/10-Testing_JSON_Web_Tokens)
+        - code: WSTG-SESS-11
+          title: Testing for Concurrent Sessions
+          description: |-
+            - Evaluate the application's session management by assessing the handling of multiple active sessions for a single user account.
+
+            [WSTG reference](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/11-Testing_for_Concurrent_Sessions)
