@@ -826,3 +826,95 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 	}
 	return f, nil
 }
+
+// SetSeverityAdjustment records a negotiated severity override for findingID, scoped to
+// engagementID with the same belonging check GetFinding applies. Housed as its own action outside
+// FindingInput's PATCH/publish lifecycle for the same reason SetDisposition (retest.go) already
+// gives disposition: a client negotiation outcome the pentester authors directly, not a
+// working-copy edit that would otherwise overwrite it with a PATCH omitting the field.
+func (s *Store) SetSeverityAdjustment(
+	ctx context.Context, engagementID, findingID string, severity domain.Severity, reason string, setBy *string,
+) (Finding, error) {
+	var f Finding
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := requireFindingInEngagement(ctx, tx, engagementID, findingID); err != nil {
+			return err
+		}
+
+		now := formatTime(time.Now().UTC())
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE finding SET
+				severity_adjusted = ?, severity_adjust_reason = ?, severity_adjusted_by = ?, severity_adjusted_at = ?
+			WHERE id = ?`,
+			string(severity), reason, setBy, now, findingID,
+		); err != nil {
+			return fmt.Errorf("set severity adjustment of finding %s: %w", findingID, err)
+		}
+
+		var err error
+		f, err = scanFinding(ctx, tx, engagementID, findingID)
+		return err
+	})
+	if err != nil {
+		return Finding{}, fmt.Errorf(
+			"store: set severity adjustment of finding %s in engagement %s: %w", findingID, engagementID, err)
+	}
+	return f, nil
+}
+
+// ClearSeverityAdjustment removes findingID's severity override, scoped to engagementID, reverting
+// display back to the authored severity. Idempotent: clearing an already-unadjusted finding is not
+// an error, the same "already in the target state" treatment WithdrawGeneratedReport (report.go)
+// gives an already-withdrawn report.
+func (s *Store) ClearSeverityAdjustment(ctx context.Context, engagementID, findingID string) (Finding, error) {
+	var f Finding
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := requireFindingInEngagement(ctx, tx, engagementID, findingID); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE finding SET
+				severity_adjusted = NULL, severity_adjust_reason = '', severity_adjusted_by = NULL, severity_adjusted_at = NULL
+			WHERE id = ?`,
+			findingID,
+		); err != nil {
+			return fmt.Errorf("clear severity adjustment of finding %s: %w", findingID, err)
+		}
+
+		var err error
+		f, err = scanFinding(ctx, tx, engagementID, findingID)
+		return err
+	})
+	if err != nil {
+		return Finding{}, fmt.Errorf(
+			"store: clear severity adjustment of finding %s in engagement %s: %w", findingID, engagementID, err)
+	}
+	return f, nil
+}
+
+// SetFindingMappings replaces findingID's taxonomy mappings wholesale, scoped to engagementID: the
+// same full-replacement semantics library item tags (library.go) and attack chain steps
+// (attackchain.go) already use elsewhere in this codebase, rather than a diff against what is
+// already there.
+func (s *Store) SetFindingMappings(
+	ctx context.Context, engagementID, findingID string, mappings []domain.FindingMapping,
+) ([]domain.FindingMapping, error) {
+	var result []domain.FindingMapping
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := requireFindingInEngagement(ctx, tx, engagementID, findingID); err != nil {
+			return err
+		}
+		if err := replaceFindingMappings(ctx, tx, s, findingID, mappings); err != nil {
+			return err
+		}
+
+		var err error
+		result, err = listFindingMappings(ctx, tx, findingID)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: set mappings of finding %s in engagement %s: %w", findingID, engagementID, err)
+	}
+	return result, nil
+}

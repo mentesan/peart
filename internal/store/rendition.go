@@ -60,6 +60,29 @@ func (s *Store) GetEvidenceRendition(ctx context.Context, engagementID, evidence
 	return r, nil
 }
 
+// GetEvidenceRenditionContent returns evidenceID's own rendition bytes together with its metadata,
+// scoped to engagementID. Refused with ErrNotFound under the same two conditions GetEvidenceRendition
+// already documents -- no such evidence, or evidence that has never been rendered -- so a caller
+// cannot distinguish "not published yet" from "not an image" from the response alone, matching
+// api/openapi.yaml's own 404 for this route. No crypto.MasterIdentity, for the same reason
+// GenerateRenditions writes enc_scheme "none": the portal must be able to read this file directly.
+func (s *Store) GetEvidenceRenditionContent(
+	ctx context.Context, engagementID, evidenceID, root string,
+) (EvidenceRendition, []byte, error) {
+	r, err := s.GetEvidenceRendition(ctx, engagementID, evidenceID)
+	if err != nil {
+		return EvidenceRendition{}, nil, fmt.Errorf(
+			"store: get rendition content of evidence %s in engagement %s: %w", evidenceID, engagementID, err)
+	}
+
+	data, err := os.ReadFile(renditionFilePath(root, r.StoragePath))
+	if err != nil {
+		return EvidenceRendition{}, nil, fmt.Errorf(
+			"store: get rendition content of evidence %s in engagement %s: read file: %w", evidenceID, engagementID, err)
+	}
+	return r, data, nil
+}
+
 // GenerateRenditions (re)creates the client-facing rendition of every image evidence item attached
 // to findingID, from the evidence and annotation current right now. This is the store-side half
 // evidence.Render's own doc comment names as belonging here: "finding evidence at publication ...

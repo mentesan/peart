@@ -164,7 +164,8 @@ func TestEvidenceUploadTooLarge(t *testing.T) {
 	r := NewRouter()
 	RegisterEngagementRoutes(r, st, t.TempDir(), t.TempDir(), t.TempDir())
 	RegisterFindingRoutes(r, st)
-	RegisterEvidenceRoutes(r, st, mustGenerateMaster(t), t.TempDir(), evidence.Limits{MaxBytes: 16, MaxPixels: 1000})
+	RegisterEvidenceRoutes(r, st, mustGenerateMaster(t), t.TempDir(), t.TempDir(),
+		evidence.Limits{MaxBytes: 16, MaxPixels: 1000})
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -372,5 +373,79 @@ func TestEvidenceAnnotationRequiresImageKind(t *testing.T) {
 	})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rendition (task 9.19)
+// ---------------------------------------------------------------------------------------------
+
+func TestGetEvidenceRenditionOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doUploadRequest(t, mux, "/findings/"+created.ID+"/evidence", &admin,
+		"screenshot.png", "image/png", samplePNGBytes(t, 12, 9), nil)
+	uploaded := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("publish status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/evidence/"+uploaded.ID+"/rendition", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Error("X-Content-Type-Options is not nosniff")
+	}
+	if rec.Body.Len() == 0 {
+		t.Error("rendition body is empty, want the rendered bytes")
+	}
+}
+
+func TestGetEvidenceRenditionNotFoundBeforePublish(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin,
+		"screenshot.png", "image/png", samplePNGBytes(t, 12, 9), nil)
+	uploaded := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodGet, "/evidence/"+uploaded.ID+"/rendition", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 (never published, no rendition yet), body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestGetEvidenceRenditionNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+	rec = doUploadRequest(t, mux, "/findings/"+created.ID+"/evidence", &admin,
+		"screenshot.png", "image/png", samplePNGBytes(t, 12, 9), nil)
+	uploaded := decodeBody[evidenceResponse](t, rec)
+	doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+	rec = doRequest(t, mux, http.MethodGet, "/evidence/"+uploaded.ID+"/rendition", &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.Code)
 	}
 }

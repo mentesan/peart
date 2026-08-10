@@ -180,3 +180,83 @@ func TestGetEvidenceRenditionScopedToEngagement(t *testing.T) {
 		t.Errorf("GetEvidenceRendition from a different engagement = %v, want ErrNotFound", err)
 	}
 }
+
+func TestGetEvidenceRenditionContentReturnsBytes(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	master := mustGenerateMaster(t)
+	evidenceRoot, renditionRoot := t.TempDir(), t.TempDir()
+
+	ev, err := s.CreateEvidence(ctx, e.ID, f.ID, mustIngestPNG(t, 20, 15), "a.png", "", nil, master, evidenceRoot)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+	pub := mustPublish(t, s, e.ID, f.ID)
+	if err := s.GenerateRenditions(ctx, e.ID, f.ID, pub.Revision.ID, master, evidenceRoot, renditionRoot); err != nil {
+		t.Fatalf("GenerateRenditions: %v", err)
+	}
+
+	r, data, err := s.GetEvidenceRenditionContent(ctx, e.ID, ev.ID, renditionRoot)
+	if err != nil {
+		t.Fatalf("GetEvidenceRenditionContent: %v", err)
+	}
+	if int64(len(data)) != r.SizeBytes {
+		t.Errorf("len(data) = %d, r.SizeBytes = %d, want equal", len(data), r.SizeBytes)
+	}
+	onDisk, err := os.ReadFile(renditionFilePath(renditionRoot, r.StoragePath))
+	if err != nil {
+		t.Fatalf("read rendition file directly: %v", err)
+	}
+	if string(data) != string(onDisk) {
+		t.Error("GetEvidenceRenditionContent's data does not match the file on disk")
+	}
+}
+
+func TestGetEvidenceRenditionContentUnrendered(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	master := mustGenerateMaster(t)
+	evidenceRoot := t.TempDir()
+
+	ev, err := s.CreateEvidence(ctx, e.ID, f.ID, mustIngestPNG(t, 20, 15), "a.png", "", nil, master, evidenceRoot)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+
+	if _, _, err := s.GetEvidenceRenditionContent(ctx, e.ID, ev.ID, t.TempDir()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetEvidenceRenditionContent before GenerateRenditions = %v, want ErrNotFound", err)
+	}
+}
+
+func TestGetEvidenceRenditionContentScopedToEngagement(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e1.ID)
+	f := mustCreateCompleteFinding(t, s, e1.ID, a.ID)
+	master := mustGenerateMaster(t)
+	evidenceRoot, renditionRoot := t.TempDir(), t.TempDir()
+
+	ev, err := s.CreateEvidence(ctx, e1.ID, f.ID, mustIngestPNG(t, 20, 15), "a.png", "", nil, master, evidenceRoot)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+	pub := mustPublish(t, s, e1.ID, f.ID)
+	if err := s.GenerateRenditions(ctx, e1.ID, f.ID, pub.Revision.ID, master, evidenceRoot, renditionRoot); err != nil {
+		t.Fatalf("GenerateRenditions: %v", err)
+	}
+
+	if _, _, err := s.GetEvidenceRenditionContent(ctx, e2.ID, ev.ID, renditionRoot); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetEvidenceRenditionContent from a different engagement = %v, want ErrNotFound", err)
+	}
+}

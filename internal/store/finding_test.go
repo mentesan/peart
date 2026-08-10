@@ -524,3 +524,153 @@ func TestListFindingsCursorPaginationWithNonIDSort(t *testing.T) {
 		}
 	}
 }
+
+func TestSetSeverityAdjustment(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+	if f.SeverityAdjusted != nil {
+		t.Fatalf("initial SeverityAdjusted = %v, want nil", f.SeverityAdjusted)
+	}
+
+	setBy := mustCreateTestUser(t, s, "setby@example.com")
+	updated, err := s.SetSeverityAdjustment(ctx, e.ID, f.ID, domain.SeverityLow, "negotiated with client", &setBy)
+	if err != nil {
+		t.Fatalf("SetSeverityAdjustment: %v", err)
+	}
+	if updated.SeverityAdjusted == nil || *updated.SeverityAdjusted != domain.SeverityLow {
+		t.Errorf("SeverityAdjusted = %v, want a pointer to low", updated.SeverityAdjusted)
+	}
+	if updated.SeverityAdjustReason != "negotiated with client" {
+		t.Errorf("SeverityAdjustReason = %q, want %q", updated.SeverityAdjustReason, "negotiated with client")
+	}
+	if updated.SeverityAdjustedBy == nil || *updated.SeverityAdjustedBy != setBy {
+		t.Errorf("SeverityAdjustedBy = %v, want %q", updated.SeverityAdjustedBy, setBy)
+	}
+	if updated.SeverityAdjustedAt == nil {
+		t.Error("SeverityAdjustedAt = nil, want it set")
+	}
+	// The authored severity itself is untouched: this is an override, not a rewrite.
+	if updated.Severity != f.Severity {
+		t.Errorf("Severity = %q after adjustment, want it to stay %q", updated.Severity, f.Severity)
+	}
+}
+
+func TestSetSeverityAdjustmentWrongEngagementScope(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e1.ID)
+	f := mustCreateFinding(t, s, e1.ID, a.ID)
+
+	_, err := s.SetSeverityAdjustment(ctx, e2.ID, f.ID, domain.SeverityLow, "reason", nil)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetSeverityAdjustment with the wrong engagement scope = %v, want ErrNotFound", err)
+	}
+}
+
+func TestClearSeverityAdjustment(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+
+	setBy := mustCreateTestUser(t, s, "setby@example.com")
+	if _, err := s.SetSeverityAdjustment(ctx, e.ID, f.ID, domain.SeverityLow, "reason", &setBy); err != nil {
+		t.Fatalf("SetSeverityAdjustment: %v", err)
+	}
+
+	cleared, err := s.ClearSeverityAdjustment(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("ClearSeverityAdjustment: %v", err)
+	}
+	if cleared.SeverityAdjusted != nil {
+		t.Errorf("SeverityAdjusted = %v after clear, want nil", cleared.SeverityAdjusted)
+	}
+	if cleared.SeverityAdjustReason != "" {
+		t.Errorf("SeverityAdjustReason = %q after clear, want empty", cleared.SeverityAdjustReason)
+	}
+	if cleared.SeverityAdjustedBy != nil {
+		t.Errorf("SeverityAdjustedBy = %v after clear, want nil", cleared.SeverityAdjustedBy)
+	}
+	if cleared.SeverityAdjustedAt != nil {
+		t.Errorf("SeverityAdjustedAt = %v after clear, want nil", cleared.SeverityAdjustedAt)
+	}
+
+	// Idempotent: clearing an already-unadjusted finding is not an error.
+	if _, err := s.ClearSeverityAdjustment(ctx, e.ID, f.ID); err != nil {
+		t.Errorf("ClearSeverityAdjustment on an already-clear finding = %v, want nil", err)
+	}
+}
+
+func TestSetFindingMappingsReplacesWholesale(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{
+		Title: "f", Severity: domain.SeverityHigh,
+		Mappings: []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"}},
+	})
+
+	got, err := s.SetFindingMappings(ctx, e.ID, f.ID, []domain.FindingMapping{
+		{Taxonomy: "owasp", Code: "A03:2021", Label: "Injection"},
+	})
+	if err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+	if len(got) != 1 || got[0].Taxonomy != "owasp" || got[0].Code != "A03:2021" {
+		t.Fatalf("SetFindingMappings result = %+v, want just the OWASP mapping", got)
+	}
+
+	reread, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if len(reread.Mappings) != 1 || reread.Mappings[0].Taxonomy != "owasp" {
+		t.Errorf("GetFinding.Mappings = %+v, want the old CWE mapping gone and only OWASP left", reread.Mappings)
+	}
+}
+
+func TestSetFindingMappingsEmptyClearsAll(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{
+		Title: "f", Severity: domain.SeverityHigh,
+		Mappings: []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"}},
+	})
+
+	got, err := s.SetFindingMappings(ctx, e.ID, f.ID, nil)
+	if err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+	if len(got) != 0 {
+		t.Errorf("SetFindingMappings(nil) = %+v, want empty", got)
+	}
+}
+
+func TestSetFindingMappingsWrongEngagementScope(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e1.ID)
+	f := mustCreateFinding(t, s, e1.ID, a.ID)
+
+	_, err := s.SetFindingMappings(ctx, e2.ID, f.ID, []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-1"}})
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetFindingMappings with the wrong engagement scope = %v, want ErrNotFound", err)
+	}
+}

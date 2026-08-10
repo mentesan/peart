@@ -88,7 +88,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterRetestRoutes(apiRouter, st)
 	httpapi.RegisterCoverageRoutes(apiRouter, st)
 	httpapi.RegisterFrameworkRoutes(apiRouter, st)
-	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, evidenceRoot, evidence.DefaultLimits)
+	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterClientLogoRoutes(apiRouter, st, logoRoot, evidence.DefaultLimits)
 	apiMux, err := apiRouter.Build()

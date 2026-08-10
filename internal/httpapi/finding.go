@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -22,16 +23,19 @@ import (
 // consistently returning ErrNotFound rather than Forbidden either way -- see docs/security.md
 // section 3.4 and this task's own instruction to test cross-engagement access by identifier.
 //
-// Disposition, severity override and mapping management have no representation in FindingInput's
-// HTTP schema: api/openapi.yaml routes them through /findings/{findingId}/disposition,
-// /severity-adjustment and /mappings, none of which this task implements. findingPatch carries
-// those fields over from the current record unchanged for exactly that reason -- see its own
-// comment.
+// Disposition has its own route already, in retest.go (task 5.8). Severity override and mapping
+// management gained theirs in task 9.19: /findings/{findingId}/severity-adjustment and /mappings.
+// findingPatch still carries both fields over from the current record unchanged, on purpose --
+// PATCH /findings/{findingId} has no way to touch either, only these dedicated routes do, the same
+// separation disposition already has from the ordinary working-copy edit.
 func RegisterFindingRoutes(r *Router, st *store.Store) {
 	r.HandleFunc("GET /engagements/{engagementId}/findings", Authenticated(), listFindingsHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/findings", Authenticated(), createFindingHandler(st))
 	r.HandleFunc("GET /findings/{findingId}", Authenticated(), getFindingHandler(st))
 	r.HandleFunc("PATCH /findings/{findingId}", Authenticated(), updateFindingHandler(st))
+	r.HandleFunc("PUT /findings/{findingId}/severity-adjustment", Authenticated(), setSeverityAdjustmentHandler(st))
+	r.HandleFunc("DELETE /findings/{findingId}/severity-adjustment", Authenticated(), clearSeverityAdjustmentHandler(st))
+	r.HandleFunc("PUT /findings/{findingId}/mappings", Authenticated(), setFindingMappingsHandler(st))
 }
 
 // requireFinding resolves findingID to its owning engagement and confirms actor may see that
@@ -640,5 +644,158 @@ func updateFindingHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+// severityAdjustmentBody is PUT /findings/{findingId}/severity-adjustment's request body.
+// api/openapi.yaml requires both fields; there is no "none" severity value to accept here the way
+// dispositionBody (retest.go) accepts DispositionNone -- an adjustment always names a severity, and
+// DELETE, not an empty PUT, is this route's way to remove one.
+type severityAdjustmentBody struct {
+	SeverityAdjusted string `json:"severity_adjusted"`
+	Reason           string `json:"reason"`
+}
+
+func (b severityAdjustmentBody) validate() (domain.Severity, []FieldError) {
+	var errs []FieldError
+	sev, err := domain.ParseSeverity(b.SeverityAdjusted)
+	if err != nil {
+		errs = append(errs, FieldError{
+			Field: "severity_adjusted", Code: "invalid", Message: "severity_adjusted is not a recognized value",
+		})
+	}
+	if b.Reason == "" {
+		errs = append(errs, FieldError{Field: "reason", Code: "required", Message: "reason is required"})
+	}
+	if len(errs) > 0 {
+		return "", errs
+	}
+	return sev, nil
+}
+
+func setSeverityAdjustmentHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		findingID := r.PathValue("findingId")
+		f, err := requireFinding(r.Context(), st, actor, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body severityAdjustmentBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		severity, errs := body.validate()
+		if len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		userID := actor.UserID
+		updated, err := st.SetSeverityAdjustment(r.Context(), f.EngagementID, findingID, severity, body.Reason, &userID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		resp, err := newFindingResponse(r.Context(), st, updated)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+func clearSeverityAdjustmentHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		findingID := r.PathValue("findingId")
+		f, err := requireFinding(r.Context(), st, actor, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		if _, err := st.ClearSeverityAdjustment(r.Context(), f.EngagementID, findingID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// validMappingTaxonomies mirrors finding_mapping.taxonomy's own CHECK constraint
+// (migrations/0001_init.sql) and api/openapi.yaml's Mapping schema enum: refusing an unrecognized
+// taxonomy here, in validation, is what this task asks for -- the same "recusada na validação, não
+// como um erro 500 opaco" reasoning dispositionBody.validate() already documents -- rather than
+// letting the CHECK constraint be the only thing that catches it.
+var validMappingTaxonomies = map[string]bool{"cwe": true, "owasp": true, "capec": true, "other": true}
+
+func validateMappings(mappings []domain.FindingMapping) []FieldError {
+	var errs []FieldError
+	for i, m := range mappings {
+		if !validMappingTaxonomies[m.Taxonomy] {
+			errs = append(errs, FieldError{
+				Field: fmt.Sprintf("mappings[%d].taxonomy", i), Code: "invalid",
+				Message: "taxonomy must be one of cwe, owasp, capec, other",
+			})
+		}
+		if m.Code == "" {
+			errs = append(errs, FieldError{
+				Field: fmt.Sprintf("mappings[%d].code", i), Code: "required", Message: "code is required",
+			})
+		}
+	}
+	return errs
+}
+
+func setFindingMappingsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		findingID := r.PathValue("findingId")
+		f, err := requireFinding(r.Context(), st, actor, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var mappings []domain.FindingMapping
+		if err := decodeJSON(r, &mappings); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if errs := validateMappings(mappings); len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		updated, err := st.SetFindingMappings(r.Context(), f.EngagementID, findingID, mappings)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		if updated == nil {
+			updated = []domain.FindingMapping{}
+		}
+		writeJSON(w, http.StatusOK, updated)
 	}
 }

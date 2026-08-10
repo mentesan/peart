@@ -28,14 +28,18 @@ const maxMultipartOverhead = 64 << 10
 // comment explains why -- no function in that package holds key material or a filesystem root
 // longer than a single call.
 //
-// PATCH /evidence/{evidenceId} (caption/position) and GET /evidence/{evidenceId}/rendition
-// (client-facing preview) are in api/openapi.yaml but out of this task's scope, which names only
-// upload, download, deletion and annotation; the rendition route in particular has nothing to
-// preview yet, since no publish path generates one.
-func RegisterEvidenceRoutes(r *Router, st *store.Store, master *crypto.MasterIdentity, root string, limits evidence.Limits) {
+// PATCH /evidence/{evidenceId} (caption/position) is in api/openapi.yaml but out of this task's
+// scope, which names only upload, download, deletion and annotation. GET /evidence/{evidenceId}/
+// rendition (client-facing preview) was out of scope for the same reason until task 9.19: no
+// publish path generated a rendition yet when this file was first written; GenerateRenditions
+// (internal/store/rendition.go) exists now, so this route has something real to preview.
+func RegisterEvidenceRoutes(
+	r *Router, st *store.Store, master *crypto.MasterIdentity, root, renditionRoot string, limits evidence.Limits,
+) {
 	r.HandleFunc("GET /findings/{findingId}/evidence", Authenticated(), listEvidenceHandler(st))
 	r.HandleFunc("POST /findings/{findingId}/evidence", Authenticated(), createEvidenceHandler(st, master, root, limits))
 	r.HandleFunc("GET /evidence/{evidenceId}/content", Authenticated(), getEvidenceContentHandler(st, master, root))
+	r.HandleFunc("GET /evidence/{evidenceId}/rendition", Authenticated(), getEvidenceRenditionHandler(st, renditionRoot))
 	r.HandleFunc("DELETE /evidence/{evidenceId}", Authenticated(), deleteEvidenceHandler(st, root))
 	r.HandleFunc("PUT /evidence/{evidenceId}/annotation", Authenticated(), setEvidenceAnnotationHandler(st, master, root))
 }
@@ -259,6 +263,42 @@ func getEvidenceContentHandler(st *store.Store, master *crypto.MasterIdentity, r
 		if _, err := st.WriteEvidenceContent(r.Context(), engagementID, evidenceID, w, master, root); err != nil {
 			InternalError(r.Context(), err)
 		}
+	}
+}
+
+// getEvidenceRenditionHandler serves the client-facing rendition, api/openapi.yaml's own preview
+// route: what a pentester needs to check before publishing is exactly what the portal will later
+// hand the client, not the original. store.ErrNotFound maps to 404 through storeErrorProblem the
+// same way it already does for "no such evidence," per GetEvidenceRenditionContent's own doc
+// comment: this route cannot distinguish that from "not rendered yet." No crypto.MasterIdentity,
+// unlike getEvidenceContentHandler: a rendition is written unencrypted by GenerateRenditions, for
+// the same reason the portal itself can read one directly.
+func getEvidenceRenditionHandler(st *store.Store, renditionRoot string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		evidenceID := r.PathValue("evidenceId")
+		engagementID, err := requireEvidenceScope(r.Context(), st, actor, evidenceID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		_, data, err := st.GetEvidenceRenditionContent(r.Context(), engagementID, evidenceID, renditionRoot)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		h := w.Header()
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
 	}
 }
 

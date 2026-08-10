@@ -381,3 +381,194 @@ func TestListFindingsRejectsInvalidSortValue(t *testing.T) {
 		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
 	}
 }
+
+// ---------------------------------------------------------------------------------------------
+// Severity adjustment
+// ---------------------------------------------------------------------------------------------
+
+func TestSetSeverityAdjustmentRequiresReason(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/severity-adjustment", &admin,
+		map[string]any{"severity_adjusted": "low"})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422 (no reason given), body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSetSeverityAdjustmentRejectsInvalidSeverity(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/severity-adjustment", &admin,
+		map[string]any{"severity_adjusted": "catastrophic", "reason": "x"})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSetAndClearSeverityAdjustmentFullCycle(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/severity-adjustment", &admin,
+		map[string]any{"severity_adjusted": "low", "reason": "negotiated with client"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	adjusted := decodeBody[findingResponse](t, rec)
+	if adjusted.SeverityAdjusted == nil || *adjusted.SeverityAdjusted != "low" {
+		t.Errorf("SeverityAdjusted = %v, want a pointer to \"low\"", adjusted.SeverityAdjusted)
+	}
+	if adjusted.SeverityAdjustReason != "negotiated with client" {
+		t.Errorf("SeverityAdjustReason = %q", adjusted.SeverityAdjustReason)
+	}
+	// The authored severity is untouched: this is an override layered on top, not a rewrite.
+	if adjusted.Severity != created.Severity {
+		t.Errorf("Severity = %q after adjustment, want it to stay %q", adjusted.Severity, created.Severity)
+	}
+
+	rec = doRequest(t, mux, http.MethodDelete, "/findings/"+created.ID+"/severity-adjustment", &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID, &admin, nil)
+	cleared := decodeBody[findingResponse](t, rec)
+	if cleared.SeverityAdjusted != nil {
+		t.Errorf("SeverityAdjusted = %v after DELETE, want nil", cleared.SeverityAdjusted)
+	}
+}
+
+func TestSeverityAdjustmentRoutesNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+	body := map[string]any{"severity_adjusted": "low", "reason": "x"}
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/severity-adjustment", &nonMember, body)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("PUT status = %d, want 404", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodDelete, "/findings/"+created.ID+"/severity-adjustment", &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("DELETE status = %d, want 404", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mappings
+// ---------------------------------------------------------------------------------------------
+
+func TestSetFindingMappingsReplacesWholesaleOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	body := completeFindingBody(a.ID)
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, body)
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings", &admin,
+		[]domain.FindingMapping{{Taxonomy: "owasp", Code: "A03:2021", Label: "Injection"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[[]domain.FindingMapping](t, rec)
+	if len(got) != 1 || got[0].Taxonomy != "owasp" || got[0].Code != "A03:2021" {
+		t.Fatalf("response = %+v, want just the OWASP mapping", got)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID, &admin, nil)
+	reread := decodeBody[findingResponse](t, rec)
+	if len(reread.Mappings) != 1 || reread.Mappings[0].Taxonomy != "owasp" {
+		t.Errorf("GET finding Mappings = %+v, want just the OWASP mapping", reread.Mappings)
+	}
+}
+
+func TestSetFindingMappingsRejectsUnknownTaxonomy(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings", &admin,
+		[]domain.FindingMapping{{Taxonomy: "bogus", Code: "X-1"}})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSetFindingMappingsEmptyArrayClearsAll(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	body := completeFindingBody(a.ID)
+	body.LibraryItemID = nil
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, body)
+	created := decodeBody[findingResponse](t, rec)
+
+	doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings", &admin,
+		[]domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-89"}})
+
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings", &admin, []domain.FindingMapping{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[[]domain.FindingMapping](t, rec)
+	if len(got) != 0 {
+		t.Errorf("response = %+v, want empty", got)
+	}
+}
+
+func TestSetFindingMappingsNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings", &nonMember,
+		[]domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-89"}})
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.Code)
+	}
+}
