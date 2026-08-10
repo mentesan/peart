@@ -127,7 +127,9 @@ func newTestAuthService(st *store.Store) *AuthService {
 	if err != nil {
 		panic(err)
 	}
-	return NewAuthService(st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+	return NewAuthService(
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+	)
 }
 
 func TestAuthServiceLoginAlwaysRequiresTOTPForAnActiveAccount(t *testing.T) {
@@ -483,6 +485,194 @@ func TestLoginWrongPasswordOverHTTP(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Change password
+// ---------------------------------------------------------------------------------------------
+
+// mustLoginOverHTTP runs the login-then-totp handshake TestFullLoginTOTPSessionLogoutFlowOverHTTP
+// already exercises step by step, and returns a jar carrying the resulting session cookie -- the
+// setup every test below needs before it can reach an Authenticated() route.
+func mustLoginOverHTTP(
+	t *testing.T, client *http.Client, srv *httptest.Server, email, password string, secret []byte,
+) *cookieJar {
+	t.Helper()
+	loginBody, _ := json.Marshal(loginRequest{Email: email, Password: password})
+	resp, err := client.Post(srv.URL+"/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil {
+		t.Fatalf("POST /auth/login: %v", err)
+	}
+	var loginResp loginResponse
+	if err := json.NewDecoder(resp.Body).Decode(&loginResp); err != nil {
+		t.Fatalf("decode login response: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	code := auth.GenerateTOTP(secret, time.Now())
+	totpBody, _ := json.Marshal(totpRequest{ChallengeID: loginResp.ChallengeID, Code: code})
+	resp, err = client.Post(srv.URL+"/auth/totp", "application/json", bytes.NewReader(totpBody))
+	if err != nil {
+		t.Fatalf("POST /auth/totp: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /auth/totp status = %d", resp.StatusCode)
+	}
+	jar := &cookieJar{}
+	jar.set(resp.Cookies())
+	_ = resp.Body.Close()
+	return jar
+}
+
+// TestChangePasswordOverHTTP is docs/security.md section 3.3's own requirement made end to end:
+// changing the password revokes every session of the account, including the one that just made
+// the change, and the new password is what a fresh login must use afterward.
+func TestChangePasswordOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	authSvc := newTestAuthService(st)
+	handler := serveWithSessionActor(authSvc, newAuthTestMux(t, st, authSvc))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	client := &http.Client{}
+
+	jar := mustLoginOverHTTP(t, client, srv, "alice@example.com", testPassword, secret)
+
+	const newPassword = "a whole new correct horse"
+	body, _ := json.Marshal(changePasswordRequest{CurrentPassword: testPassword, NewPassword: newPassword})
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/auth/password", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	jar.attach(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("POST /auth/password: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("POST /auth/password status = %d, want 204", resp.StatusCode)
+	}
+
+	// The very session that made the change is revoked too -- docs/security.md draws no exception
+	// for it.
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/auth/session", nil)
+	jar.attach(req)
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("GET /auth/session: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("GET /auth/session after password change status = %d, want 401", resp.StatusCode)
+	}
+
+	// The new password works. Checked before the old-password check below: a failed login attempt
+	// trips docs/security.md section 3.2's progressive lockout from the very first failure, which
+	// would otherwise turn this account's next login -- the legitimate one -- into a 429 instead of
+	// the 200 it deserves.
+	newLoginBody, _ := json.Marshal(loginRequest{Email: "alice@example.com", Password: newPassword})
+	resp, err = client.Post(srv.URL+"/auth/login", "application/json", bytes.NewReader(newLoginBody))
+	if err != nil {
+		t.Fatalf("POST /auth/login (new password): %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /auth/login (new password) status = %d, want 200", resp.StatusCode)
+	}
+
+	// The old password no longer works.
+	oldLoginBody, _ := json.Marshal(loginRequest{Email: "alice@example.com", Password: testPassword})
+	resp, err = client.Post(srv.URL+"/auth/login", "application/json", bytes.NewReader(oldLoginBody))
+	if err != nil {
+		t.Fatalf("POST /auth/login (old password): %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("POST /auth/login (old password) status = %d, want 401", resp.StatusCode)
+	}
+}
+
+func TestChangePasswordWrongCurrentPassword(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	authSvc := newTestAuthService(st)
+	handler := serveWithSessionActor(authSvc, newAuthTestMux(t, st, authSvc))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	client := &http.Client{}
+
+	jar := mustLoginOverHTTP(t, client, srv, "alice@example.com", testPassword, secret)
+
+	body, _ := json.Marshal(changePasswordRequest{CurrentPassword: "wrong", NewPassword: "whatever new"})
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/auth/password", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	jar.attach(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("POST /auth/password: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", resp.StatusCode)
+	}
+
+	// The session survives a refused change: only a successful one revokes anything.
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/auth/session", nil)
+	jar.attach(req)
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("GET /auth/session: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /auth/session after a refused change status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestChangePasswordRequiresAuthentication(t *testing.T) {
+	st := newTestStore(t)
+	authSvc := newTestAuthService(st)
+	mux := serveWithSessionActor(authSvc, newAuthTestMux(t, st, authSvc))
+
+	body, _ := json.Marshal(changePasswordRequest{CurrentPassword: "x", NewPassword: "y"})
+	req := httptest.NewRequest(http.MethodPost, "/auth/password", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestChangePasswordMissingFields(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	authSvc := newTestAuthService(st)
+	handler := serveWithSessionActor(authSvc, newAuthTestMux(t, st, authSvc))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	client := &http.Client{}
+
+	jar := mustLoginOverHTTP(t, client, srv, "alice@example.com", testPassword, secret)
+
+	body, _ := json.Marshal(changePasswordRequest{})
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/auth/password", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	jar.attach(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("POST /auth/password: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422", resp.StatusCode)
 	}
 }
 

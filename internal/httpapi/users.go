@@ -16,20 +16,22 @@ import (
 // "gestão de usuários" to the administrator alone, unlike client reads (engagement.go), which both
 // roles may do.
 //
-// This task's own instruction is to reuse task 4.6's service as it stands, not extend it, so two
-// gaps are deliberately left unfilled rather than papered over:
+// This task's own instruction is to reuse task 4.6's service as it stands, not extend it, so one
+// gap is deliberately left unfilled rather than papered over: kind: client (portal accounts) is
+// accepted by POST /users' own schema, but store.CreateAccount only ever creates internal
+// accounts. Portal account management is Fase 6's job.
 //
-//   - POST /users/{userId}/password-reset is in the contract but not implemented: no function
-//     anywhere issues a password-reset link. Task 4.6 only ever built account *enrolment*
-//     (invitation), a different flow with a different token purpose.
-//   - kind: client (portal accounts) is accepted by POST /users' own schema, but store.CreateAccount
-//     only ever creates internal accounts. Portal account management is Fase 6's job.
+// POST /users/{userId}/password-reset (task 9.17) issues a single-use reset link, the same shape
+// DELETE /users/{userId}/totp already uses for a lost second factor: task 4.6 only ever built
+// account *enrolment* (invitation), a different flow with a different token purpose, and this is
+// the same token mechanism reused for a forgotten password instead of a first-time invite.
 func RegisterUserRoutes(r *Router, st *store.Store) {
 	r.HandleFunc("GET /users", AdminOnly(), listUsersHandler(st))
 	r.HandleFunc("POST /users", AdminOnly(), createUserHandler(st))
 	r.HandleFunc("GET /users/{userId}", AdminOnly(), getUserHandler(st))
 	r.HandleFunc("PATCH /users/{userId}", AdminOnly(), patchUserHandler(st))
 	r.HandleFunc("DELETE /users/{userId}/totp", AdminOnly(), resetTOTPHandler(st))
+	r.HandleFunc("POST /users/{userId}/password-reset", AdminOnly(), resetPasswordHandler(st))
 }
 
 // userResponse is api/openapi.yaml's User schema. Kind is always "internal" and ClientID always
@@ -285,5 +287,29 @@ func resetTOTPHandler(st *store.Store) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, struct {
 			EnrolmentURL string `json:"enrolment_url"`
 		}{EnrolmentURL: token})
+	}
+}
+
+// resetPasswordHandler is POST /users/{userId}/password-reset: issues a single-use, short-lived
+// reset token and revokes every existing session of the affected account in the same write
+// (auth.ResetPassword, store.ResetPassword) -- docs/security.md section 3.3's unconditional "toda
+// sessão do usuário é invalidada em troca de senha" applies from the moment the reset is issued,
+// not only once it is redeemed. actor.UserID, the administrator issuing this, is what the audit
+// event records as who acted -- never the affected userID.
+func resetPasswordHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		token, err := auth.ResetPassword(r.Context(), st, r.PathValue("userId"), actor.UserID, time.Now().UTC())
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, struct {
+			ResetURL string `json:"reset_url"`
+		}{ResetURL: token})
 	}
 }

@@ -313,6 +313,117 @@ func TestResetSecondFactorDeactivatesClearsAndIssuesNewToken(t *testing.T) {
 	}
 }
 
+func TestSetPasswordUpdatesHashAndRevokesSessions(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if err := s.CompleteEnrollment(ctx, id, "t1", "old-hash", []byte("secret"), []string{"rc1"}); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	insertRawSession(t, s, "sess1", id)
+
+	if err := s.SetPassword(ctx, id, "new-hash", id); err != nil {
+		t.Fatalf("SetPassword: %v", err)
+	}
+
+	var hash string
+	row := s.db.QueryRowContext(ctx, `SELECT password_hash FROM user_account WHERE id = ?`, id)
+	if err := row.Scan(&hash); err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if hash != "new-hash" {
+		t.Errorf("password_hash = %q, want new-hash", hash)
+	}
+	if !sessionRevokedAt(t, s, "sess1") {
+		t.Error("session was not revoked by SetPassword")
+	}
+}
+
+func TestSetPasswordDoesNotRevokeAnotherAccountsSessions(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	idA, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	if err != nil {
+		t.Fatalf("create alice: %v", err)
+	}
+	idB, err := s.CreateInternalAccount(ctx, "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt)
+	if err != nil {
+		t.Fatalf("create bob: %v", err)
+	}
+	insertRawSession(t, s, "sess-a", idA)
+	insertRawSession(t, s, "sess-b", idB)
+
+	if err := s.SetPassword(ctx, idA, "new-hash", idA); err != nil {
+		t.Fatalf("SetPassword: %v", err)
+	}
+
+	if !sessionRevokedAt(t, s, "sess-a") {
+		t.Error("alice's session was not revoked")
+	}
+	if sessionRevokedAt(t, s, "sess-b") {
+		t.Error("bob's session was revoked by changing alice's password, want it untouched")
+	}
+}
+
+func TestSetPasswordUnknownAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	if err := s.SetPassword(ctx, "does-not-exist", "new-hash", "does-not-exist"); err == nil {
+		t.Fatal("err = nil, want an error for an unknown account")
+	}
+}
+
+func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if err := s.CompleteEnrollment(ctx, id, "t1", "real-hash", []byte("secret"), []string{"rc1"}); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	insertRawSession(t, s, "sess1", id)
+
+	newExpiresAt := time.Now().UTC().Add(72 * time.Hour)
+	if err := s.ResetPassword(ctx, id, "admin-1", "reset-token-hash", newExpiresAt); err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+
+	var isActive, totpEnabled bool
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT is_active, totp_enabled FROM user_account WHERE id = ?`, id,
+	).Scan(&isActive, &totpEnabled); err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if !isActive {
+		t.Error("account was deactivated by ResetPassword, want it left active")
+	}
+	if !totpEnabled {
+		t.Error("totp_enabled was cleared by ResetPassword, want it left untouched")
+	}
+	if !sessionRevokedAt(t, s, "sess1") {
+		t.Error("session was not revoked by ResetPassword")
+	}
+
+	userID, _, gotExpiresAt, used, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
+	if err != nil {
+		t.Fatalf("LookupEnrollmentToken for reset token: %v", err)
+	}
+	if userID != id || used {
+		t.Errorf("reset token lookup = (%q, used=%v), want (%q, false)", userID, used, id)
+	}
+	if gotExpiresAt.Unix() != newExpiresAt.Unix() {
+		t.Errorf("expiresAt = %v, want %v", gotExpiresAt, newExpiresAt)
+	}
+}
+
 func TestGetAccount(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

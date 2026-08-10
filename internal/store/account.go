@@ -329,6 +329,83 @@ func (s *Store) ResetSecondFactor(ctx context.Context, userID, newTokenHash stri
 	return nil
 }
 
+// SetPassword implements auth.AccountStore: overwrites userID's password_hash with passwordHash,
+// already computed by the caller (auth.HashPassword under whatever PasswordParams is current --
+// this method never chooses or knows about them, the same division CompleteEnrollment already
+// uses), and revokes every existing session of the account, together. docs/security.md section
+// 3.3: "toda sessão do usuário é invalidada em troca de senha" -- unconditional, so this method
+// takes no option to skip it. actorUserID is recorded on the audit event: for a self-service
+// change it is userID itself; a future administrator-driven reset would name the admin instead,
+// which is why this parameter exists separately from userID rather than being inferred from it.
+func (s *Store) SetPassword(ctx context.Context, userID, passwordHash, actorUserID string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		res, err := tx.ExecContext(ctx, `
+			UPDATE user_account SET password_hash = ?, updated_at = ? WHERE id = ? AND kind = 'internal'`,
+			passwordHash, formatTime(now), userID,
+		)
+		if err != nil {
+			return fmt.Errorf("update password_hash: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE session SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+			formatTime(now), userID,
+		); err != nil {
+			return fmt.Errorf("revoke sessions: %w", err)
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfaceInternal, ActorUserID: &actorUserID, ActorKind: AuditActorInternal,
+			Action: "account.password_changed", SubjectType: "user_account", SubjectID: userID,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: set password for account %s: %w", userID, err)
+	}
+	return nil
+}
+
+// ResetPassword implements auth.AccountStore: revokes every existing session of userID and saves
+// newTokenHash as a fresh, single-use password reset token, together, then records an audit
+// event -- the same "revoke, then issue" shape ResetSecondFactor already uses for a lost TOTP
+// device, but without deactivating the account or touching its TOTP enrolment: a forgotten
+// password does not by itself make an otherwise-active account unable to authenticate once a new
+// one is set, unlike a lost second factor.
+func (s *Store) ResetPassword(
+	ctx context.Context, userID, actorUserID, newTokenHash string, expiresAt time.Time,
+) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE session SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+			formatTime(now), userID,
+		); err != nil {
+			return fmt.Errorf("revoke sessions: %w", err)
+		}
+
+		if err := insertEnrollmentToken(ctx, tx, s, userID, newTokenHash, expiresAt, now); err != nil {
+			return err
+		}
+
+		_, err := recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfaceInternal, ActorUserID: &actorUserID, ActorKind: AuditActorInternal,
+			Action: "account.password_reset_issued", SubjectType: "user_account", SubjectID: userID,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: reset password for account %s: %w", userID, err)
+	}
+	return nil
+}
+
 var _ auth.AccountStore = (*Store)(nil)
 
 // InternalCredential is the subset of an internal-kind user_account row login needs: enough to

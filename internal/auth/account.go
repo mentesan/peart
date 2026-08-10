@@ -108,6 +108,13 @@ type AccountStore interface {
 	// all together. Without this, ADR 0009's mandatory TOTP becomes a trap: a lost phone locks the
 	// person out permanently.
 	ResetSecondFactor(ctx context.Context, userID, newTokenHash string, expiresAt time.Time) error
+
+	// ResetPassword revokes every existing session of userID and saves newTokenHash as a fresh,
+	// single-use password reset token, both together. docs/security.md section 3.3's own
+	// unconditional "toda sessão do usuário é invalidada em troca de senha" already applies the
+	// instant a reset is issued, not only once it is redeemed -- an account whose password reset is
+	// pending must not stay usable under the old, possibly compromised one in the meantime.
+	ResetPassword(ctx context.Context, userID, actorUserID, newTokenHash string, expiresAt time.Time) error
 }
 
 var (
@@ -236,6 +243,27 @@ func ResetSecondFactor(ctx context.Context, store AccountStore, userID string, n
 	}
 	if err := store.ResetSecondFactor(ctx, userID, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL)); err != nil {
 		return "", fmt.Errorf("auth: reset second factor: %w", err)
+	}
+	return token, nil
+}
+
+// ResetPassword is POST /users/{id}/password-reset's own administrator-initiated flow.
+// api/openapi.yaml's own description explains why this issues a single-use, short-lived link
+// instead of setting a new password directly: the product has no email delivery channel, so the
+// administrator hands this token over through a channel the consultancy already trusts, the same
+// shape CreateAccount's own enrollment link and ResetSecondFactor's own recovery link both already
+// use. actorUserID is the administrator issuing the reset, recorded on the audit event this
+// produces -- never the affected userID, and never left for the store layer to guess at.
+func ResetPassword(
+	ctx context.Context, store AccountStore, userID, actorUserID string, now time.Time,
+) (resetToken string, err error) {
+	token, err := GenerateEnrollmentToken()
+	if err != nil {
+		return "", fmt.Errorf("auth: reset password: %w", err)
+	}
+	expiresAt := now.Add(enrollmentTokenTTL)
+	if err := store.ResetPassword(ctx, userID, actorUserID, HashEnrollmentToken(token), expiresAt); err != nil {
+		return "", fmt.Errorf("auth: reset password: %w", err)
 	}
 	return token, nil
 }

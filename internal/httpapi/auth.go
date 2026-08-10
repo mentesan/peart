@@ -36,6 +36,7 @@ type InternalSessionStore interface {
 	RevokeSession(ctx context.Context, id string, revokedAt time.Time) error
 	IsEngagementMember(ctx context.Context, engagementID, userID string) (bool, error)
 	RecordAuditEvent(ctx context.Context, in store.AuditEventInput) (store.AuditEvent, error)
+	SetPassword(ctx context.Context, userID, passwordHash, actorUserID string) error
 }
 
 var _ InternalSessionStore = (*store.Store)(nil)
@@ -138,21 +139,27 @@ func (c *ChallengeSigner) Verify(challengeID string, now time.Time) (subject str
 // itself rather than taking it as a parameter, so an internal session can never be created against,
 // or validated against, the portal's own cookie name and path.
 type AuthService struct {
-	store    InternalSessionStore
-	checker  *auth.CredentialChecker
-	attempts *auth.InMemoryAttemptTracker
-	signer   *ChallengeSigner
-	timeouts auth.Timeouts
+	store      InternalSessionStore
+	checker    *auth.CredentialChecker
+	attempts   *auth.InMemoryAttemptTracker
+	signer     *ChallengeSigner
+	timeouts   auth.Timeouts
+	hashParams auth.PasswordParams
 }
 
 // NewAuthService returns an AuthService ready to use. checker, attempts and signer are constructed
 // once by the caller and passed in: no hidden mutable global state, the same discipline each of
-// their own doc comments requires.
+// their own doc comments requires. hashParams is the same auth.PasswordParams value the caller
+// already built checker from -- ChangePassword needs it separately because CredentialChecker
+// itself only ever verifies a password against an existing hash (Check), never produces a new one.
 func NewAuthService(
 	sessionStore InternalSessionStore, checker *auth.CredentialChecker, attempts *auth.InMemoryAttemptTracker,
-	signer *ChallengeSigner, timeouts auth.Timeouts,
+	signer *ChallengeSigner, timeouts auth.Timeouts, hashParams auth.PasswordParams,
 ) *AuthService {
-	return &AuthService{store: sessionStore, checker: checker, attempts: attempts, signer: signer, timeouts: timeouts}
+	return &AuthService{
+		store: sessionStore, checker: checker, attempts: attempts, signer: signer,
+		timeouts: timeouts, hashParams: hashParams,
+	}
 }
 
 // LoginResult is what Login and CompleteTOTP return: either a ready-to-send session Cookie plus the
@@ -357,6 +364,38 @@ func (a *AuthService) Logout(ctx context.Context, r *http.Request, ip, userAgent
 	return nil
 }
 
+// ErrCurrentPasswordIncorrect means POST /auth/password's current_password did not match the
+// caller's own stored hash. A distinct sentinel from auth.ErrInvalidCredentials, even though both
+// map to the same 401: login's own indistinguishability requirement (docs/security.md section 3.2,
+// "usuário inexistente e senha incorreta") does not apply here -- the caller is already
+// authenticated, identified by their own session, so there is no account-enumeration risk in
+// telling them specifically that their current password was wrong.
+var ErrCurrentPasswordIncorrect = errors.New("httpapi: current password is incorrect")
+
+// ChangePassword implements POST /auth/password: verifies currentPassword against userID's own
+// stored hash and, only if it matches, hashes newPassword and calls SetPassword, which revokes
+// every other session of the account in the same write -- docs/security.md section 3.3's
+// unconditional "toda sessão do usuário é invalidada em troca de senha." SetPassword records its
+// own audit event, so this method does not add a second one.
+func (a *AuthService) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) error {
+	cred, err := a.store.GetInternalCredentialByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("httpapi: change password: %w", err)
+	}
+	if checkErr := a.checker.Check(currentPassword, cred.IsActive, cred.PasswordHash); checkErr != nil {
+		return ErrCurrentPasswordIncorrect
+	}
+
+	newHash, err := auth.HashPassword(newPassword, a.hashParams)
+	if err != nil {
+		return fmt.Errorf("httpapi: change password: %w", err)
+	}
+	if err := a.store.SetPassword(ctx, userID, newHash, userID); err != nil {
+		return fmt.Errorf("httpapi: change password: %w", err)
+	}
+	return nil
+}
+
 // audit records in, discarding its own error: an audit write that failed after the security
 // decision it documents already succeeded or failed is a logging problem, not a reason to change
 // that decision or fail the request a second time over it. CLAUDE.md's own rule against a silent
@@ -388,6 +427,7 @@ func RegisterAuthRoutes(r *Router, authSvc *AuthService) {
 	// Authenticated() would turn an already-logged-out client's second call into a failure the
 	// contract never promised.
 	r.Handle("DELETE /auth/session", Public(), logoutHandler(authSvc))
+	r.Handle("POST /auth/password", Authenticated(), changePasswordHandler(authSvc))
 }
 
 type loginRequest struct {
@@ -494,6 +534,55 @@ func writeSession(w http.ResponseWriter, actor Actor) {
 func logoutHandler(authSvc *AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := authSvc.Logout(r.Context(), r, clientIP(r), r.UserAgent(), time.Now()); err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
+// changePasswordHandler is POST /auth/password. Every other session of the account is gone the
+// moment this returns 204 (AuthService.ChangePassword, via SetPassword) -- the caller's own
+// current session included, api/openapi.yaml's own wording is "every OTHER session" but
+// docs/security.md section 3.3 draws no such exception, so the next request on this cookie gets a
+// clean 401 rather than staying valid under a password that no longer matches what the account was
+// just changed to.
+func changePasswordHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body changePasswordRequest
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		var errs []FieldError
+		if body.CurrentPassword == "" {
+			errs = append(errs, FieldError{Field: "current_password", Code: "required", Message: "current_password is required"})
+		}
+		if body.NewPassword == "" {
+			errs = append(errs, FieldError{Field: "new_password", Code: "required", Message: "new_password is required"})
+		}
+		if len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		err := authSvc.ChangePassword(r.Context(), actor.UserID, body.CurrentPassword, body.NewPassword)
+		if err != nil {
+			if errors.Is(err, ErrCurrentPasswordIncorrect) {
+				WriteProblem(w, Unauthorized("current password is incorrect"))
+				return
+			}
 			WriteProblem(w, InternalError(r.Context(), err))
 			return
 		}

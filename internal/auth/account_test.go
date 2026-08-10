@@ -110,6 +110,16 @@ func (f *fakeAccountStore) ResetSecondFactor(_ context.Context, userID, newToken
 	return nil
 }
 
+func (f *fakeAccountStore) ResetPassword(_ context.Context, userID, _, newTokenHash string, expiresAt time.Time) error {
+	acct, ok := f.accounts[userID]
+	if !ok {
+		return errFakeTokenNotFound
+	}
+	acct.SessionsRevoked = true
+	f.tokens = append(f.tokens, &fakeToken{UserID: userID, TokenHash: newTokenHash, ExpiresAt: expiresAt})
+	return nil
+}
+
 func TestCreateAccountCreatesInactiveAccountWithPlaceholderPassword(t *testing.T) {
 	store := newFakeAccountStore()
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -356,5 +366,49 @@ func TestResetSecondFactorDeactivatesAndIssuesNewToken(t *testing.T) {
 	}
 	if !store.accounts[id].IsActive {
 		t.Fatal("account is not active after completing enrollment with the reset token")
+	}
+}
+
+// TestResetPasswordRevokesSessionsWithoutDeactivating is the same lost-credential shape
+// ResetSecondFactor uses, minus deactivation: docs/security.md section 3.3's "toda sessão do
+// usuário é invalidada em troca de senha" applies the instant the reset is issued, but a forgotten
+// password does not make an otherwise-active, correctly-TOTP-enrolled account unusable the way a
+// lost device does.
+func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	id, firstToken, err := CreateAccount(
+		context.Background(), store, fastTestParams, "bob@example.com", "Bob", domain.UserRolePentester, now)
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	_, secret, _, err := BeginAccountEnrollment(context.Background(), store, firstToken, now)
+	if err != nil {
+		t.Fatalf("BeginAccountEnrollment: %v", err)
+	}
+	code := GenerateTOTP(secret, now)
+	_, err = ConfirmAccountEnrollment(
+		context.Background(), store, fastTestParams, firstToken, id, secret, code, "original password", now)
+	if err != nil {
+		t.Fatalf("ConfirmAccountEnrollment: %v", err)
+	}
+
+	resetToken, err := ResetPassword(context.Background(), store, id, "admin-1", now)
+	if err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+	if resetToken == firstToken {
+		t.Fatal("ResetPassword returned the same token as the original enrollment")
+	}
+
+	acct := store.accounts[id]
+	if !acct.IsActive {
+		t.Error("account was deactivated by ResetPassword, want it left active")
+	}
+	if !acct.TOTPEnabled {
+		t.Error("TOTP was disabled by ResetPassword, want it left untouched")
+	}
+	if !acct.SessionsRevoked {
+		t.Error("ResetPassword did not revoke sessions")
 	}
 }

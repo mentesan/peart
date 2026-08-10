@@ -225,6 +225,41 @@ func TestResetTOTPRoute(t *testing.T) {
 	}
 }
 
+func TestResetPasswordRoute(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Email: "y@example.com", DisplayName: "Y", Role: "pentester",
+	})
+	created := decodeBody[struct {
+		User userResponse `json:"user"`
+	}](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPost, "/users/"+created.User.ID+"/password-reset", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[struct {
+		ResetURL string `json:"reset_url"`
+	}](t, rec)
+	if got.ResetURL == "" {
+		t.Fatal("ResetURL is empty: administrator has nothing to hand back to the account holder")
+	}
+}
+
+func TestResetPasswordRouteForbiddenForPentester(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/users/some-user/password-reset", &pentester, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403: password reset is admin only", rec.Code)
+	}
+}
+
 func TestUserRoutesForbiddenForPentester(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)
