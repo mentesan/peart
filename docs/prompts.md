@@ -1252,6 +1252,94 @@ Contexto: `.github/workflows/ci.yml`, `docs/security.md` seção 12
 > Inclua no release a verificação de que os controles dos artefatos de deploy continuam presentes,
 > reaproveitando o job que já existe no CI.
 
+### 9.12 Perfis de relatório
+
+Contexto: `migrations/0001_init.sql`, `internal/store/profile.go`, `internal/domain/profile.go`,
+`internal/httpapi/router.go`, `docs/prd.md` seção 10
+
+> Tarefa 9.12 do plano. Implemente a criação de perfil de relatório e semeie os três embutidos.
+>
+> `internal/store/profile.go` hoje só lê (`Get`/`List*`); não existe `CreateReportProfile` nem
+> nenhuma linha em `report_profile` fora de teste. `POST /engagements/{id}/reports` exige
+> `profile_id` e o valida contra o banco, então hoje nenhum relatório pode ser gerado numa
+> instalação real.
+>
+> Uma migration nova insere os três perfis que `docs/prd.md` seção 10 promete de fábrica —
+> executivo, técnico completo, reteste — com `is_builtin = 1`. Rotas HTTP: `GET`/`POST
+> /report-profiles`, `PATCH`/`DELETE /report-profiles/{id}`, `PUT
+> /report-profiles/{id}/overrides/{findingId}`. `PATCH` e `DELETE` recusam quando `is_builtin = 1`.
+> `web/js/api.js` já tem o cliente pronto; nenhuma página nova é escopo desta tarefa.
+
+### 9.13 Biblioteca de achados
+
+Contexto: `internal/store/finding.go`, `internal/httpapi/router.go`, `docs/prd.md` seção 9
+
+> Tarefa 9.13 do plano. Implemente CRUD de item de biblioteca.
+>
+> `internal/store/finding.go` já lê um item para copiá-lo num achado
+> (`CreateFindingFromLibraryItem`), mas nada escreve um item novo. Rotas: `GET`/`POST
+> /library/items`, `PATCH /library/items/{id}`, com busca por título, texto e mapeamento CWE/OWASP
+> em `GET`. O critério de aceite do PRD é o que já está coberto do lado da cópia: editar um item não
+> pode alterar nenhum achado existente, publicado ou não.
+
+### 9.14 Rotas HTTP de cadeia de ataque
+
+Contexto: `internal/store/attackchain.go`, `internal/httpapi/router.go`, `docs/prd.md` seção 8
+
+> Tarefa 9.14 do plano. Exponha `internal/store/attackchain.go` por HTTP.
+>
+> A camada de domínio já existe inteira — `CreateAttackChain`, `AddAttackChainStep`,
+> `ListAttackChains`, `ListAttackChainSteps` — e hoje só é chamada por `cmd/peart/seed.go`. Rotas:
+> `GET`/`POST /engagements/{id}/attack-chains`, `PATCH`/`DELETE /attack-chains/{id}`. A severidade
+> resultante é campo autorado pelo pentester no corpo da requisição, nunca calculada a partir dos
+> achados referenciados.
+
+### 9.15 Adoção e importação de framework por HTTP
+
+Contexto: `internal/store/framework.go`, `internal/framework/import.go`, `internal/httpapi/router.go`
+
+> Tarefa 9.15 do plano. Implemente a adoção de framework por um engajamento e a importação de
+> catálogo, ambas por HTTP.
+>
+> `internal/store/framework.go` documenta a própria lacuna: "adopting a framework (PUT
+> /engagements/{id}/frameworks) has no store method of its own yet". Rotas: `GET /frameworks`
+> (catálogo instalado), `PUT /engagements/{id}/frameworks` (adoção, usando o congelamento da tarefa
+> 9.2), `POST /frameworks/import` (envelope em torno de `internal/framework.Import`, mesmas recusas
+> de campo desconhecido e âncora YAML), `GET /frameworks/{id}/export`.
+
+### 9.16 Expurgo de engajamento
+
+Contexto: `internal/store/purge.go`, `internal/httpapi/engagement.go`, `docs/security.md` seção 10
+
+> Tarefa 9.16 do plano. Exponha `store.PurgeEngagement` por HTTP.
+>
+> A função já existe completa, com código de confirmação e ator; hoje não tem nenhum chamador fora
+> de teste. Rota: `POST /engagements/{id}/purge`, exigindo `confirm_code` no corpo e papel
+> autorizado a expurgar (veja `RequireRole`/`AdminOnly` em `internal/httpapi/router.go`). Depois do
+> expurgo, nenhuma consulta pode devolver dado do engajamento, e a auditoria registra a operação —
+> nunca o conteúdo apagado.
+
+### 9.17 Completar autenticação da superfície interna
+
+Contexto: `internal/httpapi/auth.go`, `internal/portal/handlers_auth.go`, `docs/security.md` seção 3
+
+> Tarefa 9.17 do plano. Implemente `POST /auth/password` e `POST /users/{id}/password-reset`.
+>
+> A troca da própria senha exige a senha atual, não só a nova. O reset administrativo (por um papel
+> autorizado) não pede a senha atual, mas encerra toda sessão existente do usuário afetado — do
+> contrário um reset não bloqueia quem já estava logado com a credencial antiga.
+
+### 9.18 Download de relatório e leitura de auditoria
+
+Contexto: `internal/httpapi/reports.go`, `internal/store/audit.go`, `internal/httpapi/router.go`
+
+> Tarefa 9.18 do plano. Implemente `GET /reports/{id}/download` e `GET /audit-events`.
+>
+> A superfície interna hoje só tem metadado de relatório (`GET /reports/{id}`) e o fluxo de
+> liberação; baixar o artefato antes de liberar não existe. Download recusa um relatório cujo estado
+> ainda não é "gerado". `GET /audit-events` é paginado e só leitura — a auditoria continua
+> apenas-inserção (invariante 12 do `CLAUDE.md`), esta tarefa só lê o que já é gravado.
+
 ---
 
 ## Quando o agente propuser algo diferente do plano

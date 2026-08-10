@@ -230,6 +230,13 @@ A CSP proíbe `unsafe-inline` e `unsafe-eval`, o que é restrição de arquitetu
 | 9.9 | Autenticação da superfície interna | `internal/httpapi/auth.go`, `internal/httpapi/middleware.go` | Login, TOTP e sessão respondem por HTTP; middleware popula `Actor` a partir de sessão real |
 | 9.10 | Processos de produção | `cmd/peart/serve.go`, `cmd/peart/migrate.go`, `cmd/peart/backup.go` | `peart serve`, `peart migrate` e `peart backup` existem e funcionam; systemd e compose sobem sem editar comando ou flag |
 | 9.11 | Release | workflow de release | Binários assinados, SBOM, imagem por digest |
+| 9.12 | Perfis de relatório | `migrations/`, `internal/store/profile.go`, `internal/httpapi/profile.go` | Instalação nova já tem executivo, técnico completo e reteste; perfil embutido não é editável nem apagável |
+| 9.13 | Biblioteca de achados | `internal/store/library.go`, `internal/httpapi/library.go` | Editar um item não altera nenhum achado já criado a partir dele |
+| 9.14 | Rotas HTTP de cadeia de ataque | `internal/httpapi/attackchain.go` | Severidade autorada pelo pentester, nunca derivada; negação por padrão testada |
+| 9.15 | Adoção e importação de framework por HTTP | `internal/store/framework.go`, `internal/httpapi/framework.go` | Framework adotado por uma rota real fica imutável; import HTTP recusa o que o importador de arquivo já recusa |
+| 9.16 | Expurgo de engajamento | `internal/httpapi/engagement.go` | Após expurgo nenhuma consulta retorna dado do engajamento; auditoria registra a operação |
+| 9.17 | Completar autenticação da superfície interna | `internal/httpapi/auth.go` | Troca da própria senha exige a senha atual; reset por admin encerra as sessões existentes do usuário |
+| 9.18 | Download de relatório e leitura de auditoria | `internal/httpapi/reports.go`, `internal/httpapi/audit.go` | Download recusa relatório ainda não gerado; listagem de auditoria é paginada e só leitura |
 
 A 9.9 e a 9.10 existem porque nenhuma tarefa anterior fechou o gap aberto desde a 4.2:
 `internal/httpapi/actor.go` já documentava, desde então, "no session-to-request middleware exists
@@ -240,6 +247,19 @@ o que nenhum usuário real pode fazer. Lançar um binário assinado que não aut
 release, é teatro. A 9.9 vem antes da 9.10 pela mesma razão que a 5.1 veio antes das rotas de
 negócio: `cmd/peart serve` juntando rotas sem sessão real seria infraestrutura em torno de um
 buraco, não a correção dele.
+
+A 9.12 a 9.18 existem por uma auditoria de pontas soltas feita depois da 9.11, comparando
+`api/openapi.yaml`, `web/js/api.js` e os critérios de saída da v1 (`docs/prd.md` seção 20) contra as
+rotas de fato registradas em `cmd/peart/serve.go`. O padrão nas seis é o mesmo: o contrato e o
+cliente HTTP já preveem a funcionalidade, às vezes até a camada de domínio ou `internal/store` já
+existe (`internal/store/attackchain.go` e `internal/store/purge.go` estão completos e sem nenhuma
+rota que os chame; `internal/store/framework.go` documenta a própria lacuna: "adopting a framework
+(PUT /engagements/{id}/frameworks) has no store method of its own yet"), mas nenhuma tarefa do plano
+chegou a construir o handler HTTP. A 9.12 vem primeiro porque bloqueia a funcionalidade central do
+produto: sem nenhum `report_profile` cadastrável, `POST /engagements/{id}/reports` nunca tem um
+`profile_id` válido para apontar, e nenhum relatório sai. `docs/prd.md` seção 10 já diz que a
+instalação deve trazer três perfis prontos (executivo, técnico completo, reteste) — isso nunca foi
+seed de nenhuma migration.
 
 ---
 
