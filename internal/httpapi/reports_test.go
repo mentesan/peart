@@ -154,7 +154,7 @@ func newReportsTestFixture(t *testing.T, st *store.Store, db *sql.DB) reportsTes
 func newReportsTestMux(t *testing.T, st *store.Store, q *report.Queue) *http.ServeMux {
 	t.Helper()
 	r := NewRouter()
-	RegisterEngagementRoutes(r, st)
+	RegisterEngagementRoutes(r, st, t.TempDir(), t.TempDir(), t.TempDir())
 	RegisterFindingRoutes(r, st)
 	RegisterReportRoutes(r, st, q)
 	mux, err := r.Build()

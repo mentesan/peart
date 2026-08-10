@@ -22,7 +22,7 @@ import (
 // the gap the PRD leaves open there: pentesters only read what they are linked to
 // (docs/security.md section 3.4), enforced by requireEngagement on every route that takes an
 // engagementId.
-func RegisterEngagementRoutes(r *Router, st *store.Store) {
+func RegisterEngagementRoutes(r *Router, st *store.Store, evidenceRoot, renditionRoot, reportRoot string) {
 	r.HandleFunc("GET /clients", Authenticated(), listClientsHandler(st))
 	r.HandleFunc("POST /clients", AdminOnly(), createClientHandler(st))
 	r.HandleFunc("GET /clients/{clientId}", Authenticated(), getClientHandler(st))
@@ -37,6 +37,8 @@ func RegisterEngagementRoutes(r *Router, st *store.Store) {
 	r.HandleFunc("PATCH /engagements/{engagementId}", AdminOnly(), updateEngagementHandler(st))
 	r.HandleFunc("GET /engagements/{engagementId}/members", Authenticated(), listEngagementMembersHandler(st))
 	r.HandleFunc("PUT /engagements/{engagementId}/members", AdminOnly(), replaceEngagementMembersHandler(st))
+	r.HandleFunc("POST /engagements/{engagementId}/purge",
+		AdminOnly(), purgeEngagementHandler(st, evidenceRoot, renditionRoot, reportRoot))
 
 	r.HandleFunc("GET /engagements/{engagementId}/assets", Authenticated(), listAssetsHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/assets", AdminOnly(), createAssetHandler(st))
@@ -791,6 +793,51 @@ func replaceEngagementMembersHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, newEngagementMemberResponses(members))
+	}
+}
+
+// purgeEngagementHandler exposes store.PurgeEngagement, docs/security.md section 10's expurgo:
+// irreversible, confirmed by the caller typing the engagement's own code back, admin only per
+// api/openapi.yaml's own description. The confirmation mismatch is reported as a field error on
+// confirm_code rather than through storeErrorProblem's generic switch, the same way
+// replaceEngagementMembersHandler reports ErrUnknownMember on user_ids: both name the one field the
+// caller needs to fix, which a bare 422 with no detail would not.
+func purgeEngagementHandler(st *store.Store, evidenceRoot, renditionRoot, reportRoot string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body struct {
+			ConfirmCode string `json:"confirm_code"`
+		}
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		_, err := st.PurgeEngagement(r.Context(), engagementID, body.ConfirmCode, actor.UserID, store.PurgeOptions{
+			EvidenceRoot: evidenceRoot, RenditionRoot: renditionRoot, ReportRoot: reportRoot,
+		})
+		if err != nil {
+			if errors.Is(err, store.ErrPurgeConfirmationMismatch) {
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "confirm_code", Code: "invalid", Message: "confirm_code does not match the engagement code"},
+				}))
+				return
+			}
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

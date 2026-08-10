@@ -162,7 +162,7 @@ func TestEvidenceUploadRequiresFile(t *testing.T) {
 func TestEvidenceUploadTooLarge(t *testing.T) {
 	st := newTestStore(t)
 	r := NewRouter()
-	RegisterEngagementRoutes(r, st)
+	RegisterEngagementRoutes(r, st, t.TempDir(), t.TempDir(), t.TempDir())
 	RegisterFindingRoutes(r, st)
 	RegisterEvidenceRoutes(r, st, mustGenerateMaster(t), t.TempDir(), evidence.Limits{MaxBytes: 16, MaxPixels: 1000})
 	mux, err := r.Build()

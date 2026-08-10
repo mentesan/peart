@@ -76,11 +76,12 @@ func New(t *testing.T) *App {
 
 	evidenceRoot := t.TempDir()
 	renditionRoot := t.TempDir()
+	reportRoot := t.TempDir()
 	logoRoot := t.TempDir()
 
 	apiRouter := httpapi.NewRouter()
 	httpapi.RegisterHealthRoute(apiRouter)
-	httpapi.RegisterEngagementRoutes(apiRouter, st)
+	httpapi.RegisterEngagementRoutes(apiRouter, st, evidenceRoot, renditionRoot, reportRoot)
 	httpapi.RegisterFindingRoutes(apiRouter, st)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)
 	httpapi.RegisterPublishRoutes(apiRouter, st, master, evidenceRoot, renditionRoot)
