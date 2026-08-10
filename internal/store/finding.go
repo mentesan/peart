@@ -297,8 +297,13 @@ func readLibraryItemForCopy(ctx context.Context, tx *sql.Tx, id string) (library
 	return li, nil
 }
 
-func readLibraryItemMappingsForCopy(ctx context.Context, tx *sql.Tx, itemID string) (mappings []domain.FindingMapping, err error) {
-	rows, err := tx.QueryContext(ctx,
+// readLibraryItemMappingsForCopy takes a querier, not only a *sql.Tx: CreateFindingFromLibraryItem
+// always calls it inside a transaction, but library.go's own getLibraryItem also needs it outside
+// one, for a plain read against s.db.
+func readLibraryItemMappingsForCopy(
+	ctx context.Context, q querier, itemID string,
+) (mappings []domain.FindingMapping, err error) {
+	rows, err := q.QueryContext(ctx,
 		`SELECT taxonomy, code, label FROM library_item_mapping WHERE item_id = ? ORDER BY taxonomy, code`, itemID)
 	if err != nil {
 		return nil, fmt.Errorf("read mappings of library item %s: %w", itemID, err)
