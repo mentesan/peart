@@ -71,6 +71,12 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("asset still has findings")
 	case errors.Is(err, store.ErrReportNotReady):
 		return Conflict("report is not ready")
+	case errors.Is(err, store.ErrBuiltinReportProfile):
+		return Conflict("built-in report profile cannot be changed")
+	case errors.Is(err, store.ErrProfileSlugConflict):
+		return Conflict("a report profile with this name already exists")
+	case errors.Is(err, store.ErrReportProfileInUse):
+		return Conflict("report profile is assigned as an engagement's portal profile")
 	default:
 		return InternalError(ctx, err)
 	}

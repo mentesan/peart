@@ -185,6 +185,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterClientLogoRoutes(apiRouter, st, cfg.LogoRoot, evidence.DefaultLimits)
 	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue)
+	httpapi.RegisterReportProfileRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()
 	if err != nil {
 		writef(errOut, "serve: build API router: %v\n", err)

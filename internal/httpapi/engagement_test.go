@@ -57,6 +57,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	RegisterEvidenceRoutes(r, st, master, evidenceRoot, evidence.DefaultLimits)
 	RegisterUserRoutes(r, st)
 	RegisterClientLogoRoutes(r, st, t.TempDir(), evidence.DefaultLimits)
+	RegisterReportProfileRoutes(r, st)
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)
