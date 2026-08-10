@@ -186,22 +186,6 @@ jobs:
 
   deploy-artifacts:
     name: Deploy artifacts keep their controls
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Renderer has no network route
-        # These are not style preferences. They are the third defence layer of the rendering
-        # pipeline, and losing them silently reopens an SSRF surface.
-        run: |
-          grep -q 'internal: true' compose.yaml \
-            || { echo 'compose.yaml: render network must be internal'; exit 1; }
-          grep -q 'PrivateNetwork=yes' deploy/systemd/peart-render.service \
-            || { echo 'peart-render.service: PrivateNetwork missing'; exit 1; }
-          grep -q 'IPAddressDeny=any' deploy/systemd/peart-render.service \
-            || { echo 'peart-render.service: IPAddressDeny missing'; exit 1; }
-      - name: Portal cannot reach evidence or the key
-        run: |
-          grep -q 'InaccessiblePaths=/var/lib/peart/evidence' deploy/systemd/peart-portal.service \
-            || { echo 'peart-portal.service: evidence must be inaccessible'; exit 1; }
-          grep -q 'InaccessiblePaths=/etc/peart/master.key' deploy/systemd/peart-portal.service \
-            || { echo 'peart-portal.service: master key must be inaccessible'; exit 1; }
+    # Reusable workflow (.github/workflows/deploy-artifacts.yml), so release.yml can run the exact
+    # same checks before publishing instead of a second copy of the same grep.
+    uses: ./.github/workflows/deploy-artifacts.yml

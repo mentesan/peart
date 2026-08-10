@@ -1,0 +1,35 @@
+name: deploy-artifacts
+
+# Reusable workflow, not a standalone one: ci.yml calls this on every push and pull request, and
+# release.yml calls the same file again before publishing anything, docs/security.md section 12's
+# own requirement that a release verify the deploy artifacts' controls are still present. One file
+# instead of two copies of the same grep, so a fix here never has to be made twice.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-artifacts:
+    name: Deploy artifacts keep their controls
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Renderer has no network route
+        # These are not style preferences. They are the third defence layer of the rendering
+        # pipeline, and losing them silently reopens an SSRF surface.
+        run: |
+          grep -q 'internal: true' compose.yaml \
+            || { echo 'compose.yaml: render network must be internal'; exit 1; }
+          grep -q 'PrivateNetwork=yes' deploy/systemd/peart-render.service \
+            || { echo 'peart-render.service: PrivateNetwork missing'; exit 1; }
+          grep -q 'IPAddressDeny=any' deploy/systemd/peart-render.service \
+            || { echo 'peart-render.service: IPAddressDeny missing'; exit 1; }
+      - name: Portal cannot reach evidence or the key
+        run: |
+          grep -q 'InaccessiblePaths=/var/lib/peart/evidence' deploy/systemd/peart-portal.service \
+            || { echo 'peart-portal.service: evidence must be inaccessible'; exit 1; }
+          grep -q 'InaccessiblePaths=/etc/peart/master.key' deploy/systemd/peart-portal.service \
+            || { echo 'peart-portal.service: master key must be inaccessible'; exit 1; }

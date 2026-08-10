@@ -1,0 +1,13 @@
+# Source for render/requirements.txt. Edit this file, never requirements.txt directly.
+#
+# ADR 0005 and docs/security.md section 12 require WeasyPrint 68.0 or newer, because of
+# CVE-2025-68616; render/app.py checks the installed version at startup as well, so a downgrade
+# here is caught twice, not trusted to this file alone.
+#
+# Regenerate requirements.txt after bumping the version below:
+#
+#   python3 -m venv /tmp/peart-pip-compile && /tmp/peart-pip-compile/bin/pip install pip-tools
+#   /tmp/peart-pip-compile/bin/pip-compile --generate-hashes \
+#       --output-file=render/requirements.txt render/requirements.in
+
+weasyprint==68.0

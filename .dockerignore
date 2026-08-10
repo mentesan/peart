@@ -1,0 +1,27 @@
+# Keep the build context to what the Go build actually needs. web/, locales/ and migrations/ are
+# go:embed'd into the binary and must stay included; nothing here excludes them.
+.git/
+bin/
+dist/
+coverage.out
+sbom.json
+*.db
+*.db-wal
+*.db-shm
+data/
+evidence/
+renditions/
+reports/
+logos/
+backups/
+config.yaml
+.env
+*.key
+*.pem
+render/__pycache__/
+render/.venv/
+docs/
+.claude/
+.idea/
+.vscode/
+.DS_Store

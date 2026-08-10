@@ -4,9 +4,18 @@
 # not install, notably Pango and HarfBuzz. That cost is the reason this component is isolated in
 # its own image instead of living inside the Go binary. See ADR 0005.
 #
-# Pin the base image by digest before tagging a release. A floating tag makes the build
-# unreproducible and silently changes the runtime under you.
-FROM python:3.12-slim
+# Pinned by digest, not by tag, docs/security.md section 12: a floating tag makes the build
+# unreproducible and silently changes the runtime under you. This is the multi-platform index
+# digest for python:3.12-slim, not one architecture's own manifest digest, so a multi-arch build
+# still resolves the right image per platform. Refresh it with the registry API's own
+# docker-content-digest response header, which names the index, not any one platform inside it:
+#
+#   scope='repository:library/python:pull'
+#   token=$(curl -s "https://auth.docker.io/token?service=registry.docker.io&scope=$scope" | jq -r .token)
+#   accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json'
+#   curl -sI -H "Authorization: Bearer $token" -H "Accept: $accept" \
+#       "https://registry-1.docker.io/v2/library/python/manifests/3.12-slim" | grep -i docker-content-digest
+FROM python:3.12-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36
 
 RUN apt-get update && apt-get install --no-install-recommends -y \
         libpango-1.0-0 \
@@ -17,8 +26,12 @@ RUN apt-get update && apt-get install --no-install-recommends -y \
 
 WORKDIR /app
 
+# --require-hashes refuses to install anything not listed by hash in requirements.txt, so a
+# compromised index or a silently swapped wheel is rejected instead of installed. It also demands
+# every dependency be hash-pinned, not only the one this file names directly, which is why
+# requirements.txt carries the full resolved tree, not only weasyprint itself.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
 COPY app.py .
 
