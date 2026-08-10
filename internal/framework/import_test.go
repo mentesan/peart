@@ -45,6 +45,36 @@ func TestImportSeedCatalogue(t *testing.T) {
 	}
 }
 
+// mustImportShippedCatalogue is TestImportSeedCatalogue's assertion, reused by each derived
+// catalogue's own test (tasks 9.3, 9.4): every file catalogs/ ships has to keep passing this
+// package's own importer, not just at the moment its converter wrote it.
+func mustImportShippedCatalogue(t *testing.T, path, wantFamily, wantVersion string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.FromSlash(path))
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	cat, err := Import(data)
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if cat.Family != wantFamily {
+		t.Errorf("Family = %q, want %q", cat.Family, wantFamily)
+	}
+	if cat.Version != wantVersion {
+		t.Errorf("Version = %q, want %q", cat.Version, wantVersion)
+	}
+	if len(cat.Categories) == 0 {
+		t.Error("no categories parsed")
+	}
+}
+
+// TestImportShippedASVSCatalogue is task 9.3's own proof that its converter's real output
+// (tools/asvs-import) keeps passing this package's importer.
+func TestImportShippedASVSCatalogue(t *testing.T) {
+	mustImportShippedCatalogue(t, "../../catalogs/owasp-asvs-5.0.0-en.yaml", "owasp-asvs", "5.0.0")
+}
+
 // minimalValidCatalogue is the smallest file every negative test below mutates one thing in, so
 // each test isolates exactly the property it means to check.
 const minimalValidCatalogue = `

@@ -1,0 +1,30 @@
+Licences and attribution for the derived catalogues in this directory.
+
+docs/framework-format.md section 7: the repository itself is Apache-2.0, and
+peart-web-baseline-1.0-en.yaml is original work under that same licence. Catalogues
+below are converted from third party sources and carry the source's own
+licence instead, declared here and in each file's own source.license and
+source.attribution fields.
+
+--------------------------------------------------------------------------------
+
+owasp-asvs-5.0.0-en.yaml
+
+Derived from the OWASP Application Security Verification Standard, version
+5.0.0 (https://owasp.org/www-project-application-security-verification-standard/),
+converted by tools/asvs-import from the project's official
+"..._en.json" release asset.
+
+Licence: Creative Commons Attribution-ShareAlike 4.0 International
+(CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+
+Copyright (c) The OWASP Foundation and the ASVS project contributors.
+
+--------------------------------------------------------------------------------
+
+CC BY-SA 4.0 requires that a derivative work be distributed under the same
+licence and carry attribution to the original. This file and each derived
+catalogue's own source.attribution field are that attribution; the derived
+catalogues themselves, as distributed in this directory, are likewise
+available under CC BY-SA 4.0, independent of the Apache-2.0 licence covering
+the rest of this repository (docs/framework-format.md section 7).

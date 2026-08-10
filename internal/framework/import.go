@@ -23,8 +23,12 @@ const (
 	MaxCategories     = 200
 	MaxTestCasesTotal = 5000
 	// MaxTitleBytes is deliberately much smaller than content.DefaultMaxFieldBytes: a test title
-	// is a one-line label, not a paragraph -- Description is the field for detail.
-	MaxTitleBytes       = 500
+	// is meant to be a short label, not a paragraph -- Description is the field for detail. It is
+	// not as small as "one line" first suggested, though: the real OWASP ASVS 5.0.0 release (task
+	// 9.3, tools/asvs-import) has no separate short-title field at all, only one requirement
+	// sentence per entry, the longest of which is 620 bytes -- so this has to accommodate a real
+	// official source's own only available title text, not an idealised one-line label.
+	MaxTitleBytes       = 1000
 	MaxDescriptionBytes = content.DefaultMaxFieldBytes
 )
 
