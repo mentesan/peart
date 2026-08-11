@@ -3,6 +3,18 @@
   "class.observation": "Observation",
   "class.vulnerability": "Vulnerability",
 
+  "clientList.activeLabel": "Active",
+  "clientList.createButton": "Create client",
+  "clientList.createHeading": "New client",
+  "clientList.displayNameLabel": "Display name",
+  "clientList.empty": "No client found.",
+  "clientList.heading": "Clients",
+  "clientList.inactiveLabel": "Inactive",
+  "clientList.legalNameLabel": "Legal name",
+  "clientList.loadError": "Could not load clients.",
+  "clientList.loading": "Loading clients...",
+  "clientList.notesLabel": "Notes",
+
   "common.allFeminine": "All",
   "common.allMasculine": "All",
   "common.apply": "Apply",
@@ -169,7 +181,15 @@
   "login.totpCodeLabel": "Authenticator app code",
   "login.totpHeading": "Verification code",
 
+  "nav.clients": "Clients",
+  "nav.components": "Components",
+  "nav.panel": "Panel",
+
+  "panel.clientLabel": "Client",
   "panel.coverageLink": "Coverage",
+  "panel.createEngagementButton": "Create engagement",
+  "panel.createEngagementHeading": "New engagement",
+  "panel.createEngagementNoClients": "Create a client first before starting an engagement.",
   "panel.heading": "Engagements",
 
   "publication.draft": "Draft",

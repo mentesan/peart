@@ -80,6 +80,15 @@ func TestLocaleCatalogsServedFromRealFS(t *testing.T) {
 // would or would not have caught.
 var inlineHandlerAttr = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
 
+// shellPages is every HTML file web.FS embeds, one per route (task 8.1). Kept in one place so the
+// two drift checks below -- inline scripts/handlers and the hand-typed import map -- always cover
+// the same set, rather than each accumulating its own list that silently falls behind as new pages
+// are added.
+var shellPages = []string{
+	"index.html", "login.html", "enroll.html", "components.html",
+	"findings.html", "finding.html", "coverage.html", "clients.html",
+}
+
 // TestShellHTMLHasNoInlineScriptsOrHandlers checks the embedded source directly: no bare inline
 // <script> tag and no inline event handler attribute anywhere, the two things docs/adr/0014's own
 // task text names by name ("nenhum manipulador de evento inline, nenhum <script> embutido"). Task
@@ -88,7 +97,7 @@ var inlineHandlerAttr = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
 // same shape every other page under web/ already uses -- so this only refuses a *bare*
 // <script>...</script>, mirroring web/portal's own TestNoPageHasInlineScriptsOrHandlers.
 func TestShellHTMLHasNoInlineScriptsOrHandlers(t *testing.T) {
-	for _, name := range []string{"index.html", "login.html", "enroll.html"} {
+	for _, name := range shellPages {
 		t.Run(name, func(t *testing.T) {
 			raw, err := web.FS.ReadFile(name)
 			if err != nil {
@@ -110,16 +119,14 @@ func TestShellHTMLHasNoInlineScriptsOrHandlers(t *testing.T) {
 }
 
 // TestShellPageImportMapMatchesCanonical is TestComponentsPageImportMapMatchesCanonical's own drift
-// check, applied to every page under web/ that carries its own hand-typed copy of the import map
-// (index.html since task 9.20, login.html since task 9.21, enroll.html since task 9.22) rather than
-// just components.html: a static file cannot reference web.ImportMapJSON directly, so a copy that
-// departs from it even by one missing entry -- task 9.21's own real bug, caught by this test after
-// the fact: login.html was first written with web/portal's shorter import map, not this surface's
-// own longer one, which silently blocked every module on the page under CSP -- breaks under this
-// surface's own CSP hash, computed from ImportMapScriptContent, the only thing this test compares
-// each page's copy against.
+// check, applied to every page listed in shellPages: a static file cannot reference web.ImportMapJSON
+// directly, so a copy that departs from it even by one missing entry -- task 9.21's own real bug,
+// caught by this test after the fact: login.html was first written with web/portal's shorter import
+// map, not this surface's own longer one, which silently blocked every module on the page under CSP
+// -- breaks under this surface's own CSP hash, computed from ImportMapScriptContent, the only thing
+// this test compares each page's copy against.
 func TestShellPageImportMapMatchesCanonical(t *testing.T) {
-	for _, name := range []string{"index.html", "login.html", "enroll.html"} {
+	for _, name := range shellPages {
 		t.Run(name, func(t *testing.T) {
 			raw, err := web.FS.ReadFile(name)
 			if err != nil {

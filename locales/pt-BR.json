@@ -3,6 +3,18 @@
   "class.observation": "Observação",
   "class.vulnerability": "Vulnerabilidade",
 
+  "clientList.activeLabel": "Ativo",
+  "clientList.createButton": "Criar cliente",
+  "clientList.createHeading": "Novo cliente",
+  "clientList.displayNameLabel": "Nome de exibição",
+  "clientList.empty": "Nenhum cliente encontrado.",
+  "clientList.heading": "Clientes",
+  "clientList.inactiveLabel": "Inativo",
+  "clientList.legalNameLabel": "Razão social",
+  "clientList.loadError": "Não foi possível carregar os clientes.",
+  "clientList.loading": "Carregando clientes...",
+  "clientList.notesLabel": "Observações",
+
   "common.allFeminine": "Todas",
   "common.allMasculine": "Todos",
   "common.apply": "Aplicar",
@@ -169,7 +181,15 @@
   "login.totpCodeLabel": "Código do aplicativo autenticador",
   "login.totpHeading": "Código de verificação",
 
+  "nav.clients": "Clientes",
+  "nav.components": "Componentes",
+  "nav.panel": "Painel",
+
+  "panel.clientLabel": "Cliente",
   "panel.coverageLink": "Cobertura",
+  "panel.createEngagementButton": "Criar engajamento",
+  "panel.createEngagementHeading": "Novo engajamento",
+  "panel.createEngagementNoClients": "Crie um cliente antes de iniciar um engajamento.",
   "panel.heading": "Engajamentos",
 
   "publication.draft": "Rascunho",

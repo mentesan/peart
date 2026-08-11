@@ -1409,6 +1409,58 @@ Contexto: `internal/auth/account.go`, `internal/httpapi/auth.go`, `api/openapi.y
 
 ---
 
+## Fase 10: administração pela interface
+
+### 10.1 Menu de navegação e cadastro de cliente/engajamento
+
+Contexto: `web/index.html`, `web/js/components/engagement-panel.js`, `web/js/components/header-identity.js`,
+`web/js/api.js`, `internal/httpapi/engagement.go`, `internal/httpapi/webui.go`, `web/embed.go`
+
+> Tarefa 10.1 do plano. `POST /clients` e `POST /engagements` já existem, testados, registrados em
+> `internal/httpapi/engagement.go`, e `web/js/api.js` já expõe `createClient`/`createEngagement`;
+> falta a interface. `PeartEngagementPanel` (tarefa 9.21) só lista o que já existe -- nenhuma tela
+> cria um cliente ou um engajamento, e não existe menu persistente ligando as páginas que já
+> existem (`findings.html`, `coverage.html`, `components.html`), lacuna que o próprio prompt da
+> tarefa 9.21 já previa e que a implementação daquela tarefa não fechou.
+>
+> Um componente de menu (`<peart-nav>`, mirando `PeartHeaderIdentity`'s próprio padrão de guarda de
+> sessão) entra em toda página autenticada -- `index.html`, `findings.html`, `finding.html`,
+> `coverage.html`, `components.html` e a nova `web/clients.html` -- cada uma recebendo o mesmo
+> `<script type="module" src="/js/components/nav-menu.js">`, o mesmo padrão de `web/embed.go` já
+> usa para `login.html`/`enroll.html`. Um item de menu sem página real por trás não deve existir;
+> uma página sem item de menu também não.
+>
+> `web/clients.html` lista clientes e cria um novo (`display_name`, `legal_name`); um formulário de
+> criação de engajamento -- inline no painel, ou uma segunda tela, decida pelo que ficar mais
+> simples -- exige escolher um cliente já cadastrado (`GET /clients` para popular o seletor) antes
+> de chamar `createEngagement`. Depois de criado, o painel deve mostrar o engajamento novo sem
+> recarregar a página manualmente.
+
+### 10.2 Gestão de usuários
+
+Contexto: `internal/httpapi/users.go`, `api/openapi.yaml`, `web/js/api.js`, `web/enroll.html`,
+`web/js/components/nav-menu.js` (tarefa 10.1)
+
+> Tarefa 10.2 do plano, depende da 10.1 só para herdar o item de menu que leva à tela nova.
+> `POST /users`, `GET /users`, `POST /users/{userId}/password-reset` e o reset de TOTP já existem em
+> `internal/httpapi/users.go`, testados; falta a interface.
+>
+> Três respostas hoje carregam só o token cru sob um nome de campo que promete URL:
+> `createUserHandler` e `resetTOTPHandler` devolvem `enrolment_url`, `resetPasswordHandler` devolve
+> `reset_url` -- corrija os três nomes em `api/openapi.yaml` e nos handlers (`enrolment_token`,
+> `reset_token`) em vez de propagar o nome errado para a tela nova; a tela mesma é quem monta o link
+> completo (`${location.origin}/enroll.html?token=...`), já que o servidor não sabe sua própria URL
+> pública por trás de um proxy reverso.
+>
+> `web/users.html` lista usuários (`GET /users`), convida um novo (email, nome, papel -- admin ou
+> pentester) mostrando o link de `enroll.html` pronto para copiar, e por usuário já existente expõe
+> os dois resets (`POST /users/{userId}/password-reset` e o de TOTP) cada um gerando seu próprio
+> link da mesma forma. Nenhum desses links é reexibido depois de fechada a tela: se perdido, é um
+> novo reset, não uma segunda exibição do mesmo token -- o mesmo motivo pelo qual os códigos de
+> recuperação da tarefa 9.20 só aparecem uma vez.
+
+---
+
 ## Quando o agente propuser algo diferente do plano
 
 Avalie a proposta pelo mérito. Este plano foi escrito antes do código existir, e a implementação

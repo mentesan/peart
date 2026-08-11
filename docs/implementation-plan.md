@@ -291,6 +291,29 @@ seed de nenhuma migration.
 
 ---
 
+## Fase 10: administração pela interface
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 10.1 | Menu de navegação e cadastro de cliente/engajamento | `web/js/components/nav-menu.js`, `web/clients.html`, componente de criação de engajamento | Menu presente e navegável em toda página autenticada; cliente e engajamento criados pela interface aparecem no painel sem tocar a API diretamente |
+| 10.2 | Gestão de usuários | `web/users.html` | Convite gera link de `enroll.html` pronto para copiar; reset de senha e de TOTP disponíveis por usuário a partir da lista |
+
+A Fase 10 existe porque um teste real de ponta a ponta pela interface -- criar um cliente, um
+engajamento, convidar uma segunda conta -- não tinha caminho nenhum fora de `make seed` ou chamada
+direta à API, mesmo com toda a camada HTTP já pronta e testada (`POST /clients`, `POST
+/engagements`, `POST /users`, reset de senha e de TOTP em `internal/httpapi/users.go`). O próprio
+prompt da tarefa 9.21, em `docs/prompts.md`, já previa isso -- "com sessão, populate `<nav
+class="app-nav">` com links reais para as páginas que já existem" -- mas o que foi construído
+(`PeartEngagementPanel`) só ligou `findings.html`/`coverage.html` por engajamento específico, sem
+menu persistente e sem tela nenhuma para criar o que aparece no painel. A 10.1 fecha essa lacuna
+de uma vez, entregando o menu junto com o primeiro par de páginas que justificam sua existência,
+em vez de uma tarefa abstrata de menu sem destino. A 10.2 depende da 10.1 só para herdar o item de
+menu que a leva; é o mesmo mecanismo de token que a 9.22 já sabe resgatar, faltando apenas quem o
+gera pela interface -- hoje só existe via `POST /users` chamado direto, cuja resposta
+(`enrolment_url`) é hoje só o token cru, não uma URL, um nome que a 10.2 deve corrigir ao consumi-lo.
+
+---
+
 ## Marcos
 
 | Marco | Alcançado quando | Fases |
@@ -299,7 +322,7 @@ seed de nenhuma migration.
 | M2: primeira fatia vertical | Criar, publicar e ler um achado pela API | 3 a 5 |
 | M3: cliente enxerga | Portal exibindo achado publicado com rendition | 6, 8 (8.11 a 8.14) |
 | M4: relatório sai | PDF, XLSX e kit gerados a partir de perfil | 7 |
-| M5: utilizável | Engajamento real de ponta a ponta pela interface | 8 a 9 |
+| M5: utilizável | Engajamento real de ponta a ponta pela interface | 8 a 10 |
 
 ---
 

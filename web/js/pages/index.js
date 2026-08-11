@@ -6,12 +6,13 @@ import * as api from "/js/api.js";
 // once bootstrapStatus answers -- render the setup form here instead of whatever this shell would
 // otherwise show.
 //
-// Once an administrator exists, task 9.21 takes over: <peart-header-identity> is mounted only now,
-// never unconditionally in index.html's own markup, because its own redirect-to-/login.html on no
-// session would otherwise fire during the first-boot flow above, which has no session to check yet
-// by design. <peart-engagement-panel> is what actually proves a session is valid -- its own
-// GET /engagements call 401s exactly when header-identity's GET /auth/session already would have,
-// so the panel's real content only ever appears once both agree the caller is signed in.
+// Once an administrator exists, task 9.21 takes over: <peart-header-identity> (and, since task
+// 10.1, <peart-nav> alongside it) is mounted only now, never unconditionally in index.html's own
+// markup, because its own redirect-to-/login.html on no session would otherwise fire during the
+// first-boot flow above, which has no session to check yet by design. <peart-engagement-panel> is
+// what actually proves a session is valid -- its own GET /engagements call 401s exactly when
+// header-identity's GET /auth/session already would have, so the panel's real content only ever
+// appears once both agree the caller is signed in.
 async function boot() {
   let status;
   try {
@@ -21,8 +22,8 @@ async function boot() {
   }
 
   const content = document.querySelector(".app-content");
-  const header = document.querySelector(".app-header");
-  if (!content || !header) return;
+  const headerRight = document.querySelector(".app-header-right");
+  if (!content || !headerRight) return;
 
   if (!status.admin_exists) {
     await import("/js/components/admin-setup.js");
@@ -30,8 +31,11 @@ async function boot() {
     return;
   }
 
+  await import("/js/components/nav-menu.js");
+  headerRight.appendChild(document.createElement("peart-nav"));
+
   await import("/js/components/header-identity.js");
-  header.appendChild(document.createElement("peart-header-identity"));
+  headerRight.appendChild(document.createElement("peart-header-identity"));
 
   await import("/js/components/engagement-panel.js");
   content.appendChild(document.createElement("peart-engagement-panel"));

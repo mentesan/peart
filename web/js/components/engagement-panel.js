@@ -17,11 +17,23 @@ import "./list-state.js";
  * static HTML already names in a hardcoded <h2>, but index.html now serves two entirely different
  * screens (the first-boot setup form, task 9.20, or this panel), so neither one can hardcode a
  * heading the static shell would show unconditionally.
+ *
+ * Task 10.1 adds the other half of "criar um engajamento pela interface": POST /engagements is
+ * AdminOnly(), same as POST /clients, so this element fetches its own session (the same
+ * self-gating pattern PeartClientList uses) to decide whether to render the create form at all,
+ * and loads the client list POST /engagements' own client_id needs a picker for. A pentester
+ * session still sees the same list this always rendered, unchanged.
  */
 export class PeartEngagementPanel extends BaseElement {
   static properties = {
     _status: { state: true },
     _items: { state: true },
+    _isAdmin: { state: true },
+    _clients: { state: true },
+    _clientId: { state: true },
+    _title: { state: true },
+    _creating: { state: true },
+    _createError: { state: true },
   };
 
   constructor() {
@@ -29,10 +41,28 @@ export class PeartEngagementPanel extends BaseElement {
     this._status = "loading";
     /** @type {Array<import("../api.js").Engagement>} */
     this._items = [];
+    this._isAdmin = false;
+    /** @type {Array<import("../api.js").Client>} */
+    this._clients = [];
+    this._clientId = "";
+    this._title = "";
+    this._creating = false;
+    this._createError = "";
   }
 
   async connectedCallback() {
     await super.connectedCallback();
+    try {
+      const session = await api.getSession();
+      this._isAdmin = session.role === "admin";
+      if (this._isAdmin) {
+        this._clients = await api.collectAllPages(api.listClients());
+        this._clientId = this._clients[0]?.id ?? "";
+      }
+    } catch {
+      // No session at all: PeartHeaderIdentity's own guard is what redirects to /login.html: this
+      // element just leaves the create form hidden, the same as a pentester session would.
+    }
     this._load();
   }
 
@@ -46,9 +76,26 @@ export class PeartEngagementPanel extends BaseElement {
     }
   }
 
+  /** @param {SubmitEvent} event */
+  async _submitCreate(event) {
+    event.preventDefault();
+    this._createError = "";
+    this._creating = true;
+    try {
+      await api.createEngagement({ client_id: this._clientId, title: this._title });
+      this._title = "";
+      await this._load();
+    } catch (err) {
+      this._createError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._creating = false;
+    }
+  }
+
   render() {
     return html`
       <h2>${this.t("panel.heading")}</h2>
+      ${this._isAdmin ? this._renderCreateForm() : ""}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("engagementList.loading")}></peart-list-state>`
         : ""}
@@ -63,6 +110,39 @@ export class PeartEngagementPanel extends BaseElement {
         ? html`<peart-list-state state="empty" message=${this.t("engagementList.empty")}></peart-list-state>`
         : ""}
       ${this._status === "ready" ? this._renderTable() : ""}
+    `;
+  }
+
+  _renderCreateForm() {
+    if (this._clients.length === 0) {
+      return html`<p>${this.t("panel.createEngagementNoClients")}</p>`;
+    }
+    return html`
+      <form @submit=${this._submitCreate}>
+        <h3>${this.t("panel.createEngagementHeading")}</h3>
+        ${this._createError ? html`<p class="peart-setup-error">${this._createError}</p>` : ""}
+        <div class="peart-field">
+          <label for="engagement-client">${this.t("panel.clientLabel")}</label>
+          <select
+            id="engagement-client" name="client_id" required
+            .value=${this._clientId}
+            @change=${(/** @type {Event} */ e) => { this._clientId = /** @type {HTMLSelectElement} */ (e.target).value; }}
+          >
+            ${this._clients.map((c) => html`<option value=${c.id}>${c.display_name}</option>`)}
+          </select>
+        </div>
+        <div class="peart-field">
+          <label for="engagement-title">${this.t("field.title")}</label>
+          <input
+            id="engagement-title" name="title" type="text" required
+            .value=${this._title}
+            @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
+          >
+        </div>
+        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
+          ${this.t("panel.createEngagementButton")}
+        </button>
+      </form>
     `;
   }
 

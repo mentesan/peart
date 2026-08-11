@@ -18,6 +18,7 @@ body {
 .app-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-6);
   padding: var(--space-4) var(--space-6);
   background: var(--color-brand);
@@ -30,18 +31,47 @@ body {
   font-weight: 600;
 }
 
+.app-header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.app-header-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--font-size-sm);
+}
+
 .app-nav {
   display: flex;
   gap: var(--space-4);
 }
 
-.app-nav a {
+.app-nav a,
+.app-header-identity a,
+.app-header-identity button {
   color: var(--color-text-on-brand);
   text-decoration: none;
+  background: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.app-nav a[aria-current="page"] {
+  font-weight: 600;
+  text-decoration: underline;
 }
 
 .app-nav a:hover,
-.app-nav a:focus-visible {
+.app-nav a:focus-visible,
+.app-header-identity a:hover,
+.app-header-identity a:focus-visible,
+.app-header-identity button:hover,
+.app-header-identity button:focus-visible {
   text-decoration: underline;
 }
 
