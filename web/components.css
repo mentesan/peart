@@ -502,3 +502,13 @@
   display: flex;
   gap: var(--space-2);
 }
+
+/* PeartEngagementPanel's per-row framework checklist (task 11.3). */
+.peart-framework-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+}

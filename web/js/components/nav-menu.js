@@ -33,6 +33,10 @@ import * as api from "../api.js";
  * clicking it directly would already produce, since components.html mounts this element with no
  * session guard of its own (findings.html, finding.html and coverage.html do not either, deliberately
  * left out of task 10.1's own scope -- see that commit).
+ *
+ * Task 11.3 adds "Metodologias" (web/methodologies.html) unconditionally, not behind _isAdmin: GET
+ * /frameworks is Authenticated(), not AdminOnly() -- any role may read the installation's own
+ * catalogue, only importing a new one is admin-only, which the page itself gates.
  */
 export class PeartNav extends BaseElement {
   static properties = {
@@ -61,6 +65,7 @@ export class PeartNav extends BaseElement {
       { href: "/", label: this.t("nav.panel") },
       { href: "/clients.html", label: this.t("nav.clients") },
       ...(this._isAdmin ? [{ href: "/users.html", label: this.t("nav.users") }] : []),
+      { href: "/methodologies.html", label: this.t("nav.methodologies") },
     ];
     return html`
       <nav class="app-nav">

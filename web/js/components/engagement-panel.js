@@ -28,6 +28,14 @@ import "./list-state.js";
  * no picker anywhere to set it from, on creation and afterwards: GET /users is AdminOnly() too, so
  * the lead picker loads alongside the client picker, behind the same _isAdmin gate, and a pentester
  * session sees the lead already assigned (or "—") as plain text, never an editable control.
+ *
+ * Task 11.3 adds linking a framework to an engagement (PUT /engagements/{id}/frameworks, task 9.15:
+ * adopted through a real route stays immutable). Unlike the client and lead pickers, GET /frameworks
+ * is Authenticated(), not AdminOnly() -- any role may see the installation's own catalogue -- so
+ * _allFrameworks loads unconditionally, outside the _isAdmin block; only the PUT itself, and
+ * therefore the checkbox form this expands into per row, is admin-only. Importing a new framework
+ * into the catalogue is task 11.3's other half, web/methodologies.html (PeartFrameworkList); this
+ * element only ever picks from what that page already lists.
  */
 export class PeartEngagementPanel extends BaseElement {
   static properties = {
@@ -42,6 +50,12 @@ export class PeartEngagementPanel extends BaseElement {
     _creating: { state: true },
     _createError: { state: true },
     _leadUpdateError: { state: true },
+    _allFrameworks: { state: true },
+    _expandedEngagementId: { state: true },
+    _expandedFrameworkIds: { state: true },
+    _frameworksLoading: { state: true },
+    _frameworksSaving: { state: true },
+    _frameworksError: { state: true },
   };
 
   constructor() {
@@ -60,6 +74,14 @@ export class PeartEngagementPanel extends BaseElement {
     this._creating = false;
     this._createError = "";
     this._leadUpdateError = "";
+    /** @type {Array<import("../api.js").Framework>} */
+    this._allFrameworks = [];
+    this._expandedEngagementId = "";
+    /** @type {Set<string>} */
+    this._expandedFrameworkIds = new Set();
+    this._frameworksLoading = false;
+    this._frameworksSaving = false;
+    this._frameworksError = "";
   }
 
   async connectedCallback() {
@@ -72,6 +94,7 @@ export class PeartEngagementPanel extends BaseElement {
         this._clientId = this._clients[0]?.id ?? "";
         this._users = await api.collectAllPages(api.listUsers());
       }
+      this._allFrameworks = await api.collectAllPages(api.listFrameworks());
     } catch {
       // No session at all: PeartHeaderIdentity's own guard is what redirects to /login.html: this
       // element just leaves the create form hidden, the same as a pentester session would.
@@ -127,6 +150,53 @@ export class PeartEngagementPanel extends BaseElement {
   _userDisplayName(userId) {
     if (!userId) return "—";
     return this._users.find((u) => u.id === userId)?.display_name ?? "—";
+  }
+
+  // Setting _expandedEngagementId alone would already make _renderFrameworksRow's own checklist
+  // visible -- it only depends on _allFrameworks, loaded once up front -- before this async fetch
+  // has told it which ones are actually adopted. A click landing in that window would check a box
+  // the fetch's own completion then silently overwrites wholesale (a fresh Set, discarding
+  // whatever the user just did), the instant it resolves. _frameworksLoading keeps the checklist
+  // itself out of the DOM until there is real data for it to reflect.
+  /** @param {string} engagementId */
+  async _toggleFrameworks(engagementId) {
+    if (this._expandedEngagementId === engagementId) {
+      this._expandedEngagementId = "";
+      return;
+    }
+    this._frameworksError = "";
+    this._expandedEngagementId = engagementId;
+    this._frameworksLoading = true;
+    try {
+      const adopted = await api.listEngagementFrameworks(engagementId);
+      this._expandedFrameworkIds = new Set(adopted.map((f) => f.id));
+    } catch (err) {
+      this._frameworksError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._frameworksLoading = false;
+    }
+  }
+
+  /** @param {string} frameworkId @param {boolean} checked */
+  _toggleFrameworkChecked(frameworkId, checked) {
+    const next = new Set(this._expandedFrameworkIds);
+    if (checked) next.add(frameworkId);
+    else next.delete(frameworkId);
+    this._expandedFrameworkIds = next;
+  }
+
+  /** @param {string} engagementId */
+  async _saveFrameworks(engagementId) {
+    this._frameworksError = "";
+    this._frameworksSaving = true;
+    try {
+      await api.replaceEngagementFrameworks(engagementId, Array.from(this._expandedFrameworkIds));
+      this._expandedEngagementId = "";
+    } catch (err) {
+      this._frameworksError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._frameworksSaving = false;
+    }
   }
 
   render() {
@@ -211,42 +281,104 @@ export class PeartEngagementPanel extends BaseElement {
             <th>${this.t("field.title")}</th>
             <th>${this.t("common.status")}</th>
             <th>${this.t("panel.leadLabel")}</th>
+            <th>${this.t("panel.frameworksLabel")}</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
-          ${this._items.map(
-            (e) => html`
-              <tr>
-                <td>${e.code}</td>
-                <td>${e.title}</td>
-                <td>${e.status}</td>
-                <td>
-                  ${this._isAdmin
-                    ? html`
-                        <select
-                          aria-label=${this.t("panel.leadLabel")}
-                          @change=${(/** @type {Event} */ ev) =>
-                            this._changeLead(e.id, /** @type {HTMLSelectElement} */ (ev.target).value)}
-                        >
-                          ${!e.lead_user_id
-                            ? html`<option value="" selected>${this.t("panel.leadUnassigned")}</option>`
-                            : ""}
-                          ${this._users.map((u) => this._renderLeadOption(u, e.lead_user_id))}
-                        </select>
-                      `
-                    : this._userDisplayName(e.lead_user_id)}
-                </td>
-                <td>
-                  <a href="/findings.html?engagement=${encodeURIComponent(e.id)}">${this.t("common.findings")}</a>
-                  ·
-                  <a href="/coverage.html?engagement=${encodeURIComponent(e.id)}">${this.t("panel.coverageLink")}</a>
-                </td>
-              </tr>
-            `,
-          )}
+          ${this._items.map((e) => this._renderEngagementRows(e))}
         </tbody>
       </table>
+    `;
+  }
+
+  /** @param {import("../api.js").Engagement} e */
+  _renderEngagementRows(e) {
+    return html`
+      <tr>
+        <td>${e.code}</td>
+        <td>${e.title}</td>
+        <td>${e.status}</td>
+        <td>
+          ${this._isAdmin
+            ? html`
+                <select
+                  aria-label=${this.t("panel.leadLabel")}
+                  @change=${(/** @type {Event} */ ev) =>
+                    this._changeLead(e.id, /** @type {HTMLSelectElement} */ (ev.target).value)}
+                >
+                  ${!e.lead_user_id ? html`<option value="" selected>${this.t("panel.leadUnassigned")}</option>` : ""}
+                  ${this._users.map((u) => this._renderLeadOption(u, e.lead_user_id))}
+                </select>
+              `
+            : this._userDisplayName(e.lead_user_id)}
+        </td>
+        <td>
+          <button
+            class="peart-button peart-button--secondary" type="button"
+            @click=${() => this._toggleFrameworks(e.id)}
+          >
+            ${this.t("panel.frameworksToggle")}
+          </button>
+        </td>
+        <td>
+          <a href="/findings.html?engagement=${encodeURIComponent(e.id)}">${this.t("common.findings")}</a>
+          ·
+          <a href="/coverage.html?engagement=${encodeURIComponent(e.id)}">${this.t("panel.coverageLink")}</a>
+        </td>
+      </tr>
+      ${this._expandedEngagementId === e.id ? this._renderFrameworksRow(e.id) : ""}
+    `;
+  }
+
+  /** @param {string} engagementId */
+  _renderFrameworksRow(engagementId) {
+    return html`
+      <tr>
+        <td colspan="6">
+          ${this._frameworksError ? html`<p class="peart-setup-error">${this._frameworksError}</p>` : ""}
+          ${this._frameworksLoading
+            ? html`<p>${this.t("panel.frameworksLoading")}</p>`
+            : this._allFrameworks.length === 0
+            ? html`<p>${this.t("panel.frameworksEmpty")}</p>`
+            : html`
+                <ul class="peart-framework-checklist">
+                  ${this._allFrameworks.map((f) => this._renderFrameworkOption(f))}
+                </ul>
+                ${this._isAdmin
+                  ? html`
+                      <button
+                        class="peart-button peart-button--primary" type="button"
+                        ?disabled=${this._frameworksSaving}
+                        @click=${() => this._saveFrameworks(engagementId)}
+                      >
+                        ${this.t("common.save")}
+                      </button>
+                    `
+                  : ""}
+              `}
+        </td>
+      </tr>
+    `;
+  }
+
+  /** @param {import("../api.js").Framework} f */
+  _renderFrameworkOption(f) {
+    const checked = this._expandedFrameworkIds.has(f.id);
+    if (!this._isAdmin) {
+      return checked ? html`<li>${f.name} (${f.version})</li>` : "";
+    }
+    return html`
+      <li>
+        <label>
+          <input
+            type="checkbox" .checked=${checked}
+            @change=${(/** @type {Event} */ ev) =>
+              this._toggleFrameworkChecked(f.id, /** @type {HTMLInputElement} */ (ev.target).checked)}
+          >
+          ${f.name} (${f.version})
+        </label>
+      </li>
     `;
   }
 }
