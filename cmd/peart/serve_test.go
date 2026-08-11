@@ -54,7 +54,8 @@ func testConfig(t *testing.T, dbPath string) config.Config {
 	return config.Config{
 		DBPath: dbPath, MasterKeyPath: filepath.Join(t.TempDir(), "master.key"),
 		EvidenceRoot: t.TempDir(), RenditionRoot: t.TempDir(), ReportRoot: t.TempDir(), LogoRoot: t.TempDir(),
-		Internal: config.SurfaceConfig{ListenAddr: "127.0.0.1:0"}, Portal: config.SurfaceConfig{ListenAddr: "127.0.0.1:0"},
+		AvatarRoot: t.TempDir(),
+		Internal:   config.SurfaceConfig{ListenAddr: "127.0.0.1:0"}, Portal: config.SurfaceConfig{ListenAddr: "127.0.0.1:0"},
 		TLS: false, AcceptInsecureHTTP: true,
 		Render: config.RenderConfig{
 			BaseURL: fakeRenderSidecar(t), Token: "test-token", WorkRoot: t.TempDir(), Timeout: "5s",

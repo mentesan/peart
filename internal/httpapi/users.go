@@ -43,6 +43,7 @@ type userResponse struct {
 	DisplayName string  `json:"display_name"`
 	Locale      string  `json:"locale"`
 	TOTPEnabled bool    `json:"totp_enabled"`
+	HasAvatar   bool    `json:"has_avatar"`
 	IsActive    bool    `json:"is_active"`
 	LastLoginAt *string `json:"last_login_at"`
 	CreatedAt   string  `json:"created_at"`
@@ -58,7 +59,7 @@ func newUserResponse(a auth.Account) userResponse {
 	return userResponse{
 		ID: a.ID, Kind: "internal", Role: &role, ClientID: nil,
 		Email: a.Email, DisplayName: a.DisplayName, Locale: a.Locale,
-		TOTPEnabled: a.TOTPEnabled, IsActive: a.IsActive,
+		TOTPEnabled: a.TOTPEnabled, HasAvatar: a.AvatarPath != nil, IsActive: a.IsActive,
 		LastLoginAt: lastLoginAt, CreatedAt: a.CreatedAt.Format(time.RFC3339),
 	}
 }

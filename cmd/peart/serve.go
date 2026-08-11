@@ -185,6 +185,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 	httpapi.RegisterFrameworkRoutes(apiRouter, st)
 	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, cfg.EvidenceRoot, cfg.RenditionRoot, evidence.DefaultLimits)
 	httpapi.RegisterUserRoutes(apiRouter, st)
+	httpapi.RegisterUserAvatarRoutes(apiRouter, st, cfg.AvatarRoot, evidence.DefaultLimits)
 	httpapi.RegisterClientLogoRoutes(apiRouter, st, cfg.LogoRoot, evidence.DefaultLimits)
 	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue, cfg.ReportRoot)
 	httpapi.RegisterReportProfileRoutes(apiRouter, st)

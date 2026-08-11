@@ -18,6 +18,7 @@ evidence_root: /var/lib/peart/evidence
 rendition_root: /var/lib/peart/renditions
 report_root: /var/lib/peart/reports
 logo_root: /var/lib/peart/logos
+avatar_root: /var/lib/peart/avatars
 internal:
   listen_addr: ":8080"
 portal:
@@ -123,6 +124,7 @@ func TestValidateRequiredFields(t *testing.T) {
 		{"rendition_root", func(c *Config) { c.RenditionRoot = "" }},
 		{"report_root", func(c *Config) { c.ReportRoot = "" }},
 		{"logo_root", func(c *Config) { c.LogoRoot = "" }},
+		{"avatar_root", func(c *Config) { c.AvatarRoot = "" }},
 		{"internal.listen_addr", func(c *Config) { c.Internal.ListenAddr = "" }},
 		{"portal.listen_addr", func(c *Config) { c.Portal.ListenAddr = "" }},
 		{"render.base_url", func(c *Config) { c.Render.BaseURL = "" }},
@@ -182,6 +184,7 @@ func TestValidatePortalStillRequiresNonRenderFields(t *testing.T) {
 		{"rendition_root", func(c *Config) { c.RenditionRoot = "" }},
 		{"report_root", func(c *Config) { c.ReportRoot = "" }},
 		{"logo_root", func(c *Config) { c.LogoRoot = "" }},
+		{"avatar_root", func(c *Config) { c.AvatarRoot = "" }},
 		{"internal.listen_addr", func(c *Config) { c.Internal.ListenAddr = "" }},
 		{"portal.listen_addr", func(c *Config) { c.Portal.ListenAddr = "" }},
 	}

@@ -286,6 +286,8 @@
   "testType.grayBox": "Caixa cinza",
   "testType.whiteBox": "Caixa branca",
 
+  "userList.avatarRemoveButton": "Remover avatar",
+  "userList.avatarUploadButton": "Enviar avatar",
   "userList.clientLabel": "Cliente",
   "userList.copied": "Copiado",
   "userList.copyButton": "Copiar link",

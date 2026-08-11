@@ -286,6 +286,8 @@
   "testType.grayBox": "Gray box",
   "testType.whiteBox": "White box",
 
+  "userList.avatarRemoveButton": "Remove avatar",
+  "userList.avatarUploadButton": "Upload avatar",
   "userList.clientLabel": "Client",
   "userList.copied": "Copied",
   "userList.copyButton": "Copy link",

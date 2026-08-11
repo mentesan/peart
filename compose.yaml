@@ -37,6 +37,7 @@ services:
       - renditions:/var/lib/peart/renditions
       - reports:/var/lib/peart/reports
       - logos:/var/lib/peart/logos
+      - avatars:/var/lib/peart/avatars
       - work:/work
       # The master key lives outside the data volume so that it never lands in a backup of it.
       # Not :ro: internal/crypto.EnsureMasterIdentity generates and writes this file itself on
@@ -134,4 +135,5 @@ volumes:
   renditions:
   reports:
   logos:
+  avatars:
   work:

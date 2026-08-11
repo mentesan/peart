@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/httpapi"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/locales"
@@ -33,11 +34,12 @@ const loginTestPassword = "correct horse battery staple"
 
 // newLoginTestServer is newBootstrapTestServer's own sibling: a real server, WebUI and Auth routes
 // both real, plus EngagementRoutes (task 9.21's own panel needs GET /engagements to show anything),
-// UserRoutes (task 10.2's own user management needs GET/POST /users), FrameworkRoutes (task 11.3's
-// own methodology screens) and LibraryRoutes (task 11.4's own library screen), seeded with one
-// already-active administrator and one engagement -- the state task 9.20's own bootstrap flow
-// leaves an installation in once it has actually been used, which is exactly what task 9.21 (login
-// for an account that already exists) needs to test against.
+// UserRoutes and UserAvatarRoutes (task 10.2's own user management needs GET/POST /users, task
+// 11.6 adds the avatar sub-routes), FrameworkRoutes (task 11.3's own methodology screens) and
+// LibraryRoutes (task 11.4's own library screen), seeded with one already-active administrator and
+// one engagement -- the state task 9.20's own bootstrap flow leaves an installation in once it has
+// actually been used, which is exactly what task 9.21 (login for an account that already exists)
+// needs to test against.
 func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "peart.db")
@@ -104,6 +106,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, t.TempDir(), t.TempDir(), t.TempDir())
 	httpapi.RegisterUserRoutes(apiRouter, st)
+	httpapi.RegisterUserAvatarRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
 	httpapi.RegisterFrameworkRoutes(apiRouter, st)
 	httpapi.RegisterLibraryRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()

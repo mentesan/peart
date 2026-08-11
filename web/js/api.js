@@ -318,6 +318,7 @@ export async function collectAllPages(pager) {
  * @property {string} display_name
  * @property {string} locale
  * @property {boolean} totp_enabled Always true on an active internal account.
+ * @property {boolean} has_avatar Internal accounts only; see uploadUserAvatar/getUserAvatar.
  * @property {boolean} is_active
  * @property {?string} last_login_at
  * @property {string} created_at
@@ -924,6 +925,40 @@ export function issuePasswordReset(userId) {
  */
 export function resetUserTotp(userId) {
   return request("DELETE", `/users/${seg(userId)}/totp`);
+}
+
+/**
+ * Goes through the same ingest pipeline as a client logo (uploadClientLogo): magic byte detection,
+ * dimension check, re-encode and metadata stripping. Internal accounts only.
+ * @param {string} userId @param {File|Blob} file @returns {Promise<User>}
+ */
+export function uploadUserAvatar(userId, file) {
+  const form = new FormData();
+  form.append("file", file);
+  return request("PUT", `/users/${seg(userId)}/avatar`, { formData: form });
+}
+
+/** @param {string} userId @returns {Promise<{blob: Blob, contentType: string, filename: string}>} */
+export function getUserAvatar(userId) {
+  return requestBlob("GET", `/users/${seg(userId)}/avatar`);
+}
+
+/** @param {string} userId @returns {Promise<void>} */
+export function deleteUserAvatar(userId) {
+  return request("DELETE", `/users/${seg(userId)}/avatar`);
+}
+
+/**
+ * userAvatarURL returns the same URL getUserAvatar fetches, as a plain string, for a page that
+ * wants to hand a same-origin URL straight to an `<img src>` rather than fetch the bytes into a
+ * Blob itself -- the same reasoning evidenceContentURL's own doc comment gives: CSP's
+ * `img-src 'self'` (docs/security.md section 11) does not allow a `blob:` object URL, so pointing
+ * the `<img>` at this same-origin URL directly is what CSP's own 'self' already allows, cookie
+ * authentication included.
+ * @param {string} userId @returns {string}
+ */
+export function userAvatarURL(userId) {
+  return BASE_PATH + `/users/${seg(userId)}/avatar`;
 }
 
 // ---------------------------------------------------------------------------------------------

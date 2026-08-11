@@ -72,6 +72,13 @@ type Account struct {
 	Locale      string
 	IsActive    bool
 	TOTPEnabled bool
+	// AvatarPath and AvatarMime are set together, by SetAccountAvatar (task 11.6), and cleared
+	// together, by DeleteAccountAvatar: either both are nil (no avatar uploaded) or both are set
+	// (AvatarPath's file, on disk, is AvatarMime, detected at ingest -- see
+	// migrations/0008_user_avatar_mime.sql), the same either/or store.Client.LogoPath/LogoMime
+	// already establishes for a client logo.
+	AvatarPath  *string
+	AvatarMime  *string
 	CreatedAt   time.Time
 	LastLoginAt *time.Time
 }

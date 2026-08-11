@@ -300,6 +300,13 @@ logotipo não é cifrado com a chave da engagement: cliente não é escopo de en
 tem várias engagements, cada uma com sua própria chave, e o logotipo em si não é material sigiloso
 de pentest — é o mesmo tipo de dado que aparece na capa pública do relatório.
 
+**Avatar de usuário (`user_account.avatar_mime`, migração 0008).** `avatar_path` já estava
+reservado desde a migração 0001, mas nenhuma rota jamais leu ou escreveu essa coluna até a tarefa
+11.6, que reusa o mesmo padrão do logotipo do cliente ponto a ponto: mesmo pipeline de ingestão,
+mesma ausência de cifragem (não é material de engagement), e o mesmo motivo para uma coluna de
+mime separada — `avatar_mime` guarda o tipo detectado no upload, porque não há outro lugar para
+recuperá-lo sem re-inspecionar o arquivo a cada download.
+
 **Evidência.** O `CHECK` de XOR garante que toda evidência pertence a exatamente um achado ou a
 exatamente um reteste. `storage_path` é nome aleatório sem qualquer componente derivado do usuário;
 `original_filename` é metadado exibido e escapado, nunca usado para compor caminho.

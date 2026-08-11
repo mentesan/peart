@@ -18,6 +18,11 @@ import "./list-state.js";
  * Every route this element calls is AdminOnly() on the server; there is no separate client-side
  * role check before attempting to load, since a pentester session would simply see the load fail
  * (peart-list-state's own error state), the same degrade every other 403 in this codebase gets.
+ *
+ * Task 11.6 adds per-row avatar upload/removal (PUT/DELETE /users/{userId}/avatar), internal
+ * accounts only, and task 11.5 adds a kind: "client" branch to the invite form for a portal
+ * account, whose own raw enrolment token is shown instead of a built link -- see
+ * _setPendingPortalToken's own doc comment for why.
  */
 export class PeartUserList extends BaseElement {
   static properties = {
@@ -33,6 +38,8 @@ export class PeartUserList extends BaseElement {
     _inviteError: { state: true },
     _pendingLink: { state: true },
     _copied: { state: true },
+    _avatarError: { state: true },
+    _avatarBust: { state: true },
   };
 
   constructor() {
@@ -52,6 +59,11 @@ export class PeartUserList extends BaseElement {
     /** @type {{label: string, url: string, note?: string} | null} */
     this._pendingLink = null;
     this._copied = false;
+    this._avatarError = "";
+    // Bumped after every successful upload or removal, appended to the avatar <img>'s own src as a
+    // query parameter: userAvatarURL(userId) never changes for a given account, so the browser
+    // would otherwise keep painting its cached copy of the old file after a re-upload.
+    this._avatarBust = 0;
   }
 
   async connectedCallback() {
@@ -147,6 +159,35 @@ export class PeartUserList extends BaseElement {
       await this._load();
     } catch {
       this._pendingLink = null;
+    }
+  }
+
+  /** @param {string} userId @param {Event} event */
+  async _uploadAvatar(userId, event) {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+
+    this._avatarError = "";
+    try {
+      await api.uploadUserAvatar(userId, file);
+      this._avatarBust += 1;
+      await this._load();
+    } catch (err) {
+      this._avatarError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    }
+  }
+
+  /** @param {string} userId */
+  async _removeAvatar(userId) {
+    this._avatarError = "";
+    try {
+      await api.deleteUserAvatar(userId);
+      this._avatarBust += 1;
+      await this._load();
+    } catch (err) {
+      this._avatarError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
     }
   }
 
@@ -297,9 +338,11 @@ export class PeartUserList extends BaseElement {
 
   _renderTable() {
     return html`
+      ${this._avatarError ? html`<p class="peart-setup-error">${this._avatarError}</p>` : ""}
       <table class="peart-table">
         <thead>
           <tr>
+            <th></th>
             <th>${this.t("common.displayName")}</th>
             <th>${this.t("common.email")}</th>
             <th>${this.t("userList.roleLabel")}</th>
@@ -311,6 +354,7 @@ export class PeartUserList extends BaseElement {
           ${this._items.map(
             (u) => html`
               <tr>
+                <td>${this._renderAvatarCell(u)}</td>
                 <td>${u.display_name}</td>
                 <td>${u.email}</td>
                 <td>${u.role === "admin" ? this.t("userList.roleAdmin") : this.t("userList.rolePentester")}</td>
@@ -334,6 +378,39 @@ export class PeartUserList extends BaseElement {
           )}
         </tbody>
       </table>
+    `;
+  }
+
+  /** Avatar upload/remove for one roster row -- PUT/DELETE /users/{userId}/avatar (task 11.6),
+   * kind: "client" accounts never carry one (the route is internal-only, RegisterUserAvatarRoutes'
+   * own doc comment), so this renders nothing for those rows.
+   * @param {import("../api.js").User} u */
+  _renderAvatarCell(u) {
+    if (u.kind !== "internal") return "";
+    const inputId = `avatar-upload-${u.id}`;
+    return html`
+      ${u.has_avatar
+        ? html`<img
+            class="peart-avatar-thumb"
+            src="${api.userAvatarURL(u.id)}?v=${this._avatarBust}"
+            alt=""
+          >`
+        : ""}
+      <input
+        id=${inputId} type="file" accept="image/*" hidden
+        @change=${(/** @type {Event} */ e) => this._uploadAvatar(u.id, e)}
+      >
+      <label class="peart-button peart-button--secondary" for=${inputId}>${this.t("userList.avatarUploadButton")}</label>
+      ${u.has_avatar
+        ? html`
+            <button
+              class="peart-button peart-button--secondary" type="button"
+              @click=${() => this._removeAvatar(u.id)}
+            >
+              ${this.t("userList.avatarRemoveButton")}
+            </button>
+          `
+        : ""}
     `;
   }
 }

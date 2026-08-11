@@ -5,10 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/evidence"
 )
 
 // ErrEmailAlreadyExists means CreateInternalAccount was asked to create an account with an email
@@ -322,7 +325,8 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 	// See TestListAccountsReturnsOnlyInternalAccountsMostRecentFirst, which failed without this the
 	// first time it ran.
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, email, display_name, role, locale, is_active, totp_enabled, created_at, last_login_at
+		SELECT id, email, display_name, role, locale, is_active, totp_enabled, avatar_path, avatar_mime,
+		       created_at, last_login_at
 		FROM user_account
 		WHERE kind = 'internal'
 		ORDER BY created_at DESC, id DESC`)
@@ -340,7 +344,11 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 			createdAt   string
 			lastLoginAt sql.NullString
 		)
-		if err := rows.Scan(&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &a.TOTPEnabled, &createdAt, &lastLoginAt); err != nil {
+		err := rows.Scan(
+			&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &a.TOTPEnabled,
+			&a.AvatarPath, &a.AvatarMime, &createdAt, &lastLoginAt,
+		)
+		if err != nil {
 			return nil, fmt.Errorf("store: list accounts: %w", err)
 		}
 		a.Kind = "internal"
@@ -380,9 +388,13 @@ func (s *Store) GetAccount(ctx context.Context, userID string) (auth.Account, er
 		lastLoginAt sql.NullString
 	)
 	err := s.db.QueryRowContext(ctx, `
-		SELECT id, email, display_name, role, locale, is_active, totp_enabled, created_at, last_login_at
+		SELECT id, email, display_name, role, locale, is_active, totp_enabled, avatar_path, avatar_mime,
+		       created_at, last_login_at
 		FROM user_account WHERE id = ? AND kind = 'internal'`, userID,
-	).Scan(&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &a.TOTPEnabled, &createdAt, &lastLoginAt)
+	).Scan(
+		&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &a.TOTPEnabled,
+		&a.AvatarPath, &a.AvatarMime, &createdAt, &lastLoginAt,
+	)
 	if err != nil {
 		return auth.Account{}, fmt.Errorf("store: get account %s: %w", userID, wrapNotFound(err))
 	}
@@ -400,6 +412,102 @@ func (s *Store) GetAccount(ctx context.Context, userID string) (auth.Account, er
 		a.LastLoginAt = &t
 	}
 	return a, nil
+}
+
+// accountAvatarFilePath joins root and the storage path SetAccountAvatar assigns: a bare ULID, no
+// extension -- the same "random name, no user-derived component" discipline evidence storage and
+// clientLogoFilePath both already follow (docs/security.md section 5 step 7).
+func accountAvatarFilePath(root, storagePath string) string {
+	return filepath.Join(root, storagePath)
+}
+
+// SetAccountAvatar replaces the internal account identified by userID's avatar with ingested's
+// bytes -- already run through evidence.Ingest by the caller, so classified by magic bytes,
+// dimension checked and reencoded exactly as any other uploaded image would be -- and stores them
+// unencrypted under root, the same reasoning SetClientLogo's own doc comment gives for a client
+// logo: an avatar is not confidential pentest material, and an internal account has no engagement
+// data key to encrypt to in the first place. Any previous avatar file is removed only after the new
+// one is safely written and the database row updated, so a failed upload never leaves the account
+// without the avatar it had before.
+func (s *Store) SetAccountAvatar(ctx context.Context, userID string, ingested *evidence.Result, root string) (auth.Account, error) {
+	previous, err := s.GetAccount(ctx, userID)
+	if err != nil {
+		return auth.Account{}, fmt.Errorf("store: set avatar of account %s: %w", userID, err)
+	}
+
+	id := s.ids.NewULID(time.Now().UTC())
+	fullPath := accountAvatarFilePath(root, id)
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return auth.Account{}, fmt.Errorf("store: set avatar of account %s: create avatar directory: %w", userID, err)
+	}
+	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+		return auth.Account{}, fmt.Errorf("store: set avatar of account %s: write avatar file: %w", userID, err)
+	}
+
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE user_account SET avatar_path = ?, avatar_mime = ?, updated_at = ? WHERE id = ? AND kind = 'internal'`,
+		id, ingested.MIME, now, userID,
+	); err != nil {
+		_ = os.Remove(fullPath)
+		return auth.Account{}, fmt.Errorf("store: set avatar of account %s: %w", userID, err)
+	}
+
+	if previous.AvatarPath != nil {
+		_ = os.Remove(accountAvatarFilePath(root, *previous.AvatarPath))
+	}
+	return s.GetAccount(ctx, userID)
+}
+
+// DeleteAccountAvatar removes the internal account identified by userID's avatar file and clears
+// avatar_path and avatar_mime. It is not an error to call this when the account has no avatar;
+// there is simply nothing to do.
+func (s *Store) DeleteAccountAvatar(ctx context.Context, userID, root string) (auth.Account, error) {
+	a, err := s.GetAccount(ctx, userID)
+	if err != nil {
+		return auth.Account{}, fmt.Errorf("store: delete avatar of account %s: %w", userID, err)
+	}
+	if a.AvatarPath == nil {
+		return a, nil
+	}
+
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE user_account SET avatar_path = NULL, avatar_mime = NULL, updated_at = ? WHERE id = ? AND kind = 'internal'`,
+		now, userID,
+	); err != nil {
+		return auth.Account{}, fmt.Errorf("store: delete avatar of account %s: %w", userID, err)
+	}
+
+	if err := os.Remove(accountAvatarFilePath(root, *a.AvatarPath)); err != nil && !os.IsNotExist(err) {
+		return auth.Account{}, fmt.Errorf("store: delete avatar of account %s: remove file: %w", userID, err)
+	}
+	return s.GetAccount(ctx, userID)
+}
+
+// ErrNoAccountAvatar means the internal account identified by userID has no avatar stored:
+// AvatarPath is nil.
+var ErrNoAccountAvatar = errors.New("store: account has no avatar")
+
+// ReadAccountAvatar returns the raw bytes and detected MIME type of the internal account identified
+// by userID's stored avatar, or ErrNotFound if userID does not name an existing internal account,
+// or ErrNoAccountAvatar if it does but has none. Reading the file lives here, next to
+// SetAccountAvatar and DeleteAccountAvatar, rather than in internal/httpapi, the same "no I/O
+// outside this package" split ReadClientLogo already establishes for a client logo.
+func (s *Store) ReadAccountAvatar(ctx context.Context, userID, root string) (data []byte, mime string, err error) {
+	a, err := s.GetAccount(ctx, userID)
+	if err != nil {
+		return nil, "", fmt.Errorf("store: read avatar of account %s: %w", userID, err)
+	}
+	if a.AvatarPath == nil {
+		return nil, "", fmt.Errorf("store: read avatar of account %s: %w", userID, ErrNoAccountAvatar)
+	}
+
+	data, err = os.ReadFile(accountAvatarFilePath(root, *a.AvatarPath))
+	if err != nil {
+		return nil, "", fmt.Errorf("store: read avatar of account %s: %w", userID, err)
+	}
+	return data, *a.AvatarMime, nil
 }
 
 // DeactivateAccount implements auth.AccountStore: sets is_active = 0 and revokes every session,

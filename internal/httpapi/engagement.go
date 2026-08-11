@@ -65,7 +65,7 @@ func decodeJSON(r *http.Request, v any) error {
 // database failure -- goes through InternalError so its text never reaches the response body.
 func storeErrorProblem(ctx context.Context, err error) Problem {
 	switch {
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoClientLogo):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoClientLogo), errors.Is(err, store.ErrNoAccountAvatar):
 		return NotFound("no such resource")
 	case errors.Is(err, store.ErrClientHasEngagements):
 		return Conflict("client still has engagements")

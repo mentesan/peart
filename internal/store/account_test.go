@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -1067,5 +1069,161 @@ func TestCompletePortalEnrollmentExcludesInternalAccounts(t *testing.T) {
 	err = s.CompletePortalEnrollment(ctx, id, "internal-token-1", "real-password-hash")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("CompletePortalEnrollment(internal account): err = %v, want ErrNotFound", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Account avatar (task 11.6)
+// ---------------------------------------------------------------------------------------------
+
+func mustCreateInternalAccount(t *testing.T, s *Store) string {
+	t.Helper()
+	id, err := s.CreateInternalAccount(
+		context.Background(), fmt.Sprintf("avatar-%d@example.com", time.Now().UnixNano()), "Avatar Target",
+		domain.UserRolePentester, "placeholder-hash", fmt.Sprintf("token-%d", time.Now().UnixNano()),
+		time.Now().UTC().Add(time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	return id
+}
+
+func TestSetAccountAvatarStoresReencodedImageUnencrypted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	userID := mustCreateInternalAccount(t, s)
+	root := t.TempDir()
+	ingested := samplePNGForLogo(t, 8, 6)
+
+	updated, err := s.SetAccountAvatar(ctx, userID, ingested, root)
+	if err != nil {
+		t.Fatalf("SetAccountAvatar: %v", err)
+	}
+	if updated.AvatarPath == nil || updated.AvatarMime == nil {
+		t.Fatalf("AvatarPath/AvatarMime = %v/%v, want both set", updated.AvatarPath, updated.AvatarMime)
+	}
+	if *updated.AvatarMime != "image/png" {
+		t.Errorf("AvatarMime = %q, want image/png", *updated.AvatarMime)
+	}
+
+	onDisk, err := os.ReadFile(accountAvatarFilePath(root, *updated.AvatarPath))
+	if err != nil {
+		t.Fatalf("read stored avatar: %v", err)
+	}
+	if !bytes.Equal(onDisk, ingested.Data) {
+		t.Error("stored avatar bytes differ from the ingested bytes: unlike evidence, an avatar is not encrypted")
+	}
+}
+
+func TestSetAccountAvatarReplacesPreviousFile(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	userID := mustCreateInternalAccount(t, s)
+	root := t.TempDir()
+
+	first, err := s.SetAccountAvatar(ctx, userID, samplePNGForLogo(t, 4, 4), root)
+	if err != nil {
+		t.Fatalf("first SetAccountAvatar: %v", err)
+	}
+	firstPath := accountAvatarFilePath(root, *first.AvatarPath)
+
+	second, err := s.SetAccountAvatar(ctx, userID, samplePNGForLogo(t, 5, 5), root)
+	if err != nil {
+		t.Fatalf("second SetAccountAvatar: %v", err)
+	}
+	if *second.AvatarPath == *first.AvatarPath {
+		t.Fatal("second avatar reused the first's storage path")
+	}
+	if _, err := os.Stat(firstPath); !os.IsNotExist(err) {
+		t.Errorf("first avatar file still on disk after replacement: %v", err)
+	}
+	if _, err := os.Stat(accountAvatarFilePath(root, *second.AvatarPath)); err != nil {
+		t.Errorf("second avatar file missing: %v", err)
+	}
+}
+
+func TestDeleteAccountAvatarRemovesFileAndClearsFields(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	userID := mustCreateInternalAccount(t, s)
+	root := t.TempDir()
+	set, err := s.SetAccountAvatar(ctx, userID, samplePNGForLogo(t, 4, 4), root)
+	if err != nil {
+		t.Fatalf("SetAccountAvatar: %v", err)
+	}
+	fullPath := accountAvatarFilePath(root, *set.AvatarPath)
+
+	updated, err := s.DeleteAccountAvatar(ctx, userID, root)
+	if err != nil {
+		t.Fatalf("DeleteAccountAvatar: %v", err)
+	}
+	if updated.AvatarPath != nil || updated.AvatarMime != nil {
+		t.Errorf("AvatarPath/AvatarMime = %v/%v after delete, want both nil", updated.AvatarPath, updated.AvatarMime)
+	}
+	if _, err := os.Stat(fullPath); !os.IsNotExist(err) {
+		t.Errorf("avatar file still on disk after DeleteAccountAvatar: %v", err)
+	}
+}
+
+func TestDeleteAccountAvatarNoOpWithoutOne(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	userID := mustCreateInternalAccount(t, s)
+
+	updated, err := s.DeleteAccountAvatar(ctx, userID, t.TempDir())
+	if err != nil {
+		t.Fatalf("DeleteAccountAvatar on an account with no avatar: %v", err)
+	}
+	if updated.ID != userID {
+		t.Errorf("DeleteAccountAvatar returned a different account: %+v", updated)
+	}
+}
+
+func TestReadAccountAvatarRoundTrips(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	userID := mustCreateInternalAccount(t, s)
+	root := t.TempDir()
+	ingested := samplePNGForLogo(t, 6, 6)
+	if _, err := s.SetAccountAvatar(ctx, userID, ingested, root); err != nil {
+		t.Fatalf("SetAccountAvatar: %v", err)
+	}
+
+	data, mime, err := s.ReadAccountAvatar(ctx, userID, root)
+	if err != nil {
+		t.Fatalf("ReadAccountAvatar: %v", err)
+	}
+	if mime != "image/png" {
+		t.Errorf("mime = %q, want image/png", mime)
+	}
+	if !bytes.Equal(data, ingested.Data) {
+		t.Error("ReadAccountAvatar bytes differ from what SetAccountAvatar stored")
+	}
+}
+
+func TestReadAccountAvatarNoAvatar(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	userID := mustCreateInternalAccount(t, s)
+
+	_, _, err := s.ReadAccountAvatar(ctx, userID, t.TempDir())
+	if !errors.Is(err, ErrNoAccountAvatar) {
+		t.Fatalf("err = %v, want ErrNoAccountAvatar", err)
+	}
+}
+
+// TestAccountAvatarExcludesPortalAccounts is SetAccountAvatar/GetAccount's own kind = 'internal'
+// scoping, proven directly: a client account cannot be given an avatar through this method, the
+// same either/or boundary TestGetAccountExcludesPortalAccounts already establishes for a plain read.
+func TestAccountAvatarExcludesPortalAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	insertRawPortalAccount(t, s, "portal-user-1", c.ID)
+
+	_, err := s.SetAccountAvatar(ctx, "portal-user-1", samplePNGForLogo(t, 4, 4), t.TempDir())
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("SetAccountAvatar(portal account): err = %v, want ErrNotFound", err)
 	}
 }

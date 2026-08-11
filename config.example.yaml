@@ -6,7 +6,7 @@
 # Both cmd/peart and cmd/peart-portal read this same file (--config), matching
 # deploy/systemd/peart.service and peart-portal.service.
 
-# Paths PEART reads and writes. All five must already exist and be writable by the peart user,
+# Paths PEART reads and writes. All six must already exist and be writable by the peart user,
 # except master_key_path's own parent directory: internal/crypto.EnsureMasterIdentity creates the
 # key file itself, on first boot, if it is not already there.
 db_path: /var/lib/peart/db/peart.db
@@ -15,6 +15,7 @@ evidence_root: /var/lib/peart/evidence
 rendition_root: /var/lib/peart/renditions
 report_root: /var/lib/peart/reports
 logo_root: /var/lib/peart/logos
+avatar_root: /var/lib/peart/avatars
 
 # Listen addresses for the two HTTP surfaces (CLAUDE.md's own "dois binários, três processos com
 # sidecar"). Each binary only ever reads its own section.

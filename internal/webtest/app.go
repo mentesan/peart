@@ -78,6 +78,7 @@ func New(t *testing.T) *App {
 	renditionRoot := t.TempDir()
 	reportRoot := t.TempDir()
 	logoRoot := t.TempDir()
+	avatarRoot := t.TempDir()
 
 	apiRouter := httpapi.NewRouter()
 	httpapi.RegisterHealthRoute(apiRouter)
@@ -90,6 +91,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterFrameworkRoutes(apiRouter, st)
 	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
 	httpapi.RegisterUserRoutes(apiRouter, st)
+	httpapi.RegisterUserAvatarRoutes(apiRouter, st, avatarRoot, evidence.DefaultLimits)
 	httpapi.RegisterClientLogoRoutes(apiRouter, st, logoRoot, evidence.DefaultLimits)
 	httpapi.RegisterLibraryRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()

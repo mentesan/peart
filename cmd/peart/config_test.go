@@ -15,6 +15,7 @@ evidence_root: /var/lib/peart/evidence
 rendition_root: /var/lib/peart/renditions
 report_root: /var/lib/peart/reports
 logo_root: /var/lib/peart/logos
+avatar_root: /var/lib/peart/avatars
 internal:
   listen_addr: ":8080"
 portal:

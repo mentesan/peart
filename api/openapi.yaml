@@ -448,6 +448,62 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /users/{userId}/avatar:
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      tags: [admin]
+      summary: Upload the account's avatar
+      description: |
+        Goes through the same ingest pipeline as a client logo: magic byte detection, dimension
+        check, re-encode and metadata stripping. Internal accounts only; a portal account has no
+        avatar route.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMedia" }
+    get:
+      tags: [admin]
+      summary: Download the account's avatar
+      description: |
+        The interface consumes this API exclusively, so a file it must display needs a route to be
+        read from. `has_avatar` only says whether one exists.
+      responses:
+        "200":
+          description: Image
+          headers:
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [admin]
+      summary: Remove the account's avatar
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /users/{userId}/password-reset:
     parameters:
       - name: userId
@@ -2206,6 +2262,10 @@ components:
           type: boolean
           readOnly: true
           description: Always true on an active internal account, enforced by the schema.
+        has_avatar:
+          type: boolean
+          readOnly: true
+          description: Whether an avatar is stored (PUT/GET/DELETE /users/{userId}/avatar). Internal accounts only.
         is_active: { type: boolean }
         last_login_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }

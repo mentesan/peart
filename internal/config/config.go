@@ -51,6 +51,11 @@ type Config struct {
 	// its own root, never evidence_root: a logo is client branding, not evidence, and the two must
 	// never share retention, encryption or access rules by accident of sharing a directory.
 	LogoRoot string `yaml:"logo_root"`
+	// AvatarRoot is where internal account avatars (internal/httpapi.RegisterUserAvatarRoutes,
+	// task 11.6) are written -- its own root, never LogoRoot: an avatar belongs to a person, a logo
+	// to a client, and the two must never share retention or access rules by accident of sharing a
+	// directory, the same reasoning LogoRoot's own doc comment gives against evidence_root.
+	AvatarRoot string `yaml:"avatar_root"`
 
 	Internal SurfaceConfig `yaml:"internal"`
 	Portal   SurfaceConfig `yaml:"portal"`
@@ -124,6 +129,7 @@ func (cfg Config) validateCommon() error {
 		{"rendition_root", cfg.RenditionRoot},
 		{"report_root", cfg.ReportRoot},
 		{"logo_root", cfg.LogoRoot},
+		{"avatar_root", cfg.AvatarRoot},
 		{"internal.listen_addr", cfg.Internal.ListenAddr},
 		{"portal.listen_addr", cfg.Portal.ListenAddr},
 	} {
