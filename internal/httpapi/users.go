@@ -202,9 +202,9 @@ func createUserHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusCreated, struct {
-			User         userResponse `json:"user"`
-			EnrolmentURL string       `json:"enrolment_url"`
-		}{User: newUserResponse(account), EnrolmentURL: token})
+			User           userResponse `json:"user"`
+			EnrolmentToken string       `json:"enrolment_token"`
+		}{User: newUserResponse(account), EnrolmentToken: token})
 	}
 }
 
@@ -285,8 +285,8 @@ func resetTOTPHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, struct {
-			EnrolmentURL string `json:"enrolment_url"`
-		}{EnrolmentURL: token})
+			EnrolmentToken string `json:"enrolment_token"`
+		}{EnrolmentToken: token})
 	}
 }
 
@@ -309,7 +309,7 @@ func resetPasswordHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, struct {
-			ResetURL string `json:"reset_url"`
-		}{ResetURL: token})
+			ResetToken string `json:"reset_token"`
+		}{ResetToken: token})
 	}
 }

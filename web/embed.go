@@ -14,7 +14,7 @@ import "embed"
 // directory, index.html included for a request to "/".
 //
 //go:embed index.html login.html enroll.html components.html findings.html finding.html coverage.html
-//go:embed clients.html shell.css tokens.css components.css js vendor
+//go:embed clients.html users.html shell.css tokens.css components.css js vendor
 var FS embed.FS
 
 // TokensCSS returns tokens.css's own bytes, embedded once in FS above. web/portal (task 8.14)

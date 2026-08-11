@@ -880,10 +880,11 @@ export function listUsers(filters) {
 }
 
 /**
- * The response carries a single use enrolment link, shown once and never retrievable again; the
- * server never stores nor returns a password chosen by the administrator.
+ * The response carries a single use enrolment token (not a URL: the caller builds the link itself,
+ * `/enroll.html?token=...`), shown once and never retrievable again; the server never stores nor
+ * returns a password chosen by the administrator.
  * @param {UserInput} input
- * @returns {Promise<{user: User, enrolment_url: string}>}
+ * @returns {Promise<{user: User, enrolment_token: string}>}
  */
 export function createUser(input) {
   return request("POST", "/users", { body: input });
@@ -906,18 +907,20 @@ export function updateUser(userId, patch) {
 }
 
 /**
- * Issues a single use, short lived reset link; there is no self-service "forgot my password" flow.
+ * Issues a single use, short lived reset token (not a URL, see createUser's own doc comment); there
+ * is no self-service "forgot my password" flow.
  * @param {string} userId
- * @returns {Promise<{reset_url: string}>}
+ * @returns {Promise<{reset_token: string}>}
  */
 export function issuePasswordReset(userId) {
   return request("POST", `/users/${seg(userId)}/password-reset`);
 }
 
 /**
- * Deactivates the account and issues a new enrolment link, recorded in the audit trail.
+ * Deactivates the account and issues a new enrolment token (not a URL, see createUser's own doc
+ * comment), recorded in the audit trail.
  * @param {string} userId
- * @returns {Promise<{enrolment_url: string}>}
+ * @returns {Promise<{enrolment_token: string}>}
  */
 export function resetUserTotp(userId) {
   return request("DELETE", `/users/${seg(userId)}/totp`);

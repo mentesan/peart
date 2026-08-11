@@ -1,0 +1,138 @@
+package webtest
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/auth"
+)
+
+// TestInviteUserAndRedeemOverBrowser is task 10.2's own end-to-end proof: PeartUserList really
+// reaches POST /users, the link it renders is redeemable (not a placeholder or a mismatched
+// enrolment_token/enrolment_url field name -- exactly the bug this task's own commit found and
+// fixed in the API response itself), and enroll.html (task 9.22) actually activates the invited
+// account from it, ending on the panel with a session established for the NEW account, not the
+// administrator who sent the invite.
+func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+
+		// PeartNav only shows "Usuários" for an admin session, so waiting for it also proves the
+		// role check itself worked, not only that login succeeded.
+		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login): %v", err)
+	}
+
+	const invitedEmail = "convidado@example.com"
+	const invitedName = "Pessoa Convidada"
+	var inviteLink string
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, invitedEmail),
+		setInputValue(`input[name="display_name"]`, invitedName),
+		selectOptionByText(`select[name="role"]`, "Pentester"),
+		chromedp.Click(`peart-user-list button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-pending-link input", chromedp.ByQuery),
+		chromedp.Value(".peart-pending-link input", &inviteLink, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (invite user): %v", err)
+	}
+	if !strings.Contains(inviteLink, "/enroll.html?token=") {
+		t.Fatalf("invite link = %q, want it to contain /enroll.html?token=", inviteLink)
+	}
+
+	var userListHTML string
+	if err := chromedp.Run(ctx,
+		chromedp.OuterHTML("peart-user-list", &userListHTML, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read user list): %v", err)
+	}
+	if !strings.Contains(userListHTML, invitedEmail) {
+		t.Fatalf("user list does not contain the newly invited account %q:\n%s", invitedEmail, userListHTML)
+	}
+
+	const password = "correct horse battery staple"
+	var provisioningURI string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(inviteLink),
+		chromedp.WaitVisible("#enroll-qr-canvas", chromedp.ByQuery),
+		chromedp.Text(".peart-setup-secret", &provisioningURI, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (navigate to invite link): %v", err)
+	}
+	if provisioningURI == "" {
+		t.Fatal("no provisioning URI text found on the enrollment form")
+	}
+
+	secret := secretFromProvisioningURIText(t, provisioningURI)
+	totpCode := auth.GenerateTOTP(secret, time.Now())
+
+	if err := chromedp.Run(ctx,
+		setInputValue(`input[name="password"]`, password),
+		setInputValue(`input[name="code"]`, totpCode),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+
+		chromedp.WaitVisible(".peart-setup-recovery-codes", chromedp.ByQuery),
+		chromedp.Click(`.peart-setup-card input[type="checkbox"]`, chromedp.ByQuery),
+		chromedp.Click(".peart-setup-card button.peart-button--primary", chromedp.ByQuery),
+
+		// See enroll_test.go's own comment: .app-header is on every page, including enroll.html
+		// itself, so only .app-header-identity actually proves the redirect to the panel happened.
+		chromedp.WaitVisible(".app-header-identity", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (redeem invite): %v", err)
+	}
+
+	var identityText string
+	if err := chromedp.Run(ctx,
+		chromedp.Text(".app-header-identity", &identityText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read identity): %v", err)
+	}
+	if !strings.Contains(identityText, invitedName) {
+		t.Errorf("header identity = %q, want it to contain the invited account's own display name %q",
+			identityText, invitedName)
+	}
+
+	var sessionStatus int
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(
+			`fetch("/api/v1/auth/session", { credentials: "same-origin" }).then((r) => r.status)`,
+			&sessionStatus,
+			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) },
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (session check): %v", err)
+	}
+	if sessionStatus != http.StatusOK {
+		t.Errorf("GET /auth/session status = %d, want 200", sessionStatus)
+	}
+
+	watcher.Assert(t)
+}

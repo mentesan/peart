@@ -1,0 +1,240 @@
+// @ts-check
+import { html } from "lit";
+import { BaseElement } from "../base.js";
+import * as api from "../api.js";
+import "./list-state.js";
+
+/**
+ * PeartUserList is task 10.2's own "gestão de usuários": GET /users, POST /users,
+ * POST /users/{userId}/password-reset and DELETE /users/{userId}/totp all existed, tested, since
+ * task 5.12/9.17, but nothing anywhere called any of them from the interface -- an administrator's
+ * only way to invite a second account, or hand a locked-out one a way back in, was a direct API
+ * call. Every one of those three routes hands back a single-use token, never a URL (createUser's
+ * own doc comment in web/js/api.js explains why this element builds the link itself instead of
+ * trusting the server to know its own public address); this element renders whichever one was most
+ * recently issued in a single dismissible banner, since only one action ever happens at a time and
+ * the token is never retrievable again once that banner is gone.
+ *
+ * Every route this element calls is AdminOnly() on the server; there is no separate client-side
+ * role check before attempting to load, since a pentester session would simply see the load fail
+ * (peart-list-state's own error state), the same degrade every other 403 in this codebase gets.
+ */
+export class PeartUserList extends BaseElement {
+  static properties = {
+    _status: { state: true },
+    _items: { state: true },
+    _email: { state: true },
+    _displayName: { state: true },
+    _role: { state: true },
+    _inviting: { state: true },
+    _inviteError: { state: true },
+    _pendingLink: { state: true },
+  };
+
+  constructor() {
+    super();
+    this._status = "loading";
+    /** @type {Array<import("../api.js").User>} */
+    this._items = [];
+    this._email = "";
+    this._displayName = "";
+    this._role = "pentester";
+    this._inviting = false;
+    this._inviteError = "";
+    /** @type {{label: string, url: string} | null} */
+    this._pendingLink = null;
+  }
+
+  async connectedCallback() {
+    await super.connectedCallback();
+    this._load();
+  }
+
+  async _load() {
+    this._status = "loading";
+    try {
+      this._items = await api.collectAllPages(api.listUsers());
+      this._status = this._items.length === 0 ? "empty" : "ready";
+    } catch {
+      this._status = "error";
+    }
+  }
+
+  /** @param {SubmitEvent} event */
+  async _submitInvite(event) {
+    event.preventDefault();
+    this._inviteError = "";
+    this._inviting = true;
+    try {
+      const result = await api.createUser({
+        email: this._email, display_name: this._displayName, role: this._role,
+      });
+      this._email = "";
+      this._displayName = "";
+      this._pendingLink = {
+        label: this.t("userList.enrolmentLinkLabel"),
+        url: this._buildEnrollURL(result.enrolment_token),
+      };
+      await this._load();
+    } catch (err) {
+      this._inviteError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._inviting = false;
+    }
+  }
+
+  /** @param {string} userId */
+  async _resetPassword(userId) {
+    try {
+      const result = await api.issuePasswordReset(userId);
+      this._pendingLink = { label: this.t("userList.resetLinkLabel"), url: this._buildEnrollURL(result.reset_token) };
+    } catch {
+      this._pendingLink = null;
+    }
+  }
+
+  /** @param {string} userId */
+  async _resetTotp(userId) {
+    try {
+      const result = await api.resetUserTotp(userId);
+      this._pendingLink = {
+        label: this.t("userList.totpResetLinkLabel"),
+        url: this._buildEnrollURL(result.enrolment_token),
+      };
+      await this._load();
+    } catch {
+      this._pendingLink = null;
+    }
+  }
+
+  /** @param {string} token */
+  _buildEnrollURL(token) {
+    return `${window.location.origin}/enroll.html?token=${encodeURIComponent(token)}`;
+  }
+
+  render() {
+    return html`
+      <h2>${this.t("userList.heading")}</h2>
+      ${this._pendingLink ? this._renderPendingLink() : ""}
+      ${this._renderInviteForm()}
+      ${this._status === "loading"
+        ? html`<peart-list-state state="loading" message=${this.t("userList.loading")}></peart-list-state>`
+        : ""}
+      ${this._status === "error"
+        ? html`<peart-list-state
+            state="error"
+            message=${this.t("userList.loadError")}
+            @peart-retry=${this._load}
+          ></peart-list-state>`
+        : ""}
+      ${this._status === "empty"
+        ? html`<peart-list-state state="empty" message=${this.t("userList.empty")}></peart-list-state>`
+        : ""}
+      ${this._status === "ready" ? this._renderTable() : ""}
+    `;
+  }
+
+  _renderPendingLink() {
+    const link = this._pendingLink;
+    if (!link) return "";
+    return html`
+      <div class="peart-pending-link">
+        <p><strong>${link.label}</strong></p>
+        <p>${this.t("userList.linkShownOnce")}</p>
+        <input type="text" readonly .value=${link.url} @click=${(/** @type {Event} */ e) => {
+          /** @type {HTMLInputElement} */ (e.target).select();
+        }}>
+        <button
+          class="peart-button peart-button--secondary" type="button"
+          @click=${() => { this._pendingLink = null; }}
+        >
+          ${this.t("common.dismiss")}
+        </button>
+      </div>
+    `;
+  }
+
+  _renderInviteForm() {
+    return html`
+      <form @submit=${this._submitInvite}>
+        <h3>${this.t("userList.inviteHeading")}</h3>
+        ${this._inviteError ? html`<p class="peart-setup-error">${this._inviteError}</p>` : ""}
+        <div class="peart-field">
+          <label for="user-email">${this.t("common.email")}</label>
+          <input
+            id="user-email" name="email" type="email" required
+            .value=${this._email}
+            @input=${(/** @type {InputEvent} */ e) => { this._email = /** @type {HTMLInputElement} */ (e.target).value; }}
+          >
+        </div>
+        <div class="peart-field">
+          <label for="user-display-name">${this.t("common.displayName")}</label>
+          <input
+            id="user-display-name" name="display_name" type="text" required
+            .value=${this._displayName}
+            @input=${(/** @type {InputEvent} */ e) => {
+              this._displayName = /** @type {HTMLInputElement} */ (e.target).value;
+            }}
+          >
+        </div>
+        <div class="peart-field">
+          <label for="user-role">${this.t("userList.roleLabel")}</label>
+          <select
+            id="user-role" name="role"
+            .value=${this._role}
+            @change=${(/** @type {Event} */ e) => { this._role = /** @type {HTMLSelectElement} */ (e.target).value; }}
+          >
+            <option value="pentester">${this.t("userList.rolePentester")}</option>
+            <option value="admin">${this.t("userList.roleAdmin")}</option>
+          </select>
+        </div>
+        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._inviting}>
+          ${this.t("userList.inviteButton")}
+        </button>
+      </form>
+    `;
+  }
+
+  _renderTable() {
+    return html`
+      <table class="peart-table">
+        <thead>
+          <tr>
+            <th>${this.t("common.displayName")}</th>
+            <th>${this.t("common.email")}</th>
+            <th>${this.t("userList.roleLabel")}</th>
+            <th>${this.t("common.status")}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${this._items.map(
+            (u) => html`
+              <tr>
+                <td>${u.display_name}</td>
+                <td>${u.email}</td>
+                <td>${u.role === "admin" ? this.t("userList.roleAdmin") : this.t("userList.rolePentester")}</td>
+                <td>${u.is_active ? this.t("clientList.activeLabel") : this.t("clientList.inactiveLabel")}</td>
+                <td>
+                  <button
+                    class="peart-button peart-button--secondary" type="button"
+                    @click=${() => this._resetPassword(u.id)}
+                  >
+                    ${this.t("userList.resetPasswordButton")}
+                  </button>
+                  <button
+                    class="peart-button peart-button--secondary" type="button"
+                    @click=${() => this._resetTotp(u.id)}
+                  >
+                    ${this.t("userList.resetTotpButton")}
+                  </button>
+                </td>
+              </tr>
+            `,
+          )}
+        </tbody>
+      </table>
+    `;
+  }
+}
+customElements.define("peart-user-list", PeartUserList);

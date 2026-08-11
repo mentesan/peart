@@ -20,8 +20,8 @@ func TestUserCreateGetListDeactivate(t *testing.T) {
 		t.Fatalf("POST /users status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	created := decodeBody[struct {
-		User         userResponse `json:"user"`
-		EnrolmentURL string       `json:"enrolment_url"`
+		User           userResponse `json:"user"`
+		EnrolmentToken string       `json:"enrolment_token"`
 	}](t, rec)
 	if created.User.ID == "" || created.User.Email != "newpentester@example.com" || created.User.Kind != "internal" {
 		t.Fatalf("created user = %+v", created.User)
@@ -32,8 +32,8 @@ func TestUserCreateGetListDeactivate(t *testing.T) {
 	if created.User.IsActive {
 		t.Error("IsActive = true for a freshly invited account, want false until enrolment completes")
 	}
-	if created.EnrolmentURL == "" {
-		t.Fatal("EnrolmentURL is empty: administrator has nothing to hand the invitee")
+	if created.EnrolmentToken == "" {
+		t.Fatal("EnrolmentToken is empty: administrator has nothing to hand the invitee")
 	}
 
 	rec = doRequest(t, mux, http.MethodGet, "/users/"+created.User.ID, &admin, nil)
@@ -218,10 +218,10 @@ func TestResetTOTPRoute(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	got := decodeBody[struct {
-		EnrolmentURL string `json:"enrolment_url"`
+		EnrolmentToken string `json:"enrolment_token"`
 	}](t, rec)
-	if got.EnrolmentURL == "" {
-		t.Fatal("EnrolmentURL is empty: administrator has nothing to hand back to the invitee")
+	if got.EnrolmentToken == "" {
+		t.Fatal("EnrolmentToken is empty: administrator has nothing to hand back to the invitee")
 	}
 }
 
@@ -242,10 +242,10 @@ func TestResetPasswordRoute(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	got := decodeBody[struct {
-		ResetURL string `json:"reset_url"`
+		ResetToken string `json:"reset_token"`
 	}](t, rec)
-	if got.ResetURL == "" {
-		t.Fatal("ResetURL is empty: administrator has nothing to hand back to the account holder")
+	if got.ResetToken == "" {
+		t.Fatal("ResetToken is empty: administrator has nothing to hand back to the account holder")
 	}
 }
 

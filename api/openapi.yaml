@@ -394,9 +394,13 @@ paths:
                 type: object
                 properties:
                   user: { $ref: "#/components/schemas/User" }
-                  enrolment_url:
+                  enrolment_token:
                     type: string
-                    description: Single use, short lived. Shown once and never retrievable again.
+                    description: >
+                      The raw account_enrollment_token value, not a URL: the caller builds the link
+                      (`/enroll.html?token=...`) itself, since this server does not know its own
+                      public base URL behind a reverse proxy. Single use, short lived. Shown once
+                      and never retrievable again.
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
@@ -470,9 +474,11 @@ paths:
               schema:
                 type: object
                 properties:
-                  reset_url:
+                  reset_token:
                     type: string
-                    description: Single use, short lived. Shown once and never retrievable again.
+                    description: >
+                      The raw account_enrollment_token value, not a URL; see enrolment_token above
+                      for why. Single use, short lived. Shown once and never retrievable again.
         "403": { $ref: "#/components/responses/Forbidden" }
 
   /users/{userId}/totp:
@@ -496,7 +502,11 @@ paths:
               schema:
                 type: object
                 properties:
-                  enrolment_url: { type: string }
+                  enrolment_token:
+                    type: string
+                    description: >
+                      The raw account_enrollment_token value, not a URL; see POST /users'
+                      enrolment_token above for why.
         "403": { $ref: "#/components/responses/Forbidden" }
 
   # ------------------------------------------------------------------ clients
