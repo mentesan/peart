@@ -154,6 +154,16 @@ export class PeartFindingCreate extends BaseElement {
     `;
   }
 
+  /** @param {string} value @param {string} label @param {string} selectedValue */
+  _renderEnumOption(value, label, selectedValue) {
+    return html`<option value=${value} ?selected=${value === selectedValue}>${label}</option>`;
+  }
+
+  /** @param {import("../api.js").LibraryItem} item @param {string} selectedId */
+  _renderLibraryItemOption(item, selectedId) {
+    return html`<option value=${item.id} ?selected=${item.id === selectedId}>${item.title}</option>`;
+  }
+
   _renderAssetForm() {
     const kinds = assetKindLabels();
     const testTypes = testTypeLabels();
@@ -172,12 +182,11 @@ export class PeartFindingCreate extends BaseElement {
           <label for="asset-kind">${this.t("findingCreate.assetKindLabel")}</label>
           <select
             id="asset-kind" name="kind"
-            .value=${this._assetKind}
             @change=${(/** @type {Event} */ e) => {
               this._assetKind = /** @type {HTMLSelectElement} */ (e.target).value;
             }}
           >
-            ${Object.entries(kinds).map(([value, label]) => html`<option value=${value}>${label}</option>`)}
+            ${Object.entries(kinds).map(([value, label]) => this._renderEnumOption(value, label, this._assetKind))}
           </select>
         </div>
         ${this._assetKind === "other"
@@ -198,13 +207,14 @@ export class PeartFindingCreate extends BaseElement {
           <label for="asset-test-type">${this.t("field.testType")}</label>
           <select
             id="asset-test-type" name="test_type"
-            .value=${this._assetTestType}
             @change=${(/** @type {Event} */ e) => {
               this._assetTestType = /** @type {HTMLSelectElement} */ (e.target).value;
             }}
           >
-            <option value="">${this.t("common.allMasculine")}</option>
-            ${Object.entries(testTypes).map(([value, label]) => html`<option value=${value}>${label}</option>`)}
+            <option value="" ?selected=${this._assetTestType === ""}>${this.t("common.allMasculine")}</option>
+            ${Object.entries(testTypes).map(
+              ([value, label]) => this._renderEnumOption(value, label, this._assetTestType),
+            )}
           </select>
         </div>
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creatingAsset}>
@@ -233,10 +243,11 @@ export class PeartFindingCreate extends BaseElement {
           <label for="finding-asset">${this.t("field.assetId")}</label>
           <select
             id="finding-asset" name="asset_id" required
-            .value=${this._assetId}
             @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
           >
-            ${this._assets.map((a) => html`<option value=${a.id}>${a.name}</option>`)}
+            ${this._assets.map(
+              (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
+            )}
           </select>
           <button
             class="peart-button peart-button--secondary" type="button"
@@ -257,37 +268,36 @@ export class PeartFindingCreate extends BaseElement {
           <label for="finding-severity">${this.t("field.severity")}</label>
           <select
             id="finding-severity" name="severity"
-            .value=${this._severity}
             @change=${(/** @type {Event} */ e) => {
               this._severity = /** @type {HTMLSelectElement} */ (e.target).value;
             }}
           >
-            ${Object.entries(severities).map(([value, label]) => html`<option value=${value}>${label}</option>`)}
+            ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
           </select>
         </div>
         <div class="peart-field">
           <label for="finding-class">${this.t("field.class")}</label>
           <select
             id="finding-class" name="class"
-            .value=${this._findingClass}
             @change=${(/** @type {Event} */ e) => {
               this._findingClass = /** @type {HTMLSelectElement} */ (e.target).value;
             }}
           >
-            ${Object.entries(classes).map(([value, label]) => html`<option value=${value}>${label}</option>`)}
+            ${Object.entries(classes).map(
+              ([value, label]) => this._renderEnumOption(value, label, this._findingClass),
+            )}
           </select>
         </div>
         <div class="peart-field">
           <label for="finding-library-item">${this.t("findingCreate.libraryItemLabel")}</label>
           <select
             id="finding-library-item" name="library_item_id"
-            .value=${this._libraryItemId}
             @change=${(/** @type {Event} */ e) => {
               this._libraryItemId = /** @type {HTMLSelectElement} */ (e.target).value;
             }}
           >
-            <option value="">${this.t("findingCreate.noLibraryItem")}</option>
-            ${this._libraryItems.map((item) => html`<option value=${item.id}>${item.title}</option>`)}
+            <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
+            ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
           </select>
         </div>
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>

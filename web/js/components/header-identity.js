@@ -14,6 +14,11 @@ import * as api from "../api.js";
  * Unlike the portal's own copy, there is no client_name to show alongside display_name: an
  * internal account belongs to the installation, not to one client.
  *
+ * Task 11.2 makes display_name itself the entry point to web/profile.html (self-service password
+ * change): the header already knows a session exists by the time it renders anything at all, so
+ * this is the one place in the interface that already has "the caller's own identity" in hand
+ * without a second fetch, the natural place to lead from.
+ *
  * index.html (task 9.21) is the one page that must not mount this unconditionally: it only does so
  * once GET /auth/bootstrap has already reported an administrator exists, since this element's own
  * redirect would otherwise fire during the first-boot setup flow (task 9.20), which has no session
@@ -62,7 +67,7 @@ export class PeartHeaderIdentity extends BaseElement {
     if (!this._session) return html``;
     return html`
       <div class="app-header-identity">
-        <span>${this._session.display_name}</span>
+        <a href="/profile.html">${this._session.display_name}</a>
         <button type="button" @click=${this._logout}>${this.t("common.signOut")}</button>
       </div>
     `;

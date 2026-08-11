@@ -213,6 +213,17 @@
   "panel.createEngagementHeading": "New engagement",
   "panel.createEngagementNoClients": "Create a client first before starting an engagement.",
   "panel.heading": "Engagements",
+  "panel.leadLabel": "Lead",
+  "panel.leadUnassigned": "Unassigned",
+
+  "profile.changePasswordButton": "Change password",
+  "profile.changePasswordHeading": "Change password",
+  "profile.confirmPasswordLabel": "Confirm new password",
+  "profile.currentPasswordLabel": "Current password",
+  "profile.heading": "Your profile",
+  "profile.newPasswordLabel": "New password",
+  "profile.passwordChanged": "Password changed. Your other sessions were signed out.",
+  "profile.passwordMismatch": "The two passwords do not match.",
 
   "publication.draft": "Draft",
   "publication.published": "Published",

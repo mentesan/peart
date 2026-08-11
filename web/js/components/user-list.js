@@ -177,6 +177,8 @@ export class PeartUserList extends BaseElement {
   }
 
   _renderInviteForm() {
+    const pentesterLabel = this.t("userList.rolePentester");
+    const adminLabel = this.t("userList.roleAdmin");
     return html`
       <form @submit=${this._submitInvite}>
         <h3>${this.t("userList.inviteHeading")}</h3>
@@ -203,11 +205,10 @@ export class PeartUserList extends BaseElement {
           <label for="user-role">${this.t("userList.roleLabel")}</label>
           <select
             id="user-role" name="role"
-            .value=${this._role}
             @change=${(/** @type {Event} */ e) => { this._role = /** @type {HTMLSelectElement} */ (e.target).value; }}
           >
-            <option value="pentester">${this.t("userList.rolePentester")}</option>
-            <option value="admin">${this.t("userList.roleAdmin")}</option>
+            <option value="pentester" ?selected=${this._role === "pentester"}>${pentesterLabel}</option>
+            <option value="admin" ?selected=${this._role === "admin"}>${adminLabel}</option>
           </select>
         </div>
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._inviting}>

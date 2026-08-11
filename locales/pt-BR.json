@@ -213,6 +213,17 @@
   "panel.createEngagementHeading": "Novo engajamento",
   "panel.createEngagementNoClients": "Crie um cliente antes de iniciar um engajamento.",
   "panel.heading": "Engajamentos",
+  "panel.leadLabel": "Responsável",
+  "panel.leadUnassigned": "Sem responsável",
+
+  "profile.changePasswordButton": "Alterar senha",
+  "profile.changePasswordHeading": "Alterar senha",
+  "profile.confirmPasswordLabel": "Confirmar nova senha",
+  "profile.currentPasswordLabel": "Senha atual",
+  "profile.heading": "Seu perfil",
+  "profile.newPasswordLabel": "Nova senha",
+  "profile.passwordChanged": "Senha alterada. Suas outras sessões foram encerradas.",
+  "profile.passwordMismatch": "As duas senhas não coincidem.",
 
   "publication.draft": "Rascunho",
   "publication.published": "Publicado",
