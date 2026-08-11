@@ -194,6 +194,16 @@
   "findingsList.noEngagementSelected": "No engagement selected.",
   "findingsList.stateLabel": "State",
 
+  "library.createButton": "Create item",
+  "library.createHeading": "New library item",
+  "library.editButton": "Edit",
+  "library.empty": "No library item yet.",
+  "library.heading": "Library",
+  "library.loadError": "Could not load the library.",
+  "library.loading": "Loading library...",
+  "library.tagsLabel": "Tags (comma-separated)",
+  "library.usageCountLabel": "Used",
+
   "listState.empty": "Nothing found.",
   "listState.error": "Could not load the data.",
   "listState.loading": "Loading...",
@@ -215,6 +225,7 @@
   "methodologies.versionLabel": "Version",
 
   "nav.clients": "Clients",
+  "nav.library": "Library",
   "nav.methodologies": "Methodologies",
   "nav.panel": "Panel",
   "nav.users": "Users",

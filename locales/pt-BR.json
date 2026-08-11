@@ -194,6 +194,16 @@
   "findingsList.noEngagementSelected": "Nenhum engajamento selecionado.",
   "findingsList.stateLabel": "Estado",
 
+  "library.createButton": "Criar item",
+  "library.createHeading": "Novo item de biblioteca",
+  "library.editButton": "Editar",
+  "library.empty": "Nenhum item de biblioteca ainda.",
+  "library.heading": "Biblioteca",
+  "library.loadError": "Não foi possível carregar a biblioteca.",
+  "library.loading": "Carregando biblioteca...",
+  "library.tagsLabel": "Tags (separadas por vírgula)",
+  "library.usageCountLabel": "Usos",
+
   "listState.empty": "Nada encontrado.",
   "listState.error": "Não foi possível carregar os dados.",
   "listState.loading": "Carregando...",
@@ -215,6 +225,7 @@
   "methodologies.versionLabel": "Versão",
 
   "nav.clients": "Clientes",
+  "nav.library": "Biblioteca",
   "nav.methodologies": "Metodologias",
   "nav.panel": "Painel",
   "nav.users": "Usuários",

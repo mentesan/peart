@@ -37,6 +37,10 @@ import * as api from "../api.js";
  * Task 11.3 adds "Metodologias" (web/methodologies.html) unconditionally, not behind _isAdmin: GET
  * /frameworks is Authenticated(), not AdminOnly() -- any role may read the installation's own
  * catalogue, only importing a new one is admin-only, which the page itself gates.
+ *
+ * Task 11.4 adds "Biblioteca" (web/library.html) the same way: every /library/items route is
+ * Authenticated(), not AdminOnly() at all (docs/prd.md section 9's own reasoning -- the pentester
+ * who wrote a good finding is who should be able to save it as a template, not only an admin).
  */
 export class PeartNav extends BaseElement {
   static properties = {
@@ -66,6 +70,7 @@ export class PeartNav extends BaseElement {
       { href: "/clients.html", label: this.t("nav.clients") },
       ...(this._isAdmin ? [{ href: "/users.html", label: this.t("nav.users") }] : []),
       { href: "/methodologies.html", label: this.t("nav.methodologies") },
+      { href: "/library.html", label: this.t("nav.library") },
     ];
     return html`
       <nav class="app-nav">

@@ -33,11 +33,11 @@ const loginTestPassword = "correct horse battery staple"
 
 // newLoginTestServer is newBootstrapTestServer's own sibling: a real server, WebUI and Auth routes
 // both real, plus EngagementRoutes (task 9.21's own panel needs GET /engagements to show anything),
-// UserRoutes (task 10.2's own user management needs GET/POST /users) and FrameworkRoutes (task
-// 11.3's own methodology screens), seeded with one already-active administrator and one engagement
-// -- the state task 9.20's own bootstrap flow leaves an installation in once it has actually been
-// used, which is exactly what task 9.21 (login for an account that already exists) needs to test
-// against.
+// UserRoutes (task 10.2's own user management needs GET/POST /users), FrameworkRoutes (task 11.3's
+// own methodology screens) and LibraryRoutes (task 11.4's own library screen), seeded with one
+// already-active administrator and one engagement -- the state task 9.20's own bootstrap flow
+// leaves an installation in once it has actually been used, which is exactly what task 9.21 (login
+// for an account that already exists) needs to test against.
 func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "peart.db")
@@ -105,6 +105,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, t.TempDir(), t.TempDir(), t.TempDir())
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterFrameworkRoutes(apiRouter, st)
+	httpapi.RegisterLibraryRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()
 	if err != nil {
 		t.Fatalf("webtest: build API router: %v", err)
