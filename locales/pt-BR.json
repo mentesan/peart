@@ -79,6 +79,7 @@
 
   "engagementList.dateRangeSeparator": "a",
   "engagementList.empty": "Nenhum engajamento encontrado.",
+  "engagementList.loadError": "Não foi possível carregar os engajamentos.",
   "engagementList.loading": "Carregando engajamentos...",
 
   "evidenceAnnotator.annotateButton": "Anotar",
@@ -163,6 +164,9 @@
   "login.heading": "Entrar",
   "login.totpCodeLabel": "Código do aplicativo autenticador",
   "login.totpHeading": "Código de verificação",
+
+  "panel.coverageLink": "Cobertura",
+  "panel.heading": "Engajamentos",
 
   "publication.draft": "Rascunho",
   "publication.published": "Publicado",

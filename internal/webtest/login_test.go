@@ -1,0 +1,203 @@
+package webtest
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/httpapi"
+	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/locales"
+	"github.com/mentesan/peart/web"
+)
+
+// loginTestAccount is one already fully enrolled internal account, credentials and TOTP secret
+// both in hand, plus one seeded engagement to prove the panel (PeartEngagementPanel) shows real
+// data once a session is established -- not only that the redirect chain itself works.
+type loginTestAccount struct {
+	Email           string
+	Password        string
+	TOTPSecret      []byte
+	EngagementTitle string
+	EngagementCode  string
+}
+
+const loginTestPassword = "correct horse battery staple"
+
+// newLoginTestServer is newBootstrapTestServer's own sibling: a real server, WebUI and Auth routes
+// both real, plus EngagementRoutes (task 9.21's own panel needs GET /engagements to show anything),
+// seeded with one already-active administrator and one engagement -- the state task 9.20's own
+// bootstrap flow leaves an installation in once it has actually been used, which is exactly what
+// task 9.21 (login for an account that already exists) needs to test against.
+func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount) {
+	t.Helper()
+	dbPath := filepath.Join(t.TempDir(), "peart.db")
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("webtest: open database: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := store.Migrate(context.Background(), db); err != nil {
+		t.Fatalf("webtest: migrate database: %v", err)
+	}
+	st := store.New(db)
+	ctx := context.Background()
+
+	const email = "admin@example.com"
+	passwordHash, err := auth.HashPassword(loginTestPassword, auth.DefaultPasswordParams)
+	if err != nil {
+		t.Fatalf("webtest: hash password: %v", err)
+	}
+	enrollmentToken, err := auth.GenerateEnrollmentToken()
+	if err != nil {
+		t.Fatalf("webtest: generate enrollment token: %v", err)
+	}
+	userID, err := st.CreateInternalAccount(
+		ctx, email, "Administradora", domain.UserRoleAdmin,
+		"placeholder-hash-overwritten-by-completeenrollment", auth.HashEnrollmentToken(enrollmentToken),
+		time.Now().Add(time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("webtest: create internal account: %v", err)
+	}
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		t.Fatalf("webtest: generate totp secret: %v", err)
+	}
+	err = st.CompleteEnrollment(ctx, userID, auth.HashEnrollmentToken(enrollmentToken), passwordHash, secret, nil)
+	if err != nil {
+		t.Fatalf("webtest: complete enrollment: %v", err)
+	}
+
+	client, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme Ltda.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("webtest: create client: %v", err)
+	}
+	const engagementTitle = "Teste de intrusão externo"
+	engagement, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: client.ID, Title: engagementTitle})
+	if err != nil {
+		t.Fatalf("webtest: create engagement: %v", err)
+	}
+
+	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	if err != nil {
+		t.Fatalf("webtest: new credential checker: %v", err)
+	}
+	signer, err := httpapi.NewChallengeSigner()
+	if err != nil {
+		t.Fatalf("webtest: new challenge signer: %v", err)
+	}
+	authSvc := httpapi.NewAuthService(
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+	)
+
+	apiRouter := httpapi.NewRouter()
+	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
+	httpapi.RegisterEngagementRoutes(apiRouter, st, t.TempDir(), t.TempDir(), t.TempDir())
+	apiMux, err := apiRouter.Build()
+	if err != nil {
+		t.Fatalf("webtest: build API router: %v", err)
+	}
+
+	uiRouter := httpapi.NewRouter()
+	httpapi.RegisterWebUIRoutes(uiRouter, web.FS, locales.FS)
+	uiMux, err := uiRouter.Build()
+	if err != nil {
+		t.Fatalf("webtest: build UI router: %v", err)
+	}
+
+	top := http.NewServeMux()
+	top.Handle("/api/v1/", http.StripPrefix("/api/v1", apiMux))
+	top.Handle("/", uiMux)
+
+	handler := httpapi.Chain(
+		httpapi.Recover, httpapi.SecurityHeaders(false), httpapi.SessionActor(authSvc), httpapi.CSRF,
+	)(top)
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	return srv.URL, loginTestAccount{
+		Email: email, Password: loginTestPassword, TOTPSecret: secret,
+		EngagementTitle: engagementTitle, EngagementCode: engagement.Code,
+	}
+}
+
+// TestLoginFullFlowOverBrowser is task 9.21's own end-to-end proof: an anonymous visit to "/"
+// redirects to /login.html (no session), signing in with a correct password and TOTP code redirects
+// back to "/", and the panel that greets the caller there shows their own display name
+// (PeartHeaderIdentity) and the real engagement seeded for this test (PeartEngagementPanel) --
+// proof the session the login flow established is what the panel's own API calls are actually
+// using, not merely that a redirect happened.
+func TestLoginFullFlowOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, account := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var locationAfterAnonymousVisit string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		// index.html's own script (task 9.21) mounts <peart-header-identity>, whose own
+		// GET /auth/session fails with no cookie at all and redirects -- waiting on the login
+		// form's own email input is what proves that redirect actually completed, not merely that
+		// window.location.href was assigned.
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		chromedp.Location(&locationAfterAnonymousVisit),
+	); err != nil {
+		t.Fatalf("chromedp.Run (anonymous visit): %v", err)
+	}
+	if locationAfterAnonymousVisit != baseURL+"/login.html" {
+		t.Fatalf("location after an anonymous visit = %q, want %q", locationAfterAnonymousVisit, baseURL+"/login.html")
+	}
+
+	code := auth.GenerateTOTP(account.TOTPSecret, time.Now())
+	var panelHTML string
+	if err := chromedp.Run(ctx,
+		setInputValue(`input[name="email"]`, account.Email),
+		setInputValue(`input[name="password"]`, account.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+
+		// Back on "/", now with a real session: the panel's own table only ever appears once
+		// GET /engagements succeeded, so waiting for it is also waiting for the whole chain --
+		// login, TOTP, redirect, session cookie honoured by a fresh API call -- to have worked.
+		chromedp.WaitVisible("peart-engagement-panel table", chromedp.ByQuery),
+		chromedp.OuterHTML("peart-engagement-panel", &panelHTML, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (credentials and totp steps): %v", err)
+	}
+	if !strings.Contains(panelHTML, account.EngagementTitle) {
+		t.Errorf("panel HTML does not contain the seeded engagement title %q:\n%s", account.EngagementTitle, panelHTML)
+	}
+	if !strings.Contains(panelHTML, account.EngagementCode) {
+		t.Errorf("panel HTML does not contain the seeded engagement code %q:\n%s", account.EngagementCode, panelHTML)
+	}
+
+	var identityText string
+	if err := chromedp.Run(ctx,
+		chromedp.WaitVisible(".app-header-identity", chromedp.ByQuery),
+		chromedp.Text(".app-header-identity", &identityText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (identity check): %v", err)
+	}
+	if !strings.Contains(identityText, "Administradora") {
+		t.Errorf("header identity text = %q, want it to contain the account's own display name", identityText)
+	}
+
+	watcher.Assert(t)
+}

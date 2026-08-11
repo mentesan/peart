@@ -79,6 +79,7 @@
 
   "engagementList.dateRangeSeparator": "to",
   "engagementList.empty": "No engagement found.",
+  "engagementList.loadError": "Could not load engagements.",
   "engagementList.loading": "Loading engagements...",
 
   "evidenceAnnotator.annotateButton": "Annotate",
@@ -163,6 +164,9 @@
   "login.heading": "Sign in",
   "login.totpCodeLabel": "Authenticator app code",
   "login.totpHeading": "Verification code",
+
+  "panel.coverageLink": "Coverage",
+  "panel.heading": "Engagements",
 
   "publication.draft": "Draft",
   "publication.published": "Published",

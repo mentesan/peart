@@ -83,54 +83,66 @@ var inlineHandlerAttr = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
 // TestShellHTMLHasNoInlineScriptsOrHandlers checks the embedded source directly: no bare inline
 // <script> tag and no inline event handler attribute anywhere, the two things docs/adr/0014's own
 // task text names by name ("nenhum manipulador de evento inline, nenhum <script> embutido"). Task
-// 9.20 gave index.html its own real script -- the exempted importmap block plus one
-// type="module" src="..." tag, the same shape every other page under web/ already uses -- so this
-// only refuses a *bare* <script>...</script>, mirroring web/portal's own
+// 9.20 gave index.html its own real script, and task 9.21 gave login.html one too -- the exempted
+// importmap block plus one type="module" src="..." tag, the same shape every other page under web/
+// already uses -- so this only refuses a *bare* <script>...</script>, mirroring web/portal's own
 // TestNoPageHasInlineScriptsOrHandlers.
 func TestShellHTMLHasNoInlineScriptsOrHandlers(t *testing.T) {
-	raw, err := web.FS.ReadFile("index.html")
-	if err != nil {
-		t.Fatalf("read index.html: %v", err)
-	}
-	html := string(raw)
+	for _, name := range []string{"index.html", "login.html"} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := web.FS.ReadFile(name)
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			html := string(raw)
 
-	if strings.Contains(html, "<script>") {
-		t.Error("index.html contains a bare inline <script> tag")
-	}
-	if strings.Count(strings.ToLower(html), "<script") == 0 {
-		t.Error("index.html has no <script> tag at all, want at least the importmap block")
-	}
-	if loc := inlineHandlerAttr.FindString(html); loc != "" {
-		t.Errorf("index.html contains an inline event handler attribute: %q", loc)
+			if strings.Contains(html, "<script>") {
+				t.Errorf("%s contains a bare inline <script> tag", name)
+			}
+			if strings.Count(strings.ToLower(html), "<script") == 0 {
+				t.Errorf("%s has no <script> tag at all, want at least the importmap block", name)
+			}
+			if loc := inlineHandlerAttr.FindString(html); loc != "" {
+				t.Errorf("%s contains an inline event handler attribute: %q", name, loc)
+			}
+		})
 	}
 }
 
 // TestShellPageImportMapMatchesCanonical is TestComponentsPageImportMapMatchesCanonical's own drift
-// check, applied to index.html now that task 9.20 gave it a real import map block: a static file
-// cannot reference web.ImportMapJSON directly, so this catches a hand-copied drift before it turns
-// into every module import on the page breaking under CSP.
+// check, applied to every page under web/ that carries its own hand-typed copy of the import map
+// (index.html since task 9.20, login.html since task 9.21) rather than just components.html: a
+// static file cannot reference web.ImportMapJSON directly, so a copy that departs from it even by
+// one missing entry -- task 9.21's own real bug, caught by this test after the fact: login.html
+// was first written with web/portal's shorter import map, not this surface's own longer one, which
+// silently blocked every module on the page under CSP -- breaks under this surface's own CSP hash,
+// computed from ImportMapScriptContent, the only thing this test compares each page's copy against.
 func TestShellPageImportMapMatchesCanonical(t *testing.T) {
-	raw, err := web.FS.ReadFile("index.html")
-	if err != nil {
-		t.Fatalf("read index.html: %v", err)
-	}
-	html := string(raw)
+	for _, name := range []string{"index.html", "login.html"} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := web.FS.ReadFile(name)
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			html := string(raw)
 
-	const openTag = `<script type="importmap">`
-	start := strings.Index(html, openTag)
-	if start == -1 {
-		t.Fatal("index.html has no <script type=\"importmap\"> block")
-	}
-	start += len(openTag)
-	end := strings.Index(html[start:], "</script>")
-	if end == -1 {
-		t.Fatal("index.html's importmap script tag is never closed")
-	}
-	got := html[start : start+end]
+			const openTag = `<script type="importmap">`
+			start := strings.Index(html, openTag)
+			if start == -1 {
+				t.Fatalf("%s has no <script type=\"importmap\"> block", name)
+			}
+			start += len(openTag)
+			end := strings.Index(html[start:], "</script>")
+			if end == -1 {
+				t.Fatalf("%s's importmap script tag is never closed", name)
+			}
+			got := html[start : start+end]
 
-	if got != web.ImportMapScriptContent {
-		t.Errorf("index.html's import map block does not match web.ImportMapScriptContent verbatim\ngot:  %q\nwant: %q",
-			got, web.ImportMapScriptContent)
+			if got != web.ImportMapScriptContent {
+				t.Errorf("%s's import map block does not match web.ImportMapScriptContent verbatim\ngot:  %q\nwant: %q",
+					name, got, web.ImportMapScriptContent)
+			}
+		})
 	}
 }
 

@@ -13,7 +13,8 @@ import "embed"
 // http.FileServerFS(FS) resolves a request path against it the same way it would against a real
 // directory, index.html included for a request to "/".
 //
-//go:embed index.html components.html findings.html finding.html coverage.html shell.css tokens.css components.css js vendor
+//go:embed index.html login.html components.html findings.html finding.html coverage.html
+//go:embed shell.css tokens.css components.css js vendor
 var FS embed.FS
 
 // TokensCSS returns tokens.css's own bytes, embedded once in FS above. web/portal (task 8.14)
