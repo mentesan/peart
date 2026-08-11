@@ -12,7 +12,7 @@ import (
 // cmd/peart-portal computes from ImportMapScriptContent stops matching what that page actually
 // sends -- every module import on it breaks under CSP. This catches the drift directly.
 func TestPageImportMapsMatchCanonical(t *testing.T) {
-	for _, name := range []string{"login.html", "index.html", "engagement.html", "finding.html"} {
+	for _, name := range []string{"login.html", "enroll.html", "index.html", "engagement.html", "finding.html"} {
 		t.Run(name, func(t *testing.T) {
 			raw, err := FS.ReadFile(name)
 			if err != nil {
@@ -46,7 +46,7 @@ func TestPageImportMapsMatchCanonical(t *testing.T) {
 // own CSP (no unsafe-inline, no unsafe-eval) require by construction, checked in source rather than
 // only ever discovered by a browser at runtime.
 func TestNoPageHasInlineScriptsOrHandlers(t *testing.T) {
-	for _, name := range []string{"login.html", "index.html", "engagement.html", "finding.html"} {
+	for _, name := range []string{"login.html", "enroll.html", "index.html", "engagement.html", "finding.html"} {
 		t.Run(name, func(t *testing.T) {
 			raw, err := FS.ReadFile(name)
 			if err != nil {

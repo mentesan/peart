@@ -243,6 +243,10 @@
   "panel.leadLabel": "Lead",
   "panel.leadUnassigned": "Unassigned",
 
+  "portalEnroll.heading": "Activate your account",
+  "portalEnroll.instructions": "Choose a password to activate the account for",
+  "portalEnroll.invalidLinkError": "This link is invalid or has expired.",
+
   "profile.changePasswordButton": "Change password",
   "profile.changePasswordHeading": "Change password",
   "profile.confirmPasswordLabel": "Confirm new password",
@@ -282,6 +286,7 @@
   "testType.grayBox": "Gray box",
   "testType.whiteBox": "White box",
 
+  "userList.clientLabel": "Client",
   "userList.copied": "Copied",
   "userList.copyButton": "Copy link",
   "userList.empty": "No user found.",
@@ -289,9 +294,14 @@
   "userList.heading": "Users",
   "userList.inviteButton": "Send invitation",
   "userList.inviteHeading": "Invite a user",
+  "userList.kindClient": "Portal (client)",
+  "userList.kindInternal": "Internal (pentester or administrator)",
+  "userList.kindLabel": "Account type",
   "userList.linkShownOnce": "Copy this link now and hand it to the person through a trusted channel -- it will not be shown again.",
   "userList.loadError": "Could not load users.",
   "userList.loading": "Loading users...",
+  "userList.portalEnrolmentTokenLabel": "Portal enrolment token",
+  "userList.portalTokenNote": "This is a raw token, not a link: append it to your own portal address as /enroll.html?token=... -- this admin interface does not know the portal's public address.",
   "userList.resetLinkLabel": "Password reset link",
   "userList.resetPasswordButton": "Reset password",
   "userList.resetTotpButton": "Reset second factor",

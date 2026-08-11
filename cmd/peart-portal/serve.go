@@ -151,7 +151,9 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 		_, _ = fmt.Fprintf(errOut, "serve: %v\n", err)
 		return 1
 	}
-	authSvc := portal.NewAuthService(sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+	authSvc := portal.NewAuthService(
+		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+	)
 	readSvc := portal.NewReadService(db, sessionStore, cfg.renditionRoot, cfg.reportRoot)
 
 	// AccessLog is passed to Build, not chained around the returned mux from the outside: see

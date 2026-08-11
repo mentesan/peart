@@ -11,15 +11,10 @@ import (
 )
 
 // RegisterUserRoutes registers task 5.12's account management routes: list, create, get and
-// deactivate an internal account, and reset a lost second factor. AdminOnly() throughout --
-// api/openapi.yaml's own /users description says "requires the admin role," and docs/prd.md gives
-// "gestão de usuários" to the administrator alone, unlike client reads (engagement.go), which both
-// roles may do.
-//
-// This task's own instruction is to reuse task 4.6's service as it stands, not extend it, so one
-// gap is deliberately left unfilled rather than papered over: kind: client (portal accounts) is
-// accepted by POST /users' own schema, but store.CreateAccount only ever creates internal
-// accounts. Portal account management is Fase 6's job.
+// deactivate an internal account, reset a lost second factor, and, since task 11.5, invite a portal
+// (client) account too. AdminOnly() throughout -- api/openapi.yaml's own /users description says
+// "requires the admin role," and docs/prd.md gives "gestão de usuários" to the administrator alone,
+// unlike client reads (engagement.go), which both roles may do.
 //
 // POST /users/{userId}/password-reset (task 9.17) issues a single-use reset link, the same shape
 // DELETE /users/{userId}/totp already uses for a lost second factor: task 4.6 only ever built
@@ -34,8 +29,11 @@ func RegisterUserRoutes(r *Router, st *store.Store) {
 	r.HandleFunc("POST /users/{userId}/password-reset", AdminOnly(), resetPasswordHandler(st))
 }
 
-// userResponse is api/openapi.yaml's User schema. Kind is always "internal" and ClientID always
-// nil: store.ListAccounts/GetAccount only ever return internal accounts (see RegisterUserRoutes).
+// userResponse is api/openapi.yaml's User schema. newUserResponse (below) always builds one with
+// Kind "internal" and ClientID nil: store.ListAccounts/GetAccount only ever return internal
+// accounts (see GetAccount's own doc comment). createPortalUser is the one place this package
+// builds a userResponse directly, with Kind "client" and Role nil, for the portal account it just
+// created.
 type userResponse struct {
 	ID          string  `json:"id"`
 	Kind        string  `json:"kind"`
@@ -106,8 +104,10 @@ func listUsersHandler(st *store.Store) http.HandlerFunc {
 
 		q := r.URL.Query()
 		if q.Get("kind") == "client" || q.Get("client_id") != "" {
-			// No portal accounts exist yet: nothing creates one. An honestly empty page, not an
-			// error -- the filter is valid, there is simply nothing it could ever match today.
+			// createPortalUser (task 11.5) can create one, but store.ListAccounts stays
+			// internal-only (see GetAccount's own doc comment on why) -- an honestly empty page,
+			// not an error: the filter is valid, listing portal accounts here is simply not
+			// supported yet, a real, separate gap this task does not close.
 			writeJSON(w, http.StatusOK, Page[userResponse]{Items: []userResponse{}})
 			return
 		}
@@ -144,6 +144,11 @@ type createUserBody struct {
 	Locale      string `json:"locale"`
 }
 
+type createUserResponse struct {
+	User           userResponse `json:"user"`
+	EnrolmentToken string       `json:"enrolment_token"`
+}
+
 func createUserHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, prob, ok := requireRole(r); !ok {
@@ -161,51 +166,115 @@ func createUserHandler(st *store.Store) http.HandlerFunc {
 		if kind == "" {
 			kind = "internal"
 		}
-		if kind != "internal" {
+		switch kind {
+		case "internal":
+			createInternalUser(w, r, st, body)
+		case "client":
+			createPortalUser(w, r, st, body)
+		default:
 			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
-				{Field: "kind", Code: "unsupported", Message: "portal account creation is not implemented yet"},
+				{Field: "kind", Code: "invalid", Message: "kind must be internal or client"},
+			}))
+		}
+	}
+}
+
+// createInternalUser is createUserHandler's kind: "internal" branch, task 4.6/10.2's own flow,
+// unchanged by task 11.5.
+func createInternalUser(w http.ResponseWriter, r *http.Request, st *store.Store, body createUserBody) {
+	var errs []FieldError
+	if body.Email == "" {
+		errs = append(errs, FieldError{Field: "email", Code: "required", Message: "email is required"})
+	}
+	if body.DisplayName == "" {
+		errs = append(errs, FieldError{Field: "display_name", Code: "required", Message: "display_name is required"})
+	}
+	role, roleErr := domain.ParseUserRole(body.Role)
+	if roleErr != nil {
+		errs = append(errs, FieldError{Field: "role", Code: "invalid", Message: "role is required and must be admin or pentester"})
+	}
+	if len(errs) > 0 {
+		WriteProblem(w, ValidationFailed("validation failed", errs))
+		return
+	}
+
+	userID, token, err := auth.CreateAccount(r.Context(), st, auth.DefaultPasswordParams, body.Email, body.DisplayName, role, time.Now().UTC())
+	if err != nil {
+		if errors.Is(err, store.ErrEmailAlreadyExists) {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "email", Code: "conflict", Message: "an account with this email already exists"},
 			}))
 			return
 		}
-
-		var errs []FieldError
-		if body.Email == "" {
-			errs = append(errs, FieldError{Field: "email", Code: "required", Message: "email is required"})
-		}
-		if body.DisplayName == "" {
-			errs = append(errs, FieldError{Field: "display_name", Code: "required", Message: "display_name is required"})
-		}
-		role, roleErr := domain.ParseUserRole(body.Role)
-		if roleErr != nil {
-			errs = append(errs, FieldError{Field: "role", Code: "invalid", Message: "role is required and must be admin or pentester"})
-		}
-		if len(errs) > 0 {
-			WriteProblem(w, ValidationFailed("validation failed", errs))
-			return
-		}
-
-		userID, token, err := auth.CreateAccount(r.Context(), st, auth.DefaultPasswordParams, body.Email, body.DisplayName, role, time.Now().UTC())
-		if err != nil {
-			if errors.Is(err, store.ErrEmailAlreadyExists) {
-				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
-					{Field: "email", Code: "conflict", Message: "an account with this email already exists"},
-				}))
-				return
-			}
-			WriteProblem(w, InternalError(r.Context(), err))
-			return
-		}
-
-		account, err := st.GetAccount(r.Context(), userID)
-		if err != nil {
-			WriteProblem(w, InternalError(r.Context(), err))
-			return
-		}
-		writeJSON(w, http.StatusCreated, struct {
-			User           userResponse `json:"user"`
-			EnrolmentToken string       `json:"enrolment_token"`
-		}{User: newUserResponse(account), EnrolmentToken: token})
+		WriteProblem(w, InternalError(r.Context(), err))
+		return
 	}
+
+	account, err := st.GetAccount(r.Context(), userID)
+	if err != nil {
+		WriteProblem(w, InternalError(r.Context(), err))
+		return
+	}
+	writeJSON(w, http.StatusCreated, createUserResponse{User: newUserResponse(account), EnrolmentToken: token})
+}
+
+// createPortalUser is createUserHandler's kind: "client" branch, task 11.5's own addition: invites
+// a portal account tied to client_id. store.GetAccount stays internal-only (see its own doc
+// comment), so the response is built directly from the input and auth.CreatePortalAccount's return
+// value, rather than a round trip through a store method nothing else needs yet.
+func createPortalUser(w http.ResponseWriter, r *http.Request, st *store.Store, body createUserBody) {
+	var errs []FieldError
+	if body.Email == "" {
+		errs = append(errs, FieldError{Field: "email", Code: "required", Message: "email is required"})
+	}
+	if body.DisplayName == "" {
+		errs = append(errs, FieldError{Field: "display_name", Code: "required", Message: "display_name is required"})
+	}
+	if body.ClientID == "" {
+		errs = append(errs, FieldError{Field: "client_id", Code: "required", Message: "client_id is required"})
+	}
+	if len(errs) > 0 {
+		WriteProblem(w, ValidationFailed("validation failed", errs))
+		return
+	}
+
+	// Checked up front, not left to the insert's own foreign key: store.isConstraintViolation
+	// cannot tell a bad client_id apart from a duplicate email, and this way the caller gets a field
+	// error naming which one is actually wrong.
+	if _, err := st.GetClient(r.Context(), body.ClientID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "client_id", Code: "not_found", Message: "no client with this id exists"},
+			}))
+			return
+		}
+		WriteProblem(w, InternalError(r.Context(), err))
+		return
+	}
+
+	userID, token, err := auth.CreatePortalAccount(
+		r.Context(), st, auth.DefaultPasswordParams, body.Email, body.DisplayName, body.ClientID, time.Now().UTC(),
+	)
+	if err != nil {
+		if errors.Is(err, store.ErrEmailAlreadyExists) {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "email", Code: "conflict", Message: "an account with this email already exists"},
+			}))
+			return
+		}
+		WriteProblem(w, InternalError(r.Context(), err))
+		return
+	}
+
+	clientID := body.ClientID
+	writeJSON(w, http.StatusCreated, createUserResponse{
+		User: userResponse{
+			ID: userID, Kind: "client", Role: nil, ClientID: &clientID,
+			Email: body.Email, DisplayName: body.DisplayName, Locale: "en",
+			TOTPEnabled: false, IsActive: false, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+		},
+		EnrolmentToken: token,
+	})
 }
 
 func getUserHandler(st *store.Store) http.HandlerFunc {

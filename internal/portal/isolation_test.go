@@ -161,7 +161,9 @@ func newIsolationFixture(t *testing.T) (
 	if err != nil {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
-	as := NewAuthService(stStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+	as := NewAuthService(
+		stStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+	)
 
 	a.authenticate(t, as)
 	b.authenticate(t, as)

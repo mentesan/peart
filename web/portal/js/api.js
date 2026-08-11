@@ -365,6 +365,27 @@ export function logout() {
   return request("DELETE", "/auth/session");
 }
 
+/**
+ * Looks up a portal invite token -- task 11.5's own enroll.html, reached from the raw token an
+ * administrator hands over through a trusted channel, the internal surface's own equivalent
+ * mechanism (user-list.js's own doc comment on why this surface cannot build the link itself).
+ * @param {{token: string}} input
+ * @returns {Promise<{email: string, pending_token: string}>}
+ */
+export function beginEnrollment(input) {
+  return request("POST", "/auth/enroll", { body: input });
+}
+
+/**
+ * Sets the invited account's first password and, on success, signs it in directly -- the same
+ * session shape a fresh login would produce.
+ * @param {{token: string, pending_token: string, password: string}} input
+ * @returns {Promise<PortalSession>}
+ */
+export function confirmEnrollment(input) {
+  return request("POST", "/auth/enroll/confirm", { body: input });
+}
+
 // ---------------------------------------------------------------------------------------------
 // meta
 // ---------------------------------------------------------------------------------------------

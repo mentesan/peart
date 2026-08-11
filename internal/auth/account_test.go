@@ -11,12 +11,12 @@ import (
 )
 
 type fakeAccount struct {
-	Email, DisplayName, PasswordHash string
-	Role                             domain.UserRole
-	IsActive, TOTPEnabled            bool
-	TOTPSecret                       []byte
-	RecoveryCodeHashes               []string
-	SessionsRevoked                  bool
+	Kind, Email, DisplayName, PasswordHash, ClientID string
+	Role                                             domain.UserRole
+	IsActive, TOTPEnabled                            bool
+	TOTPSecret                                       []byte
+	RecoveryCodeHashes                               []string
+	SessionsRevoked                                  bool
 }
 
 type fakeToken struct {
@@ -37,9 +37,35 @@ func newFakeAccountStore() *fakeAccountStore {
 
 func (f *fakeAccountStore) CreateInternalAccount(_ context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (string, error) {
 	id := fmt.Sprintf("acct-%d", len(f.accounts)+1)
-	f.accounts[id] = &fakeAccount{Email: email, DisplayName: displayName, Role: role, PasswordHash: placeholderPasswordHash}
+	f.accounts[id] = &fakeAccount{Kind: "internal", Email: email, DisplayName: displayName, Role: role, PasswordHash: placeholderPasswordHash}
 	f.tokens = append(f.tokens, &fakeToken{UserID: id, TokenHash: tokenHash, ExpiresAt: expiresAt})
 	return id, nil
+}
+
+func (f *fakeAccountStore) CreatePortalAccount(
+	_ context.Context, email, displayName, clientID, placeholderPasswordHash, tokenHash string, expiresAt time.Time,
+) (string, error) {
+	id := fmt.Sprintf("acct-%d", len(f.accounts)+1)
+	f.accounts[id] = &fakeAccount{
+		Kind: "client", Email: email, DisplayName: displayName, ClientID: clientID, PasswordHash: placeholderPasswordHash,
+	}
+	f.tokens = append(f.tokens, &fakeToken{UserID: id, TokenHash: tokenHash, ExpiresAt: expiresAt})
+	return id, nil
+}
+
+func (f *fakeAccountStore) CompletePortalEnrollment(_ context.Context, userID, tokenHash, passwordHash string) error {
+	tok, err := f.findToken(tokenHash)
+	if err != nil {
+		return err
+	}
+	acct, ok := f.accounts[userID]
+	if !ok {
+		return errFakeTokenNotFound
+	}
+	tok.Used = true
+	acct.PasswordHash = passwordHash
+	acct.IsActive = true
+	return nil
 }
 
 var errFakeTokenNotFound = errors.New("fake: enrollment token not found")
@@ -55,13 +81,13 @@ func (f *fakeAccountStore) findToken(tokenHash string) (*fakeToken, error) {
 
 func (f *fakeAccountStore) LookupEnrollmentToken(
 	_ context.Context, tokenHash string,
-) (userID, email string, expiresAt time.Time, used, isActive bool, err error) {
+) (userID, email string, expiresAt time.Time, used, isActive bool, kind string, err error) {
 	tok, err := f.findToken(tokenHash)
 	if err != nil {
-		return "", "", time.Time{}, false, false, err
+		return "", "", time.Time{}, false, false, "", err
 	}
 	acct := f.accounts[tok.UserID]
-	return tok.UserID, acct.Email, tok.ExpiresAt, tok.Used, acct.IsActive, nil
+	return tok.UserID, acct.Email, tok.ExpiresAt, tok.Used, acct.IsActive, acct.Kind, nil
 }
 
 func (f *fakeAccountStore) CompleteEnrollment(_ context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error {
@@ -553,6 +579,147 @@ func TestConfirmPasswordResetRejectsEmptyPassword(t *testing.T) {
 	}
 
 	err = ConfirmPasswordReset(context.Background(), store, fastTestParams, resetToken, id, "")
+	if !errors.Is(err, ErrIncompleteAccountInput) {
+		t.Fatalf("err = %v, want ErrIncompleteAccountInput", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Portal account creation and enrollment (task 11.5)
+// ---------------------------------------------------------------------------------------------
+
+func TestCreatePortalAccountCreatesInactiveClientAccountWithPlaceholderPassword(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	id, token, err := CreatePortalAccount(context.Background(), store, fastTestParams, "carol@example.com", "Carol", "client-1", now)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount: %v", err)
+	}
+	if token == "" {
+		t.Fatal("CreatePortalAccount returned an empty enrollment token")
+	}
+
+	acct := store.accounts[id]
+	if acct.Kind != "client" || acct.ClientID != "client-1" {
+		t.Errorf("Kind=%q ClientID=%q, want client, client-1", acct.Kind, acct.ClientID)
+	}
+	if acct.IsActive {
+		t.Error("account is active immediately after CreatePortalAccount")
+	}
+	for _, guess := range []string{"", "password", "carol", "client-1"} {
+		if ok, _ := VerifyPassword(guess, acct.PasswordHash); ok {
+			t.Fatalf("placeholder password hash verifies against %q", guess)
+		}
+	}
+}
+
+func TestCreatePortalAccountRefusesInvalidInput(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name, email, displayName, clientID string
+	}{
+		{"empty email", "", "Carol", "client-1"},
+		{"empty display name", "carol@example.com", "", "client-1"},
+		{"empty client id", "carol@example.com", "Carol", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if _, _, err := CreatePortalAccount(context.Background(), store, fastTestParams, c.email, c.displayName, c.clientID, now); !errors.Is(err, ErrIncompleteAccountInput) {
+				t.Fatalf("err = %v, want ErrIncompleteAccountInput", err)
+			}
+		})
+	}
+}
+
+func TestBeginThenConfirmPortalEnrollmentActivatesAccountWithoutTOTP(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	id, token, err := CreatePortalAccount(context.Background(), store, fastTestParams, "carol@example.com", "Carol", "client-1", now)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount: %v", err)
+	}
+
+	gotID, gotEmail, err := BeginPortalEnrollment(context.Background(), store, token, now)
+	if err != nil {
+		t.Fatalf("BeginPortalEnrollment: %v", err)
+	}
+	if gotID != id || gotEmail != "carol@example.com" {
+		t.Fatalf("BeginPortalEnrollment = (%q, %q), want (%q, carol@example.com)", gotID, gotEmail, id)
+	}
+
+	if err := ConfirmPortalEnrollment(context.Background(), store, fastTestParams, token, id, "a real password"); err != nil {
+		t.Fatalf("ConfirmPortalEnrollment: %v", err)
+	}
+
+	acct := store.accounts[id]
+	if !acct.IsActive {
+		t.Error("account is not active after ConfirmPortalEnrollment")
+	}
+	if acct.TOTPEnabled || acct.TOTPSecret != nil {
+		t.Errorf("TOTPEnabled=%v TOTPSecret=%v, want both left untouched (client accounts never get TOTP here)", acct.TOTPEnabled, acct.TOTPSecret)
+	}
+	if ok, _ := VerifyPassword("a real password", acct.PasswordHash); !ok {
+		t.Fatal("the account's password hash does not verify against the chosen password")
+	}
+}
+
+func TestBeginPortalEnrollmentRejectsAnInternalAccountToken(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	_, token, err := CreateAccount(context.Background(), store, fastTestParams, "dave@example.com", "Dave", domain.UserRolePentester, now)
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+
+	_, _, err = BeginPortalEnrollment(context.Background(), store, token, now)
+	if !errors.Is(err, ErrEnrollmentTokenInvalid) {
+		t.Fatalf("BeginPortalEnrollment(internal token): err = %v, want ErrEnrollmentTokenInvalid", err)
+	}
+}
+
+func TestBeginPortalEnrollmentRejectsUnknownExpiredOrUsedToken(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	if _, _, err := BeginPortalEnrollment(context.Background(), store, "no-such-token", now); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+		t.Fatalf("unknown token: err = %v, want ErrEnrollmentTokenInvalid", err)
+	}
+
+	id, token, err := CreatePortalAccount(context.Background(), store, fastTestParams, "carol@example.com", "Carol", "client-1", now)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount: %v", err)
+	}
+	if err := ConfirmPortalEnrollment(context.Background(), store, fastTestParams, token, id, "a real password"); err != nil {
+		t.Fatalf("ConfirmPortalEnrollment: %v", err)
+	}
+	if _, _, err := BeginPortalEnrollment(context.Background(), store, token, now); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+		t.Fatalf("already used token: err = %v, want ErrEnrollmentTokenInvalid", err)
+	}
+
+	farPast := now.Add(-100 * time.Hour) // expiresAt = farPast + enrollmentTokenTTL (72h), still before now.
+	_, expiredToken, err := CreatePortalAccount(context.Background(), store, fastTestParams, "erin@example.com", "Erin", "client-1", farPast)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount (expired): %v", err)
+	}
+	if _, _, err := BeginPortalEnrollment(context.Background(), store, expiredToken, now); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+		t.Fatalf("expired token: err = %v, want ErrEnrollmentTokenInvalid", err)
+	}
+}
+
+func TestConfirmPortalEnrollmentRejectsEmptyPassword(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	id, token, err := CreatePortalAccount(context.Background(), store, fastTestParams, "carol@example.com", "Carol", "client-1", now)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount: %v", err)
+	}
+
+	err = ConfirmPortalEnrollment(context.Background(), store, fastTestParams, token, id, "")
 	if !errors.Is(err, ErrIncompleteAccountInput) {
 		t.Fatalf("err = %v, want ErrIncompleteAccountInput", err)
 	}

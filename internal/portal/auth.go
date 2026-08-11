@@ -29,6 +29,16 @@ type PortalSessionStore interface {
 	TouchSession(ctx context.Context, id string, lastSeenAt time.Time) error
 	RevokeSession(ctx context.Context, id string, revokedAt time.Time) error
 	RecordAuditEvent(ctx context.Context, in store.AuditEventInput) (store.AuditEvent, error)
+
+	// auth.PortalAccountStore is embedded, not declared method by method, for the same reason
+	// internal/httpapi.InternalSessionStore embeds auth.AccountStore whole (see that type's own doc
+	// comment): task 11.5's own BeginEnrollment and ConfirmEnrollment call straight into
+	// auth.BeginPortalEnrollment and auth.ConfirmPortalEnrollment, each of which takes an
+	// auth.PortalAccountStore parameter, not a handful of its methods. Both embedded methods
+	// (LookupEnrollmentToken, CompletePortalEnrollment) already stay squarely inside the
+	// account-lifecycle boundary this interface draws; neither grants anything an internal-account
+	// capability (ListAccounts, DeactivateAccount, CreateInternalAccount, ...) would.
+	auth.PortalAccountStore
 }
 
 var _ PortalSessionStore = (*store.Store)(nil)
@@ -42,21 +52,27 @@ var _ PortalSessionStore = (*store.Store)(nil)
 // a later task's job, the same way internal/httpapi's own router (Fase 5) arrived only after
 // internal/store, internal/auth and internal/crypto already existed (Fases 2 through 4).
 type AuthService struct {
-	store    PortalSessionStore
-	checker  *auth.CredentialChecker
-	attempts *auth.InMemoryAttemptTracker
-	signer   *ChallengeSigner
-	timeouts auth.Timeouts
+	store      PortalSessionStore
+	checker    *auth.CredentialChecker
+	attempts   *auth.InMemoryAttemptTracker
+	signer     *ChallengeSigner
+	timeouts   auth.Timeouts
+	hashParams auth.PasswordParams
 }
 
 // NewAuthService returns an AuthService ready to use. checker, attempts and signer are constructed
 // once by the caller and passed in, the same discipline each of their own doc comments requires
 // (CredentialChecker, InMemoryAttemptTracker, ChallengeSigner): no hidden mutable global state.
+// hashParams is task 11.5's own addition: the same auth.PasswordParams value the caller already
+// built for checker, reused to hash the password an invited client chooses during enrollment.
 func NewAuthService(
 	sessionStore PortalSessionStore, checker *auth.CredentialChecker, attempts *auth.InMemoryAttemptTracker,
-	signer *ChallengeSigner, timeouts auth.Timeouts,
+	signer *ChallengeSigner, timeouts auth.Timeouts, hashParams auth.PasswordParams,
 ) *AuthService {
-	return &AuthService{store: sessionStore, checker: checker, attempts: attempts, signer: signer, timeouts: timeouts}
+	return &AuthService{
+		store: sessionStore, checker: checker, attempts: attempts, signer: signer,
+		timeouts: timeouts, hashParams: hashParams,
+	}
 }
 
 // LoginResult is what Login and CompleteTOTP return: either a ready-to-send session Cookie plus the
@@ -260,6 +276,56 @@ func (a *AuthService) Logout(ctx context.Context, r *http.Request, ip, userAgent
 		Result: store.AuditResultSuccess, IP: ip, UserAgent: userAgent,
 	})
 	return nil
+}
+
+// ---------------------------------------------------------------------------------------------
+// Enrollment redemption (task 11.5)
+// ---------------------------------------------------------------------------------------------
+
+// BeginEnrollment looks up token -- api/openapi-portal.yaml's own POST /auth/enroll -- and returns
+// the invited account's own email plus a signed pendingToken carrying its user id, ChallengeSigner
+// reused here exactly as login->TOTP already uses it above. Unlike the internal surface's own
+// BeginEnrollment, there is no TOTP secret to pack alongside it: docs/security.md's own "TOTP é
+// opcional para contas de cliente" makes a portal account's enrollment password-only, always.
+func (a *AuthService) BeginEnrollment(ctx context.Context, token string, now time.Time) (email, pendingToken string, err error) {
+	userID, email, err := auth.BeginPortalEnrollment(ctx, a.store, token, now)
+	if err != nil {
+		return "", "", err
+	}
+	return email, a.signer.Issue(userID, now), nil
+}
+
+// ConfirmEnrollment finishes redeeming token -- POST /auth/enroll/confirm -- verifying pendingToken
+// carries the same account id BeginEnrollment issued it for, then activating the account with
+// password (auth.ConfirmPortalEnrollment) and establishing a real session in the same response: an
+// invited client who just set their first password should land signed in, not sent back to the
+// login form to type it again, the same "não é um segundo login" reasoning bootstrap and the
+// internal surface's own ConfirmEnrollment already apply.
+func (a *AuthService) ConfirmEnrollment(
+	ctx context.Context, token, pendingToken, password, ip, userAgent string, now time.Time,
+) (LoginResult, error) {
+	userID, err := a.signer.Verify(pendingToken, now)
+	if err != nil {
+		return LoginResult{}, ErrInvalidChallenge
+	}
+
+	if err := auth.ConfirmPortalEnrollment(ctx, a.store, a.hashParams, token, userID, password); err != nil {
+		// store.ErrNotFound here means token was already redeemed (its own used_at IS NULL guard,
+		// internal/store/account.go's CompletePortalEnrollment) between a valid BeginEnrollment and
+		// this call -- a real, reachable race (a double submit, or a second tab), not an internal
+		// fault, and it gets the same generic ErrInvalidChallenge every other failure of this flow
+		// already answers with, not a 500.
+		if errors.Is(err, auth.ErrIncompleteAccountInput) || errors.Is(err, store.ErrNotFound) {
+			return LoginResult{}, ErrInvalidChallenge
+		}
+		return LoginResult{}, fmt.Errorf("portal: confirm enrollment: %w", err)
+	}
+
+	cred, err := a.store.GetPortalCredentialByID(ctx, userID)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("portal: confirm enrollment: %w", err)
+	}
+	return a.establishSession(ctx, cred, ip, userAgent, now)
 }
 
 // audit records in, discarding its own error: an audit write that failed after the security

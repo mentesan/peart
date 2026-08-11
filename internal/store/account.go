@@ -82,34 +82,42 @@ func insertEnrollmentToken(ctx context.Context, tx *sql.Tx, s *Store, userID, to
 	return nil
 }
 
-// LookupEnrollmentToken implements auth.AccountStore. isActive is what task 9.22's own redemption
-// route uses to tell apart the two shapes account_enrollment_token now serves: an inactive account
-// (a brand new invite, task 4.6, or a lost-TOTP reset, ResetSecondFactor, task 9.17) needs the full
-// ConfirmAccountEnrollment cycle -- password and a fresh TOTP enrolment together -- while an
-// account ResetPassword (task 9.17) issued a token for stays active and TOTP-enabled throughout, so
-// redeeming that one is CompletePasswordReset's job below, never CompleteEnrollment's: that method
-// unconditionally overwrites totp_secret_enc and mints a new recovery-code batch, which would force
-// a person who never lost their authenticator app to set one up again just to change a password.
+// LookupEnrollmentToken implements auth.AccountStore and auth.PortalAccountStore. isActive is what
+// task 9.22's own redemption route uses to tell apart the two shapes account_enrollment_token now
+// serves for an internal account: an inactive account (a brand new invite, task 4.6, or a
+// lost-TOTP reset, ResetSecondFactor, task 9.17) needs the full ConfirmAccountEnrollment cycle --
+// password and a fresh TOTP enrolment together -- while an account ResetPassword (task 9.17) issued
+// a token for stays active and TOTP-enabled throughout, so redeeming that one is
+// CompletePasswordReset's job below, never CompleteEnrollment's: that method unconditionally
+// overwrites totp_secret_enc and mints a new recovery-code batch, which would force a person who
+// never lost their authenticator app to set one up again just to change a password.
+//
+// kind is task 11.5's own addition: the same table now also holds portal (kind = 'client') invite
+// tokens, and each surface's own BeginAccountEnrollment/BeginPortalEnrollment uses kind to refuse a
+// token that belongs to the other surface's account, before ever reaching a redemption path whose
+// own kind = 'internal'/kind = 'client' WHERE clause would otherwise be the only thing catching the
+// mismatch -- a confusing internal error instead of the same generic "invalid or expired" every
+// other failure of this lookup already answers with.
 func (s *Store) LookupEnrollmentToken(
 	ctx context.Context, tokenHash string,
-) (userID, email string, expiresAt time.Time, used, isActive bool, err error) {
+) (userID, email string, expiresAt time.Time, used, isActive bool, kind string, err error) {
 	var expiresAtStr string
 	var usedAt sql.NullString
 	err = s.db.QueryRowContext(ctx, `
-		SELECT aet.user_id, ua.email, aet.expires_at, aet.used_at, ua.is_active
+		SELECT aet.user_id, ua.email, aet.expires_at, aet.used_at, ua.is_active, ua.kind
 		FROM account_enrollment_token aet
 		JOIN user_account ua ON ua.id = aet.user_id
 		WHERE aet.token_hash = ?`, tokenHash,
-	).Scan(&userID, &email, &expiresAtStr, &usedAt, &isActive)
+	).Scan(&userID, &email, &expiresAtStr, &usedAt, &isActive, &kind)
 	if err != nil {
-		return "", "", time.Time{}, false, false, fmt.Errorf("store: lookup enrollment token: %w", wrapNotFound(err))
+		return "", "", time.Time{}, false, false, "", fmt.Errorf("store: lookup enrollment token: %w", wrapNotFound(err))
 	}
 
 	expiresAt, err = time.Parse(time.RFC3339, expiresAtStr)
 	if err != nil {
-		return "", "", time.Time{}, false, false, fmt.Errorf("store: lookup enrollment token: parse expires_at: %w", err)
+		return "", "", time.Time{}, false, false, "", fmt.Errorf("store: lookup enrollment token: parse expires_at: %w", err)
 	}
-	return userID, email, expiresAt, usedAt.Valid, isActive, nil
+	return userID, email, expiresAt, usedAt.Valid, isActive, kind, nil
 }
 
 // CompletePasswordReset implements auth.AccountStore: redeems a ResetPassword-issued token, marking
@@ -154,6 +162,96 @@ func (s *Store) CompletePasswordReset(ctx context.Context, userID, tokenHash, pa
 	})
 	if err != nil {
 		return fmt.Errorf("store: complete password reset for account %s: %w", userID, err)
+	}
+	return nil
+}
+
+// CreatePortalAccount implements auth.AccountStore, task 11.5's portal counterpart to
+// CreateInternalAccount: inserts a new client-kind account, inactive, role NULL, clientID as its
+// client_id (the schema's own CHECK enforces exactly one of role/client_id, never both), and its
+// first enrollment token, in one transaction. Reuses insertEnrollmentToken, the same helper
+// CreateInternalAccount already shares -- account_enrollment_token itself does not distinguish
+// which kind of account a row belongs to, only LookupEnrollmentToken's own kind column does.
+func (s *Store) CreatePortalAccount(
+	ctx context.Context, email, displayName, clientID, placeholderPasswordHash, tokenHash string, expiresAt time.Time,
+) (userID string, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+		userID = s.ids.NewULID(now)
+
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO user_account (
+				id, kind, client_id, email, display_name, password_hash,
+				totp_enabled, is_active, failed_attempts, created_at, updated_at
+			) VALUES (?, 'client', ?, ?, ?, ?, 0, 0, 0, ?, ?)`,
+			userID, clientID, email, displayName, placeholderPasswordHash, formatTime(now), formatTime(now),
+		)
+		if err != nil {
+			if isConstraintViolation(err) {
+				return ErrEmailAlreadyExists
+			}
+			return fmt.Errorf("insert user_account: %w", err)
+		}
+
+		if err := insertEnrollmentToken(ctx, tx, s, userID, tokenHash, expiresAt, now); err != nil {
+			return err
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfaceInternal, ActorKind: AuditActorInternal,
+			Action: "account.portal_created", SubjectType: "user_account", SubjectID: userID,
+			Detail: map[string]any{"client_id": clientID},
+		})
+		return err
+	})
+	if err != nil {
+		return "", fmt.Errorf("store: create portal account: %w", err)
+	}
+	return userID, nil
+}
+
+// CompletePortalEnrollment implements auth.PortalAccountStore: redeems a portal invite token,
+// marking it used and setting password_hash and is_active = 1 together -- the portal counterpart to
+// CompleteEnrollment, except it never touches totp_secret_enc or totp_enabled at all.
+// docs/security.md section 3.1's own "TOTP é obrigatório para contas internas e opcional para
+// contas de cliente" is why: a client account activates on a password alone, with no second-factor
+// step to skip or complete.
+func (s *Store) CompletePortalEnrollment(ctx context.Context, userID, tokenHash, passwordHash string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		res, err := tx.ExecContext(ctx, `
+			UPDATE account_enrollment_token SET used_at = ?
+			WHERE token_hash = ? AND used_at IS NULL`,
+			formatTime(now), tokenHash,
+		)
+		if err != nil {
+			return fmt.Errorf("mark enrollment token used: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		res, err = tx.ExecContext(ctx, `
+			UPDATE user_account SET password_hash = ?, is_active = 1, updated_at = ?
+			WHERE id = ? AND kind = 'client'`,
+			passwordHash, formatTime(now), userID,
+		)
+		if err != nil {
+			return fmt.Errorf("update password_hash: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfacePortal, ActorUserID: &userID, ActorKind: AuditActorClient,
+			Action: "portal.enrollment_completed", SubjectType: "user_account", SubjectID: userID,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: complete portal enrollment for account %s: %w", userID, err)
 	}
 	return nil
 }
@@ -245,6 +343,7 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 		if err := rows.Scan(&a.ID, &a.Email, &a.DisplayName, &role, &a.Locale, &a.IsActive, &a.TOTPEnabled, &createdAt, &lastLoginAt); err != nil {
 			return nil, fmt.Errorf("store: list accounts: %w", err)
 		}
+		a.Kind = "internal"
 		a.Role = domain.UserRole(role)
 		a.CreatedAt, err = time.Parse(time.RFC3339, createdAt)
 		if err != nil {
@@ -267,7 +366,12 @@ func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err 
 
 // GetAccount returns the internal account identified by userID, or ErrNotFound. It is ListAccounts'
 // single-row counterpart, needed for GET /users/{userId} to return one account and for a PATCH
-// handler to answer with the row it just changed, without either scanning the full roster.
+// handler to answer with the row it just changed, without either scanning the full roster. It stays
+// internal-only, the same as ListAccounts: a portal (client) account created by CreatePortalAccount
+// has no deactivation or listing path yet (DeactivateAccount's own UPDATE is also kind = 'internal'
+// only) -- createUserHandler answers its own POST /users response for a client account without a
+// round trip through here, rather than this method growing a capability nothing else in this task
+// is ready to support.
 func (s *Store) GetAccount(ctx context.Context, userID string) (auth.Account, error) {
 	var (
 		a           auth.Account
@@ -282,6 +386,7 @@ func (s *Store) GetAccount(ctx context.Context, userID string) (auth.Account, er
 	if err != nil {
 		return auth.Account{}, fmt.Errorf("store: get account %s: %w", userID, wrapNotFound(err))
 	}
+	a.Kind = "internal"
 	a.Role = domain.UserRole(role)
 	a.CreatedAt, err = time.Parse(time.RFC3339, createdAt)
 	if err != nil {

@@ -130,6 +130,60 @@ paths:
       responses:
         "204": { description: Session terminated }
 
+  /auth/enroll:
+    post:
+      tags: [auth]
+      summary: Look up a portal account invite
+      description: |
+        Redeems the first half of a token an administrator issued from the internal surface's own
+        POST /users (kind: client). Password only, unlike the internal surface's equivalent route:
+        TOTP is optional for portal accounts, so there is no secret to provision here.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          description: Token is valid; the invited account's own email and a pending_token to confirm with
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  email: { type: string, format: email }
+                  pending_token: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/enroll/confirm:
+    post:
+      tags: [auth]
+      summary: Set the invited account's first password and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, pending_token, password]
+              properties:
+                token: { type: string }
+                pending_token: { type: string }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Account activated and signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortalSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /engagements:
     get:
       tags: [engagements]

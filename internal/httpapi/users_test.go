@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"testing"
+
+	"github.com/mentesan/peart/internal/store"
 )
 
 // TestUserCreateGetListDeactivate is the account lifecycle round trip task 5.12 asks for, reusing
@@ -109,18 +112,93 @@ func TestCreateUserRejectsInvalidRole(t *testing.T) {
 	}
 }
 
-// TestCreateUserRejectsPortalKind: no service anywhere creates a portal (client) account -- see
-// RegisterUserRoutes' doc comment. kind: client must be refused, not silently coerced to internal.
-func TestCreateUserRejectsPortalKind(t *testing.T) {
+// TestCreateUserRejectsUnknownKind: kind must be internal or client, never silently coerced to
+// either.
+func TestCreateUserRejectsUnknownKind(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)
 	admin := adminActor()
 
 	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
-		Kind: "client", Email: "x@example.com", DisplayName: "X", ClientID: "some-client",
+		Kind: "superadmin", Email: "x@example.com", DisplayName: "X",
 	})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestCreateUserPortalKindInvitesClientAccount is task 11.5's own round trip: an administrator
+// invites a client account tied to an existing client, and the response carries an enrolment token
+// -- the same shape createUserHandler's internal branch already gives, minus a round trip through
+// store.GetAccount (which stays internal-only, see its own doc comment).
+func TestCreateUserPortalKindInvitesClientAccount(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	client, err := st.CreateClient(context.Background(), store.ClientInput{LegalName: "Acme Ltda.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Kind: "client", Email: "client-user@example.com", DisplayName: "Client User", ClientID: client.ID,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[createUserResponse](t, rec)
+	if created.User.Kind != "client" {
+		t.Errorf("Kind = %q, want client", created.User.Kind)
+	}
+	if created.User.Role != nil {
+		t.Errorf("Role = %v, want nil for a client account", created.User.Role)
+	}
+	if created.User.ClientID == nil || *created.User.ClientID != client.ID {
+		t.Errorf("ClientID = %v, want %q", created.User.ClientID, client.ID)
+	}
+	if created.User.IsActive {
+		t.Error("IsActive = true for a freshly invited client account, want false until enrolment completes")
+	}
+	if created.EnrolmentToken == "" {
+		t.Fatal("EnrolmentToken is empty: administrator has nothing to hand the invitee")
+	}
+}
+
+// TestCreateUserPortalKindRejectsMissingFields mirrors TestCreateUserRejectsMissingFields for the
+// client branch: email, display_name and client_id are all required.
+func TestCreateUserPortalKindRejectsMissingFields(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{Kind: "client"})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	p := decodeBody[Problem](t, rec)
+	if len(p.Errors) != 3 {
+		t.Fatalf("Errors = %+v, want one entry each for email, display_name and client_id", p.Errors)
+	}
+}
+
+// TestCreateUserPortalKindRejectsUnknownClientID: a bad client_id must be reported as a field error
+// naming client_id, not conflated with a duplicate-email constraint violation (createPortalUser's
+// own doc comment on why it checks this up front rather than trusting the insert's own foreign key).
+func TestCreateUserPortalKindRejectsUnknownClientID(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Kind: "client", Email: "x@example.com", DisplayName: "X", ClientID: "no-such-client",
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	p := decodeBody[Problem](t, rec)
+	if len(p.Errors) != 1 || p.Errors[0].Field != "client_id" {
+		t.Fatalf("Errors = %+v, want one entry naming client_id", p.Errors)
 	}
 }
 
@@ -155,7 +233,7 @@ func TestListUsersKindClientFilterReturnsEmpty(t *testing.T) {
 	}
 	page := decodeBody[Page[userResponse]](t, rec)
 	if len(page.Items) != 0 {
-		t.Fatalf("items = %+v, want none: no portal account creation service exists yet", page.Items)
+		t.Fatalf("items = %+v, want none: store.ListAccounts stays internal-only (GetAccount's own doc comment)", page.Items)
 	}
 }
 

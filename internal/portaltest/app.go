@@ -75,7 +75,9 @@ func New(t *testing.T) *App {
 	if err != nil {
 		t.Fatalf("portaltest: new challenge signer: %v", err)
 	}
-	authSvc := portal.NewAuthService(st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+	authSvc := portal.NewAuthService(
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+	)
 	readSvc := portal.NewReadService(db, st, renditionRoot, reportRoot)
 
 	apiRouter := portal.NewRouter()

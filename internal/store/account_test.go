@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func TestCreateInternalAccountInsertsInactiveAccountAndToken(t *testing.T) {
 		t.Error("totp_enabled is set immediately after CreateInternalAccount")
 	}
 
-	userID, gotEmail, gotExpiresAt, used, _, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
+	userID, gotEmail, gotExpiresAt, used, _, _, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken: %v", err)
 	}
@@ -93,7 +94,7 @@ func TestLookupEnrollmentTokenReturnsNotFoundForUnknownHash(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 
-	_, _, _, _, _, err := s.LookupEnrollmentToken(ctx, "does-not-exist")
+	_, _, _, _, _, _, err := s.LookupEnrollmentToken(ctx, "does-not-exist")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -134,7 +135,7 @@ func TestCompleteEnrollmentActivatesAccountAndInsertsRecoveryCodes(t *testing.T)
 	}
 
 	// The token cannot be redeemed a second time.
-	_, _, _, used, _, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
+	_, _, _, used, _, _, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken after completion: %v", err)
 	}
@@ -301,7 +302,7 @@ func TestResetSecondFactorDeactivatesClearsAndIssuesNewToken(t *testing.T) {
 		t.Error("session was not revoked by ResetSecondFactor")
 	}
 
-	userID, _, gotExpiresAt, used, _, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
+	userID, _, gotExpiresAt, used, _, _, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken for reset token: %v", err)
 	}
@@ -412,7 +413,7 @@ func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
 		t.Error("session was not revoked by ResetPassword")
 	}
 
-	userID, _, gotExpiresAt, used, isActiveOnToken, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
+	userID, _, gotExpiresAt, used, isActiveOnToken, _, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken for reset token: %v", err)
 	}
@@ -444,7 +445,7 @@ func TestLookupEnrollmentTokenReportsInactiveForANewInviteOrSecondFactorReset(t 
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
-	_, _, _, _, isActive, err := s.LookupEnrollmentToken(ctx, "invite-token")
+	_, _, _, _, isActive, _, err := s.LookupEnrollmentToken(ctx, "invite-token")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken (new invite): %v", err)
 	}
@@ -458,7 +459,7 @@ func TestLookupEnrollmentTokenReportsInactiveForANewInviteOrSecondFactorReset(t 
 	if err := s.ResetSecondFactor(ctx, id, "reset-2fa-token", expiresAt); err != nil {
 		t.Fatalf("ResetSecondFactor: %v", err)
 	}
-	_, _, _, _, isActive, err = s.LookupEnrollmentToken(ctx, "reset-2fa-token")
+	_, _, _, _, isActive, _, err = s.LookupEnrollmentToken(ctx, "reset-2fa-token")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken (second factor reset): %v", err)
 	}
@@ -507,7 +508,7 @@ func TestCompletePasswordResetUpdatesPasswordWithoutTouchingTOTPOrActiveState(t 
 	}
 
 	// The token cannot be redeemed a second time.
-	_, _, _, used, _, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
+	_, _, _, used, _, _, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken after completion: %v", err)
 	}
@@ -915,5 +916,156 @@ func TestActivateAdminWithTOTPUnknownAccount(t *testing.T) {
 	err := s.ActivateAdminWithTOTP(ctx, "no-such-account", []byte("secret"), nil)
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Portal account creation and enrollment (task 11.5)
+// ---------------------------------------------------------------------------------------------
+
+func TestCreatePortalAccountInsertsInactiveClientAccountAndToken(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	expiresAt := time.Now().UTC().Add(72 * time.Hour)
+
+	id, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount: %v", err)
+	}
+	if id == "" {
+		t.Fatal("CreatePortalAccount returned an empty id")
+	}
+
+	var kind, clientID, email, passwordHash string
+	var role sql.NullString
+	var isActive, totpEnabled bool
+	err = s.db.QueryRowContext(ctx, `
+		SELECT kind, role, client_id, email, password_hash, is_active, totp_enabled FROM user_account WHERE id = ?`, id,
+	).Scan(&kind, &role, &clientID, &email, &passwordHash, &isActive, &totpEnabled)
+	if err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if kind != "client" || role.Valid || clientID != c.ID || email != "carol@example.com" || passwordHash != "placeholder-hash" {
+		t.Errorf(
+			"unexpected row: kind=%s role.Valid=%v clientID=%s email=%s passwordHash=%s",
+			kind, role.Valid, clientID, email, passwordHash,
+		)
+	}
+	if isActive {
+		t.Error("account is active immediately after CreatePortalAccount")
+	}
+	if totpEnabled {
+		t.Error("totp_enabled is set immediately after CreatePortalAccount")
+	}
+
+	userID, gotEmail, gotExpiresAt, used, isActiveOnToken, gotKind, err := s.LookupEnrollmentToken(ctx, "portal-token-1")
+	if err != nil {
+		t.Fatalf("LookupEnrollmentToken: %v", err)
+	}
+	if userID != id || gotEmail != "carol@example.com" || used || isActiveOnToken || gotKind != "client" {
+		t.Errorf(
+			"LookupEnrollmentToken = (%q, %q, used=%v, isActive=%v, kind=%q), want (%q, carol@example.com, false, false, client)",
+			userID, gotEmail, used, isActiveOnToken, gotKind, id,
+		)
+	}
+	if gotExpiresAt.Unix() != expiresAt.Unix() {
+		t.Errorf("expiresAt = %v, want %v", gotExpiresAt, expiresAt)
+	}
+}
+
+func TestCreatePortalAccountRefusesDuplicateEmail(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	if _, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol", c.ID, "hash1", "token1", expiresAt); err != nil {
+		t.Fatalf("first CreatePortalAccount: %v", err)
+	}
+	_, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol Again", c.ID, "hash2", "token2", expiresAt)
+	if !errors.Is(err, ErrEmailAlreadyExists) {
+		t.Fatalf("second CreatePortalAccount: err = %v, want ErrEmailAlreadyExists", err)
+	}
+}
+
+func TestCompletePortalEnrollmentActivatesAccountAndSetsPassword(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount: %v", err)
+	}
+
+	if err := s.CompletePortalEnrollment(ctx, id, "portal-token-1", "real-password-hash"); err != nil {
+		t.Fatalf("CompletePortalEnrollment: %v", err)
+	}
+
+	var isActive, totpEnabled bool
+	var passwordHash string
+	err = s.db.QueryRowContext(ctx, `SELECT is_active, totp_enabled, password_hash FROM user_account WHERE id = ?`, id).
+		Scan(&isActive, &totpEnabled, &passwordHash)
+	if err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if !isActive || totpEnabled || passwordHash != "real-password-hash" {
+		t.Errorf("isActive=%v totpEnabled=%v passwordHash=%q, want true false real-password-hash", isActive, totpEnabled, passwordHash)
+	}
+
+	// The token cannot be redeemed a second time.
+	_, _, _, used, _, _, err := s.LookupEnrollmentToken(ctx, "portal-token-1")
+	if err != nil {
+		t.Fatalf("LookupEnrollmentToken after completion: %v", err)
+	}
+	if !used {
+		t.Error("token is not marked used after CompletePortalEnrollment")
+	}
+}
+
+func TestCompletePortalEnrollmentRejectsAlreadyUsedToken(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount: %v", err)
+	}
+	if err := s.CompletePortalEnrollment(ctx, id, "portal-token-1", "hash-a"); err != nil {
+		t.Fatalf("first CompletePortalEnrollment: %v", err)
+	}
+
+	err = s.CompletePortalEnrollment(ctx, id, "portal-token-1", "hash-b")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second CompletePortalEnrollment: err = %v, want ErrNotFound (already used)", err)
+	}
+
+	var passwordHash string
+	if err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM user_account WHERE id = ?`, id).Scan(&passwordHash); err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if passwordHash != "hash-a" {
+		t.Errorf("password_hash = %q, want unchanged %q", passwordHash, "hash-a")
+	}
+}
+
+// TestCompletePortalEnrollmentExcludesInternalAccounts is CompletePortalEnrollment's own kind =
+// 'client' WHERE clause, proven directly: a token issued for an internal account cannot be redeemed
+// through this method, the same either/or boundary TestGetAccountExcludesPortalAccounts and
+// TestGetPortalCredentialExcludesInternalAccounts already establish for reads.
+func TestCompletePortalEnrollmentExcludesInternalAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(ctx, "dave@example.com", "Dave", domain.UserRolePentester, "placeholder-hash", "internal-token-1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+
+	err = s.CompletePortalEnrollment(ctx, id, "internal-token-1", "real-password-hash")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("CompletePortalEnrollment(internal account): err = %v, want ErrNotFound", err)
 	}
 }

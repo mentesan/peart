@@ -58,12 +58,17 @@ func placeholderPassword() (string, error) {
 }
 
 // Account is what ListAccounts returns: enough to show an operator the roster and let them decide
-// who to deactivate or reset, never a password hash or TOTP secret.
+// who to deactivate or reset, never a password hash or TOTP secret. Kind and ClientID are task
+// 11.5's own addition, needed once ListAccounts started returning portal (kind = "client") accounts
+// alongside internal ones: exactly one of Role and ClientID is ever set, the same either/or
+// migrations/0001_init.sql's own CHECK enforces at the row level.
 type Account struct {
 	ID          string
+	Kind        string
 	Email       string
 	DisplayName string
 	Role        domain.UserRole
+	ClientID    *string
 	Locale      string
 	IsActive    bool
 	TOTPEnabled bool
@@ -84,16 +89,19 @@ type AccountStore interface {
 	CreateInternalAccount(ctx context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error)
 
 	// LookupEnrollmentToken returns the account id and email tokenHash was issued for, its expiry,
-	// whether it has already been used, and whether the account is currently active. An
-	// unrecognised hash is the implementation's own concern, returned as an error, not a special
-	// zero value here. isActive is task 9.22's own discriminator between the two shapes this token
-	// now serves: an inactive account (a new invite, or ResetSecondFactor's lost-device reset) needs
-	// ConfirmAccountEnrollment's full password-plus-TOTP cycle, while an account ResetPassword
-	// issued a token for stays active throughout, so CompletePasswordReset is that one's redemption
-	// path instead.
+	// whether it has already been used, whether the account is currently active, and the account's
+	// own kind ("internal" or "client"). An unrecognised hash is the implementation's own concern,
+	// returned as an error, not a special zero value here. isActive is task 9.22's own discriminator
+	// between the two shapes this token now serves: an inactive account (a new invite, or
+	// ResetSecondFactor's lost-device reset) needs ConfirmAccountEnrollment's full password-plus-TOTP
+	// cycle, while an account ResetPassword issued a token for stays active throughout, so
+	// CompletePasswordReset is that one's redemption path instead. kind is task 11.5's own addition:
+	// account_enrollment_token now also holds portal invites, and BeginAccountEnrollment uses kind to
+	// refuse a token belonging to a client account before ever reaching CompleteEnrollment's own
+	// kind = 'internal' WHERE clause, the same way auth.BeginPortalEnrollment refuses the reverse.
 	LookupEnrollmentToken(
 		ctx context.Context, tokenHash string,
-	) (userID, email string, expiresAt time.Time, used, isActive bool, err error)
+	) (userID, email string, expiresAt time.Time, used, isActive bool, kind string, err error)
 
 	// CompleteEnrollment marks tokenHash used, sets passwordHash, totp_secret_enc, totp_enabled = 1
 	// and is_active = 1 on userID, and inserts every recovery_code row from recoveryCodeHashes --
@@ -188,14 +196,18 @@ func CreateAccount(ctx context.Context, store AccountStore, params PasswordParam
 func BeginAccountEnrollment(
 	ctx context.Context, store AccountStore, token string, now time.Time,
 ) (userID string, requiresTOTP bool, secret []byte, provisioningURI string, err error) {
-	userID, email, expiresAt, used, isActive, err := store.LookupEnrollmentToken(ctx, HashEnrollmentToken(token))
+	userID, email, expiresAt, used, isActive, kind, err := store.LookupEnrollmentToken(ctx, HashEnrollmentToken(token))
 	// A token AccountStore does not recognise at all is refused with the exact same
 	// ErrEnrollmentTokenInvalid as one that is merely expired or already used, deliberately: telling
 	// them apart in what this function returns would let a guessed token be distinguished from a
 	// genuinely-once-valid one, the same enumeration concern CredentialChecker closes off for login.
 	// Whatever store.LookupEnrollmentToken's own error actually says stops here and is not
-	// forwarded, so a caller three layers up cannot leak it into a response either.
-	if err != nil || used || !now.Before(expiresAt) {
+	// forwarded, so a caller three layers up cannot leak it into a response either. A token that
+	// exists and is otherwise redeemable but belongs to a client-kind account is refused the same
+	// way: this surface's own enrollment routes must never activate a portal account, and
+	// CompleteEnrollment's own kind = 'internal' WHERE clause would otherwise be the only thing
+	// catching the mismatch, as a confusing internal error rather than this same generic one.
+	if err != nil || used || !now.Before(expiresAt) || kind != "internal" {
 		return "", false, nil, "", ErrEnrollmentTokenInvalid
 	}
 	if isActive {
@@ -311,4 +323,102 @@ func ResetPassword(
 		return "", fmt.Errorf("auth: reset password: %w", err)
 	}
 	return token, nil
+}
+
+// PortalAccountCreator is what administrator-initiated portal (client) account creation, task 11.5,
+// needs from persistence: inserting a new client-kind account tied to clientID. Narrower than
+// AccountStore on purpose: httpapi's own admin-only /users handler already depends on AccountStore
+// in full for the internal-account path, so adding this one method there costs nothing, but keeping
+// it a separate interface documents that portal account creation shares nothing else with
+// AccountStore's internal-account lifecycle (ListAccounts, DeactivateAccount, ResetSecondFactor).
+type PortalAccountCreator interface {
+	CreatePortalAccount(
+		ctx context.Context, email, displayName, clientID, placeholderPasswordHash, tokenHash string, expiresAt time.Time,
+	) (userID string, err error)
+}
+
+// CreatePortalAccount is the administrator-initiated portal account creation task 11.5 adds: the
+// same "o administrador nunca escolhe a senha de outra pessoa" shape CreateAccount already gives
+// internal accounts, applied to a client-kind account tied to clientID. It never touches TOTP:
+// docs/security.md's own "TOTP é obrigatório para contas internas e opcional para contas de cliente"
+// is why a portal account's own enrollment (BeginPortalEnrollment, ConfirmPortalEnrollment) is
+// password-only from the start.
+func CreatePortalAccount(
+	ctx context.Context, store PortalAccountCreator, params PasswordParams, email, displayName, clientID string, now time.Time,
+) (userID, enrollmentToken string, err error) {
+	if email == "" || displayName == "" || clientID == "" {
+		return "", "", ErrIncompleteAccountInput
+	}
+
+	placeholder, err := placeholderPassword()
+	if err != nil {
+		return "", "", fmt.Errorf("auth: create portal account: %w", err)
+	}
+	placeholderHash, err := HashPassword(placeholder, params)
+	if err != nil {
+		return "", "", fmt.Errorf("auth: create portal account: %w", err)
+	}
+
+	token, err := GenerateEnrollmentToken()
+	if err != nil {
+		return "", "", fmt.Errorf("auth: create portal account: %w", err)
+	}
+
+	userID, err = store.CreatePortalAccount(
+		ctx, email, displayName, clientID, placeholderHash, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL),
+	)
+	if err != nil {
+		return "", "", fmt.Errorf("auth: create portal account: %w", err)
+	}
+	return userID, token, nil
+}
+
+// PortalAccountStore is what portal-side enrollment redemption (task 11.5) needs from persistence:
+// looking up an invite token and completing redemption with a chosen password. Deliberately narrower
+// than AccountStore, the same "portal nunca importa httpapi" spirit CLAUDE.md states for package
+// imports, applied here to the capability an interface grants: internal/portal must never gain the
+// power to create, list or deactivate an internal account merely by satisfying the interface its own
+// enrollment service depends on.
+type PortalAccountStore interface {
+	LookupEnrollmentToken(
+		ctx context.Context, tokenHash string,
+	) (userID, email string, expiresAt time.Time, used, isActive bool, kind string, err error)
+
+	// CompletePortalEnrollment marks tokenHash used and sets passwordHash and is_active = 1 on
+	// userID, together -- the portal counterpart to CompleteEnrollment, minus every TOTP field.
+	CompletePortalEnrollment(ctx context.Context, userID, tokenHash, passwordHash string) error
+}
+
+// BeginPortalEnrollment validates that token is redeemable -- known, not expired, not already used,
+// and issued to a client-kind account -- and returns the account id and email for the caller to show
+// a "set your password" form. Unlike BeginAccountEnrollment there is no TOTP branch at all:
+// docs/security.md's own "TOTP é opcional para contas de cliente" makes a portal account's
+// enrollment password-only, always.
+func BeginPortalEnrollment(
+	ctx context.Context, store PortalAccountStore, token string, now time.Time,
+) (userID, email string, err error) {
+	userID, email, expiresAt, used, _, kind, err := store.LookupEnrollmentToken(ctx, HashEnrollmentToken(token))
+	if err != nil || used || !now.Before(expiresAt) || kind != "client" {
+		return "", "", ErrEnrollmentTokenInvalid
+	}
+	return userID, email, nil
+}
+
+// ConfirmPortalEnrollment finishes redeeming token: hashes password and calls
+// PortalAccountStore.CompletePortalEnrollment, activating the account -- the portal counterpart to
+// ConfirmPasswordReset, with the same no-TOTP shape BeginPortalEnrollment already establishes.
+func ConfirmPortalEnrollment(
+	ctx context.Context, store PortalAccountStore, params PasswordParams, token, userID, password string,
+) error {
+	if password == "" {
+		return ErrIncompleteAccountInput
+	}
+	passwordHash, err := HashPassword(password, params)
+	if err != nil {
+		return fmt.Errorf("auth: confirm portal enrollment: %w", err)
+	}
+	if err := store.CompletePortalEnrollment(ctx, userID, HashEnrollmentToken(token), passwordHash); err != nil {
+		return fmt.Errorf("auth: confirm portal enrollment: %w", err)
+	}
+	return nil
 }

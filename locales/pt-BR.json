@@ -243,6 +243,10 @@
   "panel.leadLabel": "Responsável",
   "panel.leadUnassigned": "Sem responsável",
 
+  "portalEnroll.heading": "Ative sua conta",
+  "portalEnroll.instructions": "Escolha uma senha para ativar a conta de",
+  "portalEnroll.invalidLinkError": "Este link é inválido ou expirou.",
+
   "profile.changePasswordButton": "Alterar senha",
   "profile.changePasswordHeading": "Alterar senha",
   "profile.confirmPasswordLabel": "Confirmar nova senha",
@@ -282,6 +286,7 @@
   "testType.grayBox": "Caixa cinza",
   "testType.whiteBox": "Caixa branca",
 
+  "userList.clientLabel": "Cliente",
   "userList.copied": "Copiado",
   "userList.copyButton": "Copiar link",
   "userList.empty": "Nenhum usuário encontrado.",
@@ -289,9 +294,14 @@
   "userList.heading": "Usuários",
   "userList.inviteButton": "Enviar convite",
   "userList.inviteHeading": "Convidar usuário",
+  "userList.kindClient": "Portal (cliente)",
+  "userList.kindInternal": "Interna (pentester ou administrador)",
+  "userList.kindLabel": "Tipo de conta",
   "userList.linkShownOnce": "Copie este link agora e entregue-o à pessoa por um canal confiável -- ele não será exibido novamente.",
   "userList.loadError": "Não foi possível carregar os usuários.",
   "userList.loading": "Carregando usuários...",
+  "userList.portalEnrolmentTokenLabel": "Token de inscrição do portal",
+  "userList.portalTokenNote": "Isto é um token bruto, não um link: acrescente-o ao endereço do seu portal como /enroll.html?token=... -- esta interface administrativa não conhece o endereço público do portal.",
   "userList.resetLinkLabel": "Link de redefinição de senha",
   "userList.resetPasswordButton": "Redefinir senha",
   "userList.resetTotpButton": "Redefinir segundo fator",

@@ -9,12 +9,13 @@ import (
 )
 
 // RegisterAuthRoutes registers every route under /auth against authSvc and readSvc:
-// api/openapi-portal.yaml's POST /auth/login, POST /auth/totp, GET /auth/session and
-// DELETE /auth/session. Login and TOTP completion are each rate limited per client IP --
-// docs/security.md section 11's "limitação de taxa nas rotas de autenticação" -- on top of the
-// account/origin lockout AuthService already enforces itself: two independent defenses against two
-// different costs, a flood of requests regardless of target, and repeated guesses against one
-// account.
+// api/openapi-portal.yaml's POST /auth/login, POST /auth/totp, GET /auth/session,
+// DELETE /auth/session, and, since task 11.5, POST /auth/enroll and POST /auth/enroll/confirm for
+// redeeming an administrator-issued portal invite. Login, TOTP completion and enrollment are each
+// rate limited per client IP -- docs/security.md section 11's "limitação de taxa nas rotas de
+// autenticação" -- on top of the account/origin lockout AuthService already enforces itself for
+// login: two independent defenses against two different costs, a flood of requests regardless of
+// target, and repeated guesses against one account.
 func RegisterAuthRoutes(r *Router, authSvc *AuthService, readSvc *ReadService) {
 	loginLimiter := NewRateLimiter(10, time.Minute)
 	totpLimiter := NewRateLimiter(10, time.Minute)
@@ -28,6 +29,10 @@ func RegisterAuthRoutes(r *Router, authSvc *AuthService, readSvc *ReadService) {
 	// so gating it behind RequireSession would turn an already-logged-out client's second call
 	// into a failure the contract never promised.
 	r.Handle("DELETE /auth/session", Public(), logoutHandler(authSvc))
+
+	enrollLimiter := NewRateLimiter(10, time.Minute)
+	r.Handle("POST /auth/enroll", Public(), enrollLimiter.Middleware(beginEnrollmentHandler(authSvc)))
+	r.Handle("POST /auth/enroll/confirm", Public(), enrollLimiter.Middleware(confirmEnrollmentHandler(authSvc, readSvc)))
 }
 
 type loginRequest struct {
@@ -143,5 +148,83 @@ func logoutHandler(authSvc *AuthService) http.HandlerFunc {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+type beginEnrollmentRequest struct {
+	Token string `json:"token"`
+}
+
+type beginEnrollmentResponse struct {
+	Email        string `json:"email"`
+	PendingToken string `json:"pending_token"`
+}
+
+// beginEnrollmentHandler is POST /auth/enroll: the lookup entry point for a portal invite
+// task 11.5's admin-initiated account creation issues. Every failure -- unknown, expired or
+// already-used token, or one issued to an internal rather than client account -- answers with the
+// same 401, so a caller probing tokens learns nothing about which part was wrong, the same
+// indistinguishability ChallengeSigner's own doc comment describes for challenge_id.
+func beginEnrollmentHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body beginEnrollmentRequest
+		if err := decodeJSON(r, &body); err != nil || body.Token == "" {
+			WriteProblem(w, Unauthorized("invalid or expired link"))
+			return
+		}
+
+		email, pendingToken, err := authSvc.BeginEnrollment(r.Context(), body.Token, time.Now())
+		if err != nil {
+			if errors.Is(err, auth.ErrEnrollmentTokenInvalid) {
+				WriteProblem(w, Unauthorized("invalid or expired link"))
+				return
+			}
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, beginEnrollmentResponse{Email: email, PendingToken: pendingToken})
+	}
+}
+
+type confirmEnrollmentRequest struct {
+	Token        string `json:"token"`
+	PendingToken string `json:"pending_token"`
+	Password     string `json:"password"`
+}
+
+// confirmEnrollmentHandler is POST /auth/enroll/confirm: sets the invited account's own first
+// password and, on success, establishes a real session in the same response -- writeSession, the
+// same helper /auth/totp's own success path already shares, so this answers with the identical
+// PortalSession shape a fresh login would.
+func confirmEnrollmentHandler(authSvc *AuthService, readSvc *ReadService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body confirmEnrollmentRequest
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, Unauthorized("invalid request body"))
+			return
+		}
+		if body.Token == "" || body.PendingToken == "" {
+			WriteProblem(w, Unauthorized("invalid or expired link"))
+			return
+		}
+		if body.Password == "" {
+			WriteProblem(w, Unauthorized("password is required"))
+			return
+		}
+
+		result, err := authSvc.ConfirmEnrollment(
+			r.Context(), body.Token, body.PendingToken, body.Password, clientIP(r), r.UserAgent(), time.Now(),
+		)
+		if err != nil {
+			if errors.Is(err, ErrInvalidChallenge) {
+				WriteProblem(w, Unauthorized("invalid or expired link"))
+				return
+			}
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		http.SetCookie(w, result.Cookie)
+		writeSession(w, r, readSvc, result.Actor)
 	}
 }

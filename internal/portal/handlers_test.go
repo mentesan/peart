@@ -40,7 +40,9 @@ func newPortalTestHarness(t *testing.T) *portalTestHarness {
 	if err != nil {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
-	authSvc := NewAuthService(st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+	authSvc := NewAuthService(
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+	)
 
 	r := NewRouter()
 	RegisterHealthRoute(r)
@@ -312,5 +314,119 @@ func TestLogoutIsIdempotentAndRevokesTheCookie(t *testing.T) {
 	getRec := doRequest(t, h.mux, getReq)
 	if getRec.Code != http.StatusUnauthorized {
 		t.Fatalf("GET /auth/session after logout: status = %d, want 401", getRec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Enrollment redemption (task 11.5)
+// ---------------------------------------------------------------------------------------------
+
+// invitePortalAccount issues a real portal invite through auth.CreatePortalAccount against the
+// harness's own real store, the same call createPortalUser (internal/httpapi/users.go) makes from
+// the administrator's own POST /users -- what the raw token this returns actually redeems against.
+func (h *portalTestHarness) invitePortalAccount(t *testing.T, clientID, email, displayName string) string {
+	t.Helper()
+	_, token, err := auth.CreatePortalAccount(
+		context.Background(), h.st, auth.DefaultPasswordParams, email, displayName, clientID, time.Now().UTC(),
+	)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount: %v", err)
+	}
+	return token
+}
+
+func TestBeginEnrollmentReturnsEmailAndPendingToken(t *testing.T) {
+	h := newPortalTestHarness(t)
+	client := h.createClient(t, "Acme")
+	token := h.invitePortalAccount(t, client.ID, "fiona@example.com", "Fiona")
+
+	rec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll", jsonBody(t, beginEnrollmentRequest{Token: token})))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var body beginEnrollmentResponse
+	decodeBody(t, rec, &body)
+	if body.Email != "fiona@example.com" {
+		t.Errorf("email = %q, want fiona@example.com", body.Email)
+	}
+	if body.PendingToken == "" {
+		t.Error("pending_token is empty")
+	}
+}
+
+func TestBeginEnrollmentUnknownTokenReturns401(t *testing.T) {
+	h := newPortalTestHarness(t)
+	rec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll", jsonBody(t, beginEnrollmentRequest{Token: "no-such-token"})))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+// TestConfirmEnrollmentActivatesAccountAndSignsIn is the end-to-end proof: begin, confirm with a
+// chosen password, and then a fresh login with that same password succeeds -- not merely that
+// confirm itself returned 200.
+func TestConfirmEnrollmentActivatesAccountAndSignsIn(t *testing.T) {
+	h := newPortalTestHarness(t)
+	client := h.createClient(t, "Acme")
+	token := h.invitePortalAccount(t, client.ID, "gina@example.com", "Gina")
+
+	beginRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll", jsonBody(t, beginEnrollmentRequest{Token: token})))
+	if beginRec.Code != http.StatusOK {
+		t.Fatalf("begin status = %d, body = %s", beginRec.Code, beginRec.Body.String())
+	}
+	var beginBody beginEnrollmentResponse
+	decodeBody(t, beginRec, &beginBody)
+
+	confirmRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", jsonBody(t, confirmEnrollmentRequest{
+		Token: token, PendingToken: beginBody.PendingToken, Password: "a real chosen password",
+	})))
+	if confirmRec.Code != http.StatusOK {
+		t.Fatalf("confirm status = %d, body = %s", confirmRec.Code, confirmRec.Body.String())
+	}
+	var session portalSessionResponse
+	decodeBody(t, confirmRec, &session)
+	if session.ClientName != "Acme" {
+		t.Errorf("client_name = %q, want Acme", session.ClientName)
+	}
+	found := false
+	for _, c := range confirmRec.Result().Cookies() {
+		if c.Name == auth.CookieName(auth.SurfacePortal) {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("POST /auth/enroll/confirm did not set the portal session cookie")
+	}
+
+	// The same token cannot be redeemed twice.
+	secondConfirmRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", jsonBody(t, confirmEnrollmentRequest{
+		Token: token, PendingToken: beginBody.PendingToken, Password: "another password",
+	})))
+	if secondConfirmRec.Code != http.StatusUnauthorized {
+		t.Fatalf("second confirm status = %d, want 401", secondConfirmRec.Code)
+	}
+
+	// The password chosen during enrollment now works through ordinary login.
+	loginRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/login",
+		jsonBody(t, loginRequest{Email: "gina@example.com", Password: "a real chosen password"})))
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login with the chosen password: status = %d, body = %s", loginRec.Code, loginRec.Body.String())
+	}
+}
+
+func TestConfirmEnrollmentMissingPasswordReturns401(t *testing.T) {
+	h := newPortalTestHarness(t)
+	client := h.createClient(t, "Acme")
+	token := h.invitePortalAccount(t, client.ID, "hank@example.com", "Hank")
+
+	beginRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll", jsonBody(t, beginEnrollmentRequest{Token: token})))
+	var beginBody beginEnrollmentResponse
+	decodeBody(t, beginRec, &beginBody)
+
+	rec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", jsonBody(t, confirmEnrollmentRequest{
+		Token: token, PendingToken: beginBody.PendingToken, Password: "",
+	})))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
 	}
 }

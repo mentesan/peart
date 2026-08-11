@@ -19,11 +19,21 @@ import (
 // decision logic (rate limiting, the TOTP branch, error uniformity) without a real database. The
 // end-to-end proof against a real *store.Store lives in
 // TestAuthServiceLoginRoundTripAgainstRealStore below.
+type fakeEnrollmentToken struct {
+	UserID    string
+	Email     string
+	TokenHash string
+	ExpiresAt time.Time
+	Used      bool
+	Kind      string
+}
+
 type fakeSessionStore struct {
 	mu          sync.Mutex
 	byEmail     map[string]store.PortalCredential
 	byID        map[string]store.PortalCredential
 	sessions    map[string]auth.SessionRecord // keyed by token hash
+	tokens      []*fakeEnrollmentToken
 	auditEvents []store.AuditEventInput
 	sessionSeq  int
 }
@@ -39,6 +49,50 @@ func newFakeSessionStore() *fakeSessionStore {
 func (f *fakeSessionStore) addCredential(email string, c store.PortalCredential) {
 	f.byEmail[email] = c
 	f.byID[c.UserID] = c
+}
+
+// addEnrollmentToken registers a redeemable invite, the fake's own counterpart to
+// store.CreatePortalAccount's second write: kind is task 11.5's own discriminator
+// BeginPortalEnrollment refuses anything but "client" for.
+func (f *fakeSessionStore) addEnrollmentToken(userID, email, tokenHash, kind string, expiresAt time.Time) {
+	f.tokens = append(
+		f.tokens, &fakeEnrollmentToken{UserID: userID, Email: email, TokenHash: tokenHash, ExpiresAt: expiresAt, Kind: kind},
+	)
+}
+
+func (f *fakeSessionStore) LookupEnrollmentToken(
+	_ context.Context, tokenHash string,
+) (userID, email string, expiresAt time.Time, used, isActive bool, kind string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, tok := range f.tokens {
+		if tok.TokenHash == tokenHash {
+			cred := f.byID[tok.UserID]
+			return tok.UserID, tok.Email, tok.ExpiresAt, tok.Used, cred.IsActive, tok.Kind, nil
+		}
+	}
+	return "", "", time.Time{}, false, false, "", store.ErrNotFound
+}
+
+func (f *fakeSessionStore) CompletePortalEnrollment(_ context.Context, userID, tokenHash, passwordHash string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, tok := range f.tokens {
+		if tok.TokenHash == tokenHash {
+			tok.Used = true
+			cred := f.byID[userID]
+			cred.PasswordHash = passwordHash
+			cred.IsActive = true
+			f.byID[userID] = cred
+			for email, c := range f.byEmail {
+				if c.UserID == userID {
+					f.byEmail[email] = cred
+				}
+			}
+			return nil
+		}
+	}
+	return store.ErrNotFound
 }
 
 func (f *fakeSessionStore) GetPortalCredential(_ context.Context, email string) (store.PortalCredential, error) {
@@ -147,7 +201,7 @@ func newTestAuthService(t *testing.T, fake *fakeSessionStore) *AuthService {
 	if err != nil {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
-	return NewAuthService(fake, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+	return NewAuthService(fake, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -501,6 +555,89 @@ func TestLogoutIsIdempotent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Enrollment redemption (task 11.5)
+// ---------------------------------------------------------------------------------------------
+
+func TestBeginThenConfirmEnrollmentActivatesAccountAndEstablishesSession(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("carol@example.com", store.PortalCredential{
+		UserID: "user-1", ClientID: "client-1", DisplayName: "Carol", Locale: "en", IsActive: false,
+	})
+	fake.addEnrollmentToken("user-1", "carol@example.com", auth.HashEnrollmentToken("raw-token"), "client", time.Now().Add(time.Hour))
+	svc := newTestAuthService(t, fake)
+
+	now := time.Now()
+	email, pendingToken, err := svc.BeginEnrollment(ctx, "raw-token", now)
+	if err != nil {
+		t.Fatalf("BeginEnrollment: %v", err)
+	}
+	if email != "carol@example.com" {
+		t.Errorf("email = %q, want carol@example.com", email)
+	}
+	if pendingToken == "" {
+		t.Fatal("BeginEnrollment returned an empty pending token")
+	}
+
+	result, err := svc.ConfirmEnrollment(ctx, "raw-token", pendingToken, "a real password", "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("ConfirmEnrollment: %v", err)
+	}
+	if result.Cookie == nil {
+		t.Fatal("ConfirmEnrollment did not return a session cookie")
+	}
+	if result.Actor.UserID != "user-1" {
+		t.Errorf("Actor.UserID = %q, want user-1", result.Actor.UserID)
+	}
+
+	cred := fake.byID["user-1"]
+	if !cred.IsActive {
+		t.Error("account is not active after ConfirmEnrollment")
+	}
+}
+
+func TestBeginEnrollmentRejectsUnknownToken(t *testing.T) {
+	fake := newFakeSessionStore()
+	svc := newTestAuthService(t, fake)
+
+	_, _, err := svc.BeginEnrollment(context.Background(), "no-such-token", time.Now())
+	if !errors.Is(err, auth.ErrEnrollmentTokenInvalid) {
+		t.Fatalf("err = %v, want auth.ErrEnrollmentTokenInvalid", err)
+	}
+}
+
+// TestBeginEnrollmentRejectsInternalKindToken proves BeginEnrollment refuses a token issued to an
+// internal account -- account_enrollment_token is shared with the internal surface (task 4.6, 9.17),
+// and this surface must never activate anything but a client-kind account.
+func TestBeginEnrollmentRejectsInternalKindToken(t *testing.T) {
+	fake := newFakeSessionStore()
+	fake.addCredential("dave@example.com", store.PortalCredential{UserID: "user-2", ClientID: "client-1", IsActive: false})
+	fake.addEnrollmentToken("user-2", "dave@example.com", auth.HashEnrollmentToken("raw-token-2"), "internal", time.Now().Add(time.Hour))
+	svc := newTestAuthService(t, fake)
+
+	_, _, err := svc.BeginEnrollment(context.Background(), "raw-token-2", time.Now())
+	if !errors.Is(err, auth.ErrEnrollmentTokenInvalid) {
+		t.Fatalf("err = %v, want auth.ErrEnrollmentTokenInvalid", err)
+	}
+}
+
+// TestConfirmEnrollmentRejectsInvalidPendingToken is the same indistinguishability CompleteTOTP's
+// own ErrInvalidChallenge already gives a forged or expired challenge_id, applied here to a
+// pending_token that was never actually issued by BeginEnrollment.
+func TestConfirmEnrollmentRejectsInvalidPendingToken(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("carol@example.com", store.PortalCredential{UserID: "user-1", ClientID: "client-1", IsActive: false})
+	fake.addEnrollmentToken("user-1", "carol@example.com", auth.HashEnrollmentToken("raw-token"), "client", time.Now().Add(time.Hour))
+	svc := newTestAuthService(t, fake)
+
+	_, err := svc.ConfirmEnrollment(ctx, "raw-token", "not-a-real-pending-token", "a real password", "203.0.113.1", "test-agent", time.Now())
+	if !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("err = %v, want ErrInvalidChallenge", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
 // Integration: the real store, real SQLite, real migrations -- not the fake above
 // ---------------------------------------------------------------------------------------------
 
@@ -559,7 +696,9 @@ func TestAuthServiceLoginRoundTripAgainstRealStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
-	svc := NewAuthService(sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts)
+	svc := NewAuthService(
+		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+	)
 
 	loginTime := time.Now()
 	loginResult, err := svc.Login(ctx, "portal@example.com", "correct horse battery staple",
