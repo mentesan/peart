@@ -37,6 +37,14 @@ type InternalSessionStore interface {
 	IsEngagementMember(ctx context.Context, engagementID, userID string) (bool, error)
 	RecordAuditEvent(ctx context.Context, in store.AuditEventInput) (store.AuditEvent, error)
 	SetPassword(ctx context.Context, userID, passwordHash, actorUserID string) error
+
+	// HasAdminAccount, CreateInactiveAdmin and ActivateAdminWithTOTP are auth.AdminAccountStore's
+	// exact method set, declared again here rather than embedded so a value of type
+	// InternalSessionStore can be passed anywhere auth.AdminAccountStore is expected (task 9.20's
+	// bootstrap flow) without this interface importing that one back.
+	HasAdminAccount(ctx context.Context) (bool, error)
+	CreateInactiveAdmin(ctx context.Context, email, displayName, passwordHash string) (id string, err error)
+	ActivateAdminWithTOTP(ctx context.Context, id string, secret []byte, recoveryCodeHashes []string) error
 }
 
 var _ InternalSessionStore = (*store.Store)(nil)
@@ -288,6 +296,104 @@ func (a *AuthService) establishSession(
 	}, nil
 }
 
+// ---------------------------------------------------------------------------------------------
+// Bootstrap (the installation's first administrator)
+// ---------------------------------------------------------------------------------------------
+
+// packBootstrapSubject encodes accountID and secret -- the TOTP secret StartAdminEnrollment
+// generates but deliberately does not persist -- into the single opaque string ChallengeSigner's
+// Issue accepts as subject, the same signed hand-off /auth/login and /auth/totp already use for
+// challenge_id. A ULID's canonical String form is always exactly 26 characters, so a fixed-length
+// prefix split recovers both fields on the way back without a delimiter: Verify's own payload
+// already joins subject and an expiry with "|", and secret is arbitrary bytes that could contain
+// one.
+func packBootstrapSubject(accountID string, secret []byte) string {
+	return base64.RawURLEncoding.EncodeToString(append([]byte(accountID), secret...))
+}
+
+// unpackBootstrapSubject reverses packBootstrapSubject. A subject too short to even contain a
+// 26-byte account id is refused as ErrInvalidChallenge, the same error a forged or expired
+// pending_token would already produce, so a caller learns nothing about which part was wrong.
+func unpackBootstrapSubject(subject string) (accountID string, secret []byte, err error) {
+	raw, err := base64.RawURLEncoding.DecodeString(subject)
+	if err != nil || len(raw) <= 26 {
+		return "", nil, ErrInvalidChallenge
+	}
+	return string(raw[:26]), raw[26:], nil
+}
+
+// BootstrapStatus reports whether this installation still needs its first administrator --
+// GET /auth/bootstrap, docs/ux-flows.md section 3's own trigger ("sem administrador").
+func (a *AuthService) BootstrapStatus(ctx context.Context) (bool, error) {
+	has, err := a.store.HasAdminAccount(ctx)
+	if err != nil {
+		return false, fmt.Errorf("httpapi: bootstrap status: %w", err)
+	}
+	return has, nil
+}
+
+// StartBootstrap begins enrolling the installation's first administrator -- POST /auth/bootstrap,
+// docs/ux-flows.md section 3 steps 1 through 3's beginning. Refused with ErrAdminAlreadyExists once
+// any administrator exists, active or not, and with ErrIncompleteAdminEnrollment for a missing
+// field, both auth.StartAdminEnrollment's own errors, surfaced unwrapped so the handler can match
+// them directly.
+func (a *AuthService) StartBootstrap(
+	ctx context.Context, email, displayName, password string, now time.Time,
+) (pendingToken, provisioningURI string, err error) {
+	accountID, secret, provisioningURI, err := auth.StartAdminEnrollment(
+		ctx, a.store, a.hashParams, email, displayName, password,
+	)
+	if err != nil {
+		return "", "", err
+	}
+	return a.signer.Issue(packBootstrapSubject(accountID, secret), now), provisioningURI, nil
+}
+
+// BootstrapResult is what ConfirmBootstrap returns on success: the same session Cookie and Actor
+// establishSession gives login, plus the one-time recovery codes docs/ux-flows.md section 3 step 4
+// requires displaying exactly once.
+type BootstrapResult struct {
+	Cookie        *http.Cookie
+	Actor         Actor
+	RecoveryCodes []string
+}
+
+// ConfirmBootstrap verifies pendingToken and code -- POST /auth/bootstrap/confirm -- and, only if
+// both check out, activates the account and returns an already-established session:
+// docs/ux-flows.md section 3 step 6 is "redirecionamento para o painel", not a second login. Every
+// failure -- an expired or forged pendingToken, or a wrong code -- returns ErrInvalidChallenge, the
+// same indistinguishability CompleteTOTP already gives its own equivalent failures.
+func (a *AuthService) ConfirmBootstrap(
+	ctx context.Context, pendingToken, code, ip, userAgent string, now time.Time,
+) (BootstrapResult, error) {
+	subject, err := a.signer.Verify(pendingToken, now)
+	if err != nil {
+		return BootstrapResult{}, ErrInvalidChallenge
+	}
+	accountID, secret, err := unpackBootstrapSubject(subject)
+	if err != nil {
+		return BootstrapResult{}, ErrInvalidChallenge
+	}
+
+	recoveryCodes, err := auth.ConfirmAdminEnrollment(ctx, a.store, accountID, secret, code, now)
+	if err != nil {
+		if errors.Is(err, auth.ErrTOTPConfirmationFailed) {
+			return BootstrapResult{}, ErrInvalidChallenge
+		}
+		return BootstrapResult{}, fmt.Errorf("httpapi: confirm bootstrap: %w", err)
+	}
+
+	cred, err := a.store.GetInternalCredentialByID(ctx, accountID)
+	if err != nil {
+		return BootstrapResult{}, fmt.Errorf("httpapi: confirm bootstrap: %w", err)
+	}
+	result, err := a.establishSession(ctx, cred, ip, userAgent, now)
+	if err != nil {
+		return BootstrapResult{}, err
+	}
+	return BootstrapResult{Cookie: result.Cookie, Actor: result.Actor, RecoveryCodes: recoveryCodes}, nil
+}
+
 // membershipFunc closes over userID so an Actor's own IsEngagementMember never needs its caller to
 // pass a user id back in: Actor.CanSeeEngagement (actor.go) calls it with only the engagement id.
 func (a *AuthService) membershipFunc(userID string) func(context.Context, string) (bool, error) {
@@ -417,6 +523,7 @@ func (a *AuthService) audit(ctx context.Context, in store.AuditEventInput) {
 func RegisterAuthRoutes(r *Router, authSvc *AuthService) {
 	loginLimiter := NewRateLimiter(10, time.Minute)
 	totpLimiter := NewRateLimiter(10, time.Minute)
+	bootstrapLimiter := NewRateLimiter(10, time.Minute)
 
 	r.Handle("POST /auth/login", Public(), loginLimiter.Middleware(loginHandler(authSvc)))
 	r.Handle("POST /auth/totp", Public(), totpLimiter.Middleware(totpHandler(authSvc)))
@@ -428,6 +535,10 @@ func RegisterAuthRoutes(r *Router, authSvc *AuthService) {
 	// contract never promised.
 	r.Handle("DELETE /auth/session", Public(), logoutHandler(authSvc))
 	r.Handle("POST /auth/password", Authenticated(), changePasswordHandler(authSvc))
+
+	r.Handle("GET /auth/bootstrap", Public(), bootstrapStatusHandler(authSvc))
+	r.Handle("POST /auth/bootstrap", Public(), bootstrapLimiter.Middleware(startBootstrapHandler(authSvc)))
+	r.Handle("POST /auth/bootstrap/confirm", Public(), bootstrapLimiter.Middleware(confirmBootstrapHandler(authSvc)))
 }
 
 type loginRequest struct {
@@ -587,5 +698,129 @@ func changePasswordHandler(authSvc *AuthService) http.HandlerFunc {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+type bootstrapStatusResponse struct {
+	AdminExists bool `json:"admin_exists"`
+}
+
+// bootstrapStatusHandler is GET /auth/bootstrap: what the page shell calls on load to decide
+// whether to show the setup form or the ordinary login, per docs/ux-flows.md section 3.
+func bootstrapStatusHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		exists, err := authSvc.BootstrapStatus(r.Context())
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, bootstrapStatusResponse{AdminExists: exists})
+	}
+}
+
+type startBootstrapRequest struct {
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+	Password    string `json:"password"`
+}
+
+type startBootstrapResponse struct {
+	PendingToken    string `json:"pending_token"`
+	ProvisioningURI string `json:"provisioning_uri"`
+}
+
+// startBootstrapHandler is POST /auth/bootstrap: docs/ux-flows.md section 3 steps 1 through 3's
+// beginning. Field-level validation happens here, before AuthService.StartBootstrap, the same split
+// createUserHandler (users.go) already uses -- auth.ErrIncompleteAdminEnrollment is one generic
+// error for any missing field, too coarse for api/openapi.yaml's own per-field ValidationFailed
+// shape.
+func startBootstrapHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body startBootstrapRequest
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		var errs []FieldError
+		if body.Email == "" {
+			errs = append(errs, FieldError{Field: "email", Code: "required", Message: "email is required"})
+		}
+		if body.DisplayName == "" {
+			errs = append(errs, FieldError{Field: "display_name", Code: "required", Message: "display_name is required"})
+		}
+		if body.Password == "" {
+			errs = append(errs, FieldError{Field: "password", Code: "required", Message: "password is required"})
+		}
+		if len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		pendingToken, provisioningURI, err := authSvc.StartBootstrap(
+			r.Context(), body.Email, body.DisplayName, body.Password, time.Now(),
+		)
+		switch {
+		case err == nil:
+			writeJSON(w, http.StatusOK, startBootstrapResponse{PendingToken: pendingToken, ProvisioningURI: provisioningURI})
+		case errors.Is(err, auth.ErrAdminAlreadyExists):
+			WriteProblem(w, Conflict("an administrator account already exists"))
+		case errors.Is(err, store.ErrEmailAlreadyExists):
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "email", Code: "conflict", Message: "an account with this email already exists"},
+			}))
+		case errors.Is(err, auth.ErrIncompleteAdminEnrollment):
+			WriteProblem(w, ValidationFailed("validation failed", nil))
+		default:
+			WriteProblem(w, InternalError(r.Context(), err))
+		}
+	}
+}
+
+type confirmBootstrapRequest struct {
+	PendingToken string `json:"pending_token"`
+	Code         string `json:"code"`
+}
+
+type confirmBootstrapResponse struct {
+	Session       sessionResponse `json:"session"`
+	RecoveryCodes []string        `json:"recovery_codes"`
+}
+
+// confirmBootstrapHandler is POST /auth/bootstrap/confirm: docs/ux-flows.md section 3 steps 3
+// through 6. Success sets the session cookie and answers with the one-time recovery codes together,
+// already authenticated -- there is no separate login step after this one.
+func confirmBootstrapHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body confirmBootstrapRequest
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if body.PendingToken == "" || body.Code == "" {
+			WriteProblem(w, ValidationFailed("validation failed", nil))
+			return
+		}
+
+		result, err := authSvc.ConfirmBootstrap(
+			r.Context(), body.PendingToken, body.Code, clientIP(r), r.UserAgent(), time.Now(),
+		)
+		if err != nil {
+			if errors.Is(err, ErrInvalidChallenge) {
+				WriteProblem(w, Unauthorized("invalid or expired setup link, or the wrong code"))
+				return
+			}
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		http.SetCookie(w, result.Cookie)
+		writeJSON(w, http.StatusOK, confirmBootstrapResponse{
+			Session: sessionResponse{
+				UserID: result.Actor.UserID, DisplayName: result.Actor.DisplayName, Role: string(result.Actor.Role),
+				Locale: result.Actor.Locale, ExpiresAt: result.Actor.ExpiresAt,
+			},
+			RecoveryCodes: result.RecoveryCodes,
+		})
 	}
 }

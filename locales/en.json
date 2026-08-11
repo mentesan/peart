@@ -10,6 +10,7 @@
   "common.close": "Close",
   "common.confirm": "Confirm",
   "common.dismiss": "Dismiss",
+  "common.displayName": "Full name",
   "common.download": "Download",
   "common.edit": "Edit",
   "common.email": "Email",
@@ -180,6 +181,14 @@
   "severity.info": "Informational",
   "severity.low": "Low",
   "severity.medium": "Medium",
+
+  "setup.heading": "Create the administrator",
+  "setup.masterKeyWarning": "This installation's encryption master key was generated just now. Keep a copy somewhere separate from your backups -- losing it means losing every piece of evidence stored in PEART, permanently.",
+  "setup.recoveryHeading": "Save your recovery codes",
+  "setup.recoveryInstructions": "These codes are shown once. Store them somewhere safe -- each one can be used to sign in if you ever lose access to your authenticator app.",
+  "setup.recoverySavedConfirm": "I have saved these recovery codes",
+  "setup.totpHeading": "Set up your authenticator app",
+  "setup.totpInstructions": "Scan this QR code with your authenticator app, or enter the text below manually, then type the six-digit code it shows.",
 
   "verification.fixed": "Fixed",
   "verification.open": "Open",

@@ -1356,6 +1356,57 @@ Contexto: `internal/httpapi/finding.go`, `internal/store/finding.go`, `internal/
 > de publicação ainda gerava uma. Recusa clara quando a evidência não tem rendition ainda, em vez de
 > 404 indistinguível de "evidência não existe".
 
+### 9.20 Inscrição do primeiro administrador
+
+Contexto: `internal/store/account.go`, `internal/auth/bootstrap.go`, `internal/httpapi/auth.go`,
+`api/openapi.yaml`, `web/index.html`, `web/js/api.js`
+
+> Tarefa 9.20 do plano. `internal/auth/bootstrap.go` já implementa `StartAdminEnrollment` e
+> `ConfirmAdminEnrollment`, testados, seguindo `docs/ux-flows.md` seção 3. Falta a implementação de
+> `auth.AdminAccountStore` em `internal/store` (`HasAdminAccount`, `CreateInactiveAdmin`,
+> `ActivateAdminWithTOTP`, seguindo exatamente o padrão de `CreateInternalAccount`/
+> `CompleteEnrollment` já existentes no mesmo arquivo), o contrato em `api/openapi.yaml` e as rotas
+> HTTP em `internal/httpapi/auth.go`.
+>
+> O segredo TOTP não é persistido entre o passo 1 (gera segredo, mostra QR) e o passo 2 (confirma
+> código, ativa a conta): carregue os dois campos que o passo 2 precisa através de um mecanismo
+> assinado como `ChallengeSigner` já faz para login, sem inventar um segundo (o `subject` de
+> `Issue`/`Verify` aceita qualquer string; um payload próprio, codificado em base64url antes de
+> virar `subject`, evita colidir com o separador `|` que `Verify` já usa por conta própria).
+>
+> `ConfirmAdminEnrollment` bem sucedido deve terminar com sessão já estabelecida (mesmo mecanismo de
+> `establishSession`), não com um segundo login: `docs/ux-flows.md` seção 3 passo 6 é
+> "redirecionamento para o painel", não para a tela de login.
+>
+> Página nova: reaproveite `web/portal/login.html` como referência de estrutura (import map, um
+> componente Lit por formulário). Uma rota GET de status (existe administrador?) é o que o script da
+> página usa para decidir se mostra o formulário ou redireciona.
+
+### 9.21 Página de login da superfície interna
+
+Contexto: `internal/httpapi/webui.go`, `web/index.html`, `web/js/api.js`, `web/portal/login.html`,
+`web/portal/js/components/login-form.js`
+
+> Tarefa 9.21 do plano. `web/index.html` hoje é um shell vazio -- sem script, sem formulário --
+> porque nenhuma tarefa da Fase 8 cobriu a superfície interna; o portal já tem o equivalente
+> completo em `web/portal/login.html`, use como referência de estrutura sem importar nada de lá
+> (`portal` nunca compartilha código com a superfície interna além dos tokens CSS).
+>
+> `index.html` (rota `/`) passa a checar sessão via `GET /auth/session`: sem sessão válida, mostra
+> ou redireciona para o formulário de login; com sessão, populate `<nav class="app-nav">` com links
+> reais para as páginas que já existem (`findings.html`, `coverage.html`, `components.html`).
+
+### 9.22 Resgate de convite e reset por link
+
+Contexto: `internal/auth/account.go`, `internal/httpapi/auth.go`, `api/openapi.yaml`, `web/`
+
+> Tarefa 9.22 do plano. `BeginAccountEnrollment`/`ConfirmAccountEnrollment` (internal/auth/account.go)
+> e a camada de `internal/store` (`LookupEnrollmentToken`, `CompleteEnrollment`) já existem e estão
+> testados; falta rota HTTP e tela para quem recebe um link de `account_enrollment_token` --
+> convite inicial (tarefa 4.6), TOTP perdido (`ResetSecondFactor`, tarefa 9.17) e reset de senha
+> (`ResetPassword`, tarefa 9.17) reaproveitam o mesmo mecanismo de token, então uma única rota e uma
+> única tela resgatam os três casos.
+
 ---
 
 ## Quando o agente propuser algo diferente do plano

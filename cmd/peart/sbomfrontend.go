@@ -22,6 +22,7 @@ var vendoredFrontendComponents = []sbomComponent{
 		Name: "@lit/reactive-element", Version: "2.1.2",
 		PURL: "pkg:npm/%40lit/reactive-element@2.1.2", License: "BSD-3-Clause",
 	},
+	{Name: "qrcode-generator", Version: "2.0.4", PURL: "pkg:npm/qrcode-generator@2.0.4", License: "MIT"},
 }
 
 // sbomComponent is the minimal CycloneDX 1.5 component shape sbom-merge-frontend writes: enough to

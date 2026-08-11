@@ -238,6 +238,24 @@ A CSP proíbe `unsafe-inline` e `unsafe-eval`, o que é restrição de arquitetu
 | 9.17 | Completar autenticação da superfície interna | `internal/httpapi/auth.go` | Troca da própria senha exige a senha atual; reset por admin encerra as sessões existentes do usuário |
 | 9.18 | Download de relatório e leitura de auditoria | `internal/httpapi/reports.go`, `internal/httpapi/audit.go` | Download recusa relatório ainda não gerado; listagem de auditoria é paginada e só leitura |
 | 9.19 | Ajuste pontual de achado por HTTP | `internal/httpapi/finding.go` | `PUT/DELETE .../severity-adjustment`, `PUT .../mappings` e `GET /evidence/{id}/rendition` registrados |
+| 9.20 | Inscrição do primeiro administrador | `internal/store/account.go`, `internal/httpapi/auth.go`, `api/openapi.yaml`, `web/` | Instalação sem administrador só serve a tela de configuração inicial; conta ativa exige TOTP confirmado; sessão já sai estabelecida ao final |
+| 9.21 | Página de login da superfície interna | `internal/httpapi/webui.go`, `web/index.html` | Sessão válida cai no painel; sem sessão cai no login; painel lista as páginas que já existem |
+| 9.22 | Resgate de convite e reset por link | `internal/httpapi/auth.go`, `web/` | Convidado com link ativa a própria conta; mesma tela resgata reset de senha e de TOTP |
+
+A 9.20 a 9.22 existem porque um teste real de instalação (`docker compose up` e, à parte,
+`make run`/`make run-portal`) revelou que a superfície interna não tem como autenticar ninguém pela
+interface: `internal/httpapi/webui.go` já documenta, desde a tarefa 8.1, "there is no session or
+login page yet for an authenticated gate to redirect an anonymous request to", e `cmd/peart/seed.go`
+documenta que criar conta é "a separate concern from this command" -- `make seed` nunca cria
+credencial nenhuma, de propósito. A lógica de negócio para as três existe e está testada
+(`internal/auth/bootstrap.go`, `internal/auth/account.go`), mas nada a chama: nem rota HTTP, nem
+contrato em `api/openapi.yaml`, e para o bootstrap do primeiro admin nem sequer a camada de
+`internal/store` (`HasAdminAccount`, `CreateInactiveAdmin`, `ActivateAdminWithTOTP` não existem). A
+9.20 vem primeiro porque, sem ela, não existe conta nenhuma para logar -- `docs/ux-flows.md` seção 3
+já descreve o fluxo completo, passo a passo. A 9.21 depende da 9.20 só para ter o que testar de
+ponta a ponta, mas é código independente. A 9.22 fecha o mesmo mecanismo de token
+(`account_enrollment_token`) que a 9.17 já reaproveitou três vezes no backend (inscrição, TOTP
+perdido, reset de senha) sem nunca ganhar uma tela para o lado de quem recebe o link.
 
 A 9.19 ficou de fora do levantamento que gerou a 9.12–9.18: `spec-diff` continua listando essas três
 rotas como não registradas depois da 9.15. `internal/httpapi/finding.go` já documenta duas delas como

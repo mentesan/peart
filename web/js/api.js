@@ -804,6 +804,37 @@ export function logout() {
   return request("DELETE", "/auth/session");
 }
 
+/**
+ * Whether this installation still needs its first administrator (docs/ux-flows.md section 3).
+ * @returns {Promise<{admin_exists: boolean}>}
+ */
+export function bootstrapStatus() {
+  return request("GET", "/auth/bootstrap");
+}
+
+/**
+ * Starts enrolling the installation's first administrator. Refused with a 409 ApiError once any
+ * administrator already exists. provisioning_uri is an otpauth:// URI to render as a QR code;
+ * pending_token carries everything confirmBootstrap needs and is never persisted server side.
+ * @param {{email: string, display_name: string, password: string}} input
+ * @returns {Promise<{pending_token: string, provisioning_uri: string}>}
+ */
+export function startBootstrap(input) {
+  return request("POST", "/auth/bootstrap", { body: input });
+}
+
+/**
+ * Confirms the first administrator's TOTP code and activates the account. A wrong code leaves the
+ * account exactly as inactive as startBootstrap left it. On success the response already carries an
+ * established session (a Set-Cookie header this call's caller never has to handle directly) and
+ * recovery_codes, this installation's one and only chance to see them.
+ * @param {{pending_token: string, code: string}} input
+ * @returns {Promise<{session: Session, recovery_codes: string[]}>}
+ */
+export function confirmBootstrap(input) {
+  return request("POST", "/auth/bootstrap/confirm", { body: input });
+}
+
 // ---------------------------------------------------------------------------------------------
 // meta
 // ---------------------------------------------------------------------------------------------

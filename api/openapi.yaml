@@ -151,6 +151,98 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /auth/bootstrap:
+    get:
+      tags: [auth]
+      summary: Report whether the installation still needs its first administrator
+      description: |
+        docs/ux-flows.md section 3: "qualquer rota redireciona para a configuração inicial" while
+        no administrator exists yet. The internal surface's own page shell calls this on load to
+        decide whether to show the setup form or the ordinary login. Reveals nothing beyond a
+        boolean: the internal surface has no internet-facing threat model docs/security.md asks it
+        to defend against here.
+      security: []
+      responses:
+        "200":
+          description: Bootstrap status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  admin_exists: { type: boolean }
+    post:
+      tags: [auth]
+      summary: Start creating the installation's first administrator
+      description: |
+        Refused with 409 once any administrator account already exists, active or not -- an
+        interrupted attempt still counts, per docs/ux-flows.md section 3. The account is created
+        inactive; pending_token carries everything /auth/bootstrap/confirm needs to finish
+        enrolment (its own TOTP secret included), signed and never persisted, the same shape
+        challenge_id already uses between /auth/login and /auth/totp.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, display_name, password]
+              properties:
+                email: { type: string, format: email }
+                display_name: { type: string }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Enrolment started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pending_token: { type: string }
+                  provisioning_uri:
+                    type: string
+                    description: otpauth:// URI to render as a QR code.
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /auth/bootstrap/confirm:
+    post:
+      tags: [auth]
+      summary: Confirm the first administrator's TOTP code and activate the account
+      description: |
+        docs/ux-flows.md section 3 steps 3 and 4: a wrong code leaves the account exactly as
+        inactive as it was, never partially enrolled. On success the account becomes active,
+        recovery_codes is this installation's one and only chance to see them, and the response
+        already carries an established session -- step 6 is "redirecionamento para o painel", not a
+        second login.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pending_token, code]
+              properties:
+                pending_token: { type: string }
+                code: { type: string, description: "Six digit TOTP code" }
+      responses:
+        "200":
+          description: Administrator activated. A session cookie is set.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
+                  recovery_codes:
+                    type: array
+                    items: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /auth/session:
     get:
       tags: [auth]

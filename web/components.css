@@ -419,3 +419,62 @@
   align-items: center;
   gap: var(--space-3);
 }
+
+/* First administrator setup (task 9.20, docs/ux-flows.md section 3). Card and error styles mirror
+ * web/portal/components.css's own .peart-login-card, since the internal surface had no login-shaped
+ * page before this task; form fields reuse .peart-field above instead of a second copy. */
+
+.peart-setup-card {
+  max-width: 26rem;
+  margin: var(--space-8) auto;
+  padding: var(--space-6);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.peart-setup-card h2 {
+  margin-top: 0;
+}
+
+.peart-setup-error {
+  color: var(--color-severity-high);
+  font-weight: 600;
+}
+
+.peart-setup-qr {
+  display: flex;
+  justify-content: center;
+}
+
+.peart-setup-secret {
+  word-break: break-all;
+  font-family: monospace;
+  font-size: var(--font-size-sm);
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border-radius: var(--radius);
+}
+
+.peart-setup-recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-2);
+  font-family: monospace;
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  list-style: none;
+  margin: 0;
+}
+
+.peart-setup-master-key-warning {
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-severity-medium);
+  border-radius: var(--radius);
+  font-size: var(--font-size-sm);
+}

@@ -3,10 +3,13 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/base32"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -691,4 +694,315 @@ func (j *cookieJar) attach(req *http.Request) {
 	for _, c := range j.cookies {
 		req.AddCookie(c)
 	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bootstrap (task 9.20)
+// ---------------------------------------------------------------------------------------------
+
+// totpSecretFromProvisioningURI extracts the base32 "secret" query parameter a real authenticator
+// app would decode from the QR code otpauth:// URI, the same encoding auth.ProvisioningURI's own
+// implementation writes it in -- exactly what a test standing in for "type back the six digit code
+// the app shows" needs, since StartBootstrap never returns the raw secret directly.
+func totpSecretFromProvisioningURI(t *testing.T, provisioningURI string) []byte {
+	t.Helper()
+	u, err := url.Parse(provisioningURI)
+	if err != nil {
+		t.Fatalf("parse provisioning uri %q: %v", provisioningURI, err)
+	}
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(u.Query().Get("secret"))
+	if err != nil {
+		t.Fatalf("decode secret from provisioning uri %q: %v", provisioningURI, err)
+	}
+	return secret
+}
+
+func TestAuthServiceBootstrapStatus(t *testing.T) {
+	st := newTestStore(t)
+	svc := newTestAuthService(st)
+	ctx := context.Background()
+
+	has, err := svc.BootstrapStatus(ctx)
+	if err != nil {
+		t.Fatalf("BootstrapStatus: %v", err)
+	}
+	if has {
+		t.Error("BootstrapStatus = true on a fresh database, want false")
+	}
+
+	mustCreateActiveInternalAccount(t, st, "admin@example.com", "Admin", domain.UserRoleAdmin, testPassword)
+	has, err = svc.BootstrapStatus(ctx)
+	if err != nil {
+		t.Fatalf("BootstrapStatus: %v", err)
+	}
+	if !has {
+		t.Error("BootstrapStatus = false with an account already present, want true")
+	}
+}
+
+func TestAuthServiceStartAndConfirmBootstrapEstablishesSession(t *testing.T) {
+	st := newTestStore(t)
+	svc := newTestAuthService(st)
+	ctx := context.Background()
+	now := time.Now()
+
+	pendingToken, provisioningURI, err := svc.StartBootstrap(ctx, "admin@example.com", "Admin", testPassword, now)
+	if err != nil {
+		t.Fatalf("StartBootstrap: %v", err)
+	}
+	if pendingToken == "" || provisioningURI == "" {
+		t.Fatalf("pendingToken=%q provisioningURI=%q, want both set", pendingToken, provisioningURI)
+	}
+
+	secret := totpSecretFromProvisioningURI(t, provisioningURI)
+	code := auth.GenerateTOTP(secret, now)
+	result, err := svc.ConfirmBootstrap(ctx, pendingToken, code, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("ConfirmBootstrap: %v", err)
+	}
+	if result.Cookie == nil {
+		t.Error("ConfirmBootstrap: no cookie set")
+	}
+	if result.Actor.Role != domain.UserRoleAdmin || result.Actor.DisplayName != "Admin" {
+		t.Errorf("Actor = %+v", result.Actor)
+	}
+	if len(result.RecoveryCodes) == 0 {
+		t.Error("ConfirmBootstrap returned no recovery codes")
+	}
+
+	has, err := svc.BootstrapStatus(ctx)
+	if err != nil {
+		t.Fatalf("BootstrapStatus: %v", err)
+	}
+	if !has {
+		t.Error("BootstrapStatus = false after a completed bootstrap, want true")
+	}
+}
+
+func TestAuthServiceStartBootstrapRefusesOnceAnAdminExists(t *testing.T) {
+	st := newTestStore(t)
+	svc := newTestAuthService(st)
+	ctx := context.Background()
+	now := time.Now()
+
+	if _, _, err := svc.StartBootstrap(ctx, "first@example.com", "First", testPassword, now); err != nil {
+		t.Fatalf("first StartBootstrap: %v", err)
+	}
+	_, _, err := svc.StartBootstrap(ctx, "second@example.com", "Second", testPassword, now)
+	if !errors.Is(err, auth.ErrAdminAlreadyExists) {
+		t.Fatalf("second StartBootstrap: err = %v, want ErrAdminAlreadyExists", err)
+	}
+}
+
+func TestAuthServiceConfirmBootstrapWrongCodeLeavesAccountInactive(t *testing.T) {
+	st := newTestStore(t)
+	svc := newTestAuthService(st)
+	ctx := context.Background()
+	now := time.Now()
+
+	pendingToken, _, err := svc.StartBootstrap(ctx, "admin@example.com", "Admin", testPassword, now)
+	if err != nil {
+		t.Fatalf("StartBootstrap: %v", err)
+	}
+	_, confirmErr := svc.ConfirmBootstrap(ctx, pendingToken, "000000", "127.0.0.1", "test", now)
+	if !errors.Is(confirmErr, ErrInvalidChallenge) {
+		t.Fatalf("ConfirmBootstrap: err = %v, want ErrInvalidChallenge", confirmErr)
+	}
+
+	// The account this left behind is still inactive: docs/ux-flows.md section 3's "código TOTP
+	// inválido mantém a etapa e não cria a conta."
+	accounts, err := st.ListAccounts(ctx)
+	if err != nil {
+		t.Fatalf("ListAccounts: %v", err)
+	}
+	var found bool
+	for _, a := range accounts {
+		if a.Email != "admin@example.com" {
+			continue
+		}
+		found = true
+		if a.IsActive {
+			t.Error("account is active after a wrong confirmation code, want it left inactive")
+		}
+	}
+	if !found {
+		t.Fatal("the inactive account StartBootstrap created is gone")
+	}
+}
+
+func TestFullBootstrapFlowOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	authSvc := newTestAuthService(st)
+	handler := serveWithSessionActor(authSvc, newAuthTestMux(t, st, authSvc))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	client := &http.Client{}
+
+	// 1. GET /auth/bootstrap: admin_exists = false on a fresh database.
+	resp, err := client.Get(srv.URL + "/auth/bootstrap")
+	if err != nil {
+		t.Fatalf("GET /auth/bootstrap: %v", err)
+	}
+	var status bootstrapStatusResponse
+	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
+		t.Fatalf("decode bootstrap status: %v", err)
+	}
+	_ = resp.Body.Close()
+	if status.AdminExists {
+		t.Fatal("admin_exists = true on a fresh database, want false")
+	}
+
+	// 2. POST /auth/bootstrap: 200, a pending_token and a provisioning_uri, no cookie yet.
+	startBody, _ := json.Marshal(startBootstrapRequest{
+		Email: "admin@example.com", DisplayName: "Admin", Password: testPassword,
+	})
+	resp, err = client.Post(srv.URL+"/auth/bootstrap", "application/json", bytes.NewReader(startBody))
+	if err != nil {
+		t.Fatalf("POST /auth/bootstrap: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /auth/bootstrap status = %d", resp.StatusCode)
+	}
+	var startResp startBootstrapResponse
+	if err := json.NewDecoder(resp.Body).Decode(&startResp); err != nil {
+		t.Fatalf("decode start response: %v", err)
+	}
+	_ = resp.Body.Close()
+	if startResp.PendingToken == "" || startResp.ProvisioningURI == "" {
+		t.Fatalf("startResp = %+v, want both fields set", startResp)
+	}
+	if len(resp.Cookies()) != 0 {
+		t.Error("POST /auth/bootstrap set a cookie before TOTP was confirmed")
+	}
+
+	// 3. POST /auth/bootstrap/confirm: 200, a Set-Cookie, recovery codes, and admin_exists flips.
+	secret := totpSecretFromProvisioningURI(t, startResp.ProvisioningURI)
+	code := auth.GenerateTOTP(secret, time.Now())
+	confirmBody, _ := json.Marshal(confirmBootstrapRequest{PendingToken: startResp.PendingToken, Code: code})
+	resp, err = client.Post(srv.URL+"/auth/bootstrap/confirm", "application/json", bytes.NewReader(confirmBody))
+	if err != nil {
+		t.Fatalf("POST /auth/bootstrap/confirm: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /auth/bootstrap/confirm status = %d, body = %s", resp.StatusCode, mustReadAll(t, resp))
+	}
+	var confirmResp confirmBootstrapResponse
+	if err := json.NewDecoder(resp.Body).Decode(&confirmResp); err != nil {
+		t.Fatalf("decode confirm response: %v", err)
+	}
+	_ = resp.Body.Close()
+	if confirmResp.Session.DisplayName != "Admin" || confirmResp.Session.Role != "admin" {
+		t.Errorf("session = %+v", confirmResp.Session)
+	}
+	if len(confirmResp.RecoveryCodes) == 0 {
+		t.Error("no recovery codes in the confirm response")
+	}
+	cookies := resp.Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("POST /auth/bootstrap/confirm did not set a session cookie")
+	}
+
+	// 4. That cookie is a real, usable session: GET /auth/session succeeds with it.
+	jar := &cookieJar{}
+	jar.set(cookies)
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/auth/session", nil)
+	jar.attach(req)
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("GET /auth/session: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /auth/session status = %d, want 200: the confirm cookie should already be a real session",
+			resp.StatusCode)
+	}
+
+	// 5. GET /auth/bootstrap now reports admin_exists = true.
+	resp, err = client.Get(srv.URL + "/auth/bootstrap")
+	if err != nil {
+		t.Fatalf("GET /auth/bootstrap (after): %v", err)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&status); err != nil {
+		t.Fatalf("decode bootstrap status: %v", err)
+	}
+	_ = resp.Body.Close()
+	if !status.AdminExists {
+		t.Error("admin_exists = false after a completed bootstrap, want true")
+	}
+}
+
+func TestStartBootstrapConflictOnceAnAdminExists(t *testing.T) {
+	st := newTestStore(t)
+	mustCreateActiveInternalAccount(t, st, "existing@example.com", "Existing", domain.UserRoleAdmin, testPassword)
+	authSvc := newTestAuthService(st)
+	mux := newAuthTestMux(t, st, authSvc)
+
+	body, _ := json.Marshal(startBootstrapRequest{Email: "new@example.com", DisplayName: "New", Password: testPassword})
+	rec := doPlainRequest(t, mux, http.MethodPost, "/auth/bootstrap", body)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestStartBootstrapMissingFields(t *testing.T) {
+	st := newTestStore(t)
+	authSvc := newTestAuthService(st)
+	mux := newAuthTestMux(t, st, authSvc)
+
+	body, _ := json.Marshal(startBootstrapRequest{})
+	rec := doPlainRequest(t, mux, http.MethodPost, "/auth/bootstrap", body)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	var p Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+	if len(p.Errors) != 3 {
+		t.Fatalf("Errors = %+v, want one entry each for email, display_name and password", p.Errors)
+	}
+}
+
+func TestConfirmBootstrapWrongCodeOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	authSvc := newTestAuthService(st)
+	mux := newAuthTestMux(t, st, authSvc)
+	ctx := context.Background()
+
+	pendingToken, _, err := authSvc.StartBootstrap(ctx, "admin@example.com", "Admin", testPassword, time.Now())
+	if err != nil {
+		t.Fatalf("StartBootstrap: %v", err)
+	}
+
+	body, _ := json.Marshal(confirmBootstrapRequest{PendingToken: pendingToken, Code: "000000"})
+	rec := doPlainRequest(t, mux, http.MethodPost, "/auth/bootstrap/confirm", body)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// doPlainRequest is doRequest's own shape without an Actor, for the two bootstrap routes this file
+// tests directly against the auth-only mux newAuthTestMux builds -- that mux never registers
+// engagement.go's own doRequest helper's Actor-context wiring, so a bare httptest round trip is
+// simpler than pulling that machinery in for two routes that are Public() anyway.
+func doPlainRequest(t *testing.T, mux *http.ServeMux, method, path string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+// mustReadAll reads resp's body for a failure message and is not expected to be called on the
+// success path, where the body is decoded as JSON instead.
+func mustReadAll(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read response body: %v", err)
+	}
+	_ = resp.Body.Close()
+	return string(data)
 }

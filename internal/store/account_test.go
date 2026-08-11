@@ -658,3 +658,137 @@ func TestGetInternalCredentialByIDExcludesPortalAccounts(t *testing.T) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestHasAdminAccountFalseOnEmptyDatabase(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	has, err := s.HasAdminAccount(ctx)
+	if err != nil {
+		t.Fatalf("HasAdminAccount: %v", err)
+	}
+	if has {
+		t.Error("HasAdminAccount = true on a fresh database, want false")
+	}
+}
+
+// TestHasAdminAccountTrueEvenForAnInactiveHalfEnrolledAdmin is AdminAccountStore's own documented
+// guarantee: an interrupted bootstrap attempt still counts, so StartAdminEnrollment can never run a
+// second time and either violate email uniqueness or quietly create a second privileged account.
+func TestHasAdminAccountTrueEvenForAnInactiveHalfEnrolledAdmin(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	if _, err := s.CreateInactiveAdmin(ctx, "admin@example.com", "Admin", "placeholder-hash"); err != nil {
+		t.Fatalf("CreateInactiveAdmin: %v", err)
+	}
+
+	has, err := s.HasAdminAccount(ctx)
+	if err != nil {
+		t.Fatalf("HasAdminAccount: %v", err)
+	}
+	if !has {
+		t.Error("HasAdminAccount = false with an inactive admin row present, want true")
+	}
+}
+
+func TestCreateInactiveAdminInsertsInactiveAccountWithoutTOTP(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	id, err := s.CreateInactiveAdmin(ctx, "admin@example.com", "Admin", "placeholder-hash")
+	if err != nil {
+		t.Fatalf("CreateInactiveAdmin: %v", err)
+	}
+	if id == "" {
+		t.Fatal("CreateInactiveAdmin returned an empty id")
+	}
+
+	var kind, role, email, passwordHash string
+	var isActive, totpEnabled bool
+	err = s.db.QueryRowContext(ctx,
+		`SELECT kind, role, email, password_hash, is_active, totp_enabled FROM user_account WHERE id = ?`, id,
+	).Scan(&kind, &role, &email, &passwordHash, &isActive, &totpEnabled)
+	if err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if kind != "internal" || role != "admin" || email != "admin@example.com" || passwordHash != "placeholder-hash" {
+		t.Errorf("unexpected row: kind=%s role=%s email=%s passwordHash=%s", kind, role, email, passwordHash)
+	}
+	if isActive {
+		t.Error("account is active immediately after CreateInactiveAdmin")
+	}
+	if totpEnabled {
+		t.Error("totp_enabled is set immediately after CreateInactiveAdmin")
+	}
+}
+
+func TestCreateInactiveAdminRefusesDuplicateEmail(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	if _, err := s.CreateInactiveAdmin(ctx, "admin@example.com", "Admin", "hash1"); err != nil {
+		t.Fatalf("first CreateInactiveAdmin: %v", err)
+	}
+	_, err := s.CreateInactiveAdmin(ctx, "admin@example.com", "Admin Again", "hash2")
+	if !errors.Is(err, ErrEmailAlreadyExists) {
+		t.Fatalf("second CreateInactiveAdmin: err = %v, want ErrEmailAlreadyExists", err)
+	}
+}
+
+func TestActivateAdminWithTOTPActivatesAndInsertsRecoveryCodes(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	id, err := s.CreateInactiveAdmin(ctx, "admin@example.com", "Admin", "placeholder-hash")
+	if err != nil {
+		t.Fatalf("CreateInactiveAdmin: %v", err)
+	}
+
+	secret := []byte("a totp secret")
+	hashes := []string{"rc-hash-1", "rc-hash-2", "rc-hash-3"}
+	if err := s.ActivateAdminWithTOTP(ctx, id, secret, hashes); err != nil {
+		t.Fatalf("ActivateAdminWithTOTP: %v", err)
+	}
+
+	var isActive, totpEnabled bool
+	var secretEnc []byte
+	err = s.db.QueryRowContext(ctx,
+		`SELECT is_active, totp_enabled, totp_secret_enc FROM user_account WHERE id = ?`, id,
+	).Scan(&isActive, &totpEnabled, &secretEnc)
+	if err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if !isActive || !totpEnabled {
+		t.Errorf("isActive=%v totpEnabled=%v, want true true", isActive, totpEnabled)
+	}
+	if !bytes.Equal(secretEnc, secret) {
+		t.Errorf("totp_secret_enc = %q, want %q", secretEnc, secret)
+	}
+
+	var count int
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM recovery_code WHERE user_id = ?`, id).Scan(&count)
+	if err != nil {
+		t.Fatalf("count recovery_code: %v", err)
+	}
+	if count != len(hashes) {
+		t.Errorf("recovery_code count = %d, want %d", count, len(hashes))
+	}
+
+	has, err := s.HasAdminAccount(ctx)
+	if err != nil {
+		t.Fatalf("HasAdminAccount: %v", err)
+	}
+	if !has {
+		t.Error("HasAdminAccount = false after activation, want true")
+	}
+}
+
+func TestActivateAdminWithTOTPUnknownAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	err := s.ActivateAdminWithTOTP(ctx, "no-such-account", []byte("secret"), nil)
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}

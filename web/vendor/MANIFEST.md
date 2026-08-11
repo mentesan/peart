@@ -60,6 +60,24 @@ text: "a única tela onde desempenho de atualização importa," hundreds to over
   no import map entry of its own -- only `lit/directives/repeat.js` and
   `lit-html/directives/repeat.js` are ever imported by their bare npm-style name.
 
+## qrcode-generator 2.0.4 (MIT)
+
+Task 9.20, the first administrator's TOTP QR code (docs/ux-flows.md section 3 step 3). One file,
+zero runtime dependencies, publishes a proper ES module build so this is the one vendored dependency
+so far that needs no import map entry at all: `web/js/components/admin-setup.js` imports it by its
+own absolute path, `/vendor/qrcode-generator/qrcode.mjs`, never by bare specifier.
+
+| npm package | version | integrity (npm registry `dist.integrity`) |
+|---|---|---|
+| `qrcode-generator` | 2.0.4 | `sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==` |
+
+- `dist/qrcode.mjs` -- the package's own `exports.import` entry. Only `qrcode()`'s `addData`,
+  `make`, `getModuleCount` and `isDark` are ever called; `admin-setup.js` draws the QR code itself
+  with Canvas 2D `fillRect` calls, never this package's own `createImgTag`/`createDataURL`/
+  `createTableTag` helpers, none of which this surface's CSP (`img-src 'self'`, `style-src 'self'`,
+  neither carrying `data:` or `unsafe-inline`) would let a data: `<img>` or an inline `style=""`
+  attribute through.
+
 ### Resolving bare specifiers without a bundler
 
 Every file above imports at least one sibling package by its bare npm name (`"lit-html"`,

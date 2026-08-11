@@ -408,6 +408,104 @@ func (s *Store) ResetPassword(
 
 var _ auth.AccountStore = (*Store)(nil)
 
+// HasAdminAccount implements auth.AdminAccountStore: reports whether any internal account already
+// exists, active or not -- including an inactive, half-enrolled one left behind by an interrupted
+// bootstrap attempt, per that interface's own doc comment.
+func (s *Store) HasAdminAccount(ctx context.Context) (bool, error) {
+	var exists int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM user_account WHERE kind = 'internal')`,
+	).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("store: has admin account: %w", err)
+	}
+	return exists == 1, nil
+}
+
+// CreateInactiveAdmin implements auth.AdminAccountStore: inserts the very first administrator,
+// inactive and without TOTP enabled yet. user_account's own CHECK accepts this shape specifically
+// -- an internal account only has to have TOTP enabled while it is active -- the same reasoning
+// AdminAccountStore's own doc comment already gives.
+func (s *Store) CreateInactiveAdmin(
+	ctx context.Context, email, displayName, passwordHash string,
+) (id string, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+		id = s.ids.NewULID(now)
+
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO user_account (
+				id, kind, role, email, display_name, password_hash,
+				totp_enabled, is_active, failed_attempts, created_at, updated_at
+			) VALUES (?, 'internal', 'admin', ?, ?, ?, 0, 0, 0, ?, ?)`,
+			id, email, displayName, passwordHash, formatTime(now), formatTime(now),
+		)
+		if err != nil {
+			if isConstraintViolation(err) {
+				return ErrEmailAlreadyExists
+			}
+			return fmt.Errorf("insert user_account: %w", err)
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfaceInternal, ActorKind: AuditActorSystem, ActorLabel: "bootstrap",
+			Action: "account.bootstrap_started", SubjectType: "user_account", SubjectID: id,
+		})
+		return err
+	})
+	if err != nil {
+		return "", fmt.Errorf("store: create inactive admin: %w", err)
+	}
+	return id, nil
+}
+
+// ActivateAdminWithTOTP implements auth.AdminAccountStore: the single write that finishes
+// bootstrap enrollment, mirroring CompleteEnrollment's own "activation is the last, single write"
+// shape. See CreateInternalAccount's comment for the already-flagged gap this method shares: secret
+// is stored as given, not encrypted against the installation master identity ADR 0009 requires.
+func (s *Store) ActivateAdminWithTOTP(
+	ctx context.Context, id string, secret []byte, recoveryCodeHashes []string,
+) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		res, err := tx.ExecContext(ctx, `
+			UPDATE user_account
+			SET totp_secret_enc = ?, totp_enabled = 1, is_active = 1, updated_at = ?
+			WHERE id = ? AND kind = 'internal'`,
+			secret, formatTime(now), id,
+		)
+		if err != nil {
+			return fmt.Errorf("activate admin: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		for _, hash := range recoveryCodeHashes {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO recovery_code (id, user_id, code_hash, created_at) VALUES (?, ?, ?, ?)`,
+				s.ids.NewULID(now), id, hash, formatTime(now),
+			); err != nil {
+				return fmt.Errorf("insert recovery_code: %w", err)
+			}
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfaceInternal, ActorUserID: &id, ActorKind: AuditActorInternal,
+			Action: "account.bootstrap_completed", SubjectType: "user_account", SubjectID: id,
+			Detail: map[string]any{"recovery_code_count": len(recoveryCodeHashes)},
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: activate admin %s: %w", id, err)
+	}
+	return nil
+}
+
+var _ auth.AdminAccountStore = (*Store)(nil)
+
 // InternalCredential is the subset of an internal-kind user_account row login needs: enough to
 // verify a password and a TOTP code, and nothing display-oriented beyond what GET /auth/session
 // (api/openapi.yaml's Session schema) itself answers with. Mirrors PortalCredential exactly, one
