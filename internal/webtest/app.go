@@ -91,6 +91,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterClientLogoRoutes(apiRouter, st, logoRoot, evidence.DefaultLimits)
+	httpapi.RegisterLibraryRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()
 	if err != nil {
 		t.Fatalf("webtest: build API router: %v", err)

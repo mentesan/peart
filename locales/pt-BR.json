@@ -1,4 +1,13 @@
 {
+  "assetKind.api": "API",
+  "assetKind.cloud": "Nuvem",
+  "assetKind.desktopApp": "Aplicativo desktop",
+  "assetKind.iot": "IoT",
+  "assetKind.mobileApp": "Aplicativo móvel",
+  "assetKind.network": "Rede",
+  "assetKind.other": "Outro",
+  "assetKind.webApp": "Aplicação web",
+
   "class.defect": "Defeito",
   "class.observation": "Observação",
   "class.vulnerability": "Vulnerabilidade",
@@ -135,7 +144,20 @@
   "field.severityAdjustReason": "Motivo do ajuste de severidade",
   "field.severityAdjusted": "Severidade ajustada",
   "field.technicalDescription": "Descrição técnica",
+  "field.testType": "Tipo de teste",
   "field.title": "Título",
+
+  "findingCreate.assetKindLabel": "Tipo de ativo",
+  "findingCreate.assetKindOtherLabel": "Qual tipo",
+  "findingCreate.assetNameLabel": "Nome do ativo",
+  "findingCreate.createAssetButton": "Criar ativo",
+  "findingCreate.createButton": "Criar achado",
+  "findingCreate.heading": "Novo achado",
+  "findingCreate.libraryItemLabel": "Começar a partir de um item da biblioteca",
+  "findingCreate.newAssetButton": "Novo ativo",
+  "findingCreate.newAssetHeading": "Novo ativo",
+  "findingCreate.newButton": "Novo achado",
+  "findingCreate.noLibraryItem": "Achado em branco",
 
   "findingDetail.dispositionLabel": "Disposição",
   "findingDetail.evidenceAlt": "Evidência",
@@ -217,6 +239,10 @@
   "setup.recoverySavedConfirm": "Eu guardei estes códigos de recuperação",
   "setup.totpHeading": "Configure seu aplicativo autenticador",
   "setup.totpInstructions": "Leia este QR code com seu aplicativo autenticador, ou digite o texto abaixo manualmente, depois informe o código de seis dígitos exibido.",
+
+  "testType.blackBox": "Caixa preta",
+  "testType.grayBox": "Caixa cinza",
+  "testType.whiteBox": "Caixa branca",
 
   "userList.copied": "Copiado",
   "userList.copyButton": "Copiar link",

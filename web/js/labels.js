@@ -65,6 +65,29 @@ export function coverageStatusLabels() {
   };
 }
 
+/** @returns {Record<string, string>} */
+export function assetKindLabels() {
+  return {
+    web_app: t("assetKind.webApp"),
+    api: t("assetKind.api"),
+    mobile_app: t("assetKind.mobileApp"),
+    network: t("assetKind.network"),
+    cloud: t("assetKind.cloud"),
+    desktop_app: t("assetKind.desktopApp"),
+    iot: t("assetKind.iot"),
+    other: t("assetKind.other"),
+  };
+}
+
+/** @returns {Record<string, string>} */
+export function testTypeLabels() {
+  return {
+    black_box: t("testType.blackBox"),
+    gray_box: t("testType.grayBox"),
+    white_box: t("testType.whiteBox"),
+  };
+}
+
 /**
  * COVERAGE_STATUSES_REQUIRING_REASON are CoverageStatus values docs/ux-flows.md section 7 requires
  * a reason for -- both here and, authoritatively, server-side; this list only lets the coverage

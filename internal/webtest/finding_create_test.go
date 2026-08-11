@@ -1,0 +1,87 @@
+package webtest
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// TestCreateAssetAndFindingOverBrowser is task 11.1's own end-to-end proof: PeartFindingCreate
+// really reaches POST /engagements/{id}/assets and POST /engagements/{id}/findings, and the second
+// (previously undiscoverable) gap the same investigation found -- an engagement with no asset yet
+// has nothing for the finding form's own asset picker to offer -- is what this test deliberately
+// exercises, using a fresh engagement rather than app.Demo.EngagementID, which already has an asset
+// seeded. Ends on finding.html, proving the redirect handed off to finding-editor.js (unmodified)
+// rather than this element trying to own the finding's full content form itself.
+func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	engagement, err := app.Store.CreateEngagement(context.Background(), store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "Engajamento sem ativo ainda",
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const assetName = "app.example.com"
+	const findingTitle = "SQL injection no login"
+	var finalURL string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
+		chromedp.WaitVisible("peart-finding-create button", chromedp.ByQuery),
+		chromedp.Click("peart-finding-create button", chromedp.ByQuery),
+
+		// No asset exists yet on this engagement: the asset creation form must be what shows first,
+		// never the finding form with an empty, unusable asset picker.
+		chromedp.WaitVisible(`input[name="name"]`, chromedp.ByQuery),
+		setInputValue(`input[name="name"]`, assetName),
+		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
+
+		// Once the asset is created, the finding form itself replaces it.
+		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
+		setInputValue(`input[name="title"]`, findingTitle),
+		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
+
+		// peart-finding-editor itself exists in the DOM well before its own async getFinding call
+		// resolves; waiting on it alone would be vacuously true. .peart-finding-header only renders
+		// once the fetched finding's own title is available to show.
+		chromedp.WaitVisible("peart-finding-editor .peart-finding-header", chromedp.ByQuery),
+		chromedp.Location(&finalURL),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(finalURL, "/finding.html?id=") {
+		t.Errorf("final URL = %q, want it to have redirected to finding.html?id=...", finalURL)
+	}
+
+	var editorHTML string
+	if err := chromedp.Run(ctx, chromedp.OuterHTML("peart-finding-editor", &editorHTML, chromedp.ByQuery)); err != nil {
+		t.Fatalf("chromedp.Run (read editor): %v", err)
+	}
+	if !strings.Contains(editorHTML, findingTitle) {
+		t.Errorf("finding editor does not show the newly created finding's title %q:\n%s", findingTitle, editorHTML)
+	}
+
+	assets, err := app.Store.ListAssets(context.Background(), engagement.ID)
+	if err != nil {
+		t.Fatalf("ListAssets: %v", err)
+	}
+	if len(assets) != 1 || assets[0].Name != assetName {
+		t.Errorf("assets = %+v, want exactly one named %q", assets, assetName)
+	}
+
+	watcher.Assert(t)
+}

@@ -314,6 +314,39 @@ gera pela interface -- hoje só existe via `POST /users` chamado direto, cuja re
 
 ---
 
+## Fase 11: fluxo principal do pentester pela interface
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 11.1 | Criação de achado e do ativo que ele referencia | `web/js/components/findings-list.js`, componente novo de criação | Achado novo criado do zero ou a partir de item da biblioteca; ativo pode ser criado inline quando o engajamento ainda não tem nenhum |
+| 11.2 | Responsável do engajamento e troca da própria senha | `web/js/components/engagement-panel.js`, componente novo de perfil | Campo responsável presente na criação e edição do engajamento; usuário troca a própria senha exigindo a senha atual |
+| 11.3 | Metodologia: vínculo ao engajamento e catálogo | `web/methodologies.html` (novo), `web/js/components/engagement-panel.js` | Engajamento adota um framework pela interface; catálogo lista os frameworks existentes e permite importar um novo |
+| 11.4 | Biblioteca de achados | `web/library.html` (novo) | Item de biblioteca criado e editado pela interface; usá-lo para popular um achado não altera achados já criados a partir dele |
+| 11.5 | Conta de portal (cliente) | `internal/auth/account.go`, `internal/store/account.go`, `internal/httpapi/users.go`, `web/js/components/user-list.js` | Administrador cria conta `kind: client` vinculada a um cliente pela interface; a conta consegue entrar pelo portal |
+| 11.6 | Avatar de usuário | `internal/httpapi/users.go`, `web/js/components/user-list.js` | Upload, leitura e remoção de avatar seguem o mesmo padrão já testado do logo de cliente |
+
+A Fase 11 existe por uma auditoria feita pelo próprio operador, testando a interface construída na
+Fase 10 pela primeira vez com uma conta real: criar cliente e engajamento funciona, mas nada depois
+disso tem caminho pela interface, mesmo com a camada HTTP pronta e testada há fases -- `POST
+/engagements/{id}/findings` (Fase 5), `PUT /engagements/{id}/frameworks` e `GET /frameworks` (tarefa
+9.15, 9.1-9.4), `internal/store/library.go`/`internal/httpapi/library.go` (tarefa 9.13), `POST
+/auth/password` (tarefa 9.17). `web/js/components/finding-editor.js` já documenta a própria lacuna
+ao exigir `?id=` na URL: edita um achado que já existe, nunca cria um. A 11.1 vem primeiro porque
+bloqueia o valor central do produto -- sem achado nenhum, não há o que publicar, revisar ou incluir
+num relatório -- e descobriu, ao ser investigada, uma segunda lacuna dentro dela mesma:
+`FindingInput.asset_id` é obrigatório e não existe tela nenhuma para criar ou listar ativos também,
+então a 11.1 cobre os dois. A 11.2 agrupa dois itens pequenos e independentes só por conveniência de
+sequência, ambos usando campos que a API já aceita (`EngagementInput.lead_user_id`, `POST
+/auth/password`) sem nenhuma tela que os exponha. A 11.5 é
+diferente das outras: `auth.CreateAccount` só sabe criar conta interna, e o próprio comentário de
+`createUserHandler` já documenta isso como lacuna deliberada de escopo desde a tarefa 5.12 -- "Fase
+6's job", nunca cumprida --, então essa tarefa precisa de código novo em `internal/auth` e
+`internal/store` antes de qualquer tela, ao contrário das outras cinco. A 11.6 é a única onde nem a
+coluna staged em `migrations/0001_init.sql` (`avatar_path`) nunca ganhou rota nenhuma -- inclusive
+comparado com o logo de cliente, que tem o fluxo completo (upload, leitura, remoção) desde a Fase 5.
+
+---
+
 ## Marcos
 
 | Marco | Alcançado quando | Fases |
@@ -322,7 +355,7 @@ gera pela interface -- hoje só existe via `POST /users` chamado direto, cuja re
 | M2: primeira fatia vertical | Criar, publicar e ler um achado pela API | 3 a 5 |
 | M3: cliente enxerga | Portal exibindo achado publicado com rendition | 6, 8 (8.11 a 8.14) |
 | M4: relatório sai | PDF, XLSX e kit gerados a partir de perfil | 7 |
-| M5: utilizável | Engajamento real de ponta a ponta pela interface | 8 a 10 |
+| M5: utilizável | Engajamento real de ponta a ponta pela interface | 8 a 11 |
 
 ---
 

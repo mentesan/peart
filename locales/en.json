@@ -1,4 +1,13 @@
 {
+  "assetKind.api": "API",
+  "assetKind.cloud": "Cloud",
+  "assetKind.desktopApp": "Desktop app",
+  "assetKind.iot": "IoT",
+  "assetKind.mobileApp": "Mobile app",
+  "assetKind.network": "Network",
+  "assetKind.other": "Other",
+  "assetKind.webApp": "Web app",
+
   "class.defect": "Defect",
   "class.observation": "Observation",
   "class.vulnerability": "Vulnerability",
@@ -135,7 +144,20 @@
   "field.severityAdjustReason": "Severity adjustment reason",
   "field.severityAdjusted": "Adjusted severity",
   "field.technicalDescription": "Technical description",
+  "field.testType": "Test type",
   "field.title": "Title",
+
+  "findingCreate.assetKindLabel": "Asset kind",
+  "findingCreate.assetKindOtherLabel": "Which kind",
+  "findingCreate.assetNameLabel": "Asset name",
+  "findingCreate.createAssetButton": "Create asset",
+  "findingCreate.createButton": "Create finding",
+  "findingCreate.heading": "New finding",
+  "findingCreate.libraryItemLabel": "Start from a library item",
+  "findingCreate.newAssetButton": "New asset",
+  "findingCreate.newAssetHeading": "New asset",
+  "findingCreate.newButton": "New finding",
+  "findingCreate.noLibraryItem": "Blank finding",
 
   "findingDetail.dispositionLabel": "Disposition",
   "findingDetail.evidenceAlt": "Evidence",
@@ -217,6 +239,10 @@
   "setup.recoverySavedConfirm": "I have saved these recovery codes",
   "setup.totpHeading": "Set up your authenticator app",
   "setup.totpInstructions": "Scan this QR code with your authenticator app, or enter the text below manually, then type the six-digit code it shows.",
+
+  "testType.blackBox": "Black box",
+  "testType.grayBox": "Gray box",
+  "testType.whiteBox": "White box",
 
   "userList.copied": "Copied",
   "userList.copyButton": "Copy link",

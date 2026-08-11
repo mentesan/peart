@@ -1461,6 +1461,98 @@ Contexto: `internal/httpapi/users.go`, `api/openapi.yaml`, `web/js/api.js`, `web
 
 ---
 
+## Fase 11: fluxo principal do pentester pela interface
+
+### 11.1 Criação de achado e do ativo que ele referencia
+
+Contexto: `internal/httpapi/finding.go`, `internal/httpapi/engagement.go`, `web/js/api.js`,
+`web/js/components/findings-list.js`, `web/js/components/finding-editor.js`, `web/finding.html`
+
+> Tarefa 11.1 do plano, a mais crítica: `POST /engagements/{id}/findings` existe e está testado
+> desde a Fase 5, mas `finding-editor.js` só sabe editar um achado que já existe -- exige `?id=` na
+> URL, nunca cria um. Sem esta tarefa não há como popular um engajamento pela interface, e nada do
+> resto da Fase 11 tem o que mostrar.
+>
+> `FindingInput.asset_id` é obrigatório e `POST /engagements/{id}/assets` (AdminOnly, diferente de
+> `POST /engagements/{id}/findings`, que é Authenticated para as duas funções) também não tem
+> nenhuma tela -- cubra os dois: um seletor de ativo já existente, com a opção de criar um inline
+> quando o engajamento ainda não tem nenhum.
+>
+> Duas origens para o conteúdo do achado nesta primeira tela: em branco, ou a partir de um item da
+> biblioteca (`library_item_id` em `createFinding`) -- mas a tarefa 11.4 é quem constrói a tela da
+> biblioteca em si; aqui basta o parâmetro existir no formulário, mesmo que a lista de itens para
+> escolher fique vazia até lá. Depois de criado, redirecione para `finding.html?id=<novo id>`, onde
+> `finding-editor.js` já sabe preencher o resto dos campos de conteúdo -- não duplique esse formulário
+> aqui.
+
+### 11.2 Responsável do engajamento e troca da própria senha
+
+Contexto: `web/js/components/engagement-panel.js`, `web/js/api.js`, `web/js/components/header-identity.js`
+
+> Tarefa 11.2 do plano: dois itens pequenos e independentes, agrupados só por conveniência de
+> sequência. `EngagementInput.lead_user_id` já existe no contrato e no client HTTP; o formulário de
+> criação de engajamento que a tarefa 10.1 construiu não o inclui -- adicione um seletor (`GET
+> /users`, papel indiferente) na criação e permita alterá-lo depois (`PATCH /engagements/{id}`).
+>
+> `POST /auth/password` (tarefa 9.17) exige a senha atual e revoga as demais sessões; não existe
+> nenhuma tela para chamá-la. Um componente novo de perfil, alcançável a partir do próprio nome em
+> `PeartHeaderIdentity` (hoje só mostra o nome e "Sign out"), cobre isso.
+
+### 11.3 Metodologia: vínculo ao engajamento e catálogo
+
+Contexto: `internal/httpapi/framework.go`, `web/js/api.js`, `web/js/components/engagement-panel.js`
+
+> Tarefa 11.3 do plano. `PUT /engagements/{id}/frameworks` (tarefa 9.15, framework adotado por essa
+> rota fica imutável) e `GET /frameworks`/`POST /frameworks/import` (tarefas 9.1-9.4, 9.15) existem,
+> testados; zero interface. `web/methodologies.html` lista os frameworks já adotados na instalação e
+> permite importar um catálogo novo (arquivo YAML, o mesmo formato que `tools/asvs-import`/
+> `tools/wstg-import` já produzem); o painel do engajamento ganha uma seção para escolher quais
+> frameworks esse engajamento usa, a partir da lista que já existe -- nunca cria um framework a
+> partir daqui.
+
+### 11.4 Biblioteca de achados
+
+Contexto: `internal/httpapi/library.go`, `web/js/api.js`
+
+> Tarefa 11.4 do plano. `internal/store/library.go`/`internal/httpapi/library.go` (tarefa 9.13)
+> existem, testados: editar um item de biblioteca nunca altera um achado já criado a partir dele
+> (ADR 0006, conteúdo copiado na criação, nunca referenciado). `web/library.html` lista, cria e edita
+> itens; a tarefa 11.1 já deixou o parâmetro `library_item_id` pronto no formulário de criação de
+> achado, então o resultado desta tarefa é o que preenche a lista que aquele seletor hoje mostra
+> vazia.
+
+### 11.5 Conta de portal (cliente)
+
+Contexto: `internal/auth/account.go`, `internal/store/account.go`, `internal/httpapi/users.go`,
+`api/openapi.yaml`, `web/js/components/user-list.js`
+
+> Tarefa 11.5 do plano, diferente das outras cinco: falta também no backend, não só na tela.
+> `auth.CreateAccount` só sabe criar `kind: internal`; `createUserHandler` já documenta a lacuna
+> como deliberada desde a tarefa 5.12 ("Fase 6's job"), nunca cumprida. `store.GetPortalCredential`
+> já lê uma conta `kind: client` pelo login do portal -- falta só quem a cria.
+>
+> A CHECK de `migrations/0001_init.sql` permite `kind = 'client'` sem TOTP habilitado (diferente de
+> uma conta interna, onde é obrigatório): uma conta de portal pode nascer ativa direto, ou reaproveitar
+> o mesmo mecanismo de `account_enrollment_token` só para a senha, sem o passo de TOTP -- decida com
+> base no que `internal/auth/bootstrap.go`/`account.go` já expõem, sem duplicar a máquina de estados
+> que a tarefa 9.22 já resolveu para o caso interno. `POST /users` ganha um `client_id` obrigatório
+> quando `kind: client`; `web/js/components/user-list.js` ganha o campo correspondente, visível só
+> quando esse tipo é escolhido.
+
+### 11.6 Avatar de usuário
+
+Contexto: `internal/httpapi/users.go`, `internal/httpapi/engagement.go` (RegisterClientLogoRoutes
+como referência), `web/js/api.js`
+
+> Tarefa 11.6 do plano. `migrations/0001_init.sql` já reserva `avatar_path` em `user_account`, mas
+> nenhuma rota jamais leu ou escreveu essa coluna -- ao contrário do logo de cliente
+> (`RegisterClientLogoRoutes`, upload/leitura/remoção completos e testados desde a Fase 5), que é a
+> referência direta a seguir: mesmo pipeline de ingestão (detecção de magic byte, reencodificação,
+> remoção de metadata), mesmas três rotas, mesmo padrão de storage. Sem ADR novo: isso é extensão de
+> um padrão já aprovado, não uma decisão de arquitetura nova.
+
+---
+
 ## Quando o agente propuser algo diferente do plano
 
 Avalie a proposta pelo mérito. Este plano foi escrito antes do código existir, e a implementação
