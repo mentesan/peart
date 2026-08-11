@@ -45,6 +45,18 @@ type InternalSessionStore interface {
 	HasAdminAccount(ctx context.Context) (bool, error)
 	CreateInactiveAdmin(ctx context.Context, email, displayName, passwordHash string) (id string, err error)
 	ActivateAdminWithTOTP(ctx context.Context, id string, secret []byte, recoveryCodeHashes []string) error
+
+	// auth.AccountStore is embedded, not declared method by method like AdminAccountStore just
+	// above: task 9.22's redemption flow (BeginEnrollment, ConfirmEnrollment) calls straight into
+	// auth.BeginAccountEnrollment, auth.ConfirmAccountEnrollment and auth.ConfirmPasswordReset,
+	// each of which takes an auth.AccountStore parameter, not a handful of its methods -- Go has no
+	// way to pass "only three methods of an eight-method interface" to something that asks for the
+	// whole thing. Every method this adds is still squarely inside the account-management domain
+	// this interface already covers (GetInternalCredential, SetPassword and the rest above), the
+	// same boundary InternalSessionStore's own doc comment draws -- CreateFinding, DeleteEngagement
+	// and everything outside that domain stay exactly as unreachable through a value of this type
+	// as they always were.
+	auth.AccountStore
 }
 
 var _ InternalSessionStore = (*store.Store)(nil)
@@ -311,12 +323,14 @@ func packBootstrapSubject(accountID string, secret []byte) string {
 	return base64.RawURLEncoding.EncodeToString(append([]byte(accountID), secret...))
 }
 
-// unpackBootstrapSubject reverses packBootstrapSubject. A subject too short to even contain a
-// 26-byte account id is refused as ErrInvalidChallenge, the same error a forged or expired
-// pending_token would already produce, so a caller learns nothing about which part was wrong.
+// unpackBootstrapSubject reverses packBootstrapSubject. A subject shorter than a 26-byte account id
+// is refused as ErrInvalidChallenge, the same error a forged or expired pending_token would already
+// produce, so a caller learns nothing about which part was wrong. Exactly 26 bytes is valid and
+// yields an empty secret: task 9.22's password-reset path packs no secret at all, deliberately, to
+// tell ConfirmEnrollment which of its two redemption branches to take.
 func unpackBootstrapSubject(subject string) (accountID string, secret []byte, err error) {
 	raw, err := base64.RawURLEncoding.DecodeString(subject)
-	if err != nil || len(raw) <= 26 {
+	if err != nil || len(raw) < 26 {
 		return "", nil, ErrInvalidChallenge
 	}
 	return string(raw[:26]), raw[26:], nil
@@ -386,6 +400,75 @@ func (a *AuthService) ConfirmBootstrap(
 	cred, err := a.store.GetInternalCredentialByID(ctx, accountID)
 	if err != nil {
 		return BootstrapResult{}, fmt.Errorf("httpapi: confirm bootstrap: %w", err)
+	}
+	result, err := a.establishSession(ctx, cred, ip, userAgent, now)
+	if err != nil {
+		return BootstrapResult{}, err
+	}
+	return BootstrapResult{Cookie: result.Cookie, Actor: result.Actor, RecoveryCodes: recoveryCodes}, nil
+}
+
+// ---------------------------------------------------------------------------------------------
+// Enrollment redemption (task 9.22)
+// ---------------------------------------------------------------------------------------------
+
+// BeginEnrollment looks up token -- POST /auth/enroll -- and reports which of the two redemption
+// paths account_enrollment_token now serves it needs, per auth.BeginAccountEnrollment's own
+// requiresTOTP. pendingToken always carries the account id, and the TOTP secret when one was
+// generated, packed and signed exactly like bootstrap's own pending_token -- an unforgeable record
+// of what the server itself decided at this moment, which ConfirmEnrollment trusts without asking
+// the client to declare it again.
+func (a *AuthService) BeginEnrollment(
+	ctx context.Context, token string, now time.Time,
+) (requiresTOTP bool, pendingToken, provisioningURI string, err error) {
+	userID, requiresTOTP, secret, provisioningURI, err := auth.BeginAccountEnrollment(ctx, a.store, token, now)
+	if err != nil {
+		return false, "", "", err
+	}
+	return requiresTOTP, a.signer.Issue(packBootstrapSubject(userID, secret), now), provisioningURI, nil
+}
+
+// ConfirmEnrollment finishes redeeming token -- POST /auth/enroll/confirm -- branching on whether
+// pendingToken's own signed payload carries a TOTP secret: a non-empty one means an invite or a
+// lost-TOTP reset, redeemed through auth.ConfirmAccountEnrollment; an empty one means a password
+// reset, redeemed through auth.ConfirmPasswordReset instead, which never asks for or verifies code
+// at all. Either way, success establishes a real session in the same response, docs/ux-flows.md's
+// own "não é um segundo login" already applied to bootstrap and repeated here.
+func (a *AuthService) ConfirmEnrollment(
+	ctx context.Context, token, pendingToken, code, password, ip, userAgent string, now time.Time,
+) (BootstrapResult, error) {
+	subject, err := a.signer.Verify(pendingToken, now)
+	if err != nil {
+		return BootstrapResult{}, ErrInvalidChallenge
+	}
+	userID, secret, err := unpackBootstrapSubject(subject)
+	if err != nil {
+		return BootstrapResult{}, ErrInvalidChallenge
+	}
+
+	var recoveryCodes []string
+	if len(secret) > 0 {
+		recoveryCodes, err = auth.ConfirmAccountEnrollment(
+			ctx, a.store, a.hashParams, token, userID, secret, code, password, now,
+		)
+		if err != nil {
+			if errors.Is(err, auth.ErrTOTPConfirmationFailed) || errors.Is(err, auth.ErrIncompleteAccountInput) {
+				return BootstrapResult{}, ErrInvalidChallenge
+			}
+			return BootstrapResult{}, fmt.Errorf("httpapi: confirm enrollment: %w", err)
+		}
+	} else {
+		if err := auth.ConfirmPasswordReset(ctx, a.store, a.hashParams, token, userID, password); err != nil {
+			if errors.Is(err, auth.ErrIncompleteAccountInput) {
+				return BootstrapResult{}, ErrInvalidChallenge
+			}
+			return BootstrapResult{}, fmt.Errorf("httpapi: confirm enrollment: %w", err)
+		}
+	}
+
+	cred, err := a.store.GetInternalCredentialByID(ctx, userID)
+	if err != nil {
+		return BootstrapResult{}, fmt.Errorf("httpapi: confirm enrollment: %w", err)
 	}
 	result, err := a.establishSession(ctx, cred, ip, userAgent, now)
 	if err != nil {
@@ -524,6 +607,7 @@ func RegisterAuthRoutes(r *Router, authSvc *AuthService) {
 	loginLimiter := NewRateLimiter(10, time.Minute)
 	totpLimiter := NewRateLimiter(10, time.Minute)
 	bootstrapLimiter := NewRateLimiter(10, time.Minute)
+	enrollLimiter := NewRateLimiter(10, time.Minute)
 
 	r.Handle("POST /auth/login", Public(), loginLimiter.Middleware(loginHandler(authSvc)))
 	r.Handle("POST /auth/totp", Public(), totpLimiter.Middleware(totpHandler(authSvc)))
@@ -539,6 +623,9 @@ func RegisterAuthRoutes(r *Router, authSvc *AuthService) {
 	r.Handle("GET /auth/bootstrap", Public(), bootstrapStatusHandler(authSvc))
 	r.Handle("POST /auth/bootstrap", Public(), bootstrapLimiter.Middleware(startBootstrapHandler(authSvc)))
 	r.Handle("POST /auth/bootstrap/confirm", Public(), bootstrapLimiter.Middleware(confirmBootstrapHandler(authSvc)))
+
+	r.Handle("POST /auth/enroll", Public(), enrollLimiter.Middleware(beginEnrollmentHandler(authSvc)))
+	r.Handle("POST /auth/enroll/confirm", Public(), enrollLimiter.Middleware(confirmEnrollmentHandler(authSvc)))
 }
 
 type loginRequest struct {
@@ -816,6 +903,104 @@ func confirmBootstrapHandler(authSvc *AuthService) http.HandlerFunc {
 
 		http.SetCookie(w, result.Cookie)
 		writeJSON(w, http.StatusOK, confirmBootstrapResponse{
+			Session: sessionResponse{
+				UserID: result.Actor.UserID, DisplayName: result.Actor.DisplayName, Role: string(result.Actor.Role),
+				Locale: result.Actor.Locale, ExpiresAt: result.Actor.ExpiresAt,
+			},
+			RecoveryCodes: result.RecoveryCodes,
+		})
+	}
+}
+
+type beginEnrollmentRequest struct {
+	Token string `json:"token"`
+}
+
+type beginEnrollmentResponse struct {
+	RequiresTOTP    bool   `json:"requires_totp"`
+	PendingToken    string `json:"pending_token"`
+	ProvisioningURI string `json:"provisioning_uri,omitempty"`
+}
+
+// beginEnrollmentHandler is POST /auth/enroll: the single lookup entry point for every
+// account_enrollment_token task 9.22 names -- a new invite, a lost-TOTP reset, or a password
+// reset -- indistinguishable to a caller of this route except by requires_totp in the response.
+// Every failure -- unknown, expired or already-used token -- answers with the same 401
+// auth.ErrEnrollmentTokenInvalid already gives, so a caller probing tokens learns nothing about
+// which part was wrong, the same indistinguishability ChallengeSigner's own doc comment describes
+// for challenge_id.
+func beginEnrollmentHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body beginEnrollmentRequest
+		if err := decodeJSON(r, &body); err != nil || body.Token == "" {
+			WriteProblem(w, Unauthorized("invalid or expired link"))
+			return
+		}
+
+		requiresTOTP, pendingToken, provisioningURI, err := authSvc.BeginEnrollment(r.Context(), body.Token, time.Now())
+		if err != nil {
+			if errors.Is(err, auth.ErrEnrollmentTokenInvalid) {
+				WriteProblem(w, Unauthorized("invalid or expired link"))
+				return
+			}
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		writeJSON(w, http.StatusOK, beginEnrollmentResponse{
+			RequiresTOTP: requiresTOTP, PendingToken: pendingToken, ProvisioningURI: provisioningURI,
+		})
+	}
+}
+
+type confirmEnrollmentRequest struct {
+	Token        string `json:"token"`
+	PendingToken string `json:"pending_token"`
+	Code         string `json:"code"`
+	Password     string `json:"password"`
+}
+
+type confirmEnrollmentResponse struct {
+	Session       sessionResponse `json:"session"`
+	RecoveryCodes []string        `json:"recovery_codes,omitempty"`
+}
+
+// confirmEnrollmentHandler is POST /auth/enroll/confirm. Password is always required; code is
+// required only when pending_token's own signed payload says the redeemed token needs one --
+// AuthService.ConfirmEnrollment is what actually knows that, from pending_token itself, never from
+// anything this handler infers about the request body.
+func confirmEnrollmentHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body confirmEnrollmentRequest
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if body.Token == "" || body.PendingToken == "" {
+			WriteProblem(w, Unauthorized("invalid or expired link"))
+			return
+		}
+		if body.Password == "" {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "password", Code: "required", Message: "password is required"},
+			}))
+			return
+		}
+
+		result, err := authSvc.ConfirmEnrollment(
+			r.Context(), body.Token, body.PendingToken, body.Code, body.Password, clientIP(r), r.UserAgent(), time.Now(),
+		)
+		if err != nil {
+			if errors.Is(err, ErrInvalidChallenge) {
+				WriteProblem(w, Unauthorized("invalid or expired link, or the wrong code"))
+				return
+			}
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		http.SetCookie(w, result.Cookie)
+		writeJSON(w, http.StatusOK, confirmEnrollmentResponse{
 			Session: sessionResponse{
 				UserID: result.Actor.UserID, DisplayName: result.Actor.DisplayName, Role: string(result.Actor.Role),
 				Locale: result.Actor.Locale, ExpiresAt: result.Actor.ExpiresAt,

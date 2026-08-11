@@ -243,6 +243,88 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /auth/enroll:
+    post:
+      tags: [auth]
+      summary: Look up an account_enrollment_token and start redeeming it
+      description: |
+        The single redemption entry point for the three things account_enrollment_token now serves:
+        a new invite (task 4.6), a lost-TOTP reset (task 9.17's ResetSecondFactor) and a password
+        reset (task 9.17's ResetPassword). requires_totp tells the caller which of the two: true for
+        an invite or a lost-TOTP reset -- both leave the account inactive -- false for a plain
+        password reset, whose account stays active and TOTP-enabled throughout, so asking for a code
+        there would force a person who never lost their authenticator app to set one up again just
+        to change a password. token is deliberately a body field here, not a path segment or query
+        parameter: this is the one bearer-equivalent secret in this API that would otherwise end up
+        in a server access log or a browser's own history.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          description: Token is redeemable
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requires_totp: { type: boolean }
+                  pending_token: { type: string }
+                  provisioning_uri:
+                    type: string
+                    description: otpauth:// URI to render as a QR code. Only present when requires_totp is true.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/enroll/confirm:
+    post:
+      tags: [auth]
+      summary: Finish redeeming an account_enrollment_token
+      description: |
+        token is the same value /auth/enroll's own request body took: this route hashes and marks
+        it used itself, so it has to be resubmitted, not implied by pending_token, which never
+        carries it (only the account id and, when relevant, the TOTP secret /auth/enroll generated).
+        code is required when the /auth/enroll response it followed had requires_totp true, and
+        ignored otherwise: pending_token itself, signed by the server at /auth/enroll and never
+        persisted, is what tells this route which of the two redemption paths to take, not anything
+        the client declares here. On success the account is activated (or, for a password-only
+        reset, simply has its password changed) and the response already carries an established
+        session -- there is no second login step after this one.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, pending_token, password]
+              properties:
+                token: { type: string }
+                pending_token: { type: string }
+                code: { type: string, description: "Six digit TOTP code, required only when the account needs one." }
+                password: { type: string, format: password }
+      responses:
+        "200":
+          description: Account activated or password changed. A session cookie is set.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { $ref: "#/components/schemas/Session" }
+                  recovery_codes:
+                    type: array
+                    items: { type: string }
+                    description: Present only when the redeemed token required TOTP enrolment.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /auth/session:
     get:
       tags: [auth]

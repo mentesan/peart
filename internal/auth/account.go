@@ -84,15 +84,28 @@ type AccountStore interface {
 	CreateInternalAccount(ctx context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error)
 
 	// LookupEnrollmentToken returns the account id and email tokenHash was issued for, its expiry,
-	// and whether it has already been used. An unrecognised hash is the implementation's own
-	// concern, returned as an error, not a special zero value here.
-	LookupEnrollmentToken(ctx context.Context, tokenHash string) (userID, email string, expiresAt time.Time, used bool, err error)
+	// whether it has already been used, and whether the account is currently active. An
+	// unrecognised hash is the implementation's own concern, returned as an error, not a special
+	// zero value here. isActive is task 9.22's own discriminator between the two shapes this token
+	// now serves: an inactive account (a new invite, or ResetSecondFactor's lost-device reset) needs
+	// ConfirmAccountEnrollment's full password-plus-TOTP cycle, while an account ResetPassword
+	// issued a token for stays active throughout, so CompletePasswordReset is that one's redemption
+	// path instead.
+	LookupEnrollmentToken(
+		ctx context.Context, tokenHash string,
+	) (userID, email string, expiresAt time.Time, used, isActive bool, err error)
 
 	// CompleteEnrollment marks tokenHash used, sets passwordHash, totp_secret_enc, totp_enabled = 1
 	// and is_active = 1 on userID, and inserts every recovery_code row from recoveryCodeHashes --
 	// all together, the same "activation is the last, single write" property
 	// bootstrap.go's ActivateAdminWithTOTP already establishes for the very first admin.
 	CompleteEnrollment(ctx context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error
+
+	// CompletePasswordReset marks tokenHash used and overwrites userID's password_hash, together,
+	// touching neither TOTP enrolment nor is_active -- the password-only counterpart to
+	// CompleteEnrollment, for a token ResetPassword issued rather than ResetSecondFactor or a new
+	// invite.
+	CompletePasswordReset(ctx context.Context, userID, tokenHash, passwordHash string) error
 
 	// ListAccounts returns every internal account, most recently created first.
 	ListAccounts(ctx context.Context) ([]Account, error)
@@ -164,11 +177,18 @@ func CreateAccount(ctx context.Context, store AccountStore, params PasswordParam
 }
 
 // BeginAccountEnrollment validates that token is redeemable -- known, not expired, not already used
-// -- and generates a fresh TOTP secret for the invitee to scan. It writes nothing: the password and
-// TOTP secret the invitee chooses are only persisted once ConfirmAccountEnrollment succeeds, the
-// same verify-before-write ordering bootstrap.go's flow uses for the very first admin.
-func BeginAccountEnrollment(ctx context.Context, store AccountStore, token string, now time.Time) (userID string, secret []byte, provisioningURI string, err error) {
-	userID, email, expiresAt, used, err := store.LookupEnrollmentToken(ctx, HashEnrollmentToken(token))
+// -- and reports which of the two redemption shapes task 9.22 supports it needs. An inactive
+// account (a new invite, task 4.6, or ResetSecondFactor's own lost-device reset, task 9.17) needs a
+// fresh TOTP secret to scan and requiresTOTP is true; an account ResetPassword (task 9.17) issued a
+// token for stays active and TOTP-enabled throughout, so requiresTOTP is false and secret/
+// provisioningURI are left empty -- there is nothing for the caller to show or verify. It writes
+// nothing either way: the password (and, when requiresTOTP, the TOTP secret) the invitee chooses
+// are only persisted once ConfirmAccountEnrollment or ConfirmPasswordReset succeeds, the same
+// verify-before-write ordering bootstrap.go's flow uses for the very first admin.
+func BeginAccountEnrollment(
+	ctx context.Context, store AccountStore, token string, now time.Time,
+) (userID string, requiresTOTP bool, secret []byte, provisioningURI string, err error) {
+	userID, email, expiresAt, used, isActive, err := store.LookupEnrollmentToken(ctx, HashEnrollmentToken(token))
 	// A token AccountStore does not recognise at all is refused with the exact same
 	// ErrEnrollmentTokenInvalid as one that is merely expired or already used, deliberately: telling
 	// them apart in what this function returns would let a guessed token be distinguished from a
@@ -176,14 +196,17 @@ func BeginAccountEnrollment(ctx context.Context, store AccountStore, token strin
 	// Whatever store.LookupEnrollmentToken's own error actually says stops here and is not
 	// forwarded, so a caller three layers up cannot leak it into a response either.
 	if err != nil || used || !now.Before(expiresAt) {
-		return "", nil, "", ErrEnrollmentTokenInvalid
+		return "", false, nil, "", ErrEnrollmentTokenInvalid
+	}
+	if isActive {
+		return userID, false, nil, "", nil
 	}
 
 	secret, err = GenerateTOTPSecret()
 	if err != nil {
-		return "", nil, "", fmt.Errorf("auth: begin account enrollment: %w", err)
+		return "", false, nil, "", fmt.Errorf("auth: begin account enrollment: %w", err)
 	}
-	return userID, secret, ProvisioningURI(secret, bootstrapIssuer, email), nil
+	return userID, true, secret, ProvisioningURI(secret, bootstrapIssuer, email), nil
 }
 
 // ConfirmAccountEnrollment finishes redeeming token: verifies code against secret and, only if it
@@ -220,6 +243,28 @@ func ConfirmAccountEnrollment(ctx context.Context, store AccountStore, params Pa
 		return nil, fmt.Errorf("auth: confirm account enrollment: %w", err)
 	}
 	return recoveryCodes, nil
+}
+
+// ConfirmPasswordReset finishes redeeming a ResetPassword-issued token: hashes password and calls
+// AccountStore.CompletePasswordReset, the password-only counterpart to ConfirmAccountEnrollment --
+// no TOTP code to verify, no recovery codes to mint, because a plain password reset never touched
+// either in the first place (BeginAccountEnrollment's own requiresTOTP=false is what tells a caller
+// to reach this function instead of ConfirmAccountEnrollment).
+func ConfirmPasswordReset(
+	ctx context.Context, store AccountStore, params PasswordParams, token, userID, password string,
+) error {
+	if password == "" {
+		return ErrIncompleteAccountInput
+	}
+
+	passwordHash, err := HashPassword(password, params)
+	if err != nil {
+		return fmt.Errorf("auth: confirm password reset: %w", err)
+	}
+	if err := store.CompletePasswordReset(ctx, userID, HashEnrollmentToken(token), passwordHash); err != nil {
+		return fmt.Errorf("auth: confirm password reset: %w", err)
+	}
+	return nil
 }
 
 // DeactivateAccount deactivates userID: this task's "desative por is_active," never a delete, so

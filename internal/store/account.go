@@ -82,25 +82,80 @@ func insertEnrollmentToken(ctx context.Context, tx *sql.Tx, s *Store, userID, to
 	return nil
 }
 
-// LookupEnrollmentToken implements auth.AccountStore.
-func (s *Store) LookupEnrollmentToken(ctx context.Context, tokenHash string) (userID, email string, expiresAt time.Time, used bool, err error) {
+// LookupEnrollmentToken implements auth.AccountStore. isActive is what task 9.22's own redemption
+// route uses to tell apart the two shapes account_enrollment_token now serves: an inactive account
+// (a brand new invite, task 4.6, or a lost-TOTP reset, ResetSecondFactor, task 9.17) needs the full
+// ConfirmAccountEnrollment cycle -- password and a fresh TOTP enrolment together -- while an
+// account ResetPassword (task 9.17) issued a token for stays active and TOTP-enabled throughout, so
+// redeeming that one is CompletePasswordReset's job below, never CompleteEnrollment's: that method
+// unconditionally overwrites totp_secret_enc and mints a new recovery-code batch, which would force
+// a person who never lost their authenticator app to set one up again just to change a password.
+func (s *Store) LookupEnrollmentToken(
+	ctx context.Context, tokenHash string,
+) (userID, email string, expiresAt time.Time, used, isActive bool, err error) {
 	var expiresAtStr string
 	var usedAt sql.NullString
 	err = s.db.QueryRowContext(ctx, `
-		SELECT aet.user_id, ua.email, aet.expires_at, aet.used_at
+		SELECT aet.user_id, ua.email, aet.expires_at, aet.used_at, ua.is_active
 		FROM account_enrollment_token aet
 		JOIN user_account ua ON ua.id = aet.user_id
 		WHERE aet.token_hash = ?`, tokenHash,
-	).Scan(&userID, &email, &expiresAtStr, &usedAt)
+	).Scan(&userID, &email, &expiresAtStr, &usedAt, &isActive)
 	if err != nil {
-		return "", "", time.Time{}, false, fmt.Errorf("store: lookup enrollment token: %w", wrapNotFound(err))
+		return "", "", time.Time{}, false, false, fmt.Errorf("store: lookup enrollment token: %w", wrapNotFound(err))
 	}
 
 	expiresAt, err = time.Parse(time.RFC3339, expiresAtStr)
 	if err != nil {
-		return "", "", time.Time{}, false, fmt.Errorf("store: lookup enrollment token: parse expires_at: %w", err)
+		return "", "", time.Time{}, false, false, fmt.Errorf("store: lookup enrollment token: parse expires_at: %w", err)
 	}
-	return userID, email, expiresAt, usedAt.Valid, nil
+	return userID, email, expiresAt, usedAt.Valid, isActive, nil
+}
+
+// CompletePasswordReset implements auth.AccountStore: redeems a ResetPassword-issued token, marking
+// it used and overwriting password_hash, together -- the password-only counterpart to
+// CompleteEnrollment, touching neither totp_secret_enc, totp_enabled nor is_active, all three of
+// which a plain password reset has no business changing. Sessions are already revoked by the time
+// this runs (ResetPassword revokes them the moment the token is issued, docs/security.md section
+// 3.3's "toda sessão... invalidada em troca de senha" applying from issuance, not only redemption),
+// so this does not revoke them a second time.
+func (s *Store) CompletePasswordReset(ctx context.Context, userID, tokenHash, passwordHash string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		res, err := tx.ExecContext(ctx, `
+			UPDATE account_enrollment_token SET used_at = ?
+			WHERE token_hash = ? AND used_at IS NULL`,
+			formatTime(now), tokenHash,
+		)
+		if err != nil {
+			return fmt.Errorf("mark enrollment token used: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		res, err = tx.ExecContext(ctx, `
+			UPDATE user_account SET password_hash = ?, updated_at = ? WHERE id = ? AND kind = 'internal'`,
+			passwordHash, formatTime(now), userID,
+		)
+		if err != nil {
+			return fmt.Errorf("update password_hash: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfaceInternal, ActorUserID: &userID, ActorKind: AuditActorInternal,
+			Action: "account.password_reset_completed", SubjectType: "user_account", SubjectID: userID,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: complete password reset for account %s: %w", userID, err)
+	}
+	return nil
 }
 
 // CompleteEnrollment implements auth.AccountStore. See CreateInternalAccount's comment for the

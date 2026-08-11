@@ -53,13 +53,15 @@ func (f *fakeAccountStore) findToken(tokenHash string) (*fakeToken, error) {
 	return nil, errFakeTokenNotFound
 }
 
-func (f *fakeAccountStore) LookupEnrollmentToken(_ context.Context, tokenHash string) (userID, email string, expiresAt time.Time, used bool, err error) {
+func (f *fakeAccountStore) LookupEnrollmentToken(
+	_ context.Context, tokenHash string,
+) (userID, email string, expiresAt time.Time, used, isActive bool, err error) {
 	tok, err := f.findToken(tokenHash)
 	if err != nil {
-		return "", "", time.Time{}, false, err
+		return "", "", time.Time{}, false, false, err
 	}
 	acct := f.accounts[tok.UserID]
-	return tok.UserID, acct.Email, tok.ExpiresAt, tok.Used, nil
+	return tok.UserID, acct.Email, tok.ExpiresAt, tok.Used, acct.IsActive, nil
 }
 
 func (f *fakeAccountStore) CompleteEnrollment(_ context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error {
@@ -77,6 +79,20 @@ func (f *fakeAccountStore) CompleteEnrollment(_ context.Context, userID, tokenHa
 	acct.TOTPEnabled = true
 	acct.IsActive = true
 	acct.RecoveryCodeHashes = recoveryCodeHashes
+	return nil
+}
+
+func (f *fakeAccountStore) CompletePasswordReset(_ context.Context, userID, tokenHash, passwordHash string) error {
+	tok, err := f.findToken(tokenHash)
+	if err != nil {
+		return err
+	}
+	acct, ok := f.accounts[userID]
+	if !ok {
+		return errFakeTokenNotFound
+	}
+	tok.Used = true
+	acct.PasswordHash = passwordHash
 	return nil
 }
 
@@ -173,12 +189,15 @@ func TestBeginThenConfirmAccountEnrollmentActivatesAccount(t *testing.T) {
 		t.Fatalf("CreateAccount: %v", err)
 	}
 
-	gotID, secret, uri, err := BeginAccountEnrollment(context.Background(), store, token, now)
+	gotID, requiresTOTP, secret, uri, err := BeginAccountEnrollment(context.Background(), store, token, now)
 	if err != nil {
 		t.Fatalf("BeginAccountEnrollment: %v", err)
 	}
 	if gotID != id {
 		t.Fatalf("BeginAccountEnrollment userID = %q, want %q", gotID, id)
+	}
+	if !requiresTOTP {
+		t.Error("BeginAccountEnrollment requiresTOTP = false for a brand new, inactive account, want true")
 	}
 	if uri == "" {
 		t.Error("BeginAccountEnrollment returned an empty provisioning URI")
@@ -215,14 +234,16 @@ func TestBeginAccountEnrollmentRejectsExpiredToken(t *testing.T) {
 	}
 
 	afterExpiry := now.Add(enrollmentTokenTTL + time.Minute)
-	if _, _, _, err := BeginAccountEnrollment(context.Background(), store, token, afterExpiry); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+	_, _, _, _, err = BeginAccountEnrollment(context.Background(), store, token, afterExpiry)
+	if !errors.Is(err, ErrEnrollmentTokenInvalid) {
 		t.Fatalf("err = %v, want ErrEnrollmentTokenInvalid", err)
 	}
 }
 
 func TestBeginAccountEnrollmentRejectsUnknownToken(t *testing.T) {
 	store := newFakeAccountStore()
-	if _, _, _, err := BeginAccountEnrollment(context.Background(), store, "not-a-real-token", time.Now()); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+	_, _, _, _, err := BeginAccountEnrollment(context.Background(), store, "not-a-real-token", time.Now())
+	if !errors.Is(err, ErrEnrollmentTokenInvalid) {
 		t.Fatalf("err = %v, want ErrEnrollmentTokenInvalid", err)
 	}
 }
@@ -237,7 +258,7 @@ func TestEnrollmentTokenCannotBeRedeemedTwice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
-	_, secret, _, err := BeginAccountEnrollment(context.Background(), store, token, now)
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, token, now)
 	if err != nil {
 		t.Fatalf("BeginAccountEnrollment: %v", err)
 	}
@@ -248,7 +269,8 @@ func TestEnrollmentTokenCannotBeRedeemedTwice(t *testing.T) {
 
 	// Redeeming the same token again -- even with a freshly correct code -- is refused, because
 	// BeginAccountEnrollment itself now refuses the used token.
-	if _, _, _, err := BeginAccountEnrollment(context.Background(), store, token, now); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+	_, _, _, _, err = BeginAccountEnrollment(context.Background(), store, token, now)
+	if !errors.Is(err, ErrEnrollmentTokenInvalid) {
 		t.Fatalf("second BeginAccountEnrollment: err = %v, want ErrEnrollmentTokenInvalid", err)
 	}
 }
@@ -260,7 +282,7 @@ func TestConfirmAccountEnrollmentRejectsEmptyPassword(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
-	_, secret, _, err := BeginAccountEnrollment(context.Background(), store, token, now)
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, token, now)
 	if err != nil {
 		t.Fatalf("BeginAccountEnrollment: %v", err)
 	}
@@ -281,7 +303,7 @@ func TestConfirmAccountEnrollmentRejectsWrongCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
-	_, secret, _, err := BeginAccountEnrollment(context.Background(), store, token, now)
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, token, now)
 	if err != nil {
 		t.Fatalf("BeginAccountEnrollment: %v", err)
 	}
@@ -324,7 +346,7 @@ func TestResetSecondFactorDeactivatesAndIssuesNewToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
-	_, secret, _, err := BeginAccountEnrollment(context.Background(), store, firstToken, now)
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, firstToken, now)
 	if err != nil {
 		t.Fatalf("BeginAccountEnrollment: %v", err)
 	}
@@ -353,7 +375,7 @@ func TestResetSecondFactorDeactivatesAndIssuesNewToken(t *testing.T) {
 	}
 
 	// The new token lets the person enroll again, ending up active once more.
-	newID, newSecret, _, err := BeginAccountEnrollment(context.Background(), store, newToken, now)
+	newID, _, newSecret, _, err := BeginAccountEnrollment(context.Background(), store, newToken, now)
 	if err != nil {
 		t.Fatalf("BeginAccountEnrollment with reset token: %v", err)
 	}
@@ -382,7 +404,7 @@ func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateAccount: %v", err)
 	}
-	_, secret, _, err := BeginAccountEnrollment(context.Background(), store, firstToken, now)
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, firstToken, now)
 	if err != nil {
 		t.Fatalf("BeginAccountEnrollment: %v", err)
 	}
@@ -410,5 +432,128 @@ func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
 	}
 	if !acct.SessionsRevoked {
 		t.Error("ResetPassword did not revoke sessions")
+	}
+}
+
+// TestBeginAccountEnrollmentReportsNoTOTPNeededForAResetPasswordToken is task 9.22's own
+// discriminator, tested at the auth-package level: a token ResetPassword issued names an account
+// that is still active, so BeginAccountEnrollment must not ask the redemption page for a TOTP code
+// at all -- doing so would force a person who never lost their authenticator app to set one up
+// again just to change a password.
+func TestBeginAccountEnrollmentReportsNoTOTPNeededForAResetPasswordToken(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	id, firstToken, err := CreateAccount(
+		context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now,
+	)
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, firstToken, now)
+	if err != nil {
+		t.Fatalf("BeginAccountEnrollment: %v", err)
+	}
+	code := GenerateTOTP(secret, now)
+	if _, err := ConfirmAccountEnrollment(
+		context.Background(), store, fastTestParams, firstToken, id, secret, code, "original password", now,
+	); err != nil {
+		t.Fatalf("ConfirmAccountEnrollment: %v", err)
+	}
+
+	resetToken, err := ResetPassword(context.Background(), store, id, "admin-1", now)
+	if err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+
+	gotID, requiresTOTP, secret, uri, err := BeginAccountEnrollment(context.Background(), store, resetToken, now)
+	if err != nil {
+		t.Fatalf("BeginAccountEnrollment (reset token): %v", err)
+	}
+	if gotID != id {
+		t.Fatalf("BeginAccountEnrollment userID = %q, want %q", gotID, id)
+	}
+	if requiresTOTP {
+		t.Error("BeginAccountEnrollment requiresTOTP = true for a ResetPassword token, want false")
+	}
+	if secret != nil || uri != "" {
+		t.Errorf("secret=%v uri=%q, want both empty when requiresTOTP is false", secret, uri)
+	}
+}
+
+func TestConfirmPasswordResetUpdatesPassword(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	id, firstToken, err := CreateAccount(
+		context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now,
+	)
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, firstToken, now)
+	if err != nil {
+		t.Fatalf("BeginAccountEnrollment: %v", err)
+	}
+	code := GenerateTOTP(secret, now)
+	if _, err := ConfirmAccountEnrollment(
+		context.Background(), store, fastTestParams, firstToken, id, secret, code, "original password", now,
+	); err != nil {
+		t.Fatalf("ConfirmAccountEnrollment: %v", err)
+	}
+	originalSecret := store.accounts[id].TOTPSecret
+
+	resetToken, err := ResetPassword(context.Background(), store, id, "admin-1", now)
+	if err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+
+	err = ConfirmPasswordReset(context.Background(), store, fastTestParams, resetToken, id, "the new password")
+	if err != nil {
+		t.Fatalf("ConfirmPasswordReset: %v", err)
+	}
+
+	acct := store.accounts[id]
+	ok, err := VerifyPassword("the new password", acct.PasswordHash)
+	if err != nil {
+		t.Fatalf("VerifyPassword: %v", err)
+	}
+	if !ok {
+		t.Fatal("the account's password hash does not verify against the new password")
+	}
+	if string(acct.TOTPSecret) != string(originalSecret) {
+		t.Error("ConfirmPasswordReset changed the account's own TOTP secret, want it untouched")
+	}
+	if !acct.IsActive || !acct.TOTPEnabled {
+		t.Errorf("IsActive=%v TOTPEnabled=%v, want both left true", acct.IsActive, acct.TOTPEnabled)
+	}
+}
+
+func TestConfirmPasswordResetRejectsEmptyPassword(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	id, firstToken, err := CreateAccount(
+		context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now,
+	)
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, firstToken, now)
+	if err != nil {
+		t.Fatalf("BeginAccountEnrollment: %v", err)
+	}
+	code := GenerateTOTP(secret, now)
+	if _, err := ConfirmAccountEnrollment(
+		context.Background(), store, fastTestParams, firstToken, id, secret, code, "original password", now,
+	); err != nil {
+		t.Fatalf("ConfirmAccountEnrollment: %v", err)
+	}
+
+	resetToken, err := ResetPassword(context.Background(), store, id, "admin-1", now)
+	if err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+
+	err = ConfirmPasswordReset(context.Background(), store, fastTestParams, resetToken, id, "")
+	if !errors.Is(err, ErrIncompleteAccountInput) {
+		t.Fatalf("err = %v, want ErrIncompleteAccountInput", err)
 	}
 }

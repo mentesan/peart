@@ -82,6 +82,10 @@
   "engagementList.loadError": "Não foi possível carregar os engajamentos.",
   "engagementList.loading": "Carregando engajamentos...",
 
+  "enroll.heading": "Ative sua conta",
+  "enroll.invalidLinkError": "Este link é inválido, expirou ou já foi usado.",
+  "enroll.passwordResetHeading": "Defina uma nova senha",
+
   "evidenceAnnotator.annotateButton": "Anotar",
   "evidenceAnnotator.annotatedBadge": "Anotada",
   "evidenceAnnotator.empty": "Nenhuma evidência anexada ainda.",

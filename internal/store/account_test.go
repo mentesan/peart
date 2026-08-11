@@ -63,7 +63,7 @@ func TestCreateInternalAccountInsertsInactiveAccountAndToken(t *testing.T) {
 		t.Error("totp_enabled is set immediately after CreateInternalAccount")
 	}
 
-	userID, gotEmail, gotExpiresAt, used, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
+	userID, gotEmail, gotExpiresAt, used, _, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestLookupEnrollmentTokenReturnsNotFoundForUnknownHash(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 
-	_, _, _, _, err := s.LookupEnrollmentToken(ctx, "does-not-exist")
+	_, _, _, _, _, err := s.LookupEnrollmentToken(ctx, "does-not-exist")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -134,7 +134,7 @@ func TestCompleteEnrollmentActivatesAccountAndInsertsRecoveryCodes(t *testing.T)
 	}
 
 	// The token cannot be redeemed a second time.
-	_, _, _, used, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
+	_, _, _, used, _, err := s.LookupEnrollmentToken(ctx, "token-hash-1")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken after completion: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestResetSecondFactorDeactivatesClearsAndIssuesNewToken(t *testing.T) {
 		t.Error("session was not revoked by ResetSecondFactor")
 	}
 
-	userID, _, gotExpiresAt, used, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
+	userID, _, gotExpiresAt, used, _, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken for reset token: %v", err)
 	}
@@ -412,7 +412,7 @@ func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
 		t.Error("session was not revoked by ResetPassword")
 	}
 
-	userID, _, gotExpiresAt, used, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
+	userID, _, gotExpiresAt, used, isActiveOnToken, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
 	if err != nil {
 		t.Fatalf("LookupEnrollmentToken for reset token: %v", err)
 	}
@@ -421,6 +421,131 @@ func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
 	}
 	if gotExpiresAt.Unix() != newExpiresAt.Unix() {
 		t.Errorf("expiresAt = %v, want %v", gotExpiresAt, newExpiresAt)
+	}
+	// The discriminator task 9.22 relies on: a ResetPassword token's own account is still active,
+	// unlike a brand new invite or a ResetSecondFactor token, both left on an inactive account.
+	if !isActiveOnToken {
+		t.Error("LookupEnrollmentToken reports isActive = false for a ResetPassword token, want true")
+	}
+}
+
+// TestLookupEnrollmentTokenReportsInactiveForANewInviteOrSecondFactorReset is
+// TestResetPasswordRevokesSessionsWithoutDeactivating's own mirror image: the other two token
+// shapes account_enrollment_token holds both leave the account inactive, which is exactly what lets
+// task 9.22's redemption route tell the two cases apart from isActive alone.
+func TestLookupEnrollmentTokenReportsInactiveForANewInviteOrSecondFactorReset(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+
+	id, err := s.CreateInternalAccount(
+		ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "invite-token", expiresAt,
+	)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	_, _, _, _, isActive, err := s.LookupEnrollmentToken(ctx, "invite-token")
+	if err != nil {
+		t.Fatalf("LookupEnrollmentToken (new invite): %v", err)
+	}
+	if isActive {
+		t.Error("LookupEnrollmentToken reports isActive = true for a brand new invite, want false")
+	}
+
+	if err := s.CompleteEnrollment(ctx, id, "invite-token", "real-hash", []byte("secret"), []string{"rc1"}); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	if err := s.ResetSecondFactor(ctx, id, "reset-2fa-token", expiresAt); err != nil {
+		t.Fatalf("ResetSecondFactor: %v", err)
+	}
+	_, _, _, _, isActive, err = s.LookupEnrollmentToken(ctx, "reset-2fa-token")
+	if err != nil {
+		t.Fatalf("LookupEnrollmentToken (second factor reset): %v", err)
+	}
+	if isActive {
+		t.Error("LookupEnrollmentToken reports isActive = true for a ResetSecondFactor token, want false")
+	}
+}
+
+func TestCompletePasswordResetUpdatesPasswordWithoutTouchingTOTPOrActiveState(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	err = s.CompleteEnrollment(ctx, id, "t1", "original-hash", []byte("original-secret"), []string{"rc1"})
+	if err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	if err := s.ResetPassword(ctx, id, "admin-1", "reset-token-hash", expiresAt); err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+
+	if err := s.CompletePasswordReset(ctx, id, "reset-token-hash", "new-password-hash"); err != nil {
+		t.Fatalf("CompletePasswordReset: %v", err)
+	}
+
+	var passwordHash string
+	var totpSecret []byte
+	var isActive, totpEnabled bool
+	err = s.db.QueryRowContext(ctx,
+		`SELECT password_hash, totp_secret_enc, is_active, totp_enabled FROM user_account WHERE id = ?`, id,
+	).Scan(&passwordHash, &totpSecret, &isActive, &totpEnabled)
+	if err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if passwordHash != "new-password-hash" {
+		t.Errorf("password_hash = %q, want %q", passwordHash, "new-password-hash")
+	}
+	if string(totpSecret) != "original-secret" {
+		t.Errorf("totp_secret_enc = %q, want it untouched (%q)", totpSecret, "original-secret")
+	}
+	if !isActive || !totpEnabled {
+		t.Errorf("isActive=%v totpEnabled=%v, want both left true", isActive, totpEnabled)
+	}
+
+	// The token cannot be redeemed a second time.
+	_, _, _, used, _, err := s.LookupEnrollmentToken(ctx, "reset-token-hash")
+	if err != nil {
+		t.Fatalf("LookupEnrollmentToken after completion: %v", err)
+	}
+	if !used {
+		t.Error("token is not marked used after CompletePasswordReset")
+	}
+}
+
+func TestCompletePasswordResetRejectsAlreadyUsedToken(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	expiresAt := time.Now().UTC().Add(time.Hour)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "h1", "t1", expiresAt)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if err := s.CompleteEnrollment(ctx, id, "t1", "original-hash", []byte("secret"), []string{"rc1"}); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	if err := s.ResetPassword(ctx, id, "admin-1", "reset-token-hash", expiresAt); err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+	if err := s.CompletePasswordReset(ctx, id, "reset-token-hash", "hash-a"); err != nil {
+		t.Fatalf("first CompletePasswordReset: %v", err)
+	}
+
+	err = s.CompletePasswordReset(ctx, id, "reset-token-hash", "hash-b")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("second CompletePasswordReset: err = %v, want ErrNotFound (already used)", err)
+	}
+
+	var passwordHash string
+	err = s.db.QueryRowContext(ctx, `SELECT password_hash FROM user_account WHERE id = ?`, id).Scan(&passwordHash)
+	if err != nil {
+		t.Fatalf("query user_account: %v", err)
+	}
+	if passwordHash != "hash-a" {
+		t.Errorf("password_hash = %q, want unchanged %q", passwordHash, "hash-a")
 	}
 }
 

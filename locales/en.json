@@ -82,6 +82,10 @@
   "engagementList.loadError": "Could not load engagements.",
   "engagementList.loading": "Loading engagements...",
 
+  "enroll.heading": "Activate your account",
+  "enroll.invalidLinkError": "This link is invalid, expired, or has already been used.",
+  "enroll.passwordResetHeading": "Set a new password",
+
   "evidenceAnnotator.annotateButton": "Annotate",
   "evidenceAnnotator.annotatedBadge": "Annotated",
   "evidenceAnnotator.empty": "No evidence attached yet.",

@@ -1006,3 +1006,242 @@ func mustReadAll(t *testing.T, resp *http.Response) string {
 	_ = resp.Body.Close()
 	return string(data)
 }
+
+// ---------------------------------------------------------------------------------------------
+// POST /auth/enroll, POST /auth/enroll/confirm
+// ---------------------------------------------------------------------------------------------
+
+// mustCreateInactiveInternalAccount mirrors mustCreateActiveInternalAccount but leaves the account
+// exactly as CreateInternalAccount and a fresh invite token leave it: inactive, with a placeholder
+// password nobody can authenticate with, waiting for POST /auth/enroll to redeem rawToken.
+func mustCreateInactiveInternalAccount(
+	t *testing.T, st *store.Store, email, displayName string, role domain.UserRole,
+) (userID, rawToken string) {
+	t.Helper()
+	ctx := context.Background()
+
+	rawToken, err := auth.GenerateEnrollmentToken()
+	if err != nil {
+		t.Fatalf("GenerateEnrollmentToken: %v", err)
+	}
+	id, err := st.CreateInternalAccount(
+		ctx, email, displayName, role, "placeholder-hash", auth.HashEnrollmentToken(rawToken), time.Now().Add(time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	return id, rawToken
+}
+
+// mustIssuePasswordResetToken issues a reset token directly through the store, the same shortcut
+// mustCreateActiveInternalAccount takes for enrollment: task 9.22's own admin-initiated issuance
+// route is out of scope here, only what a caller of POST /auth/enroll does with the raw token.
+func mustIssuePasswordResetToken(t *testing.T, st *store.Store, userID string) (rawToken string) {
+	t.Helper()
+	rawToken, err := auth.GenerateEnrollmentToken()
+	if err != nil {
+		t.Fatalf("GenerateEnrollmentToken: %v", err)
+	}
+	err = st.ResetPassword(
+		context.Background(), userID, "admin-1", auth.HashEnrollmentToken(rawToken), time.Now().Add(time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("ResetPassword: %v", err)
+	}
+	return rawToken
+}
+
+// mustParseTOTPSecret pulls the base32 secret back out of an otpauth:// provisioning URI, the
+// inverse of what auth.ProvisioningURI encoded it with, so a test can compute a real code for it.
+func mustParseTOTPSecret(t *testing.T, provisioningURI string) []byte {
+	t.Helper()
+	u, err := url.Parse(provisioningURI)
+	if err != nil {
+		t.Fatalf("parse provisioning URI: %v", err)
+	}
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(u.Query().Get("secret"))
+	if err != nil {
+		t.Fatalf("decode secret: %v", err)
+	}
+	return secret
+}
+
+func TestFullInviteEnrollmentFlowOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	userID, rawToken := mustCreateInactiveInternalAccount(t, st, "bob@example.com", "Bob", domain.UserRolePentester)
+	authSvc := newTestAuthService(st)
+	mux := newAuthTestMux(t, st, authSvc)
+
+	beginBody, _ := json.Marshal(beginEnrollmentRequest{Token: rawToken})
+	req := httptest.NewRequest(http.MethodPost, "/auth/enroll", bytes.NewReader(beginBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /auth/enroll status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var begin beginEnrollmentResponse
+	if err := json.NewDecoder(rec.Body).Decode(&begin); err != nil {
+		t.Fatalf("decode begin response: %v", err)
+	}
+	if !begin.RequiresTOTP || begin.PendingToken == "" || begin.ProvisioningURI == "" {
+		t.Fatalf("begin = %+v, want requires_totp true with a pending_token and provisioning_uri", begin)
+	}
+
+	secret := mustParseTOTPSecret(t, begin.ProvisioningURI)
+	code := auth.GenerateTOTP(secret, time.Now())
+
+	confirmBody, _ := json.Marshal(confirmEnrollmentRequest{
+		Token: rawToken, PendingToken: begin.PendingToken, Code: code, Password: testPassword,
+	})
+	req = httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", bytes.NewReader(confirmBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /auth/enroll/confirm status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if len(rec.Result().Cookies()) == 0 {
+		t.Error("POST /auth/enroll/confirm did not set a session cookie")
+	}
+	var confirm confirmEnrollmentResponse
+	if err := json.NewDecoder(rec.Body).Decode(&confirm); err != nil {
+		t.Fatalf("decode confirm response: %v", err)
+	}
+	if confirm.Session.DisplayName != "Bob" || len(confirm.RecoveryCodes) == 0 {
+		t.Fatalf("confirm = %+v, want display_name Bob with recovery_codes", confirm)
+	}
+
+	cred, err := st.GetInternalCredentialByID(context.Background(), userID)
+	if err != nil {
+		t.Fatalf("GetInternalCredentialByID: %v", err)
+	}
+	if !cred.IsActive || !cred.TOTPEnabled {
+		t.Errorf("IsActive = %v, TOTPEnabled = %v, want both true after enrollment", cred.IsActive, cred.TOTPEnabled)
+	}
+}
+
+func TestFullPasswordResetEnrollmentFlowOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	userID, originalSecret := mustCreateActiveInternalAccount(
+		t, st, "carol@example.com", "Carol", domain.UserRolePentester, testPassword,
+	)
+	rawToken := mustIssuePasswordResetToken(t, st, userID)
+	authSvc := newTestAuthService(st)
+	mux := newAuthTestMux(t, st, authSvc)
+
+	beginBody, _ := json.Marshal(beginEnrollmentRequest{Token: rawToken})
+	req := httptest.NewRequest(http.MethodPost, "/auth/enroll", bytes.NewReader(beginBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /auth/enroll status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var begin beginEnrollmentResponse
+	if err := json.NewDecoder(rec.Body).Decode(&begin); err != nil {
+		t.Fatalf("decode begin response: %v", err)
+	}
+	if begin.RequiresTOTP || begin.PendingToken == "" || begin.ProvisioningURI != "" {
+		t.Fatalf("begin = %+v, want requires_totp false with a pending_token and no provisioning_uri", begin)
+	}
+
+	newPassword := "a different correct horse battery staple"
+	confirmBody, _ := json.Marshal(confirmEnrollmentRequest{
+		Token: rawToken, PendingToken: begin.PendingToken, Password: newPassword,
+	})
+	req = httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", bytes.NewReader(confirmBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /auth/enroll/confirm status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if len(rec.Result().Cookies()) == 0 {
+		t.Error("POST /auth/enroll/confirm did not set a session cookie")
+	}
+	var confirm confirmEnrollmentResponse
+	if err := json.NewDecoder(rec.Body).Decode(&confirm); err != nil {
+		t.Fatalf("decode confirm response: %v", err)
+	}
+	if confirm.Session.DisplayName != "Carol" || len(confirm.RecoveryCodes) != 0 {
+		t.Fatalf("confirm = %+v, want display_name Carol with no recovery_codes", confirm)
+	}
+
+	cred, err := st.GetInternalCredentialByID(context.Background(), userID)
+	if err != nil {
+		t.Fatalf("GetInternalCredentialByID: %v", err)
+	}
+	if string(cred.TOTPSecretEnc) != string(originalSecret) {
+		t.Error("totp_secret_enc changed by a password-only reset, want it left untouched")
+	}
+
+	loginResult, err := authSvc.Login(
+		context.Background(), "carol@example.com", newPassword, "127.0.0.1", "test", time.Now(),
+	)
+	if err != nil || !loginResult.TOTPRequired {
+		t.Fatalf("Login with new password: result = %+v, err = %v", loginResult, err)
+	}
+}
+
+func TestBeginEnrollmentRejectsUnknownToken(t *testing.T) {
+	st := newTestStore(t)
+	authSvc := newTestAuthService(st)
+	mux := newAuthTestMux(t, st, authSvc)
+
+	body, _ := json.Marshal(beginEnrollmentRequest{Token: "no-such-token"})
+	req := httptest.NewRequest(http.MethodPost, "/auth/enroll", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestConfirmEnrollmentRejectsWrongTOTPCode(t *testing.T) {
+	st := newTestStore(t)
+	_, rawToken := mustCreateInactiveInternalAccount(t, st, "dave@example.com", "Dave", domain.UserRolePentester)
+	authSvc := newTestAuthService(st)
+	mux := newAuthTestMux(t, st, authSvc)
+
+	requiresTOTP, pendingToken, _, err := authSvc.BeginEnrollment(context.Background(), rawToken, time.Now())
+	if err != nil || !requiresTOTP {
+		t.Fatalf("BeginEnrollment: requiresTOTP = %v, err = %v", requiresTOTP, err)
+	}
+
+	body, _ := json.Marshal(confirmEnrollmentRequest{
+		Token: rawToken, PendingToken: pendingToken, Code: "000000", Password: testPassword,
+	})
+	req := httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestConfirmEnrollmentRejectsMissingPassword(t *testing.T) {
+	st := newTestStore(t)
+	_, rawToken := mustCreateInactiveInternalAccount(t, st, "erin@example.com", "Erin", domain.UserRolePentester)
+	authSvc := newTestAuthService(st)
+	mux := newAuthTestMux(t, st, authSvc)
+
+	requiresTOTP, pendingToken, _, err := authSvc.BeginEnrollment(context.Background(), rawToken, time.Now())
+	if err != nil || !requiresTOTP {
+		t.Fatalf("BeginEnrollment: requiresTOTP = %v, err = %v", requiresTOTP, err)
+	}
+
+	body, _ := json.Marshal(confirmEnrollmentRequest{Token: rawToken, PendingToken: pendingToken})
+	req := httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422", rec.Code)
+	}
+}

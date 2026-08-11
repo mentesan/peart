@@ -835,6 +835,29 @@ export function confirmBootstrap(input) {
   return request("POST", "/auth/bootstrap/confirm", { body: input });
 }
 
+/**
+ * Looks up an account_enrollment_token link: a new invite, a lost-TOTP reset, or a password reset,
+ * indistinguishable except by requires_totp in the response. A 401 ApiError means the token is
+ * unknown, expired, or already redeemed.
+ * @param {{token: string}} input
+ * @returns {Promise<{requires_totp: boolean, pending_token: string, provisioning_uri?: string}>}
+ */
+export function beginEnrollment(input) {
+  return request("POST", "/auth/enroll", { body: input });
+}
+
+/**
+ * Redeems an account_enrollment_token link. code is required only when the beginEnrollment
+ * response it followed had requires_totp true. On success the response already carries an
+ * established session (a Set-Cookie header this call's caller never has to handle directly), and
+ * recovery_codes only for the invite/lost-TOTP path, never for a plain password reset.
+ * @param {{token: string, pending_token: string, code?: string, password: string}} input
+ * @returns {Promise<{session: Session, recovery_codes?: string[]}>}
+ */
+export function confirmEnrollment(input) {
+  return request("POST", "/auth/enroll/confirm", { body: input });
+}
+
 // ---------------------------------------------------------------------------------------------
 // meta
 // ---------------------------------------------------------------------------------------------
