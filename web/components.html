@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PEART — Componentes</title>
+<title>PEART — Components</title>
 <link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/components.css">
@@ -13,20 +13,21 @@
 </head>
 <body>
 <header class="app-header">
-<h1>PEART — Componentes</h1>
+<h1>PEART — Components</h1>
 <peart-nav></peart-nav>
 </header>
 <main class="app-content components-gallery">
 
 <p>
-Banco de provas do design system (task 8.4, docs/ux-flows.md seções 1 e 2): todo componente novo
-aparece aqui antes de entrar numa tela real.
+Design system reference (task 8.4, docs/ux-flows.md sections 1 and 2): every new component appears
+here before it enters a real screen. This is a developer reference, not a feature -- the widgets
+below are static demonstrations, not connected to any real data.
 </p>
 
 <section id="severity">
-<h2>Severidade</h2>
-<p>Cor e rótulo textual sempre juntos, nunca só a cor: resolve daltonismo e impressão em preto e
-branco com a mesma decisão.</p>
+<h2>Severity</h2>
+<p>Color and text label always together, never color alone: this resolves both color blindness and
+black-and-white printing with the same decision.</p>
 <div class="gallery-row">
 <peart-severity-badge severity="critical"></peart-severity-badge>
 <peart-severity-badge severity="high"></peart-severity-badge>
@@ -37,28 +38,28 @@ branco com a mesma decisão.</p>
 </section>
 
 <section id="list-states">
-<h2>Estados de lista</h2>
-<p>Toda listagem tem estes três estados desenhados. Lista vazia sem indicação do que fazer é a
-falha de usabilidade mais comum em ferramenta interna.</p>
+<h2>List states</h2>
+<p>Every listing has these three designed states. An empty list with no indication of what to do
+next is the most common usability failure in an internal tool.</p>
 <div class="gallery-row">
 
 <div class="gallery-item">
-<p>Carregando</p>
-<peart-list-state state="loading" message="Carregando clientes..."></peart-list-state>
+<p>Loading</p>
+<peart-list-state state="loading" message="Loading example items..."></peart-list-state>
 </div>
 
 <div class="gallery-item">
-<p>Vazia, com ação de saída</p>
-<peart-list-state state="empty" message="Nenhum cliente cadastrado ainda.">
+<p>Empty, with an exit action</p>
+<peart-list-state state="empty" message="No example items yet.">
 <button slot="action" type="button" class="peart-button peart-button--primary">
-Criar o primeiro cliente
+Create the first item
 </button>
 </peart-list-state>
 </div>
 
 <div class="gallery-item">
-<p>Erro, com opção de repetir (retentativas registradas nesta demonstração: <span id="retry-demo-count">0</span>)</p>
-<peart-list-state id="retry-demo" state="error" message="Não foi possível carregar os clientes."></peart-list-state>
+<p>Error, with a retry option (retries recorded in this demo: <span id="retry-demo-count">0</span>)</p>
+<peart-list-state id="retry-demo" state="error" message="Could not load example items."></peart-list-state>
 </div>
 
 </div>

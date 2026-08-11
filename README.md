@@ -93,8 +93,17 @@ fator. Não existe credencial padrão.
 Instalação em máquina sem Docker é suportada com as units de systemd em `deploy/systemd/`, que
 carregam o isolamento de rede do renderizador. Esse isolamento não é opcional.
 
-Guarde a chave mestra de cifragem em local separado do backup. Perdê-la significa perder todas as
-evidências, sem recuperação.
+A chave mestra de cifragem fica fora do volume de dados de propósito, para nunca cair no mesmo
+backup: em instalação Docker é o arquivo `secrets/master.key` já no host, criado pelo `touch` acima
+(bind mount, não um volume só do container); em instalação systemd é o caminho de `master_key_path`
+em `config.yaml`. Assim que o primeiro administrador for criado, exporte uma cópia legível do valor
+e guarde-a em local separado do backup dos dados:
+
+```
+docker compose exec peart export-key -key /etc/peart/master.key -confirm
+```
+
+Perdê-la significa perder todas as evidências, sem recuperação.
 
 ## Segurança
 

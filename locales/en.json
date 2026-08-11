@@ -182,7 +182,6 @@
   "login.totpHeading": "Verification code",
 
   "nav.clients": "Clients",
-  "nav.components": "Components",
   "nav.panel": "Panel",
   "nav.users": "Users",
 
@@ -212,13 +211,15 @@
   "severity.medium": "Medium",
 
   "setup.heading": "Create the administrator",
-  "setup.masterKeyWarning": "This installation's encryption master key was generated just now. Keep a copy somewhere separate from your backups -- losing it means losing every piece of evidence stored in PEART, permanently.",
+  "setup.masterKeyWarning": "This installation's encryption master key was generated just now. Run `peart export-key -key /etc/peart/master.key -confirm` (for a Docker install: `docker compose exec peart export-key -key /etc/peart/master.key -confirm`) and store the printed value somewhere separate from your backups -- losing it means losing every piece of evidence stored in PEART, permanently.",
   "setup.recoveryHeading": "Save your recovery codes",
   "setup.recoveryInstructions": "These codes are shown once. Store them somewhere safe -- each one can be used to sign in if you ever lose access to your authenticator app.",
   "setup.recoverySavedConfirm": "I have saved these recovery codes",
   "setup.totpHeading": "Set up your authenticator app",
   "setup.totpInstructions": "Scan this QR code with your authenticator app, or enter the text below manually, then type the six-digit code it shows.",
 
+  "userList.copied": "Copied",
+  "userList.copyButton": "Copy link",
   "userList.empty": "No user found.",
   "userList.enrolmentLinkLabel": "Invitation link",
   "userList.heading": "Users",

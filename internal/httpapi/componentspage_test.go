@@ -113,7 +113,7 @@ const componentsPageProbeExpr = `(async () => {
   return {
     bySeverity,
     loadingHasStatusRole: loading !== null,
-    emptyActionReachableFromDocument: emptyAction !== null && emptyAction.textContent.includes("Criar o primeiro cliente"),
+    emptyActionReachableFromDocument: emptyAction !== null && emptyAction.textContent.includes("Create the first item"),
     errorHasAlertRole: errorAlert !== null,
     retryCountAfterClick: document.querySelector("#retry-demo-count").textContent,
   };

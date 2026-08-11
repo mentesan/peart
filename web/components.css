@@ -497,3 +497,8 @@
   font-family: monospace;
   width: 100%;
 }
+
+.peart-pending-link-actions {
+  display: flex;
+  gap: var(--space-2);
+}

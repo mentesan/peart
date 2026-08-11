@@ -29,6 +29,7 @@ export class PeartUserList extends BaseElement {
     _inviting: { state: true },
     _inviteError: { state: true },
     _pendingLink: { state: true },
+    _copied: { state: true },
   };
 
   constructor() {
@@ -43,6 +44,7 @@ export class PeartUserList extends BaseElement {
     this._inviteError = "";
     /** @type {{label: string, url: string} | null} */
     this._pendingLink = null;
+    this._copied = false;
   }
 
   async connectedCallback() {
@@ -71,10 +73,7 @@ export class PeartUserList extends BaseElement {
       });
       this._email = "";
       this._displayName = "";
-      this._pendingLink = {
-        label: this.t("userList.enrolmentLinkLabel"),
-        url: this._buildEnrollURL(result.enrolment_token),
-      };
+      this._setPendingLink(this.t("userList.enrolmentLinkLabel"), result.enrolment_token);
       await this._load();
     } catch (err) {
       this._inviteError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
@@ -83,11 +82,17 @@ export class PeartUserList extends BaseElement {
     }
   }
 
+  /** @param {string} label @param {string} token */
+  _setPendingLink(label, token) {
+    this._pendingLink = { label, url: this._buildEnrollURL(token) };
+    this._copied = false;
+  }
+
   /** @param {string} userId */
   async _resetPassword(userId) {
     try {
       const result = await api.issuePasswordReset(userId);
-      this._pendingLink = { label: this.t("userList.resetLinkLabel"), url: this._buildEnrollURL(result.reset_token) };
+      this._setPendingLink(this.t("userList.resetLinkLabel"), result.reset_token);
     } catch {
       this._pendingLink = null;
     }
@@ -97,10 +102,7 @@ export class PeartUserList extends BaseElement {
   async _resetTotp(userId) {
     try {
       const result = await api.resetUserTotp(userId);
-      this._pendingLink = {
-        label: this.t("userList.totpResetLinkLabel"),
-        url: this._buildEnrollURL(result.enrolment_token),
-      };
+      this._setPendingLink(this.t("userList.totpResetLinkLabel"), result.enrolment_token);
       await this._load();
     } catch {
       this._pendingLink = null;
@@ -110,6 +112,21 @@ export class PeartUserList extends BaseElement {
   /** @param {string} token */
   _buildEnrollURL(token) {
     return `${window.location.origin}/enroll.html?token=${encodeURIComponent(token)}`;
+  }
+
+  /** Copies the pending link's full text via the Clipboard API instead of relying on the caller to
+   * manually select a long token out of a readonly <input> -- a partial manual selection copies a
+   * truncated token that redeems as "invalid or expired," indistinguishable in enroll.html's own
+   * generic error from a link that really did expire. */
+  async _copyPendingLink() {
+    if (!this._pendingLink) return;
+    try {
+      await navigator.clipboard.writeText(this._pendingLink.url);
+      this._copied = true;
+    } catch {
+      // Clipboard access can be refused by the browser (no user gesture context, or the permission
+      // itself denied); the input field's own click-to-select stays available either way.
+    }
   }
 
   render() {
@@ -144,12 +161,17 @@ export class PeartUserList extends BaseElement {
         <input type="text" readonly .value=${link.url} @click=${(/** @type {Event} */ e) => {
           /** @type {HTMLInputElement} */ (e.target).select();
         }}>
-        <button
-          class="peart-button peart-button--secondary" type="button"
-          @click=${() => { this._pendingLink = null; }}
-        >
-          ${this.t("common.dismiss")}
-        </button>
+        <div class="peart-pending-link-actions">
+          <button class="peart-button peart-button--primary" type="button" @click=${this._copyPendingLink}>
+            ${this._copied ? this.t("userList.copied") : this.t("userList.copyButton")}
+          </button>
+          <button
+            class="peart-button peart-button--secondary" type="button"
+            @click=${() => { this._pendingLink = null; }}
+          >
+            ${this.t("common.dismiss")}
+          </button>
+        </div>
       </div>
     `;
   }

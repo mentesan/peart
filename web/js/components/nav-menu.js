@@ -18,6 +18,14 @@ import * as api from "../api.js";
  * PeartEngagementPanel's own per-row links, never from here. Only pages every authenticated caller
  * can reach with no further context belong in this list.
  *
+ * components.html (task 8.4's own "banco de provas do design system") is deliberately NOT in this
+ * list, even though the page itself still mounts this element: it is a developer/design reference,
+ * not a feature a practicing administrator has any reason to visit day to day, and task 10.1's first
+ * version of this file listed it here anyway "for parity" -- confusing a real user into thinking its
+ * static demo widgets (a hardcoded loading/empty/error trio that happens to say "clientes" in its
+ * example copy) were the real Clients feature. It stays reachable directly at /components.html for
+ * whoever is actually building a new component, just not advertised here.
+ *
  * Task 10.2 adds "Usuários" (web/users.html), shown only for an admin session -- GET /users is
  * AdminOnly() on the server, same as PeartClientList/PeartEngagementPanel's own create forms, this
  * element fetches the session itself to decide. Unlike PeartHeaderIdentity, a failed session fetch
@@ -53,7 +61,6 @@ export class PeartNav extends BaseElement {
       { href: "/", label: this.t("nav.panel") },
       { href: "/clients.html", label: this.t("nav.clients") },
       ...(this._isAdmin ? [{ href: "/users.html", label: this.t("nav.users") }] : []),
-      { href: "/components.html", label: this.t("nav.components") },
     ];
     return html`
       <nav class="app-nav">

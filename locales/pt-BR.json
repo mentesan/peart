@@ -182,7 +182,6 @@
   "login.totpHeading": "Código de verificação",
 
   "nav.clients": "Clientes",
-  "nav.components": "Componentes",
   "nav.panel": "Painel",
   "nav.users": "Usuários",
 
@@ -212,13 +211,15 @@
   "severity.medium": "Média",
 
   "setup.heading": "Criar o administrador",
-  "setup.masterKeyWarning": "A chave mestra de cifragem desta instalação acabou de ser gerada. Guarde uma cópia em local separado do backup dos dados -- perdê-la significa perder todas as evidências armazenadas no PEART, permanentemente.",
+  "setup.masterKeyWarning": "A chave mestra de cifragem desta instalação acabou de ser gerada. Execute `peart export-key -key /etc/peart/master.key -confirm` (em instalação Docker: `docker compose exec peart export-key -key /etc/peart/master.key -confirm`) e guarde o valor impresso em local separado do backup dos dados -- perdê-la significa perder todas as evidências armazenadas no PEART, permanentemente.",
   "setup.recoveryHeading": "Guarde seus códigos de recuperação",
   "setup.recoveryInstructions": "Estes códigos são exibidos uma única vez. Guarde-os em local seguro -- cada um pode ser usado para entrar caso você perca o acesso ao seu aplicativo autenticador.",
   "setup.recoverySavedConfirm": "Eu guardei estes códigos de recuperação",
   "setup.totpHeading": "Configure seu aplicativo autenticador",
   "setup.totpInstructions": "Leia este QR code com seu aplicativo autenticador, ou digite o texto abaixo manualmente, depois informe o código de seis dígitos exibido.",
 
+  "userList.copied": "Copiado",
+  "userList.copyButton": "Copiar link",
   "userList.empty": "Nenhum usuário encontrado.",
   "userList.enrolmentLinkLabel": "Link de convite",
   "userList.heading": "Usuários",
