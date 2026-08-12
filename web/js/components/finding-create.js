@@ -22,11 +22,14 @@ import { assetKindLabels, classLabels, severityLabels, testTypeLabels } from "..
  * still needs filled in, so this element's own form only asks for what createFinding actually
  * requires plus the optional library_item_id -- task 11.4's own library screen is what populates the
  * list this renders, which can be empty today without this element needing to know or care.
+ *
+ * Task 13.3 removed the toggle that used to hide this form behind a "Create finding" button: the
+ * form is now always visible below findings-list.js on findings.html, since the request that drives
+ * the pentester here is usually "record what I just found," not a separate navigation step.
  */
 export class PeartFindingCreate extends BaseElement {
   static properties = {
     engagementId: { type: String, attribute: "engagement-id" },
-    _open: { state: true },
     _assets: { state: true },
     _libraryItems: { state: true },
     _showAssetForm: { state: true },
@@ -47,7 +50,6 @@ export class PeartFindingCreate extends BaseElement {
   constructor() {
     super();
     this.engagementId = "";
-    this._open = false;
     /** @type {import("../api.js").Asset[]} */
     this._assets = [];
     /** @type {import("../api.js").LibraryItem[]} */
@@ -75,10 +77,10 @@ export class PeartFindingCreate extends BaseElement {
     if (!this.engagementId) {
       this.engagementId = new URLSearchParams(location.search).get("engagement") || "";
     }
+    await this._loadFormData();
   }
 
-  async _openForm() {
-    this._open = true;
+  async _loadFormData() {
     if (!this.engagementId) return;
     try {
       this._assets = await api.listAssets(this.engagementId);
@@ -138,13 +140,6 @@ export class PeartFindingCreate extends BaseElement {
 
   render() {
     if (!this.engagementId) return "";
-    if (!this._open) {
-      return html`
-        <button class="peart-button peart-button--primary" type="button" @click=${this._openForm}>
-          ${this.t("findingCreate.newButton")}
-        </button>
-      `;
-    }
     return html`
       <div>
         <h3>${this.t("findingCreate.heading")}</h3>

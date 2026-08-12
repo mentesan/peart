@@ -99,14 +99,13 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	// directly, so this follows the panel's own "Findings" link instead, the same as a real user.
 	// The seeded engagement has no asset yet either, so PeartFindingCreate forces its own asset
 	// creation step open first (task 11.1's own behavior) before the finding form -- and the
-	// library picker inside it -- ever appears.
+	// library picker inside it -- ever appears. Since task 13.3 removed the toggle that used to hide
+	// this form, it is already visible once the page loads, with no click needed to reveal it.
 	var findingCreateHTML string
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`a[href^="/findings.html?engagement="]`, chromedp.ByQuery),
 		chromedp.Click(`a[href^="/findings.html?engagement="]`, chromedp.ByQuery),
-		chromedp.WaitVisible("peart-finding-create button", chromedp.ByQuery),
-		chromedp.Click("peart-finding-create button", chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="name"]`, "app.example.com"),
 		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),

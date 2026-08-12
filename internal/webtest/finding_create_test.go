@@ -16,7 +16,9 @@ import (
 // has nothing for the finding form's own asset picker to offer -- is what this test deliberately
 // exercises, using a fresh engagement rather than app.Demo.EngagementID, which already has an asset
 // seeded. Ends on finding.html, proving the redirect handed off to finding-editor.js (unmodified)
-// rather than this element trying to own the finding's full content form itself.
+// rather than this element trying to own the finding's full content form itself. Since task 13.3
+// removed the toggle that used to hide this form, the form (asset step first, since no asset exists
+// yet) is expected to already be visible on navigation, with no click needed to reveal it.
 func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -41,8 +43,6 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
-		chromedp.WaitVisible("peart-finding-create button", chromedp.ByQuery),
-		chromedp.Click("peart-finding-create button", chromedp.ByQuery),
 
 		// No asset exists yet on this engagement: the asset creation form must be what shows first,
 		// never the finding form with an empty, unusable asset picker.
