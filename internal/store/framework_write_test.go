@@ -299,6 +299,266 @@ func TestDeriveFrameworkWorksEvenWhenSourceIsAdopted(t *testing.T) {
 	}
 }
 
+func TestCreateCategorySucceedsWhenNotAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("categorizable", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+
+	cat, err := s.CreateCategory(ctx, fw.ID, CategoryInput{Code: "CUSTOM", Name: "Custom checks"})
+	if err != nil {
+		t.Fatalf("CreateCategory: %v", err)
+	}
+	if cat.ID == "" {
+		t.Fatal("CreateCategory did not assign an id")
+	}
+	if cat.FrameworkID != fw.ID || cat.Code != "CUSTOM" || cat.Name != "Custom checks" {
+		t.Errorf("category = %+v, want it to carry frameworkID, code and name", cat)
+	}
+}
+
+func TestCreateCategoryRefusedWhenAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	fw, err := s.CreateFramework(ctx, testCatalogue("frozen-categories", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO engagement_framework (engagement_id, framework_id, position) VALUES (?, ?, 0)`, e.ID, fw.ID,
+	); err != nil {
+		t.Fatalf("adopt: %v", err)
+	}
+
+	_, err = s.CreateCategory(ctx, fw.ID, CategoryInput{Code: "CUSTOM", Name: "Custom checks"})
+	if !errors.Is(err, ErrFrameworkAdopted) {
+		t.Fatalf("err = %v, want ErrFrameworkAdopted", err)
+	}
+}
+
+func TestCreateCategoryDuplicateCode(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("dup-category", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	// CAT1 already exists in testCatalogue's own fixture.
+	_, err = s.CreateCategory(ctx, fw.ID, CategoryInput{Code: "CAT1", Name: "Collides with the fixture"})
+	if !errors.Is(err, ErrCategoryCodeConflict) {
+		t.Fatalf("err = %v, want ErrCategoryCodeConflict", err)
+	}
+}
+
+func TestCreateTestCaseSucceedsWhenNotAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("addable", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	existing, err := s.ListTestCases(ctx, fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	categoryID := existing[0].CategoryID
+
+	tc, err := s.CreateTestCase(ctx, fw.ID, NewTestCaseInput{
+		CategoryID: categoryID, Code: "CUSTOM-1", Title: "A custom check", Description: "Checks something the source catalogue never did.",
+	})
+	if err != nil {
+		t.Fatalf("CreateTestCase: %v", err)
+	}
+	if tc.ID == "" {
+		t.Fatal("CreateTestCase did not assign an id")
+	}
+	if tc.CategoryID != categoryID || tc.CategoryName != existing[0].CategoryName {
+		t.Errorf("category = %q/%q, want %q/%q", tc.CategoryID, tc.CategoryName, categoryID, existing[0].CategoryName)
+	}
+
+	all, err := s.ListTestCases(ctx, fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases after create: %v", err)
+	}
+	if len(all) != len(existing)+1 {
+		t.Errorf("len(ListTestCases) = %d, want %d (one more than before)", len(all), len(existing)+1)
+	}
+}
+
+func TestCreateTestCaseRefusedWhenAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	fw, err := s.CreateFramework(ctx, testCatalogue("frozen-test-cases", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	existing, err := s.ListTestCases(ctx, fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO engagement_framework (engagement_id, framework_id, position) VALUES (?, ?, 0)`, e.ID, fw.ID,
+	); err != nil {
+		t.Fatalf("adopt: %v", err)
+	}
+
+	_, err = s.CreateTestCase(ctx, fw.ID, NewTestCaseInput{CategoryID: existing[0].CategoryID, Code: "CUSTOM-1", Title: "x"})
+	if !errors.Is(err, ErrFrameworkAdopted) {
+		t.Fatalf("err = %v, want ErrFrameworkAdopted", err)
+	}
+}
+
+func TestCreateTestCaseUnknownCategory(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("bad-category", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	_, err = s.CreateTestCase(ctx, fw.ID, NewTestCaseInput{CategoryID: "does-not-exist", Code: "CUSTOM-1", Title: "x"})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestCreateTestCaseCategoryFromDifferentFramework proves in.CategoryID is checked against the
+// framework CreateTestCase was actually called on, not just that the category exists somewhere: a
+// category id borrowed from another framework must be refused exactly like one that does not exist
+// at all, never silently attached to the wrong framework's own roster.
+func TestCreateTestCaseCategoryFromDifferentFramework(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw1, err := s.CreateFramework(ctx, testCatalogue("owner", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework fw1: %v", err)
+	}
+	fw2, err := s.CreateFramework(ctx, testCatalogue("borrower", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework fw2: %v", err)
+	}
+	fw1Cases, err := s.ListTestCases(ctx, fw1.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+
+	_, err = s.CreateTestCase(ctx, fw2.ID, NewTestCaseInput{CategoryID: fw1Cases[0].CategoryID, Code: "CUSTOM-1", Title: "x"})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestUpdateTestCaseSucceedsWhenNotAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("editable-test-case", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	existing, err := s.ListTestCases(ctx, fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+
+	updated, err := s.UpdateTestCase(ctx, existing[0].ID, TestCaseUpdateInput{
+		Title: "Corrected title", Description: "Corrected description.", IsActive: true,
+	})
+	if err != nil {
+		t.Fatalf("UpdateTestCase: %v", err)
+	}
+	if updated.Title != "Corrected title" || updated.Description != "Corrected description." {
+		t.Errorf("updated = %+v, want the corrected fields", updated)
+	}
+}
+
+// TestUpdateTestCaseDeactivateRemovesItFromListing is the deactivation half of task 15.7: a test
+// case a derived copy inherited but the consultancy does not want is turned off, not deleted, and
+// ListTestCases (every caller this codebase has) stops offering it -- the same is_active filter
+// that already governed a deactivated import-time test case, now reachable for the first time.
+func TestUpdateTestCaseDeactivateRemovesItFromListing(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("deactivatable", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	existing, err := s.ListTestCases(ctx, fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	target := existing[0]
+
+	updated, err := s.UpdateTestCase(ctx, target.ID, TestCaseUpdateInput{
+		Title: target.Title, Description: target.Description, IsActive: false,
+	})
+	if err != nil {
+		t.Fatalf("UpdateTestCase: %v", err)
+	}
+	if updated.ID != target.ID {
+		t.Fatalf("updated.ID = %q, want %q", updated.ID, target.ID)
+	}
+
+	after, err := s.ListTestCases(ctx, fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases after deactivation: %v", err)
+	}
+	if len(after) != len(existing)-1 {
+		t.Errorf("len(ListTestCases) = %d, want %d (one fewer)", len(after), len(existing)-1)
+	}
+	for _, tc := range after {
+		if tc.ID == target.ID {
+			t.Error("deactivated test case still appears in ListTestCases")
+		}
+	}
+}
+
+func TestUpdateTestCaseRefusedWhenAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	fw, err := s.CreateFramework(ctx, testCatalogue("frozen-update", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	existing, err := s.ListTestCases(ctx, fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO engagement_framework (engagement_id, framework_id, position) VALUES (?, ?, 0)`, e.ID, fw.ID,
+	); err != nil {
+		t.Fatalf("adopt: %v", err)
+	}
+
+	_, err = s.UpdateTestCase(ctx, existing[0].ID, TestCaseUpdateInput{Title: "Should not apply", IsActive: true})
+	if !errors.Is(err, ErrFrameworkAdopted) {
+		t.Fatalf("err = %v, want ErrFrameworkAdopted", err)
+	}
+
+	reloaded, err := getTestCase(ctx, s.db, existing[0].ID)
+	if err != nil {
+		t.Fatalf("getTestCase: %v", err)
+	}
+	if reloaded.Title == "Should not apply" {
+		t.Error("the refused update was applied anyway")
+	}
+}
+
+func TestUpdateTestCaseNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	_, err := s.UpdateTestCase(ctx, "does-not-exist", TestCaseUpdateInput{Title: "x", IsActive: true})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
 func TestGetFrameworkNotFound(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

@@ -358,6 +358,246 @@ func TestUpdateFrameworkRefusedWhenAdopted(t *testing.T) {
 	}
 }
 
+// TestCreateCategoryOverHTTP is task 15.7's own HTTP-level happy path: store.CreateCategory's own
+// answer to docs/framework-format.md section 4's "acrescentar checagens próprias" -- a category the
+// source catalogue never had, on a derived, not-yet-adopted copy.
+func TestCreateCategoryOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "create-category-family")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/categories", &admin, map[string]any{
+		"code": "CUSTOM", "name": "Custom checks",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[categoryResponse](t, rec)
+	if got.ID == "" || got.FrameworkID != fw.ID || got.Code != "CUSTOM" || got.Name != "Custom checks" {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+func TestCreateCategoryRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "create-category-forbidden-family")
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/categories", &pentester, map[string]any{
+		"code": "CUSTOM", "name": "Custom checks",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateCategoryRefusedWhenAdopted(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	fw := mustCreateTestFramework(t, st, "create-category-adopted-family")
+	admin := adminActor()
+	doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/frameworks", &admin, map[string]any{
+		"framework_ids": []string{fw.ID},
+	})
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/categories", &admin, map[string]any{
+		"code": "CUSTOM", "name": "Custom checks",
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateCategoryMissingFields(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "create-category-missing-family")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/categories", &admin, map[string]any{})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestCreateTestCaseOverHTTP is task 15.7's own HTTP-level happy path for the other half of
+// "acrescentar checagens próprias": a new test case under an existing category.
+func TestCreateTestCaseOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "create-test-case-family")
+	cases, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/test-cases", &admin, map[string]any{
+		"category_id": cases[0].CategoryID, "code": "CUSTOM-1", "title": "A custom check", "description": "Checks something new.",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[testCaseResponse](t, rec)
+	if got.ID == "" || got.CategoryID != cases[0].CategoryID || got.Code != "CUSTOM-1" || got.Title != "A custom check" {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+func TestCreateTestCaseRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "create-test-case-forbidden-family")
+	cases, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/test-cases", &pentester, map[string]any{
+		"category_id": cases[0].CategoryID, "code": "CUSTOM-1", "title": "x",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateTestCaseUnknownCategoryOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "create-test-case-bad-category-family")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/test-cases", &admin, map[string]any{
+		"category_id": "does-not-exist", "code": "CUSTOM-1", "title": "x",
+	})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateTestCaseMissingFields(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "create-test-case-missing-family")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/test-cases", &admin, map[string]any{})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestUpdateTestCaseOverHTTP is task 15.7's own HTTP-level happy path for correcting content.
+func TestUpdateTestCaseOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "update-test-case-family")
+	cases, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPatch, "/test-cases/"+cases[0].ID, &admin, map[string]any{
+		"title": "Corrected title", "description": "Corrected description.", "is_active": true,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[testCaseResponse](t, rec)
+	if got.Title != "Corrected title" || got.Description != "Corrected description." {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+// TestUpdateTestCaseDeactivateOverHTTP is task 15.7's own deactivation path over HTTP:
+// docs/framework-format.md section 4's own gap this task closes, now reachable from the interface.
+func TestUpdateTestCaseDeactivateOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "deactivate-test-case-family")
+	cases, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPatch, "/test-cases/"+cases[0].ID, &admin, map[string]any{
+		"title": cases[0].Title, "description": cases[0].Description, "is_active": false,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	after, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases after deactivation: %v", err)
+	}
+	if len(after) != len(cases)-1 {
+		t.Errorf("len(ListTestCases) = %d, want %d (one fewer)", len(after), len(cases)-1)
+	}
+}
+
+func TestUpdateTestCaseRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "update-test-case-forbidden-family")
+	cases, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodPatch, "/test-cases/"+cases[0].ID, &pentester, map[string]any{
+		"title": "x", "is_active": true,
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUpdateTestCaseRefusedWhenAdoptedOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	fw := mustCreateTestFramework(t, st, "update-test-case-adopted-family")
+	cases, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	admin := adminActor()
+	doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/frameworks", &admin, map[string]any{
+		"framework_ids": []string{fw.ID},
+	})
+
+	rec := doRequest(t, mux, http.MethodPatch, "/test-cases/"+cases[0].ID, &admin, map[string]any{
+		"title": "Should not apply", "is_active": true,
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUpdateTestCaseMissingTitle(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "update-test-case-missing-family")
+	cases, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPatch, "/test-cases/"+cases[0].ID, &admin, map[string]any{"is_active": true})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 // TestDeriveFrameworkProducesIndependentCopy is task 14.7's own HTTP-level happy path:
 // store.DeriveFramework existed, tested, with no route ever reaching it before this task. The
 // derived copy gets its own name (applied through a follow-up UpdateFramework the handler itself

@@ -1215,6 +1215,88 @@ paths:
                       items:
                         type: array
                         items: { $ref: "#/components/schemas/TestCase" }
+    post:
+      tags: [frameworks, admin]
+      summary: Add a test case to an existing category
+      description: |
+        docs/framework-format.md section 4's "acrescentar checagens próprias": a consultancy that
+        derived its own copy of a catalogue can add a check the source never had. Refused with 422
+        once the framework is adopted, and with 404 when category_id does not belong to this
+        framework. Requires the admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestCaseCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestCase" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /frameworks/{frameworkId}/categories:
+    parameters:
+      - name: frameworkId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [frameworks, admin]
+      summary: Add a category to a framework
+      description: |
+        The other half of docs/framework-format.md section 4's "acrescentar checagens próprias": a
+        category the source catalogue never had, so new test cases have somewhere of their own to
+        live rather than being folded into an existing category they do not really belong to.
+        Refused with 422 once the framework is adopted. Requires the admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CategoryCreate" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /test-cases/{testCaseId}:
+    parameters:
+      - name: testCaseId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [frameworks, admin]
+      summary: Correct a test case's content, or turn it off
+      description: |
+        Title, description and is_active are written together. is_active is how a derived copy's
+        own inherited test case is turned off without deleting it -- test_case.is_active already
+        existed, reachable only from an import before this route. Refused with 422 once the test
+        case's own framework is adopted. Requires the admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TestCaseUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestCase" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
 
   # ------------------------------------------------------------------ coverage
 
@@ -2615,6 +2697,42 @@ components:
           description: Stable identifier from the catalogue file.
         title: { type: string }
         description: { type: string }
+
+    TestCaseCreate:
+      type: object
+      required: [category_id, code, title]
+      properties:
+        category_id: { type: string }
+        code:
+          type: string
+          description: Unique within the framework (task 15.7's own addition, not from a catalogue file).
+        title: { type: string }
+        description: { type: string }
+
+    TestCaseUpdate:
+      type: object
+      required: [title, is_active]
+      properties:
+        title: { type: string }
+        description: { type: string }
+        is_active: { type: boolean }
+
+    Category:
+      type: object
+      properties:
+        id: { type: string }
+        framework_id: { type: string }
+        code:
+          type: string
+          description: Stable identifier, unique within the framework.
+        name: { type: string }
+
+    CategoryCreate:
+      type: object
+      required: [code, name]
+      properties:
+        code: { type: string }
+        name: { type: string }
 
     Coverage:
       type: object

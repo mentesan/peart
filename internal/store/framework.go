@@ -219,6 +219,14 @@ type TestCase struct {
 	Description  string
 }
 
+// Category is one row of test_case_category: a named grouping of test cases within a Framework.
+type Category struct {
+	ID          string
+	FrameworkID string
+	Code        string
+	Name        string
+}
+
 // ListTestCases returns frameworkID's active test cases, ordered by id (a ULID, so also catalogue
 // import order) starting strictly after the id named by after, up to limit rows -- the same keyset
 // pagination shape ListCoverage uses, required for the same reason: ORDER BY has to agree with the
@@ -265,6 +273,14 @@ var ErrFrameworkAdopted = errors.New("store: framework is adopted by an engageme
 // DeriveFramework was asked to write already identify an existing framework
 // (idx_framework_identity, migrations/0002_framework_provenance.sql).
 var ErrFrameworkIdentityConflict = errors.New("store: a framework with this family, version and locale already exists")
+
+// ErrCategoryCodeConflict means the code CreateCategory was asked to write already identifies a
+// category of the same framework (idx_category_code).
+var ErrCategoryCodeConflict = errors.New("store: a category with this code already exists in this framework")
+
+// ErrTestCaseCodeConflict means the code CreateTestCase was asked to write already identifies a
+// test case of the same framework (idx_test_case_code).
+var ErrTestCaseCodeConflict = errors.New("store: a test case with this code already exists in this framework")
 
 // GetFramework returns the Framework identified by id, or ErrNotFound.
 func (s *Store) GetFramework(ctx context.Context, id string) (Framework, error) {
@@ -514,4 +530,171 @@ func (s *Store) loadFrameworkAsCatalogue(ctx context.Context, source Framework, 
 		Source:     framework.Source{License: source.License, Attribution: source.Attribution},
 		Categories: categories,
 	}, nil
+}
+
+// CategoryInput is CreateCategory's input: a code, unique within the framework (idx_category_code),
+// and a display name.
+type CategoryInput struct {
+	Code string
+	Name string
+}
+
+// CreateCategory adds a new category to frameworkID -- task 15.7's own answer to
+// docs/framework-format.md section 4's "acrescentar checagens próprias": a consultancy that derived
+// its own copy of a catalogue can now give it a category the source never had, not only correct the
+// copy's own name and description (UpdateFramework). Refused with ErrFrameworkAdopted once any
+// engagement has adopted frameworkID, the same guard every other write in this file already applies
+// -- content stops being editable the moment a report could depend on it, same as identity.
+func (s *Store) CreateCategory(ctx context.Context, frameworkID string, in CategoryInput) (cat Category, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		adopted, err := isFrameworkAdopted(ctx, tx, frameworkID)
+		if err != nil {
+			return err
+		}
+		if adopted {
+			return ErrFrameworkAdopted
+		}
+		if _, err := getFramework(ctx, tx, frameworkID); err != nil {
+			return err
+		}
+
+		cat = Category{ID: s.ids.NewULID(time.Now().UTC()), FrameworkID: frameworkID, Code: in.Code, Name: in.Name}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO test_case_category (id, framework_id, code, name) VALUES (?, ?, ?, ?)`,
+			cat.ID, frameworkID, in.Code, in.Name,
+		); err != nil {
+			if isConstraintViolation(err) {
+				return fmt.Errorf("%w: code=%s", ErrCategoryCodeConflict, in.Code)
+			}
+			return fmt.Errorf("insert category: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Category{}, fmt.Errorf("store: create category in framework %s: %w", frameworkID, err)
+	}
+	return cat, nil
+}
+
+// NewTestCaseInput is CreateTestCase's input: which category the new test case belongs to (must
+// already exist in the same framework), a code unique within the framework (idx_test_case_code),
+// and its content. A new test case always starts active -- there is no caller-supplied is_active
+// here, unlike TestCaseUpdateInput, since a test case nobody has seen yet has nothing to deactivate.
+type NewTestCaseInput struct {
+	CategoryID  string
+	Code        string
+	Title       string
+	Description string
+}
+
+// CreateTestCase adds a new test case to frameworkID under in.CategoryID -- the other half of task
+// 15.7's "acrescentar checagens próprias," alongside CreateCategory. Refused with ErrFrameworkAdopted
+// once frameworkID is adopted, the same guard CreateCategory and UpdateFramework already apply.
+// in.CategoryID must belong to frameworkID itself; a category id from a different framework (or one
+// that does not exist at all) is refused with ErrNotFound, never silently attached to the wrong
+// framework's own roster.
+func (s *Store) CreateTestCase(ctx context.Context, frameworkID string, in NewTestCaseInput) (tc TestCase, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		adopted, err := isFrameworkAdopted(ctx, tx, frameworkID)
+		if err != nil {
+			return err
+		}
+		if adopted {
+			return ErrFrameworkAdopted
+		}
+
+		var categoryName string
+		err = tx.QueryRowContext(ctx,
+			`SELECT name FROM test_case_category WHERE id = ? AND framework_id = ?`, in.CategoryID, frameworkID,
+		).Scan(&categoryName)
+		if err != nil {
+			return fmt.Errorf("category %s: %w", in.CategoryID, wrapNotFound(err))
+		}
+
+		tc = TestCase{
+			ID: s.ids.NewULID(time.Now().UTC()), FrameworkID: frameworkID, CategoryID: in.CategoryID,
+			CategoryName: categoryName, Code: in.Code, Title: in.Title, Description: in.Description,
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO test_case (id, framework_id, category_id, code, title, description, is_active)
+			 VALUES (?, ?, ?, ?, ?, ?, 1)`,
+			tc.ID, frameworkID, in.CategoryID, in.Code, in.Title, in.Description,
+		); err != nil {
+			if isConstraintViolation(err) {
+				return fmt.Errorf("%w: code=%s", ErrTestCaseCodeConflict, in.Code)
+			}
+			return fmt.Errorf("insert test case: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return TestCase{}, fmt.Errorf("store: create test case in framework %s: %w", frameworkID, err)
+	}
+	return tc, nil
+}
+
+// TestCaseUpdateInput is UpdateTestCase's input: title, description and is_active together, the
+// same "whole record, not a partial patch" shape ClientInput already uses. Code, category and
+// framework identity are not editable through this method -- a code correcting a mistake is a new
+// test case, not a rename, since code is what a coverage row or a finding's own
+// origin_test_case_id keys against, and moving a test case to a different category is not a
+// customization docs/framework-format.md section 4 asks this codebase to support.
+type TestCaseUpdateInput struct {
+	Title       string
+	Description string
+	IsActive    bool
+}
+
+// UpdateTestCase corrects title, description and active state of the test case identified by id --
+// task 15.7's own way to deactivate a test case a derived copy inherited but does not want (the
+// schema's own is_active column, already respected by ListTestCases, never previously reachable
+// from anywhere but an import), or to fix one just added through CreateTestCase. Refused with
+// ErrFrameworkAdopted once the test case's own framework is adopted, the same guard every other
+// write in this file already applies.
+func (s *Store) UpdateTestCase(ctx context.Context, id string, in TestCaseUpdateInput) (tc TestCase, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var frameworkID string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT framework_id FROM test_case WHERE id = ?`, id,
+		).Scan(&frameworkID); err != nil {
+			return wrapNotFound(err)
+		}
+
+		adopted, err := isFrameworkAdopted(ctx, tx, frameworkID)
+		if err != nil {
+			return err
+		}
+		if adopted {
+			return ErrFrameworkAdopted
+		}
+
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE test_case SET title = ?, description = ?, is_active = ? WHERE id = ?`,
+			in.Title, in.Description, in.IsActive, id,
+		); err != nil {
+			return fmt.Errorf("update test case: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return TestCase{}, fmt.Errorf("store: update test case %s: %w", id, err)
+	}
+	return getTestCase(ctx, s.db, id)
+}
+
+// getTestCase returns the TestCase identified by id regardless of is_active, unlike ListTestCases
+// (which only ever lists active ones): UpdateTestCase's own caller needs to see the row it just
+// wrote even when the write just deactivated it.
+func getTestCase(ctx context.Context, q querier, id string) (TestCase, error) {
+	var tc TestCase
+	err := q.QueryRowContext(ctx, `
+		SELECT tc.id, tc.framework_id, tc.category_id, cat.name, tc.code, tc.title, tc.description
+		FROM test_case tc
+		JOIN test_case_category cat ON cat.id = tc.category_id
+		WHERE tc.id = ?`, id,
+	).Scan(&tc.ID, &tc.FrameworkID, &tc.CategoryID, &tc.CategoryName, &tc.Code, &tc.Title, &tc.Description)
+	if err != nil {
+		return TestCase{}, fmt.Errorf("store: get test case %s: %w", id, wrapNotFound(err))
+	}
+	return tc, nil
 }

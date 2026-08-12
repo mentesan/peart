@@ -37,6 +37,22 @@ import "./list-state.js";
  * what actually matters. "Customização é derivação": Derive is offered on every row regardless of
  * `is_adopted` (deriving reads the source, never writes to it) and always asks for a brand new
  * family, version and locale, since `idx_framework_identity` requires all three to be unique.
+ *
+ * Task 15.7 finishes what "customização é derivação" only half delivered: deriving produced an
+ * editable copy, but nothing let anyone actually add or correct its content -- category and test
+ * case, the two things a derived copy exists to diverge on. POST /frameworks/{id}/categories,
+ * POST /frameworks/{id}/test-cases and PATCH /test-cases/{id} (new content editing/deactivation,
+ * is_active reachable from the interface for the first time) all refuse once is_adopted is true,
+ * so both the "New category"/"New test case" forms and each row's own Edit/Deactivate buttons are
+ * hidden the same way task 14.7's own Edit button already is -- offered only where the server would
+ * actually accept them.
+ *
+ * Category options for "New test case" come from `_categoriesByFramework`, derived from whichever
+ * test cases GET /frameworks/{id}/test-cases has already returned for that framework (deduplicated
+ * by category_id) rather than a dedicated list-categories endpoint this codebase does not have. A
+ * category created through "New category" is appended to that same cache directly from its own
+ * response, so it is selectable immediately -- without this, a category with no test cases yet
+ * would never appear in the dropdown at all, since it would never appear in a TestCase row either.
  */
 export class PeartFrameworkList extends BaseElement {
   static properties = {
@@ -64,6 +80,22 @@ export class PeartFrameworkList extends BaseElement {
     _deriveLocale: { state: true },
     _deriveSaving: { state: true },
     _deriveError: { state: true },
+    _categoriesByFramework: { state: true },
+    _newCategoryCode: { state: true },
+    _newCategoryName: { state: true },
+    _newCategorySaving: { state: true },
+    _newCategoryError: { state: true },
+    _newTestCaseCategoryId: { state: true },
+    _newTestCaseCode: { state: true },
+    _newTestCaseTitle: { state: true },
+    _newTestCaseDescription: { state: true },
+    _newTestCaseSaving: { state: true },
+    _newTestCaseError: { state: true },
+    _editingTestCaseId: { state: true },
+    _editTestCaseTitle: { state: true },
+    _editTestCaseDescription: { state: true },
+    _editTestCaseSaving: { state: true },
+    _editTestCaseError: { state: true },
   };
 
   constructor() {
@@ -98,6 +130,23 @@ export class PeartFrameworkList extends BaseElement {
     this._deriveLocale = "en";
     this._deriveSaving = false;
     this._deriveError = "";
+    /** @type {Map<string, Array<{id: string, name: string}>>} */
+    this._categoriesByFramework = new Map();
+    this._newCategoryCode = "";
+    this._newCategoryName = "";
+    this._newCategorySaving = false;
+    this._newCategoryError = "";
+    this._newTestCaseCategoryId = "";
+    this._newTestCaseCode = "";
+    this._newTestCaseTitle = "";
+    this._newTestCaseDescription = "";
+    this._newTestCaseSaving = false;
+    this._newTestCaseError = "";
+    this._editingTestCaseId = "";
+    this._editTestCaseTitle = "";
+    this._editTestCaseDescription = "";
+    this._editTestCaseSaving = false;
+    this._editTestCaseError = "";
   }
 
   async connectedCallback() {
@@ -174,16 +223,120 @@ export class PeartFrameworkList extends BaseElement {
     }
     this._expandedIds = new Set([...this._expandedIds, frameworkId]);
     if (this._testCasesByFramework.has(frameworkId)) return;
+    await this._loadTestCases(frameworkId);
+  }
 
+  /** Fetches (or re-fetches) frameworkId's own test cases and derives its category options from
+   * them -- see this file's own doc comment on why there is no dedicated list-categories call.
+   * @param {string} frameworkId */
+  async _loadTestCases(frameworkId) {
     this._testCasesLoadingIds = new Set([...this._testCasesLoadingIds, frameworkId]);
     try {
       const cases = await api.collectAllPages(api.listTestCases(frameworkId));
       this._testCasesByFramework = new Map(this._testCasesByFramework).set(frameworkId, cases);
+      /** @type {Map<string, string>} */
+      const byId = new Map();
+      for (const c of cases) byId.set(c.category_id, c.category_name);
+      const derived = [...byId.entries()].map(([id, name]) => ({ id, name }));
+      // A category this session already created (via _submitNewCategory) but that still has no
+      // test case of its own would otherwise vanish from the dropdown on the next reload -- keep
+      // it merged in rather than let a fresh fetch silently drop it.
+      const known = this._categoriesByFramework.get(frameworkId) ?? [];
+      for (const cat of known) {
+        if (!derived.some((d) => d.id === cat.id)) derived.push(cat);
+      }
+      this._categoriesByFramework = new Map(this._categoriesByFramework).set(frameworkId, derived);
+      this._testCasesErrors = new Map([...this._testCasesErrors].filter(([id]) => id !== frameworkId));
     } catch (err) {
       const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
     } finally {
       this._testCasesLoadingIds = new Set([...this._testCasesLoadingIds].filter((id) => id !== frameworkId));
+    }
+  }
+
+  /** @param {SubmitEvent} event @param {string} frameworkId */
+  async _submitNewCategory(event, frameworkId) {
+    event.preventDefault();
+    this._newCategoryError = "";
+    this._newCategorySaving = true;
+    try {
+      const cat = await api.createCategory(frameworkId, { code: this._newCategoryCode, name: this._newCategoryName });
+      const known = this._categoriesByFramework.get(frameworkId) ?? [];
+      this._categoriesByFramework = new Map(this._categoriesByFramework).set(frameworkId, [
+        ...known,
+        { id: cat.id, name: cat.name },
+      ]);
+      this._newCategoryCode = "";
+      this._newCategoryName = "";
+    } catch (err) {
+      this._newCategoryError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._newCategorySaving = false;
+    }
+  }
+
+  /** @param {SubmitEvent} event @param {string} frameworkId */
+  async _submitNewTestCase(event, frameworkId) {
+    event.preventDefault();
+    this._newTestCaseError = "";
+    this._newTestCaseSaving = true;
+    try {
+      await api.createTestCase(frameworkId, {
+        category_id: this._newTestCaseCategoryId, code: this._newTestCaseCode,
+        title: this._newTestCaseTitle, description: this._newTestCaseDescription,
+      });
+      this._newTestCaseCode = "";
+      this._newTestCaseTitle = "";
+      this._newTestCaseDescription = "";
+      await this._loadTestCases(frameworkId);
+    } catch (err) {
+      this._newTestCaseError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._newTestCaseSaving = false;
+    }
+  }
+
+  /** @param {import("../api.js").TestCase} tc */
+  _startEditTestCase(tc) {
+    this._editingTestCaseId = tc.id;
+    this._editTestCaseTitle = tc.title;
+    this._editTestCaseDescription = tc.description ?? "";
+    this._editTestCaseError = "";
+  }
+
+  _cancelEditTestCase() {
+    this._editingTestCaseId = "";
+  }
+
+  /** @param {SubmitEvent} event @param {string} frameworkId @param {string} testCaseId */
+  async _submitEditTestCase(event, frameworkId, testCaseId) {
+    event.preventDefault();
+    this._editTestCaseError = "";
+    this._editTestCaseSaving = true;
+    try {
+      await api.updateTestCase(testCaseId, {
+        title: this._editTestCaseTitle, description: this._editTestCaseDescription, is_active: true,
+      });
+      this._editingTestCaseId = "";
+      await this._loadTestCases(frameworkId);
+    } catch (err) {
+      this._editTestCaseError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._editTestCaseSaving = false;
+    }
+  }
+
+  /** @param {import("../api.js").TestCase} tc @param {string} frameworkId */
+  async _deactivateTestCase(tc, frameworkId) {
+    if (!window.confirm(this.t("methodologies.deactivateTestCaseConfirm"))) return;
+    this._testCasesErrors = new Map([...this._testCasesErrors].filter(([id]) => id !== frameworkId));
+    try {
+      await api.updateTestCase(tc.id, { title: tc.title, description: tc.description, is_active: false });
+      await this._loadTestCases(frameworkId);
+    } catch (err) {
+      const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
     }
   }
 
@@ -385,7 +538,7 @@ export class PeartFrameworkList extends BaseElement {
             `
           : ""}
       </tr>
-      ${this._expandedIds.has(f.id) ? this._renderTestCasesRow(f.id) : ""}
+      ${this._expandedIds.has(f.id) ? this._renderTestCasesRow(f) : ""}
       ${this._editingId === f.id ? this._renderEditRow(f) : ""}
       ${this._derivingId === f.id ? this._renderDeriveRow(f) : ""}
     `;
@@ -492,23 +645,27 @@ export class PeartFrameworkList extends BaseElement {
     `;
   }
 
-  /** @param {string} frameworkId */
-  _renderTestCasesRow(frameworkId) {
+  /** @param {import("../api.js").Framework} f */
+  _renderTestCasesRow(f) {
+    const canEditContent = this._isAdmin && !f.is_adopted;
     return html`
       <tr class="peart-framework-test-cases-row">
         <td colspan=${this._isAdmin ? 5 : 4}>
-          ${this._testCasesLoadingIds.has(frameworkId)
+          ${this._testCasesLoadingIds.has(f.id)
             ? html`<p>${this.t("methodologies.testCasesLoading")}</p>`
-            : this._testCasesErrors.has(frameworkId)
-            ? html`<p class="peart-field-error">${this._testCasesErrors.get(frameworkId)}</p>`
-            : this._renderTestCasesTable(this._testCasesByFramework.get(frameworkId) ?? [])}
+            : this._testCasesErrors.has(f.id)
+            ? html`<p class="peart-field-error">${this._testCasesErrors.get(f.id)}</p>`
+            : this._renderTestCasesTable(f, this._testCasesByFramework.get(f.id) ?? [])}
+          ${canEditContent ? this._renderNewCategoryForm(f.id) : ""}
+          ${canEditContent ? this._renderNewTestCaseForm(f.id) : ""}
         </td>
       </tr>
     `;
   }
 
-  /** @param {import("../api.js").TestCase[]} cases */
-  _renderTestCasesTable(cases) {
+  /** @param {import("../api.js").Framework} f @param {import("../api.js").TestCase[]} cases */
+  _renderTestCasesTable(f, cases) {
+    const canEditContent = this._isAdmin && !f.is_adopted;
     return html`
       <table class="peart-table">
         <thead>
@@ -516,6 +673,7 @@ export class PeartFrameworkList extends BaseElement {
             <th>${this.t("methodologies.testCaseCodeLabel")}</th>
             <th>${this.t("methodologies.testCaseCategoryLabel")}</th>
             <th>${this.t("field.title")}</th>
+            ${canEditContent ? html`<th></th>` : ""}
           </tr>
         </thead>
         <tbody>
@@ -525,11 +683,156 @@ export class PeartFrameworkList extends BaseElement {
                 <td>${c.code}</td>
                 <td>${c.category_name}</td>
                 <td>${c.title}</td>
+                ${canEditContent
+                  ? html`
+                      <td>
+                        <button
+                          class="peart-button peart-button--secondary" type="button"
+                          @click=${() => this._startEditTestCase(c)}
+                        >
+                          ${this.t("common.edit")}
+                        </button>
+                        <button
+                          class="peart-button peart-button--secondary" type="button"
+                          @click=${() => this._deactivateTestCase(c, f.id)}
+                        >
+                          ${this.t("methodologies.deactivateTestCaseButton")}
+                        </button>
+                      </td>
+                    `
+                  : ""}
               </tr>
+              ${this._editingTestCaseId === c.id ? this._renderEditTestCaseRow(f.id, c, canEditContent ? 4 : 3) : ""}
             `,
           )}
         </tbody>
       </table>
+    `;
+  }
+
+  /** @param {string} frameworkId @param {import("../api.js").TestCase} tc @param {number} colspan */
+  _renderEditTestCaseRow(frameworkId, tc, colspan) {
+    return html`
+      <tr class="peart-framework-edit-test-case-row">
+        <td colspan=${colspan}>
+          <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitEditTestCase(e, frameworkId, tc.id)}>
+            ${this._editTestCaseError ? html`<p class="peart-setup-error">${this._editTestCaseError}</p>` : ""}
+            <div class="peart-field">
+              <label for="test-case-edit-title">${this.t("field.title")}</label>
+              <input
+                id="test-case-edit-title" name="title" type="text" required
+                .value=${this._editTestCaseTitle}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._editTestCaseTitle = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <div class="peart-field">
+              <label for="test-case-edit-description">${this.t("field.description")}</label>
+              <input
+                id="test-case-edit-description" name="description" type="text"
+                .value=${this._editTestCaseDescription}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._editTestCaseDescription = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editTestCaseSaving}>
+              ${this.t("common.save")}
+            </button>
+            <button class="peart-button peart-button--secondary" type="button" @click=${this._cancelEditTestCase}>
+              ${this.t("common.dismiss")}
+            </button>
+          </form>
+        </td>
+      </tr>
+    `;
+  }
+
+  /** @param {string} frameworkId */
+  _renderNewCategoryForm(frameworkId) {
+    return html`
+      <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitNewCategory(e, frameworkId)}>
+        <h4>${this.t("methodologies.newCategoryHeading")}</h4>
+        ${this._newCategoryError ? html`<p class="peart-setup-error">${this._newCategoryError}</p>` : ""}
+        <div class="peart-field">
+          <label for="new-category-code">${this.t("methodologies.categoryCodeLabel")}</label>
+          <input
+            id="new-category-code" name="code" type="text" required
+            .value=${this._newCategoryCode}
+            @input=${(/** @type {InputEvent} */ e) => { this._newCategoryCode = /** @type {HTMLInputElement} */ (e.target).value; }}
+          >
+        </div>
+        <div class="peart-field">
+          <label for="new-category-name">${this.t("methodologies.testCaseCategoryLabel")}</label>
+          <input
+            id="new-category-name" name="name" type="text" required
+            .value=${this._newCategoryName}
+            @input=${(/** @type {InputEvent} */ e) => { this._newCategoryName = /** @type {HTMLInputElement} */ (e.target).value; }}
+          >
+        </div>
+        <button class="peart-button peart-button--secondary" type="submit" ?disabled=${this._newCategorySaving}>
+          ${this.t("methodologies.newCategoryButton")}
+        </button>
+      </form>
+    `;
+  }
+
+  /** @param {string} frameworkId */
+  _renderNewTestCaseForm(frameworkId) {
+    const categories = this._categoriesByFramework.get(frameworkId) ?? [];
+    return html`
+      <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitNewTestCase(e, frameworkId)}>
+        <h4>${this.t("methodologies.newTestCaseHeading")}</h4>
+        ${this._newTestCaseError ? html`<p class="peart-setup-error">${this._newTestCaseError}</p>` : ""}
+        ${categories.length === 0
+          ? html`<p class="peart-field-hint">${this.t("methodologies.newTestCaseNoCategoryHint")}</p>`
+          : html`
+              <div class="peart-field">
+                <label for="new-test-case-category">${this.t("methodologies.testCaseCategoryLabel")}</label>
+                <select
+                  id="new-test-case-category" name="category_id" required
+                  @change=${(/** @type {Event} */ e) => {
+                    this._newTestCaseCategoryId = /** @type {HTMLSelectElement} */ (e.target).value;
+                  }}
+                >
+                  <option value="" ?selected=${this._newTestCaseCategoryId === ""}></option>
+                  ${categories.map(
+                    (cat) => html`<option value=${cat.id} ?selected=${cat.id === this._newTestCaseCategoryId}>${cat.name}</option>`,
+                  )}
+                </select>
+              </div>
+              <div class="peart-field">
+                <label for="new-test-case-code">${this.t("methodologies.testCaseCodeLabel")}</label>
+                <input
+                  id="new-test-case-code" name="code" type="text" required
+                  .value=${this._newTestCaseCode}
+                  @input=${(/** @type {InputEvent} */ e) => { this._newTestCaseCode = /** @type {HTMLInputElement} */ (e.target).value; }}
+                >
+              </div>
+              <div class="peart-field">
+                <label for="new-test-case-title">${this.t("field.title")}</label>
+                <input
+                  id="new-test-case-title" name="title" type="text" required
+                  .value=${this._newTestCaseTitle}
+                  @input=${(/** @type {InputEvent} */ e) => { this._newTestCaseTitle = /** @type {HTMLInputElement} */ (e.target).value; }}
+                >
+              </div>
+              <div class="peart-field">
+                <label for="new-test-case-description">${this.t("field.description")}</label>
+                <input
+                  id="new-test-case-description" name="description" type="text"
+                  .value=${this._newTestCaseDescription}
+                  @input=${(/** @type {InputEvent} */ e) => {
+                    this._newTestCaseDescription = /** @type {HTMLInputElement} */ (e.target).value;
+                  }}
+                >
+              </div>
+              <button class="peart-button peart-button--secondary" type="submit" ?disabled=${this._newTestCaseSaving}>
+                ${this.t("methodologies.newTestCaseButton")}
+              </button>
+            `}
+      </form>
     `;
   }
 }

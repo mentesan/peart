@@ -497,6 +497,14 @@ export async function collectAllPages(pager) {
  */
 
 /**
+ * @typedef {Object} Category
+ * @property {string} id
+ * @property {string} framework_id
+ * @property {string} code Stable identifier, unique within the framework.
+ * @property {string} name
+ */
+
+/**
  * @typedef {Object} Coverage
  * @property {string} id
  * @property {string} asset_id
@@ -1249,6 +1257,38 @@ export function updateFramework(frameworkId, input) {
  */
 export function deriveFramework(frameworkId, input) {
   return request("POST", `/frameworks/${seg(frameworkId)}/derive`, { body: input });
+}
+
+/**
+ * Adds a category to frameworkId -- docs/framework-format.md section 4's "acrescentar checagens
+ * próprias," the other half of createTestCase. Refused once the framework is adopted. Requires
+ * the admin role.
+ * @param {string} frameworkId @param {{code: string, name: string}} input
+ * @returns {Promise<Category>}
+ */
+export function createCategory(frameworkId, input) {
+  return request("POST", `/frameworks/${seg(frameworkId)}/categories`, { body: input });
+}
+
+/**
+ * Adds a test case to an existing category of frameworkId. Refused once the framework is adopted,
+ * or when category_id does not belong to it. Requires the admin role.
+ * @param {string} frameworkId @param {{category_id: string, code: string, title: string, description?: string}} input
+ * @returns {Promise<TestCase>}
+ */
+export function createTestCase(frameworkId, input) {
+  return request("POST", `/frameworks/${seg(frameworkId)}/test-cases`, { body: input });
+}
+
+/**
+ * Corrects a test case's title and description, and/or turns it off (is_active: false) without
+ * deleting it -- the only way to remove one a derived copy inherited but does not want. Refused
+ * once the test case's own framework is adopted. Requires the admin role.
+ * @param {string} testCaseId @param {{title: string, description?: string, is_active: boolean}} input
+ * @returns {Promise<TestCase>}
+ */
+export function updateTestCase(testCaseId, input) {
+  return request("PATCH", `/test-cases/${seg(testCaseId)}`, { body: input });
 }
 
 // ---------------------------------------------------------------------------------------------

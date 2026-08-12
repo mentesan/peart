@@ -81,6 +81,10 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("report profile is assigned as an engagement's portal profile")
 	case errors.Is(err, store.ErrFrameworkIdentityConflict):
 		return Conflict("a framework with this family, version and locale already exists")
+	case errors.Is(err, store.ErrCategoryCodeConflict):
+		return Conflict("a category with this code already exists in this framework")
+	case errors.Is(err, store.ErrTestCaseCodeConflict):
+		return Conflict("a test case with this code already exists in this framework")
 	case errors.Is(err, store.ErrFrameworkAdopted):
 		return ValidationFailed("validation failed", []FieldError{
 			{Field: "frameworkId", Code: "adopted", Message: "framework is adopted by an engagement and is immutable; derive a copy to edit"},

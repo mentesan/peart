@@ -33,6 +33,13 @@ import (
 // PATCH /frameworks/{id} and POST /frameworks/{id}/derive (task 14.7) are AdminOnly() too, the same
 // stance as import: store.UpdateFramework and store.DeriveFramework existed, tested, since before
 // this task, with no route ever reaching either.
+//
+// POST /frameworks/{id}/categories, POST /frameworks/{id}/test-cases and PATCH /test-cases/{id}
+// (task 15.7) are AdminOnly() for the same reason: docs/framework-format.md section 4's
+// "customização é derivação" names deriving a copy as the only path to editable content, and every
+// write that content actually gets -- store.CreateCategory, store.CreateTestCase,
+// store.UpdateTestCase -- refuses the moment its own framework is adopted, the same guard
+// UpdateFramework already applies to name and description.
 func RegisterFrameworkRoutes(r *Router, st *store.Store, catalogFS fs.FS) {
 	r.HandleFunc("GET /engagements/{engagementId}/frameworks", Authenticated(), listEngagementFrameworksHandler(st))
 	r.HandleFunc("PUT /engagements/{engagementId}/frameworks", AdminOnly(), replaceEngagementFrameworksHandler(st))
@@ -44,6 +51,9 @@ func RegisterFrameworkRoutes(r *Router, st *store.Store, catalogFS fs.FS) {
 	r.HandleFunc("GET /frameworks/{frameworkId}/test-cases", Authenticated(), listTestCasesHandler(st))
 	r.HandleFunc("PATCH /frameworks/{frameworkId}", AdminOnly(), updateFrameworkHandler(st))
 	r.HandleFunc("POST /frameworks/{frameworkId}/derive", AdminOnly(), deriveFrameworkHandler(st))
+	r.HandleFunc("POST /frameworks/{frameworkId}/categories", AdminOnly(), createCategoryHandler(st))
+	r.HandleFunc("POST /frameworks/{frameworkId}/test-cases", AdminOnly(), createTestCaseHandler(st))
+	r.HandleFunc("PATCH /test-cases/{testCaseId}", AdminOnly(), updateTestCaseHandler(st))
 }
 
 // frameworkResponse is api/openapi.yaml's Framework schema.
@@ -559,5 +569,150 @@ func listTestCasesHandler(st *store.Store) http.HandlerFunc {
 			items[i] = newTestCaseResponse(tc)
 		}
 		writeJSON(w, http.StatusOK, Page[testCaseResponse]{Items: items, NextCursor: page.NextCursor})
+	}
+}
+
+// categoryResponse is api/openapi.yaml's Category schema.
+type categoryResponse struct {
+	ID          string `json:"id"`
+	FrameworkID string `json:"framework_id"`
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+}
+
+func newCategoryResponse(c store.Category) categoryResponse {
+	return categoryResponse{ID: c.ID, FrameworkID: c.FrameworkID, Code: c.Code, Name: c.Name}
+}
+
+// createCategoryBody is api/openapi.yaml's CategoryCreate.
+type createCategoryBody struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+// createCategoryHandler is task 15.7's POST /frameworks/{id}/categories: store.CreateCategory's own
+// answer to docs/framework-format.md section 4's "acrescentar checagens próprias" -- a category the
+// source catalogue never had, on a derived, not-yet-adopted copy.
+func createCategoryHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body createCategoryBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		var fieldErrors []FieldError
+		if body.Code == "" {
+			fieldErrors = append(fieldErrors, FieldError{Field: "code", Code: "required", Message: "code is required"})
+		}
+		if body.Name == "" {
+			fieldErrors = append(fieldErrors, FieldError{Field: "name", Code: "required", Message: "name is required"})
+		}
+		if len(fieldErrors) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", fieldErrors))
+			return
+		}
+
+		cat, err := st.CreateCategory(r.Context(), r.PathValue("frameworkId"), store.CategoryInput{Code: body.Code, Name: body.Name})
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusCreated, newCategoryResponse(cat))
+	}
+}
+
+// createTestCaseBody is api/openapi.yaml's TestCaseCreate.
+type createTestCaseBody struct {
+	CategoryID  string `json:"category_id"`
+	Code        string `json:"code"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+}
+
+// createTestCaseHandler is task 15.7's POST /frameworks/{id}/test-cases: the other half of
+// store.CreateCategory's own "acrescentar checagens próprias" -- a new test case under an existing
+// category of a derived, not-yet-adopted framework.
+func createTestCaseHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body createTestCaseBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		var fieldErrors []FieldError
+		if body.CategoryID == "" {
+			fieldErrors = append(fieldErrors, FieldError{Field: "category_id", Code: "required", Message: "category_id is required"})
+		}
+		if body.Code == "" {
+			fieldErrors = append(fieldErrors, FieldError{Field: "code", Code: "required", Message: "code is required"})
+		}
+		if body.Title == "" {
+			fieldErrors = append(fieldErrors, FieldError{Field: "title", Code: "required", Message: "title is required"})
+		}
+		if len(fieldErrors) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", fieldErrors))
+			return
+		}
+
+		tc, err := st.CreateTestCase(r.Context(), r.PathValue("frameworkId"), store.NewTestCaseInput{
+			CategoryID: body.CategoryID, Code: body.Code, Title: body.Title, Description: body.Description,
+		})
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusCreated, newTestCaseResponse(tc))
+	}
+}
+
+// updateTestCaseBody is api/openapi.yaml's TestCaseUpdate: title, description and is_active
+// together, the same "whole record" shape store.TestCaseUpdateInput's own doc comment explains.
+type updateTestCaseBody struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	IsActive    bool   `json:"is_active"`
+}
+
+// updateTestCaseHandler is task 15.7's PATCH /test-cases/{id}: corrects content and, through
+// is_active, is also how a derived copy's own inherited test case gets turned off without deleting
+// it -- store.UpdateTestCase's own doc comment. Refused with 422 once the test case's own framework
+// is adopted, the same guard PATCH /frameworks/{id} already applies.
+func updateTestCaseHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body updateTestCaseBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if body.Title == "" {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "title", Code: "required", Message: "title is required"},
+			}))
+			return
+		}
+
+		tc, err := st.UpdateTestCase(r.Context(), r.PathValue("testCaseId"), store.TestCaseUpdateInput{
+			Title: body.Title, Description: body.Description, IsActive: body.IsActive,
+		})
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newTestCaseResponse(tc))
 	}
 }
