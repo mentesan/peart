@@ -13,6 +13,12 @@ import "./list-state.js";
  * the same "each protected element gates itself independently" pattern PeartHeaderIdentity's own
  * doc comment already establishes -- not a role read shared through some other component's event,
  * which would only race against this element's own connectedCallback timing.
+ *
+ * Task 14.2 adds editing: `PATCH /clients/{id}` already existed, tested, since the same task that
+ * built creation, with nothing in the interface ever calling it. Editing replaces a row's own cells
+ * with an inline form (`_editingId`), the same "one row edits itself in place" shape
+ * `engagement-panel.js` already uses for its own frameworks checklist, rather than a second,
+ * separate edit screen for three fields.
  */
 export class PeartClientList extends BaseElement {
   static properties = {
@@ -24,6 +30,13 @@ export class PeartClientList extends BaseElement {
     _notes: { state: true },
     _creating: { state: true },
     _createError: { state: true },
+    _editingId: { state: true },
+    _editDisplayName: { state: true },
+    _editLegalName: { state: true },
+    _editNotes: { state: true },
+    _editIsActive: { state: true },
+    _editSaving: { state: true },
+    _editError: { state: true },
   };
 
   constructor() {
@@ -37,6 +50,13 @@ export class PeartClientList extends BaseElement {
     this._notes = "";
     this._creating = false;
     this._createError = "";
+    this._editingId = "";
+    this._editDisplayName = "";
+    this._editLegalName = "";
+    this._editNotes = "";
+    this._editIsActive = true;
+    this._editSaving = false;
+    this._editError = "";
   }
 
   async connectedCallback() {
@@ -78,6 +98,39 @@ export class PeartClientList extends BaseElement {
       this._createError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
     } finally {
       this._creating = false;
+    }
+  }
+
+  /** @param {import("../api.js").Client} c */
+  _startEdit(c) {
+    this._editingId = c.id;
+    this._editDisplayName = c.display_name;
+    this._editLegalName = c.legal_name;
+    this._editNotes = c.notes ?? "";
+    this._editIsActive = c.is_active;
+    this._editError = "";
+  }
+
+  _cancelEdit() {
+    this._editingId = "";
+  }
+
+  /** @param {SubmitEvent} event @param {string} clientId */
+  async _submitEdit(event, clientId) {
+    event.preventDefault();
+    this._editError = "";
+    this._editSaving = true;
+    try {
+      await api.updateClient(clientId, {
+        display_name: this._editDisplayName, legal_name: this._editLegalName,
+        notes: this._editNotes || undefined, is_active: this._editIsActive,
+      });
+      this._editingId = "";
+      await this._load();
+    } catch (err) {
+      this._editError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._editSaving = false;
     }
   }
 
@@ -150,20 +203,94 @@ export class PeartClientList extends BaseElement {
             <th>${this.t("clientList.displayNameLabel")}</th>
             <th>${this.t("clientList.legalNameLabel")}</th>
             <th>${this.t("common.status")}</th>
+            ${this._isAdmin ? html`<th></th>` : ""}
           </tr>
         </thead>
         <tbody>
-          ${this._items.map(
-            (c) => html`
-              <tr>
-                <td>${c.display_name}</td>
-                <td>${c.legal_name}</td>
-                <td>${c.is_active ? this.t("clientList.activeLabel") : this.t("clientList.inactiveLabel")}</td>
-              </tr>
-            `,
-          )}
+          ${this._items.map((c) => (this._editingId === c.id ? this._renderEditRow(c) : this._renderRow(c)))}
         </tbody>
       </table>
+    `;
+  }
+
+  /** @param {import("../api.js").Client} c */
+  _renderRow(c) {
+    return html`
+      <tr>
+        <td>${c.display_name}</td>
+        <td>${c.legal_name}</td>
+        <td>${c.is_active ? this.t("clientList.activeLabel") : this.t("clientList.inactiveLabel")}</td>
+        ${this._isAdmin
+          ? html`
+              <td>
+                <button class="peart-button peart-button--secondary" type="button" @click=${() => this._startEdit(c)}>
+                  ${this.t("common.edit")}
+                </button>
+              </td>
+            `
+          : ""}
+      </tr>
+    `;
+  }
+
+  /** @param {import("../api.js").Client} c */
+  _renderEditRow(c) {
+    return html`
+      <tr>
+        <td colspan="4">
+          <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitEdit(e, c.id)}>
+            ${this._editError ? html`<p class="peart-setup-error">${this._editError}</p>` : ""}
+            <div class="peart-field">
+              <label for="client-edit-display-name">${this.t("clientList.displayNameLabel")}</label>
+              <input
+                id="client-edit-display-name" name="display_name" type="text" required
+                .value=${this._editDisplayName}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._editDisplayName = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <div class="peart-field">
+              <label for="client-edit-legal-name">${this.t("clientList.legalNameLabel")}</label>
+              <input
+                id="client-edit-legal-name" name="legal_name" type="text" required
+                .value=${this._editLegalName}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._editLegalName = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <div class="peart-field">
+              <label for="client-edit-notes">${this.t("clientList.notesLabel")}</label>
+              <input
+                id="client-edit-notes" name="notes" type="text"
+                .value=${this._editNotes}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._editNotes = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <div class="peart-field">
+              <label for="client-edit-active">
+                <input
+                  id="client-edit-active" name="is_active" type="checkbox"
+                  .checked=${this._editIsActive}
+                  @change=${(/** @type {Event} */ e) => {
+                    this._editIsActive = /** @type {HTMLInputElement} */ (e.target).checked;
+                  }}
+                >
+                ${this.t("clientList.activeLabel")}
+              </label>
+            </div>
+            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editSaving}>
+              ${this.t("common.save")}
+            </button>
+            <button class="peart-button peart-button--secondary" type="button" @click=${this._cancelEdit}>
+              ${this.t("common.dismiss")}
+            </button>
+          </form>
+        </td>
+      </tr>
     `;
   }
 }

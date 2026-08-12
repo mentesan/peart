@@ -106,6 +106,16 @@ func sessionBridge(st *store.Store) httpapi.Middleware {
 // chromedp.Run: CDP's Network.setCookie writes directly into the browser's cookie jar, unlike a
 // cookie a page could set for itself, which is exactly what lets it set an HttpOnly, Secure cookie
 // the way a real login response does -- a page's own JavaScript could never do either.
+//
+// Do not use this to reach a page that mounts <peart-header-identity> (users.html, clients.html,
+// profile.html, engagement.html): its own connectedCallback fires a GET /auth/session immediately,
+// and that request has, in practice, consistently lost the race against this cookie actually being
+// visible to the page's very first outgoing request, redirecting to /login.html before anything on
+// the target page ever renders -- found while writing client_edit_test.go's own TestEditClientOverBrowser.
+// Every existing LoginAs-based test already avoids this by construction, reaching only pages
+// (findings.html, coverage.html, finding.html, a bare JSON endpoint) that never mount that element.
+// A page that does needs the real login form instead, the way nav_test.go and client_edit_test.go
+// both do.
 func LoginAs(baseURL string, user DemoUser) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		expires := cdp.TimeSinceEpoch(user.Cookie.Expires)

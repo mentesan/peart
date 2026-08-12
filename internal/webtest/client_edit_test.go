@@ -1,0 +1,101 @@
+package webtest
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/auth"
+)
+
+// TestEditClientOverBrowser is task 14.2's own required proof: PATCH /clients/{id} existed, tested,
+// since task 10.1, with nothing in the interface ever calling it. Edits the seeded "Acme" client's
+// own display name and notes in place, through the inline edit row client-list.js now renders, and
+// confirms the change lands in the same table without a page reload.
+//
+// Logs in through the real form, not LoginAs: clients.html mounts <peart-header-identity>, whose own
+// GET /auth/session call races LoginAs's CDP-injected cookie and loses on this page specifically --
+// no existing LoginAs-based test hits a header-identity page for the same reason. Real login has no
+// such race, the same reason nav_test.go's own TestNavCreateClientAndEngagementOverBrowser already
+// uses it to reach this exact page.
+func TestEditClientOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/clients.html"]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login): %v", err)
+	}
+
+	const newName = "Acme Consultoria Renomeada"
+	const newNotes = "Cliente reativado após revisão de contrato."
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`a[href="/clients.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible("peart-client-list table tbody tr button", chromedp.ByQuery),
+		chromedp.Click("peart-client-list table tbody tr button", chromedp.ByQuery),
+		chromedp.WaitVisible(`input[id="client-edit-display-name"]`, chromedp.ByQuery),
+		setInputValue(`input[id="client-edit-display-name"]`, newName),
+		setInputValue(`input[id="client-edit-notes"]`, newNotes),
+		// Not "peart-client-list form button[type=submit]": the create form's own submit button comes
+		// first in DOM order and would match instead of the edit row's own. Scoping through "table" is
+		// unambiguous: only the edit row's own form lives inside the table.
+		chromedp.Click(`peart-client-list table form button[type="submit"]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	// The edit row's own submit reloads the whole list (this._load()); polling its own text content
+	// waits for that round trip to finish, rather than assuming the click alone was enough.
+	if err := chromedp.Run(ctx,
+		chromedp.Poll(`document.querySelector("peart-client-list")?.textContent.includes(`+
+			"`"+newName+"`"+`)`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (poll for updated name): %v", err)
+	}
+
+	var tableHTML string
+	if err := chromedp.Run(ctx, chromedp.OuterHTML("peart-client-list", &tableHTML, chromedp.ByQuery)); err != nil {
+		t.Fatalf("chromedp.Run (read table): %v", err)
+	}
+	if !strings.Contains(tableHTML, newName) {
+		t.Errorf("client list does not show the edited display name %q:\n%s", newName, tableHTML)
+	}
+
+	// notes never renders in the table row itself, so the only way to prove it really reached
+	// PATCH /clients/{id} (not just display_name, which the table would show either way) is to read
+	// it back from the API directly.
+	var body string
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(
+			`fetch("/api/v1/clients", { credentials: "same-origin" }).then((r) => r.text())`,
+			&body,
+			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) },
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (fetch clients): %v", err)
+	}
+	if !strings.Contains(body, newNotes) {
+		t.Errorf("GET /clients does not contain the edited notes %q:\n%s", newNotes, body)
+	}
+	watcher.Assert(t)
+}
