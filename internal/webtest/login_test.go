@@ -107,10 +107,11 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
 	)
 
+	evidenceRoot := t.TempDir()
 	apiRouter := httpapi.NewRouter()
 	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
-	httpapi.RegisterEngagementRoutes(apiRouter, st, t.TempDir(), t.TempDir(), t.TempDir())
-	httpapi.RegisterFindingRoutes(apiRouter, st)
+	httpapi.RegisterEngagementRoutes(apiRouter, st, evidenceRoot, t.TempDir(), t.TempDir())
+	httpapi.RegisterFindingRoutes(apiRouter, st, evidenceRoot)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)

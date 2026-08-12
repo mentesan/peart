@@ -182,7 +182,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 	httpapi.RegisterHealthRoute(apiRouter)
 	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, cfg.EvidenceRoot, cfg.RenditionRoot, cfg.ReportRoot)
-	httpapi.RegisterFindingRoutes(apiRouter, st)
+	httpapi.RegisterFindingRoutes(apiRouter, st, cfg.EvidenceRoot)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)
 	httpapi.RegisterPublishRoutes(apiRouter, st, master, cfg.EvidenceRoot, cfg.RenditionRoot)
 	httpapi.RegisterRetestRoutes(apiRouter, st)

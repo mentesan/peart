@@ -160,6 +160,75 @@ func TestCreateFindingRejectsCVSSOnNonVulnerabilityClass(t *testing.T) {
 	}
 }
 
+// TestDeleteFindingRemovesIt is task 14.9's own HTTP-level happy path: DELETE /findings/{id} existed
+// in api/openapi.yaml since it was first written, never registered until this task.
+func TestDeleteFindingRemovesIt(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := adminActor()
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+
+	rec := doRequest(t, mux, http.MethodDelete, "/findings/"+f.ID, &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+f.ID, &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET after delete status = %d, want 404: the finding must actually be gone", rec.Code)
+	}
+}
+
+// TestDeleteFindingRefusedWhenPublished is the refusal task 14.9 exists to surface over HTTP:
+// CLAUDE.md invariant 8 forbids destroying a published finding_revision, enforced at the store
+// layer (internal/store/finding_test.go's own TestDeleteFindingRefusesPublished) and here mapped to
+// a clean 422 rather than the raw ON DELETE CASCADE consequence.
+func TestDeleteFindingRefusedWhenPublished(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+	doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+
+	rec = doRequest(t, mux, http.MethodDelete, "/findings/"+created.ID, &admin, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("DELETE status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	p := decodeBody[Problem](t, rec)
+	if len(p.Errors) != 1 || p.Errors[0].Field != "findingId" {
+		t.Fatalf("Errors = %+v, want one entry naming findingId", p.Errors)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID, &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Errorf("GET after a refused delete status = %d, want 200: the finding must still exist", rec.Code)
+	}
+}
+
+// TestDeleteFindingByIdentifierFromAnotherEngagementIsNotFound mirrors
+// TestUpdateFindingByIdentifierFromAnotherEngagementIsNotFound below: a pentester not a member of
+// the finding's own engagement must see 404, never 403 or a successful delete of something outside
+// its own scope -- the identifier alone must never be enough.
+func TestDeleteFindingByIdentifierFromAnotherEngagementIsNotFound(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	nonMember := pentesterActor(func(context.Context, string) (bool, error) { return false, nil })
+
+	rec := doRequest(t, mux, http.MethodDelete, "/findings/"+f.ID, &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
 // TestUpdateFindingNeverWipesDispositionOrMappings is the data-loss regression this task's own
 // design has to avoid: FindingInput's HTTP schema has no disposition or mappings fields at all
 // (they route through /findings/{id}/disposition and /mappings, neither built yet), so a naive

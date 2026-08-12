@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -825,6 +826,70 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 		return Finding{}, fmt.Errorf("store: update finding %s in engagement %s: %w", findingID, engagementID, err)
 	}
 	return f, nil
+}
+
+// ErrFindingPublished is DeleteFinding's own refusal: findingID has at least one finding_revision
+// row (published_revision_id is not null). finding_revision.finding_id is ON DELETE CASCADE, so
+// nothing at the schema level stops this from destroying a published revision -- CLAUDE.md
+// invariant 8 ("nenhum DELETE sobre finding_revision") is what this check exists to uphold instead.
+// A finding that has never been published has no finding_revision row to lose in the first place,
+// which is the only shape DeleteFinding ever actually reaches: this codebase has no unpublish
+// action, so published_revision_id, once set, is never cleared back to null.
+var ErrFindingPublished = errors.New("store: finding has been published and cannot be deleted")
+
+// DeleteFinding removes the finding identified by findingID, scoped to engagementID, together with
+// everything ON DELETE CASCADE already ties to it at the schema level: evidence, evidence
+// annotations, mappings, retests, the edit lock, and (only reachable when never published,
+// ErrFindingPublished otherwise) zero finding_revision rows. Evidence's own encrypted files on disk
+// are not part of that cascade -- SQLite has no idea root exists -- so this collects every
+// evidence_id and storage_path first, deletes the row inside the transaction, and only removes each
+// file after the transaction commits: a file removed before a commit that then rolled back would be
+// unrecoverable, while a file removed after a successful commit that fails to delete is merely an
+// orphan on disk, the same asymmetry DeleteEvidence's own doc comment already accepts.
+func (s *Store) DeleteFinding(ctx context.Context, engagementID, findingID, evidenceRoot string) error {
+	var files []string
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var publishedRevisionID sql.NullString
+		if err := tx.QueryRowContext(ctx,
+			`SELECT published_revision_id FROM finding WHERE id = ? AND engagement_id = ?`, findingID, engagementID,
+		).Scan(&publishedRevisionID); err != nil {
+			return wrapNotFound(err)
+		}
+		if publishedRevisionID.Valid {
+			return ErrFindingPublished
+		}
+
+		rows, err := tx.QueryContext(ctx, `SELECT storage_path FROM evidence WHERE finding_id = ?`, findingID)
+		if err != nil {
+			return fmt.Errorf("list evidence of finding %s: %w", findingID, err)
+		}
+		for rows.Next() {
+			var path string
+			if err := rows.Scan(&path); err != nil {
+				return errors.Join(fmt.Errorf("scan evidence of finding %s: %w", findingID, err), rows.Close())
+			}
+			files = append(files, path)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return fmt.Errorf("list evidence of finding %s: %w", findingID, err)
+		}
+
+		result, err := tx.ExecContext(ctx, `DELETE FROM finding WHERE id = ? AND engagement_id = ?`, findingID, engagementID)
+		if err != nil {
+			return fmt.Errorf("delete finding: %w", err)
+		}
+		return requireRowsAffected(result)
+	})
+	if err != nil {
+		return fmt.Errorf("store: delete finding %s in engagement %s: %w", findingID, engagementID, err)
+	}
+
+	for _, path := range files {
+		if err := os.Remove(evidenceFilePath(evidenceRoot, path)); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("store: delete finding %s in engagement %s: remove evidence file: %w", findingID, engagementID, err)
+		}
+	}
+	return nil
 }
 
 // SetSeverityAdjustment records a negotiated severity override for findingID, scoped to

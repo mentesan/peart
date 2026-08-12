@@ -72,7 +72,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	evidenceRoot, renditionRoot, reportRoot := t.TempDir(), t.TempDir(), t.TempDir()
 	r := NewRouter()
 	RegisterEngagementRoutes(r, st, evidenceRoot, renditionRoot, reportRoot)
-	RegisterFindingRoutes(r, st)
+	RegisterFindingRoutes(r, st, evidenceRoot)
 	RegisterFindingLockRoutes(r, st)
 	RegisterPublishRoutes(r, st, master, evidenceRoot, renditionRoot)
 	RegisterRetestRoutes(r, st)

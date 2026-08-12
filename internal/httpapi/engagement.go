@@ -93,6 +93,10 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return ValidationFailed("validation failed", []FieldError{
 			{Field: "userId", Code: "has_history", Message: "account still has history and cannot be deleted; deactivate it instead"},
 		})
+	case errors.Is(err, store.ErrFindingPublished):
+		return ValidationFailed("validation failed", []FieldError{
+			{Field: "findingId", Code: "published", Message: "finding has been published and cannot be deleted"},
+		})
 	default:
 		return InternalError(ctx, err)
 	}

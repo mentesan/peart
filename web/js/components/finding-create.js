@@ -3,6 +3,7 @@ import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { assetKindLabels, classLabels, severityLabels, testTypeLabels } from "../labels.js";
+import "./evidence-annotator.js";
 
 /**
  * PeartFindingCreate is task 11.1's own "criar um achado pela interface": POST
@@ -36,6 +37,27 @@ import { assetKindLabels, classLabels, severityLabels, testTypeLabels } from "..
  * screen. `?asset=` and `?test_case=` in the URL pre-select both fields -- coverage-matrix.js's own
  * "create a finding from this test case" action (also task 14.8) links here with both set, so the
  * pentester lands with the right context already chosen instead of picking it twice.
+ *
+ * Task 14.9 lets this form start from a pasted screenshot instead of a filled-in title, matching
+ * how the operator actually works ("às vezes começo pelo print"): pasting an image into the paste
+ * zone below, or leaving the title field with real text in it, creates the underlying finding
+ * (`_ensureDraftFinding`) the moment either happens -- whichever comes first, never demanding both
+ * before there is something to attach evidence to. Before that finding exists, the paste zone here
+ * mirrors evidence-annotator.js's own markup and paste handling verbatim (the same CSS class,
+ * `tabindex="0"`, `@paste`), just without a finding-id to upload against yet; once
+ * `_ensureDraftFinding` resolves, this element renders the real `<peart-evidence-annotator>` in its
+ * place, which takes over every later paste, its own undo stack (task 13.1) included. The library
+ * item picker only applies at creation time (createFinding's own library_item_id parameter copies
+ * its content in as a starting point) and this codebase has no route to apply one to a finding that
+ * already exists, so it is disabled, not hidden, once a draft exists -- a control that would
+ * silently do nothing is worse than one visibly turned off.
+ *
+ * "Cancel and delete everything" (`_cancelAndDeleteDraft`) only appears once a draft exists, and
+ * only deletes for real: DELETE /findings/{id} (also task 14.9) refuses outright once a finding is
+ * published, but a fresh draft never is, so the refusal never actually applies here -- the check
+ * exists in the store layer, not duplicated in this element. A draft still showing its own
+ * auto-generated placeholder title, with no evidence attached, is deleted on one click; anything
+ * more substantive asks for confirmation first, docs/prompts.md's own distinction for this task.
  */
 export class PeartFindingCreate extends BaseElement {
   static properties = {
@@ -57,6 +79,12 @@ export class PeartFindingCreate extends BaseElement {
     _creatingAsset: { state: true },
     _creating: { state: true },
     _error: { state: true },
+    _draftFindingId: { state: true },
+    _draftCreating: { state: true },
+    _pasteUploading: { state: true },
+    _pasteError: { state: true },
+    _deletingDraft: { state: true },
+    _deleteError: { state: true },
   };
 
   constructor() {
@@ -85,6 +113,15 @@ export class PeartFindingCreate extends BaseElement {
     this._creatingAsset = false;
     this._creating = false;
     this._error = "";
+    this._draftFindingId = "";
+    this._draftCreating = false;
+    /** @type {Promise<string> | null} not a reactive property: this is bookkeeping for
+     * _ensureDraftFinding's own de-duplication, never read by render(). */
+    this._draftCreatingPromise = null;
+    this._pasteUploading = false;
+    this._pasteError = "";
+    this._deletingDraft = false;
+    this._deleteError = "";
   }
 
   async connectedCallback() {
@@ -162,18 +199,123 @@ export class PeartFindingCreate extends BaseElement {
     this._error = "";
     this._creating = true;
     try {
-      const finding = await api.createFinding(
-        this.engagementId,
-        {
-          asset_id: this._assetId, title: this._title, severity: this._severity, class: this._findingClass,
-          origin_test_case_id: this._originTestCaseId || undefined,
-        },
-        this._libraryItemId || undefined,
-      );
+      const input = {
+        asset_id: this._assetId, title: this._title, severity: this._severity, class: this._findingClass,
+        origin_test_case_id: this._originTestCaseId || undefined,
+      };
+      // Finalizes a draft already created by an earlier paste or title blur (_ensureDraftFinding)
+      // instead of creating a second finding: whichever field values the pentester landed on here
+      // are the ones that count, draft or not.
+      const finding = this._draftFindingId
+        ? await api.updateFinding(this._draftFindingId, input)
+        : await api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
       window.location.href = `/finding.html?id=${encodeURIComponent(finding.id)}`;
     } catch (err) {
       this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
       this._creating = false;
+    }
+  }
+
+  /** Creates the underlying finding on first real input (a pasted screenshot or a typed title,
+   * whichever comes first), idempotently: a second caller while one is already in flight -- title
+   * blur and an immediate paste can land close enough together to overlap, since blur fires this
+   * without awaiting it -- shares the same in-flight promise instead of racing a second POST, and a
+   * caller after one already succeeded just gets the same id back.
+   * @returns {Promise<string>} the draft finding's own id, or "" if creation failed */
+  _ensureDraftFinding() {
+    if (this._draftFindingId) return Promise.resolve(this._draftFindingId);
+    if (this._draftCreatingPromise) return this._draftCreatingPromise;
+
+    this._draftCreatingPromise = (async () => {
+      this._draftCreating = true;
+      try {
+        const finding = await api.createFinding(
+          this.engagementId,
+          {
+            asset_id: this._assetId, title: this._title.trim() || this.t("findingCreate.untitledPlaceholder"),
+            severity: this._severity, class: this._findingClass,
+            origin_test_case_id: this._originTestCaseId || undefined,
+          },
+          this._libraryItemId || undefined,
+        );
+        this._draftFindingId = finding.id;
+        if (!this._title.trim()) this._title = finding.title;
+      } catch (err) {
+        this._pasteError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      } finally {
+        this._draftCreating = false;
+        this._draftCreatingPromise = null;
+      }
+      return this._draftFindingId;
+    })();
+    return this._draftCreatingPromise;
+  }
+
+  _onTitleBlur() {
+    if (this._title.trim() && !this._draftFindingId) {
+      this._ensureDraftFinding();
+    }
+  }
+
+  /** Mirrors evidence-annotator.js's own _handlePaste, with one difference: this runs before any
+   * finding-id exists, so the first image ever pasted here also has to create the finding it will
+   * attach to. Once _ensureDraftFinding resolves, render() switches to the real
+   * <peart-evidence-annotator>, which lists this same upload back (GET /findings/{id}/evidence) the
+   * moment it mounts -- nothing here duplicates that list itself.
+   * @param {ClipboardEvent} event */
+  async _handlePrePaste(event) {
+    const items = event.clipboardData ? Array.from(event.clipboardData.items) : [];
+    const imageItem = items.find((item) => item.type.startsWith("image/"));
+    if (!imageItem) return;
+    event.preventDefault();
+    const file = imageItem.getAsFile();
+    if (!file) return;
+
+    this._pasteUploading = true;
+    this._pasteError = "";
+    try {
+      const findingId = await this._ensureDraftFinding();
+      if (!findingId) return;
+      await api.uploadEvidence(findingId, file);
+    } catch (err) {
+      this._pasteError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._pasteUploading = false;
+    }
+  }
+
+  /** "Cancelar e apagar tudo" (docs/prompts.md task 14.9): a draft still at its own untouched
+   * placeholder title, with no evidence attached, is deleted on one click; anything more real asks
+   * for confirmation first, the same window.confirm() gate engagement-detail.js's own _deleteAsset
+   * already uses for a destructive action with no undo. */
+  async _cancelAndDeleteDraft() {
+    if (!this._draftFindingId) return;
+
+    const untouchedTitle = !this._title.trim() || this._title === this.t("findingCreate.untitledPlaceholder");
+    let hasContent = !untouchedTitle;
+    if (!hasContent) {
+      try {
+        hasContent = (await api.listEvidence(this._draftFindingId)).length > 0;
+      } catch {
+        hasContent = true; // Unknown state: err on the side of asking before destroying anything.
+      }
+    }
+    if (hasContent && !window.confirm(this.t("findingCreate.cancelConfirm"))) return;
+
+    this._deletingDraft = true;
+    this._deleteError = "";
+    try {
+      await api.deleteFinding(this._draftFindingId);
+      this._draftFindingId = "";
+      this._title = "";
+      this._severity = "medium";
+      this._findingClass = "vulnerability";
+      this._libraryItemId = "";
+      this._originTestCaseId = "";
+    } catch (err) {
+      this._deleteError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._deletingDraft = false;
     }
   }
 
@@ -305,8 +447,10 @@ export class PeartFindingCreate extends BaseElement {
             id="finding-title" name="title" type="text" required
             .value=${this._title}
             @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
+            @blur=${this._onTitleBlur}
           >
         </div>
+        ${this._renderEvidenceArea()}
         <div class="peart-field">
           <label for="finding-severity">${this.t("field.severity")}</label>
           <select
@@ -335,6 +479,7 @@ export class PeartFindingCreate extends BaseElement {
           <label for="finding-library-item">${this.t("findingCreate.libraryItemLabel")}</label>
           <select
             id="finding-library-item" name="library_item_id"
+            ?disabled=${!!this._draftFindingId}
             @change=${(/** @type {Event} */ e) => {
               this._libraryItemId = /** @type {HTMLSelectElement} */ (e.target).value;
             }}
@@ -342,6 +487,7 @@ export class PeartFindingCreate extends BaseElement {
             <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
             ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
           </select>
+          ${this._draftFindingId ? html`<p class="peart-field-hint">${this.t("findingCreate.libraryItemLockedHint")}</p>` : ""}
         </div>
         ${this._testCases.length > 0
           ? html`
@@ -361,10 +507,41 @@ export class PeartFindingCreate extends BaseElement {
               </div>
             `
           : ""}
+        ${this._deleteError ? html`<p class="peart-setup-error">${this._deleteError}</p>` : ""}
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
           ${this.t("findingCreate.createButton")}
         </button>
+        ${this._draftFindingId
+          ? html`
+              <button
+                class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
+                ?disabled=${this._deletingDraft}
+                @click=${this._cancelAndDeleteDraft}
+              >
+                ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
+              </button>
+            `
+          : ""}
       </form>
+    `;
+  }
+
+  /** Before a draft finding exists, a paste zone identical in shape to evidence-annotator.js's own
+   * (same class, tabindex, @paste) but with nowhere yet to upload to except through
+   * _ensureDraftFinding; once one exists, the real component takes over, undo stack and all. */
+  _renderEvidenceArea() {
+    if (this._draftFindingId) {
+      return html`<peart-evidence-annotator finding-id=${this._draftFindingId}></peart-evidence-annotator>`;
+    }
+    return html`
+      <div
+        class="peart-evidence-paste-zone"
+        tabindex="0"
+        @paste=${this._handlePrePaste}
+      >
+        ${this._pasteUploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
+      </div>
+      ${this._pasteError ? html`<p class="peart-field-error">${this._pasteError}</p>` : ""}
     `;
   }
 }

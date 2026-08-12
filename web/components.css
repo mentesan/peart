@@ -273,6 +273,11 @@
   font-weight: 600;
 }
 
+.peart-field-hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
 .peart-finding-actions {
   display: flex;
   gap: var(--space-3);

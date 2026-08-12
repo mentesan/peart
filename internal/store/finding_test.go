@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -117,6 +119,101 @@ func TestFindingCRUD(t *testing.T) {
 	}
 	if len(updated.Mappings) != 0 {
 		t.Errorf("UpdateFinding mappings = %v, want empty: the input supplied none, replacing the old set", updated.Mappings)
+	}
+}
+
+// TestDeleteFindingRemovesRowAndEvidenceFile is task 14.9's own happy path: an unpublished finding,
+// with a real piece of evidence attached, is removed completely -- the finding row, every row the
+// schema's own ON DELETE CASCADE ties to it, and the evidence's encrypted file on disk, which
+// nothing in SQLite knows to remove on its own.
+func TestDeleteFindingRemovesRowAndEvidenceFile(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+	master := mustGenerateMaster(t)
+	root := t.TempDir()
+
+	ev, err := s.CreateEvidence(ctx, e.ID, f.ID, mustIngestPNG(t, 4, 4), "a.png", "", nil, master, root)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+	evidenceFullPath := filepath.Join(root, ev.StoragePath)
+	if _, err := os.Stat(evidenceFullPath); err != nil {
+		t.Fatalf("test setup broken: evidence file does not exist at %s: %v", evidenceFullPath, err)
+	}
+
+	if err := s.DeleteFinding(ctx, e.ID, f.ID, root); err != nil {
+		t.Fatalf("DeleteFinding: %v", err)
+	}
+
+	if _, err := s.GetFinding(ctx, e.ID, f.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetFinding after delete = %v, want ErrNotFound", err)
+	}
+	var evidenceCount int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM evidence WHERE id = ?`, ev.ID).Scan(&evidenceCount); err != nil {
+		t.Fatalf("count evidence: %v", err)
+	}
+	if evidenceCount != 0 {
+		t.Errorf("evidence row count after delete = %d, want 0 (ON DELETE CASCADE)", evidenceCount)
+	}
+	if _, err := os.Stat(evidenceFullPath); !os.IsNotExist(err) {
+		t.Errorf("evidence file still exists at %s after DeleteFinding: %v", evidenceFullPath, err)
+	}
+}
+
+// TestDeleteFindingRefusesPublished guards CLAUDE.md invariant 8 ("nenhum DELETE sobre
+// finding_revision"): finding_revision.finding_id is ON DELETE CASCADE, so nothing at the schema
+// level stops a finding delete from destroying a published revision except this check. The finding
+// and its revision must both survive the refused attempt untouched.
+func TestDeleteFindingRefusesPublished(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	if _, err := s.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	err := s.DeleteFinding(ctx, e.ID, f.ID, t.TempDir())
+	if !errors.Is(err, ErrFindingPublished) {
+		t.Fatalf("DeleteFinding error = %v, want ErrFindingPublished", err)
+	}
+
+	if _, err := s.GetFinding(ctx, e.ID, f.ID); err != nil {
+		t.Errorf("GetFinding after a refused delete: %v, want the finding to still exist", err)
+	}
+	var revisionCount int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM finding_revision WHERE finding_id = ?`, f.ID).Scan(&revisionCount); err != nil {
+		t.Fatalf("count finding_revision: %v", err)
+	}
+	if revisionCount != 1 {
+		t.Errorf("finding_revision row count after a refused delete = %d, want 1", revisionCount)
+	}
+}
+
+// TestDeleteFindingNotFound covers a bare not-found and a cross-engagement id, the same pairing
+// GetFinding's own scope tests already establish for this table.
+func TestDeleteFindingNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	if err := s.DeleteFinding(ctx, e.ID, "does-not-exist", t.TempDir()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("DeleteFinding (unknown id) error = %v, want ErrNotFound", err)
+	}
+
+	otherEngagement := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, otherEngagement.ID)
+	f := mustCreateFinding(t, s, otherEngagement.ID, a.ID)
+	if err := s.DeleteFinding(ctx, e.ID, f.ID, t.TempDir()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("DeleteFinding (wrong engagement) error = %v, want ErrNotFound", err)
 	}
 }
 

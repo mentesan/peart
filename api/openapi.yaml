@@ -1412,9 +1412,17 @@ paths:
     delete:
       tags: [findings]
       summary: Delete a finding
-      description: Cascades to revisions, retests, evidence, mappings and chain steps.
+      description: |
+        Refused with 422 once the finding has been published (has a published_revision_id):
+        finding_revision is immutable, never deleted, so a finding that has one is refused outright
+        rather than cascading through it. A finding that has never been published has no
+        finding_revision row to lose, and is removed together with its own retests, evidence
+        (including the encrypted files on disk, not only the database rows), mappings and chain
+        steps.
       responses:
         "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /findings/{findingId}/lock:
     parameters:

@@ -1289,8 +1289,12 @@ export function updateFinding(findingId, input) {
   return request("PATCH", `/findings/${seg(findingId)}`, { body: input });
 }
 
-/** Cascades to revisions, retests, evidence, mappings and chain steps.
- * @param {string} findingId @returns {Promise<void>} */
+/**
+ * Refused once the finding has been published: finding_revision is never deleted, so a published
+ * finding has to stay. A finding that was never published is removed together with its own
+ * retests, evidence (files included, not only rows), mappings and chain steps.
+ * @param {string} findingId @returns {Promise<void>}
+ */
 export function deleteFinding(findingId) {
   return request("DELETE", `/findings/${seg(findingId)}`);
 }

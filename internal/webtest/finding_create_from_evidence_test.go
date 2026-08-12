@@ -1,0 +1,139 @@
+package webtest
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/runtime"
+	"github.com/chromedp/chromedp"
+)
+
+// TestCreateFindingStartingFromPastedEvidenceOverBrowser is task 14.9's own end-to-end proof: a
+// screenshot pasted before any title is typed creates the underlying finding by itself
+// (_ensureDraftFinding), attaches the pasted image to it, and lets the pentester finish the rest of
+// the form -- title included -- afterward, exactly the "às vezes começo pelo print" workflow this
+// task exists for.
+func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		// pasteScreenshotExpr's own wait is satisfied by the first .peart-evidence-item anywhere on
+		// the page; this element's own "Cancel and delete everything" button only ever renders once
+		// _draftFindingId is actually set, so waiting for it too closes the gap between "an item
+		// appeared" and "the draft finding this form will submit against really exists."
+		chromedp.WaitVisible(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (paste before any title): %v", err)
+	}
+
+	var titleValue string
+	if err := chromedp.Run(ctx,
+		chromedp.Value(`input[name="title"]`, &titleValue, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read title): %v", err)
+	}
+	if titleValue == "" {
+		t.Fatal("title input is empty after pasting: the draft's own placeholder title should have been copied back")
+	}
+
+	const realTitle = "Reflected XSS in the search box"
+	var finalURL string
+	if err := chromedp.Run(ctx,
+		setInputValue(`input[name="title"]`, realTitle),
+		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-editor .peart-finding-header", chromedp.ByQuery),
+		chromedp.Location(&finalURL),
+	); err != nil {
+		t.Fatalf("chromedp.Run (finish and submit): %v", err)
+	}
+	if !strings.Contains(finalURL, "/finding.html?id=") {
+		t.Fatalf("final URL = %q, want a redirect to finding.html?id=...", finalURL)
+	}
+
+	var headerText string
+	if err := chromedp.Run(ctx, chromedp.Text(".peart-finding-header", &headerText, chromedp.ByQuery)); err != nil {
+		t.Fatalf("chromedp.Run (read finding header): %v", err)
+	}
+	if !strings.Contains(headerText, realTitle) {
+		t.Errorf("finding header = %q, want it to contain the final title %q", headerText, realTitle)
+	}
+
+	var evidenceItemCount int
+	if err := chromedp.Run(ctx,
+		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-item").length`, &evidenceItemCount),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read evidence list): %v", err)
+	}
+	if evidenceItemCount != 1 {
+		t.Errorf("evidence item count on the finished finding = %d, want 1 (the screenshot pasted before the title existed)", evidenceItemCount)
+	}
+
+	watcher.Assert(t)
+}
+
+// TestCancelDeletesDraftFindingOverBrowser is task 14.9's own required proof for the other half:
+// "Cancelar e apagar tudo" removes a draft finding for real, evidence included, once the pentester
+// confirms (window.confirm, patched to auto-accept -- the same pattern
+// TestEngagementDetailAssetCreateEditDeleteOverBrowser already uses for a destructive action with
+// no undo).
+func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var rowCountBefore int
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &rowCountBefore),
+		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		chromedp.Click(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+		// The draft's own paste zone reappears once the delete completes and this element resets
+		// back to its pristine, no-draft state -- the same signal used to know the round trip
+		// finished, rather than a fixed sleep.
+		chromedp.Poll(`document.querySelector("peart-finding-create .peart-evidence-paste-zone") !== null`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	var rowCountAfter int
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &rowCountAfter),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read row count after cancel): %v", err)
+	}
+	if rowCountAfter != rowCountBefore {
+		t.Errorf("findings list row count after cancel = %d, want %d (unchanged): the draft must not survive as a stray row", rowCountAfter, rowCountBefore)
+	}
+
+	watcher.Assert(t)
+}

@@ -28,11 +28,16 @@ import (
 // findingPatch still carries both fields over from the current record unchanged, on purpose --
 // PATCH /findings/{findingId} has no way to touch either, only these dedicated routes do, the same
 // separation disposition already has from the ordinary working-copy edit.
-func RegisterFindingRoutes(r *Router, st *store.Store) {
+// evidenceRoot is passed only for DELETE /findings/{findingId} (task 14.9): deleting a finding
+// cascades to its evidence rows at the schema level, but the encrypted files those rows point to
+// live on disk, outside anything SQLite's own ON DELETE CASCADE can reach -- store.DeleteFinding's
+// own doc comment explains why removing them is a second step, after the transaction commits.
+func RegisterFindingRoutes(r *Router, st *store.Store, evidenceRoot string) {
 	r.HandleFunc("GET /engagements/{engagementId}/findings", Authenticated(), listFindingsHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/findings", Authenticated(), createFindingHandler(st))
 	r.HandleFunc("GET /findings/{findingId}", Authenticated(), getFindingHandler(st))
 	r.HandleFunc("PATCH /findings/{findingId}", Authenticated(), updateFindingHandler(st))
+	r.HandleFunc("DELETE /findings/{findingId}", Authenticated(), deleteFindingHandler(st, evidenceRoot))
 	r.HandleFunc("PUT /findings/{findingId}/severity-adjustment", Authenticated(), setSeverityAdjustmentHandler(st))
 	r.HandleFunc("DELETE /findings/{findingId}/severity-adjustment", Authenticated(), clearSeverityAdjustmentHandler(st))
 	r.HandleFunc("PUT /findings/{findingId}/mappings", Authenticated(), setFindingMappingsHandler(st))
@@ -644,6 +649,34 @@ func updateFindingHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+// deleteFindingHandler is task 14.9's DELETE /findings/{findingId}: declared in api/openapi.yaml
+// since it was first written ("Cascades to revisions, retests, evidence, mappings and chain
+// steps"), never registered until this task. Refused with a clean 422 once
+// store.ErrFindingPublished fires -- a finding with a published revision would otherwise cascade
+// straight through it, which CLAUDE.md invariant 8 never allows.
+func deleteFindingHandler(st *store.Store, evidenceRoot string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		findingID := r.PathValue("findingId")
+		current, err := requireFinding(r.Context(), st, actor, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		if err := st.DeleteFinding(r.Context(), current.EngagementID, findingID, evidenceRoot); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
