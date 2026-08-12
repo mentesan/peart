@@ -61,7 +61,7 @@ func decodeJSON(r *http.Request, v any) error {
 }
 
 // storeErrorProblem turns an internal/store error into the Problem a handler returns: ErrNotFound
-// becomes 404, the two documented conflict sentinels become 409, and everything else -- a real
+// becomes 404, every documented conflict sentinel below becomes 409, and everything else -- a real
 // database failure -- goes through InternalError so its text never reaches the response body.
 func storeErrorProblem(ctx context.Context, err error) Problem {
 	switch {
@@ -79,6 +79,8 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("a report profile with this name already exists")
 	case errors.Is(err, store.ErrReportProfileInUse):
 		return Conflict("report profile is assigned as an engagement's portal profile")
+	case errors.Is(err, store.ErrFrameworkIdentityConflict):
+		return Conflict("a framework with this family, version and locale already exists")
 	default:
 		return InternalError(ctx, err)
 	}

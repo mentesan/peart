@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
@@ -42,6 +43,29 @@ func newTestStore(t *testing.T) *store.Store {
 	return store.New(db)
 }
 
+// testBundledCatalogueFS is a minimal fstest.MapFS standing in for catalogs.FS: one small,
+// framework.Import-valid catalogue, its own family ("bundled-test") deliberately distinct from
+// validCatalogueYAML's own ("import-test") so a test exercising both POST /frameworks/import and
+// POST /frameworks/bundled in the same run can never collide on identity.
+var testBundledCatalogueFS = fstest.MapFS{
+	"bundled-test.yaml": &fstest.MapFile{Data: []byte(`
+schema: peart.framework/v1
+family: bundled-test
+version: "1.0"
+locale: en
+name: Bundled Test Catalogue
+source:
+  license: Apache-2.0
+  attribution: Original work, not derived from any third party methodology.
+categories:
+  - code: CAT1
+    name: Category One
+    tests:
+      - code: T1
+        title: First test
+`)},
+}
+
 func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	t.Helper()
 	master := mustGenerateMaster(t)
@@ -53,7 +77,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	RegisterPublishRoutes(r, st, master, evidenceRoot, renditionRoot)
 	RegisterRetestRoutes(r, st)
 	RegisterCoverageRoutes(r, st)
-	RegisterFrameworkRoutes(r, st)
+	RegisterFrameworkRoutes(r, st, testBundledCatalogueFS)
 	RegisterEvidenceRoutes(r, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
 	RegisterUserRoutes(r, st)
 	RegisterUserAvatarRoutes(r, st, t.TempDir(), evidence.DefaultLimits)

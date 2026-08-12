@@ -447,6 +447,17 @@ export async function collectAllPages(pager) {
  */
 
 /**
+ * @typedef {Object} BundledCatalogue
+ * @property {string} family
+ * @property {string} version
+ * @property {string} locale
+ * @property {string} name
+ * @property {string} [description]
+ * @property {string} [license]
+ * @property {string} [attribution]
+ */
+
+/**
  * @typedef {Object} TestCase
  * @property {string} id
  * @property {string} framework_id
@@ -1129,6 +1140,24 @@ export function listFrameworks(filters) {
  */
 export function importFramework(catalogueYaml) {
   return request("POST", "/frameworks/import", { raw: { contentType: "application/yaml", data: catalogueYaml } });
+}
+
+/**
+ * Lists the catalogues catalogs/ ships, embedded in the binary itself (task 12.2): unlike
+ * importFramework, there is no file to find and upload first. Requires the admin role.
+ * @returns {Promise<BundledCatalogue[]>}
+ */
+export function listBundledCatalogues() {
+  return request("GET", "/frameworks/bundled");
+}
+
+/**
+ * Imports the bundled catalogue matching input's own family, version and locale. Requires the
+ * admin role.
+ * @param {{family: string, version: string, locale: string}} input @returns {Promise<Framework>}
+ */
+export function importBundledCatalogue(input) {
+  return request("POST", "/frameworks/bundled", { body: input });
 }
 
 /**

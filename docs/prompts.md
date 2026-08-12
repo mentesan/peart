@@ -1577,6 +1577,35 @@ compartilhar código)
 > (`GET`/`PUT /engagements/{id}/members`), purga (`POST /engagements/{id}/purge`), achados em cadeia
 > e qualquer geração ou listagem de relatório gerado.
 
+### 12.2 Catálogo de metodologia empacotado com a instalação
+
+Contexto: `catalogs/` (os três arquivos `.yaml` e `LICENSE-CATALOGS`, já existentes), `locales/embed.go`
+(padrão de pacote embutido, como referência), `internal/httpapi/framework.go`, `internal/store/framework.go`,
+`web/js/api.js`, `web/js/components/framework-list.js`, `cmd/peart/serve.go`
+
+> Tarefa 12.2 do plano. `catalogs/peart-web-baseline-1.0-en.yaml`, `catalogs/owasp-wstg-4.2-en.yaml`
+> e `catalogs/owasp-asvs-5.0.0-en.yaml` já existem, já convertidos, já testados
+> (`internal/framework/import_test.go` importa os três a cada `make check`) -- não precisam de
+> conversão nova nem de busca em rede alguma, `docs/framework-format.md` seção 1 já proíbe isso.
+> Faltam alcançáveis: `Dockerfile` só copia os binários compilados e diretórios de dado vazios para
+> o estágio final, nunca `catalogs/`, então uma instalação Docker não tem como ler esses arquivos por
+> caminho de disco algum, o que `cmd/peart seed -catalog` ainda faz. Crie um pacote novo `catalogs`
+> na raiz do repositório com `//go:embed *.yaml`, no mesmo padrão de `locales/embed.go`. Adicione
+> `GET /frameworks/bundled` (lista família/versão/locale/nome/descrição/licença/atribuição de cada
+> arquivo, via `framework.Import`, sem gravar nada) e `POST /frameworks/bundled` (recebe
+> família+versão+locale, importa o arquivo correspondente exatamente como `POST /frameworks/import`
+> já faz, `CreateFramework(ctx, cat, true)` -- `isSeed: true`, "catálogo que veio com a instalação",
+> o mesmo sentido que `cmd/peart seed` já dá a essa flag). `RegisterFrameworkRoutes` ganha um
+> parâmetro `fs.FS` para isso, injetado como `web.FS`/`locales.FS` já são em
+> `RegisterWebUIRoutes`, nunca importado direto -- todo call site precisa do ajuste, inclusive os de
+> teste, cada um com seu próprio catálogo mínimo de fixture. `web/js/components/framework-list.js`
+> ganha uma seção nova, visível só para admin, listando os catálogos empacotados com um botão
+> "Importar" cada, antes do formulário de upload já existente, que continua funcionando sem mudança
+> nenhuma. Confira `storeErrorProblem` (`internal/httpapi/engagement.go`): se
+> `store.ErrFrameworkIdentityConflict` não estiver mapeado para 409 ali, reimportar a mesma
+> identidade duas vezes cai no `default` e vira 500 -- corrija isso também, já que afeta as duas
+> rotas de importação por igual.
+
 ---
 
 ## Quando o agente propuser algo diferente do plano

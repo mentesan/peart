@@ -352,6 +352,7 @@ comparado com o logo de cliente, que tem o fluxo completo (upload, leitura, remo
 | # | Tarefa | Saída | Critério de aceite |
 |---|---|---|---|
 | 12.1 | Detalhe e edição do engajamento, gestão de ativos | `web/engagement.html` (novo), componente novo de detalhe, `web/js/components/engagement-panel.js`, `web/js/labels.js` | Título, status, datas, fuso, locale do relatório, escopo e metodologia editáveis pela interface; ativos criados, editados e removidos a partir do engajamento, não apenas ao criar um achado |
+| 12.2 | Catálogo de metodologia empacotado com a instalação | `catalogs/` (novo pacote Go embutido), `internal/httpapi/framework.go`, `web/js/components/framework-list.js` | `catalogs/*.yaml` (semente original mais WSTG e ASVS derivados, já existentes no repositório) embutidos no binário e importáveis com um clique pela tela de Metodologias, sem exigir acesso a shell ou ao código-fonte |
 
 A Fase 12 existe por uma auditoria do próprio operador, testando o painel construído na Fase 11 com
 uma conta real: criar cliente e engajamento funciona, atribuir responsável e vincular metodologia
@@ -373,6 +374,25 @@ separada, porque nenhuma tela em lugar nenhum os alcança hoje: `GET`/`PUT /enga
 tem como ganhar acesso a engajamento nenhum pela interface), `POST /engagements/{id}/purge`, achados
 em cadeia (`attack_chain`) e geração/listagem de relatório gerado (`generateReport`,
 `listGeneratedReports`). O último é o mais grave: uma ferramenta de relatório de pentest sem botão
+nenhum para gerar um relatório pela interface é uma lacuna que merece sua própria fase, não um item
+a mais dentro desta.
+
+A 12.2 nasceu da mesma conversa, de uma pergunta direta: "já existe uma metodologia de teste? vamos
+disponibilizá-la já na instalação?" `docs/framework-format.md` (seções 6 a 8) já projetava a resposta
+inteira havia tempo -- um catálogo semente original sob Apache-2.0 mais catálogos derivados do WSTG e
+do ASVS oficiais, cada um com `source.license`/`source.attribution` e `catalogs/LICENSE-CATALOGS`
+declarando a atribuição exigida pela CC BY-SA 4.0 -- e os três arquivos já existiam, convertidos e
+testados (`internal/framework/import_test.go` já importa os três a cada `make check`), só nunca
+tinham ficado alcançáveis por uma instalação real: `cmd/peart seed` lê `catalogs/` do disco por um
+caminho relativo, o que só funciona rodando de dentro do repositório clonado, e o estágio final do
+`Dockerfile` nunca copia esse diretório para a imagem -- uma instalação Docker, o caminho suportado
+principal, não tinha absolutamente nenhum jeito de alcançá-los. Embutir `catalogs/*.yaml` no próprio
+binário, o mesmo padrão que `locales/`, `migrations/` e `web/` já usam para seus próprios arquivos, é
+o que resolve isso para qualquer forma de instalação de uma vez. Escrever ao migrar a suíte de testes
+de `POST /frameworks/bundled` uma segunda vez também revelou um bug real e pré-existente em
+`POST /frameworks/import`: reimportar a mesma identidade (`family`+`version`+`locale`) devolvia 500
+em vez de 409, porque `storeErrorProblem` nunca mapeava `store.ErrFrameworkIdentityConflict` -- corrigido
+no mesmo commit, já que a função é compartilhada pelas duas rotas.
 nenhum para gerar um relatório pela interface é uma lacuna que merece sua própria fase, não um item
 a mais dentro desta.
 

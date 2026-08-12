@@ -338,6 +338,121 @@ func TestImportFrameworkRejectsUnknownField(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Bundled catalogues (task 12.2)
+// ---------------------------------------------------------------------------------------------
+
+func TestListBundledCataloguesReturnsTheFixture(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/frameworks/bundled", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	items := decodeBody[[]bundledCatalogueResponse](t, rec)
+	if len(items) != 1 {
+		t.Fatalf("items = %+v, want exactly the one file testBundledCatalogueFS carries", items)
+	}
+	got := items[0]
+	if got.Family != "bundled-test" || got.Version != "1.0" || got.Locale != "en" {
+		t.Errorf("got = %+v", got)
+	}
+	if got.Name != "Bundled Test Catalogue" {
+		t.Errorf("Name = %q, want the fixture's own name", got.Name)
+	}
+	if got.License != "Apache-2.0" {
+		t.Errorf("License = %q, want Apache-2.0", got.License)
+	}
+}
+
+func TestListBundledCataloguesRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodGet, "/frameworks/bundled", &pentester, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestImportBundledCatalogueCreatesFrameworkMarkedSeed(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/bundled", &admin, importBundledCatalogueBody{
+		Family: "bundled-test", Version: "1.0", Locale: "en",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[frameworkResponse](t, rec)
+	if got.Name != "Bundled Test Catalogue" {
+		t.Fatalf("got = %+v", got)
+	}
+	if !got.IsSeed {
+		t.Error("IsSeed = false, want true: a bundled catalogue is shipped with the installation")
+	}
+
+	// It shows up in the installation's own roster afterward, the same as any other import.
+	listRec := doRequest(t, mux, http.MethodGet, "/frameworks", &admin, nil)
+	page := decodeBody[Page[frameworkResponse]](t, listRec)
+	found := false
+	for _, fw := range page.Items {
+		if fw.ID == got.ID {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("GET /frameworks does not include the bundled import")
+	}
+}
+
+func TestImportBundledCatalogueUnknownIdentityReturnsValidationError(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/bundled", &admin, importBundledCatalogueBody{
+		Family: "no-such-family", Version: "9.9", Locale: "en",
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestImportBundledCatalogueRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/bundled", &pentester, importBundledCatalogueBody{
+		Family: "bundled-test", Version: "1.0", Locale: "en",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+}
+
+func TestImportBundledCatalogueTwiceConflicts(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	body := importBundledCatalogueBody{Family: "bundled-test", Version: "1.0", Locale: "en"}
+	first := doRequest(t, mux, http.MethodPost, "/frameworks/bundled", &admin, body)
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first import status = %d, body = %s", first.Code, first.Body.String())
+	}
+	second := doRequest(t, mux, http.MethodPost, "/frameworks/bundled", &admin, body)
+	if second.Code != http.StatusConflict {
+		t.Fatalf("second import status = %d, want 409, body = %s", second.Code, second.Body.String())
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
 // Export a framework as a catalogue file
 // ---------------------------------------------------------------------------------------------
 

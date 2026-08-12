@@ -82,7 +82,12 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="catalogue"]`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`input[name="catalogue"]`, []string{catalogueFile}, chromedp.ByQuery),
 		chromedp.Click(`peart-framework-list button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible("peart-framework-list table", chromedp.ByQuery),
+		// task 12.2's own bundled-catalogues section renders a <table> unconditionally once any
+		// admin session loads the page, before this upload ever happens -- WaitVisible on "table"
+		// alone is vacuously true against that one, the same class of bug library_test.go's own
+		// comment already documents for a create-then-reload race. Polling for the uploaded
+		// catalogue's own name is what actually waits for this specific import to land.
+		chromedp.Poll(`document.querySelector("peart-framework-list")?.textContent.includes("Test Catalogue")`, nil),
 		chromedp.OuterHTML("peart-framework-list", &frameworkListHTML, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (import catalogue): %v", err)

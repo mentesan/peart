@@ -3,8 +3,10 @@ package httpapi
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
+	"sort"
 
 	"github.com/mentesan/peart/internal/framework"
 	"github.com/mentesan/peart/internal/store"
@@ -18,11 +20,22 @@ import (
 // description on POST /frameworks/import ("Requires the admin role") and PUT
 // /engagements/{id}/members' identical stance on replacing an engagement's own installation-wide
 // assignment list.
-func RegisterFrameworkRoutes(r *Router, st *store.Store) {
+//
+// catalogFS is catalogs.FS in production (cmd/peart/serve.go), injected rather than imported
+// directly the same way web.FS and locales.FS are threaded into internal/httpapi.RegisterWebUIRoutes
+// elsewhere: this package stays decoupled from any one embedded-asset package, and a test can
+// substitute a small fstest.MapFS instead of parsing the real, multi-hundred-test-case shipped
+// catalogues on every run. GET/POST /frameworks/bundled (task 12.2) are what let an administrator
+// import one of the catalogues catalogs/ ships without needing shell access to read the file some
+// other way -- the Dockerfile's own final stage never copies that source directory into the image,
+// so a real installation has no other path to it at all.
+func RegisterFrameworkRoutes(r *Router, st *store.Store, catalogFS fs.FS) {
 	r.HandleFunc("GET /engagements/{engagementId}/frameworks", Authenticated(), listEngagementFrameworksHandler(st))
 	r.HandleFunc("PUT /engagements/{engagementId}/frameworks", AdminOnly(), replaceEngagementFrameworksHandler(st))
 	r.HandleFunc("GET /frameworks", Authenticated(), listFrameworksHandler(st))
 	r.HandleFunc("POST /frameworks/import", AdminOnly(), importFrameworkHandler(st))
+	r.HandleFunc("GET /frameworks/bundled", AdminOnly(), listBundledCataloguesHandler(catalogFS))
+	r.HandleFunc("POST /frameworks/bundled", AdminOnly(), importBundledCatalogueHandler(st, catalogFS))
 	r.HandleFunc("GET /frameworks/{frameworkId}/export", Authenticated(), exportFrameworkHandler(st))
 	r.HandleFunc("GET /frameworks/{frameworkId}/test-cases", Authenticated(), listTestCasesHandler(st))
 }
@@ -177,6 +190,144 @@ func importFrameworkHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusCreated, newFrameworkResponse(fw))
+	}
+}
+
+// bundledCatalogueResponse describes one catalogue file catalogFS carries, parsed but not yet
+// imported: enough for methodologies.html to show what it is and let an administrator decide
+// whether to import it, and enough to name which one a follow-up POST /frameworks/bundled means.
+type bundledCatalogueResponse struct {
+	Family      string `json:"family"`
+	Version     string `json:"version"`
+	Locale      string `json:"locale"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	License     string `json:"license"`
+	Attribution string `json:"attribution"`
+}
+
+// readBundledCatalogues parses every *.yaml file catalogFS carries with framework.Import -- the
+// same parser and validation POST /frameworks/import runs a caller-supplied upload through, so a
+// file catalogFS ships that somehow failed its own importer would be caught here too, not silently
+// served as an option nobody could actually import. Sorted by family then version then locale, so
+// the list an administrator sees never depends on directory iteration order, which
+// fs.WalkDir/fs.ReadDir make no promise about across platforms.
+func readBundledCatalogues(catalogFS fs.FS) ([]bundledCatalogueResponse, error) {
+	entries, err := fs.ReadDir(catalogFS, ".")
+	if err != nil {
+		return nil, err
+	}
+	var out []bundledCatalogueResponse
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		data, err := fs.ReadFile(catalogFS, entry.Name())
+		if err != nil {
+			return nil, err
+		}
+		cat, err := framework.Import(data)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, bundledCatalogueResponse{
+			Family: cat.Family, Version: cat.Version, Locale: cat.Locale, Name: cat.Name,
+			Description: cat.Description, License: cat.Source.License, Attribution: cat.Source.Attribution,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Family != out[j].Family {
+			return out[i].Family < out[j].Family
+		}
+		if out[i].Version != out[j].Version {
+			return out[i].Version < out[j].Version
+		}
+		return out[i].Locale < out[j].Locale
+	})
+	return out, nil
+}
+
+// listBundledCataloguesHandler lists every catalogue catalogFS carries -- docs/framework-format.md
+// section 8's own catalogs/ directory, embedded into the binary (catalogs.FS) rather than read from
+// a source checkout that only exists on a contributor's own machine, never inside the container
+// image this ships in.
+func listBundledCataloguesHandler(catalogFS fs.FS) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		items, err := readBundledCatalogues(catalogFS)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, items)
+	}
+}
+
+// importBundledCatalogueBody names which of catalogFS's own files to import: family, version and
+// locale together are a catalogue's identity (docs/framework-format.md section 2), the same triple
+// idx_framework_identity enforces uniqueness on.
+type importBundledCatalogueBody struct {
+	Family  string `json:"family"`
+	Version string `json:"version"`
+	Locale  string `json:"locale"`
+}
+
+// importBundledCatalogueHandler imports the catalogFS file matching body's own family, version and
+// locale, exactly the way cmd/peart seed's own -catalog flag already imports the seed catalogue for
+// a demo installation -- isSeed true both times, since this is "a catalogue shipped with the
+// installation" (CreateFramework's own doc comment) either way, never a caller-supplied upload.
+// Every other validation (identity conflict, structural limits) is framework.Import's and
+// CreateFramework's own, unchanged from POST /frameworks/import.
+func importBundledCatalogueHandler(st *store.Store, catalogFS fs.FS) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body importBundledCatalogueBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		entries, err := fs.ReadDir(catalogFS, ".")
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			data, err := fs.ReadFile(catalogFS, entry.Name())
+			if err != nil {
+				WriteProblem(w, InternalError(r.Context(), err))
+				return
+			}
+			cat, err := framework.Import(data)
+			if err != nil {
+				WriteProblem(w, InternalError(r.Context(), err))
+				return
+			}
+			if cat.Family != body.Family || cat.Version != body.Version || cat.Locale != body.Locale {
+				continue
+			}
+
+			fw, err := st.CreateFramework(r.Context(), cat, true)
+			if err != nil {
+				WriteProblem(w, storeErrorProblem(r.Context(), err))
+				return
+			}
+			writeJSON(w, http.StatusCreated, newFrameworkResponse(fw))
+			return
+		}
+		WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+			{Field: "family", Code: "not_found", Message: "no bundled catalogue matches this family, version and locale"},
+		}))
 	}
 }
 

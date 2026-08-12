@@ -1028,6 +1028,52 @@ paths:
               schema: { $ref: "#/components/schemas/Framework" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /frameworks/bundled:
+    get:
+      tags: [frameworks, admin]
+      summary: List catalogues shipped with this installation
+      description: |
+        `catalogs/` ships a hand-written baseline catalogue plus catalogues derived from official
+        OWASP sources (docs/framework-format.md sections 7-8), embedded into the binary itself, not
+        read from a source checkout no running installation has a copy of. Requires the admin role.
+      responses:
+        "200":
+          description: Catalogues available to import
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/BundledCatalogue" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [frameworks, admin]
+      summary: Import one of the catalogues shipped with this installation
+      description: |
+        Imports the file matching the given family, version and locale, exactly the way
+        POST /frameworks/import would with that same file's own bytes -- the difference is this
+        route reads it from the binary itself, one click, no file to find and upload first.
+        Requires the admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [family, version, locale]
+              properties:
+                family: { type: string }
+                version: { type: string }
+                locale: { type: string }
+      responses:
+        "201":
+          description: Imported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Framework" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /frameworks/{frameworkId}/export:
     parameters:
       - name: frameworkId
@@ -2415,6 +2461,17 @@ components:
         description: { type: string }
         is_seed: { type: boolean }
         test_case_count: { type: integer }
+
+    BundledCatalogue:
+      type: object
+      properties:
+        family: { type: string }
+        version: { type: string }
+        locale: { type: string }
+        name: { type: string }
+        description: { type: string }
+        license: { type: string }
+        attribution: { type: string }
 
     TestCase:
       type: object

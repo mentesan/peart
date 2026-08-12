@@ -12,6 +12,14 @@ import "./list-state.js";
  * matching the same immutability the backend itself already enforces. Linking a framework to a
  * specific engagement is PeartEngagementPanel's own job (task 11.3's other half); this element only
  * ever shows the installation-wide list a caller picks from there.
+ *
+ * Task 12.2 adds the bundled-catalogue section: catalogs/ ships a hand-written baseline plus
+ * derived OWASP WSTG and ASVS catalogues (docs/framework-format.md sections 7-8), embedded into the
+ * binary itself, but the file upload form above is the only way this page ever reached
+ * POST /frameworks/import -- a real installation, running from the distroless image the Dockerfile
+ * builds, has no shell and no copy of catalogs/ to read one of those files back out of before it
+ * could upload it. GET/POST /frameworks/bundled read the same embedded files server-side, so
+ * importing one is a single click, no file to find first.
  */
 export class PeartFrameworkList extends BaseElement {
   static properties = {
@@ -20,6 +28,9 @@ export class PeartFrameworkList extends BaseElement {
     _isAdmin: { state: true },
     _importing: { state: true },
     _importError: { state: true },
+    _bundled: { state: true },
+    _bundledError: { state: true },
+    _importingBundledKey: { state: true },
   };
 
   constructor() {
@@ -30,6 +41,10 @@ export class PeartFrameworkList extends BaseElement {
     this._isAdmin = false;
     this._importing = false;
     this._importError = "";
+    /** @type {Array<import("../api.js").BundledCatalogue>} */
+    this._bundled = [];
+    this._bundledError = "";
+    this._importingBundledKey = "";
   }
 
   async connectedCallback() {
@@ -37,10 +52,34 @@ export class PeartFrameworkList extends BaseElement {
     try {
       const session = await api.getSession();
       this._isAdmin = session.role === "admin";
+      if (this._isAdmin) {
+        this._bundled = await api.listBundledCatalogues();
+      }
     } catch {
-      // No session at all: PeartHeaderIdentity's own guard is what redirects to /login.html.
+      // No session at all: PeartHeaderIdentity's own guard is what redirects to /login.html. A
+      // failed GET /frameworks/bundled just leaves the bundled section empty; the file upload form
+      // below still works on its own.
     }
     this._load();
+  }
+
+  /** @param {import("../api.js").BundledCatalogue} c @returns {string} */
+  _bundledKey(c) {
+    return `${c.family}|${c.version}|${c.locale}`;
+  }
+
+  /** @param {import("../api.js").BundledCatalogue} c */
+  async _importBundled(c) {
+    this._bundledError = "";
+    this._importingBundledKey = this._bundledKey(c);
+    try {
+      await api.importBundledCatalogue({ family: c.family, version: c.version, locale: c.locale });
+      await this._load();
+    } catch (err) {
+      this._bundledError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._importingBundledKey = "";
+    }
   }
 
   async _load() {
@@ -77,6 +116,7 @@ export class PeartFrameworkList extends BaseElement {
   render() {
     return html`
       <h2>${this.t("methodologies.heading")}</h2>
+      ${this._isAdmin && this._bundled.length > 0 ? this._renderBundled() : ""}
       ${this._isAdmin ? this._renderImportForm() : ""}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("methodologies.loading")}></peart-list-state>`
@@ -92,6 +132,44 @@ export class PeartFrameworkList extends BaseElement {
         ? html`<peart-list-state state="empty" message=${this.t("methodologies.empty")}></peart-list-state>`
         : ""}
       ${this._status === "ready" ? this._renderTable() : ""}
+    `;
+  }
+
+  _renderBundled() {
+    return html`
+      <h3>${this.t("methodologies.bundledHeading")}</h3>
+      <p>${this.t("methodologies.bundledIntro")}</p>
+      ${this._bundledError ? html`<p class="peart-setup-error">${this._bundledError}</p>` : ""}
+      <table class="peart-table">
+        <thead>
+          <tr>
+            <th>${this.t("methodologies.nameLabel")}</th>
+            <th>${this.t("methodologies.versionLabel")}</th>
+            <th>${this.t("methodologies.licenseLabel")}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${this._bundled.map(
+            (c) => html`
+              <tr>
+                <td>${c.name}</td>
+                <td>${c.version}</td>
+                <td>${c.license || "—"}</td>
+                <td>
+                  <button
+                    class="peart-button peart-button--secondary" type="button"
+                    ?disabled=${this._importingBundledKey === this._bundledKey(c)}
+                    @click=${() => this._importBundled(c)}
+                  >
+                    ${this.t("methodologies.importBundledButton")}
+                  </button>
+                </td>
+              </tr>
+            `,
+          )}
+        </tbody>
+      </table>
     `;
   }
 

@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mentesan/peart/catalogs"
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/config"
 	"github.com/mentesan/peart/internal/crypto"
@@ -182,7 +183,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 	httpapi.RegisterPublishRoutes(apiRouter, st, master, cfg.EvidenceRoot, cfg.RenditionRoot)
 	httpapi.RegisterRetestRoutes(apiRouter, st)
 	httpapi.RegisterCoverageRoutes(apiRouter, st)
-	httpapi.RegisterFrameworkRoutes(apiRouter, st)
+	httpapi.RegisterFrameworkRoutes(apiRouter, st, catalogs.FS)
 	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, cfg.EvidenceRoot, cfg.RenditionRoot, evidence.DefaultLimits)
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, cfg.AvatarRoot, evidence.DefaultLimits)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/catalogs"
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
@@ -107,7 +108,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, t.TempDir(), t.TempDir(), t.TempDir())
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
-	httpapi.RegisterFrameworkRoutes(apiRouter, st)
+	httpapi.RegisterFrameworkRoutes(apiRouter, st, catalogs.FS)
 	httpapi.RegisterLibraryRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()
 	if err != nil {
