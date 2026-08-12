@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/catalogs"
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/domain"
@@ -213,6 +214,65 @@ func TestLoginFullFlowOverBrowser(t *testing.T) {
 	}
 	if !strings.Contains(identityText, "Administradora") {
 		t.Errorf("header identity text = %q, want it to contain the account's own display name", identityText)
+	}
+
+	watcher.Assert(t)
+}
+
+// TestLoginKeyboardOnlyOverBrowser proves the login form supports signing in without ever touching
+// the mouse, the concept the user flagged as important beyond this one screen: focus lands on the
+// email field the instant the page loads, and on the TOTP code field the instant that second step
+// appears, so a pentester never has to click into either; and pressing Enter in either step submits
+// its form, the native behaviour a single-submit-button <form> already gives an Enter keypress, kept
+// honest here because the totp step's <input> is swapped for a genuinely new element each time
+// (PeartLoginForm._renderTotpStep), not merely unhidden.
+func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, account := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var activeFieldAfterLoad string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeFieldAfterLoad),
+	); err != nil {
+		t.Fatalf("chromedp.Run (load): %v", err)
+	}
+	if activeFieldAfterLoad != "login-email" {
+		t.Errorf("focused element after load = %q, want login-email", activeFieldAfterLoad)
+	}
+
+	code := auth.GenerateTOTP(account.TOTPSecret, time.Now())
+	var activeFieldAfterTotpStep string
+	if err := chromedp.Run(ctx,
+		setInputValue(`input[name="email"]`, account.Email),
+		setInputValue(`input[name="password"]`, account.Password),
+		// A real Enter keypress dispatched at the focused field, not a click on the submit button:
+		// this is what actually proves a single-submit-button <form> honours Enter, not merely that
+		// clicking the button works.
+		chromedp.KeyEvent(kb.Enter),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeFieldAfterTotpStep),
+	); err != nil {
+		t.Fatalf("chromedp.Run (submit credentials with Enter): %v", err)
+	}
+	if activeFieldAfterTotpStep != "login-code" {
+		t.Errorf("focused element after the totp step appeared = %q, want login-code", activeFieldAfterTotpStep)
+	}
+
+	if err := chromedp.Run(ctx,
+		setInputValue(`input[name="code"]`, code),
+		chromedp.KeyEvent(kb.Enter),
+		chromedp.WaitVisible("peart-engagement-panel table", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (submit totp with Enter): %v", err)
 	}
 
 	watcher.Assert(t)

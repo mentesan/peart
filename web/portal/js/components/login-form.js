@@ -76,6 +76,30 @@ export class PeartLoginForm extends BaseElement {
     `;
   }
 
+  /**
+   * Moves keyboard focus to the field the caller needs to type into next -- email on first
+   * render, the TOTP code field the moment the totp step appears -- so signing in never requires
+   * reaching for the mouse. The totp step's own input is a genuinely new element each time _step
+   * flips to "totp" (a fresh render(), not a toggled `hidden`), so a static `autofocus` attribute
+   * alone is not enough; updated() is the one lifecycle hook Lit guarantees runs after that
+   * element actually exists in the DOM.
+   */
+  firstUpdated() {
+    this._focusField("email");
+  }
+
+  /** @param {Map<string, unknown>} changedProperties */
+  updated(changedProperties) {
+    if (changedProperties.has("_step") && this._step === "totp") {
+      this._focusField("code");
+    }
+  }
+
+  /** @param {string} id */
+  _focusField(id) {
+    /** @type {HTMLInputElement | null} */ (this.querySelector(`#${id}`))?.focus();
+  }
+
   _renderCredentialsStep() {
     return html`
       <h2>${this.t("login.heading")}</h2>
