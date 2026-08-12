@@ -74,13 +74,13 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		setInputValue(`input[name="title"]`, findingTitle),
 		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible("peart-finding-editor .peart-finding-header", chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-create peart-finding-editor .peart-finding-header", chromedp.ByQuery),
 		chromedp.Location(&finalURL),
 	); err != nil {
 		t.Fatalf("chromedp.Run (create finding): %v", err)
 	}
-	if !strings.Contains(finalURL, "/finding.html?id=") {
-		t.Fatalf("final URL = %q, want a redirect to finding.html?id=...", finalURL)
+	if !strings.HasPrefix(finalURL, app.BaseURL()+"/findings.html") {
+		t.Fatalf("final URL = %q, want to have stayed on findings.html", finalURL)
 	}
 
 	// The poll expression itself returns the header's own text once it satisfies the condition,

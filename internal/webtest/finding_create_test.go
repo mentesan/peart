@@ -15,10 +15,11 @@ import (
 // (previously undiscoverable) gap the same investigation found -- an engagement with no asset yet
 // has nothing for the finding form's own asset picker to offer -- is what this test deliberately
 // exercises, using a fresh engagement rather than app.Demo.EngagementID, which already has an asset
-// seeded. Ends on finding.html, proving the redirect handed off to finding-editor.js (unmodified)
-// rather than this element trying to own the finding's full content form itself. Since task 13.3
-// removed the toggle that used to hide this form, the form (asset step first, since no asset exists
-// yet) is expected to already be visible on navigation, with no click needed to reveal it.
+// seeded. Ends with <peart-finding-editor> embedded in place of the create form (a later fix,
+// replacing an earlier redirect to finding.html -- see finding-create.js's own doc comment), not
+// this element trying to own the finding's full content form itself. Since task 13.3 removed the
+// toggle that used to hide this form, the form (asset step first, since no asset exists yet) is
+// expected to already be visible on navigation, with no click needed to reveal it.
 func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -63,8 +64,8 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
-	if !strings.Contains(finalURL, "/finding.html?id=") {
-		t.Errorf("final URL = %q, want it to have redirected to finding.html?id=...", finalURL)
+	if !strings.HasPrefix(finalURL, app.BaseURL()+"/findings.html") {
+		t.Errorf("final URL = %q, want to have stayed on findings.html", finalURL)
 	}
 
 	var editorHTML string

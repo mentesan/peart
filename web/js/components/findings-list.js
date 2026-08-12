@@ -7,6 +7,8 @@ import { classLabels, fieldLabels, publicationLabels, verificationLabels } from 
 import { CONTENT_FIELD_KEYS } from "./finding-editor.js";
 import "./severity-badge.js";
 import "./list-state.js";
+import "./evidence-annotator.js";
+import "./finding-publish.js";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 
@@ -87,6 +89,16 @@ export class PeartFindingsList extends BaseElement {
       this.engagementId = new URLSearchParams(location.search).get("engagement") || "";
     }
     this._reload();
+    // finding-create.js dispatches this at document level (composed: true) once its own embedded
+    // editor for a newly created finding is dismissed (task 15.6's follow-up): a reload is what
+    // picks up the new row, wherever the default sort (display_id) happens to place it.
+    this._onFindingCreated = () => this._reload();
+    document.addEventListener("peart-finding-created", this._onFindingCreated);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    document.removeEventListener("peart-finding-created", this._onFindingCreated);
   }
 
   get _hasActiveFilters() {
@@ -334,6 +346,9 @@ export class PeartFindingsList extends BaseElement {
                     <tr class="peart-findings-expanded-row">
                       <td colspan="8">
                         <peart-finding-editor finding-id=${f.id}></peart-finding-editor>
+                        <peart-finding-publish finding-id=${f.id}></peart-finding-publish>
+                        <h4>${this.t("common.evidence")}</h4>
+                        <peart-evidence-annotator finding-id=${f.id}></peart-evidence-annotator>
                       </td>
                     </tr>
                   `

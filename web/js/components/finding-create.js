@@ -4,6 +4,8 @@ import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { assetKindLabels, classLabels, severityLabels, testTypeLabels } from "../labels.js";
 import "./evidence-annotator.js";
+import "./finding-editor.js";
+import "./finding-publish.js";
 
 /**
  * PeartFindingCreate is task 11.1's own "criar um achado pela interface": POST
@@ -18,11 +20,20 @@ import "./evidence-annotator.js";
  * when the engagement has no asset yet (there is nothing else to pick), otherwise reachable through
  * its own toggle so a second or third asset does not need a different screen either.
  *
- * On success this redirects straight to finding.html?id=<new id>: finding-editor.js already owns
- * every content field (executive summary, technical description, and so on) a newly created finding
- * still needs filled in, so this element's own form only asks for what createFinding actually
- * requires plus the optional library_item_id -- task 11.4's own library screen is what populates the
- * list this renders, which can be empty today without this element needing to know or care.
+ * finding-editor.js already owns every content field (executive summary, technical description, and
+ * so on) a newly created finding still needs filled in, so this element's own form only asks for
+ * what createFinding actually requires plus the optional library_item_id -- task 11.4's own library
+ * screen is what populates the list this renders, which can be empty today without this element
+ * needing to know or care.
+ *
+ * On success this used to redirect straight to finding.html?id=<new id> for that content-filling
+ * step; a later fix (this task) embeds <peart-finding-editor> right here instead, in place of the
+ * create form, the same component finding.html mounts standalone and findings-list.js already
+ * embeds inline for editing an existing finding (task 15.6) -- creating a finding was the one path
+ * left that still navigated away, an inconsistency reported once inline editing existed to compare
+ * it against. "Done" (`_finishCreatedFinding`) dispatches `peart-finding-created` (bubbles,
+ * composed) so findings-list.js can reload its own table, then brings the create form back, reset,
+ * for the next finding.
  *
  * Task 13.3 removed the toggle that used to hide this form behind a "Create finding" button: the
  * form is now always visible below findings-list.js on findings.html, since the request that drives
@@ -85,6 +96,7 @@ export class PeartFindingCreate extends BaseElement {
     _pasteError: { state: true },
     _deletingDraft: { state: true },
     _deleteError: { state: true },
+    _createdFinding: { state: true },
   };
 
   constructor() {
@@ -122,6 +134,8 @@ export class PeartFindingCreate extends BaseElement {
     this._pasteError = "";
     this._deletingDraft = false;
     this._deleteError = "";
+    /** @type {import("../api.js").Finding | null} */
+    this._createdFinding = null;
   }
 
   async connectedCallback() {
@@ -209,11 +223,32 @@ export class PeartFindingCreate extends BaseElement {
       const finding = this._draftFindingId
         ? await api.updateFinding(this._draftFindingId, input)
         : await api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
-      window.location.href = `/finding.html?id=${encodeURIComponent(finding.id)}`;
+      this._createdFinding = finding;
     } catch (err) {
       this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
       this._creating = false;
     }
+  }
+
+  /** Leaves the embedded editor for the finding _submitFinding just created, tells
+   * findings-list.js to reload its own table (peart-finding-created, the same document-level
+   * custom-event-bus pattern finding-publish.js's own peart-published already uses), and resets
+   * this element back to a fresh create form for the next one. */
+  _finishCreatedFinding() {
+    document.dispatchEvent(new CustomEvent("peart-finding-created", { bubbles: true, composed: true }));
+    this._createdFinding = null;
+    this._resetForm();
+  }
+
+  _resetForm() {
+    this._title = "";
+    this._severity = "medium";
+    this._findingClass = "vulnerability";
+    this._libraryItemId = "";
+    this._originTestCaseId = "";
+    this._draftFindingId = "";
+    this._error = "";
   }
 
   /** Creates the underlying finding on first real input (a pasted screenshot or a typed title,
@@ -321,6 +356,23 @@ export class PeartFindingCreate extends BaseElement {
 
   render() {
     if (!this.engagementId) return "";
+    if (this._createdFinding) {
+      return html`
+        <div>
+          <h3>${this.t("findingCreate.createdHeading")}</h3>
+          <peart-finding-editor finding-id=${this._createdFinding.id}></peart-finding-editor>
+          <peart-finding-publish finding-id=${this._createdFinding.id}></peart-finding-publish>
+          <h4>${this.t("common.evidence")}</h4>
+          <peart-evidence-annotator finding-id=${this._createdFinding.id}></peart-evidence-annotator>
+          <button
+            class="peart-button peart-button--primary peart-finding-create-done" type="button"
+            @click=${this._finishCreatedFinding}
+          >
+            ${this.t("findingCreate.doneButton")}
+          </button>
+        </div>
+      `;
+    }
     return html`
       <div>
         <h3>${this.t("findingCreate.heading")}</h3>
