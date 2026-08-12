@@ -301,6 +301,8 @@
   "profile.confirmPasswordLabel": "Confirmar nova senha",
   "profile.currentPasswordLabel": "Senha atual",
   "profile.heading": "Seu perfil",
+  "profile.languageHeading": "Idioma da interface",
+  "profile.languageLabel": "Idioma",
   "profile.newPasswordLabel": "Nova senha",
   "profile.passwordChanged": "Senha alterada. Suas outras sessões foram encerradas.",
   "profile.passwordMismatch": "As duas senhas não coincidem.",

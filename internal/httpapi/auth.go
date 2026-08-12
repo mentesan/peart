@@ -8,12 +8,15 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/i18n"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -37,6 +40,7 @@ type InternalSessionStore interface {
 	IsEngagementMember(ctx context.Context, engagementID, userID string) (bool, error)
 	RecordAuditEvent(ctx context.Context, in store.AuditEventInput) (store.AuditEvent, error)
 	SetPassword(ctx context.Context, userID, passwordHash, actorUserID string) error
+	SetAccountLocale(ctx context.Context, userID, locale string) error
 
 	// HasAdminAccount, CreateInactiveAdmin and ActivateAdminWithTOTP are auth.AdminAccountStore's
 	// exact method set, declared again here rather than embedded so a value of type
@@ -585,6 +589,60 @@ func (a *AuthService) ChangePassword(ctx context.Context, userID, currentPasswor
 	return nil
 }
 
+// ChangeLocale sets userID's own interface language. Self-service, the same shape ChangePassword
+// already has: userID is always the caller's own id, from the session, never a path parameter
+// naming someone else -- there is no admin route that sets another account's locale.
+func (a *AuthService) ChangeLocale(ctx context.Context, userID, locale string) error {
+	if err := a.store.SetAccountLocale(ctx, userID, locale); err != nil {
+		return fmt.Errorf("httpapi: change locale: %w", err)
+	}
+	return nil
+}
+
+// changeLocaleBody is api/openapi.yaml's ChangeLocale request body.
+type changeLocaleBody struct {
+	Locale string `json:"locale"`
+}
+
+// changeLocaleHandler is PATCH /auth/locale: self-service, the caller's own account only, the same
+// self-only shape POST /auth/password already has. localesFS is locales.FS in production, injected
+// the same way web.FS and locales.FS already thread into RegisterWebUIRoutes elsewhere, so this
+// package stays decoupled from that one embedded-asset package and a test can substitute a small
+// fstest.MapFS instead of the two real, shipped catalogues.
+func changeLocaleHandler(authSvc *AuthService, localesFS fs.FS) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body changeLocaleBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		available, err := i18n.AvailableLocales(localesFS)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		if !slices.Contains(available, body.Locale) {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "locale", Code: "invalid", Message: "locale is not one this installation has a catalogue for"},
+			}))
+			return
+		}
+
+		if err := authSvc.ChangeLocale(r.Context(), actor.UserID, body.Locale); err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 // audit records in, discarding its own error: an audit write that failed after the security
 // decision it documents already succeeded or failed is a logging problem, not a reason to change
 // that decision or fail the request a second time over it. CLAUDE.md's own rule against a silent
@@ -603,7 +661,12 @@ func (a *AuthService) audit(ctx context.Context, in store.AuditEventInput) {
 // taxa nas rotas de autenticação" -- on top of the account/origin lockout AuthService already
 // enforces itself: two independent defenses against two different costs, a flood of requests
 // regardless of target, and repeated guesses against one account.
-func RegisterAuthRoutes(r *Router, authSvc *AuthService) {
+//
+// PATCH /auth/locale sets the caller's own interface language, validated against localesFS's own
+// catalogue set (i18n.AvailableLocales) -- locales.FS in production. Added because no route
+// anywhere ever let an account move off user_account.locale's own DEFAULT 'en': the pt-BR
+// catalogue existed, complete, tested, unreachable by any real account.
+func RegisterAuthRoutes(r *Router, authSvc *AuthService, localesFS fs.FS) {
 	loginLimiter := NewRateLimiter(10, time.Minute)
 	totpLimiter := NewRateLimiter(10, time.Minute)
 	bootstrapLimiter := NewRateLimiter(10, time.Minute)
@@ -619,6 +682,7 @@ func RegisterAuthRoutes(r *Router, authSvc *AuthService) {
 	// contract never promised.
 	r.Handle("DELETE /auth/session", Public(), logoutHandler(authSvc))
 	r.Handle("POST /auth/password", Authenticated(), changePasswordHandler(authSvc))
+	r.Handle("PATCH /auth/locale", Authenticated(), changeLocaleHandler(authSvc, localesFS))
 
 	r.Handle("GET /auth/bootstrap", Public(), bootstrapStatusHandler(authSvc))
 	r.Handle("POST /auth/bootstrap", Public(), bootstrapLimiter.Middleware(startBootstrapHandler(authSvc)))

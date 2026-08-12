@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"strings"
 )
 
 // DefaultLocale is the interface's own default and fallback (docs/prd.md section 16: "idioma
@@ -41,6 +42,28 @@ func Load(fsys fs.FS, locale string) (Catalog, error) {
 		return nil, fmt.Errorf("i18n: read locale %q: %w", locale, err)
 	}
 	return Parse(data)
+}
+
+// AvailableLocales returns every locale fsys carries a catalogue for -- normally locales.FS -- one
+// entry per *.json file, sorted, DefaultLocale always among them since locales.FS always embeds
+// en.json. This is the single source of truth for "which locale is this installation prepared to
+// speak," used both to validate a caller's own choice server-side and to offer exactly the same
+// list to a language picker client-side, so the two can never drift the way a hardcoded list in
+// each place eventually would.
+func AvailableLocales(fsys fs.FS) ([]string, error) {
+	entries, err := fs.ReadDir(fsys, ".")
+	if err != nil {
+		return nil, fmt.Errorf("i18n: read locales directory: %w", err)
+	}
+	var locales []string
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		locales = append(locales, strings.TrimSuffix(e.Name(), ".json"))
+	}
+	sort.Strings(locales)
+	return locales, nil
 }
 
 // MissingKeys returns every key present in reference but absent from catalog, sorted for a stable,

@@ -754,6 +754,42 @@ func TestGetAccountNotFound(t *testing.T) {
 	}
 }
 
+func TestSetAccountLocaleChangesIt(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester,
+		"placeholder-hash", "token-hash-1", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+
+	before, err := s.GetAccount(ctx, id)
+	if err != nil {
+		t.Fatalf("GetAccount: %v", err)
+	}
+	if before.Locale != "en" {
+		t.Fatalf("test setup broken: Locale = %q before any change, want the column's own DEFAULT en", before.Locale)
+	}
+
+	if err := s.SetAccountLocale(ctx, id, "pt-BR"); err != nil {
+		t.Fatalf("SetAccountLocale: %v", err)
+	}
+
+	after, err := s.GetAccount(ctx, id)
+	if err != nil {
+		t.Fatalf("GetAccount: %v", err)
+	}
+	if after.Locale != "pt-BR" {
+		t.Errorf("Locale = %q after SetAccountLocale, want pt-BR", after.Locale)
+	}
+}
+
+func TestSetAccountLocaleNotFound(t *testing.T) {
+	if err := newTestStoreWithSchema(t).SetAccountLocale(context.Background(), "does-not-exist", "pt-BR"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetAccountLocale(bogus) = %v, want ErrNotFound", err)
+	}
+}
+
 // TestGetAccountExcludesPortalAccounts mirrors ListAccounts' own scope: /users is the internal
 // account roster, per this task's own instruction ("reaproveitando o serviço da tarefa 4.6," which
 // never touches kind = 'client' at all). A portal account id must read as not found here, not as a

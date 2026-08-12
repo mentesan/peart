@@ -59,3 +59,18 @@ func TestMissingKeysEmptyWhenComplete(t *testing.T) {
 		t.Errorf("MissingKeys = %v, want none", missing)
 	}
 }
+
+func TestAvailableLocalesListsEveryJSONFileSorted(t *testing.T) {
+	fsys := fstest.MapFS{
+		"pt-BR.json": &fstest.MapFile{Data: []byte(`{}`)},
+		"en.json":    &fstest.MapFile{Data: []byte(`{}`)},
+		"README.md":  &fstest.MapFile{Data: []byte(`not a catalogue`)},
+	}
+	locales, err := AvailableLocales(fsys)
+	if err != nil {
+		t.Fatalf("AvailableLocales: %v", err)
+	}
+	if len(locales) != 2 || locales[0] != "en" || locales[1] != "pt-BR" {
+		t.Errorf("AvailableLocales = %v, want [en pt-BR] (sorted, non-JSON files excluded)", locales)
+	}
+}

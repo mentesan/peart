@@ -180,7 +180,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 
 	apiRouter := httpapi.NewRouter()
 	httpapi.RegisterHealthRoute(apiRouter)
-	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
+	httpapi.RegisterAuthRoutes(apiRouter, authSvc, locales.FS)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, cfg.EvidenceRoot, cfg.RenditionRoot, cfg.ReportRoot)
 	httpapi.RegisterFindingRoutes(apiRouter, st, cfg.EvidenceRoot)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)

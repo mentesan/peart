@@ -74,3 +74,56 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 
 	watcher.Assert(t)
 }
+
+// TestChangeOwnLocaleOverBrowser is this session's own end-to-end proof for the interface-language
+// gap: user_account.locale defaulted to 'en' and no route anywhere -- invite, admin edit,
+// self-service -- had ever set it to anything else, so the pt-BR catalogue, complete and tested,
+// was unreachable by any real account until PATCH /auth/locale (this task) and this picker existed
+// to call it. The strongest possible proof the change really took effect, not only that the select
+// shows a new option selected, is that the page -- reloaded by the picker itself -- now renders its
+// own static English strings in Portuguese, pulled from a fresh GET /locales/pt-BR.json.
+func TestChangeOwnLocaleOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
+		chromedp.Click(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`#profile-locale`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login and open profile): %v", err)
+	}
+
+	var changePasswordHeading string
+	if err := chromedp.Run(ctx,
+		selectOptionByText(`#profile-locale`, "Português (Brasil)"),
+		// The picker's own change handler reloads the page; waiting for the select to exist again,
+		// now pre-selected to the new locale, is also waiting for that reload -- and everything it
+		// re-fetches, including the catalogue -- to have completed.
+		chromedp.WaitVisible(`#profile-locale`, chromedp.ByQuery),
+		chromedp.Text(`h3`, &changePasswordHeading, chromedp.ByQuery, chromedp.NodeVisible),
+	); err != nil {
+		t.Fatalf("chromedp.Run (change locale): %v", err)
+	}
+	if changePasswordHeading != "Idioma da interface" {
+		t.Errorf("first <h3> after switching locale = %q, want the pt-BR catalogue's own profile.languageHeading", changePasswordHeading)
+	}
+
+	watcher.Assert(t)
+}

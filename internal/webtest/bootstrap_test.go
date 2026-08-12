@@ -51,7 +51,7 @@ func newBootstrapTestServer(t *testing.T) string {
 	)
 
 	apiRouter := httpapi.NewRouter()
-	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
+	httpapi.RegisterAuthRoutes(apiRouter, authSvc, locales.FS)
 	apiMux, err := apiRouter.Build()
 	if err != nil {
 		t.Fatalf("webtest: build API router: %v", err)

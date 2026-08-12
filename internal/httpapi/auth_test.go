@@ -16,6 +16,7 @@ import (
 	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/locales"
 )
 
 // testPassword is every test account's password in this file: short enough to keep call sites
@@ -353,7 +354,7 @@ func TestAuthServiceLogoutIsIdempotent(t *testing.T) {
 func newAuthTestMux(t *testing.T, st *store.Store, authSvc *AuthService) *http.ServeMux {
 	t.Helper()
 	r := NewRouter()
-	RegisterAuthRoutes(r, authSvc)
+	RegisterAuthRoutes(r, authSvc, locales.FS)
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -676,6 +677,108 @@ func TestChangePasswordMissingFields(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422", resp.StatusCode)
+	}
+}
+
+// TestChangeLocaleOverHTTP is the self-service half of a real, previously unreachable gap:
+// user_account.locale defaults to 'en' and, before this route, no path anywhere -- invite, admin
+// edit, self-service -- ever set it to anything else. The pt-BR catalogue existed, complete,
+// tested (make i18n-check), unreachable by any real account.
+func TestChangeLocaleOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	authSvc := newTestAuthService(st)
+	handler := serveWithSessionActor(authSvc, newAuthTestMux(t, st, authSvc))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	client := &http.Client{}
+
+	jar := mustLoginOverHTTP(t, client, srv, "alice@example.com", testPassword, secret)
+
+	body, _ := json.Marshal(changeLocaleBody{Locale: "pt-BR"})
+	req, _ := http.NewRequest(http.MethodPatch, srv.URL+"/auth/locale", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	jar.attach(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("PATCH /auth/locale: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("PATCH /auth/locale status = %d, want 204", resp.StatusCode)
+	}
+
+	// Unlike a password change, changing locale is not a security-sensitive action: the session that
+	// made the change survives it, so the caller sees the new value on its very next request rather
+	// than having to log in again just to read a preference back.
+	req, _ = http.NewRequest(http.MethodGet, srv.URL+"/auth/session", nil)
+	jar.attach(req)
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("GET /auth/session: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /auth/session status = %d, want 200", resp.StatusCode)
+	}
+	var session sessionResponse
+	if err := json.NewDecoder(resp.Body).Decode(&session); err != nil {
+		t.Fatalf("decode session: %v", err)
+	}
+	if session.Locale != "pt-BR" {
+		t.Errorf("Locale = %q, want pt-BR", session.Locale)
+	}
+}
+
+func TestChangeLocaleRejectsUnknownLocale(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(
+		t, st, "alice@example.com", "Alice", domain.UserRolePentester, testPassword,
+	)
+	authSvc := newTestAuthService(st)
+	handler := serveWithSessionActor(authSvc, newAuthTestMux(t, st, authSvc))
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+	client := &http.Client{}
+
+	jar := mustLoginOverHTTP(t, client, srv, "alice@example.com", testPassword, secret)
+
+	body, _ := json.Marshal(changeLocaleBody{Locale: "fr"})
+	req, _ := http.NewRequest(http.MethodPatch, srv.URL+"/auth/locale", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	jar.attach(req)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("PATCH /auth/locale: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422", resp.StatusCode)
+	}
+	var problem Problem
+	if err := json.NewDecoder(resp.Body).Decode(&problem); err != nil {
+		t.Fatalf("decode problem: %v", err)
+	}
+	if len(problem.Errors) != 1 || problem.Errors[0].Field != "locale" {
+		t.Fatalf("Errors = %+v, want one entry naming locale", problem.Errors)
+	}
+}
+
+func TestChangeLocaleRequiresAuthentication(t *testing.T) {
+	st := newTestStore(t)
+	authSvc := newTestAuthService(st)
+	mux := serveWithSessionActor(authSvc, newAuthTestMux(t, st, authSvc))
+
+	body, _ := json.Marshal(changeLocaleBody{Locale: "pt-BR"})
+	req := httptest.NewRequest(http.MethodPatch, "/auth/locale", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
 	}
 }
 

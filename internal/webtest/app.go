@@ -106,7 +106,7 @@ func New(t *testing.T) *App {
 
 	apiRouter := httpapi.NewRouter()
 	httpapi.RegisterHealthRoute(apiRouter)
-	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
+	httpapi.RegisterAuthRoutes(apiRouter, authSvc, locales.FS)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, evidenceRoot, renditionRoot, reportRoot)
 	httpapi.RegisterFindingRoutes(apiRouter, st, evidenceRoot)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)

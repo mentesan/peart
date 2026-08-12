@@ -427,6 +427,27 @@ func (s *Store) GetAccount(ctx context.Context, userID string) (auth.Account, er
 	return a, nil
 }
 
+// SetAccountLocale sets userID's own interface language. Self-service only (the caller is always
+// the session's own actor, never a path parameter naming someone else) -- there is no admin route
+// that sets another account's locale, the same "an administrator manages accounts, not their
+// personal preferences" boundary PATCH /users/{id} already draws by refusing every profile field
+// except is_active. locale is not validated against i18n.AvailableLocales here: this package does
+// not import internal/i18n (store stays free of presentation concerns), so the caller -- the HTTP
+// handler -- validates before ever reaching this method.
+func (s *Store) SetAccountLocale(ctx context.Context, userID, locale string) error {
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE user_account SET locale = ?, updated_at = ? WHERE id = ? AND kind = 'internal'`,
+		locale, formatTime(time.Now().UTC()), userID,
+	)
+	if err != nil {
+		return fmt.Errorf("store: set locale of account %s: %w", userID, err)
+	}
+	if err := requireRowsAffected(result); err != nil {
+		return fmt.Errorf("store: set locale of account %s: %w", userID, err)
+	}
+	return nil
+}
+
 // accountAvatarFilePath joins root and the storage path SetAccountAvatar assigns: a bare ULID, no
 // extension -- the same "random name, no user-derived component" discipline evidence storage and
 // clientLogoFilePath both already follow (docs/security.md section 5 step 7).

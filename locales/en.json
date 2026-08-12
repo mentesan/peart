@@ -301,6 +301,8 @@
   "profile.confirmPasswordLabel": "Confirm new password",
   "profile.currentPasswordLabel": "Current password",
   "profile.heading": "Your profile",
+  "profile.languageHeading": "Interface language",
+  "profile.languageLabel": "Language",
   "profile.newPasswordLabel": "New password",
   "profile.passwordChanged": "Password changed. Your other sessions were signed out.",
   "profile.passwordMismatch": "The two passwords do not match.",

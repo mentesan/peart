@@ -151,6 +151,27 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /auth/locale:
+    patch:
+      tags: [auth]
+      summary: Change your own interface language
+      description: |
+        Self-service only: the caller's own account, never another one. Rejected with 422 if
+        `locale` names no catalogue this installation actually carries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locale]
+              properties:
+                locale: { type: string, example: "pt-BR" }
+      responses:
+        "204": { description: "Changed." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /auth/bootstrap:
     get:
       tags: [auth]

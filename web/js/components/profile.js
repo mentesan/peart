@@ -4,6 +4,20 @@ import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 
 /**
+ * Display name for each locale this installation ships a catalogue for, shown in the locale's own
+ * language rather than run through t(): a language picker names each option the way a reader of
+ * that language recognizes it, regardless of which catalogue is active right now. Hardcoded rather
+ * than fetched from a list-locales endpoint, the same convention every other enum picker in this
+ * codebase already follows (web/js/labels.js) -- the two shipped catalogues (locales/en.json,
+ * locales/pt-BR.json) change rarely enough that a third one arriving is a code change anyway.
+ * @type {Record<string, string>}
+ */
+const LOCALE_LABELS = {
+  en: "English",
+  "pt-BR": "Português (Brasil)",
+};
+
+/**
  * PeartProfile is task 11.2's own other small piece: POST /auth/password (task 9.17) requires the
  * current password and revokes every other session on success, but nothing anywhere called it from
  * the interface. Reached by clicking the caller's own name in PeartHeaderIdentity -- the header
@@ -13,6 +27,13 @@ import * as api from "../api.js";
  *
  * Task 14.6 removes this element's own `<h2>` heading: `web/profile.html` now shows the same text
  * condensed into the page's own header, alongside "PEART".
+ *
+ * The language picker below the password form is this session's own fix for a gap that had existed
+ * since migration 0001: user_account.locale defaults to 'en' and no route anywhere -- invite, admin
+ * edit, self-service -- had ever set it to anything else, so the pt-BR catalogue, complete and
+ * tested, was unreachable by any real account. Changing it reloads the page: web/js/i18n.js's own
+ * ensureCatalogLoaded() fetches the catalogue exactly once per page load, so nothing short of a
+ * fresh navigation makes the new locale actually render.
  */
 export class PeartProfile extends BaseElement {
   static properties = {
@@ -23,6 +44,8 @@ export class PeartProfile extends BaseElement {
     _saving: { state: true },
     _error: { state: true },
     _success: { state: true },
+    _localeSaving: { state: true },
+    _localeError: { state: true },
   };
 
   constructor() {
@@ -35,6 +58,8 @@ export class PeartProfile extends BaseElement {
     this._saving = false;
     this._error = "";
     this._success = false;
+    this._localeSaving = false;
+    this._localeError = "";
   }
 
   async connectedCallback() {
@@ -69,10 +94,35 @@ export class PeartProfile extends BaseElement {
     }
   }
 
+  /** @param {Event} event */
+  async _changeLocale(event) {
+    const locale = /** @type {HTMLSelectElement} */ (event.target).value;
+    this._localeError = "";
+    this._localeSaving = true;
+    try {
+      await api.updateLocale(locale);
+      window.location.reload();
+    } catch (err) {
+      this._localeError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._localeSaving = false;
+    }
+  }
+
   render() {
     if (!this._session) return html``;
     return html`
       <p>${this._session.display_name} — ${this._session.role}</p>
+
+      <h3>${this.t("profile.languageHeading")}</h3>
+      ${this._localeError ? html`<p class="peart-setup-error">${this._localeError}</p>` : ""}
+      <div class="peart-field">
+        <label for="profile-locale">${this.t("profile.languageLabel")}</label>
+        <select id="profile-locale" ?disabled=${this._localeSaving} @change=${this._changeLocale}>
+          ${Object.entries(LOCALE_LABELS).map(
+            ([locale, label]) => html`<option value=${locale} ?selected=${locale === this._session?.locale}>${label}</option>`,
+          )}
+        </select>
+      </div>
 
       <h3>${this.t("profile.changePasswordHeading")}</h3>
       ${this._error ? html`<p class="peart-setup-error">${this._error}</p>` : ""}

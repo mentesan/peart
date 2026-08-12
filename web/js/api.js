@@ -810,6 +810,16 @@ export function changePassword(input) {
   return request("POST", "/auth/password", { body: input });
 }
 
+/**
+ * Changes the caller's own interface language. The catalogue for `locale` must already exist on
+ * the server (locales/*.json); an unknown locale is rejected with a 422 ApiError.
+ * @param {string} locale
+ * @returns {Promise<void>}
+ */
+export function updateLocale(locale) {
+  return request("PATCH", "/auth/locale", { body: { locale } });
+}
+
 /** @returns {Promise<Session>} */
 export function getSession() {
   return request("GET", "/auth/session");

@@ -47,7 +47,7 @@ func newEnrollTestServer(t *testing.T) (baseURL string, st *store.Store) {
 	)
 
 	apiRouter := httpapi.NewRouter()
-	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
+	httpapi.RegisterAuthRoutes(apiRouter, authSvc, locales.FS)
 	apiMux, err := apiRouter.Build()
 	if err != nil {
 		t.Fatalf("webtest: build API router: %v", err)
