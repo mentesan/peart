@@ -10,11 +10,11 @@ import (
 	"github.com/mentesan/peart/internal/store"
 )
 
-// RegisterUserRoutes registers task 5.12's account management routes: list, create, get and
-// deactivate an internal account, reset a lost second factor, and, since task 11.5, invite a portal
-// (client) account too. AdminOnly() throughout -- api/openapi.yaml's own /users description says
-// "requires the admin role," and docs/prd.md gives "gestão de usuários" to the administrator alone,
-// unlike client reads (engagement.go), which both roles may do.
+// RegisterUserRoutes registers task 5.12's account management routes: list, create, get,
+// deactivate and (task 14.4) delete an internal account, reset a lost second factor, and, since
+// task 11.5, invite a portal (client) account too. AdminOnly() throughout -- api/openapi.yaml's own
+// /users description says "requires the admin role," and docs/prd.md gives "gestão de usuários" to
+// the administrator alone, unlike client reads (engagement.go), which both roles may do.
 //
 // POST /users/{userId}/password-reset (task 9.17) issues a single-use reset link, the same shape
 // DELETE /users/{userId}/totp already uses for a lost second factor: task 4.6 only ever built
@@ -25,6 +25,7 @@ func RegisterUserRoutes(r *Router, st *store.Store) {
 	r.HandleFunc("POST /users", AdminOnly(), createUserHandler(st))
 	r.HandleFunc("GET /users/{userId}", AdminOnly(), getUserHandler(st))
 	r.HandleFunc("PATCH /users/{userId}", AdminOnly(), patchUserHandler(st))
+	r.HandleFunc("DELETE /users/{userId}", AdminOnly(), deleteUserHandler(st))
 	r.HandleFunc("DELETE /users/{userId}/totp", AdminOnly(), resetTOTPHandler(st))
 	r.HandleFunc("POST /users/{userId}/password-reset", AdminOnly(), resetPasswordHandler(st))
 }
@@ -340,6 +341,25 @@ func patchUserHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, newUserResponse(account))
+	}
+}
+
+// deleteUserHandler is task 14.4's DELETE /users/{userId}: a real, hard delete, only reachable for
+// an account never referenced by a RESTRICT foreign key elsewhere (store.DeleteAccount's own doc
+// comment). Any other account, or the installation's only remaining active administrator, gets a
+// clean 422 through storeErrorProblem instead of the underlying SQL constraint violation leaking
+// out as an internal error.
+func deleteUserHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		if err := st.DeleteAccount(r.Context(), r.PathValue("userId")); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

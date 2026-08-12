@@ -83,7 +83,11 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("a framework with this family, version and locale already exists")
 	case errors.Is(err, store.ErrLastActiveAdmin):
 		return ValidationFailed("validation failed", []FieldError{
-			{Field: "is_active", Code: "last_active_admin", Message: "cannot deactivate the last active administrator"},
+			{Field: "is_active", Code: "last_active_admin", Message: "cannot remove the last active administrator"},
+		})
+	case errors.Is(err, store.ErrAccountHasHistory):
+		return ValidationFailed("validation failed", []FieldError{
+			{Field: "userId", Code: "has_history", Message: "account still has history and cannot be deleted; deactivate it instead"},
 		})
 	default:
 		return InternalError(ctx, err)

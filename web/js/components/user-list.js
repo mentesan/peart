@@ -31,6 +31,13 @@ import "./list-state.js";
  * surfaces whatever error the server returns rather than trying to predict the answer itself, which
  * would need this element to know the full roster's live active-admin count, information it does
  * not otherwise need to hold.
+ *
+ * Task 14.4 adds a per-row delete button (DELETE /users/{id}, new), the same "show it, let the
+ * server decide" shape as deactivate: this element does not try to guess whether an account has
+ * history (a lead assignment, finding authorship, and the rest) before offering the button, since
+ * store.DeleteAccount already refuses cleanly when it does. A native window.confirm() gates the
+ * click, the same pattern engagement-detail.js's own _deleteAsset already uses for a destructive
+ * action with no undo.
  */
 export class PeartUserList extends BaseElement {
   static properties = {
@@ -48,7 +55,7 @@ export class PeartUserList extends BaseElement {
     _copied: { state: true },
     _avatarError: { state: true },
     _avatarBust: { state: true },
-    _deactivateError: { state: true },
+    _rowActionError: { state: true },
   };
 
   constructor() {
@@ -73,7 +80,7 @@ export class PeartUserList extends BaseElement {
     // query parameter: userAvatarURL(userId) never changes for a given account, so the browser
     // would otherwise keep painting its cached copy of the old file after a re-upload.
     this._avatarBust = 0;
-    this._deactivateError = "";
+    this._rowActionError = "";
   }
 
   async connectedCallback() {
@@ -174,12 +181,24 @@ export class PeartUserList extends BaseElement {
 
   /** @param {string} userId */
   async _deactivate(userId) {
-    this._deactivateError = "";
+    this._rowActionError = "";
     try {
       await api.updateUser(userId, { is_active: false });
       await this._load();
     } catch (err) {
-      this._deactivateError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._rowActionError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    }
+  }
+
+  /** @param {string} userId */
+  async _delete(userId) {
+    if (!window.confirm(this.t("userList.deleteConfirm"))) return;
+    this._rowActionError = "";
+    try {
+      await api.deleteUser(userId);
+      await this._load();
+    } catch (err) {
+      this._rowActionError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
     }
   }
 
@@ -360,7 +379,7 @@ export class PeartUserList extends BaseElement {
   _renderTable() {
     return html`
       ${this._avatarError ? html`<p class="peart-setup-error">${this._avatarError}</p>` : ""}
-      ${this._deactivateError ? html`<p class="peart-setup-error">${this._deactivateError}</p>` : ""}
+      ${this._rowActionError ? html`<p class="peart-setup-error">${this._rowActionError}</p>` : ""}
       <table class="peart-table">
         <thead>
           <tr>
@@ -404,6 +423,12 @@ export class PeartUserList extends BaseElement {
                         </button>
                       `
                     : ""}
+                  <button
+                    class="peart-button peart-button--secondary" type="button"
+                    @click=${() => this._delete(u.id)}
+                  >
+                    ${this.t("userList.deleteButton")}
+                  </button>
                 </td>
               </tr>
             `,

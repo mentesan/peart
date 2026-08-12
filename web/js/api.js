@@ -908,14 +908,26 @@ export function getUser(userId) {
 }
 
 /**
- * There is no delete; deactivate through is_active instead, which keeps authorship on findings,
- * revisions and the audit trail intact and revokes every session of the account.
+ * Deactivate through is_active for the ordinary case, which keeps authorship on findings,
+ * revisions and the audit trail intact and revokes every session of the account. deleteUser
+ * (below) is the real, hard delete, only for an account with none of that to keep.
  * @param {string} userId
  * @param {{display_name?: string, role?: ("admin"|"pentester"), locale?: string, is_active?: boolean}} patch
  * @returns {Promise<User>}
  */
 export function updateUser(userId, patch) {
   return request("PATCH", `/users/${seg(userId)}`, { body: patch });
+}
+
+/**
+ * Refused unless the account is never referenced by a RESTRICT foreign key elsewhere (lead of an
+ * engagement, author of a finding, and the rest) -- in practice, an account that never did any
+ * real work. Any other account must be deactivated through updateUser instead.
+ * @param {string} userId
+ * @returns {Promise<void>}
+ */
+export function deleteUser(userId) {
+  return request("DELETE", `/users/${seg(userId)}`);
 }
 
 /**

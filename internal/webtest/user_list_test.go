@@ -138,6 +138,73 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestDeleteUserOverBrowser is task 14.4's own browser-level proof: DELETE /users/{id} existed,
+// tested, only from this commit on, with a real button now wired to it. Invites a fresh pentester
+// (the same first steps as TestInviteUserAndRedeemOverBrowser -- never enrolled, so it has no
+// history at all, exactly the case DeleteAccount succeeds for) and deletes it, confirming the row
+// is really gone from the table, not merely marked inactive.
+func TestDeleteUserOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login and navigate): %v", err)
+	}
+
+	const invitedEmail = "descartavel@example.com"
+	if err := chromedp.Run(ctx,
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, invitedEmail),
+		setInputValue(`input[name="display_name"]`, "Descartável"),
+		selectOptionByText(`select[name="role"]`, "Pentester"),
+		chromedp.Click(`peart-user-list button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Poll(fmt.Sprintf(
+			`document.querySelector("peart-user-list table tbody")?.textContent.includes(%q)`, invitedEmail,
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (invite pentester): %v", err)
+	}
+
+	// Matched by its own text, not a positional selector: see
+	// TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser's own comment on why a positional
+	// one is fragile the moment a sibling button's order changes.
+	deleteButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("peart-user-list table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, invitedEmail, "Delete")
+
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		chromedp.Evaluate(deleteButtonExpr+`.click()`, nil),
+		chromedp.Poll(fmt.Sprintf(
+			`!document.querySelector("peart-user-list table tbody")?.textContent.includes(%q)`, invitedEmail,
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (delete pentester): %v", err)
+	}
+	watcher.Assert(t)
+}
+
 // TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser is task 14.3's own browser-level proof.
 // The successful-deactivation path is already covered thoroughly at the store level
 // (TestDeactivateAccountRefusesLastActiveAdmin) and the HTTP level
@@ -174,12 +241,15 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
 	}
 
-	// admin.Email is the only row: find its own deactivate button by walking up from the cell
-	// holding the email text, rather than a positional index that would silently start matching a
-	// different row if the table's own column order ever changes.
-	deactivateButtonExpr := fmt.Sprintf(`Array.from(document.querySelectorAll("peart-user-list table tbody tr"))
-		.find((tr) => tr.textContent.includes(%q))
-		.querySelector("button:last-of-type")`, admin.Email)
+	// admin.Email is the only row: find its own Deactivate button by its own text, not a positional
+	// selector -- task 14.4 added a Delete button after it in the same row, which silently broke a
+	// first version of this test that used button:last-of-type, exactly the fragility a positional
+	// selector risks the moment a sibling button's own order changes.
+	deactivateButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("peart-user-list table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, admin.Email, "Deactivate")
 
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(deactivateButtonExpr+`.click()`, nil),

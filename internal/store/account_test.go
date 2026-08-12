@@ -365,6 +365,82 @@ func TestDeactivateAccountRefusesLastActiveAdmin(t *testing.T) {
 	}
 }
 
+// TestDeleteAccountRemovesAnAccountWithNoHistory is task 14.4's own happy path: an account never
+// referenced by anything real is deleted for good, not merely deactivated.
+func TestDeleteAccountRemovesAnAccountWithNoHistory(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	id := mustCreateActiveAccount(t, s, "unused@example.com", domain.UserRolePentester)
+
+	if err := s.DeleteAccount(ctx, id); err != nil {
+		t.Fatalf("DeleteAccount: %v", err)
+	}
+
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_account WHERE id = ?`, id).Scan(&count); err != nil {
+		t.Fatalf("count user_account: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("user_account row count = %d, want 0: the row must actually be gone", count)
+	}
+}
+
+// TestDeleteAccountRefusesAnAccountWithHistory is the refusal task 14.4 exists for: an account
+// still referenced by a RESTRICT foreign key elsewhere in the schema (here, engagement.lead_user_id)
+// must be refused with ErrAccountHasHistory, and the row must survive untouched, not partially
+// deleted or left in some intermediate state.
+func TestDeleteAccountRefusesAnAccountWithHistory(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	id := mustCreateActiveAccount(t, s, "lead@example.com", domain.UserRolePentester)
+
+	client, err := s.CreateClient(ctx, ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	if _, err := s.CreateEngagement(ctx, EngagementInput{
+		ClientID: client.ID, Title: "Teste", LeadUserID: &id,
+	}); err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+
+	err = s.DeleteAccount(ctx, id)
+	if !errors.Is(err, ErrAccountHasHistory) {
+		t.Fatalf("DeleteAccount error = %v, want ErrAccountHasHistory", err)
+	}
+
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_account WHERE id = ?`, id).Scan(&count); err != nil {
+		t.Fatalf("count user_account: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("user_account row count = %d, want 1: a refused delete must not remove the row", count)
+	}
+}
+
+// TestDeleteAccountRefusesLastActiveAdmin mirrors
+// TestDeactivateAccountRefusesLastActiveAdmin's own "the only active admin is refused" case: an
+// admin with zero history is still the only one standing, and DeleteAccount must refuse for the
+// same reason DeactivateAccount does.
+func TestDeleteAccountRefusesLastActiveAdmin(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	id := mustCreateActiveAccount(t, s, "lone-admin@example.com", domain.UserRoleAdmin)
+
+	err := s.DeleteAccount(ctx, id)
+	if !errors.Is(err, ErrLastActiveAdmin) {
+		t.Fatalf("DeleteAccount error = %v, want ErrLastActiveAdmin", err)
+	}
+
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_account WHERE id = ?`, id).Scan(&count); err != nil {
+		t.Fatalf("count user_account: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("user_account row count = %d, want 1: a refused delete must not remove the row", count)
+	}
+}
+
 func TestResetSecondFactorDeactivatesClearsAndIssuesNewToken(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

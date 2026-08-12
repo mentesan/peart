@@ -425,9 +425,10 @@ paths:
       tags: [admin]
       summary: Update an account
       description: |
-        There is no delete. Accounts are deactivated through `is_active`, never removed, so that
-        authorship on findings, revisions and the audit trail stays intact. Deactivation revokes
-        every session of the account.
+        Only `is_active: false` is honored; profile fields and reactivation are refused. Accounts
+        are ordinarily deactivated, not removed, so that authorship on findings, revisions and the
+        audit trail stays intact. Deactivation revokes every session of the account. Refused with
+        422 when the account is the installation's only remaining active administrator.
       requestBody:
         required: true
         content:
@@ -446,6 +447,20 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [admin]
+      summary: Delete an account
+      description: |
+        Hard delete, only for an account never referenced by a `RESTRICT` foreign key elsewhere
+        (lead of an engagement, author of a finding, and the rest) -- in practice, an account that
+        never did any real work. Any other account is refused with 422; deactivate it through
+        `PATCH` instead. Also refused when the account is the installation's only remaining active
+        administrator, the same guard `PATCH .../is_active` applies.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /users/{userId}/avatar:

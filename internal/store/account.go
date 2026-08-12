@@ -20,10 +20,18 @@ import (
 // internal detail like a SQLite constraint name.
 var ErrEmailAlreadyExists = errors.New("store: an account with this email already exists")
 
-// ErrLastActiveAdmin is DeactivateAccount's own refusal: deactivating the installation's only
-// remaining active administrator would leave nobody able to reach any AdminOnly() route, including
-// every invite route, with no way back in short of direct database surgery.
-var ErrLastActiveAdmin = errors.New("store: cannot deactivate the last active administrator")
+// ErrLastActiveAdmin is DeactivateAccount and DeleteAccount's own shared refusal: removing the
+// installation's only remaining active administrator, either way, would leave nobody able to reach
+// any AdminOnly() route, including every invite route, with no way back in short of direct
+// database surgery.
+var ErrLastActiveAdmin = errors.New("store: cannot remove the last active administrator")
+
+// ErrAccountHasHistory is DeleteAccount's own refusal: userID is still referenced by at least one
+// ON DELETE RESTRICT foreign key (lead_user_id, created_by, performed_by, and the rest in
+// migrations/0001_init.sql) -- the ordinary state for any account that has done real work.
+// DeactivateAccount (is_active: false) is what handles that case; DeleteAccount only ever succeeds
+// for an account that never touched a real engagement at all.
+var ErrAccountHasHistory = errors.New("store: account still has history and cannot be deleted")
 
 // CreateInternalAccount implements auth.AccountStore. It inserts a new internal account, inactive,
 // and its first enrollment token, in one transaction, and records an audit event.
@@ -515,33 +523,45 @@ func (s *Store) ReadAccountAvatar(ctx context.Context, userID, root string) (dat
 	return data, *a.AvatarMime, nil
 }
 
+// refuseIfLastActiveAdmin returns ErrLastActiveAdmin when userID is both an active administrator
+// and the only one, shared by DeactivateAccount and DeleteAccount: either operation would leave
+// the installation with no account able to reach an AdminOnly() route, including every invite
+// route. Always runs inside the caller's own transaction, not a separate query beforehand: two
+// concurrent operations against the last two remaining admins must not both read "there are 2,
+// this one is safe" and both succeed -- _txlock=immediate (db.go) is what makes that safe.
+func refuseIfLastActiveAdmin(ctx context.Context, tx *sql.Tx, userID string) error {
+	var role string
+	err := tx.QueryRowContext(ctx,
+		`SELECT role FROM user_account WHERE id = ? AND kind = 'internal'`, userID,
+	).Scan(&role)
+	if err != nil {
+		return fmt.Errorf("look up account role: %w", wrapNotFound(err))
+	}
+	if domain.UserRole(role) != domain.UserRoleAdmin {
+		return nil
+	}
+	var activeAdmins int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT count(*) FROM user_account
+		WHERE kind = 'internal' AND role = 'admin' AND is_active = 1`,
+	).Scan(&activeAdmins); err != nil {
+		return fmt.Errorf("count active administrators: %w", err)
+	}
+	if activeAdmins <= 1 {
+		return ErrLastActiveAdmin
+	}
+	return nil
+}
+
 // DeactivateAccount implements auth.AccountStore: sets is_active = 0 and revokes every session,
-// together, then records an audit event. Refused with ErrLastActiveAdmin when userID is the
-// installation's only active administrator, checked inside the same transaction as the update
-// itself, not as a separate query beforehand: two concurrent deactivations of the last two
-// remaining admins must not both read "there are 2, this one is safe" and both succeed.
+// together, then records an audit event. Refused with ErrLastActiveAdmin
+// (refuseIfLastActiveAdmin) when userID is the installation's only active administrator.
 func (s *Store) DeactivateAccount(ctx context.Context, userID string) error {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
 
-		var role string
-		err := tx.QueryRowContext(ctx,
-			`SELECT role FROM user_account WHERE id = ? AND kind = 'internal'`, userID,
-		).Scan(&role)
-		if err != nil {
-			return fmt.Errorf("look up account role: %w", wrapNotFound(err))
-		}
-		if domain.UserRole(role) == domain.UserRoleAdmin {
-			var activeAdmins int
-			if err := tx.QueryRowContext(ctx, `
-				SELECT count(*) FROM user_account
-				WHERE kind = 'internal' AND role = 'admin' AND is_active = 1`,
-			).Scan(&activeAdmins); err != nil {
-				return fmt.Errorf("count active administrators: %w", err)
-			}
-			if activeAdmins <= 1 {
-				return ErrLastActiveAdmin
-			}
+		if err := refuseIfLastActiveAdmin(ctx, tx, userID); err != nil {
+			return err
 		}
 
 		res, err := tx.ExecContext(ctx, `
@@ -574,6 +594,44 @@ func (s *Store) DeactivateAccount(ctx context.Context, userID string) error {
 	})
 	if err != nil {
 		return fmt.Errorf("store: deactivate account %s: %w", userID, err)
+	}
+	return nil
+}
+
+// DeleteAccount hard-deletes the internal account identified by userID, task 14.4's own "excluir
+// usuário sem histórico". Refused with ErrAccountHasHistory when any RESTRICT foreign key still
+// points at it, and with ErrLastActiveAdmin (refuseIfLastActiveAdmin) under the same condition
+// DeactivateAccount refuses under -- an admin account can be entirely history-free and still be
+// the only one standing.
+func (s *Store) DeleteAccount(ctx context.Context, userID string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := refuseIfLastActiveAdmin(ctx, tx, userID); err != nil {
+			return err
+		}
+
+		res, err := tx.ExecContext(ctx, `DELETE FROM user_account WHERE id = ? AND kind = 'internal'`, userID)
+		if err != nil {
+			if isConstraintViolation(err) {
+				return ErrAccountHasHistory
+			}
+			return fmt.Errorf("delete user_account: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface:     AuditSurfaceCLI,
+			ActorKind:   AuditActorSystem,
+			ActorLabel:  "cli",
+			Action:      "account.deleted",
+			SubjectType: "user_account",
+			SubjectID:   userID,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: delete account %s: %w", userID, err)
 	}
 	return nil
 }

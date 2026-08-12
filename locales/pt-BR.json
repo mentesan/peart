@@ -322,6 +322,8 @@
   "userList.copied": "Copiado",
   "userList.copyButton": "Copiar link",
   "userList.deactivateButton": "Desativar",
+  "userList.deleteButton": "Excluir",
+  "userList.deleteConfirm": "Excluir esta conta permanentemente? Só é possível para uma conta sem histórico (sem liderança de engajamento, sem autoria de achado, e assim por diante) e não pode ser desfeito.",
   "userList.empty": "Nenhum usuário encontrado.",
   "userList.enrolmentLinkLabel": "Link de convite",
   "userList.heading": "Usuários",

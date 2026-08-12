@@ -312,6 +312,74 @@ func TestPatchUserRefusesDeactivatingLastActiveAdmin(t *testing.T) {
 	}
 }
 
+// TestDeleteUserRemovesAnAccountWithNoHistory is task 14.4's own HTTP-level happy path: a freshly
+// invited account, never referenced by anything, is really gone after DELETE, not merely
+// deactivated -- a second GET must answer 404.
+func TestDeleteUserRemovesAnAccountWithNoHistory(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Email: "unused@example.com", DisplayName: "Unused", Role: "pentester",
+	})
+	created := decodeBody[struct {
+		User userResponse `json:"user"`
+	}](t, rec)
+
+	rec = doRequest(t, mux, http.MethodDelete, "/users/"+created.User.ID, &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/users/"+created.User.ID, &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET after delete status = %d, want 404: the account must actually be gone", rec.Code)
+	}
+}
+
+// TestDeleteUserRefusesAnAccountWithHistory is the refusal task 14.4 exists for: an account that
+// leads a real engagement must be refused with a clean 422 naming userId, never a raw SQL
+// constraint error, and the account must still be reachable afterward.
+func TestDeleteUserRefusesAnAccountWithHistory(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Email: "lead@example.com", DisplayName: "Lead", Role: "pentester",
+	})
+	created := decodeBody[struct {
+		User userResponse `json:"user"`
+	}](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPost, "/clients", &admin, clientBody{
+		LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true,
+	})
+	client := decodeBody[clientResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPost, "/engagements", &admin, map[string]any{
+		"client_id": client.ID, "title": "Teste", "lead_user_id": created.User.ID,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /engagements status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodDelete, "/users/"+created.User.ID, &admin, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("DELETE status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	p := decodeBody[Problem](t, rec)
+	if len(p.Errors) != 1 || p.Errors[0].Field != "userId" {
+		t.Fatalf("Errors = %+v, want one entry naming userId", p.Errors)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/users/"+created.User.ID, &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Errorf("GET after refused delete status = %d, want 200: the account must still exist", rec.Code)
+	}
+}
+
 func TestResetTOTPRoute(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)
