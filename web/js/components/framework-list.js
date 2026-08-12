@@ -20,6 +20,12 @@ import "./list-state.js";
  * builds, has no shell and no copy of catalogs/ to read one of those files back out of before it
  * could upload it. GET/POST /frameworks/bundled read the same embedded files server-side, so
  * importing one is a single click, no file to find first.
+ *
+ * Task 14.5 adds consulting a framework's own test cases: GET /frameworks/{id}/test-cases existed,
+ * tested, since the same task that built listFrameworksHandler, with nothing anywhere calling it.
+ * Each row expands in place -- the same Set<string>-of-expanded-ids, lazy-fetch-and-cache shape
+ * findings-list.js's own expand/collapse (task 13.2) already uses, reused here rather than a fourth
+ * variant of the same gesture.
  */
 export class PeartFrameworkList extends BaseElement {
   static properties = {
@@ -31,6 +37,10 @@ export class PeartFrameworkList extends BaseElement {
     _bundled: { state: true },
     _bundledError: { state: true },
     _importingBundledKey: { state: true },
+    _expandedIds: { state: true },
+    _testCasesByFramework: { state: true },
+    _testCasesLoadingIds: { state: true },
+    _testCasesErrors: { state: true },
   };
 
   constructor() {
@@ -45,6 +55,14 @@ export class PeartFrameworkList extends BaseElement {
     this._bundled = [];
     this._bundledError = "";
     this._importingBundledKey = "";
+    /** @type {Set<string>} */
+    this._expandedIds = new Set();
+    /** @type {Map<string, import("../api.js").TestCase[]>} */
+    this._testCasesByFramework = new Map();
+    /** @type {Set<string>} */
+    this._testCasesLoadingIds = new Set();
+    /** @type {Map<string, string>} */
+    this._testCasesErrors = new Map();
   }
 
   async connectedCallback() {
@@ -110,6 +128,27 @@ export class PeartFrameworkList extends BaseElement {
       this._importError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
     } finally {
       this._importing = false;
+    }
+  }
+
+  /** @param {string} frameworkId */
+  async _toggleTestCases(frameworkId) {
+    if (this._expandedIds.has(frameworkId)) {
+      this._expandedIds = new Set([...this._expandedIds].filter((id) => id !== frameworkId));
+      return;
+    }
+    this._expandedIds = new Set([...this._expandedIds, frameworkId]);
+    if (this._testCasesByFramework.has(frameworkId)) return;
+
+    this._testCasesLoadingIds = new Set([...this._testCasesLoadingIds, frameworkId]);
+    try {
+      const cases = await api.collectAllPages(api.listTestCases(frameworkId));
+      this._testCasesByFramework = new Map(this._testCasesByFramework).set(frameworkId, cases);
+    } catch (err) {
+      const message = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
+    } finally {
+      this._testCasesLoadingIds = new Set([...this._testCasesLoadingIds].filter((id) => id !== frameworkId));
     }
   }
 
@@ -194,6 +233,7 @@ export class PeartFrameworkList extends BaseElement {
       <table class="peart-table">
         <thead>
           <tr>
+            <th></th>
             <th>${this.t("methodologies.nameLabel")}</th>
             <th>${this.t("methodologies.versionLabel")}</th>
             <th>${this.t("methodologies.testCaseCountLabel")}</th>
@@ -203,9 +243,62 @@ export class PeartFrameworkList extends BaseElement {
           ${this._items.map(
             (f) => html`
               <tr>
+                <td>
+                  <button
+                    class="peart-button peart-button--secondary" type="button"
+                    aria-expanded=${this._expandedIds.has(f.id)}
+                    @click=${() => this._toggleTestCases(f.id)}
+                  >
+                    ${this._expandedIds.has(f.id)
+                      ? this.t("methodologies.collapseButton")
+                      : this.t("methodologies.expandButton")}
+                  </button>
+                </td>
                 <td>${f.name}</td>
                 <td>${f.version}</td>
                 <td>${f.test_case_count}</td>
+              </tr>
+              ${this._expandedIds.has(f.id) ? this._renderTestCasesRow(f.id) : ""}
+            `,
+          )}
+        </tbody>
+      </table>
+    `;
+  }
+
+  /** @param {string} frameworkId */
+  _renderTestCasesRow(frameworkId) {
+    return html`
+      <tr class="peart-framework-test-cases-row">
+        <td colspan="4">
+          ${this._testCasesLoadingIds.has(frameworkId)
+            ? html`<p>${this.t("methodologies.testCasesLoading")}</p>`
+            : this._testCasesErrors.has(frameworkId)
+            ? html`<p class="peart-field-error">${this._testCasesErrors.get(frameworkId)}</p>`
+            : this._renderTestCasesTable(this._testCasesByFramework.get(frameworkId) ?? [])}
+        </td>
+      </tr>
+    `;
+  }
+
+  /** @param {import("../api.js").TestCase[]} cases */
+  _renderTestCasesTable(cases) {
+    return html`
+      <table class="peart-table">
+        <thead>
+          <tr>
+            <th>${this.t("methodologies.testCaseCodeLabel")}</th>
+            <th>${this.t("methodologies.testCaseCategoryLabel")}</th>
+            <th>${this.t("field.title")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${cases.map(
+            (c) => html`
+              <tr>
+                <td>${c.code}</td>
+                <td>${c.category_name}</td>
+                <td>${c.title}</td>
               </tr>
             `,
           )}

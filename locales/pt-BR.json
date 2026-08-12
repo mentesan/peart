@@ -240,7 +240,9 @@
 
   "methodologies.bundledHeading": "Catálogos incluídos nesta instalação",
   "methodologies.bundledIntro": "Prontos para importar com um clique -- sem precisar encontrar ou enviar um arquivo.",
+  "methodologies.collapseButton": "Recolher",
   "methodologies.empty": "Nenhuma metodologia importada ainda.",
+  "methodologies.expandButton": "Expandir",
   "methodologies.fileLabel": "Arquivo de catálogo (YAML)",
   "methodologies.heading": "Metodologias",
   "methodologies.importBundledButton": "Importar",
@@ -250,7 +252,10 @@
   "methodologies.loadError": "Não foi possível carregar as metodologias.",
   "methodologies.loading": "Carregando metodologias...",
   "methodologies.nameLabel": "Nome",
+  "methodologies.testCaseCategoryLabel": "Categoria",
+  "methodologies.testCaseCodeLabel": "Código",
   "methodologies.testCaseCountLabel": "Casos de teste",
+  "methodologies.testCasesLoading": "Carregando casos de teste...",
   "methodologies.versionLabel": "Versão",
 
   "nav.clients": "Clientes",

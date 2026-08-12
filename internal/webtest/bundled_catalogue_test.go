@@ -81,6 +81,74 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestExpandFrameworkShowsTestCasesOverBrowser is task 14.5's own end-to-end proof:
+// GET /frameworks/{id}/test-cases existed, tested, since the same task that built the framework
+// catalogue itself, with no screen ever calling it. Imports the same bundled catalogue
+// TestImportBundledCatalogueOverBrowser does, then expands its own roster row and confirms a real
+// test case from peart-web-baseline-1.0-en.yaml (PWB-RECON-01) actually renders.
+func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	const bundledName = "PEART Web Baseline"
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/methodologies.html"]`, chromedp.ByQuery),
+		chromedp.Click(`a[href="/methodologies.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-framework-list table`, chromedp.ByQuery),
+		chromedp.Evaluate(bundledImportButtonExpr(bundledName)+".click()", nil),
+		chromedp.Poll(`document.querySelectorAll("peart-framework-list table").length >= 2`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login, navigate, import): %v", err)
+	}
+
+	const wantCode = "PWB-RECON-01"
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(frameworkExpandButtonExpr(bundledName)+".click()", nil),
+		chromedp.Poll(fmt.Sprintf(
+			`document.querySelector("peart-framework-list")?.textContent.includes(%q)`, wantCode,
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (expand test cases): %v", err)
+	}
+
+	var pageText string
+	if err := chromedp.Run(ctx, chromedp.Text(`peart-framework-list`, &pageText, chromedp.ByQuery)); err != nil {
+		t.Fatalf("chromedp.Run (read page): %v", err)
+	}
+	if !strings.Contains(pageText, "Enumerate exposed hosts") {
+		t.Errorf("expanded row does not show the test case's own title:\n%s", pageText)
+	}
+
+	watcher.Assert(t)
+}
+
+// frameworkExpandButtonExpr finds the roster row's own Expand button by walking up from a stable
+// text match, the same approach bundledImportButtonExpr already uses for the bundled section: the
+// roster's own <table> is the second one on the page, distinct from the bundled-catalogues table
+// bundledImportButtonExpr searches, so this scopes to "table:last-of-type" to avoid matching the
+// bundled section's own row for the same catalogue name.
+func frameworkExpandButtonExpr(name string) string {
+	return fmt.Sprintf(`Array.from(document.querySelectorAll("peart-framework-list table:last-of-type tbody tr")).find(
+		(row) => row.textContent.includes(%q)
+	)?.querySelector("button")`, name)
+}
+
 // bundledImportButtonExpr finds the "Import" button belonging to the bundled-catalogue row whose
 // text contains name -- the same "walk up from a stable text match" approach
 // framework_link_test.go's own frameworkCheckboxSelector already uses, robust against catalogue
