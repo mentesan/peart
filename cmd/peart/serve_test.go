@@ -93,6 +93,38 @@ func TestRunServeFailsOnUnopenableDatabase(t *testing.T) {
 	}
 }
 
+// TestRunServeRefusesUnmigratedDatabase is task 14.1's own required proof: a database store.Open
+// just created but Migrate was never run against must refuse to serve, not boot and fail silently
+// later on whichever route first touches a column a pending migration would have added -- the
+// real-world "Could not load users" this task exists to prevent (docs/implementation-plan.md's own
+// Fase 14 rationale, and internal/store.TestCheckMigratedNamesEveryPendingMigration for the store
+// layer's own half of this proof).
+func TestRunServeRefusesUnmigratedDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "peart.db")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	// Unlike TestRunServeFailsOnUnopenableDatabase, this failure is meant to come from
+	// store.CheckMigrated actually running a query, not from an already-cancelled context short
+	// circuiting it before it gets the chance -- so this context stays live.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var out, errOut bytes.Buffer
+	code := runServe(ctx, testConfig(t, path), mustListen(t), &out, &errOut)
+	if code != 1 {
+		t.Fatalf("code = %d, want 1", code)
+	}
+	if !strings.Contains(errOut.String(), "migration") {
+		t.Errorf("stderr = %q, want it to mention the pending migration", errOut.String())
+	}
+}
+
 // TestRunServeAnswersHealthzThenShutsDownCleanly is task 9.10's own required proof: start the
 // process, make a real HTTP request against /healthz and against a protected route with no
 // session, confirm the status codes, and confirm cancelling the context actually closes the

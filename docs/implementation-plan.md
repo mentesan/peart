@@ -434,6 +434,74 @@ nesta tarefa. O redirecionamento para `finding.html` após criar continua exatam
 
 ---
 
+## Fase 14: gaps de administração e a metodologia como guia do pentest
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 14.1 | Instalação recusa subir com schema desatualizado | `cmd/peart/serve.go`, `cmd/peart-portal/serve.go`, `internal/store/migrate.go` | Um binário que encontra uma migration pendente recusa iniciar com uma mensagem clara, em vez de subir e falhar silenciosamente só na primeira query que toca a coluna nova |
+| 14.2 | Edição de cliente pela interface | `web/js/components/client-list.js` | `PATCH /clients/{id}` (existente) tem um formulário real; salvar reflete na própria listagem |
+| 14.3 | Desativar usuário, com guarda contra o último admin | `internal/httpapi/users.go`, `internal/auth/account.go`, `web/js/components/user-list.js` | Cada linha tem um botão que chama `PATCH /users/{id}` com `is_active: false`; `DeactivateAccount` recusa no servidor quando o alvo é o último administrador com `is_active = true`, não só na interface |
+| 14.4 | Excluir usuário sem histórico | `internal/httpapi/users.go`, `internal/store/account.go`, `web/js/components/user-list.js` | Nova `DELETE /users/{id}`: exclui de fato uma conta nunca referenciada por nenhuma FK `RESTRICT`; para qualquer outra, devolve um erro claro em vez de deixar a violação de chave estrangeira estourar como erro interno |
+| 14.5 | Consulta aos itens de uma metodologia importada | `web/js/components/framework-list.js` | Expandir uma metodologia na listagem mostra seus test cases (`GET /frameworks/{id}/test-cases`, já existente) |
+| 14.6 | Cabeçalho condensado | `web/shell.css`, todo `web/*.html` | Título da tela cabe no cabeçalho azul ao lado de "PEART", sem quebrar em tela de notebook (~1366px) |
+| 14.7 | Copiar metodologia para editar | `internal/httpapi/framework.go`, `internal/store/framework.go`, `web/js/components/framework-list.js` | Nova rota de cópia cria uma metodologia e test cases independentes da origem; a cópia tem edição de metadados e test cases; a metodologia original nunca é alterada |
+| 14.8 | Metodologia como roteiro para o achado | `web/js/components/finding-create.js`, `web/js/components/finding-editor.js`, `web/js/components/coverage-matrix.js` | Criar um achado permite escolher um test case de origem (`origin_test_case_id`, já existente ponta a ponta); a matriz de cobertura oferece uma ação para criar um achado a partir de um test case específico; o vínculo aparece na tela do achado só para o pentester |
+| 14.9 | Fluxo de achado começando pela evidência | `internal/httpapi/finding.go`, `internal/store/finding.go`, `web/js/components/finding-create.js`, `web/js/components/evidence-annotator.js` | Nova `DELETE /findings/{id}` (já declarada na spec, nunca registrada); um achado em construção pode receber prints antes de qualquer campo de conteúdo estar preenchido, e "apagar tudo" o exclui de fato, evidências incluídas |
+
+Nasceu de uma rodada de teste real depois da Fase 13, com sete relatos distintos numa única
+mensagem. Dois deles ("Could not load users" e Lead não atribuível, em criação e em engajamento
+existente) não entram nesta lista porque não são gap de interface: são o mesmo bug, raiz única,
+já diagnosticado -- `ListAccounts` seleciona `avatar_mime` (migration 0008, tarefa 11.6), e uma
+instalação que rodou `git pull` sem rodar `make migrate` depois quebra `GET /users` com "no such
+column: avatar_mime". `engagement-panel.js` chama essa mesma rota para popular o seletor de Lead,
+tanto na criação quanto por linha, e engole o erro num `catch` que deixa a lista vazia -- por isso
+os dois sintomas juntos. A correção imediata é operacional (`make migrate`); a 14.1 é o que impede
+essa classe inteira de bug de voltar a acontecer em silêncio da próxima vez que uma migration for
+esquecida.
+
+As tarefas 14.2, 14.3, 14.5 e 14.8 (a metade de "escolher um test case") repetem um padrão que já
+apareceu nas Fases 12 e 13: rota testada e funcionando no backend, nenhuma tela chamando. Não é
+nova arquitetura, é dívida de interface que ficou para trás enquanto o backend avançava mais rápido.
+Em particular, `finding.origin_test_case_id` já existe de ponta a ponta -- coluna, `FindingInput`,
+resposta da API, e já excluído da resposta do portal (`internal/portal/read.go`, comentário próprio)
+-- então CLAUDE.md invariante 6 já está garantido pelo backend antes mesmo desta tarefa existir; o
+trabalho aqui é só expor um seletor e mostrar o valor de volta.
+
+A 14.3 encontrou uma lacuna real ao investigar o pedido: `auth.DeactivateAccount` hoje não tem
+nenhuma guarda contra desativar o último administrador ativo -- faria isso sem reclamar, e a
+instalação ficaria sem ninguém capaz de convidar uma conta nova (toda rota de convite é
+`AdminOnly()`). A operadora já nomeou essa proteção explicitamente ("menos o último administrador
+ativo"); ela tem que valer no servidor, contando administradores ativos na mesma transação da
+desativação, não só esconder o botão na interface, que qualquer chamada direta à API contornaria.
+
+A 14.4 é a única rota nova desta metade: não existe hoje nenhum jeito de excluir uma conta. Toda FK
+de `user_account` é `ON DELETE RESTRICT` (lead de engajamento, autoria de achado, geração de
+relatório, e mais), então a exclusão só pode ter sucesso para uma conta que nunca tocou um
+engajamento de verdade -- exatamente a condição que a própria operadora descreveu ("sem pentest
+vinculado"). A rota tenta o `DELETE` e traduz a violação de chave estrangeira num erro de validação
+claro, em vez de deixar o SQLite estourar como erro interno.
+
+A 14.7 decide um ponto que a operadora deixou em aberto ("cópia/edição"): framework é catálogo
+global à instalação (ADR 0003), já adotado por engajamentos reais, com linhas de `coverage` e de
+`finding.origin_test_case_id` apontando para seus test cases. Editar um framework importado no
+lugar mudaria silenciosamente o que todo engajamento que já o adotou está vendo -- o mesmo problema
+que o invariante 11 já resolveu para a biblioteca de achados, com a mesma solução: cópia, nunca
+edição do original. "Editar uma metodologia" nesta tarefa sempre quer dizer editar uma cópia
+independente, criada por esta mesma tarefa; a origem fica imutável.
+
+A 14.9 é a mais arriscada das nove, e a única que exige uma rota nova capaz de destruir dado de
+verdade. O relato era específico: começar pelo print, colar dois ou três, às vezes cancelar e
+apagar tudo, às vezes preencher a descrição e continuar investigando depois. Hoje isso é impossível
+de construir como está: `POST /findings/{id}/evidence` exige um `finding_id` real no caminho, e não
+existe `DELETE /findings/{id}` nenhum -- está na spec, nunca foi registrada em código (o próprio
+`spec-diff` do `make check` já apontava isso, sem que nada dependesse até agora). Esta tarefa cria
+essa rota, decide quando o achado subjacente nasce (no primeiro print colado, ou no título digitado,
+o que vier primeiro -- nunca exigindo os dois de uma vez antes de existir algo para editar), e faz
+"apagar tudo" ser uma exclusão de verdade, achado e evidências juntos, não um registro vazio
+abandonado na listagem.
+
+---
+
 ## Marcos
 
 | Marco | Alcançado quando | Fases |

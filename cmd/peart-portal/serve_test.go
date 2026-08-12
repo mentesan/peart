@@ -21,6 +21,9 @@ func mustCreateTestDB(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
+	if err := store.Migrate(context.Background(), db); err != nil {
+		t.Fatalf("store.Migrate: %v", err)
+	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
@@ -56,6 +59,37 @@ func TestRunServeFailsOnMissingDatabase(t *testing.T) {
 	}
 	if errOut.Len() == 0 {
 		t.Error("stderr is empty, want the open failure reported")
+	}
+}
+
+// TestRunServeRefusesUnmigratedDatabase is task 14.1's own required proof for the portal binary,
+// mirroring cmd/peart/serve_test.go's own copy of this test: a database store.Open just created but
+// Migrate was never run against must refuse to serve. The portal only ever opens its database
+// read-only (portal.OpenDB -> store.OpenReadOnly), so this also proves store.CheckMigrated works
+// against that connection mode, not only a read-write one.
+func TestRunServeRefusesUnmigratedDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "peart.db")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	// Unlike TestRunServeFailsOnMissingDatabase, this failure is meant to come from
+	// store.CheckMigrated actually running a query, not from an already-cancelled context short
+	// circuiting it before it gets the chance -- so this context stays live.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var out, errOut bytes.Buffer
+	code := runServe(ctx, testServeConfig(t, path), mustListen(t), &out, &errOut)
+	if code != 1 {
+		t.Fatalf("code = %d, want 1", code)
+	}
+	if !strings.Contains(errOut.String(), "migration") {
+		t.Errorf("stderr = %q, want it to mention the pending migration", errOut.String())
 	}
 }
 

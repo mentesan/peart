@@ -1645,6 +1645,141 @@ Contexto: `web/findings.html`, `web/js/components/finding-create.js`
 > evidência ou os campos de conteúdo completo para este formulário -- isso já existe em
 > `finding.html` e fica fora do escopo desta tarefa (ver a racional da Fase 13 no plano).
 
+### 14.1 Instalação recusa subir com schema desatualizado
+
+Contexto: `cmd/peart/serve.go`, `cmd/peart-portal/serve.go`, `internal/store/migrate.go`
+
+> Tarefa 14.1 do plano. Nasceu do diagnóstico da Fase 14: `ListAccounts` seleciona `avatar_mime`
+> (migration 0008), e uma instalação que rodou `git pull` sem rodar `make migrate` sobe
+> normalmente e só quebra na primeira query que toca a coluna nova -- "Could not load users" sem
+> nenhuma pista de que a causa é uma migration pendente. Adicione uma verificação de boot, em
+> `internal/store/migrate.go`, que compara `schema_migration` contra `migrations.FS` e devolve um
+> erro nomeando exatamente quais migrations faltam quando algo está pendente (reaproveite
+> `embeddedNames`/`appliedVersions`, já existentes ali). Os dois `serve.go` chamam essa verificação
+> antes de aceitar conexões e saem com uma mensagem clara, nunca com um `panic` ou uma tela em
+> branco. Não confunda com `Migrate`: essa continua aplicando migrations pendentes quando chamada
+> explicitamente (`make migrate`); esta tarefa só faz o `serve` recusar iniciar quando `Migrate`
+> nunca foi chamado.
+
+### 14.2 Edição de cliente pela interface
+
+Contexto: `web/js/components/client-list.js`
+
+> Tarefa 14.2 do plano. `PATCH /clients/{id}` já existe e tem teste (`internal/httpapi/engagement_test.go`).
+> Adicione um formulário de edição por linha (mesmo padrão de expandir-uma-linha que
+> `engagement-panel.js` já usa para seu próprio formulário de frameworks), cobrindo os campos que
+> `ClientInput` aceita. Salvar atualiza a linha na própria listagem, sem recarregar a página.
+
+### 14.3 Desativar usuário, com guarda contra o último admin
+
+Contexto: `internal/httpapi/users.go`, `internal/auth/account.go`, `web/js/components/user-list.js`
+
+> Tarefa 14.3 do plano. `PATCH /users/{id}` com `is_active: false` já existe e tem teste, mas
+> `auth.DeactivateAccount` não impede desativar o último administrador ativo -- faz isso sem
+> reclamar hoje. Adicione a contagem de administradores ativos dentro da mesma transação da
+> desativação (não uma checagem separada antes, que teria uma corrida de tempo entre checar e
+> escrever) e recuse com um erro de validação claro quando o alvo for o único. Teste de tabela
+> cobrindo: desativar um pentester (sucesso), desativar um admin havendo outro ativo (sucesso),
+> desativar o único admin ativo (recusado). Só depois disso a interface ganha um botão por linha
+> chamando a rota; a proteção real é a do servidor, o botão é só conveniência.
+
+### 14.4 Excluir usuário sem histórico
+
+Contexto: `internal/httpapi/users.go`, `internal/store/account.go`, `web/js/components/user-list.js`
+
+> Tarefa 14.4 do plano. Não existe hoje nenhuma rota de exclusão de conta. Toda FK de
+> `user_account` é `ON DELETE RESTRICT` (`lead_user_id`, `created_by`, `performed_by`, e outras em
+> `migrations/0001_init.sql`), então o `DELETE` só pode ter sucesso para uma conta nunca referenciada
+> por nenhuma delas -- exatamente "sem pentest vinculado". Adicione `DELETE /users/{id}` (`AdminOnly()`,
+> mesmo padrão de `RegisterUserRoutes`), tente o `DELETE` em `internal/store`, e traduza a violação
+> de chave estrangeira (`isConstraintViolation`, já usado em outros pontos do pacote) num erro de
+> validação nomeando que a conta tem histórico -- nunca deixe a violação estourar como erro interno.
+> Teste de tabela cobrindo uma conta sem nenhum vínculo (sucesso) e uma que já é `lead_user_id` de
+> algum engajamento, ou autora de algum achado (recusada, com o erro certo). Na interface, um botão
+> por linha que tenta a exclusão e mostra o erro devolvido quando ela é recusada.
+
+### 14.5 Consulta aos itens de uma metodologia importada
+
+Contexto: `web/js/components/framework-list.js`
+
+> Tarefa 14.5 do plano. `GET /frameworks/{id}/test-cases` já existe e tem teste. Adicione, por
+> framework listado, uma ação de expandir que busca e mostra seus test cases (código, categoria,
+> descrição), o mesmo padrão de linha expansível que `findings-list.js` (tarefa 13.2) e
+> `engagement-panel.js` (frameworks por engajamento) já usam cada um à sua própria maneira -- não
+> invente um quarto padrão para o mesmo gesto.
+
+### 14.6 Cabeçalho condensado
+
+Contexto: `web/shell.css`, todo `web/*.html` (superfície interna; o portal fica fora do escopo --
+ninguém relatou o mesmo problema lá)
+
+> Tarefa 14.6 do plano. O cabeçalho azul hoje só mostra "PEART"; o título da tela vem depois, solto
+> dentro de `<main>` como um `<h2>`, ocupando uma linha inteira antes de qualquer conteúdo útil
+> aparecer -- caro em tela de notebook (~1366px de largura, ~768 a 800px de altura). Mova o título
+> para dentro do cabeçalho, ao lado de "PEART" (a ordem entre os dois -- "PEART" à esquerda ou à
+> direita -- fica a critério de quem implementa; escolha o que ficar estético e aplique a mesma
+> ordem em toda página, não uma escolha por tela). O `<h2>` solto em `<main>` sai quando o título
+> passa a viver no cabeçalho. Páginas cujo título depende de dado carregado (por exemplo, o nome do
+> achado em `finding.html`) continuam podendo atualizá-lo depois da carga -- CLAUDE.md invariante 16
+> ("página estática por rota, sem dado dentro") permite o texto mudar depois de carregado, só não
+> permite a página nascer já sabendo o dado.
+
+### 14.7 Copiar metodologia para editar
+
+Contexto: `internal/httpapi/framework.go`, `internal/store/framework.go`, `web/js/components/framework-list.js`
+
+> Tarefa 14.7 do plano. Framework é catálogo global à instalação (ADR 0003), já adotado por
+> engajamentos reais (`coverage.test_case_id`, `finding.origin_test_case_id`); editar um importado
+> no lugar mudaria silenciosamente o que todo engajamento que já o adotou está vendo. Aplique aqui
+> o mesmo princípio que o invariante 11 já aplica à biblioteca de achados: cópia, nunca edição do
+> original. Nova rota (`POST /frameworks/{id}/copy`, ou nome equivalente -- siga a convenção de
+> `api/openapi.yaml`) cria uma metodologia nova com seus próprios test cases, clonados da origem, sem
+> nenhuma referência de volta a ela. A metodologia original nunca ganha uma rota de edição; a cópia
+> ganha `PATCH` para seus próprios metadados e test cases. Atualize `api/openapi.yaml` com a rota
+> nova antes de implementar (CLAUDE.md: alteração de rota acompanha atualização da spec). Na
+> interface, uma ação "Copiar para editar" por framework na listagem, que leva à tela de edição da
+> cópia recém-criada.
+
+### 14.8 Metodologia como roteiro para o achado
+
+Contexto: `web/js/components/finding-create.js`, `web/js/components/finding-editor.js`,
+`web/js/components/coverage-matrix.js`
+
+> Tarefa 14.8 do plano. `finding.origin_test_case_id` já existe de ponta a ponta -- coluna,
+> `FindingInput`, resposta da API, e já excluído da resposta do portal (`internal/portal/read.go`,
+> comentário próprio) -- só nenhuma tela usa. Em `finding-create.js`, adicione um seletor opcional de
+> test case, listando os test cases dos frameworks já adotados pelo engajamento (reaproveite
+> `api.listEngagementFrameworks` + `api.listTestCases`, o mesmo par que `coverage-matrix.js` já usa).
+> Em `finding-editor.js`, mostre o test case de origem quando houver um, só na visão do pentester
+> (o backend já garante que o portal nunca recebe o campo; esta tarefa não precisa e não deve
+> reimplementar essa checagem no frontend). Em `coverage-matrix.js`, cada linha de test case ganha
+> uma ação "Criar achado a partir deste item", que navega para `findings.html` com o `asset_id` e o
+> `test_case_id` já pré-selecionados no formulário de criação (tarefa 13.3 já deixou esse formulário
+> sempre visível na própria tela de achados).
+
+### 14.9 Fluxo de achado começando pela evidência
+
+Contexto: `internal/httpapi/finding.go`, `internal/store/finding.go`, `web/js/components/finding-create.js`,
+`web/js/components/evidence-annotator.js`
+
+> Tarefa 14.9 do plano, a mais arriscada das nove: cria a única rota nova capaz de destruir dado de
+> verdade. O relato foi específico -- começar pelo print, colar dois ou três, às vezes cancelar e
+> apagar tudo, às vezes preencher a descrição e continuar investigando depois. Hoje isso não é
+> possível: `POST /findings/{id}/evidence` exige um `finding_id` real, e não existe
+> `DELETE /findings/{id}` (está em `api/openapi.yaml`, nunca foi registrada -- `make check`'s
+> `spec-diff` já apontava isso). Registre a rota (`AdminOnly()` não -- mesma autorização de
+> `PATCH /findings/{id}`, o pentester dono também pode apagar o que criou), exclua em cascata a
+> evidência e qualquer anotação associada na mesma transação, e recuse (não silencie) a exclusão de
+> um achado já publicado -- `published_revision_id` não nulo -- com um erro claro, já que o
+> invariante 8 torna uma `finding_revision` publicada imutável e uma exclusão que a deixasse órfã
+> quebraria isso por baixo. Na interface, `finding-create.js` cria o achado subjacente assim que o
+> primeiro dado real chega -- o primeiro print colado ou o título digitado, o que vier primeiro,
+> nunca exigindo os dois de uma vez antes de existir algo para editar -- e a partir daí o anotador de
+> evidência (tarefa 13.1, já com desfazer) fica disponível dentro do próprio formulário. Um botão
+> "Cancelar e apagar tudo" chama a exclusão de verdade quando o achado ainda não tem conteúdo
+> substantivo preenchido; com conteúdo já preenchido, o botão vira uma confirmação antes de excluir,
+> não uma ação de um clique só.
+
 ---
 
 ## Quando o agente propuser algo diferente do plano

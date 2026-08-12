@@ -102,6 +102,47 @@ func Migrate(ctx context.Context, db *sql.DB) (err error) {
 	return nil
 }
 
+// CheckMigrated returns an error naming every migration in migrations.FS not yet recorded in
+// schema_migration, applying nothing itself. cmd/peart/serve.go and cmd/peart-portal/serve.go
+// both call this before accepting connections: a database that fell behind after `git pull`
+// picked up a new migration otherwise boots normally and only fails on whichever query first
+// touches the column that migration would have added -- "Could not load users" with no hint the
+// real cause was a `make migrate` never run. Read-only, so it works the same way against
+// OpenReadOnly's connection, which cmd/peart-portal uses and cannot apply a migration through
+// even if this function tried to.
+func CheckMigrated(ctx context.Context, db *sql.DB) (err error) {
+	names, err := embeddedNames()
+	if err != nil {
+		return err
+	}
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("store: acquire connection: %w", err)
+	}
+	defer func() {
+		err = errors.Join(err, conn.Close())
+	}()
+
+	applied, err := appliedVersions(ctx, conn)
+	if err != nil {
+		return err
+	}
+
+	var pending []string
+	for _, name := range names {
+		if !applied[name] {
+			pending = append(pending, name)
+		}
+	}
+	if len(pending) > 0 {
+		return fmt.Errorf(
+			"store: %d migration(s) not applied: %s (run `make migrate` against this database)",
+			len(pending), strings.Join(pending, ", "))
+	}
+	return nil
+}
+
 // embeddedNames returns the *.sql file names in migrations.FS, sorted lexicographically, which
 // is also their applied order: the four digit numeric prefix zero pads, so filename order and
 // migration order agree.

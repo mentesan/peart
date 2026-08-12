@@ -280,3 +280,94 @@ INSERT INTO generated_report_revision (report_id, revision_id) VALUES ('rep1','r
 		t.Fatalf("generated_report rows after migrating 0004 = %d, want 1", reportCount)
 	}
 }
+
+// TestCheckMigratedOnFullyMigratedDatabase is task 14.1's own happy path: a database Migrate has
+// already brought current reports no pending migration at all.
+func TestCheckMigratedOnFullyMigratedDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "peart.db")
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, db) })
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	if err := CheckMigrated(ctx, db); err != nil {
+		t.Errorf("CheckMigrated on a fully migrated database = %v, want nil", err)
+	}
+}
+
+// TestCheckMigratedNamesEveryPendingMigration is task 14.1's own reproduction of the real bug it
+// exists to prevent: internal/store.ListAccounts selects avatar_mime, added by
+// 0008_user_avatar_mime.sql (task 11.6), and a database that has every migration except that one
+// applied still opens and serves ordinary requests -- it only fails on the specific query that
+// touches the new column, "Could not load users" with nothing pointing at the real cause. This
+// leaves the highest-numbered migration unapplied deliberately, not a middle one, because
+// CheckMigrated must not require every migration to run in order to notice one is missing --
+// Migrate's own ordering rule is a different concern (TestMigrateRejectsFileInsertedBeforeAppliedMax).
+func TestCheckMigratedNamesEveryPendingMigration(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "peart.db")
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, db) })
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("Conn: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, conn) })
+
+	names, err := embeddedNames()
+	if err != nil {
+		t.Fatalf("embeddedNames: %v", err)
+	}
+	if len(names) < 2 {
+		t.Fatalf("only %d embedded migrations, need at least 2 to leave one unapplied", len(names))
+	}
+	lastPending := names[len(names)-1]
+	for _, name := range names[:len(names)-1] {
+		raw, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if err := applyFile(ctx, conn, name, string(raw)); err != nil {
+			t.Fatalf("apply %s: %v", name, err)
+		}
+	}
+
+	err = CheckMigrated(ctx, db)
+	if err == nil {
+		t.Fatal("CheckMigrated succeeded, want an error: the highest migration was never applied")
+	}
+	if !strings.Contains(err.Error(), lastPending) {
+		t.Errorf("error %q does not name the pending migration %q", err, lastPending)
+	}
+}
+
+// TestCheckMigratedOnNeverMigratedDatabase covers the other real-world case: a brand new database
+// file store.Open just created, before anyone has ever run Migrate against it at all --
+// schema_migration itself does not exist yet, appliedVersions' own "table not there" branch.
+func TestCheckMigratedOnNeverMigratedDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "peart.db")
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, db) })
+
+	err = CheckMigrated(ctx, db)
+	if err == nil {
+		t.Fatal("CheckMigrated succeeded, want an error: Migrate was never run against this database")
+	}
+}

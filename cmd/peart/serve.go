@@ -123,6 +123,10 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 			writef(errOut, "serve: close database: %v\n", err)
 		}
 	}()
+	if err := store.CheckMigrated(ctx, db); err != nil {
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
 	st := store.New(db)
 
 	master, _, err := crypto.EnsureMasterIdentity(cfg.MasterKeyPath)
