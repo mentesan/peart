@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/mentesan/peart/internal/config"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -19,15 +20,53 @@ type backupFlags struct {
 	dbPath, evidenceRoot, renditionRoot, masterKeyPath string
 }
 
-func registerBackupFlags(fs *flag.FlagSet) *backupFlags {
-	f := &backupFlags{}
-	fs.StringVar(&f.dbPath, "db", "", "path to the SQLite database (required)")
-	fs.StringVar(&f.evidenceRoot, "evidence-root", "", "directory holding evidence files, included in the backup if set")
+// registerBackupFlags registers the flags backup and backup-roundtrip share -- -db, -evidence-root,
+// -rendition-root and -key, each overriding the same-named field read from -config -- and returns
+// the config path flag alongside f for resolveBackupFlags to read after fs.Parse runs.
+func registerBackupFlags(fs *flag.FlagSet) (f *backupFlags, configPath *string) {
+	f = &backupFlags{}
+	configPath = fs.String("config", "",
+		"path to config.yaml to read db_path, evidence_root, rendition_root and master_key_path from -- the same file `peart serve` reads")
+	fs.StringVar(&f.dbPath, "db", "", "path to the SQLite database (overrides db_path read from -config)")
+	fs.StringVar(&f.evidenceRoot, "evidence-root", "",
+		"directory holding evidence files, included in the backup if set (overrides evidence_root read from -config)")
 	fs.StringVar(&f.renditionRoot, "rendition-root", "",
-		"directory holding evidence renditions, included in the backup if set")
+		"directory holding evidence renditions, included in the backup if set (overrides rendition_root read from -config)")
 	fs.StringVar(&f.masterKeyPath, "key", "",
-		"path to the master identity file, always excluded from the backup even if it lives under one of the roots above")
-	return f
+		"path to the master identity file, always excluded from the backup even if it lives under one of the roots above (overrides master_key_path read from -config)")
+	return f, configPath
+}
+
+// resolveBackupFlags fills every path in f left unset by its own flag from configPath, the same
+// file `peart serve` reads: db_path through resolveDBPath (migrate.go), and evidence_root,
+// rendition_root and master_key_path the same way. Without this, `make backup` had its own
+// hardcoded default database, independent of db_path in config.yaml, and never read evidence_root
+// or rendition_root at all -- so a real installation's `make backup` silently produced a
+// database-only artifact, missing the evidence and rendition directories docs/security.md section 8
+// says a backup contains. An explicit flag always wins over -config.
+func resolveBackupFlags(f *backupFlags, configPath string) error {
+	dbPath, err := resolveDBPath(f.dbPath, configPath)
+	if err != nil {
+		return err
+	}
+	f.dbPath = dbPath
+	if configPath == "" {
+		return nil
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return err
+	}
+	if f.evidenceRoot == "" {
+		f.evidenceRoot = cfg.EvidenceRoot
+	}
+	if f.renditionRoot == "" {
+		f.renditionRoot = cfg.RenditionRoot
+	}
+	if f.masterKeyPath == "" {
+		f.masterKeyPath = cfg.MasterKeyPath
+	}
+	return nil
 }
 
 // cmdBackup parses the backup subcommand's flags and writes one artifact into -out: a
@@ -36,13 +75,13 @@ func registerBackupFlags(fs *flag.FlagSet) *backupFlags {
 func cmdBackup(args []string) int {
 	fs := flag.NewFlagSet("backup", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	f := registerBackupFlags(fs)
+	f, configPath := registerBackupFlags(fs)
 	out := fs.String("out", "", "directory to write the backup artifact into (required)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if f.dbPath == "" {
-		writeln(os.Stderr, "backup: -db is required")
+	if err := resolveBackupFlags(f, *configPath); err != nil {
+		writef(os.Stderr, "backup: %v\n", err)
 		return 2
 	}
 	if *out == "" {
@@ -89,12 +128,12 @@ func runBackup(f backupFlags, outDir string, out, errOut io.Writer) int {
 func cmdBackupRoundtrip(args []string) int {
 	fs := flag.NewFlagSet("backup-roundtrip", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	f := registerBackupFlags(fs)
+	f, configPath := registerBackupFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if f.dbPath == "" {
-		writeln(os.Stderr, "backup-roundtrip: -db is required")
+	if err := resolveBackupFlags(f, *configPath); err != nil {
+		writef(os.Stderr, "backup-roundtrip: %v\n", err)
 		return 2
 	}
 	return runBackupRoundtrip(*f, os.Stdout, os.Stderr)

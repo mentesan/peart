@@ -66,6 +66,81 @@ func TestCmdBackupRequiresDBAndOut(t *testing.T) {
 	}
 }
 
+// TestResolveBackupFlagsReadsEveryPathFromConfig is the precise version of the gap
+// TestCmdBackupReadsPathsFromConfig below proves end to end: every one of the four paths comes from
+// -config when its own flag is left unset, and an explicit flag still overrides it.
+func TestResolveBackupFlagsReadsEveryPathFromConfig(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.yaml")
+	content := "db_path: /from/config/peart.db\n" +
+		"evidence_root: /from/config/evidence\n" +
+		"rendition_root: /from/config/renditions\n" +
+		"master_key_path: /from/config/master.key\n"
+	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	f := &backupFlags{}
+	if err := resolveBackupFlags(f, configPath); err != nil {
+		t.Fatalf("resolveBackupFlags: %v", err)
+	}
+	if f.dbPath != "/from/config/peart.db" {
+		t.Errorf("dbPath = %q, want the value read from config", f.dbPath)
+	}
+	if f.evidenceRoot != "/from/config/evidence" {
+		t.Errorf("evidenceRoot = %q, want the value read from config", f.evidenceRoot)
+	}
+	if f.renditionRoot != "/from/config/renditions" {
+		t.Errorf("renditionRoot = %q, want the value read from config", f.renditionRoot)
+	}
+	if f.masterKeyPath != "/from/config/master.key" {
+		t.Errorf("masterKeyPath = %q, want the value read from config", f.masterKeyPath)
+	}
+
+	// An explicit flag still wins over -config, the same precedence resolveDBPath already gives db.
+	f2 := &backupFlags{evidenceRoot: "/explicit/evidence"}
+	if err := resolveBackupFlags(f2, configPath); err != nil {
+		t.Fatalf("resolveBackupFlags: %v", err)
+	}
+	if f2.evidenceRoot != "/explicit/evidence" {
+		t.Errorf("evidenceRoot = %q, want the explicit flag value to survive -config", f2.evidenceRoot)
+	}
+}
+
+// TestCmdBackupReadsPathsFromConfig proves the fix for the real gap `make backup` had: no route to
+// db_path, evidence_root or rendition_root in config.yaml at all, so a real installation's
+// `make backup` silently produced a database-only artifact regardless of what config.yaml named.
+func TestCmdBackupReadsPathsFromConfig(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "peart.db")
+	if code := runMigrate(dbPath, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("runMigrate: exit code %d", code)
+	}
+	dir := t.TempDir()
+	evidenceRoot := filepath.Join(dir, "evidence")
+	renditionRoot := filepath.Join(dir, "renditions")
+	writeTestFile(t, filepath.Join(evidenceRoot, "some-engagement", "ev1"), []byte("evidence bytes"))
+	writeTestFile(t, filepath.Join(renditionRoot, "some-engagement", "rd1"), []byte("rendition bytes"))
+
+	configPath := filepath.Join(dir, "config.yaml")
+	content := "db_path: " + dbPath + "\nevidence_root: " + evidenceRoot + "\nrendition_root: " + renditionRoot + "\n"
+	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	outDir := t.TempDir()
+	if code := cmdBackup([]string{"-config", configPath, "-out", outDir}); code != 0 {
+		t.Fatalf("cmdBackup: exit code %d", code)
+	}
+
+	entries, err := os.ReadDir(outDir)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("len(entries) = %d, want 1", len(entries))
+	}
+}
+
 // TestBackupRoundTrip is docs/prd.md's own release acceptance criterion made real:
 // "ciclo completo de backup e restore verificado automaticamente a cada release." Its name matches
 // .github/workflows/ci.yml's own `go test -run 'TestBackupRoundTrip'` step exactly -- before this

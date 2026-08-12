@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mentesan/peart/internal/config"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -21,18 +22,30 @@ import (
 func cmdFsck(args []string) int {
 	fs := flag.NewFlagSet("fsck", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	dbPath := fs.String("db", "", "path to the SQLite database (required)")
+	dbPath := fs.String("db", "", "path to the SQLite database (overrides db_path read from -config)")
+	configPath := fs.String("config", "", "path to config.yaml to read db_path and evidence_root from -- the same file `peart serve` reads")
 	evidenceRoot := fs.String("evidence-root", "",
-		"directory evidence.storage_path is relative to; evidence file checks are skipped if empty")
+		"directory evidence.storage_path is relative to; evidence file checks are skipped if empty (overrides evidence_root read from -config)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *dbPath == "" {
-		fmt.Fprintln(os.Stderr, "fsck: -db is required")
+
+	resolvedDBPath, err := resolveDBPath(*dbPath, *configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fsck: %v\n", err)
 		return 2
 	}
+	resolvedEvidenceRoot := *evidenceRoot
+	if resolvedEvidenceRoot == "" && *configPath != "" {
+		cfg, err := config.Load(*configPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "fsck: %v\n", err)
+			return 2
+		}
+		resolvedEvidenceRoot = cfg.EvidenceRoot
+	}
 
-	db, err := store.Open(*dbPath)
+	db, err := store.Open(resolvedDBPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fsck: %v\n", err)
 		return 2
@@ -43,7 +56,7 @@ func cmdFsck(args []string) int {
 		}
 	}()
 
-	return runFsck(context.Background(), store.New(db), *evidenceRoot, os.Stdout)
+	return runFsck(context.Background(), store.New(db), resolvedEvidenceRoot, os.Stdout)
 }
 
 // runFsck runs every integrity check docs/security.md section 8 and ADR 0013 ask for and writes a

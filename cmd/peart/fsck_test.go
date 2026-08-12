@@ -242,3 +242,24 @@ func TestRunFsckNeverPrintsFieldContent(t *testing.T) {
 		t.Errorf("output contains finding content: %q", out.String())
 	}
 }
+
+// TestCmdFsckReadsDBPathAndEvidenceRootFromConfig proves fsck can resolve both db_path and
+// evidence_root from the same config.yaml `peart serve` reads, the same drift migrate_test.go's own
+// TestCmdMigrateReadsDBPathFromConfig guards against for migrate.
+func TestCmdFsckReadsDBPathAndEvidenceRootFromConfig(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "peart.db")
+	if code := runMigrate(dbPath, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("runMigrate: exit code %d", code)
+	}
+	evidenceRoot := t.TempDir()
+
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	content := "db_path: " + dbPath + "\nevidence_root: " + evidenceRoot + "\n"
+	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	if code := cmdFsck([]string{"-config", configPath}); code != 0 {
+		t.Fatalf("cmdFsck: exit code %d, want 0 for a clean database with an empty evidence root", code)
+	}
+}

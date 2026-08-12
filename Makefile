@@ -8,7 +8,6 @@ GO       ?= go
 BIN      := bin
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS  := -X main.version=$(VERSION)
-DB       ?= ./data/peart.db
 CONFIG   ?= ./config.yaml
 
 .PHONY: help
@@ -107,13 +106,13 @@ run-portal: ## Start the client portal. Needs the same ./config.yaml as `make ru
 # ----------------------------------------------------------------- ops
 
 .PHONY: backup
-backup: ## Consistent encrypted backup. Never copies the live database file.
-	$(GO) run ./cmd/peart backup --db $(DB) --out ./backups
+backup: ## Consistent encrypted backup of the database, evidence and renditions ./config.yaml names. Never copies the live database file.
+	$(GO) run ./cmd/peart backup --config $(CONFIG) --out ./backups
 
 .PHONY: backup-roundtrip
 backup-roundtrip: ## Backup then restore into a temporary directory. Untested backup is no backup.
-	$(GO) run ./cmd/peart backup-roundtrip --db $(DB)
+	$(GO) run ./cmd/peart backup-roundtrip --config $(CONFIG)
 
 .PHONY: fsck
 fsck: ## Report missing evidence files, hash mismatches and derived state divergence
-	$(GO) run ./cmd/peart fsck --db $(DB)
+	$(GO) run ./cmd/peart fsck --config $(CONFIG)
