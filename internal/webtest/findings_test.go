@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -193,6 +194,96 @@ func TestFindingsListMissingEngagementShowsError(t *testing.T) {
 
 	if !strings.Contains(errorText, "No engagement selected") {
 		t.Errorf("error state text = %q, want it to mention the missing engagement", errorText)
+	}
+	watcher.Assert(t)
+}
+
+// TestEditFindingInlineOverBrowser is task 15.6's own required proof: opening a finding for editing
+// from the list used to always navigate to finding.html; clicking a row's own Edit button now mounts
+// the exact same <peart-finding-editor> element inline, in place of that row, and saving a change
+// through it never leaves findings.html at all. Closing the inline editor reloads the list, which is
+// what actually proves the edit reached the server -- the row's own title cell, a FindingSummary
+// field the embedded editor's internal state never touches directly, only updates through that
+// reload.
+func TestEditFindingInlineOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	// Matched by its own row's text, not a positional selector: each row carries both an Edit and
+	// an Expand/Collapse button, and their own order must never matter to which one this finds.
+	editButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, "— low", "Edit")
+
+	var locationAfterOpen string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Evaluate(editButtonExpr+".click()", nil),
+		chromedp.WaitVisible("peart-finding-editor .peart-finding-edit", chromedp.ByQuery),
+		chromedp.Location(&locationAfterOpen),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open inline editor): %v", err)
+	}
+	if !strings.HasPrefix(locationAfterOpen, app.BaseURL()+"/findings.html") {
+		t.Errorf("location after opening the inline editor = %q, want to stay on findings.html", locationAfterOpen)
+	}
+
+	const newTitle = "Título editado inline pelo teste"
+	if err := chromedp.Run(ctx,
+		chromedp.Click("peart-finding-editor .peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`(() => {
+			const input = document.querySelector('peart-finding-editor input[name="title"]');
+			input.value = %q;
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`, newTitle), nil),
+		chromedp.Click("peart-finding-editor .peart-finding-save", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (edit and save): %v", err)
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.Click("peart-finding-editor .peart-finding-stop-editing", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-findings-toggle-edit", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (finish editing): %v", err)
+	}
+
+	// Matched by its own text, not a positional selector, the same reasoning editButtonExpr's own
+	// comment gives: "Close" now sits where "Edit" did on the same row.
+	closeButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, "— low", "Close")
+
+	var tableHTML string
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(closeButtonExpr+".click()", nil),
+		chromedp.Poll(fmt.Sprintf(
+			`document.querySelector("table.peart-table")?.textContent.includes(%q)`, newTitle,
+		), nil),
+		chromedp.OuterHTML("table.peart-table", &tableHTML, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (close inline editor): %v", err)
+	}
+	if !strings.Contains(tableHTML, newTitle) {
+		t.Errorf("table does not show the edited title %q after closing the inline editor:\n%s", newTitle, tableHTML)
+	}
+	if strings.Contains(tableHTML, "peart-finding-editor") {
+		t.Error("inline editor is still present after closing it")
 	}
 	watcher.Assert(t)
 }

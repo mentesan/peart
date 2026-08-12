@@ -49,6 +49,7 @@ export class PeartFindingsList extends BaseElement {
     _expandedContent: { state: true },
     _expandedLoadingIds: { state: true },
     _expandedErrors: { state: true },
+    _editingIds: { state: true },
   };
 
   constructor() {
@@ -73,6 +74,8 @@ export class PeartFindingsList extends BaseElement {
     this._expandedLoadingIds = new Set();
     /** @type {Map<string, string>} */
     this._expandedErrors = new Map();
+    /** @type {Set<string>} */
+    this._editingIds = new Set();
   }
 
   async connectedCallback() {
@@ -181,6 +184,24 @@ export class PeartFindingsList extends BaseElement {
     } finally {
       this._expandedLoadingIds = new Set([...this._expandedLoadingIds].filter((x) => x !== id));
     }
+  }
+
+  /** Opens or closes an inline <peart-finding-editor> in place of id's own row, task 15.6's own
+   * fix for a finding edit that used to always navigate to finding.html: the editor manages its
+   * own read-only view, lock acquisition, saving and dirty tracking entirely by itself (it is the
+   * exact same element finding.html mounts standalone), so embedding it here needs nothing new from
+   * it. Closing reloads the whole list -- the one thing this wrapper does own -- since the outer
+   * table row's own title/severity/state cells are FindingSummary fields the embedded editor's own
+   * internal state never updates, and a stale row after a real edit would be a worse bug than the
+   * navigation this task exists to remove.
+   * @param {string} id */
+  _toggleEditRow(id) {
+    if (this._editingIds.has(id)) {
+      this._editingIds = new Set([...this._editingIds].filter((x) => x !== id));
+      this._reload();
+      return;
+    }
+    this._editingIds = new Set([...this._editingIds, id]);
   }
 
   // updated (Lit's own post-render lifecycle hook, called after every property change) is what
@@ -292,8 +313,15 @@ export class PeartFindingsList extends BaseElement {
                   >
                     ${this._expandedIds.has(f.id) ? this.t("findingsList.collapseButton") : this.t("findingsList.expandButton")}
                   </button>
+                  <button
+                    type="button" class="peart-button peart-button--secondary peart-findings-toggle-edit"
+                    aria-expanded=${this._editingIds.has(f.id)}
+                    @click=${() => this._toggleEditRow(f.id)}
+                  >
+                    ${this._editingIds.has(f.id) ? this.t("common.close") : this.t("common.edit")}
+                  </button>
                 </td>
-                <td><a href="/finding.html?id=${encodeURIComponent(f.id)}">${f.display_id}</a></td>
+                <td>${f.display_id}</td>
                 <td>${f.title}</td>
                 <td>${classes[f.class] ?? f.class}</td>
                 <td><peart-severity-badge severity=${f.severity_adjusted ?? f.severity}></peart-severity-badge></td>
@@ -301,7 +329,17 @@ export class PeartFindingsList extends BaseElement {
                 <td>${verifications[f.verification_status] ?? f.verification_status}</td>
                 <td>${f.updated_at}</td>
               </tr>
-              ${this._expandedIds.has(f.id) ? this._renderExpandedRow(f.id) : ""}
+              ${this._editingIds.has(f.id)
+                ? html`
+                    <tr class="peart-findings-expanded-row">
+                      <td colspan="8">
+                        <peart-finding-editor finding-id=${f.id}></peart-finding-editor>
+                      </td>
+                    </tr>
+                  `
+                : this._expandedIds.has(f.id)
+                ? this._renderExpandedRow(f.id)
+                : ""}
             `,
           )}
         </tbody>
