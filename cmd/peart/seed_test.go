@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -207,5 +208,49 @@ func TestRunSeedMissingCatalogueFileFailsClosed(t *testing.T) {
 func TestCmdSeedRequiresDB(t *testing.T) {
 	if code := cmdSeed(nil); code != 2 {
 		t.Fatalf("cmdSeed(nil): exit code %d, want 2", code)
+	}
+}
+
+// TestCmdSeedReadsPathsFromConfig proves seed can read db_path, master_key_path and evidence_root
+// from the same config.yaml `peart serve` reads, the same drift `migrate_test.go`'s own
+// TestCmdMigrateReadsDBPathFromConfig guards against for migrate.
+func TestCmdSeedReadsPathsFromConfig(t *testing.T) {
+	dbPath := newSeedTestDB(t)
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "master.key")
+	evidenceRoot := filepath.Join(dir, "evidence")
+
+	configPath := filepath.Join(dir, "config.yaml")
+	content := "db_path: " + dbPath + "\nmaster_key_path: " + keyPath + "\nevidence_root: " + evidenceRoot + "\n"
+	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	if code := cmdSeed([]string{
+		"-config", configPath,
+		"-catalog", "../../catalogs/peart-web-baseline-1.0-en.yaml",
+	}); code != 0 {
+		t.Fatalf("cmdSeed: exit code %d", code)
+	}
+
+	if _, err := os.Stat(keyPath); err != nil {
+		t.Errorf("master identity not written at master_key_path from config: %v", err)
+	}
+	if _, err := os.Stat(evidenceRoot); err != nil {
+		t.Errorf("evidence root not created at evidence_root from config: %v", err)
+	}
+
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen database: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	st := store.New(db)
+	clients, err := st.ListClients(context.Background(), "", "", 10)
+	if err != nil {
+		t.Fatalf("ListClients: %v", err)
+	}
+	if len(clients) != 1 {
+		t.Errorf("len(clients) = %d, want 1 (seed ran against db_path from config)", len(clients))
 	}
 }

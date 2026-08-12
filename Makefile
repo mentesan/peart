@@ -89,12 +89,12 @@ sbom: ## Generate the SBOM published with each release
 # ----------------------------------------------------------------- run
 
 .PHONY: migrate
-migrate: ## Apply migrations to the local database
-	$(GO) run ./cmd/peart migrate --db $(DB)
+migrate: ## Apply migrations to the database db_path in ./config.yaml names. Needs ./config.yaml (cp config.example.yaml config.yaml).
+	$(GO) run ./cmd/peart migrate --config $(CONFIG)
 
 .PHONY: seed
-seed: ## Populate a complete fictional engagement for evaluation and screenshots
-	$(GO) run ./cmd/peart seed --db $(DB)
+seed: ## Populate a complete fictional engagement for evaluation and screenshots, into the same database `make run` serves.
+	$(GO) run ./cmd/peart seed --config $(CONFIG)
 
 .PHONY: run
 run: ## Start the internal surface. Needs ./config.yaml (cp config.example.yaml config.yaml and edit it).

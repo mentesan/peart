@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/mentesan/peart/internal/config"
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
@@ -18,28 +19,53 @@ import (
 	"github.com/mentesan/peart/internal/store"
 )
 
-// cmdSeed parses the seed subcommand's flags and populates -db, already migrated, with the
-// fictional engagement docs/prd.md section 18 asks every installation to be able to produce in one
-// command: "avaliação em dois minutos, captura de tela para o README e reprodução de bug em
-// issue." -key and -evidence-root default to the same local-dev layout the Makefile's own DB
-// default (./data/peart.db) already assumes; a real installation names its own paths explicitly.
+// cmdSeed parses the seed subcommand's flags and populates the resolved database, already
+// migrated, with the fictional engagement docs/prd.md section 18 asks every installation to be
+// able to produce in one command: "avaliação em dois minutos, captura de tela para o README e
+// reprodução de bug em issue." -key and -evidence-root, left unset, come from -config's own
+// master_key_path and evidence_root when -config is given, or from the same local-dev layout a
+// fresh checkout with no config.yaml yet already assumes; a real installation names its own paths
+// explicitly, or points -config at the same file `peart serve` reads.
 func cmdSeed(args []string) int {
 	fs := flag.NewFlagSet("seed", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
-	dbPath := fs.String("db", "", "path to the SQLite database, already migrated (required)")
-	keyPath := fs.String("key", "./data/master.key", "path to the master identity file, created if it does not exist")
-	evidenceRoot := fs.String("evidence-root", "./data/evidence", "directory evidence files are written to")
+	dbPath := fs.String("db", "", "path to the SQLite database, already migrated (overrides db_path read from -config)")
+	configPath := fs.String("config", "", "path to config.yaml to read db_path, master_key_path and evidence_root from")
+	keyPath := fs.String("key", "", "path to the master identity file, created if it does not exist (overrides master_key_path read from -config)")
+	evidenceRoot := fs.String("evidence-root", "", "directory evidence files are written to (overrides evidence_root read from -config)")
 	catalogPath := fs.String("catalog", "catalogs/peart-web-baseline-1.0-en.yaml", "path to the seed framework catalogue")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *dbPath == "" {
-		fmt.Fprintln(os.Stderr, "seed: -db is required")
+
+	resolvedDBPath, err := resolveDBPath(*dbPath, *configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "seed: %v\n", err)
 		return 2
+	}
+	resolvedKeyPath, resolvedEvidenceRoot := *keyPath, *evidenceRoot
+	if *configPath != "" {
+		cfg, err := config.Load(*configPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "seed: %v\n", err)
+			return 2
+		}
+		if resolvedKeyPath == "" {
+			resolvedKeyPath = cfg.MasterKeyPath
+		}
+		if resolvedEvidenceRoot == "" {
+			resolvedEvidenceRoot = cfg.EvidenceRoot
+		}
+	}
+	if resolvedKeyPath == "" {
+		resolvedKeyPath = "./data/master.key"
+	}
+	if resolvedEvidenceRoot == "" {
+		resolvedEvidenceRoot = "./data/evidence"
 	}
 
 	if err := runSeed(context.Background(), seedConfig{
-		dbPath: *dbPath, keyPath: *keyPath, evidenceRoot: *evidenceRoot, catalogPath: *catalogPath,
+		dbPath: resolvedDBPath, keyPath: resolvedKeyPath, evidenceRoot: resolvedEvidenceRoot, catalogPath: *catalogPath,
 	}, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "seed: %v\n", err)
 		return 1
