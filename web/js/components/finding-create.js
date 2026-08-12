@@ -423,7 +423,17 @@ export class PeartFindingCreate extends BaseElement {
     const severities = severityLabels();
     const classes = classLabels();
     return html`
-      <form @submit=${this._submitFinding}>
+      <form class="peart-finding-form" @submit=${this._submitFinding}>
+        <div class="peart-field peart-field--wide">
+          <label for="finding-title">${this.t("field.title")}</label>
+          <input
+            id="finding-title" name="title" type="text" required
+            .value=${this._title}
+            @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
+            @blur=${this._onTitleBlur}
+          >
+        </div>
+        <div class="peart-field--wide">${this._renderEvidenceArea()}</div>
         <div class="peart-field">
           <label for="finding-asset">${this.t("field.assetId")}</label>
           <select
@@ -441,16 +451,6 @@ export class PeartFindingCreate extends BaseElement {
             ${this.t("findingCreate.newAssetButton")}
           </button>
         </div>
-        <div class="peart-field">
-          <label for="finding-title">${this.t("field.title")}</label>
-          <input
-            id="finding-title" name="title" type="text" required
-            .value=${this._title}
-            @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
-            @blur=${this._onTitleBlur}
-          >
-        </div>
-        ${this._renderEvidenceArea()}
         <div class="peart-field">
           <label for="finding-severity">${this.t("field.severity")}</label>
           <select
@@ -507,21 +507,23 @@ export class PeartFindingCreate extends BaseElement {
               </div>
             `
           : ""}
-        ${this._deleteError ? html`<p class="peart-setup-error">${this._deleteError}</p>` : ""}
-        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
-          ${this.t("findingCreate.createButton")}
-        </button>
-        ${this._draftFindingId
-          ? html`
-              <button
-                class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
-                ?disabled=${this._deletingDraft}
-                @click=${this._cancelAndDeleteDraft}
-              >
-                ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
-              </button>
-            `
-          : ""}
+        <div class="peart-field--wide">
+          ${this._deleteError ? html`<p class="peart-setup-error">${this._deleteError}</p>` : ""}
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
+            ${this.t("findingCreate.createButton")}
+          </button>
+          ${this._draftFindingId
+            ? html`
+                <button
+                  class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
+                  ?disabled=${this._deletingDraft}
+                  @click=${this._cancelAndDeleteDraft}
+                >
+                  ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
+                </button>
+              `
+            : ""}
+        </div>
       </form>
     `;
   }
