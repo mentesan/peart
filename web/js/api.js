@@ -442,8 +442,12 @@ export async function collectAllPages(pager) {
  * @property {string} name
  * @property {string} version
  * @property {string} [description]
+ * @property {string} family
+ * @property {string} locale
  * @property {boolean} is_seed
  * @property {number} test_case_count
+ * @property {string | null} derived_from_id
+ * @property {boolean} is_adopted
  */
 
 /**
@@ -1187,6 +1191,30 @@ export function exportFramework(frameworkId) {
  */
 export function listTestCases(frameworkId, filters) {
   return paginate(`/frameworks/${seg(frameworkId)}/test-cases`, filters);
+}
+
+/**
+ * Corrects name and description. Refused once the framework is adopted by an engagement
+ * (docs/framework-format.md section 4) -- deriveFramework is the way to get an editable copy of
+ * one that is. Requires the admin role.
+ * @param {string} frameworkId @param {{name: string, description?: string}} input
+ * @returns {Promise<Framework>}
+ */
+export function updateFramework(frameworkId, input) {
+  return request("PATCH", `/frameworks/${seg(frameworkId)}`, { body: input });
+}
+
+/**
+ * Derives an independent, editable copy of frameworkId under a new family/version/locale identity
+ * -- the only way this system ever lets an administrator customise an imported catalogue without
+ * mutating the original (docs/framework-format.md section 4, "customização é derivação"). Works
+ * regardless of whether the source is itself adopted. Requires the admin role.
+ * @param {string} frameworkId
+ * @param {{name: string, family: string, version: string, locale: string}} input
+ * @returns {Promise<Framework>}
+ */
+export function deriveFramework(frameworkId, input) {
+  return request("POST", `/frameworks/${seg(frameworkId)}/derive`, { body: input });
 }
 
 // ---------------------------------------------------------------------------------------------

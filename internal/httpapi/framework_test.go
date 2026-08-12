@@ -53,10 +53,12 @@ categories:
 // ---------------------------------------------------------------------------------------------
 
 func TestFrameworkResponseFieldNames(t *testing.T) {
+	sourceID := "fw-source"
 	resp := newFrameworkResponse(store.Framework{
 		ID: "fw-1", Slug: "wstg", Name: "OWASP WSTG", Version: "4.2",
-		Description: "Web Security Testing Guide", IsSeed: true, TestCaseCount: 42,
-	})
+		Description: "Web Security Testing Guide", Family: "owasp-wstg", Locale: "en",
+		IsSeed: true, TestCaseCount: 42, DerivedFromID: &sourceID,
+	}, true)
 	raw, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
@@ -65,13 +67,22 @@ func TestFrameworkResponseFieldNames(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
-	for _, field := range []string{"id", "slug", "name", "version", "description", "is_seed", "test_case_count"} {
+	for _, field := range []string{
+		"id", "slug", "name", "version", "description", "family", "locale",
+		"is_seed", "test_case_count", "derived_from_id", "is_adopted",
+	} {
 		if _, ok := decoded[field]; !ok {
 			t.Errorf("response missing field %q: %s", field, raw)
 		}
 	}
 	if decoded["test_case_count"] != float64(42) {
 		t.Errorf("test_case_count = %v, want 42", decoded["test_case_count"])
+	}
+	if decoded["derived_from_id"] != sourceID {
+		t.Errorf("derived_from_id = %v, want %q", decoded["derived_from_id"], sourceID)
+	}
+	if decoded["is_adopted"] != true {
+		t.Errorf("is_adopted = %v, want true", decoded["is_adopted"])
 	}
 }
 
@@ -291,6 +302,138 @@ func TestImportFrameworkCreatesFramework(t *testing.T) {
 	got := decodeBody[frameworkResponse](t, rec)
 	if got.ID == "" || got.Name != "Imported Catalogue" {
 		t.Fatalf("got = %+v", got)
+	}
+}
+
+// TestUpdateFrameworkChangesNameAndDescription is task 14.7's own HTTP-level happy path:
+// store.UpdateFramework existed, tested, with no route ever reaching it before this task.
+func TestUpdateFrameworkChangesNameAndDescription(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "update-family")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPatch, "/frameworks/"+fw.ID, &admin, map[string]any{
+		"name": "Corrected Name", "description": "Corrected description.",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[frameworkResponse](t, rec)
+	if got.Name != "Corrected Name" || got.Description != "Corrected description." {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+func TestUpdateFrameworkRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "update-forbidden-family")
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodPatch, "/frameworks/"+fw.ID, &pentester, map[string]any{"name": "x"})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestUpdateFrameworkRefusedWhenAdopted is the refusal task 14.7 exists to surface over HTTP:
+// docs/framework-format.md section 4's freeze rule, already enforced at the store layer
+// (TestUpdateFrameworkRefusedWhenAdopted in framework_write_test.go), must reach the caller as a
+// clean 422, not an internal error.
+func TestUpdateFrameworkRefusedWhenAdopted(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	fw := mustCreateTestFramework(t, st, "update-adopted-family")
+	admin := adminActor()
+
+	doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/frameworks", &admin, map[string]any{
+		"framework_ids": []string{fw.ID},
+	})
+
+	rec := doRequest(t, mux, http.MethodPatch, "/frameworks/"+fw.ID, &admin, map[string]any{"name": "Should not apply"})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestDeriveFrameworkProducesIndependentCopy is task 14.7's own HTTP-level happy path:
+// store.DeriveFramework existed, tested, with no route ever reaching it before this task. The
+// derived copy gets its own name (applied through a follow-up UpdateFramework the handler itself
+// makes, since DeriveFramework's own signature has no name parameter) and is editable even though
+// its source, once adopted below, is not.
+func TestDeriveFrameworkProducesIndependentCopy(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	source := mustCreateTestFramework(t, st, "derive-source-family")
+	admin := adminActor()
+
+	// Adopt the source, so this test also proves deriving does not care whether the source itself
+	// is frozen -- docs/framework-format.md section 4: deriving reads, it does not write to it.
+	doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/frameworks", &admin, map[string]any{
+		"framework_ids": []string{source.ID},
+	})
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+source.ID+"/derive", &admin, map[string]any{
+		"name": "Our Custom Copy", "family": "derive-copy-family", "version": "1.0", "locale": "en",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	derived := decodeBody[frameworkResponse](t, rec)
+	if derived.ID == source.ID {
+		t.Fatal("derived framework has the same id as the source")
+	}
+	if derived.Name != "Our Custom Copy" {
+		t.Errorf("Name = %q, want %q", derived.Name, "Our Custom Copy")
+	}
+	if derived.Family != "derive-copy-family" {
+		t.Errorf("Family = %q, want %q", derived.Family, "derive-copy-family")
+	}
+	if derived.DerivedFromID == nil || *derived.DerivedFromID != source.ID {
+		t.Errorf("DerivedFromID = %v, want %q", derived.DerivedFromID, source.ID)
+	}
+	if derived.IsAdopted {
+		t.Error("IsAdopted = true for a framework this request itself just derived")
+	}
+
+	// The copy is editable even though its source is adopted (frozen): they share nothing beyond
+	// DerivedFromID.
+	rec = doRequest(t, mux, http.MethodPatch, "/frameworks/"+derived.ID, &admin, map[string]any{"name": "Renamed Copy"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH on the derived copy status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeriveFrameworkRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "derive-forbidden-family")
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/derive", &pentester, map[string]any{
+		"name": "x", "family": "y", "version": "1.0", "locale": "en",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeriveFrameworkRejectsMissingFields(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "derive-missing-fields-family")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/derive", &admin, map[string]any{})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	p := decodeBody[Problem](t, rec)
+	if len(p.Errors) != 4 {
+		t.Fatalf("Errors = %+v, want one entry each for name, family, version and locale", p.Errors)
 	}
 }
 

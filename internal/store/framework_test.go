@@ -46,6 +46,73 @@ func TestListEngagementFrameworksReturnsOnlyAdopted(t *testing.T) {
 	if after[0].TestCaseCount != 2 {
 		t.Errorf("TestCaseCount = %d, want 2 (the inactive test case must not count)", after[0].TestCaseCount)
 	}
+	if after[0].Locale != "en" {
+		t.Errorf("Locale = %q, want %q (the column's own DEFAULT, migration 0002)", after[0].Locale, "en")
+	}
+}
+
+// TestListFrameworksIncludesFamilyLocaleAndDerivedFromID guards a real regression: ListFrameworks
+// and ListEngagementFrameworks's own SELECT once omitted family, locale and derived_from_id
+// entirely, silently returning zero values for every row -- found while building task 14.7's own
+// derive form, which pre-fills version and locale from exactly this response and, empty, tripped
+// the form's own required-field validation with no visible error at all. GetFramework already
+// selected all three; this is the same three columns, on the two list queries that did not.
+func TestListFrameworksIncludesFamilyLocaleAndDerivedFromID(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	source, err := s.CreateFramework(ctx, testCatalogue("source-family", "1.0", "pt-BR"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	derived, err := s.DeriveFramework(ctx, source.ID, "derived-family", "1.0", "pt-BR")
+	if err != nil {
+		t.Fatalf("DeriveFramework: %v", err)
+	}
+
+	listed, err := s.ListFrameworks(ctx, "", 10)
+	if err != nil {
+		t.Fatalf("ListFrameworks: %v", err)
+	}
+	byID := make(map[string]Framework, len(listed))
+	for _, f := range listed {
+		byID[f.ID] = f
+	}
+
+	gotSource, ok := byID[source.ID]
+	if !ok {
+		t.Fatalf("ListFrameworks does not include the source framework: %+v", listed)
+	}
+	if gotSource.Family != "source-family" || gotSource.Locale != "pt-BR" {
+		t.Errorf("source Family/Locale = %q/%q, want %q/%q", gotSource.Family, gotSource.Locale, "source-family", "pt-BR")
+	}
+	if gotSource.DerivedFromID != nil {
+		t.Errorf("source DerivedFromID = %v, want nil", gotSource.DerivedFromID)
+	}
+
+	gotDerived, ok := byID[derived.ID]
+	if !ok {
+		t.Fatalf("ListFrameworks does not include the derived framework: %+v", listed)
+	}
+	if gotDerived.Family != "derived-family" || gotDerived.Locale != "pt-BR" {
+		t.Errorf("derived Family/Locale = %q/%q, want %q/%q", gotDerived.Family, gotDerived.Locale, "derived-family", "pt-BR")
+	}
+	if gotDerived.DerivedFromID == nil || *gotDerived.DerivedFromID != source.ID {
+		t.Errorf("derived DerivedFromID = %v, want %q", gotDerived.DerivedFromID, source.ID)
+	}
+
+	if _, err := s.SetEngagementFrameworks(ctx, e.ID, []string{source.ID}); err != nil {
+		t.Fatalf("SetEngagementFrameworks: %v", err)
+	}
+	adopted, err := s.ListEngagementFrameworks(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("ListEngagementFrameworks: %v", err)
+	}
+	if len(adopted) != 1 || adopted[0].Family != "source-family" || adopted[0].Locale != "pt-BR" {
+		t.Errorf("ListEngagementFrameworks = %+v, want one row with Family=source-family Locale=pt-BR", adopted)
+	}
 }
 
 func TestListTestCasesExcludesInactiveAndDenormalisesCategoryName(t *testing.T) {

@@ -41,7 +41,8 @@ type Framework struct {
 func (s *Store) ListFrameworks(ctx context.Context, after string, limit int) (frameworks []Framework, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed,
-		       (SELECT count(*) FROM test_case tc WHERE tc.framework_id = f.id AND tc.is_active = 1)
+		       (SELECT count(*) FROM test_case tc WHERE tc.framework_id = f.id AND tc.is_active = 1),
+		       f.family, f.locale, f.license, f.attribution, f.derived_from_id
 		FROM framework f
 		WHERE ? = '' OR f.id > ?
 		ORDER BY f.id
@@ -57,8 +58,13 @@ func (s *Store) ListFrameworks(ctx context.Context, after string, limit int) (fr
 
 	for rows.Next() {
 		var f Framework
-		if err := rows.Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.TestCaseCount); err != nil {
+		var derivedFromID sql.NullString
+		if err := rows.Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.TestCaseCount,
+			&f.Family, &f.Locale, &f.License, &f.Attribution, &derivedFromID); err != nil {
 			return nil, fmt.Errorf("store: list frameworks: scan: %w", err)
+		}
+		if derivedFromID.Valid {
+			f.DerivedFromID = &derivedFromID.String
 		}
 		frameworks = append(frameworks, f)
 	}
@@ -167,7 +173,8 @@ func (s *Store) ExportFramework(ctx context.Context, id string) ([]byte, error) 
 func (s *Store) ListEngagementFrameworks(ctx context.Context, engagementID string) (frameworks []Framework, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed,
-		       (SELECT count(*) FROM test_case tc WHERE tc.framework_id = f.id AND tc.is_active = 1)
+		       (SELECT count(*) FROM test_case tc WHERE tc.framework_id = f.id AND tc.is_active = 1),
+		       f.family, f.locale, f.license, f.attribution, f.derived_from_id
 		FROM framework f
 		JOIN engagement_framework ef ON ef.framework_id = f.id
 		WHERE ef.engagement_id = ?
@@ -183,8 +190,13 @@ func (s *Store) ListEngagementFrameworks(ctx context.Context, engagementID strin
 
 	for rows.Next() {
 		var f Framework
-		if err := rows.Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.TestCaseCount); err != nil {
+		var derivedFromID sql.NullString
+		if err := rows.Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.TestCaseCount,
+			&f.Family, &f.Locale, &f.License, &f.Attribution, &derivedFromID); err != nil {
 			return nil, fmt.Errorf("store: list frameworks adopted by engagement %s: scan: %w", engagementID, err)
+		}
+		if derivedFromID.Valid {
+			f.DerivedFromID = &derivedFromID.String
 		}
 		frameworks = append(frameworks, f)
 	}

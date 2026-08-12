@@ -1089,6 +1089,66 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /frameworks/{frameworkId}:
+    parameters:
+      - name: frameworkId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [frameworks, admin]
+      summary: Correct a framework's name and description
+      description: |
+        docs/framework-format.md section 4: a catalogue "pode ser corrigido... à vontade" only
+        while no engagement has adopted it. Identity (family, version, locale) and content
+        (categories, test cases) are not editable through this route -- correcting content is a
+        reimport, and identity is fixed at creation. Requires the admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FrameworkUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Framework" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /frameworks/{frameworkId}/derive:
+    parameters:
+      - name: frameworkId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [frameworks, admin]
+      summary: Derive an independent, editable copy of a framework
+      description: |
+        docs/framework-format.md section 4: "customização é derivação" -- the only way to get an
+        editable copy of an imported catalogue, adopted or not, without ever mutating the original.
+        Every category and test case is duplicated under a fresh identity (family, version, locale
+        must together be unused); derived_from_id records the source for provenance only, editing
+        the copy afterward never reaches it. Requires the admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FrameworkDerive" }
+      responses:
+        "201":
+          description: Derived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Framework" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /frameworks/{frameworkId}/export:
     parameters:
       - name: frameworkId
@@ -2474,8 +2534,34 @@ components:
         name: { type: string }
         version: { type: string }
         description: { type: string }
+        family: { type: string }
+        locale: { type: string }
         is_seed: { type: boolean }
         test_case_count: { type: integer }
+        derived_from_id:
+          type: [string, "null"]
+          description: Set when this framework was created by POST .../derive. Provenance only.
+        is_adopted:
+          type: boolean
+          description: |
+            Whether at least one engagement has adopted this framework (docs/framework-format.md
+            section 4). Once true, the framework is frozen: PATCH /frameworks/{id} refuses.
+
+    FrameworkUpdate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        description: { type: string }
+
+    FrameworkDerive:
+      type: object
+      required: [name, family, version, locale]
+      properties:
+        name: { type: string }
+        family: { type: string }
+        version: { type: string }
+        locale: { type: string }
 
     BundledCatalogue:
       type: object

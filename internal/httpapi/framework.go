@@ -29,6 +29,10 @@ import (
 // import one of the catalogues catalogs/ ships without needing shell access to read the file some
 // other way -- the Dockerfile's own final stage never copies that source directory into the image,
 // so a real installation has no other path to it at all.
+//
+// PATCH /frameworks/{id} and POST /frameworks/{id}/derive (task 14.7) are AdminOnly() too, the same
+// stance as import: store.UpdateFramework and store.DeriveFramework existed, tested, since before
+// this task, with no route ever reaching either.
 func RegisterFrameworkRoutes(r *Router, st *store.Store, catalogFS fs.FS) {
 	r.HandleFunc("GET /engagements/{engagementId}/frameworks", Authenticated(), listEngagementFrameworksHandler(st))
 	r.HandleFunc("PUT /engagements/{engagementId}/frameworks", AdminOnly(), replaceEngagementFrameworksHandler(st))
@@ -38,23 +42,41 @@ func RegisterFrameworkRoutes(r *Router, st *store.Store, catalogFS fs.FS) {
 	r.HandleFunc("POST /frameworks/bundled", AdminOnly(), importBundledCatalogueHandler(st, catalogFS))
 	r.HandleFunc("GET /frameworks/{frameworkId}/export", Authenticated(), exportFrameworkHandler(st))
 	r.HandleFunc("GET /frameworks/{frameworkId}/test-cases", Authenticated(), listTestCasesHandler(st))
+	r.HandleFunc("PATCH /frameworks/{frameworkId}", AdminOnly(), updateFrameworkHandler(st))
+	r.HandleFunc("POST /frameworks/{frameworkId}/derive", AdminOnly(), deriveFrameworkHandler(st))
 }
 
 // frameworkResponse is api/openapi.yaml's Framework schema.
 type frameworkResponse struct {
-	ID            string `json:"id"`
-	Slug          string `json:"slug"`
-	Name          string `json:"name"`
-	Version       string `json:"version"`
-	Description   string `json:"description"`
-	IsSeed        bool   `json:"is_seed"`
-	TestCaseCount int    `json:"test_case_count"`
+	ID            string  `json:"id"`
+	Slug          string  `json:"slug"`
+	Name          string  `json:"name"`
+	Version       string  `json:"version"`
+	Description   string  `json:"description"`
+	Family        string  `json:"family"`
+	Locale        string  `json:"locale"`
+	IsSeed        bool    `json:"is_seed"`
+	TestCaseCount int     `json:"test_case_count"`
+	DerivedFromID *string `json:"derived_from_id"`
+	// IsAdopted mirrors store.IsFrameworkAdopted: docs/framework-format.md section 4's freeze rule
+	// is derived from engagement_framework, not a column on this row, so the interface needs it
+	// spelled out here to know whether PATCH /frameworks/{id} (task 14.7) will succeed without
+	// trying it first.
+	IsAdopted bool `json:"is_adopted"`
 }
 
-func newFrameworkResponse(f store.Framework) frameworkResponse {
+// newFrameworkResponse builds frameworkResponse for f. isAdopted is threaded in by the caller
+// rather than queried here: most callers already know the answer for free (a framework this
+// request itself just created or derived is never adopted yet; one listEngagementFrameworksHandler
+// returns is adopted by definition, being on that very list), and the one that does not --
+// listFrameworksHandler's own installation-wide catalogue -- is the only place worth the extra
+// query, once per row, over a catalogue small enough (an installation's own methodology roster, not
+// per-engagement data) that this is not the N+1 it would be over a larger table.
+func newFrameworkResponse(f store.Framework, isAdopted bool) frameworkResponse {
 	return frameworkResponse{
-		ID: f.ID, Slug: f.Slug, Name: f.Name, Version: f.Version,
-		Description: f.Description, IsSeed: f.IsSeed, TestCaseCount: f.TestCaseCount,
+		ID: f.ID, Slug: f.Slug, Name: f.Name, Version: f.Version, Description: f.Description,
+		Family: f.Family, Locale: f.Locale, IsSeed: f.IsSeed, TestCaseCount: f.TestCaseCount,
+		DerivedFromID: f.DerivedFromID, IsAdopted: isAdopted,
 	}
 }
 
@@ -79,7 +101,8 @@ func listEngagementFrameworksHandler(st *store.Store) http.HandlerFunc {
 		}
 		items := make([]frameworkResponse, len(frameworks))
 		for i, f := range frameworks {
-			items[i] = newFrameworkResponse(f)
+			// Adopted by definition: this is the set engagementID itself adopted.
+			items[i] = newFrameworkResponse(f, true)
 		}
 		writeJSON(w, http.StatusOK, items)
 	}
@@ -120,7 +143,8 @@ func replaceEngagementFrameworksHandler(st *store.Store) http.HandlerFunc {
 		}
 		items := make([]frameworkResponse, len(frameworks))
 		for i, f := range frameworks {
-			items[i] = newFrameworkResponse(f)
+			// Adopted by definition: SetEngagementFrameworks just made this the adopted set.
+			items[i] = newFrameworkResponse(f, true)
 		}
 		writeJSON(w, http.StatusOK, items)
 	}
@@ -150,7 +174,12 @@ func listFrameworksHandler(st *store.Store) http.HandlerFunc {
 		page := NewPage(frameworks, limit, func(f store.Framework) string { return f.ID })
 		items := make([]frameworkResponse, len(page.Items))
 		for i, f := range page.Items {
-			items[i] = newFrameworkResponse(f)
+			adopted, err := st.IsFrameworkAdopted(r.Context(), f.ID)
+			if err != nil {
+				WriteProblem(w, InternalError(r.Context(), err))
+				return
+			}
+			items[i] = newFrameworkResponse(f, adopted)
 		}
 		writeJSON(w, http.StatusOK, Page[frameworkResponse]{Items: items, NextCursor: page.NextCursor})
 	}
@@ -189,7 +218,8 @@ func importFrameworkHandler(st *store.Store) http.HandlerFunc {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
-		writeJSON(w, http.StatusCreated, newFrameworkResponse(fw))
+		// A framework this request itself just created is never adopted yet.
+		writeJSON(w, http.StatusCreated, newFrameworkResponse(fw, false))
 	}
 }
 
@@ -322,12 +352,126 @@ func importBundledCatalogueHandler(st *store.Store, catalogFS fs.FS) http.Handle
 				WriteProblem(w, storeErrorProblem(r.Context(), err))
 				return
 			}
-			writeJSON(w, http.StatusCreated, newFrameworkResponse(fw))
+			// A framework this request itself just created is never adopted yet.
+			writeJSON(w, http.StatusCreated, newFrameworkResponse(fw, false))
 			return
 		}
 		WriteProblem(w, ValidationFailed("validation failed", []FieldError{
 			{Field: "family", Code: "not_found", Message: "no bundled catalogue matches this family, version and locale"},
 		}))
+	}
+}
+
+// updateFrameworkBody is api/openapi.yaml's FrameworkUpdate: the same two fields
+// store.FrameworkUpdateInput's own doc comment names as what "corrigido à vontade"
+// (docs/framework-format.md section 4) means -- name and description, nothing about identity or
+// content.
+type updateFrameworkBody struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// updateFrameworkHandler is task 14.7's PATCH /frameworks/{id}: store.UpdateFramework already
+// existed, tested (internal/store/framework_write_test.go), with no route ever calling it. Refused
+// with 422 once the framework is adopted -- store.ErrFrameworkAdopted, mapped in engagement.go's
+// storeErrorProblem -- since docs/framework-format.md section 4's freeze rule applies here exactly
+// as it does to store.DeleteAccount and store.UpdateClient elsewhere in this file's own siblings.
+func updateFrameworkHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body updateFrameworkBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if body.Name == "" {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "name", Code: "required", Message: "name is required"},
+			}))
+			return
+		}
+
+		fw, err := st.UpdateFramework(r.Context(), r.PathValue("frameworkId"), store.FrameworkUpdateInput{
+			Name: body.Name, Description: body.Description,
+		})
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		// UpdateFramework only ever succeeds while unadopted.
+		writeJSON(w, http.StatusOK, newFrameworkResponse(fw, false))
+	}
+}
+
+// deriveFrameworkBody is api/openapi.yaml's FrameworkDerive: a new identity for the copy
+// (idx_framework_identity is UNIQUE on family+version+locale, so all three are required, even when
+// the caller only means to change the version or locale of an otherwise identical copy) and the
+// copy's own name, since "our derived WSTG" reusing the source's exact name would be confusing the
+// moment both exist side by side in the same catalogue listing.
+type deriveFrameworkBody struct {
+	Name    string `json:"name"`
+	Family  string `json:"family"`
+	Version string `json:"version"`
+	Locale  string `json:"locale"`
+}
+
+// deriveFrameworkHandler is task 14.7's POST /frameworks/{id}/derive: store.DeriveFramework already
+// existed, tested, with no route ever calling it. docs/framework-format.md section 4:
+// "customização é derivação" -- this is the only way this codebase ever lets an administrator get
+// an editable copy of an imported catalogue, adopted or not, without ever mutating the original.
+func deriveFrameworkHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body deriveFrameworkBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		var errs []FieldError
+		if body.Name == "" {
+			errs = append(errs, FieldError{Field: "name", Code: "required", Message: "name is required"})
+		}
+		if body.Family == "" {
+			errs = append(errs, FieldError{Field: "family", Code: "required", Message: "family is required"})
+		}
+		if body.Version == "" {
+			errs = append(errs, FieldError{Field: "version", Code: "required", Message: "version is required"})
+		}
+		if body.Locale == "" {
+			errs = append(errs, FieldError{Field: "locale", Code: "required", Message: "locale is required"})
+		}
+		if len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		derived, err := st.DeriveFramework(r.Context(), r.PathValue("frameworkId"), body.Family, body.Version, body.Locale)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		// The name the caller asked for was never persisted by DeriveFramework itself (it copies
+		// the source's own name as a starting point); apply it now, in a second write, rather than
+		// threading a name override through DeriveFramework's own signature for a value that is not
+		// otherwise part of what "derive" means -- deriving under the source's own name, then
+		// renaming, are two separable operations that happen to run back to back here.
+		derived, err = st.UpdateFramework(r.Context(), derived.ID, store.FrameworkUpdateInput{
+			Name: body.Name, Description: derived.Description,
+		})
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		// A framework this request itself just derived is never adopted yet.
+		writeJSON(w, http.StatusCreated, newFrameworkResponse(derived, false))
 	}
 }
 

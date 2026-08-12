@@ -8,8 +8,7 @@ import "./list-state.js";
  * PeartFrameworkList is task 11.3's own catalogue half: GET /frameworks and POST /frameworks/import
  * (framework adopted through a real route stays immutable, task 9.15) have existed, tested, since
  * Fase 9, but nothing anywhere called either from the interface. This lists the installation's own
- * catalogue and, for an admin session, imports a new one from a file -- never edits or deletes one,
- * matching the same immutability the backend itself already enforces. Linking a framework to a
+ * catalogue and, for an admin session, imports a new one from a file. Linking a framework to a
  * specific engagement is PeartEngagementPanel's own job (task 11.3's other half); this element only
  * ever shows the installation-wide list a caller picks from there.
  *
@@ -29,6 +28,15 @@ import "./list-state.js";
  *
  * Task 14.6 removes this element's own `<h2>` heading: `web/methodologies.html` now shows the same
  * text condensed into the page's own header, alongside "PEART".
+ *
+ * Task 14.7 adds editing and deriving: `PATCH /frameworks/{id}` and `POST /frameworks/{id}/derive`
+ * both existed at the store layer, tested, with no route reaching either before this task.
+ * docs/framework-format.md section 4 governs both: a framework "pode ser corrigido... à vontade"
+ * (the inline Edit row, `_editingId`, the same shape client-list.js already uses) only while
+ * `is_adopted` is false -- the button itself is hidden once adopted, the server's own refusal is
+ * what actually matters. "Customização é derivação": Derive is offered on every row regardless of
+ * `is_adopted` (deriving reads the source, never writes to it) and always asks for a brand new
+ * family, version and locale, since `idx_framework_identity` requires all three to be unique.
  */
 export class PeartFrameworkList extends BaseElement {
   static properties = {
@@ -44,6 +52,18 @@ export class PeartFrameworkList extends BaseElement {
     _testCasesByFramework: { state: true },
     _testCasesLoadingIds: { state: true },
     _testCasesErrors: { state: true },
+    _editingId: { state: true },
+    _editName: { state: true },
+    _editDescription: { state: true },
+    _editSaving: { state: true },
+    _editError: { state: true },
+    _derivingId: { state: true },
+    _deriveName: { state: true },
+    _deriveFamily: { state: true },
+    _deriveVersion: { state: true },
+    _deriveLocale: { state: true },
+    _deriveSaving: { state: true },
+    _deriveError: { state: true },
   };
 
   constructor() {
@@ -66,6 +86,18 @@ export class PeartFrameworkList extends BaseElement {
     this._testCasesLoadingIds = new Set();
     /** @type {Map<string, string>} */
     this._testCasesErrors = new Map();
+    this._editingId = "";
+    this._editName = "";
+    this._editDescription = "";
+    this._editSaving = false;
+    this._editError = "";
+    this._derivingId = "";
+    this._deriveName = "";
+    this._deriveFamily = "";
+    this._deriveVersion = "";
+    this._deriveLocale = "en";
+    this._deriveSaving = false;
+    this._deriveError = "";
   }
 
   async connectedCallback() {
@@ -155,6 +187,69 @@ export class PeartFrameworkList extends BaseElement {
     }
   }
 
+  /** @param {import("../api.js").Framework} f */
+  _startEdit(f) {
+    this._derivingId = "";
+    this._editingId = f.id;
+    this._editName = f.name;
+    this._editDescription = f.description ?? "";
+    this._editError = "";
+  }
+
+  _cancelEdit() {
+    this._editingId = "";
+  }
+
+  /** @param {SubmitEvent} event @param {string} frameworkId */
+  async _submitEdit(event, frameworkId) {
+    event.preventDefault();
+    this._editError = "";
+    this._editSaving = true;
+    try {
+      await api.updateFramework(frameworkId, { name: this._editName, description: this._editDescription });
+      this._editingId = "";
+      await this._load();
+    } catch (err) {
+      this._editError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._editSaving = false;
+    }
+  }
+
+  /** @param {import("../api.js").Framework} f */
+  _startDerive(f) {
+    this._editingId = "";
+    this._derivingId = f.id;
+    this._deriveName = `${f.name} (${this.t("methodologies.deriveCopySuffix")})`;
+    this._deriveFamily = "";
+    this._deriveVersion = f.version;
+    this._deriveLocale = f.locale;
+    this._deriveError = "";
+  }
+
+  _cancelDerive() {
+    this._derivingId = "";
+  }
+
+  /** @param {SubmitEvent} event @param {string} frameworkId */
+  async _submitDerive(event, frameworkId) {
+    event.preventDefault();
+    this._deriveError = "";
+    this._deriveSaving = true;
+    try {
+      await api.deriveFramework(frameworkId, {
+        name: this._deriveName, family: this._deriveFamily,
+        version: this._deriveVersion, locale: this._deriveLocale,
+      });
+      this._derivingId = "";
+      await this._load();
+    } catch (err) {
+      this._deriveError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._deriveSaving = false;
+    }
+  }
+
   render() {
     return html`
       ${this._isAdmin && this._bundled.length > 0 ? this._renderBundled() : ""}
@@ -239,32 +334,161 @@ export class PeartFrameworkList extends BaseElement {
             <th>${this.t("methodologies.nameLabel")}</th>
             <th>${this.t("methodologies.versionLabel")}</th>
             <th>${this.t("methodologies.testCaseCountLabel")}</th>
+            ${this._isAdmin ? html`<th></th>` : ""}
           </tr>
         </thead>
         <tbody>
-          ${this._items.map(
-            (f) => html`
-              <tr>
-                <td>
-                  <button
-                    class="peart-button peart-button--secondary" type="button"
-                    aria-expanded=${this._expandedIds.has(f.id)}
-                    @click=${() => this._toggleTestCases(f.id)}
-                  >
-                    ${this._expandedIds.has(f.id)
-                      ? this.t("methodologies.collapseButton")
-                      : this.t("methodologies.expandButton")}
-                  </button>
-                </td>
-                <td>${f.name}</td>
-                <td>${f.version}</td>
-                <td>${f.test_case_count}</td>
-              </tr>
-              ${this._expandedIds.has(f.id) ? this._renderTestCasesRow(f.id) : ""}
-            `,
-          )}
+          ${this._items.map((f) => this._renderFrameworkRows(f))}
         </tbody>
       </table>
+    `;
+  }
+
+  /** @param {import("../api.js").Framework} f */
+  _renderFrameworkRows(f) {
+    return html`
+      <tr>
+        <td>
+          <button
+            class="peart-button peart-button--secondary" type="button"
+            aria-expanded=${this._expandedIds.has(f.id)}
+            @click=${() => this._toggleTestCases(f.id)}
+          >
+            ${this._expandedIds.has(f.id)
+              ? this.t("methodologies.collapseButton")
+              : this.t("methodologies.expandButton")}
+          </button>
+        </td>
+        <td>${f.name}</td>
+        <td>${f.version}</td>
+        <td>${f.test_case_count}</td>
+        ${this._isAdmin
+          ? html`
+              <td>
+                ${!f.is_adopted
+                  ? html`
+                      <button
+                        class="peart-button peart-button--secondary" type="button"
+                        @click=${() => this._startEdit(f)}
+                      >
+                        ${this.t("common.edit")}
+                      </button>
+                    `
+                  : ""}
+                <button
+                  class="peart-button peart-button--secondary" type="button"
+                  @click=${() => this._startDerive(f)}
+                >
+                  ${this.t("methodologies.deriveButton")}
+                </button>
+              </td>
+            `
+          : ""}
+      </tr>
+      ${this._expandedIds.has(f.id) ? this._renderTestCasesRow(f.id) : ""}
+      ${this._editingId === f.id ? this._renderEditRow(f) : ""}
+      ${this._derivingId === f.id ? this._renderDeriveRow(f) : ""}
+    `;
+  }
+
+  /** @param {import("../api.js").Framework} f */
+  _renderEditRow(f) {
+    const colspan = this._isAdmin ? 5 : 4;
+    return html`
+      <tr class="peart-framework-edit-row">
+        <td colspan=${colspan}>
+          <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitEdit(e, f.id)}>
+            ${this._editError ? html`<p class="peart-setup-error">${this._editError}</p>` : ""}
+            <div class="peart-field">
+              <label for="framework-edit-name">${this.t("methodologies.nameLabel")}</label>
+              <input
+                id="framework-edit-name" name="name" type="text" required
+                .value=${this._editName}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._editName = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <div class="peart-field">
+              <label for="framework-edit-description">${this.t("field.description")}</label>
+              <input
+                id="framework-edit-description" name="description" type="text"
+                .value=${this._editDescription}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._editDescription = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editSaving}>
+              ${this.t("common.save")}
+            </button>
+            <button class="peart-button peart-button--secondary" type="button" @click=${this._cancelEdit}>
+              ${this.t("common.dismiss")}
+            </button>
+          </form>
+        </td>
+      </tr>
+    `;
+  }
+
+  /** @param {import("../api.js").Framework} f */
+  _renderDeriveRow(f) {
+    const colspan = this._isAdmin ? 5 : 4;
+    return html`
+      <tr class="peart-framework-derive-row">
+        <td colspan=${colspan}>
+          <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitDerive(e, f.id)}>
+            <p>${this.t("methodologies.deriveIntro")}</p>
+            ${this._deriveError ? html`<p class="peart-setup-error">${this._deriveError}</p>` : ""}
+            <div class="peart-field">
+              <label for="framework-derive-name">${this.t("methodologies.nameLabel")}</label>
+              <input
+                id="framework-derive-name" name="name" type="text" required
+                .value=${this._deriveName}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._deriveName = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <div class="peart-field">
+              <label for="framework-derive-family">${this.t("methodologies.familyLabel")}</label>
+              <input
+                id="framework-derive-family" name="family" type="text" required
+                .value=${this._deriveFamily}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._deriveFamily = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <div class="peart-field">
+              <label for="framework-derive-version">${this.t("methodologies.versionLabel")}</label>
+              <input
+                id="framework-derive-version" name="version" type="text" required
+                .value=${this._deriveVersion}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._deriveVersion = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <div class="peart-field">
+              <label for="framework-derive-locale">${this.t("methodologies.localeLabel")}</label>
+              <input
+                id="framework-derive-locale" name="locale" type="text" required
+                .value=${this._deriveLocale}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._deriveLocale = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._deriveSaving}>
+              ${this.t("methodologies.deriveButton")}
+            </button>
+            <button class="peart-button peart-button--secondary" type="button" @click=${this._cancelDerive}>
+              ${this.t("common.dismiss")}
+            </button>
+          </form>
+        </td>
+      </tr>
     `;
   }
 
@@ -272,7 +496,7 @@ export class PeartFrameworkList extends BaseElement {
   _renderTestCasesRow(frameworkId) {
     return html`
       <tr class="peart-framework-test-cases-row">
-        <td colspan="4">
+        <td colspan=${this._isAdmin ? 5 : 4}>
           ${this._testCasesLoadingIds.has(frameworkId)
             ? html`<p>${this.t("methodologies.testCasesLoading")}</p>`
             : this._testCasesErrors.has(frameworkId)
