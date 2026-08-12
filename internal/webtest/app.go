@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mentesan/peart/catalogs"
+	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/httpapi"
@@ -81,8 +82,31 @@ func New(t *testing.T) *App {
 	logoRoot := t.TempDir()
 	avatarRoot := t.TempDir()
 
+	// AuthService is built the same way newLoginTestServer's own real-login harness builds one
+	// (login_test.go), but here it exists only so RegisterAuthRoutes can wire GET /auth/session:
+	// LoginAs bypasses POST /auth/login and POST /auth/totp entirely, straight to a session
+	// sessionBridge below already resolves into an Actor. Without this, GET /auth/session 404s (the
+	// route was never registered at all) rather than answering from the Actor sessionBridge already
+	// put in context -- harmless for most tests, which never call it, but a hard bug for any page
+	// mounting <peart-header-identity>: its own connectedCallback calls it immediately and, on
+	// anything other than 200, redirects to /login.html before the rest of the page ever renders.
+	// Found writing task 14.6's own header unification, when adding that element to more pages
+	// turned a previously invisible gap into failing tests.
+	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	if err != nil {
+		t.Fatalf("webtest: new credential checker: %v", err)
+	}
+	signer, err := httpapi.NewChallengeSigner()
+	if err != nil {
+		t.Fatalf("webtest: new challenge signer: %v", err)
+	}
+	authSvc := httpapi.NewAuthService(
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+	)
+
 	apiRouter := httpapi.NewRouter()
 	httpapi.RegisterHealthRoute(apiRouter)
+	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, evidenceRoot, renditionRoot, reportRoot)
 	httpapi.RegisterFindingRoutes(apiRouter, st)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)

@@ -10,6 +10,9 @@ import * as api from "../api.js";
  * already knows who is signed in, so this element re-fetches GET /auth/session itself rather than
  * have that identity passed to it some other way, the same self-contained-page pattern every other
  * page under web/ already follows (ADR 0014, no client-side router to hand state through instead).
+ *
+ * Task 14.6 removes this element's own `<h2>` heading: `web/profile.html` now shows the same text
+ * condensed into the page's own header, alongside "PEART".
  */
 export class PeartProfile extends BaseElement {
   static properties = {
@@ -69,7 +72,6 @@ export class PeartProfile extends BaseElement {
   render() {
     if (!this._session) return html``;
     return html`
-      <h2>${this.t("profile.heading")}</h2>
       <p>${this._session.display_name} — ${this._session.role}</p>
 
       <h3>${this.t("profile.changePasswordHeading")}</h3>

@@ -18,8 +18,7 @@ body {
 .app-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-6);
+  gap: var(--space-4);
   padding: var(--space-4) var(--space-6);
   background: var(--color-brand);
   color: var(--color-text-on-brand);
@@ -31,10 +30,27 @@ body {
   font-weight: 600;
 }
 
+/* The current screen's own title (task 14.6), read together with h1 as "PEART -- Findings", the
+ * same pairing every page's own <title> tag already uses. Condensed onto the header's one row
+ * instead of a second <h2> inside <main>, which used to cost a full line of vertical space before
+ * any real content appeared -- the acceptance criterion this task exists for is fitting the whole
+ * header on a laptop screen (~1366x768-800) without it.
+ */
+.app-header-title {
+  font-size: var(--font-size-lg);
+  font-weight: 400;
+  opacity: 0.85;
+}
+
 .app-header-right {
   display: flex;
   align-items: center;
   gap: var(--space-6);
+  /* Pushes this group to the far end of .app-header regardless of how many titled elements sit
+   * before it (h1 alone, or h1 plus .app-header-title): the same reasoning a flex layout with a
+   * variable number of leading children always needs over justify-content: space-between, which
+   * only ever has two ends to split between, not one fixed one and one variable-width group. */
+  margin-left: auto;
 }
 
 .app-header-identity {

@@ -38,6 +38,9 @@ import "./list-state.js";
  * store.DeleteAccount already refuses cleanly when it does. A native window.confirm() gates the
  * click, the same pattern engagement-detail.js's own _deleteAsset already uses for a destructive
  * action with no undo.
+ *
+ * Task 14.6 removes this element's own `<h2>` heading: `web/users.html` now shows the same text
+ * condensed into the page's own header, alongside "PEART".
  */
 export class PeartUserList extends BaseElement {
   static properties = {
@@ -253,7 +256,6 @@ export class PeartUserList extends BaseElement {
 
   render() {
     return html`
-      <h2>${this.t("userList.heading")}</h2>
       ${this._pendingLink ? this._renderPendingLink() : ""}
       ${this._renderInviteForm()}
       ${this._status === "loading"

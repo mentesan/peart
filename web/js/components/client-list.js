@@ -19,6 +19,10 @@ import "./list-state.js";
  * with an inline form (`_editingId`), the same "one row edits itself in place" shape
  * `engagement-panel.js` already uses for its own frameworks checklist, rather than a second,
  * separate edit screen for three fields.
+ *
+ * Task 14.6 removes this element's own `<h2>` heading: `web/clients.html` now shows the same text
+ * condensed into the page's own header, alongside "PEART", rather than repeating it on its own line
+ * inside `<main>` before any real content appears.
  */
 export class PeartClientList extends BaseElement {
   static properties = {
@@ -136,7 +140,6 @@ export class PeartClientList extends BaseElement {
 
   render() {
     return html`
-      <h2>${this.t("clientList.heading")}</h2>
       ${this._isAdmin ? this._renderCreateForm() : ""}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("clientList.loading")}></peart-list-state>`

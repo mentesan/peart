@@ -26,6 +26,9 @@ import "./list-state.js";
  * Each row expands in place -- the same Set<string>-of-expanded-ids, lazy-fetch-and-cache shape
  * findings-list.js's own expand/collapse (task 13.2) already uses, reused here rather than a fourth
  * variant of the same gesture.
+ *
+ * Task 14.6 removes this element's own `<h2>` heading: `web/methodologies.html` now shows the same
+ * text condensed into the page's own header, alongside "PEART".
  */
 export class PeartFrameworkList extends BaseElement {
   static properties = {
@@ -154,7 +157,6 @@ export class PeartFrameworkList extends BaseElement {
 
   render() {
     return html`
-      <h2>${this.t("methodologies.heading")}</h2>
       ${this._isAdmin && this._bundled.length > 0 ? this._renderBundled() : ""}
       ${this._isAdmin ? this._renderImportForm() : ""}
       ${this._status === "loading"

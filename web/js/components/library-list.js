@@ -18,6 +18,9 @@ import "./list-state.js";
  * codebase's own interface lets a caller browse a framework's test cases to pick from yet (task 11.3
  * only lists frameworks themselves), so a mappings field here would have no real picker behind it --
  * an abstraction for a second case that does not exist, which CLAUDE.md's own protocol refuses.
+ *
+ * Task 14.6 removes this element's own `<h2>` heading: `web/library.html` now shows the same text
+ * condensed into the page's own header, alongside "PEART".
  */
 export class PeartLibraryList extends BaseElement {
   static properties = {
@@ -151,7 +154,6 @@ export class PeartLibraryList extends BaseElement {
 
   render() {
     return html`
-      <h2>${this.t("library.heading")}</h2>
       ${this._renderCreateForm()}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("library.loading")}></peart-list-state>`
