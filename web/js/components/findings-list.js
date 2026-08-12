@@ -2,7 +2,8 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { classLabels, publicationLabels, verificationLabels } from "../labels.js";
+import { classLabels, fieldLabels, publicationLabels, verificationLabels } from "../labels.js";
+import { CONTENT_FIELD_KEYS } from "./finding-editor.js";
 import "./severity-badge.js";
 import "./list-state.js";
 
@@ -20,6 +21,16 @@ const SEVERITIES = ["critical", "high", "medium", "low", "info"];
  * Reads `engagement-id` off itself, falling back to the `engagement` query string parameter -- this
  * page has no client-side router (ADR 0014) to pass it any other way.
  *
+ * Task 13.2 adds per-row expand/collapse, a real-time-ish "live report" preview a pentester keeps
+ * open while working a chain of findings on a tall monitor -- so `_expandedIds` is a Set, not a
+ * single id: more than one row can stay expanded at once, an accordion that closed the previous row
+ * on opening a new one would not serve that. `GET /engagements/{id}/findings` (FindingSummary)
+ * carries none of the content fields, so the first expand of a given row fetches the full finding
+ * (`GET /findings/{id}`) and caches it in `_expandedContent`, keyed by id -- collapsing and
+ * reopening the same row never refetches. Every content field shows, including the ones the portal
+ * never sees (`exploitation_steps`, `objection_draft`, ...): this is the pentester's own screen, not
+ * the client's, so CLAUDE.md invariant 6 does not apply here.
+ *
  * @element peart-findings-list
  * @attr {string} engagement-id
  */
@@ -33,6 +44,10 @@ export class PeartFindingsList extends BaseElement {
     _items: { state: true },
     _hasMore: { state: true },
     _errorMessage: { state: true },
+    _expandedIds: { state: true },
+    _expandedContent: { state: true },
+    _expandedLoadingIds: { state: true },
+    _expandedErrors: { state: true },
   };
 
   constructor() {
@@ -49,6 +64,14 @@ export class PeartFindingsList extends BaseElement {
     this._errorMessage = "";
     /** @type {AsyncGenerator<import("../api.js").FindingSummary[], void, void> | null} */
     this._pager = null;
+    /** @type {Set<string>} */
+    this._expandedIds = new Set();
+    /** @type {Map<string, import("../api.js").Finding>} */
+    this._expandedContent = new Map();
+    /** @type {Set<string>} */
+    this._expandedLoadingIds = new Set();
+    /** @type {Map<string, string>} */
+    this._expandedErrors = new Map();
   }
 
   async connectedCallback() {
@@ -138,6 +161,27 @@ export class PeartFindingsList extends BaseElement {
     this._reload();
   }
 
+  /** @param {string} id */
+  async _toggleExpand(id) {
+    if (this._expandedIds.has(id)) {
+      this._expandedIds = new Set([...this._expandedIds].filter((x) => x !== id));
+      return;
+    }
+    this._expandedIds = new Set([...this._expandedIds, id]);
+    if (this._expandedContent.has(id)) return;
+
+    this._expandedLoadingIds = new Set([...this._expandedLoadingIds, id]);
+    try {
+      const finding = await api.getFinding(id);
+      this._expandedContent = new Map(this._expandedContent).set(id, finding);
+    } catch (err) {
+      const message = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._expandedErrors = new Map(this._expandedErrors).set(id, message);
+    } finally {
+      this._expandedLoadingIds = new Set([...this._expandedLoadingIds].filter((x) => x !== id));
+    }
+  }
+
   render() {
     return html`
       <form class="peart-filter-bar" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
@@ -215,6 +259,7 @@ export class PeartFindingsList extends BaseElement {
       <table class="peart-table">
         <thead>
           <tr>
+            <th></th>
             <th>${this.t("common.id")}</th>
             <th>${this.t("field.title")}</th>
             <th>${this.t("field.class")}</th>
@@ -228,6 +273,15 @@ export class PeartFindingsList extends BaseElement {
           ${this._items.map(
             (f) => html`
               <tr class=${f.is_overdue ? "peart-row--overdue" : ""}>
+                <td>
+                  <button
+                    type="button" class="peart-button peart-button--secondary peart-findings-toggle-expand"
+                    aria-expanded=${this._expandedIds.has(f.id)}
+                    @click=${() => this._toggleExpand(f.id)}
+                  >
+                    ${this._expandedIds.has(f.id) ? this.t("findingsList.collapseButton") : this.t("findingsList.expandButton")}
+                  </button>
+                </td>
                 <td><a href="/finding.html?id=${encodeURIComponent(f.id)}">${f.display_id}</a></td>
                 <td>${f.title}</td>
                 <td>${classes[f.class] ?? f.class}</td>
@@ -236,6 +290,7 @@ export class PeartFindingsList extends BaseElement {
                 <td>${verifications[f.verification_status] ?? f.verification_status}</td>
                 <td>${f.updated_at}</td>
               </tr>
+              ${this._expandedIds.has(f.id) ? this._renderExpandedRow(f.id) : ""}
             `,
           )}
         </tbody>
@@ -249,6 +304,38 @@ export class PeartFindingsList extends BaseElement {
             ${this.t("common.loadMore")}
           </button>`
         : ""}
+    `;
+  }
+
+  /** @param {string} id */
+  _renderExpandedRow(id) {
+    return html`
+      <tr class="peart-findings-expanded-row">
+        <td colspan="8">
+          ${this._expandedLoadingIds.has(id)
+            ? html`<p>${this.t("findingsList.expandedLoading")}</p>`
+            : this._expandedErrors.has(id)
+            ? html`<p class="peart-field-error">${this._expandedErrors.get(id)}</p>`
+            : this._expandedContent.has(id)
+            ? this._renderExpandedContent(/** @type {import("../api.js").Finding} */ (this._expandedContent.get(id)))
+            : ""}
+        </td>
+      </tr>
+    `;
+  }
+
+  /** @param {import("../api.js").Finding} f */
+  _renderExpandedContent(f) {
+    const fields = fieldLabels();
+    return html`
+      <dl class="peart-finding-content">
+        ${CONTENT_FIELD_KEYS.map(
+          (key) => html`
+            <dt>${fields[key] ?? key}</dt>
+            <dd>${f[key] || "—"}</dd>
+          `,
+        )}
+      </dl>
     `;
   }
 }

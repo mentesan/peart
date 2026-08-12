@@ -114,6 +114,56 @@ func TestFindingsListEmptyStateOffersClearFilters(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestFindingsListExpandCollapseShowsContentForMultipleRows is task 13.2's own required proof: two
+// rows can be expanded to their full "live report" content at the same time (the user's own stated
+// use case is keeping an earlier finding open while working on a later one on a vertical monitor),
+// each fetched lazily and independently, and collapsing one leaves the other's content untouched.
+func TestFindingsListExpandCollapseShowsContentForMultipleRows(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var afterFirstCount, afterSecondCount, afterCollapseFirstCount int
+	var firstContentText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Click(".peart-findings-toggle-expand", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-content", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-content", &firstContentText, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-content").length`, &afterFirstCount),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-toggle-expand")[1].click()`, nil),
+		chromedp.Poll(`document.querySelectorAll(".peart-finding-content").length === 2`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-content").length`, &afterSecondCount),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-toggle-expand")[0].click()`, nil),
+		chromedp.Poll(`document.querySelectorAll(".peart-finding-content").length === 1`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-content").length`, &afterCollapseFirstCount),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(firstContentText, "Resumo executivo de demonstração.") {
+		t.Errorf("expanded content = %q, want it to contain the seeded executive summary", firstContentText)
+	}
+	if afterFirstCount != 1 {
+		t.Errorf("expanded rows after expanding one = %d, want 1", afterFirstCount)
+	}
+	if afterSecondCount != 2 {
+		t.Errorf("expanded rows after expanding a second, without collapsing the first, = %d, want 2", afterSecondCount)
+	}
+	if afterCollapseFirstCount != 1 {
+		t.Errorf("expanded rows after collapsing the first = %d, want 1 (the second must stay expanded)", afterCollapseFirstCount)
+	}
+	watcher.Assert(t)
+}
+
 // TestFindingsListMissingEngagementShowsError is the page-level error state a filter or fetch
 // failure does not otherwise cover: navigating with no engagement in the query string at all must
 // show a clear message, not a blank page or a JavaScript exception.

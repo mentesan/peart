@@ -211,7 +211,10 @@
   "findingPublish.publishing": "Publishing...",
   "findingPublish.unchanged": "No content change; no new revision was created.",
 
+  "findingsList.collapseButton": "Collapse",
   "findingsList.emptyFiltered": "No finding found for the current filters.",
+  "findingsList.expandButton": "Expand",
+  "findingsList.expandedLoading": "Loading finding content...",
   "findingsList.loadError": "Could not load the findings.",
   "findingsList.loadingFindings": "Loading findings...",
   "findingsList.noEngagementSelected": "No engagement selected.",

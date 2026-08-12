@@ -211,7 +211,10 @@
   "findingPublish.publishing": "Publicando...",
   "findingPublish.unchanged": "Nenhuma alteração de conteúdo; nenhuma revisão nova foi criada.",
 
+  "findingsList.collapseButton": "Recolher",
   "findingsList.emptyFiltered": "Nenhum achado encontrado para os filtros atuais.",
+  "findingsList.expandButton": "Expandir",
+  "findingsList.expandedLoading": "Carregando conteúdo do achado...",
   "findingsList.loadError": "Não foi possível carregar os achados.",
   "findingsList.loadingFindings": "Carregando achados...",
   "findingsList.noEngagementSelected": "Nenhum engajamento selecionado.",

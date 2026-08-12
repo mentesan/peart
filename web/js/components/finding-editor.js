@@ -15,8 +15,10 @@ const LOCK_RENEWAL_INTERVAL_MS = 5 * 60 * 1000;
 // edit form lays them out; always sendable as an empty string with no ambiguity, per this
 // codebase's own convention that "empty" and "not informed" are the same thing for text
 // (GeneratedReport.error's doc comment states this explicitly; api.js's FindingInput typedef
-// mirrors it here). Labels come from labels.js's shared fieldLabels().
-const CONTENT_FIELD_KEYS = [
+// mirrors it here). Labels come from labels.js's shared fieldLabels(). Exported so
+// findings-list.js's own expanded-row preview (task 13.2) shows exactly the same set of fields,
+// never a second, hand-maintained list that could quietly drift from this one.
+export const CONTENT_FIELD_KEYS = [
   "executive_summary",
   "technical_description",
   "recommendation",
