@@ -347,6 +347,37 @@ comparado com o logo de cliente, que tem o fluxo completo (upload, leitura, remo
 
 ---
 
+## Fase 12: página de detalhe e edição do engajamento
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 12.1 | Detalhe e edição do engajamento, gestão de ativos | `web/engagement.html` (novo), componente novo de detalhe, `web/js/components/engagement-panel.js`, `web/js/labels.js` | Título, status, datas, fuso, locale do relatório, escopo e metodologia editáveis pela interface; ativos criados, editados e removidos a partir do engajamento, não apenas ao criar um achado |
+
+A Fase 12 existe por uma auditoria do próprio operador, testando o painel construído na Fase 11 com
+uma conta real: criar cliente e engajamento funciona, atribuir responsável e vincular metodologia
+funcionam (tarefas 11.2 e 11.3), mas o engajamento em si não tem nenhuma tela própria -- `PATCH
+/engagements/{id}` aceita título, status, datas, fuso, locale do relatório, escopo e metodologia
+desde a Fase 5, e nenhum deles tem campo na interface. `internal/httpapi/engagement.go` também já
+expõe `PATCH`/`DELETE /engagements/{id}/assets/{assetId}`, mas `web/js/components/finding-create.js`
+(tarefa 11.1) só sabe criar um ativo, nunca editar ou remover um, e só o faz como um passo secundário
+dentro da criação de achado, nunca como sua própria tela. `web/js/components/engagement-panel.js` já
+resolve o problema oposto -- ele lista `findings.html?engagement=` e `coverage.html?engagement=`
+como links de saída para páginas que já existem -- então a 12.1 segue o mesmo padrão: uma página nova
+que os dois formulários pequenos e independentes reunidos aqui compartilham a URL `?id=` a mesma
+convenção que o portal já usa para sua própria página de detalhe (`web/portal/js/components/
+engagement-detail.js`), embora as duas telas não compartilhem nenhum código entre si (ADR 0007).
+
+Deliberadamente fora do escopo desta tarefa, cada um documentado ao final do commit como lacuna
+separada, porque nenhuma tela em lugar nenhum os alcança hoje: `GET`/`PUT /engagements/{id}/members`
+(quem é membro vê o engajamento, docs/security.md seção 3.4 -- sem tela, um pentester convidado não
+tem como ganhar acesso a engajamento nenhum pela interface), `POST /engagements/{id}/purge`, achados
+em cadeia (`attack_chain`) e geração/listagem de relatório gerado (`generateReport`,
+`listGeneratedReports`). O último é o mais grave: uma ferramenta de relatório de pentest sem botão
+nenhum para gerar um relatório pela interface é uma lacuna que merece sua própria fase, não um item
+a mais dentro desta.
+
+---
+
 ## Marcos
 
 | Marco | Alcançado quando | Fases |

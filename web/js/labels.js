@@ -88,6 +88,16 @@ export function testTypeLabels() {
   };
 }
 
+/** @returns {Record<string, string>} */
+export function engagementStatusLabels() {
+  return {
+    planning: t("engagementStatus.planning"),
+    in_progress: t("engagementStatus.inProgress"),
+    reporting: t("engagementStatus.reporting"),
+    closed: t("engagementStatus.closed"),
+  };
+}
+
 /**
  * COVERAGE_STATUSES_REQUIRING_REASON are CoverageStatus values docs/ux-flows.md section 7 requires
  * a reason for -- both here and, authoritatively, server-side; this list only lets the coverage

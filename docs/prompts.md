@@ -1551,6 +1551,32 @@ como referência), `web/js/api.js`
 > remoção de metadata), mesmas três rotas, mesmo padrão de storage. Sem ADR novo: isso é extensão de
 > um padrão já aprovado, não uma decisão de arquitetura nova.
 
+### 12.1 Detalhe e edição do engajamento, gestão de ativos
+
+Contexto: `web/js/api.js`, `web/js/components/engagement-panel.js`, `web/js/labels.js`,
+`web/library.html`/`web/js/components/library-list.js` (padrão de edição inline por linha, como
+referência), `web/portal/js/components/engagement-detail.js` (só para a convenção `?id=`, sem
+compartilhar código)
+
+> Tarefa 12.1 do plano. `internal/httpapi/engagement.go` já expõe `GET`/`PATCH /engagements/{id}` e
+> `GET`/`POST`/`PATCH`/`DELETE /engagements/{id}/assets/{assetId}`, testados, e `web/js/api.js` já
+> embrulha todos eles (`getEngagement`, `updateEngagement`, `listAssets`, `createAsset`,
+> `updateAsset`, `deleteAsset`) -- não precisa de rota nova nem de contrato novo, só da tela. Crie
+> `web/engagement.html` (mesmo shell das outras páginas) e um componente novo,
+> `<peart-engagement-detail>`, lido por `?id=`. Edição de título, status, `starts_on`, `ends_on`,
+> `test_window_start`, `test_window_end`, `timezone`, `report_locale`, `scope_text` e
+> `methodology_text` -- `EngagementInput` aceita todos. Gestão de ativos (listar, criar, editar,
+> remover) usando o mesmo padrão de edição inline por linha que `library-list.js` já estabeleceu,
+> não um formulário novo inventado do zero. `web/js/components/engagement-panel.js` ganha um
+> terceiro link de saída ao lado de `findings.html?engagement=` e `coverage.html?engagement=`, para
+> `engagement.html?id=`. `web/js/labels.js` ganha `engagementStatusLabels()`, no mesmo padrão das
+> outras funções desse arquivo; `engagement-panel.js` também passa a usar essa função para mostrar o
+> status, em vez do valor cru que exibe hoje.
+>
+> Fora do escopo, cada um por ser uma lacuna própria e maior: gestão de membros do engajamento
+> (`GET`/`PUT /engagements/{id}/members`), purga (`POST /engagements/{id}/purge`), achados em cadeia
+> e qualquer geração ou listagem de relatório gerado.
+
 ---
 
 ## Quando o agente propuser algo diferente do plano

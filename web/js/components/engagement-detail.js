@@ -1,0 +1,499 @@
+// @ts-check
+import { html } from "lit";
+import { BaseElement } from "../base.js";
+import * as api from "../api.js";
+import { assetKindLabels, engagementStatusLabels, testTypeLabels } from "../labels.js";
+import "./list-state.js";
+
+/**
+ * PeartEngagementDetail is task 12.1's own "o engagement precisa ser editável": GET/PATCH
+ * /engagements/{id} and GET/POST/PATCH/DELETE /engagements/{id}/assets/{assetId} have existed,
+ * tested, since the earliest engagement-level routes, but no screen anywhere read or wrote title,
+ * status, dates, timezone, report locale, scope or methodology text, and no screen let an asset be
+ * edited or removed once created -- web/js/components/finding-create.js (task 11.1) can only ever
+ * create one, as a forced first step, never manage the list afterwards. Reached from
+ * PeartEngagementPanel's own new "detail" link, `?id=` the same convention
+ * web/portal/js/components/engagement-detail.js already uses for its own, unrelated page (ADR 0007:
+ * no code shared between the two).
+ *
+ * The engagement edit form uses FormData on submit, not a state property per field, the same
+ * pattern web/js/components/library-list.js already established for its own per-row edit form:
+ * a toggled, single-shot form has no reason to keep every field's value in reactive state just to
+ * read it back out once on submit. Asset management mirrors that same file's create-then-list,
+ * inline-edit-per-row shape.
+ *
+ * Left deliberately out of this task, each its own real gap: engagement members
+ * (GET/PUT /engagements/{id}/members -- docs/security.md section 3.4's own "quem não é membro não
+ * vê o engajamento" has no interface path to grant that membership at all), purge, attack chains,
+ * and generating or listing a generated report.
+ */
+export class PeartEngagementDetail extends BaseElement {
+  static properties = {
+    _status: { state: true },
+    _engagement: { state: true },
+    _editing: { state: true },
+    _saving: { state: true },
+    _saveError: { state: true },
+    _assets: { state: true },
+    _assetsStatus: { state: true },
+    _assetName: { state: true },
+    _assetKind: { state: true },
+    _assetKindOther: { state: true },
+    _assetTestType: { state: true },
+    _assetScopeText: { state: true },
+    _creatingAsset: { state: true },
+    _createAssetError: { state: true },
+    _editingAssetId: { state: true },
+    _assetEditSaving: { state: true },
+    _assetEditError: { state: true },
+  };
+
+  constructor() {
+    super();
+    this._status = "loading";
+    /** @type {import("../api.js").Engagement | null} */
+    this._engagement = null;
+    this._editing = false;
+    this._saving = false;
+    this._saveError = "";
+    /** @type {import("../api.js").Asset[]} */
+    this._assets = [];
+    this._assetsStatus = "loading";
+    this._assetName = "";
+    /** @type {import("../api.js").AssetKind} */
+    this._assetKind = "web_app";
+    this._assetKindOther = "";
+    this._assetTestType = "";
+    this._assetScopeText = "";
+    this._creatingAsset = false;
+    this._createAssetError = "";
+    this._editingAssetId = "";
+    this._assetEditSaving = false;
+    this._assetEditError = "";
+    this._engagementId = new URLSearchParams(window.location.search).get("id") ?? "";
+  }
+
+  async connectedCallback() {
+    await super.connectedCallback();
+    if (!this._engagementId) {
+      this._status = "error";
+      return;
+    }
+    await this._load();
+    this._loadAssets();
+  }
+
+  async _load() {
+    this._status = "loading";
+    try {
+      this._engagement = await api.getEngagement(this._engagementId);
+      this._status = "ready";
+    } catch {
+      this._status = "error";
+    }
+  }
+
+  async _loadAssets() {
+    this._assetsStatus = "loading";
+    try {
+      this._assets = await api.listAssets(this._engagementId);
+      this._assetsStatus = this._assets.length === 0 ? "empty" : "ready";
+    } catch {
+      this._assetsStatus = "error";
+    }
+  }
+
+  /** @param {SubmitEvent} event */
+  async _submitEdit(event) {
+    event.preventDefault();
+    const form = /** @type {HTMLFormElement} */ (event.target);
+    const data = new FormData(form);
+    this._saveError = "";
+    this._saving = true;
+    try {
+      // Date/datetime fields left empty are omitted, not sent as an empty string: EngagementInput's
+      // own PATCH semantics treat an absent field as "leave unchanged," the same documented
+      // limitation PeartEngagementPanel's own _changeLead already carries for lead_user_id -- there
+      // is no way to clear one of these back to unset from this form yet.
+      const optional = (/** @type {string} */ name) => /** @type {string} */ (data.get(name)) || undefined;
+      this._engagement = await api.updateEngagement(this._engagementId, {
+        client_id: this._engagement?.client_id ?? "",
+        title: /** @type {string} */ (data.get("title")),
+        status: /** @type {import("../api.js").EngagementStatus} */ (data.get("status")),
+        starts_on: optional("starts_on"),
+        ends_on: optional("ends_on"),
+        test_window_start: optional("test_window_start"),
+        test_window_end: optional("test_window_end"),
+        timezone: optional("timezone"),
+        report_locale: optional("report_locale"),
+        scope_text: /** @type {string} */ (data.get("scope_text") ?? ""),
+        methodology_text: /** @type {string} */ (data.get("methodology_text") ?? ""),
+      });
+      this._editing = false;
+    } catch (err) {
+      this._saveError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._saving = false;
+    }
+  }
+
+  /** @param {SubmitEvent} event */
+  async _submitCreateAsset(event) {
+    event.preventDefault();
+    this._createAssetError = "";
+    this._creatingAsset = true;
+    try {
+      await api.createAsset(this._engagementId, {
+        name: this._assetName,
+        kind: this._assetKind,
+        kind_other: this._assetKind === "other" ? this._assetKindOther : undefined,
+        test_type: this._assetTestType || undefined,
+        scope_text: this._assetScopeText || undefined,
+      });
+      this._assetName = "";
+      this._assetKindOther = "";
+      this._assetTestType = "";
+      this._assetScopeText = "";
+      await this._loadAssets();
+    } catch (err) {
+      this._createAssetError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._creatingAsset = false;
+    }
+  }
+
+  /** @param {import("../api.js").Asset} asset */
+  _startEditAsset(asset) {
+    this._editingAssetId = asset.id;
+    this._assetEditError = "";
+  }
+
+  /** @param {SubmitEvent} event @param {import("../api.js").Asset} asset */
+  async _submitEditAsset(event, asset) {
+    event.preventDefault();
+    const form = /** @type {HTMLFormElement} */ (event.target);
+    const data = new FormData(form);
+    this._assetEditError = "";
+    this._assetEditSaving = true;
+    try {
+      const kind = /** @type {import("../api.js").AssetKind} */ (data.get("kind"));
+      await api.updateAsset(this._engagementId, asset.id, {
+        name: /** @type {string} */ (data.get("name")),
+        kind,
+        kind_other: kind === "other" ? /** @type {string} */ (data.get("kind_other")) : undefined,
+        test_type: /** @type {string} */ (data.get("test_type")) || undefined,
+        scope_text: /** @type {string} */ (data.get("scope_text")) || undefined,
+      });
+      this._editingAssetId = "";
+      await this._loadAssets();
+    } catch (err) {
+      this._assetEditError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    } finally {
+      this._assetEditSaving = false;
+    }
+  }
+
+  /** @param {import("../api.js").Asset} asset */
+  async _deleteAsset(asset) {
+    if (!window.confirm(this.t("engagementEdit.deleteAssetConfirm"))) return;
+    try {
+      await api.deleteAsset(this._engagementId, asset.id);
+      await this._loadAssets();
+    } catch (err) {
+      this._createAssetError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+    }
+  }
+
+  render() {
+    if (this._status === "loading") {
+      return html`<peart-list-state state="loading" message=${this.t("engagementEdit.loading")}></peart-list-state>`;
+    }
+    if (this._status === "error" || !this._engagement) {
+      return html`<peart-list-state state="error" message=${this.t("engagementEdit.loadError")}></peart-list-state>`;
+    }
+    return html`
+      <h2>${this._engagement.title}</h2>
+      ${this._editing ? this._renderEditForm() : this._renderSummary()}
+      <h3>${this.t("engagementEdit.assetsHeading")}</h3>
+      ${this._renderCreateAssetForm()}
+      ${this._assetsStatus === "loading"
+        ? html`<peart-list-state state="loading" message=${this.t("engagementEdit.assetsLoading")}></peart-list-state>`
+        : ""}
+      ${this._assetsStatus === "error"
+        ? html`<peart-list-state
+            state="error"
+            message=${this.t("engagementEdit.assetsLoadError")}
+            @peart-retry=${this._loadAssets}
+          ></peart-list-state>`
+        : ""}
+      ${this._assetsStatus === "empty"
+        ? html`<peart-list-state state="empty" message=${this.t("engagementEdit.assetsEmpty")}></peart-list-state>`
+        : ""}
+      ${this._assetsStatus === "ready" ? this._renderAssetsTable() : ""}
+    `;
+  }
+
+  _renderSummary() {
+    const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
+    const statuses = engagementStatusLabels();
+    return html`
+      <p><strong>${this.t("common.status")}:</strong> ${statuses[e.status] ?? e.status}</p>
+      ${e.starts_on || e.ends_on
+        ? html`<p><strong>${this.t("field.startsOn")}–${this.t("field.endsOn")}:</strong> ${e.starts_on ?? "—"} – ${e.ends_on ?? "—"}</p>`
+        : ""}
+      ${e.test_window_start || e.test_window_end
+        ? html`<p>
+            <strong>${this.t("field.testWindowStart")}–${this.t("field.testWindowEnd")}:</strong>
+            ${e.test_window_start ?? "—"} – ${e.test_window_end ?? "—"} (${e.timezone})
+          </p>`
+        : ""}
+      ${e.scope_text ? html`<p><strong>${this.t("field.scopeText")}:</strong> ${e.scope_text}</p>` : ""}
+      ${e.methodology_text ? html`<p><strong>${this.t("field.methodologyText")}:</strong> ${e.methodology_text}</p>` : ""}
+      <button class="peart-button peart-button--primary" type="button" @click=${() => { this._editing = true; }}>
+        ${this.t("common.edit")}
+      </button>
+      ·
+      <a href="/findings.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("common.findings")}</a>
+      ·
+      <a href="/coverage.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("panel.coverageLink")}</a>
+    `;
+  }
+
+  _renderEditForm() {
+    const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
+    const statuses = engagementStatusLabels();
+    return html`
+      <form @submit=${this._submitEdit}>
+        ${this._saveError ? html`<p class="peart-setup-error">${this._saveError}</p>` : ""}
+        <div class="peart-field">
+          <label>${this.t("field.title")}</label>
+          <input name="title" type="text" required .value=${e.title}>
+        </div>
+        <div class="peart-field">
+          <label>${this.t("common.status")}</label>
+          <select name="status">
+            ${Object.entries(statuses).map(
+              ([value, label]) => html`<option value=${value} ?selected=${value === e.status}>${label}</option>`,
+            )}
+          </select>
+        </div>
+        <div class="peart-field">
+          <label>${this.t("field.startsOn")}</label>
+          <input name="starts_on" type="date" .value=${e.starts_on ?? ""}>
+        </div>
+        <div class="peart-field">
+          <label>${this.t("field.endsOn")}</label>
+          <input name="ends_on" type="date" .value=${e.ends_on ?? ""}>
+        </div>
+        <div class="peart-field">
+          <label>${this.t("field.testWindowStart")}</label>
+          <input name="test_window_start" type="datetime-local" .value=${e.test_window_start ?? ""}>
+        </div>
+        <div class="peart-field">
+          <label>${this.t("field.testWindowEnd")}</label>
+          <input name="test_window_end" type="datetime-local" .value=${e.test_window_end ?? ""}>
+        </div>
+        <div class="peart-field">
+          <label>${this.t("field.timezone")}</label>
+          <input name="timezone" type="text" .value=${e.timezone}>
+        </div>
+        <div class="peart-field">
+          <label>${this.t("field.reportLocale")}</label>
+          <input name="report_locale" type="text" .value=${e.report_locale}>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.scopeText")}</label>
+          <textarea name="scope_text" .value=${e.scope_text}></textarea>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.methodologyText")}</label>
+          <textarea name="methodology_text" .value=${e.methodology_text}></textarea>
+        </div>
+        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
+          ${this.t("common.save")}
+        </button>
+        <button
+          class="peart-button peart-button--secondary" type="button"
+          @click=${() => { this._editing = false; }}
+        >
+          ${this.t("common.dismiss")}
+        </button>
+      </form>
+    `;
+  }
+
+  /** @param {string} value @param {string} label @param {string} selectedValue */
+  _renderEnumOption(value, label, selectedValue) {
+    return html`<option value=${value} ?selected=${value === selectedValue}>${label}</option>`;
+  }
+
+  _renderCreateAssetForm() {
+    const kinds = assetKindLabels();
+    const testTypes = testTypeLabels();
+    return html`
+      <form @submit=${this._submitCreateAsset}>
+        ${this._createAssetError ? html`<p class="peart-setup-error">${this._createAssetError}</p>` : ""}
+        <div class="peart-field">
+          <label for="new-asset-name">${this.t("findingCreate.assetNameLabel")}</label>
+          <input
+            id="new-asset-name" name="name" type="text" required
+            .value=${this._assetName}
+            @input=${(/** @type {InputEvent} */ ev) => { this._assetName = /** @type {HTMLInputElement} */ (ev.target).value; }}
+          >
+        </div>
+        <div class="peart-field">
+          <label for="new-asset-kind">${this.t("findingCreate.assetKindLabel")}</label>
+          <select
+            id="new-asset-kind" name="kind"
+            @change=${(/** @type {Event} */ ev) => {
+              this._assetKind = /** @type {HTMLSelectElement} */ (ev.target).value;
+            }}
+          >
+            ${Object.entries(kinds).map(([value, label]) => this._renderEnumOption(value, label, this._assetKind))}
+          </select>
+        </div>
+        ${this._assetKind === "other"
+          ? html`
+              <div class="peart-field">
+                <label for="new-asset-kind-other">${this.t("findingCreate.assetKindOtherLabel")}</label>
+                <input
+                  id="new-asset-kind-other" name="kind_other" type="text" required
+                  .value=${this._assetKindOther}
+                  @input=${(/** @type {InputEvent} */ ev) => {
+                    this._assetKindOther = /** @type {HTMLInputElement} */ (ev.target).value;
+                  }}
+                >
+              </div>
+            `
+          : ""}
+        <div class="peart-field">
+          <label for="new-asset-test-type">${this.t("field.testType")}</label>
+          <select
+            id="new-asset-test-type" name="test_type"
+            @change=${(/** @type {Event} */ ev) => {
+              this._assetTestType = /** @type {HTMLSelectElement} */ (ev.target).value;
+            }}
+          >
+            <option value="" ?selected=${this._assetTestType === ""}>${this.t("common.allMasculine")}</option>
+            ${Object.entries(testTypes).map(
+              ([value, label]) => this._renderEnumOption(value, label, this._assetTestType),
+            )}
+          </select>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label for="new-asset-scope">${this.t("field.scopeText")}</label>
+          <textarea
+            id="new-asset-scope" name="scope_text"
+            .value=${this._assetScopeText}
+            @input=${(/** @type {InputEvent} */ ev) => {
+              this._assetScopeText = /** @type {HTMLTextAreaElement} */ (ev.target).value;
+            }}
+          ></textarea>
+        </div>
+        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creatingAsset}>
+          ${this.t("engagementEdit.createAssetButton")}
+        </button>
+      </form>
+    `;
+  }
+
+  _renderAssetsTable() {
+    return html`
+      <table class="peart-table">
+        <thead>
+          <tr>
+            <th>${this.t("findingCreate.assetNameLabel")}</th>
+            <th>${this.t("findingCreate.assetKindLabel")}</th>
+            <th>${this.t("field.testType")}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${this._assets.map((a) => this._renderAssetRows(a))}
+        </tbody>
+      </table>
+    `;
+  }
+
+  /** @param {import("../api.js").Asset} asset */
+  _renderAssetRows(asset) {
+    const kinds = assetKindLabels();
+    const testTypes = testTypeLabels();
+    return html`
+      <tr>
+        <td>${asset.name}</td>
+        <td>${asset.kind === "other" ? asset.kind_other : kinds[asset.kind]}</td>
+        <td>${asset.test_type ? testTypes[asset.test_type] : "—"}</td>
+        <td>
+          <button
+            class="peart-button peart-button--secondary" type="button"
+            @click=${() => this._startEditAsset(asset)}
+          >
+            ${this.t("common.edit")}
+          </button>
+          <button
+            class="peart-button peart-button--secondary" type="button"
+            @click=${() => this._deleteAsset(asset)}
+          >
+            ${this.t("common.remove")}
+          </button>
+        </td>
+      </tr>
+      ${this._editingAssetId === asset.id ? this._renderAssetEditRow(asset) : ""}
+    `;
+  }
+
+  /** @param {import("../api.js").Asset} asset */
+  _renderAssetEditRow(asset) {
+    const kinds = assetKindLabels();
+    const testTypes = testTypeLabels();
+    return html`
+      <tr>
+        <td colspan="4">
+          <form @submit=${(/** @type {SubmitEvent} */ ev) => this._submitEditAsset(ev, asset)}>
+            ${this._assetEditError ? html`<p class="peart-setup-error">${this._assetEditError}</p>` : ""}
+            <div class="peart-field">
+              <label>${this.t("findingCreate.assetNameLabel")}</label>
+              <input name="name" type="text" required .value=${asset.name}>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("findingCreate.assetKindLabel")}</label>
+              <select name="kind">
+                ${Object.entries(kinds).map(
+                  ([value, label]) => html`<option value=${value} ?selected=${value === asset.kind}>${label}</option>`,
+                )}
+              </select>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("findingCreate.assetKindOtherLabel")}</label>
+              <input name="kind_other" type="text" .value=${asset.kind_other ?? ""}>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.testType")}</label>
+              <select name="test_type">
+                <option value="" ?selected=${!asset.test_type}>${this.t("common.allMasculine")}</option>
+                ${Object.entries(testTypes).map(
+                  ([value, label]) => html`<option value=${value} ?selected=${value === asset.test_type}>${label}</option>`,
+                )}
+              </select>
+            </div>
+            <div class="peart-field peart-field--wide">
+              <label>${this.t("field.scopeText")}</label>
+              <textarea name="scope_text" .value=${asset.scope_text ?? ""}></textarea>
+            </div>
+            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._assetEditSaving}>
+              ${this.t("common.save")}
+            </button>
+            <button
+              class="peart-button peart-button--secondary" type="button"
+              @click=${() => { this._editingAssetId = ""; }}
+            >
+              ${this.t("common.dismiss")}
+            </button>
+          </form>
+        </td>
+      </tr>
+    `;
+  }
+}
+customElements.define("peart-engagement-detail", PeartEngagementDetail);

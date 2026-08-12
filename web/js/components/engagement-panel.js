@@ -2,6 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import { engagementStatusLabels } from "../labels.js";
 import "./list-state.js";
 
 /**
@@ -36,6 +37,12 @@ import "./list-state.js";
  * therefore the checkbox form this expands into per row, is admin-only. Importing a new framework
  * into the catalogue is task 11.3's other half, web/methodologies.html (PeartFrameworkList); this
  * element only ever picks from what that page already lists.
+ *
+ * Task 12.1 adds a third outbound link, next to findings.html and coverage.html: engagement.html
+ * (PeartEngagementDetail), the only place title, status, dates, scope and methodology text, and an
+ * engagement's own assets, are ever editable. This table's own status column also switched from
+ * showing the raw enum value to engagementStatusLabels(), the same map that page's own status
+ * picker uses, so the same value is never worded two different ways depending which screen shows it.
  */
 export class PeartEngagementPanel extends BaseElement {
   static properties = {
@@ -298,7 +305,7 @@ export class PeartEngagementPanel extends BaseElement {
       <tr>
         <td>${e.code}</td>
         <td>${e.title}</td>
-        <td>${e.status}</td>
+        <td>${engagementStatusLabels()[e.status] ?? e.status}</td>
         <td>
           ${this._isAdmin
             ? html`
@@ -322,6 +329,8 @@ export class PeartEngagementPanel extends BaseElement {
           </button>
         </td>
         <td>
+          <a href="/engagement.html?id=${encodeURIComponent(e.id)}">${this.t("panel.detailLink")}</a>
+          ·
           <a href="/findings.html?engagement=${encodeURIComponent(e.id)}">${this.t("common.findings")}</a>
           ·
           <a href="/coverage.html?engagement=${encodeURIComponent(e.id)}">${this.t("panel.coverageLink")}</a>
