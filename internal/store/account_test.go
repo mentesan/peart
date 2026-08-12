@@ -266,6 +266,105 @@ func TestDeactivateAccountDoesNotRevokeAnotherAccountsSessions(t *testing.T) {
 	}
 }
 
+// mustCreateActiveAccount creates and fully enrolls an internal account, the only path that ever
+// sets is_active = 1 -- CreateInternalAccount's own row starts inactive by design (ADR 0009's
+// enrolment gate) -- so tests of DeactivateAccount's own last-admin guard, which only counts
+// is_active = 1 rows, have a real active account to work with.
+func mustCreateActiveAccount(t *testing.T, s *Store, email string, role domain.UserRole) string {
+	t.Helper()
+	ctx := context.Background()
+	token := email + "-token"
+	id, err := s.CreateInternalAccount(ctx, email, email, role, "hash", token, time.Now().UTC().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("CreateInternalAccount(%s): %v", email, err)
+	}
+	if err := s.CompleteEnrollment(ctx, id, token, "real-hash", []byte("secret"), []string{"rc-" + email}); err != nil {
+		t.Fatalf("CompleteEnrollment(%s): %v", email, err)
+	}
+	return id
+}
+
+// TestDeactivateAccountRefusesLastActiveAdmin is task 14.3's own required proof: deactivating the
+// installation's only remaining active administrator must be refused, not silently locking the
+// installation out of every AdminOnly() route with no way back in. Table test covering both the
+// refused case and the two shapes of "safe to deactivate": a pentester (the guard never applies to
+// one), and an admin with another active admin still standing.
+func TestDeactivateAccountRefusesLastActiveAdmin(t *testing.T) {
+	tests := []struct {
+		name        string
+		setup       func(t *testing.T, s *Store) (targetID string)
+		wantErr     error
+		wantRefused bool
+	}{
+		{
+			name: "the only active pentester is never blocked",
+			setup: func(t *testing.T, s *Store) string {
+				return mustCreateActiveAccount(t, s, "solo-pentester@example.com", domain.UserRolePentester)
+			},
+		},
+		{
+			name: "an admin with another active admin standing",
+			setup: func(t *testing.T, s *Store) string {
+				mustCreateActiveAccount(t, s, "admin-a@example.com", domain.UserRoleAdmin)
+				return mustCreateActiveAccount(t, s, "admin-b@example.com", domain.UserRoleAdmin)
+			},
+		},
+		{
+			name: "the only active admin is refused",
+			setup: func(t *testing.T, s *Store) string {
+				return mustCreateActiveAccount(t, s, "lone-admin@example.com", domain.UserRoleAdmin)
+			},
+			wantErr:     ErrLastActiveAdmin,
+			wantRefused: true,
+		},
+		{
+			name: "an admin row that was never enrolled does not count as active",
+			setup: func(t *testing.T, s *Store) string {
+				active := mustCreateActiveAccount(t, s, "active-admin@example.com", domain.UserRoleAdmin)
+				// Never enrolled: is_active stays 0, so it must not count toward "another admin is
+				// standing" -- the target below is still, in effect, the only active admin.
+				if _, err := s.CreateInternalAccount(
+					context.Background(), "pending-admin@example.com", "Pending Admin", domain.UserRoleAdmin,
+					"hash", "unused-token", time.Now().UTC().Add(time.Hour),
+				); err != nil {
+					t.Fatalf("CreateInternalAccount(pending-admin): %v", err)
+				}
+				return active
+			},
+			wantErr:     ErrLastActiveAdmin,
+			wantRefused: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			s := newTestStoreWithSchema(t)
+			targetID := tt.setup(t, s)
+
+			err := s.DeactivateAccount(ctx, targetID)
+			if tt.wantRefused {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("DeactivateAccount error = %v, want %v", err, tt.wantErr)
+				}
+			} else if err != nil {
+				t.Fatalf("DeactivateAccount: %v", err)
+			}
+
+			var isActive bool
+			if err := s.db.QueryRowContext(ctx, `SELECT is_active FROM user_account WHERE id = ?`, targetID).Scan(&isActive); err != nil {
+				t.Fatalf("query user_account: %v", err)
+			}
+			if tt.wantRefused && !isActive {
+				t.Error("account was deactivated despite DeactivateAccount refusing: the transaction did not roll back")
+			}
+			if !tt.wantRefused && isActive {
+				t.Error("account is still active after a DeactivateAccount call that reported success")
+			}
+		})
+	}
+}
+
 func TestResetSecondFactorDeactivatesClearsAndIssuesNewToken(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

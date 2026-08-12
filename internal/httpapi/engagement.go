@@ -81,6 +81,10 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("report profile is assigned as an engagement's portal profile")
 	case errors.Is(err, store.ErrFrameworkIdentityConflict):
 		return Conflict("a framework with this family, version and locale already exists")
+	case errors.Is(err, store.ErrLastActiveAdmin):
+		return ValidationFailed("validation failed", []FieldError{
+			{Field: "is_active", Code: "last_active_admin", Message: "cannot deactivate the last active administrator"},
+		})
 	default:
 		return InternalError(ctx, err)
 	}

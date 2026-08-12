@@ -20,6 +20,11 @@ import (
 // internal detail like a SQLite constraint name.
 var ErrEmailAlreadyExists = errors.New("store: an account with this email already exists")
 
+// ErrLastActiveAdmin is DeactivateAccount's own refusal: deactivating the installation's only
+// remaining active administrator would leave nobody able to reach any AdminOnly() route, including
+// every invite route, with no way back in short of direct database surgery.
+var ErrLastActiveAdmin = errors.New("store: cannot deactivate the last active administrator")
+
 // CreateInternalAccount implements auth.AccountStore. It inserts a new internal account, inactive,
 // and its first enrollment token, in one transaction, and records an audit event.
 //
@@ -511,10 +516,33 @@ func (s *Store) ReadAccountAvatar(ctx context.Context, userID, root string) (dat
 }
 
 // DeactivateAccount implements auth.AccountStore: sets is_active = 0 and revokes every session,
-// together, then records an audit event.
+// together, then records an audit event. Refused with ErrLastActiveAdmin when userID is the
+// installation's only active administrator, checked inside the same transaction as the update
+// itself, not as a separate query beforehand: two concurrent deactivations of the last two
+// remaining admins must not both read "there are 2, this one is safe" and both succeed.
 func (s *Store) DeactivateAccount(ctx context.Context, userID string) error {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
+
+		var role string
+		err := tx.QueryRowContext(ctx,
+			`SELECT role FROM user_account WHERE id = ? AND kind = 'internal'`, userID,
+		).Scan(&role)
+		if err != nil {
+			return fmt.Errorf("look up account role: %w", wrapNotFound(err))
+		}
+		if domain.UserRole(role) == domain.UserRoleAdmin {
+			var activeAdmins int
+			if err := tx.QueryRowContext(ctx, `
+				SELECT count(*) FROM user_account
+				WHERE kind = 'internal' AND role = 'admin' AND is_active = 1`,
+			).Scan(&activeAdmins); err != nil {
+				return fmt.Errorf("count active administrators: %w", err)
+			}
+			if activeAdmins <= 1 {
+				return ErrLastActiveAdmin
+			}
+		}
 
 		res, err := tx.ExecContext(ctx, `
 			UPDATE user_account SET is_active = 0, updated_at = ? WHERE id = ? AND kind = 'internal'`,

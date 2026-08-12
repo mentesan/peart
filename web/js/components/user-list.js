@@ -23,6 +23,14 @@ import "./list-state.js";
  * accounts only, and task 11.5 adds a kind: "client" branch to the invite form for a portal
  * account, whose own raw enrolment token is shown instead of a built link -- see
  * _setPendingPortalToken's own doc comment for why.
+ *
+ * Task 14.3 adds a per-row deactivate button, calling PATCH /users/{id} with is_active: false
+ * (existing, tested, since task 5.12). The real protection against locking the installation out by
+ * deactivating its last administrator lives on the server (store.DeactivateAccount's own
+ * transaction, task 14.3); this element shows the button on every active row unconditionally and
+ * surfaces whatever error the server returns rather than trying to predict the answer itself, which
+ * would need this element to know the full roster's live active-admin count, information it does
+ * not otherwise need to hold.
  */
 export class PeartUserList extends BaseElement {
   static properties = {
@@ -40,6 +48,7 @@ export class PeartUserList extends BaseElement {
     _copied: { state: true },
     _avatarError: { state: true },
     _avatarBust: { state: true },
+    _deactivateError: { state: true },
   };
 
   constructor() {
@@ -64,6 +73,7 @@ export class PeartUserList extends BaseElement {
     // query parameter: userAvatarURL(userId) never changes for a given account, so the browser
     // would otherwise keep painting its cached copy of the old file after a re-upload.
     this._avatarBust = 0;
+    this._deactivateError = "";
   }
 
   async connectedCallback() {
@@ -159,6 +169,17 @@ export class PeartUserList extends BaseElement {
       await this._load();
     } catch {
       this._pendingLink = null;
+    }
+  }
+
+  /** @param {string} userId */
+  async _deactivate(userId) {
+    this._deactivateError = "";
+    try {
+      await api.updateUser(userId, { is_active: false });
+      await this._load();
+    } catch (err) {
+      this._deactivateError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
     }
   }
 
@@ -339,6 +360,7 @@ export class PeartUserList extends BaseElement {
   _renderTable() {
     return html`
       ${this._avatarError ? html`<p class="peart-setup-error">${this._avatarError}</p>` : ""}
+      ${this._deactivateError ? html`<p class="peart-setup-error">${this._deactivateError}</p>` : ""}
       <table class="peart-table">
         <thead>
           <tr>
@@ -372,6 +394,16 @@ export class PeartUserList extends BaseElement {
                   >
                     ${this.t("userList.resetTotpButton")}
                   </button>
+                  ${u.is_active
+                    ? html`
+                        <button
+                          class="peart-button peart-button--secondary" type="button"
+                          @click=${() => this._deactivate(u.id)}
+                        >
+                          ${this.t("userList.deactivateButton")}
+                        </button>
+                      `
+                    : ""}
                 </td>
               </tr>
             `,

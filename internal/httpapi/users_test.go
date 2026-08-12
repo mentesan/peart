@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -276,6 +277,38 @@ func TestPatchUserRejectsReactivation(t *testing.T) {
 	rec = doRequest(t, mux, http.MethodPatch, "/users/"+created.User.ID, &admin, map[string]any{"is_active": true})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestPatchUserRefusesDeactivatingLastActiveAdmin is task 14.3's own HTTP-level proof: the actor
+// issuing the request (adminActor(), UserID "admin-1") has no backing user_account row at all, the
+// same synthetic-Actor shape every test in this file already uses, so the only account this test's
+// own active-admin count can see is the one it creates and enrolls itself.
+// mustCreateActiveInternalAccount (auth_test.go) is what actually sets is_active = 1 --
+// createUserHandler's own POST /users leaves a fresh account inactive until enrolled, so a PATCH
+// against that alone would never reach the guard this test exists to prove.
+func TestPatchUserRefusesDeactivatingLastActiveAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	id, _ := mustCreateActiveInternalAccount(
+		t, st, "lone-admin@example.com", "Lone Admin", domain.UserRoleAdmin, "correct horse battery staple",
+	)
+
+	rec := doRequest(t, mux, http.MethodPatch, "/users/"+id, &admin, map[string]any{"is_active": false})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	p := decodeBody[Problem](t, rec)
+	if len(p.Errors) != 1 || p.Errors[0].Field != "is_active" {
+		t.Fatalf("Errors = %+v, want one entry naming is_active", p.Errors)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/users/"+id, &admin, nil)
+	got := decodeBody[userResponse](t, rec)
+	if !got.IsActive {
+		t.Error("account was deactivated despite the refused PATCH: the guard's own refusal must be effective, not cosmetic")
 	}
 }
 

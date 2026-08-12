@@ -321,6 +321,7 @@
   "userList.clientLabel": "Cliente",
   "userList.copied": "Copiado",
   "userList.copyButton": "Copiar link",
+  "userList.deactivateButton": "Desativar",
   "userList.empty": "Nenhum usuário encontrado.",
   "userList.enrolmentLinkLabel": "Link de convite",
   "userList.heading": "Usuários",

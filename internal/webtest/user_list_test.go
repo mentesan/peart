@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -134,5 +135,71 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 		t.Errorf("GET /auth/session status = %d, want 200", sessionStatus)
 	}
 
+	watcher.Assert(t)
+}
+
+// TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser is task 14.3's own browser-level proof.
+// The successful-deactivation path is already covered thoroughly at the store level
+// (TestDeactivateAccountRefusesLastActiveAdmin) and the HTTP level
+// (TestPatchUserRefusesDeactivatingLastActiveAdmin); what only a real browser can prove is that the
+// button PeartUserList now renders is wired to the same PATCH, and that the server's refusal --
+// newLoginTestServer seeds exactly one administrator, so clicking Deactivate on its own row must be
+// refused -- reaches the screen as an error message instead of silently doing nothing or crashing,
+// and that the row stays Active afterward rather than the table lying about what happened.
+func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible("peart-user-list table", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login and navigate): %v", err)
+	}
+
+	// admin.Email is the only row: find its own deactivate button by walking up from the cell
+	// holding the email text, rather than a positional index that would silently start matching a
+	// different row if the table's own column order ever changes.
+	deactivateButtonExpr := fmt.Sprintf(`Array.from(document.querySelectorAll("peart-user-list table tbody tr"))
+		.find((tr) => tr.textContent.includes(%q))
+		.querySelector("button:last-of-type")`, admin.Email)
+
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(deactivateButtonExpr+`.click()`, nil),
+		chromedp.WaitVisible(".peart-setup-error", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (click deactivate): %v", err)
+	}
+
+	var errorText, rowText string
+	if err := chromedp.Run(ctx,
+		chromedp.Text(".peart-setup-error", &errorText, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector("peart-user-list table tbody tr").textContent`, &rowText),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read result): %v", err)
+	}
+	if errorText == "" {
+		t.Error("no error message shown after clicking Deactivate on the last active administrator")
+	}
+	if !strings.Contains(rowText, "Active") {
+		t.Errorf("row text = %q, want it to still show Active: the refusal must be respected, not cosmetic", rowText)
+	}
 	watcher.Assert(t)
 }
