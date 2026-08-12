@@ -59,6 +59,7 @@
   "coverageMatrix.bulkResultPreserved": "preservado(s) por já terem sido definidos manualmente",
   "coverageMatrix.bulkResultWritten": "atualizado(s)",
   "coverageMatrix.codeHeader": "Código",
+  "coverageMatrix.createFindingButton": "Criar achado",
   "coverageMatrix.emptyMessage": "Nenhum framework adotado por este engajamento tem casos de teste.",
   "coverageMatrix.loadError": "Não foi possível carregar a cobertura.",
   "coverageMatrix.loading": "Carregando cobertura...",
@@ -181,6 +182,8 @@
   "findingCreate.newAssetButton": "Novo ativo",
   "findingCreate.newAssetHeading": "Novo ativo",
   "findingCreate.noLibraryItem": "Achado em branco",
+  "findingCreate.noOriginTestCase": "Não vinculado a um passo da metodologia",
+  "findingCreate.originTestCaseLabel": "Passo da metodologia (opcional)",
 
   "findingDetail.dispositionLabel": "Disposição",
   "findingDetail.evidenceAlt": "Evidência",
@@ -203,6 +206,7 @@
   "findingEditor.lockedByOther": "Em edição por outro usuário",
   "findingEditor.neverPublished": "Nunca publicado",
   "findingEditor.noneSelected": "Nenhum achado selecionado.",
+  "findingEditor.originTestCasePrefix": "A partir do passo da metodologia:",
   "findingEditor.revisionPrefix": "Revisão",
 
   "findingPublish.changedFieldsLabel": "Campos alterados:",

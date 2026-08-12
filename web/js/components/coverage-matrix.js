@@ -24,6 +24,12 @@ import "./list-state.js";
  * first time, which is also true of the real API: POST .../coverage/bulk upserts, PATCH
  * /coverage/{id} does not.
  *
+ * Task 14.8 adds a "Create finding" link per row, to findings.html with `?asset=` and `?test_case=`
+ * already set: finding-create.js (also task 14.8) reads both to pre-select the asset and the origin
+ * test case, so a pentester walking this matrix while testing does not have to pick either again on
+ * the other screen. A plain <a>, not a click handler: this is ordinary navigation to another page,
+ * not an action this element itself performs.
+ *
  * @element peart-coverage-matrix
  * @attr {string} engagement-id
  * @attr {string} asset-id
@@ -367,6 +373,12 @@ export class PeartCoverageMatrix extends BaseElement {
                 ${saving ? this.t("common.saving") : this.t("common.save")}
               </button>`
             : ""}
+          <a
+            class="peart-button peart-button--secondary"
+            href="/findings.html?engagement=${encodeURIComponent(this.engagementId)}&asset=${encodeURIComponent(this.assetId)}&test_case=${encodeURIComponent(row.testCaseId)}"
+          >
+            ${this.t("coverageMatrix.createFindingButton")}
+          </a>
           ${rowError ? html`<span class="peart-field-error peart-coverage-row-error">${rowError}</span>` : ""}
         </td>
       </tr>

@@ -59,6 +59,7 @@
   "coverageMatrix.bulkResultPreserved": "preserved (already set manually)",
   "coverageMatrix.bulkResultWritten": "updated",
   "coverageMatrix.codeHeader": "Code",
+  "coverageMatrix.createFindingButton": "Create finding",
   "coverageMatrix.emptyMessage": "No framework adopted by this engagement has test cases.",
   "coverageMatrix.loadError": "Could not load coverage.",
   "coverageMatrix.loading": "Loading coverage...",
@@ -181,6 +182,8 @@
   "findingCreate.newAssetButton": "New asset",
   "findingCreate.newAssetHeading": "New asset",
   "findingCreate.noLibraryItem": "Blank finding",
+  "findingCreate.noOriginTestCase": "Not tied to a methodology step",
+  "findingCreate.originTestCaseLabel": "Methodology step (optional)",
 
   "findingDetail.dispositionLabel": "Disposition",
   "findingDetail.evidenceAlt": "Evidence",
@@ -203,6 +206,7 @@
   "findingEditor.lockedByOther": "Being edited by another user",
   "findingEditor.neverPublished": "Never published",
   "findingEditor.noneSelected": "No finding selected.",
+  "findingEditor.originTestCasePrefix": "From methodology step:",
   "findingEditor.revisionPrefix": "Revision",
 
   "findingPublish.changedFieldsLabel": "Changed fields:",

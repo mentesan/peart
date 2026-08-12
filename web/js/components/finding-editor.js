@@ -50,6 +50,15 @@ export const CONTENT_FIELD_KEYS = [
  *
  * @element peart-finding-editor
  * @attr {string} finding-id
+ *
+ * Task 14.8 adds showing the finding's own origin test case, when it has one -- pentester-only
+ * (internal/portal/read.go already excludes origin_test_case_id from the portal's own response, so
+ * this needs no visibility check of its own: the field is simply absent there). FindingSummary
+ * carries the bare id, no label, so this element resolves it once against the engagement's own
+ * adopted frameworks (the same api.listEngagementFrameworks + api.listTestCases pair
+ * finding-create.js and coverage-matrix.js already use), rather than a dedicated
+ * GET /test-cases/{id} route this codebase does not have and one finding-detail view does not
+ * justify adding on its own.
  */
 export class PeartFindingEditor extends BaseElement {
   static properties = {
@@ -64,6 +73,7 @@ export class PeartFindingEditor extends BaseElement {
     _saveError: { state: true },
     _saveFieldErrors: { state: true },
     _lockConflict: { state: true },
+    _originTestCase: { state: true },
   };
 
   constructor() {
@@ -86,6 +96,8 @@ export class PeartFindingEditor extends BaseElement {
     this._lockConflict = null;
     /** @type {ReturnType<typeof setInterval> | null} */
     this._renewTimer = null;
+    /** @type {{frameworkName: string, code: string, title: string} | null} */
+    this._originTestCase = null;
   }
 
   async connectedCallback() {
@@ -126,6 +138,30 @@ export class PeartFindingEditor extends BaseElement {
     } catch (err) {
       this._status = "error";
       this._errorMessage = err && err.detail ? err.detail : this.t("findingEditor.loadError");
+      return;
+    }
+    this._originTestCase = null;
+    if (this._finding.origin_test_case_id) {
+      await this._resolveOriginTestCase(this._finding.engagement_id, this._finding.origin_test_case_id);
+    }
+  }
+
+  /** @param {string} engagementId @param {string} testCaseId */
+  async _resolveOriginTestCase(engagementId, testCaseId) {
+    try {
+      const frameworks = await api.listEngagementFrameworks(engagementId);
+      for (const framework of frameworks) {
+        const cases = await api.collectAllPages(api.listTestCases(framework.id));
+        const match = cases.find((c) => c.id === testCaseId);
+        if (match) {
+          this._originTestCase = { frameworkName: framework.name, code: match.code, title: match.title };
+          return;
+        }
+      }
+    } catch {
+      // Left null: the finding's own content is still fully usable without this one label, and an
+      // engagement whose adopted frameworks changed since the finding was created is real, expected
+      // state, not an error worth its own message.
     }
   }
 
@@ -288,6 +324,14 @@ export class PeartFindingEditor extends BaseElement {
             ? html`<span>${this.t("findingEditor.revisionPrefix")} ${f.published_revision.number}</span>`
             : html`<span>${this.t("findingEditor.neverPublished")}</span>`}
           ${f.locked_by ? html`<span class="peart-finding-locked-notice">${this.t("findingEditor.lockedByOther")}</span>` : ""}
+          ${this._originTestCase
+            ? html`
+                <span>
+                  ${this.t("findingEditor.originTestCasePrefix")}
+                  ${this._originTestCase.frameworkName} — ${this._originTestCase.code} — ${this._originTestCase.title}
+                </span>
+              `
+            : ""}
         </div>
       </div>
 

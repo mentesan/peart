@@ -1,0 +1,104 @@
+package webtest
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+)
+
+// TestCreateFindingFromCoverageOverBrowser is task 14.8's own end-to-end proof: the coverage
+// matrix's "Create finding" link carries the asset and the test case into findings.html, the
+// create form pre-selects both instead of asking the pentester to pick either again, and the
+// resulting finding shows its own origin test case back on finding.html -- pentester-only, since
+// internal/portal/read.go already excludes origin_test_case_id from the portal's own response.
+//
+// seedCoverageFixture's own first seeded test case (TC-A1, category A) is always id
+// "webtest-tc-1" -- the first entry of its own `seeds` slice, at loop index 0 -- so this test
+// targets it directly through data-test-case-id rather than a text-content walk-up.
+func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	seedCoverageFixture(t, app, app.Demo.EngagementID)
+
+	const createFindingLinkSelector = `tr[data-test-case-id="webtest-tc-1"] a`
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var createFindingHref string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(".peart-coverage-category", chromedp.ByQuery),
+		chromedp.AttributeValue(createFindingLinkSelector, "href", &createFindingHref, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read coverage matrix): %v", err)
+	}
+	if !strings.Contains(createFindingHref, "asset="+app.Demo.AssetID) || !strings.Contains(createFindingHref, "test_case=webtest-tc-1") {
+		t.Fatalf("Create finding link href = %q, want it to carry both asset and test_case", createFindingHref)
+	}
+
+	var assetSelectValue, testCaseSelectText string
+	if err := chromedp.Run(ctx,
+		chromedp.Click(createFindingLinkSelector, chromedp.ByQuery),
+		chromedp.WaitVisible(`select[name="origin_test_case_id"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector('select[name="asset_id"]').value`, &assetSelectValue),
+		chromedp.Evaluate(
+			`document.querySelector('select[name="origin_test_case_id"]').selectedOptions[0].textContent`,
+			&testCaseSelectText,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (navigate to findings.html): %v", err)
+	}
+	if assetSelectValue != app.Demo.AssetID {
+		t.Errorf("asset_id select value = %q, want %q", assetSelectValue, app.Demo.AssetID)
+	}
+	if !strings.Contains(testCaseSelectText, "TC-A1") {
+		t.Errorf("origin_test_case_id select's own selected option text = %q, want it to mention TC-A1", testCaseSelectText)
+	}
+
+	// Deliberately does not mention "TC-A1" or the framework's own name: the poll below waits for
+	// that text specifically, and a title that already contained it would make the poll trivially
+	// true before _resolveOriginTestCase's own async chain (listEngagementFrameworks then
+	// listTestCases) had actually finished -- exactly the false-pass this test's own first version
+	// had, caught only under a loaded machine slow enough for the two to fall out of lockstep.
+	const findingTitle = "SQL injection found in the login form"
+	var finalURL string
+	if err := chromedp.Run(ctx,
+		setInputValue(`input[name="title"]`, findingTitle),
+		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-editor .peart-finding-header", chromedp.ByQuery),
+		chromedp.Location(&finalURL),
+	); err != nil {
+		t.Fatalf("chromedp.Run (create finding): %v", err)
+	}
+	if !strings.Contains(finalURL, "/finding.html?id=") {
+		t.Fatalf("final URL = %q, want a redirect to finding.html?id=...", finalURL)
+	}
+
+	// The poll expression itself returns the header's own text once it satisfies the condition,
+	// rather than a bare boolean followed by a separate Text() read: two round trips would leave a
+	// window between "condition observed true" and "text actually read" for the DOM to have moved
+	// on in between, exactly the class of race the title fix above already removed one cause of.
+	var headerText string
+	if err := chromedp.Run(ctx,
+		chromedp.Poll(`(() => {
+			const text = document.querySelector(".peart-finding-header")?.textContent ?? "";
+			return text.includes("Framework de demonstração") ? text : false;
+		})()`, &headerText),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read finding header): %v", err)
+	}
+	if !strings.Contains(headerText, "Framework de demonstração") || !strings.Contains(headerText, "TC-A1") {
+		t.Errorf("finding header = %q, want it to name the origin framework and test case", headerText)
+	}
+
+	watcher.Assert(t)
+}

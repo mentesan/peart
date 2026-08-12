@@ -26,6 +26,16 @@ import { assetKindLabels, classLabels, severityLabels, testTypeLabels } from "..
  * Task 13.3 removed the toggle that used to hide this form behind a "Create finding" button: the
  * form is now always visible below findings-list.js on findings.html, since the request that drives
  * the pentester here is usually "record what I just found," not a separate navigation step.
+ *
+ * Task 14.8 adds an optional origin test case picker: FindingInput.origin_test_case_id existed
+ * end to end (store, API, and already excluded from the portal response, internal/portal/read.go's
+ * own comment) with nothing in the interface ever setting it. Options are drawn from the
+ * engagement's own adopted frameworks (api.listEngagementFrameworks + api.listTestCases, the same
+ * pair coverage-matrix.js already uses), never the installation's full catalogue, since a test case
+ * from a framework this engagement never adopted would have nothing behind it on the coverage
+ * screen. `?asset=` and `?test_case=` in the URL pre-select both fields -- coverage-matrix.js's own
+ * "create a finding from this test case" action (also task 14.8) links here with both set, so the
+ * pentester lands with the right context already chosen instead of picking it twice.
  */
 export class PeartFindingCreate extends BaseElement {
   static properties = {
@@ -38,6 +48,8 @@ export class PeartFindingCreate extends BaseElement {
     _severity: { state: true },
     _findingClass: { state: true },
     _libraryItemId: { state: true },
+    _testCases: { state: true },
+    _originTestCaseId: { state: true },
     _assetName: { state: true },
     _assetKind: { state: true },
     _assetKindOther: { state: true },
@@ -62,6 +74,9 @@ export class PeartFindingCreate extends BaseElement {
     /** @type {import("../api.js").FindingClass} */
     this._findingClass = "vulnerability";
     this._libraryItemId = "";
+    /** @type {Array<import("../api.js").TestCase & {frameworkName: string}>} */
+    this._testCases = [];
+    this._originTestCaseId = "";
     this._assetName = "";
     /** @type {import("../api.js").AssetKind} */
     this._assetKind = "web_app";
@@ -74,17 +89,21 @@ export class PeartFindingCreate extends BaseElement {
 
   async connectedCallback() {
     await super.connectedCallback();
+    const params = new URLSearchParams(location.search);
     if (!this.engagementId) {
-      this.engagementId = new URLSearchParams(location.search).get("engagement") || "";
+      this.engagementId = params.get("engagement") || "";
     }
-    await this._loadFormData();
+    await this._loadFormData(params.get("asset") || "", params.get("test_case") || "");
   }
 
-  async _loadFormData() {
+  /** @param {string} preselectAssetId @param {string} preselectTestCaseId */
+  async _loadFormData(preselectAssetId, preselectTestCaseId) {
     if (!this.engagementId) return;
     try {
       this._assets = await api.listAssets(this.engagementId);
-      this._assetId = this._assets[0]?.id ?? "";
+      this._assetId = (preselectAssetId && this._assets.some((a) => a.id === preselectAssetId))
+        ? preselectAssetId
+        : (this._assets[0]?.id ?? "");
       this._showAssetForm = this._assets.length === 0;
     } catch {
       this._assets = [];
@@ -93,6 +112,23 @@ export class PeartFindingCreate extends BaseElement {
       this._libraryItems = await api.collectAllPages(api.searchLibraryItems());
     } catch {
       this._libraryItems = [];
+    }
+    try {
+      const frameworks = await api.listEngagementFrameworks(this.engagementId);
+      /** @type {Array<import("../api.js").TestCase & {frameworkName: string}>} */
+      const cases = [];
+      for (const framework of frameworks) {
+        const frameworkCases = await api.collectAllPages(api.listTestCases(framework.id));
+        for (const testCase of frameworkCases) {
+          cases.push({ ...testCase, frameworkName: framework.name });
+        }
+      }
+      this._testCases = cases;
+      if (preselectTestCaseId && cases.some((c) => c.id === preselectTestCaseId)) {
+        this._originTestCaseId = preselectTestCaseId;
+      }
+    } catch {
+      this._testCases = [];
     }
   }
 
@@ -128,7 +164,10 @@ export class PeartFindingCreate extends BaseElement {
     try {
       const finding = await api.createFinding(
         this.engagementId,
-        { asset_id: this._assetId, title: this._title, severity: this._severity, class: this._findingClass },
+        {
+          asset_id: this._assetId, title: this._title, severity: this._severity, class: this._findingClass,
+          origin_test_case_id: this._originTestCaseId || undefined,
+        },
         this._libraryItemId || undefined,
       );
       window.location.href = `/finding.html?id=${encodeURIComponent(finding.id)}`;
@@ -157,6 +196,15 @@ export class PeartFindingCreate extends BaseElement {
   /** @param {import("../api.js").LibraryItem} item @param {string} selectedId */
   _renderLibraryItemOption(item, selectedId) {
     return html`<option value=${item.id} ?selected=${item.id === selectedId}>${item.title}</option>`;
+  }
+
+  /** @param {import("../api.js").TestCase & {frameworkName: string}} testCase @param {string} selectedId */
+  _renderTestCaseOption(testCase, selectedId) {
+    return html`
+      <option value=${testCase.id} ?selected=${testCase.id === selectedId}>
+        ${testCase.frameworkName} — ${testCase.code} — ${testCase.title}
+      </option>
+    `;
   }
 
   _renderAssetForm() {
@@ -295,6 +343,24 @@ export class PeartFindingCreate extends BaseElement {
             ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
           </select>
         </div>
+        ${this._testCases.length > 0
+          ? html`
+              <div class="peart-field">
+                <label for="finding-origin-test-case">${this.t("findingCreate.originTestCaseLabel")}</label>
+                <select
+                  id="finding-origin-test-case" name="origin_test_case_id"
+                  @change=${(/** @type {Event} */ e) => {
+                    this._originTestCaseId = /** @type {HTMLSelectElement} */ (e.target).value;
+                  }}
+                >
+                  <option value="" ?selected=${this._originTestCaseId === ""}>
+                    ${this.t("findingCreate.noOriginTestCase")}
+                  </option>
+                  ${this._testCases.map((c) => this._renderTestCaseOption(c, this._originTestCaseId))}
+                </select>
+              </div>
+            `
+          : ""}
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
           ${this.t("findingCreate.createButton")}
         </button>
