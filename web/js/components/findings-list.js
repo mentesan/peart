@@ -1,5 +1,6 @@
 // @ts-check
 import { html } from "lit";
+import { render } from "lit-html";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { classLabels, fieldLabels, publicationLabels, verificationLabels } from "../labels.js";
@@ -182,27 +183,37 @@ export class PeartFindingsList extends BaseElement {
     }
   }
 
+  // updated (Lit's own post-render lifecycle hook, called after every property change) is what
+  // keeps the header's own severity chips in sync with this.severity: they render into
+  // #findings-severity-filter, a plain <div> findings.html's own static header markup carries, not
+  // into this element's own light DOM, so Lit's normal render() never reaches them on its own. This
+  // is the one page-specific coupling in this file -- deliberately so: the severity chips only mean
+  // anything next to a findings table, and findings.html is the one page that mounts one.
+  updated() {
+    const target = document.getElementById("findings-severity-filter");
+    if (target) render(this._renderHeaderSeverityFilter(), target);
+  }
+
+  _renderHeaderSeverityFilter() {
+    return html`
+      ${SEVERITIES.map((sev) => {
+        const pressed = this.severity.length === 0 || this.severity.includes(sev);
+        return html`
+          <button
+            type="button" aria-pressed=${pressed}
+            aria-label="${this.t("field.severity")}: ${this.t("severity." + sev)}"
+            @click=${() => this._toggleSeverity(sev, !this.severity.includes(sev))}
+          >
+            <peart-severity-badge severity=${sev}></peart-severity-badge>
+          </button>
+        `;
+      })}
+    `;
+  }
+
   render() {
     return html`
       <form class="peart-filter-bar" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
-        <fieldset>
-          <legend>${this.t("field.severity")}</legend>
-          ${SEVERITIES.map(
-            (sev) => html`
-              <label class="peart-filter-check">
-                <input
-                  type="checkbox"
-                  name="severity"
-                  value=${sev}
-                  .checked=${this.severity.includes(sev)}
-                  @change=${(/** @type {Event} */ e) =>
-                    this._toggleSeverity(sev, /** @type {HTMLInputElement} */ (e.target).checked)}
-                />
-                <peart-severity-badge severity=${sev}></peart-severity-badge>
-              </label>
-            `,
-          )}
-        </fieldset>
         <label>
           ${this.t("field.class")}
           <select name="class" @change=${this._setClass}>

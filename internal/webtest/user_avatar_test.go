@@ -69,6 +69,7 @@ func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 	}
 
 	if err := chromedp.Run(ctx,
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-user-list table`, chromedp.ByQuery),
 		// The file input is hidden (a <label for> is what carries the visible button styling), so

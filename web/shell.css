@@ -42,6 +42,40 @@ body {
   opacity: 0.85;
 }
 
+/* findings-list.js's own severity filter chips (task 15.5), portalled here via lit-html's own
+ * render() into #findings-severity-filter -- a plain <div> only findings.html carries, empty on
+ * every other page. Was a <fieldset> of checkboxes above the table itself, the "quadro de
+ * severidade... espaço precioso" complaint this task exists for. aria-pressed carries the actual
+ * toggle state per chip; a chip is drawn at full opacity whenever the filter is not narrowed at all
+ * (nothing excludes it yet) as much as when it is explicitly selected -- see the component's own
+ * doc comment on updated() for why the two count the same for display.
+ */
+.app-header-severity-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.app-header-severity-filter button {
+  background: none;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  padding: 0;
+  line-height: 0;
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.app-header-severity-filter button[aria-pressed="true"] {
+  opacity: 1;
+}
+
+.app-header-severity-filter button:hover,
+.app-header-severity-filter button:focus-visible {
+  opacity: 1;
+  border-color: var(--color-text-on-brand);
+}
+
 .app-header-right {
   display: flex;
   align-items: center;
@@ -60,9 +94,60 @@ body {
   font-size: var(--font-size-sm);
 }
 
+/* .app-nav (task 15.5) is a retractable panel, not a horizontal link row: on a laptop screen five
+ * links plus the identity block left the header crowded, the exact "otimizar espaço" complaint a
+ * prior round of feedback already raised for this same header. .app-nav-toggle is the only part of
+ * it that lives in the header's own horizontal flow; the panel itself is position: fixed, so it
+ * costs no header width at all until opened.
+ */
+.app-nav-toggle {
+  position: relative;
+  /* Above .app-nav (z-index: 50): open or closed, this button stays reachable at the same spot in
+   * the header, so closing the panel is always a second click on the same control, not only Escape
+   * or a click on the backdrop -- the panel would otherwise render directly on top of it once open. */
+  z-index: 60;
+  color: var(--color-text-on-brand);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: var(--font-size-lg);
+  line-height: 1;
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+}
+
+.app-nav-toggle:hover,
+.app-nav-toggle:focus-visible {
+  border-color: var(--color-text-on-brand);
+}
+
+.app-nav-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.4);
+  z-index: 40;
+}
+
 .app-nav {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 16rem;
+  max-width: 85vw;
   display: flex;
-  gap: var(--space-4);
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-6) var(--space-4);
+  background: var(--color-brand);
+  box-shadow: -0.25rem 0 1rem rgba(15, 23, 42, 0.3);
+  transform: translateX(100%);
+  z-index: 50;
+}
+
+.app-nav--open {
+  transform: translateX(0);
 }
 
 .app-nav a,
@@ -75,6 +160,10 @@ body {
   font: inherit;
   cursor: pointer;
   padding: 0;
+}
+
+.app-nav a {
+  padding: var(--space-2) 0;
 }
 
 .app-nav a[aria-current="page"] {

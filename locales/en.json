@@ -280,6 +280,7 @@
   "nav.library": "Library",
   "nav.methodologies": "Methodologies",
   "nav.panel": "Panel",
+  "nav.toggleLabel": "Menu",
   "nav.users": "Users",
 
   "panel.clientLabel": "Client",

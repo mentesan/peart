@@ -48,6 +48,7 @@ func TestInvitePortalAccountShowsRawTokenOverBrowser(t *testing.T) {
 	const invitedName = "Contato do Cliente"
 	var pendingToken string
 	if err := chromedp.Run(ctx,
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`select[name="kind"]`, chromedp.ByQuery),
 		selectOptionByText(`select[name="kind"]`, "Portal (client)"),

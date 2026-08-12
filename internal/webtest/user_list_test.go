@@ -53,6 +53,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	const invitedName = "Pessoa Convidada"
 	var inviteLink string
 	if err := chromedp.Run(ctx,
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, invitedEmail),
@@ -165,6 +166,7 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
@@ -235,6 +237,7 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible("peart-user-list table", chromedp.ByQuery),
 	); err != nil {
@@ -302,6 +305,7 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible("peart-user-list table", chromedp.ByQuery),
 	); err != nil {

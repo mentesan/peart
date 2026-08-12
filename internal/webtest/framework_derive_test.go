@@ -56,6 +56,7 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/methodologies.html"]`, chromedp.ByQuery),
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/methodologies.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="catalogue"]`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`input[name="catalogue"]`, []string{catalogueFile}, chromedp.ByQuery),

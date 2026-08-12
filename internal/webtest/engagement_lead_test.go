@@ -61,6 +61,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 
 	const secondPersonName = "Segunda Pessoa"
 	if err := chromedp.Run(ctx,
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, "segunda@example.com"),
@@ -74,6 +75,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	const engagementTitle = "Engajamento com responsável"
 	var selectedLead string
 	if err := chromedp.Run(ctx,
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`select[name="lead_user_id"]`, chromedp.ByQuery),
 		selectOptionByText(`select[name="client_id"]`, "Acme"),

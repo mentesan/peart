@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
 )
 
@@ -66,9 +67,11 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 
 	const clientDisplayName = "Nova Cliente Ltda"
 	if err := chromedp.Run(ctx,
-		// A real click on the nav link, not chromedp.Navigate: this is the "menu presente e
-		// navegável" acceptance criterion itself, not just a page that happens to work if loaded
-		// directly.
+		// The link itself is opened first: task 15.5's own retractable nav panel keeps its links
+		// translateX(100%) off-screen until the toggle button is clicked, so a click on the link
+		// alone -- the "menu presente e navegável" acceptance criterion this test exists for, not
+		// just a page that happens to work if loaded directly -- has nothing to land on otherwise.
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/clients.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="display_name"]`, clientDisplayName),
@@ -95,6 +98,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	const engagementTitle = "Teste de intrusão interna"
 	var panelHTML string
 	if err := chromedp.Run(ctx,
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`select[name="client_id"]`, chromedp.ByQuery),
 		selectOptionByText(`select[name="client_id"]`, clientDisplayName),
@@ -115,6 +119,83 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	}
 	if !strings.Contains(panelHTML, account.EngagementTitle) {
 		t.Errorf("panel lost the seeded engagement %q after creating a new one:\n%s", account.EngagementTitle, panelHTML)
+	}
+
+	watcher.Assert(t)
+}
+
+// TestNavDrawerOpensAndClosesOverBrowser is task 15.5's own proof for the retractable panel itself,
+// not just that a link inside it still navigates once opened (every other test above and elsewhere
+// that clicks a nav link already exercises that half). Covers the toggle button's own open/close
+// state and both ways to dismiss it without navigating: Escape and clicking the backdrop.
+func TestNavDrawerOpensAndClosesOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, account := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(account.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, account.Email),
+		setInputValue(`input[name="password"]`, account.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(".app-nav-toggle", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login): %v", err)
+	}
+
+	var expandedAfterOpen, expandedAfterEscape string
+	if err := chromedp.Run(ctx,
+		chromedp.AttributeValue(".app-nav-toggle", "aria-expanded", &expandedAfterOpen, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read initial aria-expanded): %v", err)
+	}
+	if expandedAfterOpen != "false" {
+		t.Errorf("aria-expanded before ever opening = %q, want false", expandedAfterOpen)
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		chromedp.WaitVisible(".app-nav--open", chromedp.ByQuery),
+		chromedp.WaitVisible(".app-nav-backdrop", chromedp.ByQuery),
+		chromedp.AttributeValue(".app-nav-toggle", "aria-expanded", &expandedAfterOpen, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open): %v", err)
+	}
+	if expandedAfterOpen != "true" {
+		t.Errorf("aria-expanded after opening = %q, want true", expandedAfterOpen)
+	}
+
+	// Escape closes it without navigating anywhere.
+	if err := chromedp.Run(ctx,
+		chromedp.KeyEvent(kb.Escape),
+		chromedp.WaitNotPresent(".app-nav--open", chromedp.ByQuery),
+		chromedp.AttributeValue(".app-nav-toggle", "aria-expanded", &expandedAfterEscape, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (escape): %v", err)
+	}
+	if expandedAfterEscape != "false" {
+		t.Errorf("aria-expanded after Escape = %q, want false", expandedAfterEscape)
+	}
+
+	// Clicking the backdrop closes it too.
+	if err := chromedp.Run(ctx,
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		chromedp.WaitVisible(".app-nav-backdrop", chromedp.ByQuery),
+		chromedp.Click(".app-nav-backdrop", chromedp.ByQuery),
+		chromedp.WaitNotPresent(".app-nav--open", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (backdrop click): %v", err)
 	}
 
 	watcher.Assert(t)
