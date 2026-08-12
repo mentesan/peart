@@ -88,7 +88,7 @@ export class PeartProfile extends BaseElement {
       this._confirmPassword = "";
       this._success = true;
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._saving = false;
     }
@@ -103,7 +103,7 @@ export class PeartProfile extends BaseElement {
       await api.updateLocale(locale);
       window.location.reload();
     } catch (err) {
-      this._localeError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._localeError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._localeSaving = false;
     }
   }

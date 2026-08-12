@@ -41,6 +41,7 @@ export class PeartClientList extends BaseElement {
     _editIsActive: { state: true },
     _editSaving: { state: true },
     _editError: { state: true },
+    _rowActionError: { state: true },
   };
 
   constructor() {
@@ -61,6 +62,7 @@ export class PeartClientList extends BaseElement {
     this._editIsActive = true;
     this._editSaving = false;
     this._editError = "";
+    this._rowActionError = "";
   }
 
   async connectedCallback() {
@@ -99,7 +101,7 @@ export class PeartClientList extends BaseElement {
       this._notes = "";
       await this._load();
     } catch (err) {
-      this._createError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._createError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._creating = false;
     }
@@ -132,15 +134,30 @@ export class PeartClientList extends BaseElement {
       this._editingId = "";
       await this._load();
     } catch (err) {
-      this._editError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._editError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._editSaving = false;
+    }
+  }
+
+  /** Refused with a 409 while the client still has an engagement -- store.ErrClientHasEngagements,
+   * surfaced through the shared ApiError shape the same way every other row action here already
+   * reads it. @param {string} clientId */
+  async _delete(clientId) {
+    if (!window.confirm(this.t("clientList.deleteConfirm"))) return;
+    this._rowActionError = "";
+    try {
+      await api.deleteClient(clientId);
+      await this._load();
+    } catch (err) {
+      this._rowActionError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
   }
 
   render() {
     return html`
       ${this._isAdmin ? this._renderCreateForm() : ""}
+      ${this._rowActionError ? html`<p class="peart-setup-error">${this._rowActionError}</p>` : ""}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("clientList.loading")}></peart-list-state>`
         : ""}
@@ -228,6 +245,12 @@ export class PeartClientList extends BaseElement {
               <td>
                 <button class="peart-button peart-button--secondary" type="button" @click=${() => this._startEdit(c)}>
                   ${this.t("common.edit")}
+                </button>
+                <button
+                  class="peart-button peart-button--secondary peart-client-delete" type="button"
+                  @click=${() => this._delete(c.id)}
+                >
+                  ${this.t("clientList.deleteButton")}
                 </button>
               </td>
             `

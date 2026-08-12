@@ -131,7 +131,7 @@ export class PeartEngagementDetail extends BaseElement {
       });
       this._editing = false;
     } catch (err) {
-      this._saveError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._saveError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._saving = false;
     }
@@ -156,7 +156,7 @@ export class PeartEngagementDetail extends BaseElement {
       this._assetScopeText = "";
       await this._loadAssets();
     } catch (err) {
-      this._createAssetError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._createAssetError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._creatingAsset = false;
     }
@@ -187,7 +187,7 @@ export class PeartEngagementDetail extends BaseElement {
       this._editingAssetId = "";
       await this._loadAssets();
     } catch (err) {
-      this._assetEditError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._assetEditError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._assetEditSaving = false;
     }
@@ -200,7 +200,7 @@ export class PeartEngagementDetail extends BaseElement {
       await api.deleteAsset(this._engagementId, asset.id);
       await this._loadAssets();
     } catch (err) {
-      this._createAssetError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._createAssetError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
   }
 

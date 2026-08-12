@@ -129,7 +129,7 @@ export class PeartFrameworkList extends BaseElement {
       await api.importBundledCatalogue({ family: c.family, version: c.version, locale: c.locale });
       await this._load();
     } catch (err) {
-      this._bundledError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._bundledError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._importingBundledKey = "";
     }
@@ -160,7 +160,7 @@ export class PeartFrameworkList extends BaseElement {
       form.reset();
       await this._load();
     } catch (err) {
-      this._importError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._importError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._importing = false;
     }
@@ -180,7 +180,7 @@ export class PeartFrameworkList extends BaseElement {
       const cases = await api.collectAllPages(api.listTestCases(frameworkId));
       this._testCasesByFramework = new Map(this._testCasesByFramework).set(frameworkId, cases);
     } catch (err) {
-      const message = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
     } finally {
       this._testCasesLoadingIds = new Set([...this._testCasesLoadingIds].filter((id) => id !== frameworkId));
@@ -210,7 +210,7 @@ export class PeartFrameworkList extends BaseElement {
       this._editingId = "";
       await this._load();
     } catch (err) {
-      this._editError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._editError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._editSaving = false;
     }
@@ -244,7 +244,7 @@ export class PeartFrameworkList extends BaseElement {
       this._derivingId = "";
       await this._load();
     } catch (err) {
-      this._deriveError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._deriveError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._deriveSaving = false;
     }

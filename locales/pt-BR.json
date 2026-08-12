@@ -15,6 +15,8 @@
   "clientList.activeLabel": "Ativo",
   "clientList.createButton": "Criar cliente",
   "clientList.createHeading": "Novo cliente",
+  "clientList.deleteButton": "Excluir",
+  "clientList.deleteConfirm": "Excluir este cliente permanentemente? Só é possível para um cliente sem nenhum engajamento, e não pode ser desfeito.",
   "clientList.displayNameLabel": "Nome de exibição",
   "clientList.empty": "Nenhum cliente encontrado.",
   "clientList.heading": "Clientes",
@@ -198,6 +200,8 @@
   "findingDetail.retestHistoryHeading": "Histórico de retestes",
 
   "findingEditor.clean": "Tudo salvo",
+  "findingEditor.deleteButton": "Excluir",
+  "findingEditor.deleteConfirm": "Excluir este achado permanentemente? Só é possível enquanto ele nunca foi publicado, e não pode ser desfeito.",
   "findingEditor.dirty": "Não salvo",
   "findingEditor.editedByPrefix": "Editado por",
   "findingEditor.editedSince": "desde",

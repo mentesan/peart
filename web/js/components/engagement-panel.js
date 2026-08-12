@@ -132,7 +132,7 @@ export class PeartEngagementPanel extends BaseElement {
       this._leadUserId = "";
       await this._load();
     } catch (err) {
-      this._createError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._createError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._creating = false;
     }
@@ -149,7 +149,7 @@ export class PeartEngagementPanel extends BaseElement {
       await api.updateEngagement(engagementId, { lead_user_id: leadUserId });
       await this._load();
     } catch (err) {
-      this._leadUpdateError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._leadUpdateError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
   }
 
@@ -178,7 +178,7 @@ export class PeartEngagementPanel extends BaseElement {
       const adopted = await api.listEngagementFrameworks(engagementId);
       this._expandedFrameworkIds = new Set(adopted.map((f) => f.id));
     } catch (err) {
-      this._frameworksError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._frameworksError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._frameworksLoading = false;
     }
@@ -200,7 +200,7 @@ export class PeartEngagementPanel extends BaseElement {
       await api.replaceEngagementFrameworks(engagementId, Array.from(this._expandedFrameworkIds));
       this._expandedEngagementId = "";
     } catch (err) {
-      this._frameworksError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._frameworksError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._frameworksSaving = false;
     }

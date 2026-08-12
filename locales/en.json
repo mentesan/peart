@@ -15,6 +15,8 @@
   "clientList.activeLabel": "Active",
   "clientList.createButton": "Create client",
   "clientList.createHeading": "New client",
+  "clientList.deleteButton": "Delete",
+  "clientList.deleteConfirm": "Delete this client permanently? This is only possible for a client with no engagement and cannot be undone.",
   "clientList.displayNameLabel": "Display name",
   "clientList.empty": "No client found.",
   "clientList.heading": "Clients",
@@ -198,6 +200,8 @@
   "findingDetail.retestHistoryHeading": "Retest history",
 
   "findingEditor.clean": "All saved",
+  "findingEditor.deleteButton": "Delete",
+  "findingEditor.deleteConfirm": "Delete this finding permanently? Only possible while it has never been published, and cannot be undone.",
   "findingEditor.dirty": "Unsaved",
   "findingEditor.editedByPrefix": "Being edited by",
   "findingEditor.editedSince": "since",

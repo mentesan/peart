@@ -74,6 +74,8 @@ export class PeartFindingEditor extends BaseElement {
     _saveFieldErrors: { state: true },
     _lockConflict: { state: true },
     _originTestCase: { state: true },
+    _deleting: { state: true },
+    _deleteError: { state: true },
   };
 
   constructor() {
@@ -98,6 +100,8 @@ export class PeartFindingEditor extends BaseElement {
     this._renewTimer = null;
     /** @type {{frameworkName: string, code: string, title: string} | null} */
     this._originTestCase = null;
+    this._deleting = false;
+    this._deleteError = "";
   }
 
   async connectedCallback() {
@@ -137,7 +141,7 @@ export class PeartFindingEditor extends BaseElement {
       this._status = "ready";
     } catch (err) {
       this._status = "error";
-      this._errorMessage = err && err.detail ? err.detail : this.t("findingEditor.loadError");
+      this._errorMessage = api.apiErrorMessage(err, this.t("findingEditor.loadError"));
       return;
     }
     this._originTestCase = null;
@@ -196,7 +200,7 @@ export class PeartFindingEditor extends BaseElement {
       if (err && err.status === 409) {
         this._lockConflict = { holderDisplayName: err.holder_display_name, holderSince: err.holder_since };
       } else {
-        this._errorMessage = err && err.detail ? err.detail : this.t("findingEditor.lockAcquireError");
+        this._errorMessage = api.apiErrorMessage(err, this.t("findingEditor.lockAcquireError"));
       }
       return;
     }
@@ -278,7 +282,7 @@ export class PeartFindingEditor extends BaseElement {
       this._finding = await api.updateFinding(this.findingId, this._buildInput());
       this._savedForm = { ...this._form };
     } catch (err) {
-      this._saveError = err && err.detail ? err.detail : this.t("common.saveError");
+      this._saveError = api.apiErrorMessage(err, this.t("common.saveError"));
       this._saveFieldErrors = (err && err.errors) || [];
     } finally {
       this._saving = false;
@@ -295,6 +299,23 @@ export class PeartFindingEditor extends BaseElement {
       // docs/ux-flows.md section 5 already accepts as the fallback for an abandoned session.
     }
     this._finding = await api.getFinding(this.findingId).catch(() => this._finding);
+  }
+
+  // DELETE /findings/{id} (task 14.9) already refuses a published finding with a clear 422; this
+  // button is only offered for a draft one (see _renderReadOnly's own guard), so that refusal
+  // should never actually fire from here -- it stays server side as the real guarantee regardless.
+  async _delete() {
+    if (!window.confirm(this.t("findingEditor.deleteConfirm"))) return;
+    this._deleting = true;
+    this._deleteError = "";
+    const engagementId = this._finding.engagement_id;
+    try {
+      await api.deleteFinding(this.findingId);
+      window.location.href = `/findings.html?engagement=${encodeURIComponent(engagementId)}`;
+    } catch (err) {
+      this._deleteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this._deleting = false;
+    }
   }
 
   render() {
@@ -342,10 +363,21 @@ export class PeartFindingEditor extends BaseElement {
           </p>`
         : ""}
       ${this._errorMessage ? html`<p class="peart-finding-lock-conflict">${this._errorMessage}</p>` : ""}
+      ${this._deleteError ? html`<p class="peart-finding-lock-conflict">${this._deleteError}</p>` : ""}
 
       <button type="button" class="peart-button peart-button--primary peart-finding-edit" @click=${this._startEditing}>
         ${this.t("common.edit")}
       </button>
+      ${f.publication_state === "draft"
+        ? html`
+            <button
+              type="button" class="peart-button peart-button--secondary peart-finding-delete"
+              ?disabled=${this._deleting} @click=${this._delete}
+            >
+              ${this.t("findingEditor.deleteButton")}
+            </button>
+          `
+        : ""}
 
       ${this._renderContentReadOnly()}
     `;

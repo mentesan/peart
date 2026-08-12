@@ -118,7 +118,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
       this._status = "ready";
     } catch (err) {
       this._status = "error";
-      this._errorMessage = err && err.detail ? err.detail : this.t("evidenceAnnotator.loadError");
+      this._errorMessage = api.apiErrorMessage(err, this.t("evidenceAnnotator.loadError"));
     }
   }
 
@@ -137,7 +137,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
       const created = await api.uploadEvidence(this.findingId, file);
       this._items = [...this._items, created];
     } catch (err) {
-      this._errorMessage = err && err.detail ? err.detail : this.t("evidenceAnnotator.uploadError");
+      this._errorMessage = api.apiErrorMessage(err, this.t("evidenceAnnotator.uploadError"));
     } finally {
       this._uploading = false;
     }
@@ -208,7 +208,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
       this._savedShapes = [...updated.shapes];
       this._shapes = [...updated.shapes];
     } catch (err) {
-      this._saveError = err && err.detail ? err.detail : this.t("evidenceAnnotator.saveError");
+      this._saveError = api.apiErrorMessage(err, this.t("evidenceAnnotator.saveError"));
     } finally {
       this._saving = false;
     }

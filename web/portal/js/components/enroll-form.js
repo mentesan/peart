@@ -57,7 +57,7 @@ export class PeartPortalEnrollForm extends BaseElement {
       await api.confirmEnrollment({ token: this._token, pending_token: this._pendingToken, password: this._password });
       window.location.href = "/";
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._busy = false;
     }

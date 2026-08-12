@@ -75,6 +75,30 @@ export class ApiError extends Error {
 }
 
 /**
+ * apiErrorMessage picks the most specific text a failed call carries, for a component that just
+ * wants one string to show the caller. err.errors[0].message, when present, is that specific text
+ * -- internal/httpapi/problem.go's own ValidationFailed(detail, errors) always passes the same
+ * literal "validation failed" as detail across every one of its ~56 call sites in this codebase,
+ * with the actual reason ("cannot remove the last active administrator", "framework is adopted by
+ * an engagement and is immutable", and so on) only in errors[]. Reading err.detail || err.title
+ * instead, the way most callers here did before this existed, showed that same generic phrase
+ * verbatim to a pentester no matter which of those 56 sites actually failed. Falls back to
+ * err.detail || err.title for a non-validation ApiError (409 conflicts, 404s, ...), where detail
+ * already carries the real reason, and to the caller's own fallback for anything that is not even
+ * an ApiError -- a network failure, a thrown non-Error value.
+ * @param {unknown} err @param {string} fallback @returns {string}
+ */
+export function apiErrorMessage(err, fallback) {
+  if (err instanceof ApiError) {
+    if (err.errors.length > 0 && err.errors[0].message) {
+      return err.errors[0].message;
+    }
+    return err.detail || err.title || fallback;
+  }
+  return fallback;
+}
+
+/**
  * buildApiError is the one place a failed response becomes an ApiError, called from fetchRaw alone.
  * @param {Response} res
  * @returns {Promise<ApiError>}

@@ -273,3 +273,64 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser is task 15.3's own real-world report:
+// clicking Delete on the installation's sole administrator showed the generic "validation failed"
+// -- internal/httpapi/engagement.go's storeErrorProblem passes that same literal string as detail
+// for every ValidationFailed response, ErrLastActiveAdmin included, with the actual reason only in
+// the response's own errors[] array. api.apiErrorMessage (web/js/api.js) now prefers that array;
+// this proves the fix reaches the screen, not only the unit-level api.js test.
+func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible("peart-user-list table", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login and navigate): %v", err)
+	}
+
+	deleteButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("peart-user-list table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, admin.Email, "Delete")
+
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		chromedp.Evaluate(deleteButtonExpr+`.click()`, nil),
+		chromedp.WaitVisible(".peart-setup-error", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (click delete): %v", err)
+	}
+
+	var errorText string
+	if err := chromedp.Run(ctx, chromedp.Text(".peart-setup-error", &errorText, chromedp.ByQuery)); err != nil {
+		t.Fatalf("chromedp.Run (read error): %v", err)
+	}
+	if !strings.Contains(errorText, "cannot remove the last active administrator") {
+		t.Errorf("error text = %q, want the specific reason, not the generic \"validation failed\"", errorText)
+	}
+	if strings.Contains(errorText, "validation failed") {
+		t.Errorf("error text = %q, still shows the generic phrase alongside the specific one", errorText)
+	}
+	watcher.Assert(t)
+}

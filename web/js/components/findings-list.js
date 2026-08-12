@@ -132,7 +132,7 @@ export class PeartFindingsList extends BaseElement {
       this._status = this._items.length === 0 ? "empty" : "ready";
     } catch (err) {
       this._status = "error";
-      this._errorMessage = err && err.detail ? err.detail : this.t("findingsList.loadError");
+      this._errorMessage = api.apiErrorMessage(err, this.t("findingsList.loadError"));
     }
   }
 
@@ -175,7 +175,7 @@ export class PeartFindingsList extends BaseElement {
       const finding = await api.getFinding(id);
       this._expandedContent = new Map(this._expandedContent).set(id, finding);
     } catch (err) {
-      const message = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._expandedErrors = new Map(this._expandedErrors).set(id, message);
     } finally {
       this._expandedLoadingIds = new Set([...this._expandedLoadingIds].filter((x) => x !== id));

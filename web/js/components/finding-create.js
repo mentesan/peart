@@ -187,7 +187,7 @@ export class PeartFindingCreate extends BaseElement {
       this._assetKindOther = "";
       this._showAssetForm = false;
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._creatingAsset = false;
     }
@@ -211,7 +211,7 @@ export class PeartFindingCreate extends BaseElement {
         : await api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
       window.location.href = `/finding.html?id=${encodeURIComponent(finding.id)}`;
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._creating = false;
     }
   }
@@ -241,7 +241,7 @@ export class PeartFindingCreate extends BaseElement {
         this._draftFindingId = finding.id;
         if (!this._title.trim()) this._title = finding.title;
       } catch (err) {
-        this._pasteError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+        this._pasteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       } finally {
         this._draftCreating = false;
         this._draftCreatingPromise = null;
@@ -278,7 +278,7 @@ export class PeartFindingCreate extends BaseElement {
       if (!findingId) return;
       await api.uploadEvidence(findingId, file);
     } catch (err) {
-      this._pasteError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._pasteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._pasteUploading = false;
     }
@@ -313,7 +313,7 @@ export class PeartFindingCreate extends BaseElement {
       this._libraryItemId = "";
       this._originTestCaseId = "";
     } catch (err) {
-      this._deleteError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._deleteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._deletingDraft = false;
     }

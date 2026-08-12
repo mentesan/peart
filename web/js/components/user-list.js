@@ -136,7 +136,7 @@ export class PeartUserList extends BaseElement {
       }
       await this._load();
     } catch (err) {
-      this._inviteError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._inviteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._inviting = false;
     }
@@ -189,7 +189,7 @@ export class PeartUserList extends BaseElement {
       await api.updateUser(userId, { is_active: false });
       await this._load();
     } catch (err) {
-      this._rowActionError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._rowActionError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
   }
 
@@ -201,7 +201,7 @@ export class PeartUserList extends BaseElement {
       await api.deleteUser(userId);
       await this._load();
     } catch (err) {
-      this._rowActionError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._rowActionError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
   }
 
@@ -218,7 +218,7 @@ export class PeartUserList extends BaseElement {
       this._avatarBust += 1;
       await this._load();
     } catch (err) {
-      this._avatarError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._avatarError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
   }
 
@@ -230,7 +230,7 @@ export class PeartUserList extends BaseElement {
       this._avatarBust += 1;
       await this._load();
     } catch (err) {
-      this._avatarError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._avatarError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
   }
 

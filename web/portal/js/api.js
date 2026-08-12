@@ -51,6 +51,22 @@ export class ApiError extends Error {
 }
 
 /**
+ * apiErrorMessage returns the best message a failed call carries for display: err.detail ||
+ * err.title for an ApiError, or the caller's own fallback for anything else (a network failure, a
+ * thrown non-Error value). Unlike the internal surface's own web/js/api.js copy of this function,
+ * there is no errors[] to prefer here: this portal's own Problem never carries per-field detail
+ * (internal/portal/problem.go's own doc comment -- "the portal has no route that accepts a
+ * multi-field payload"), so err.detail already is the most specific text available.
+ * @param {unknown} err @param {string} fallback @returns {string}
+ */
+export function apiErrorMessage(err, fallback) {
+  if (err instanceof ApiError) {
+    return err.detail || err.title || fallback;
+  }
+  return fallback;
+}
+
+/**
  * @param {Response} res
  * @returns {Promise<ApiError>}
  */

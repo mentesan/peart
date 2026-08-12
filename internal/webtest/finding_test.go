@@ -282,3 +282,42 @@ func TestFindingEditorMissingIdShowsError(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// TestDeleteFindingOverBrowser is task 15.2's own browser-level proof: DELETE /findings/{id}
+// (task 14.9) existed, tested, only reachable from the interface via the "cancel and delete
+// everything" draft path -- nothing let a pentester delete an already-saved, still-unpublished
+// finding. Deletes one of the seeded draft findings (never published, the case the delete button
+// is offered for) and confirms it is gone both from the page and the store.
+func TestDeleteFindingOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["info"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var locationAfterDelete string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-delete", chromedp.ByQuery),
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		chromedp.Click(".peart-finding-delete", chromedp.ByQuery),
+		chromedp.WaitVisible("peart-findings-list", chromedp.ByQuery),
+		chromedp.Location(&locationAfterDelete),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(locationAfterDelete, "/findings.html?engagement="+app.Demo.EngagementID) {
+		t.Errorf("location after delete = %q, want the engagement's own findings list", locationAfterDelete)
+	}
+
+	if _, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID); err == nil {
+		t.Error("GetFinding: want an error (finding deleted), got nil")
+	}
+	watcher.Assert(t)
+}

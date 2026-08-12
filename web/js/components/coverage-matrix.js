@@ -137,7 +137,7 @@ export class PeartCoverageMatrix extends BaseElement {
       this._status = categories.length === 0 ? "empty" : "ready";
     } catch (err) {
       this._status = "error";
-      this._errorMessage = err && err.detail ? err.detail : this.t("coverageMatrix.loadError");
+      this._errorMessage = api.apiErrorMessage(err, this.t("coverageMatrix.loadError"));
     }
   }
 
@@ -198,7 +198,7 @@ export class PeartCoverageMatrix extends BaseElement {
       }
       this._categories = [...this._categories];
     } catch (err) {
-      state.error = err && err.detail ? err.detail : this.t("coverageMatrix.bulkApplyError");
+      state.error = api.apiErrorMessage(err, this.t("coverageMatrix.bulkApplyError"));
     } finally {
       state.applying = false;
       this.requestUpdate();
@@ -230,7 +230,7 @@ export class PeartCoverageMatrix extends BaseElement {
       this._localEdits.delete(row.testCaseId);
       this._categories = [...this._categories];
     } catch (err) {
-      this._rowErrors.set(row.testCaseId, err && err.detail ? err.detail : this.t("common.saveError"));
+      this._rowErrors.set(row.testCaseId, api.apiErrorMessage(err, this.t("common.saveError")));
     } finally {
       this._savingRows.delete(row.testCaseId);
       this.requestUpdate();

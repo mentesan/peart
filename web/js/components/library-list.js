@@ -112,7 +112,7 @@ export class PeartLibraryList extends BaseElement {
       this._tags = "";
       await this._load();
     } catch (err) {
-      this._createError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._createError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._creating = false;
     }
@@ -146,7 +146,7 @@ export class PeartLibraryList extends BaseElement {
       this._editingId = "";
       await this._load();
     } catch (err) {
-      this._editError = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._editError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._editSaving = false;
     }

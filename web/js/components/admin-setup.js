@@ -65,7 +65,7 @@ export class PeartAdminSetup extends BaseElement {
       this._provisioningURI = result.provisioning_uri;
       this._step = "totp";
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._busy = false;
     }
@@ -81,7 +81,7 @@ export class PeartAdminSetup extends BaseElement {
       this._recoveryCodes = result.recovery_codes;
       this._step = "recovery";
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._busy = false;
     }

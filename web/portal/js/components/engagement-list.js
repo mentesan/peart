@@ -40,7 +40,7 @@ export class PeartEngagementList extends BaseElement {
       this._engagements = await api.listEngagements();
       this._state = "loaded";
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._state = "error";
     }
   }

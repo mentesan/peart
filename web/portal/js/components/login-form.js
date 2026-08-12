@@ -46,7 +46,7 @@ export class PeartLoginForm extends BaseElement {
         window.location.href = "/";
       }
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._busy = false;
     }
@@ -61,7 +61,7 @@ export class PeartLoginForm extends BaseElement {
       await api.completeTotp({ challenge_id: this._challengeId, code: this._code });
       window.location.href = "/";
     } catch (err) {
-      this._error = err instanceof api.ApiError ? err.detail || err.title : this.t("common.unexpectedFailure");
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._busy = false;
     }

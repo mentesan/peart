@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -96,6 +97,71 @@ func TestEditClientOverBrowser(t *testing.T) {
 	}
 	if !strings.Contains(body, newNotes) {
 		t.Errorf("GET /clients does not contain the edited notes %q:\n%s", newNotes, body)
+	}
+	watcher.Assert(t)
+}
+
+// TestDeleteClientOverBrowser is task 15.1's own browser-level proof: DELETE /clients/{id} existed,
+// tested, since task 10.1, with nothing in the interface ever calling it. Creates a fresh client
+// with no engagement -- exactly the case store.DeleteClient succeeds for -- and deletes it,
+// confirming the row is really gone from the table.
+func TestDeleteClientOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/clients.html"]`, chromedp.ByQuery),
+		chromedp.Click(`a[href="/clients.html"]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login and navigate): %v", err)
+	}
+
+	const disposableName = "Cliente Descartável"
+	if err := chromedp.Run(ctx,
+		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
+		setInputValue(`input[name="display_name"]`, disposableName),
+		setInputValue(`input[name="legal_name"]`, "Cliente Descartável ME"),
+		chromedp.Click(`peart-client-list button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Poll(fmt.Sprintf(
+			`document.querySelector("peart-client-list table tbody")?.textContent.includes(%q)`, disposableName,
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (create client): %v", err)
+	}
+
+	// Matched by its own row's text, not a positional selector: newLoginTestServer already seeds
+	// one client ("Acme"), so a positional "first button" would be ambiguous the moment row order
+	// is not what the test expects.
+	deleteButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("peart-client-list table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, disposableName, "Delete")
+
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		chromedp.Evaluate(deleteButtonExpr+`.click()`, nil),
+		chromedp.Poll(fmt.Sprintf(
+			`!document.querySelector("peart-client-list table tbody")?.textContent.includes(%q)`, disposableName,
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (delete client): %v", err)
 	}
 	watcher.Assert(t)
 }

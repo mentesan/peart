@@ -70,7 +70,7 @@ export class PeartFindingPublish extends BaseElement {
       // is missing (title, executive_summary, technical_description or recommendation),
       // docs/ux-flows.md section 5's own "indica o que falta." No revision was created; the
       // previous one, if any, is untouched.
-      this._errorMessage = err && err.detail ? err.detail : this.t("findingPublish.error");
+      this._errorMessage = api.apiErrorMessage(err, this.t("findingPublish.error"));
     } finally {
       this._publishing = false;
     }
