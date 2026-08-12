@@ -393,8 +393,44 @@ de `POST /frameworks/bundled` uma segunda vez também revelou um bug real e pré
 `POST /frameworks/import`: reimportar a mesma identidade (`family`+`version`+`locale`) devolvia 500
 em vez de 409, porque `storeErrorProblem` nunca mapeava `store.ErrFrameworkIdentityConflict` -- corrigido
 no mesmo commit, já que a função é compartilhada pelas duas rotas.
-nenhum para gerar um relatório pela interface é uma lacuna que merece sua própria fase, não um item
-a mais dentro desta.
+
+---
+
+## Fase 13: fluxo de achado durante o pentest ativo
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 13.1 | Desfazer no anotador de evidência | `web/js/components/evidence-annotator.js` | Cada forma desenhada (retângulo, flecha, texto, tarja) ou removida pode ser desfeita, com pilha de tamanho limitado |
+| 13.2 | Achado expansível/contraível na listagem | `web/js/components/findings-list.js` | Cada linha expande para mostrar o conteúdo completo do achado (resumo, descrição técnica, notas internas); mais de um achado pode ficar expandido ao mesmo tempo |
+| 13.3 | Área de criação sempre visível abaixo da listagem | `web/findings.html`, `web/js/components/finding-create.js` | Formulário de criação fica abaixo da listagem, sempre visível, sem o botão que hoje o esconde |
+
+Nasceu de feedback real testando a Fase 12: "os Findings ficaram interessantes, mas precisamos
+melhorar umas coisas." Os três itens são independentes entre si -- cada um toca um componente
+diferente -- agrupados numa fase só porque nasceram da mesma rodada de teste, não por dependência
+técnica.
+
+A 13.1 exige uma pilha de desfazer (`_undoStack`) com tamanho máximo, a mesma preocupação de memória
+que a própria operadora antecipou ("podemos trabalhar com número limitado, se for um problema"): sem
+limite, uma sessão de anotação longa cresceria sem parar. Refeito (redo) fica fora do escopo -- não
+foi pedido, e adicionar a pilha inversa sem um caso de uso real seria a generalização especulativa
+que este projeto evita.
+
+A 13.2 precisa buscar o achado completo sob demanda ao expandir uma linha pela primeira vez
+(`GET /findings/{id}`), não de uma vez para a lista inteira: `FindingSummary`, o que
+`GET /engagements/{id}/findings` já devolve, não carrega os campos de conteúdo, e buscá-los para
+cada linha de uma lista longa seria desperdício para o caso comum de nunca expandir a maioria. O
+pedido é explícito sobre múltiplos achados abertos ao mesmo tempo -- "pode deixar expandido algum
+achado anterior para avaliar cadeias de ataques" -- então o estado é um `Set` de ids expandidos, não
+um único id (um acordeão clássico, que fecha o anterior ao abrir outro, não atenderia o pedido).
+Mostra todo o conteúdo, inclusive campos internos (`exploitation_steps`, `objection_draft`, etc.):
+esta é a tela do próprio pentester, não o portal, então CLAUDE.md invariante 6 não se aplica aqui.
+
+A 13.3 é deliberadamente modesta: reposiciona o formulário e remove o botão que hoje o esconde atrás
+de um clique, mas não tenta embutir a colagem de prints e o formulário completo de conteúdo (que já
+existem em `finding.html`, junto com `peart-evidence-annotator`) dentro do próprio fluxo de criação.
+Fazer isso exigiria decidir se a criação passa a acontecer inteiramente inline -- uma mudança de
+arquitetura maior, que merece sua própria conversa antes de começar, não uma suposição embutida
+nesta tarefa. O redirecionamento para `finding.html` após criar continua exatamente como está.
 
 ---
 

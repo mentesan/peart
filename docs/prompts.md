@@ -1606,6 +1606,45 @@ Contexto: `catalogs/` (os três arquivos `.yaml` e `LICENSE-CATALOGS`, já exist
 > identidade duas vezes cai no `default` e vira 500 -- corrija isso também, já que afeta as duas
 > rotas de importação por igual.
 
+### 13.1 Desfazer no anotador de evidência
+
+Contexto: `web/js/components/evidence-annotator.js`
+
+> Tarefa 13.1 do plano. `_shapes` já é a lista de formas desenhadas; adicione `_undoStack`, uma
+> pilha de snapshots de `_shapes` com tamanho máximo (algo como 20 é razoável), empilhada antes de
+> qualquer mutação de `_shapes` (desenhar uma forma em `_onCanvasMouseUp`, texto em
+> `_onCanvasMouseDown`, remover em `_removeShape`). Um botão "Desfazer" no toolbar, desabilitado
+> quando a pilha está vazia, restaura o topo da pilha. A pilha reseta ao trocar de evidência
+> selecionada (`_selectEvidence`) ou fechar o canvas (`_closeCanvas`) -- desfazer nunca deve
+> atravessar duas imagens diferentes. Sem refazer (redo): não foi pedido.
+
+### 13.2 Achado expansível/contraível na listagem
+
+Contexto: `web/js/components/findings-list.js`, `web/js/components/finding-editor.js` (seção
+somente-leitura, como referência de quais campos mostrar), `web/js/labels.js` (`fieldLabels`)
+
+> Tarefa 13.2 do plano. Adicione um `Set<string>` de ids expandidos (não um único id: mais de um
+> achado pode ficar aberto ao mesmo tempo, é o pedido explícito). Um botão por linha alterna a
+> expansão; ao expandir pela primeira vez, busca `api.getFinding(id)` (a listagem só tem
+> `FindingSummary`, sem os campos de conteúdo) e guarda em cache por id, para não buscar de novo ao
+> contrair e reabrir. A linha expandida (`colspan` cobrindo todas as colunas, o mesmo padrão que
+> `library-list.js` já usa para sua própria linha de edição) mostra todo o conteúdo do achado,
+> inclusive campos internos -- esta tela é do pentester, não do portal. Reaproveite `fieldLabels()`
+> para os rótulos, não invente rótulos novos para os mesmos campos que `finding-editor.js` já
+> nomeia.
+
+### 13.3 Área de criação sempre visível abaixo da listagem
+
+Contexto: `web/findings.html`, `web/js/components/finding-create.js`
+
+> Tarefa 13.3 do plano. Troque a ordem de `<peart-finding-create>` e `<peart-findings-list>` em
+> `web/findings.html` (a listagem primeiro, o formulário de criação depois). Em
+> `finding-create.js`, remova o botão que hoje esconde o formulário atrás de `_open`: o formulário
+> fica sempre visível quando há `engagementId`, o mesmo comportamento de hoje quando `_open` já era
+> `true`. Não mexa no redirecionamento para `finding.html` após criar, nem tente trazer a colagem de
+> evidência ou os campos de conteúdo completo para este formulário -- isso já existe em
+> `finding.html` e fica fora do escopo desta tarefa (ver a racional da Fase 13 no plano).
+
 ---
 
 ## Quando o agente propuser algo diferente do plano

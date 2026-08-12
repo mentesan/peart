@@ -7,6 +7,12 @@ import "./list-state.js";
 
 /** @typedef {import("../api.js").AnnotationShape} AnnotationShape */
 
+// UNDO_LIMIT bounds _undoStack: an unbounded stack in a long annotation session would grow without
+// end, the same concern this task's own operator raised first ("podemos trabalhar com número
+// limitado de desfazer, se for um problema"). 20 steps is generous for the handful of shapes a
+// single screenshot usually gets.
+const UNDO_LIMIT = 20;
+
 /** @returns {Record<string, string>} */
 function toolLabels() {
   return {
@@ -32,6 +38,12 @@ function toolLabels() {
  * not a cosmetic bug, it is a credential leak, so this component never lets the two share a code
  * path that could blur which one a drawn box becomes.
  *
+ * Task 13.1 adds undo: _undoStack holds a bounded history of _shapes snapshots, one pushed before
+ * every mutation (a shape drawn, text placed, a shape removed), popped by the toolbar's own Undo
+ * button. Redo is deliberately not implemented -- it was not asked for, and a second, inverse stack
+ * with no real caller yet is exactly the speculative generalisation CLAUDE.md's own protocol rules
+ * out.
+ *
  * @element peart-evidence-annotator
  * @attr {string} finding-id
  */
@@ -47,6 +59,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     _color: { state: true },
     _shapes: { state: true },
     _savedShapes: { state: true },
+    _undoStack: { state: true },
     _saving: { state: true },
     _saveError: { state: true },
   };
@@ -66,6 +79,8 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._shapes = [];
     /** @type {AnnotationShape[]} */
     this._savedShapes = [];
+    /** @type {AnnotationShape[][]} */
+    this._undoStack = [];
     this._saving = false;
     this._saveError = "";
     /** @type {HTMLImageElement | null} */
@@ -133,6 +148,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._selectedId = item.id;
     this._shapes = [...item.shapes];
     this._savedShapes = [...item.shapes];
+    this._undoStack = [];
     this._saveError = "";
     this._image = null;
     // A same-origin URL the browser loads directly, not a fetched Blob turned into an object URL:
@@ -155,6 +171,23 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._image = null;
     this._shapes = [];
     this._savedShapes = [];
+    this._undoStack = [];
+  }
+
+  // _pushUndo snapshots the current _shapes onto the undo stack before a mutation is applied, so
+  // _undo can restore exactly that snapshot later. Called once per mutation, never per mouse event:
+  // _onCanvasMouseMove redraws the in-progress shape continuously but only _onCanvasMouseUp commits
+  // it to _shapes, which is the only moment worth an undo step.
+  _pushUndo() {
+    const stack = [...this._undoStack, this._shapes];
+    this._undoStack = stack.length > UNDO_LIMIT ? stack.slice(stack.length - UNDO_LIMIT) : stack;
+  }
+
+  _undo() {
+    if (this._undoStack.length === 0) return;
+    const previous = this._undoStack[this._undoStack.length - 1];
+    this._undoStack = this._undoStack.slice(0, -1);
+    this._shapes = previous;
   }
 
   /** @param {string} tool */
@@ -183,6 +216,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
 
   /** @param {number} index */
   _removeShape(index) {
+    this._pushUndo();
     this._shapes = this._shapes.filter((_, i) => i !== index);
   }
 
@@ -201,6 +235,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     if (this._tool === "text") {
       const text = window.prompt(this.t("evidenceAnnotator.textPrompt"));
       if (text) {
+        this._pushUndo();
         this._shapes = [...this._shapes, { type: "text", x: point.x, y: point.y, text, color: this._color }];
       }
       return;
@@ -239,6 +274,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._dragStart = null;
     this._drawingShape = null;
     if (!degenerate) {
+      this._pushUndo();
       this._shapes = [...this._shapes, shape];
     } else {
       this.requestUpdate();
@@ -362,6 +398,14 @@ export class PeartEvidenceAnnotator extends BaseElement {
             .value=${this._color}
             @input=${(/** @type {Event} */ e) => (this._color = /** @type {HTMLInputElement} */ (e.target).value)}
           />
+          <button
+            type="button"
+            class="peart-button peart-button--secondary peart-evidence-undo"
+            ?disabled=${this._undoStack.length === 0}
+            @click=${this._undo}
+          >
+            ${this.t("evidenceAnnotator.undoButton")}
+          </button>
         </div>
 
         <canvas

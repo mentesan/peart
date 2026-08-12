@@ -135,6 +135,66 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestEvidenceAnnotatorUndo is task 13.1's own end-to-end proof: drawing two shapes and undoing
+// twice returns the canvas to its own empty starting state, one shape removed per click, and the
+// Undo button disables itself once the stack is exhausted rather than doing nothing silently.
+func TestEvidenceAnnotatorUndo(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["medium"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var shapeCountAfterTwoShapes, shapeCountAfterOneUndo, shapeCountAfterTwoUndos int
+	var undoDisabledAfterExhausted bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-annotate", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-evidence-canvas")?.width === 100`, nil),
+		chromedp.Evaluate(drawShapeExpr, nil),
+		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
+		chromedp.Evaluate(drawShapeExpr, nil),
+		chromedp.Poll(`document.querySelectorAll(".peart-evidence-shape-list li").length === 2`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapeCountAfterTwoShapes),
+
+		chromedp.Click(".peart-evidence-undo", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelectorAll(".peart-evidence-shape-list li").length === 1`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapeCountAfterOneUndo),
+
+		chromedp.Click(".peart-evidence-undo", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelectorAll(".peart-evidence-shape-list li").length === 0`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapeCountAfterTwoUndos),
+		chromedp.Evaluate(`document.querySelector(".peart-evidence-undo").disabled`, &undoDisabledAfterExhausted),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if shapeCountAfterTwoShapes != 2 {
+		t.Fatalf("shapes after drawing two = %d, want 2", shapeCountAfterTwoShapes)
+	}
+	if shapeCountAfterOneUndo != 1 {
+		t.Fatalf("shapes after one undo = %d, want 1", shapeCountAfterOneUndo)
+	}
+	if shapeCountAfterTwoUndos != 0 {
+		t.Fatalf("shapes after two undos = %d, want 0", shapeCountAfterTwoUndos)
+	}
+	if !undoDisabledAfterExhausted {
+		t.Error("undo button is not disabled once the undo stack is exhausted")
+	}
+	watcher.Assert(t)
+}
+
 // TestEvidenceAnnotatorReloadsSavedShapes proves the prerequisite commit's own point: reopening an
 // already annotated evidence item shows what was saved, rather than a blank canvas that would
 // silently discard it on the next save.

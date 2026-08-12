@@ -135,6 +135,7 @@
   "evidenceAnnotator.toolRect": "Rectangle",
   "evidenceAnnotator.toolRedaction": "Redaction",
   "evidenceAnnotator.toolText": "Text",
+  "evidenceAnnotator.undoButton": "Undo",
   "evidenceAnnotator.uploadError": "Could not attach the evidence.",
   "evidenceAnnotator.uploading": "Uploading...",
 

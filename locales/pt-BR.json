@@ -135,6 +135,7 @@
   "evidenceAnnotator.toolRect": "Retângulo",
   "evidenceAnnotator.toolRedaction": "Tarja (redação)",
   "evidenceAnnotator.toolText": "Texto",
+  "evidenceAnnotator.undoButton": "Desfazer",
   "evidenceAnnotator.uploadError": "Não foi possível anexar a evidência.",
   "evidenceAnnotator.uploading": "Enviando...",
 
