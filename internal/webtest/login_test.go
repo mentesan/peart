@@ -35,6 +35,10 @@ const loginTestPassword = "correct horse battery staple"
 
 // newLoginTestServer is newBootstrapTestServer's own sibling: a real server, WebUI and Auth routes
 // both real, plus EngagementRoutes (task 9.21's own panel needs GET /engagements to show anything),
+// FindingRoutes and FindingLockRoutes (task 11.1's own finding-create.js redirects to finding.html,
+// which needs GET /findings/{id} to render anything at all, and PATCH/lock routes to actually edit
+// one -- missing until this fix, a gap that turned a real bug report about the Edit button into a
+// silent hang against this harness specifically, not the real server, which already registers both),
 // UserRoutes and UserAvatarRoutes (task 10.2's own user management needs GET/POST /users, task
 // 11.6 adds the avatar sub-routes), FrameworkRoutes (task 11.3's own methodology screens) and
 // LibraryRoutes (task 11.4's own library screen), seeded with one already-active administrator and
@@ -106,6 +110,8 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	apiRouter := httpapi.NewRouter()
 	httpapi.RegisterAuthRoutes(apiRouter, authSvc)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, t.TempDir(), t.TempDir(), t.TempDir())
+	httpapi.RegisterFindingRoutes(apiRouter, st)
+	httpapi.RegisterFindingLockRoutes(apiRouter, st)
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
 	httpapi.RegisterFrameworkRoutes(apiRouter, st, catalogs.FS)
