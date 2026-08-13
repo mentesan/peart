@@ -127,6 +127,8 @@
 
   "evidenceAnnotator.annotateButton": "Annotate",
   "evidenceAnnotator.annotatedBadge": "Annotated",
+  "evidenceAnnotator.deleteButton": "Delete",
+  "evidenceAnnotator.deleteConfirm": "Delete this evidence permanently, annotations included? This cannot be undone.",
   "evidenceAnnotator.empty": "No evidence attached yet.",
   "evidenceAnnotator.imageLoadError": "Could not load the image.",
   "evidenceAnnotator.loadError": "Could not load the evidence.",

@@ -135,6 +135,45 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestEvidenceAnnotatorDeleteOverBrowser is this task's own required proof: DELETE /evidence/{id}
+// existed, tested, since task 8.10's own upload/annotate work, with no button anywhere calling it.
+func TestEvidenceAnnotatorDeleteOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["high"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(".peart-evidence-delete", chromedp.ByQuery),
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		chromedp.Click(".peart-evidence-delete", chromedp.ByQuery),
+		chromedp.Poll(`!document.querySelector(".peart-evidence-item")`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	items, err := app.Store.ListEvidence(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("ListEvidence: %v", err)
+	}
+	if len(items) != 0 {
+		t.Errorf("ListEvidence = %+v, want none: the delete must reach the server, not only the screen", items)
+	}
+	watcher.Assert(t)
+}
+
 // TestEvidenceAnnotatorUndo is task 13.1's own end-to-end proof: drawing two shapes and undoing
 // twice returns the canvas to its own empty starting state, one shape removed per click, and the
 // Undo button disables itself once the stack is exhausted rather than doing nothing silently.

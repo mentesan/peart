@@ -174,6 +174,20 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._undoStack = [];
   }
 
+  /** DELETE /evidence/{id} existed, tested, since task 8.10's own upload/annotate work -- nothing
+   * anywhere ever called it. @param {import("../api.js").Evidence} item */
+  async _deleteEvidence(item) {
+    if (!window.confirm(this.t("evidenceAnnotator.deleteConfirm"))) return;
+    this._errorMessage = "";
+    try {
+      await api.deleteEvidence(item.id);
+      this._items = this._items.filter((i) => i.id !== item.id);
+      if (this._selectedId === item.id) this._closeCanvas();
+    } catch (err) {
+      this._errorMessage = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    }
+  }
+
   // _pushUndo snapshots the current _shapes onto the undo stack before a mutation is applied, so
   // _undo can restore exactly that snapshot later. Called once per mutation, never per mouse event:
   // _onCanvasMouseMove redraws the in-progress shape continuously but only _onCanvasMouseUp commits
@@ -367,6 +381,13 @@ export class PeartEvidenceAnnotator extends BaseElement {
                           ${this.t("evidenceAnnotator.annotateButton")}
                         </button>`
                       : ""}
+                    <button
+                      type="button"
+                      class="peart-button peart-button--secondary peart-evidence-delete"
+                      @click=${() => this._deleteEvidence(item)}
+                    >
+                      ${this.t("evidenceAnnotator.deleteButton")}
+                    </button>
                   </li>
                 `,
               )}

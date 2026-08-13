@@ -127,6 +127,8 @@
 
   "evidenceAnnotator.annotateButton": "Anotar",
   "evidenceAnnotator.annotatedBadge": "Anotada",
+  "evidenceAnnotator.deleteButton": "Excluir",
+  "evidenceAnnotator.deleteConfirm": "Excluir esta evidência permanentemente, anotações incluídas? Não pode ser desfeito.",
   "evidenceAnnotator.empty": "Nenhuma evidência anexada ainda.",
   "evidenceAnnotator.imageLoadError": "Não foi possível carregar a imagem.",
   "evidenceAnnotator.loadError": "Não foi possível carregar a evidência.",
