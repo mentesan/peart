@@ -213,15 +213,17 @@ type Document struct {
 
 // ResolvedFinding is one already-published finding's full data, pre-loaded by the caller:
 // Snapshot from Store.GetPublishedSnapshot, the live fields ADR 0006 deliberately keeps out of a
-// frozen snapshot (VerificationStatus, Disposition, DispositionReason), and this finding's own
-// report_profile_field_override rows (Store.ListReportProfileFieldOverrides). Resolve does no I/O
-// of its own -- like domain.FieldVisibility itself, it is a pure function of exactly what its
-// caller already loaded.
+// frozen snapshot (VerificationStatus, Disposition, DispositionReason, and, since task 16.7,
+// RemediationDueOn -- see domain.FindingSnapshot's own doc comment for why it joined that list), and
+// this finding's own report_profile_field_override rows (Store.ListReportProfileFieldOverrides).
+// Resolve does no I/O of its own -- like domain.FieldVisibility itself, it is a pure function of
+// exactly what its caller already loaded.
 type ResolvedFinding struct {
 	Snapshot           domain.FindingSnapshot
 	VerificationStatus domain.VerificationStatus
 	Disposition        domain.Disposition
 	DispositionReason  string
+	RemediationDueOn   *string
 	FieldOverrides     map[string]bool
 }
 
@@ -420,7 +422,7 @@ func buildFindingDetail(f ResolvedFinding, profileDefaults map[string]bool) Find
 		d.ChainNote = f.Snapshot.ChainNote
 	}
 	if visible("remediation_due_on") {
-		d.RemediationDueOn = f.Snapshot.RemediationDueOn
+		d.RemediationDueOn = f.RemediationDueOn
 	}
 	if visible("mappings") {
 		d.Mappings = f.Snapshot.Mappings

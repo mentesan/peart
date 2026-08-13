@@ -229,6 +229,11 @@
   font-weight: 600;
 }
 
+.peart-finding-overdue-notice {
+  color: var(--color-severity-high);
+  font-weight: 600;
+}
+
 .peart-finding-lock-conflict {
   padding: var(--space-3);
   margin-bottom: var(--space-4);

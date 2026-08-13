@@ -38,6 +38,11 @@ import (
 //     document does not say.
 //   - library_item_id, library_item_version: recorded for statistics and optional update offers
 //     per docs/data-model.md invariant 7, never documented as client_facing.
+//   - remediation_due_on: task 16.7 makes this derived and write-once, by ReleaseGeneratedReport, at
+//     the finding's first release -- completely decoupled from publication, the same reasoning
+//     verification_status and disposition are excluded for. A finding published before its first
+//     release would freeze a nil value that could never update, exactly the "lag behind what the
+//     portal actually shows" bug this list already warns against for those two fields.
 //
 // Every field carries a json tag matching its name in the Finding schema of api/openapi.yaml, not
 // a casing convention this file invented: Canonical and Diff both read those tags, so the two
@@ -62,12 +67,6 @@ type FindingSnapshot struct {
 	DefenseNote          string `json:"defense_note"`
 	DeepeningImpact      string `json:"deepening_impact"`
 	ChainNote            string `json:"chain_note"`
-
-	// RemediationDueOn is YYYY-MM-DD, matching the TEXT date convention in docs/data-model.md
-	// section 1, rather than time.Time: this field is a date without a time of day, and giving it
-	// a type that carries a time and a location would invite exactly the kind of ambiguity a
-	// canonical representation exists to remove.
-	RemediationDueOn *string `json:"remediation_due_on"`
 
 	Mappings []FindingMapping `json:"mappings"`
 }

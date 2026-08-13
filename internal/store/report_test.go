@@ -8,6 +8,7 @@ import (
 	"os"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -364,5 +365,200 @@ func TestReleaseOrWithdrawScopedToEngagement(t *testing.T) {
 	}
 	if _, err := s.WithdrawGeneratedReport(ctx, e2.ID, r.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("WithdrawGeneratedReport from a different engagement = %v, want ErrNotFound", err)
+	}
+}
+
+// TestReleaseGeneratedReportFixesRemediationDueOnAtFirstRelease is task 16.7's own required proof:
+// releasing the first report that includes a finding must fix remediation_due_on to that release's
+// own released_at plus the finding's remediation_due_days -- domain.SeverityCritical's own default,
+// since completeFindingInput never sets an override.
+func TestReleaseGeneratedReportFixesRemediationDueOnAtFirstRelease(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	if f.RemediationDueOn != nil {
+		t.Fatalf("RemediationDueOn right after creation = %v, want nil: nothing has been released yet", f.RemediationDueOn)
+	}
+
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+	released, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser)
+	if err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+	if released.ReleasedAt == nil {
+		t.Fatal("ReleasedAt = nil after release, want it set")
+	}
+
+	got, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if got.RemediationDueOn == nil {
+		t.Fatal("RemediationDueOn = nil after release, want it fixed")
+	}
+	releasedAt, err := time.Parse(time.RFC3339, *released.ReleasedAt)
+	if err != nil {
+		t.Fatalf("parse ReleasedAt: %v", err)
+	}
+	want := releasedAt.AddDate(0, 0, domain.SeverityCritical.DefaultRemediationDueDays()).Format("2006-01-02")
+	if *got.RemediationDueOn != want {
+		t.Errorf("RemediationDueOn = %q, want %q (released_at + %d days)",
+			*got.RemediationDueOn, want, domain.SeverityCritical.DefaultRemediationDueDays())
+	}
+}
+
+// TestReleaseGeneratedReportNeverMovesAnAlreadyFixedDate is the other half of task 16.7's own
+// confirmed design ("prazo fixo, só o status muda"): a second, later release that also happens to
+// include the same finding must not recompute or move a remediation_due_on the first release already
+// fixed.
+func TestReleaseGeneratedReportNeverMovesAnAlreadyFixedDate(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+
+	r1, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport (first): %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r1.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport (first): %v", err)
+	}
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r1.ID, &releaser); err != nil {
+		t.Fatalf("ReleaseGeneratedReport (first): %v", err)
+	}
+	firstFixed, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding after first release: %v", err)
+	}
+	if firstFixed.RemediationDueOn == nil {
+		t.Fatal("RemediationDueOn = nil after the first release, want it fixed")
+	}
+
+	r2, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport (second): %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r2.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport (second): %v", err)
+	}
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r2.ID, &releaser); err != nil {
+		t.Fatalf("ReleaseGeneratedReport (second): %v", err)
+	}
+
+	secondFixed, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding after second release: %v", err)
+	}
+	if secondFixed.RemediationDueOn == nil || *secondFixed.RemediationDueOn != *firstFixed.RemediationDueOn {
+		t.Errorf("RemediationDueOn after a second release = %v, want it unchanged at %v",
+			secondFixed.RemediationDueOn, firstFixed.RemediationDueOn)
+	}
+}
+
+// TestWithdrawGeneratedReportDoesNotRevertRemediationDueOn is task 16.7's own confirmed design:
+// withdrawal does not undo delivery (WithdrawGeneratedReport's own doc comment), so it must not
+// clear a remediation_due_on the release already fixed.
+func TestWithdrawGeneratedReportDoesNotRevertRemediationDueOn(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+	fixed, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding after release: %v", err)
+	}
+	if fixed.RemediationDueOn == nil {
+		t.Fatal("RemediationDueOn = nil after release, want it fixed")
+	}
+
+	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID); err != nil {
+		t.Fatalf("WithdrawGeneratedReport: %v", err)
+	}
+
+	afterWithdraw, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding after withdrawal: %v", err)
+	}
+	if afterWithdraw.RemediationDueOn == nil || *afterWithdraw.RemediationDueOn != *fixed.RemediationDueOn {
+		t.Errorf("RemediationDueOn after withdrawal = %v, want it unchanged at %v",
+			afterWithdraw.RemediationDueOn, fixed.RemediationDueOn)
+	}
+}
+
+// TestOnlyReleaseWritesRemediationDueOn mirrors retest_test.go's own TestOnlyRetestWritesVerificationStatus
+// exactly, for the other derived, write-once column task 16.7 adds: proof, not assertion, that no
+// function anywhere in this package other than fixRemediationDueOnForFirstRelease (in report.go)
+// writes finding.remediation_due_on.
+func TestOnlyReleaseWritesRemediationDueOn(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lower := strings.ToLower(string(raw))
+
+		if strings.Contains(lower, "set remediation_due_on") && name != "report.go" {
+			t.Errorf("%s writes remediation_due_on via UPDATE; only report.go's fixRemediationDueOnForFirstRelease may", name)
+		}
+
+		for _, columns := range insertColumnLists(lower, "finding") {
+			if strings.Contains(columns, "remediation_due_on") {
+				t.Errorf("%s writes remediation_due_on via INSERT INTO finding; it must stay NULL at creation, "+
+					"per insertFinding's own doc comment", name)
+			}
+		}
 	}
 }

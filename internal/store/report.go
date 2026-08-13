@@ -302,6 +302,18 @@ var ErrReportNotReady = errors.New("store: report is not ready")
 // docs/prd.md section 12.1, "gerar não é entregar." migrations/0004's own CHECK
 // (released_at IS NULL OR status = 'ready') enforces the same rule this function checks first, so a
 // release can never succeed against anything but a ready report even if this check were bypassed.
+//
+// This is also the sole writer of finding.remediation_due_on (task 16.7, mirroring
+// recomputeVerificationStatus's own "one owning service" shape in retest.go): every finding this
+// release's manifest (generated_report_revision) includes, that has never been released before
+// (remediation_due_on IS NULL), gets it fixed to this release's own released_at plus its own
+// remediation_due_days. "Never released before" is exactly what the IS NULL guard proves -- an
+// earlier release that already included the finding would have set it already -- so no separate
+// MIN(released_at) lookup across every past release is needed; the guard itself is that lookup.
+// Deliberately skips a finding whose remediation_due_days is still unset (data from before this
+// column existed): computing a date from nothing would invent a number nobody chose, and the finding
+// stays reachable to fix later, the same "known, accepted gap" CLAUDE.md already asks
+// FindingInput.CVSSVector and .CVSSScore's own doc comment to name rather than paper over.
 func (s *Store) ReleaseGeneratedReport(ctx context.Context, engagementID, reportID string, releasedBy *string) (GeneratedReport, error) {
 	var result GeneratedReport
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -320,6 +332,10 @@ func (s *Store) ReleaseGeneratedReport(ctx context.Context, engagementID, report
 			return fmt.Errorf("release generated_report %s: %w", reportID, err)
 		}
 
+		if err := fixRemediationDueOnForFirstRelease(ctx, tx, reportID, now); err != nil {
+			return err
+		}
+
 		result, err = scanGeneratedReport(ctx, tx, engagementID, reportID)
 		return err
 	})
@@ -327,6 +343,28 @@ func (s *Store) ReleaseGeneratedReport(ctx context.Context, engagementID, report
 		return GeneratedReport{}, fmt.Errorf("store: release report %s in engagement %s: %w", reportID, engagementID, err)
 	}
 	return result, nil
+}
+
+// fixRemediationDueOnForFirstRelease is ReleaseGeneratedReport's own helper: see that function's doc
+// comment for the design this implements. reportID's own manifest is joined through
+// generated_report_revision -> finding_revision to reach the finding ids it covers.
+func fixRemediationDueOnForFirstRelease(ctx context.Context, tx *sql.Tx, reportID, releasedAt string) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE finding
+		SET remediation_due_on = date(?, '+' || remediation_due_days || ' days')
+		WHERE remediation_due_on IS NULL
+		  AND remediation_due_days IS NOT NULL
+		  AND id IN (
+		      SELECT DISTINCT fr.finding_id
+		      FROM generated_report_revision grr
+		      JOIN finding_revision fr ON fr.id = grr.revision_id
+		      WHERE grr.report_id = ?
+		  )`,
+		releasedAt, reportID,
+	); err != nil {
+		return fmt.Errorf("fix remediation_due_on for report %s: %w", reportID, err)
+	}
+	return nil
 }
 
 // WithdrawGeneratedReport removes reportID from the client portal, scoped to engagementID, by

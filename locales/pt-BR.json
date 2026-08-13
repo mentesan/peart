@@ -166,6 +166,7 @@
   "field.objectionDraft": "Minuta de contestação",
   "field.presentationNotes": "Notas de apresentação",
   "field.recommendation": "Recomendação",
+  "field.remediationDueDays": "Prazo de remediação (dias a partir da entrega)",
   "field.remediationDueOn": "Prazo de remediação",
   "field.reportLocale": "Idioma do relatório",
   "field.reproductionChecklist": "Checklist de reprodução",
@@ -227,6 +228,9 @@
   "findingEditor.neverPublished": "Nunca publicado",
   "findingEditor.noneSelected": "Nenhum achado selecionado.",
   "findingEditor.originTestCasePrefix": "A partir do passo da metodologia:",
+  "findingEditor.remediationDuePrefix": "Prazo de remediação:",
+  "findingEditor.remediationWindowPrefix": "Janela de remediação:",
+  "findingEditor.remediationWindowSuffix": "dias a partir da entrega",
   "findingEditor.revisionPrefix": "Revisão",
 
   "findingPublish.changedFieldsLabel": "Campos alterados:",

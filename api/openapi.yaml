@@ -2866,7 +2866,19 @@ components:
         publication_state:
           allOf: [{ $ref: "#/components/schemas/PublicationState" }]
           readOnly: true
-        remediation_due_on: { type: [string, "null"], format: date }
+        remediation_due_days:
+          type: [integer, "null"]
+          description: |
+            Days the client has to remediate, counted from report delivery. Auto-defaulted by
+            severity when not given at creation; always editable afterward.
+        remediation_due_on:
+          type: [string, "null"]
+          format: date
+          readOnly: true
+          description: |
+            Derived: nil until this finding is first included in a released report, then fixed
+            forever from that release's own delivery date plus remediation_due_days. Never settable
+            directly; see remediation_due_days.
         is_overdue:
           type: boolean
           readOnly: true
@@ -2926,7 +2938,13 @@ components:
           type: number
           minimum: 0
           maximum: 10
-        remediation_due_on: { type: string, format: date }
+        remediation_due_days:
+          type: integer
+          minimum: 0
+          description: |
+            Days the client will have to remediate, once this finding is first delivered in a
+            released report. Omit to use severity's own default; always editable afterward. There is
+            no remediation_due_on here: it is derived, set only by releasing a report.
         origin_test_case_id: { type: string }
         executive_summary: { $ref: "#/components/schemas/Markdown" }
         technical_description: { $ref: "#/components/schemas/Markdown" }

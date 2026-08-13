@@ -46,7 +46,16 @@ type Finding struct {
 	DispositionBy     *string
 	DispositionAt     *string
 
-	RemediationDueOn *string
+	// RemediationDueDays is the number of days the client has to remediate, counted from report
+	// delivery: auto-defaulted by severity at creation (domain.Severity.DefaultRemediationDueDays),
+	// always editable afterward. RemediationDueOn is the derived absolute date: nil until the
+	// finding is first included in a released report, written exactly once, by
+	// ReleaseGeneratedReport in report.go, and never touched by anything else -- see that function's
+	// own doc comment and docs/data-model.md section 5. Neither field has a counterpart the other
+	// way: RemediationDueDays never appears in a SELECT that also computes an overdue expression, and
+	// RemediationDueOn is never part of FindingInput.
+	RemediationDueDays *int
+	RemediationDueOn   *string
 
 	ExecutiveSummary      string
 	TechnicalDescription  string
@@ -104,7 +113,11 @@ type FindingInput struct {
 	DispositionBy     *string
 	DispositionAt     *string
 
-	RemediationDueOn *string
+	// RemediationDueDays is the only remediation-deadline field FindingInput carries: RemediationDueOn
+	// is derived and cannot be set directly by any caller (see Finding's own doc comment). nil on
+	// create means "use domain.Severity.DefaultRemediationDueDays"; nil on update means "no window
+	// configured", not "unchanged" -- UpdateFinding overwrites every field, same as every other one.
+	RemediationDueDays *int
 
 	ExecutiveSummary      string
 	TechnicalDescription  string
@@ -161,7 +174,7 @@ func (s *Store) CreateFinding(ctx context.Context, engagementID string, in Findi
 			DispositionReason:     in.DispositionReason,
 			DispositionBy:         in.DispositionBy,
 			DispositionAt:         in.DispositionAt,
-			RemediationDueOn:      in.RemediationDueOn,
+			RemediationDueDays:    remediationDueDaysOrDefault(in.RemediationDueDays, in.Severity),
 			ExecutiveSummary:      in.ExecutiveSummary,
 			TechnicalDescription:  in.TechnicalDescription,
 			Recommendation:        in.Recommendation,
@@ -188,6 +201,18 @@ func (s *Store) CreateFinding(ctx context.Context, engagementID string, in Findi
 		return Finding{}, fmt.Errorf("store: create finding in engagement %s: %w", engagementID, err)
 	}
 	return f, nil
+}
+
+// remediationDueDaysOrDefault returns days if the caller supplied one, otherwise severity's own
+// default (domain.Severity.DefaultRemediationDueDays) -- creation only, per FindingInput's own doc
+// comment: UpdateFinding never calls this, an update's nil means no window configured, not "keep the
+// default".
+func remediationDueDaysOrDefault(days *int, severity domain.Severity) *int {
+	if days != nil {
+		return days
+	}
+	d := severity.DefaultRemediationDueDays()
+	return &d
 }
 
 // libraryItemForCopy is the subset of a library_item row CreateFindingFromLibraryItem copies. It
@@ -250,6 +275,7 @@ func (s *Store) CreateFindingFromLibraryItem(ctx context.Context, engagementID, 
 			Severity:             domain.Severity(item.Severity),
 			VerificationStatus:   domain.VerificationOpen,
 			Disposition:          domain.DispositionNone,
+			RemediationDueDays:   remediationDueDaysOrDefault(nil, domain.Severity(item.Severity)),
 			ExecutiveSummary:     item.ExecutiveSummary,
 			TechnicalDescription: item.TechnicalDescription,
 			Recommendation:       item.Recommendation,
@@ -392,15 +418,19 @@ func defaultDisposition(d domain.Disposition) domain.Disposition {
 	return d
 }
 
-// insertFinding deliberately omits verification_status from its column list, leaving the schema's
-// own DEFAULT 'open' to supply it. A brand new finding has no retest history, and
-// domain.DeriveVerificationStatus of an empty history is VerificationOpen too, so the value the
-// database ends up with either way is identical -- but writing it explicitly here, even to the
-// right value, is still a second writer of a column retest.go's recomputeVerificationStatus is
-// supposed to be the only one of, and task 2.8 asks that to be checked, not assumed. f.Finding
-// still reports VerificationStatus as VerificationOpen to its caller, in memory, without a second
-// query to confirm it: CreateFinding and CreateFindingFromLibraryItem set that Go field themselves,
-// which is not a database write and so does not count.
+// insertFinding deliberately omits verification_status and remediation_due_on from its column list.
+// verification_status: the schema's own DEFAULT 'open' supplies it. A brand new finding has no
+// retest history, and domain.DeriveVerificationStatus of an empty history is VerificationOpen too,
+// so the value the database ends up with either way is identical -- but writing it explicitly here,
+// even to the right value, is still a second writer of a column retest.go's
+// recomputeVerificationStatus is supposed to be the only one of, and task 2.8 asks that to be
+// checked, not assumed. remediation_due_on: task 16.7 makes it a derived value written exactly once,
+// by ReleaseGeneratedReport, at first release -- a brand new finding was never released, so the
+// column's own implicit NULL is already correct, and writing anything here would make this a second
+// writer of that column too. f.Finding still reports VerificationStatus as VerificationOpen and
+// RemediationDueOn as nil to its caller, in memory, without a second query to confirm either:
+// CreateFinding and CreateFindingFromLibraryItem set those Go fields themselves, which is not a
+// database write and so does not count.
 func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO finding (
@@ -408,7 +438,7 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 			severity_adjusted, severity_adjust_reason, severity_adjusted_by, severity_adjusted_at,
 			cvss_vector, cvss_score,
 			disposition, disposition_reason, disposition_by, disposition_at,
-			remediation_due_on,
+			remediation_due_days,
 			executive_summary, technical_description, recommendation, defense_note, deepening_impact, chain_note,
 			exploitation_steps, reproduction_checklist, objection_draft, presentation_notes,
 			origin_test_case_id, library_item_id, library_item_version,
@@ -428,7 +458,7 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 		f.SeverityAdjusted, f.SeverityAdjustReason, f.SeverityAdjustedBy, f.SeverityAdjustedAt,
 		f.CVSSVector, f.CVSSScore,
 		f.Disposition, f.DispositionReason, f.DispositionBy, f.DispositionAt,
-		f.RemediationDueOn,
+		f.RemediationDueDays,
 		f.ExecutiveSummary, f.TechnicalDescription, f.Recommendation, f.DefenseNote, f.DeepeningImpact, f.ChainNote,
 		f.ExploitationSteps, f.ReproductionChecklist, f.ObjectionDraft, f.PresentationNotes,
 		f.OriginTestCaseID, f.LibraryItemID, f.LibraryItemVersion,
@@ -497,7 +527,7 @@ func scanFinding(ctx context.Context, q querier, engagementID, findingID string)
 		       severity_adjusted, severity_adjust_reason, severity_adjusted_by, severity_adjusted_at,
 		       cvss_vector, cvss_score, verification_status,
 		       disposition, disposition_reason, disposition_by, disposition_at,
-		       remediation_due_on,
+		       remediation_due_days, remediation_due_on,
 		       executive_summary, technical_description, recommendation, defense_note, deepening_impact, chain_note,
 		       exploitation_steps, reproduction_checklist, objection_draft, presentation_notes,
 		       origin_test_case_id, library_item_id, library_item_version,
@@ -509,7 +539,7 @@ func scanFinding(ctx context.Context, q querier, engagementID, findingID string)
 		&f.SeverityAdjusted, &f.SeverityAdjustReason, &f.SeverityAdjustedBy, &f.SeverityAdjustedAt,
 		&f.CVSSVector, &f.CVSSScore, &f.VerificationStatus,
 		&f.Disposition, &f.DispositionReason, &f.DispositionBy, &f.DispositionAt,
-		&f.RemediationDueOn,
+		&f.RemediationDueDays, &f.RemediationDueOn,
 		&f.ExecutiveSummary, &f.TechnicalDescription, &f.Recommendation, &f.DefenseNote, &f.DeepeningImpact, &f.ChainNote,
 		&f.ExploitationSteps, &f.ReproductionChecklist, &f.ObjectionDraft, &f.PresentationNotes,
 		&f.OriginTestCaseID, &f.LibraryItemID, &f.LibraryItemVersion,
@@ -768,8 +798,9 @@ func findingSortValueOf(ctx context.Context, q querier, spec findingSortSpec, en
 
 // UpdateFinding overwrites the editable fields of the working copy identified by findingID, scoped
 // to engagementID with the same belonging check GetFinding applies. seq, display_id,
-// verification_status and published_revision_id are not part of FindingInput, so there is no SET
-// clause here that could touch any of them.
+// verification_status, remediation_due_on and published_revision_id are not part of FindingInput, so
+// there is no SET clause here that could touch any of them: remediation_due_on is written exactly
+// once, by ReleaseGeneratedReport, per task 16.7's own design (see Finding's doc comment).
 //
 // has_pending_changes is the one derived column this method does write, but not from FindingInput:
 // it is set to whether the finding already has a published_revision_id, computed by the database
@@ -790,7 +821,7 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 				severity_adjusted = ?, severity_adjust_reason = ?, severity_adjusted_by = ?, severity_adjusted_at = ?,
 				cvss_vector = ?, cvss_score = ?,
 				disposition = ?, disposition_reason = ?, disposition_by = ?, disposition_at = ?,
-				remediation_due_on = ?,
+				remediation_due_days = ?,
 				executive_summary = ?, technical_description = ?, recommendation = ?, defense_note = ?,
 				deepening_impact = ?, chain_note = ?,
 				exploitation_steps = ?, reproduction_checklist = ?, objection_draft = ?, presentation_notes = ?,
@@ -801,7 +832,7 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 			in.SeverityAdjusted, in.SeverityAdjustReason, in.SeverityAdjustedBy, in.SeverityAdjustedAt,
 			in.CVSSVector, in.CVSSScore,
 			defaultDisposition(in.Disposition), in.DispositionReason, in.DispositionBy, in.DispositionAt,
-			in.RemediationDueOn,
+			in.RemediationDueDays,
 			in.ExecutiveSummary, in.TechnicalDescription, in.Recommendation, in.DefenseNote,
 			in.DeepeningImpact, in.ChainNote,
 			in.ExploitationSteps, in.ReproductionChecklist, in.ObjectionDraft, in.PresentationNotes,

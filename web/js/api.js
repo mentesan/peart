@@ -531,7 +531,8 @@ export async function collectAllPages(pager) {
  * @property {VerificationStatus} verification_status
  * @property {Disposition} disposition
  * @property {PublicationState} publication_state
- * @property {?string} remediation_due_on
+ * @property {?number} remediation_due_days Pentester-editable; auto-defaulted by severity.
+ * @property {?string} remediation_due_on Derived, read-only: set once, at first report release.
  * @property {boolean} is_overdue
  * @property {number} retest_count
  * @property {?string} locked_by
@@ -555,7 +556,8 @@ export async function collectAllPages(pager) {
  * @property {Disposition} disposition
  * @property {string} [disposition_reason]
  * @property {PublicationState} publication_state
- * @property {?string} remediation_due_on
+ * @property {?number} remediation_due_days Pentester-editable; auto-defaulted by severity.
+ * @property {?string} remediation_due_on Derived, read-only: set once, at first report release.
  * @property {boolean} is_overdue
  * @property {number} retest_count
  * @property {?string} locked_by
@@ -585,7 +587,8 @@ export async function collectAllPages(pager) {
  * @property {Severity} severity
  * @property {string} [cvss_vector] Only accepted when class is `vulnerability`.
  * @property {number} [cvss_score]
- * @property {string} [remediation_due_on]
+ * @property {number} [remediation_due_days] Omit to use severity's own default. No remediation_due_on
+ *   here: it is derived, set only by releasing a report.
  * @property {string} [origin_test_case_id]
  * @property {string} [executive_summary]
  * @property {string} [technical_description]

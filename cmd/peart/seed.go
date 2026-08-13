@@ -293,7 +293,6 @@ func seedFindings(ctx context.Context, st *store.Store, engagementID, webAppID, 
 			"payload verbatim in the page body, where the browser executes it.",
 		Recommendation: "Context-appropriate output encoding for every reflection of user input, and a " +
 			"restrictive Content-Security-Policy as a second layer of defense.",
-		RemediationDueOn: strPtr("2026-02-15"),
 	})
 	if err != nil {
 		return set, err

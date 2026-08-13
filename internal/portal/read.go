@@ -320,7 +320,10 @@ type PortalFinding struct {
 }
 
 // findingListColumns and findingListJoin are shared by ListFindings and GetFinding: both start
-// from the same published-only, client-scoped join, one row per finding.
+// from the same published-only, client-scoped join, one row per finding. remediation_due_on is read
+// through this join too, live off f, not off fr.snapshot: task 16.7 makes it decoupled from
+// publication the same way verification_status and disposition already are (see
+// domain.FindingSnapshot's own doc comment for why it left the snapshot).
 const findingListJoin = `
 	FROM finding f
 	JOIN engagement e ON e.id = f.engagement_id
@@ -360,7 +363,8 @@ func (r *ReadService) ListFindings(
 	ctx context.Context, actor Actor, engagementID string, filter FindingFilter,
 ) ([]PortalFindingSummary, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT f.id, f.has_pending_changes, f.verification_status, f.disposition, fr.snapshot, fr.created_at`+
+		SELECT f.id, f.has_pending_changes, f.verification_status, f.disposition, f.remediation_due_on,
+		       fr.snapshot, fr.created_at`+
 		findingListJoin+` AND f.engagement_id = ? AND (? = '' OR f.verification_status = ?)
 		ORDER BY fr.created_at, f.id`,
 		actor.ClientID, engagementID, filter.VerificationStatus, filter.VerificationStatus)
@@ -400,11 +404,12 @@ func (r *ReadService) ListFindings(
 type findingRow struct {
 	id, verificationStatus, disposition, snapshotJSON, publishedAt string
 	hasPendingChanges                                              bool
+	remediationDueOn                                               *string
 }
 
 func (row *findingRow) scan(s rowScanner) error {
 	return s.Scan(
-		&row.id, &row.hasPendingChanges, &row.verificationStatus, &row.disposition,
+		&row.id, &row.hasPendingChanges, &row.verificationStatus, &row.disposition, &row.remediationDueOn,
 		&row.snapshotJSON, &row.publishedAt,
 	)
 }
@@ -414,7 +419,7 @@ func newPortalFindingSummary(row findingRow, snap domain.FindingSnapshot) Portal
 		ID: row.id, DisplayID: snap.DisplayID, AssetID: snap.AssetID, Title: snap.Title,
 		Class: string(snap.Class), Severity: string(snap.Severity),
 		VerificationStatus: row.verificationStatus, Disposition: row.disposition,
-		RemediationDueOn: snap.RemediationDueOn, UnderRevision: row.hasPendingChanges,
+		RemediationDueOn: row.remediationDueOn, UnderRevision: row.hasPendingChanges,
 		PublishedAt: row.publishedAt,
 	}
 	if snap.SeverityAdjusted != nil {
@@ -435,7 +440,7 @@ func newPortalFindingSummary(row findingRow, snap domain.FindingSnapshot) Portal
 func (r *ReadService) GetFinding(ctx context.Context, actor Actor, findingID string) (PortalFinding, error) {
 	row := r.db.QueryRowContext(ctx, `
 		SELECT f.id, f.has_pending_changes, f.verification_status, f.disposition, f.disposition_reason,
-		       e.portal_profile_id, fr.number, fr.snapshot, fr.created_at`+
+		       f.remediation_due_on, e.portal_profile_id, fr.number, fr.snapshot, fr.created_at`+
 		findingListJoin+` AND f.id = ?`,
 		actor.ClientID, findingID)
 
@@ -446,7 +451,7 @@ func (r *ReadService) GetFinding(ctx context.Context, actor Actor, findingID str
 		revisionNumber    int
 	)
 	err := row.Scan(&fr.id, &fr.hasPendingChanges, &fr.verificationStatus, &fr.disposition, &dispositionReason,
-		&portalProfileID, &revisionNumber, &fr.snapshotJSON, &fr.publishedAt)
+		&fr.remediationDueOn, &portalProfileID, &revisionNumber, &fr.snapshotJSON, &fr.publishedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			r.auditFindingAccess(ctx, actor, findingID, store.AuditResultDenied)

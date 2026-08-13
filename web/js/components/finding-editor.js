@@ -188,7 +188,7 @@ export class PeartFindingEditor extends BaseElement {
       severity: f.severity,
       cvss_vector: f.cvss_vector ?? "",
       cvss_score: f.cvss_score ?? "",
-      remediation_due_on: f.remediation_due_on ?? "",
+      remediation_due_days: f.remediation_due_days ?? "",
       executive_summary: f.executive_summary ?? "",
       technical_description: f.technical_description ?? "",
       recommendation: f.recommendation ?? "",
@@ -285,14 +285,22 @@ export class PeartFindingEditor extends BaseElement {
     for (const key of CONTENT_FIELD_KEYS) {
       input[key] = this._form[key] ?? "";
     }
-    // cvss_vector, cvss_score and remediation_due_on are nullable server-side; PATCH only writes a
+    // cvss_vector, cvss_score and remediation_due_days are nullable server-side; PATCH only writes a
     // field it receives non-null, so an emptied one here cannot be cleared through this endpoint --
     // a known, accepted gap (see this task's own commit message), not something worked around here.
     if (this._form.cvss_vector) input.cvss_vector = this._form.cvss_vector;
     if (this._form.cvss_score !== "" && this._form.cvss_score !== null && this._form.cvss_score !== undefined) {
       input.cvss_score = Number(this._form.cvss_score);
     }
-    if (this._form.remediation_due_on) input.remediation_due_on = this._form.remediation_due_on;
+    // Not a truthy check: 0 is a legitimate remediation_due_days for a trivial/info finding, and
+    // truthy would treat it the same as "" (empty, meaning unset).
+    if (
+      this._form.remediation_due_days !== "" &&
+      this._form.remediation_due_days !== null &&
+      this._form.remediation_due_days !== undefined
+    ) {
+      input.remediation_due_days = Number(this._form.remediation_due_days);
+    }
     return input;
   }
 
@@ -363,6 +371,16 @@ export class PeartFindingEditor extends BaseElement {
           <span>${classes[f.class] ?? f.class}</span>
           <span>${publications[f.publication_state] ?? f.publication_state}</span>
           <span>${verifications[f.verification_status] ?? f.verification_status}</span>
+          ${f.remediation_due_on
+            ? html`<span class=${f.is_overdue ? "peart-finding-overdue-notice" : ""}>
+                ${this.t("findingEditor.remediationDuePrefix")} ${f.remediation_due_on}
+              </span>`
+            : f.remediation_due_days != null
+            ? html`<span>
+                ${this.t("findingEditor.remediationWindowPrefix")} ${f.remediation_due_days}
+                ${this.t("findingEditor.remediationWindowSuffix")}
+              </span>`
+            : ""}
           ${f.published_revision
             ? html`<span>${this.t("findingEditor.revisionPrefix")} ${f.published_revision.number}</span>`
             : html`<span>${this.t("findingEditor.neverPublished")}</span>`}
@@ -440,7 +458,7 @@ export class PeartFindingEditor extends BaseElement {
               ${this._renderInput("cvss_score", fields.cvss_score, { type: "number" })}
             `
           : ""}
-        ${this._renderInput("remediation_due_on", fields.remediation_due_on, { type: "date" })}
+        ${this._renderInput("remediation_due_days", fields.remediation_due_days, { type: "number" })}
         ${CONTENT_FIELD_KEYS.slice(0, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).map((key) => this._renderTextarea(key, fields[key] ?? key))}
         ${CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).map((key) => this._renderCollapsibleField(key, fields[key] ?? key))}
       </form>

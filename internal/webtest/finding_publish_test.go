@@ -28,7 +28,7 @@ func inputFromFinding(f store.Finding) store.FindingInput {
 		DispositionReason:     f.DispositionReason,
 		DispositionBy:         f.DispositionBy,
 		DispositionAt:         f.DispositionAt,
-		RemediationDueOn:      f.RemediationDueOn,
+		RemediationDueDays:    f.RemediationDueDays,
 		ExecutiveSummary:      f.ExecutiveSummary,
 		TechnicalDescription:  f.TechnicalDescription,
 		Recommendation:        f.Recommendation,

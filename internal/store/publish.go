@@ -154,7 +154,6 @@ func snapshotFromFinding(f Finding) domain.FindingSnapshot {
 		DefenseNote:          f.DefenseNote,
 		DeepeningImpact:      f.DeepeningImpact,
 		ChainNote:            f.ChainNote,
-		RemediationDueOn:     f.RemediationDueOn,
 		Mappings:             f.Mappings,
 	}
 }

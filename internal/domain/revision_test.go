@@ -10,7 +10,6 @@ import (
 func sampleSnapshot() FindingSnapshot {
 	vector := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
 	score := 9.8
-	due := "2026-09-01"
 	adjusted := SeverityHigh
 
 	return FindingSnapshot{
@@ -29,7 +28,6 @@ func sampleSnapshot() FindingSnapshot {
 		DefenseNote:          "",
 		DeepeningImpact:      "Acesso de leitura a todo o banco via UNION SELECT.",
 		ChainNote:            "",
-		RemediationDueOn:     &due,
 		Mappings: []FindingMapping{
 			{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"},
 			{Taxonomy: "owasp", Code: "A03:2021", Label: "Injection"},
@@ -108,8 +106,8 @@ func TestHashChangesOnOneCharacter(t *testing.T) {
 }
 
 // TestHashChangesWhenOptionalFieldsAreSet proves the nil-able fields are actually part of what
-// gets hashed, not silently dropped by the encoder. A snapshot with SeverityAdjusted, CVSS or
-// RemediationDueOn newly set must hash differently from one where they are nil.
+// gets hashed, not silently dropped by the encoder. A snapshot with SeverityAdjusted or CVSS newly
+// set must hash differently from one where they are nil.
 func TestHashChangesWhenOptionalFieldsAreSet(t *testing.T) {
 	bare := FindingSnapshot{
 		DisplayID: "2026-014-02",
@@ -135,15 +133,15 @@ func TestHashChangesWhenOptionalFieldsAreSet(t *testing.T) {
 		t.Error("setting SeverityAdjusted did not change the hash")
 	}
 
-	due := "2026-10-01"
-	withDueDate := bare
-	withDueDate.RemediationDueOn = &due
-	dueHash, err := withDueDate.Hash()
+	vector := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	withCVSS := bare
+	withCVSS.CVSSVector = &vector
+	cvssHash, err := withCVSS.Hash()
 	if err != nil {
-		t.Fatalf("withDueDate.Hash(): %v", err)
+		t.Fatalf("withCVSS.Hash(): %v", err)
 	}
-	if bareHash == dueHash {
-		t.Error("setting RemediationDueOn did not change the hash")
+	if bareHash == cvssHash {
+		t.Error("setting CVSSVector did not change the hash")
 	}
 }
 

@@ -168,6 +168,9 @@ coluna existir.
 Liberar é reversível, e retirar não é encobrir: os dois eventos ficam na auditoria. O que já foi
 baixado está fora do nosso controle de qualquer forma, o que `docs/security.md` seção 13 declara.
 
+A primeira liberação que inclui um achado tem mais um efeito colateral, na mesma transação:
+`finding.remediation_due_on` é fixado. Ver seção 5.
+
 ### 4.4 Disposição, declarada
 
 `none`, `risk_accepted`, `false_positive`, `out_of_scope`. Independente da verificação e editável
@@ -181,7 +184,7 @@ por acaso vira `fixed` + `risk_accepted`, e isso é informação útil, não con
 
 ## 5. Derivações
 
-Três valores são derivados. Nenhum deles é editável por interface, API ou CLI.
+Quatro valores são derivados. Nenhum deles é editável por interface, API ou CLI.
 
 **`finding.verification_status`** é derivado da lista de retestes. Está armazenado, e não calculado
 em consulta, porque é critério de ordenação e de filtro na matriz mestra e no portal, e calcular por
@@ -214,6 +217,25 @@ revisões, calculado sob demanda. Não existe coluna nem tabela para ela. O rasc
 previa um resumo digitado pelo pentester, eliminado porque degrada para "ajustes" em poucas semanas
 de uso sob prazo.
 
+**`finding.remediation_due_on`** é derivado de `finding.remediation_due_days` (o único campo
+editável dos dois) e da liberação do relatório. Antes de qualquer liberação que inclua o achado, vale
+`NULL`: não faz sentido contar prazo a partir de uma entrega que não aconteceu. Na primeira liberação
+que inclui uma revisão publicada do achado — junção de `generated_report` com `generated_report_revision`
+e `finding_revision` —, `internal/store.ReleaseGeneratedReport` fixa o valor em
+`released_at + remediation_due_days`, na mesma transação da própria liberação. Depois disso o valor
+nunca muda: nem um reteste, nem uma liberação posterior do mesmo achado, nem a retirada
+(`WithdrawGeneratedReport`) do relatório que o fixou — retirar não desfaz a entrega, o cliente pode já
+ter baixado o arquivo. Só `verification_status` reage a um reteste; o prazo em si é fixo. O relatório
+e o portal leem esse valor ao vivo da linha do achado, nunca do snapshot congelado — a mesma escolha
+já feita para `verification_status` e `disposition` (`domain.FindingSnapshot`, seção 4.2 da PRD), pela
+mesma razão: um achado publicado antes de qualquer liberação congelaria `NULL` para sempre no
+snapshot, e o valor calculado depois nunca apareceria em relatório nenhum.
+
+`remediation_due_days` em si tem um valor sugerido por severidade
+(`domain.Severity.DefaultRemediationDueDays`, aplicado só na criação quando o pentester não informa
+um valor) e é sempre editável depois, a qualquer momento — inclusive depois da liberação, para
+acordos posteriores com o cliente, embora isso não recalcule `remediation_due_on` já fixado.
+
 ---
 
 ## 6. Invariantes de aplicação
@@ -242,6 +264,8 @@ O que o schema não consegue impor e a aplicação precisa garantir, cada item c
     considerada inexistente e liberada com registro em auditoria.
 11. Toda gravação em `coverage`, `finding`, `retest` e `evidence` valida que a entidade pertence ao
     engajamento do escopo corrente. Chave estrangeira garante existência, não pertinência.
+12. `remediation_due_on` é escrito exclusivamente por `ReleaseGeneratedReport`, na primeira liberação
+    que inclui o achado, e nunca é revertido por `WithdrawGeneratedReport`.
 
 ---
 

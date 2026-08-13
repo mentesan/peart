@@ -31,7 +31,10 @@ const loadPageSize = 200
 // and DispositionReason are read live off the working-copy row LoadInput already has from listing
 // findings, never off the frozen snapshot: ADR 0006 keeps those three fields deliberately mutable
 // after publication, the same choice GetPublishedSnapshot's own doc comment and
-// internal/portal/read.go both already make for the same reason.
+// internal/portal/read.go both already make for the same reason. RemediationDueOn joined that list
+// in task 16.7: it is now set once, by report release, completely decoupled from publication, so a
+// finding published before its first release must not freeze a permanent nil into every report ever
+// rendered from that revision afterward.
 //
 // Only image evidence with a rendition already on disk is embedded, read from renditionRoot --
 // internal/store.GenerateRenditions' own write target, wired in from Publish (task 7.4's other
@@ -108,6 +111,7 @@ func LoadInput(
 			VerificationStatus: f.VerificationStatus,
 			Disposition:        f.Disposition,
 			DispositionReason:  f.DispositionReason,
+			RemediationDueOn:   f.RemediationDueOn,
 			FieldOverrides:     overrides,
 		})
 		revisionIDs = append(revisionIDs, *f.PublishedRevisionID)

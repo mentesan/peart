@@ -133,6 +133,7 @@ export function fieldLabels() {
     severity_adjust_reason: t("field.severityAdjustReason"),
     cvss_vector: t("field.cvssVector"),
     cvss_score: t("field.cvssScore"),
+    remediation_due_days: t("field.remediationDueDays"),
     remediation_due_on: t("field.remediationDueOn"),
     executive_summary: t("field.executiveSummary"),
     technical_description: t("field.technicalDescription"),

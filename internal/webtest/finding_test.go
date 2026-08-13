@@ -12,6 +12,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // acquireLockOverHTTP acquires findingID's edit lock as user, over plain net/http rather than a
@@ -226,6 +227,68 @@ func TestFindingEditorCollapsibleContentFieldsExpandOnDemand(t *testing.T) {
 	}
 	if textAfterCollapseAndReexpand != noteText {
 		t.Errorf("defense_note value after collapse and re-expand = %q, want %q", textAfterCollapseAndReexpand, noteText)
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingEditorRemediationDueDaysDefaultsAndIsEditable is task 16.7's own required proof: the
+// edit form shows a days input, auto-defaulted by severity (the demo "critical" finding), that the
+// pentester can change and save -- the "sempre personalizável" half of the design. It does not cover
+// remediation_due_on becoming a real date, which internal/store's own release tests already prove at
+// the layer that actually computes it.
+func TestFindingEditorRemediationDueDaysDefaultsAndIsEditable(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["critical"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var defaultValue string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="remediation_due_days"]`, chromedp.ByQuery),
+		chromedp.Value(`input[name="remediation_due_days"]`, &defaultValue, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open editor): %v", err)
+	}
+	wantDefault := fmt.Sprintf("%d", domain.SeverityCritical.DefaultRemediationDueDays())
+	if defaultValue != wantDefault {
+		t.Errorf("remediation_due_days default = %q, want %q (domain.SeverityCritical's own default)", defaultValue, wantDefault)
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			const input = document.querySelector('input[name="remediation_due_days"]');
+			input.value = "3";
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`, nil),
+		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
+		chromedp.Evaluate(`(async () => {
+			const el = document.querySelector(".peart-finding-dirty-indicator");
+			const deadline = Date.now() + 5000;
+			while (el.textContent !== "All saved" && Date.now() < deadline) {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			}
+			return el.textContent;
+		})()`, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+	); err != nil {
+		t.Fatalf("chromedp.Run (edit and save): %v", err)
+	}
+
+	updated, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if updated.RemediationDueDays == nil || *updated.RemediationDueDays != 3 {
+		t.Errorf("persisted RemediationDueDays = %v, want a pointer to 3", updated.RemediationDueDays)
 	}
 	watcher.Assert(t)
 }

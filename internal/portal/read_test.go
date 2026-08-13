@@ -468,6 +468,66 @@ func TestGetFindingUnderRevisionReflectsPendingChanges(t *testing.T) {
 	}
 }
 
+// TestGetFindingAndListFindingsReadRemediationDueOnLive is task 16.7's own required proof for the
+// cross-cutting bug this task's own investigation found: the portal must read remediation_due_on
+// live off the finding row, the same way verification_status and disposition already are (see
+// findingListJoin's own doc comment), never off the frozen publish-time snapshot. A finding
+// published before its first release always freezes a nil remediation_due_on into that snapshot; if
+// the portal read that frozen value, a client would never see the deadline ReleaseGeneratedReport
+// computes, even after it is set on the live finding row.
+func TestGetFindingAndListFindingsReadRemediationDueOnLive(t *testing.T) {
+	st, _, rs := newTestReadFixture(t)
+	client := mustCreateTestClient(t, st, "Acme")
+	e := mustCreateTestEngagement(t, st, client.ID, nil)
+	asset := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, nil)
+
+	before, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding (before release): %v", err)
+	}
+	if before.RemediationDueOn != nil {
+		t.Errorf("RemediationDueOn before any release = %v, want nil", before.RemediationDueOn)
+	}
+
+	report, err := st.CreateGeneratedReport(context.Background(), e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := st.FinalizeGeneratedReport(
+		context.Background(), e.ID, report.ID, []byte("x"), []string{*f.PublishedRevisionID}, t.TempDir(),
+	); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser, err := st.CreateInternalAccount(context.Background(), "releaser@example.com", "Releaser",
+		domain.UserRoleAdmin, "placeholder-hash", "token-hash", time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+	if _, err := st.ReleaseGeneratedReport(context.Background(), e.ID, report.ID, &releaser); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	afterGet, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding (after release): %v", err)
+	}
+	if afterGet.RemediationDueOn == nil {
+		t.Fatal("GetFinding: RemediationDueOn after release = nil, want it fixed: the portal must read it live")
+	}
+
+	list, err := rs.ListFindings(context.Background(), testActor(client.ID), e.ID, FindingFilter{})
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	if len(list) != 1 || list[0].RemediationDueOn == nil {
+		t.Fatalf("ListFindings = %+v, want exactly one finding with RemediationDueOn set", list)
+	}
+	if *list[0].RemediationDueOn != *afterGet.RemediationDueOn {
+		t.Errorf("ListFindings RemediationDueOn = %v, want it to match GetFinding's %v", *list[0].RemediationDueOn, *afterGet.RemediationDueOn)
+	}
+}
+
 // ---------------------------------------------------------------------------------------------
 // Report profile field visibility
 // ---------------------------------------------------------------------------------------------

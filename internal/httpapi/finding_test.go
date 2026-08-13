@@ -127,6 +127,119 @@ func TestFindingCreateGetListUpdate(t *testing.T) {
 
 func strPtr(s string) *string   { return &s }
 func f64Ptr(f float64) *float64 { return &f }
+func intPtr(i int) *int         { return &i }
+
+// TestCreateFindingDefaultsRemediationDueDaysBySeverity is task 16.7's own required proof: a create
+// body that omits remediation_due_days gets domain.Severity's own default, not zero or nil, and
+// remediation_due_on stays nil -- nothing has been released yet.
+func TestCreateFindingDefaultsRemediationDueDaysBySeverity(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, findingBody{
+		AssetID: a.ID, Title: "Critical finding", Severity: string(domain.SeverityCritical),
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+	want := domain.SeverityCritical.DefaultRemediationDueDays()
+	if created.RemediationDueDays == nil || *created.RemediationDueDays != want {
+		t.Errorf("RemediationDueDays = %v, want %d (domain.SeverityCritical's own default)", created.RemediationDueDays, want)
+	}
+	if created.RemediationDueOn != nil {
+		t.Errorf("RemediationDueOn = %v, want nil: nothing has been released yet", created.RemediationDueOn)
+	}
+}
+
+// TestCreateFindingAcceptsExplicitRemediationDueDays proves an explicit value overrides the
+// severity default, per this task's own "sempre personalizável pelo pentester."
+func TestCreateFindingAcceptsExplicitRemediationDueDays(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, findingBody{
+		AssetID: a.ID, Title: "Custom window", Severity: string(domain.SeverityInfo),
+		RemediationDueDays: intPtr(3),
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+	if created.RemediationDueDays == nil || *created.RemediationDueDays != 3 {
+		t.Errorf("RemediationDueDays = %v, want a pointer to 3 (the caller's own override, not severity's default)", created.RemediationDueDays)
+	}
+}
+
+// TestUpdateFindingRemediationDueDaysAndRejectsNegative proves the field stays editable after
+// creation, and that validateFindingInput refuses a negative day count.
+func TestUpdateFindingRemediationDueDaysAndRejectsNegative(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPatch, "/findings/"+f.ID, &admin, map[string]any{
+		"remediation_due_days": 21,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[findingResponse](t, rec)
+	if updated.RemediationDueDays == nil || *updated.RemediationDueDays != 21 {
+		t.Errorf("RemediationDueDays = %v, want a pointer to 21", updated.RemediationDueDays)
+	}
+
+	rec = doRequest(t, mux, http.MethodPatch, "/findings/"+f.ID, &admin, map[string]any{
+		"remediation_due_days": -1,
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("PATCH with a negative remediation_due_days status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestFindingBodyCannotSetRemediationDueOnDirectly proves task 16.7's own point: remediation_due_on
+// is derived, and there is no field on findingBody or findingPatch that could set it, even if a
+// caller's raw JSON names it directly (findingBody/findingPatch simply have no matching field to
+// decode it into, so json.Decode silently drops it, the same way any unknown field is dropped).
+func TestFindingBodyCannotSetRemediationDueOnDirectly(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, map[string]any{
+		"asset_id": a.ID, "title": "Attempted direct date", "severity": string(domain.SeverityLow),
+		"remediation_due_on": "2020-01-01",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+	if created.RemediationDueOn != nil {
+		t.Errorf("RemediationDueOn = %v after a create body that tried to set it directly, want nil", created.RemediationDueOn)
+	}
+
+	rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin, map[string]any{
+		"remediation_due_on": "2020-01-01",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[findingResponse](t, rec)
+	if updated.RemediationDueOn != nil {
+		t.Errorf("RemediationDueOn = %v after a patch that tried to set it directly, want nil", updated.RemediationDueOn)
+	}
+}
 
 func TestCreateFindingRejectsMissingRequiredFields(t *testing.T) {
 	st := newTestStore(t)

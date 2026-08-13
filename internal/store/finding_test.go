@@ -466,6 +466,20 @@ func TestListFindingsFiltersByQueryOnTitleOrDisplayID(t *testing.T) {
 	}
 }
 
+// mustSetRemediationDueOn writes remediation_due_on directly, bypassing every public write path:
+// task 16.7 makes the column derived and write-once, by ReleaseGeneratedReport at first release, so
+// a test that needs a finding with a specific due date to exercise overdueExpr or the sort key
+// cannot reach it any other way -- the same raw s.db.ExecContext bypass backup_test.go's own
+// TestBackupRestoreFullCycle uses to set up state no exported method can produce directly.
+func mustSetRemediationDueOn(t *testing.T, s *Store, findingID, dueOn string) {
+	t.Helper()
+	if _, err := s.db.ExecContext(context.Background(),
+		`UPDATE finding SET remediation_due_on = ? WHERE id = ?`, dueOn, findingID,
+	); err != nil {
+		t.Fatalf("set remediation_due_on: %v", err)
+	}
+}
+
 func TestListFindingsOverdueFilter(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
@@ -473,8 +487,10 @@ func TestListFindingsOverdueFilter(t *testing.T) {
 	e := mustCreateEngagement(t, s, c.ID)
 	a := mustCreateAsset(t, s, e.ID)
 	past, future := "2000-01-01", "2999-01-01"
-	overdue := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "Overdue", RemediationDueOn: &past})
-	notOverdue := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "Not overdue", RemediationDueOn: &future})
+	overdue := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "Overdue"})
+	mustSetRemediationDueOn(t, s, overdue.ID, past)
+	notOverdue := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "Not overdue"})
+	mustSetRemediationDueOn(t, s, notOverdue.ID, future)
 
 	isTrue := true
 	list, err := s.ListFindings(ctx, e.ID, FindingFilter{Overdue: &isTrue}, "", "", 50)
@@ -568,7 +584,8 @@ func TestListFindingsSortByRemediationDueOnPutsUnsetDatesLast(t *testing.T) {
 	a := mustCreateAsset(t, s, e.ID)
 	due := "2030-06-15"
 	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "no due date"})
-	mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "has due date", RemediationDueOn: &due})
+	hasDueDate := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{Title: "has due date"})
+	mustSetRemediationDueOn(t, s, hasDueDate.ID, due)
 
 	list, err := s.ListFindings(ctx, e.ID, FindingFilter{}, FindingSortRemediationDueOn, "", 50)
 	if err != nil {

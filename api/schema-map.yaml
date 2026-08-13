@@ -152,6 +152,7 @@ mappings:
   - { schema: FindingSummary, field: cvss_score, table: finding, column: cvss_score }
   - { schema: FindingSummary, field: verification_status, table: finding, column: verification_status }
   - { schema: FindingSummary, field: disposition, table: finding, column: disposition }
+  - { schema: FindingSummary, field: remediation_due_days, table: finding, column: remediation_due_days }
   - { schema: FindingSummary, field: remediation_due_on, table: finding, column: remediation_due_on }
   - { schema: Finding, field: engagement_id, table: finding, column: engagement_id }
   - { schema: Finding, field: severity_adjust_reason, table: finding, column: severity_adjust_reason }
@@ -176,7 +177,7 @@ mappings:
   - { schema: FindingInput, field: class, table: finding, column: class }
   - { schema: FindingInput, field: cvss_vector, table: finding, column: cvss_vector }
   - { schema: FindingInput, field: cvss_score, table: finding, column: cvss_score }
-  - { schema: FindingInput, field: remediation_due_on, table: finding, column: remediation_due_on }
+  - { schema: FindingInput, field: remediation_due_days, table: finding, column: remediation_due_days }
   - { schema: FindingInput, field: origin_test_case_id, table: finding, column: origin_test_case_id }
   - { schema: FindingInput, field: executive_summary, table: finding, column: executive_summary }
   - { schema: FindingInput, field: technical_description, table: finding, column: technical_description }

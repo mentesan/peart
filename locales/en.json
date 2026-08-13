@@ -166,6 +166,7 @@
   "field.objectionDraft": "Objection draft",
   "field.presentationNotes": "Presentation notes",
   "field.recommendation": "Recommendation",
+  "field.remediationDueDays": "Remediation due (days from delivery)",
   "field.remediationDueOn": "Remediation due on",
   "field.reportLocale": "Report locale",
   "field.reproductionChecklist": "Reproduction checklist",
@@ -227,6 +228,9 @@
   "findingEditor.neverPublished": "Never published",
   "findingEditor.noneSelected": "No finding selected.",
   "findingEditor.originTestCasePrefix": "From methodology step:",
+  "findingEditor.remediationDuePrefix": "Remediation due:",
+  "findingEditor.remediationWindowPrefix": "Remediation window:",
+  "findingEditor.remediationWindowSuffix": "days from delivery",
   "findingEditor.revisionPrefix": "Revision",
 
   "findingPublish.changedFieldsLabel": "Changed fields:",

@@ -82,11 +82,14 @@ type findingSummaryResponse struct {
 	VerificationStatus string   `json:"verification_status"`
 	Disposition        string   `json:"disposition"`
 	PublicationState   string   `json:"publication_state"`
-	RemediationDueOn   *string  `json:"remediation_due_on"`
-	IsOverdue          bool     `json:"is_overdue"`
-	RetestCount        int      `json:"retest_count"`
-	LockedBy           *string  `json:"locked_by"`
-	UpdatedAt          string   `json:"updated_at"`
+	// RemediationDueDays is the pentester-editable window; RemediationDueOn is the derived date it
+	// turns into at first report release, read-only from this route's point of view (task 16.7).
+	RemediationDueDays *int    `json:"remediation_due_days"`
+	RemediationDueOn   *string `json:"remediation_due_on"`
+	IsOverdue          bool    `json:"is_overdue"`
+	RetestCount        int     `json:"retest_count"`
+	LockedBy           *string `json:"locked_by"`
+	UpdatedAt          string  `json:"updated_at"`
 }
 
 // findingResponse is api/openapi.yaml's Finding schema: FindingSummary plus the long content
@@ -186,6 +189,7 @@ func newFindingSummaryResponse(ctx context.Context, st *store.Store, f store.Fin
 		VerificationStatus: string(f.VerificationStatus),
 		Disposition:        string(f.Disposition),
 		PublicationState:   string(domain.DerivePublicationState(f.PublishedRevisionID, f.HasPendingChanges)),
+		RemediationDueDays: f.RemediationDueDays,
 		RemediationDueOn:   f.RemediationDueOn,
 		IsOverdue:          isOverdue(f),
 		RetestCount:        len(retests),
@@ -246,31 +250,34 @@ func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (
 // library_item_id field the create request body adds. It deliberately has no disposition,
 // severity_adjusted or mappings fields: FindingInput's HTTP schema does not expose them.
 type findingBody struct {
-	AssetID               string   `json:"asset_id"`
-	Title                 string   `json:"title"`
-	Class                 string   `json:"class"`
-	Severity              string   `json:"severity"`
-	CVSSVector            *string  `json:"cvss_vector"`
-	CVSSScore             *float64 `json:"cvss_score"`
-	RemediationDueOn      *string  `json:"remediation_due_on"`
-	OriginTestCaseID      *string  `json:"origin_test_case_id"`
-	ExecutiveSummary      string   `json:"executive_summary"`
-	TechnicalDescription  string   `json:"technical_description"`
-	Recommendation        string   `json:"recommendation"`
-	DefenseNote           string   `json:"defense_note"`
-	DeepeningImpact       string   `json:"deepening_impact"`
-	ChainNote             string   `json:"chain_note"`
-	ExploitationSteps     string   `json:"exploitation_steps"`
-	ReproductionChecklist string   `json:"reproduction_checklist"`
-	ObjectionDraft        string   `json:"objection_draft"`
-	PresentationNotes     string   `json:"presentation_notes"`
-	LibraryItemID         *string  `json:"library_item_id"`
+	AssetID    string   `json:"asset_id"`
+	Title      string   `json:"title"`
+	Class      string   `json:"class"`
+	Severity   string   `json:"severity"`
+	CVSSVector *string  `json:"cvss_vector"`
+	CVSSScore  *float64 `json:"cvss_score"`
+	// RemediationDueDays is optional: store.CreateFinding defaults it from severity when nil
+	// (domain.Severity.DefaultRemediationDueDays). There is no remediation_due_on here at all -- it
+	// is derived, task 16.7 makes it write-only by report release.
+	RemediationDueDays    *int    `json:"remediation_due_days"`
+	OriginTestCaseID      *string `json:"origin_test_case_id"`
+	ExecutiveSummary      string  `json:"executive_summary"`
+	TechnicalDescription  string  `json:"technical_description"`
+	Recommendation        string  `json:"recommendation"`
+	DefenseNote           string  `json:"defense_note"`
+	DeepeningImpact       string  `json:"deepening_impact"`
+	ChainNote             string  `json:"chain_note"`
+	ExploitationSteps     string  `json:"exploitation_steps"`
+	ReproductionChecklist string  `json:"reproduction_checklist"`
+	ObjectionDraft        string  `json:"objection_draft"`
+	PresentationNotes     string  `json:"presentation_notes"`
+	LibraryItemID         *string `json:"library_item_id"`
 }
 
 func (b findingBody) toInput() store.FindingInput {
 	return store.FindingInput{
 		AssetID: b.AssetID, Title: b.Title, Class: domain.FindingClass(b.Class), Severity: domain.Severity(b.Severity),
-		CVSSVector: b.CVSSVector, CVSSScore: b.CVSSScore, RemediationDueOn: b.RemediationDueOn,
+		CVSSVector: b.CVSSVector, CVSSScore: b.CVSSScore, RemediationDueDays: b.RemediationDueDays,
 		OriginTestCaseID:      b.OriginTestCaseID,
 		ExecutiveSummary:      b.ExecutiveSummary,
 		TechnicalDescription:  b.TechnicalDescription,
@@ -318,6 +325,9 @@ func validateFindingInput(in store.FindingInput) []FieldError {
 	if in.CVSSScore != nil && (*in.CVSSScore < 0 || *in.CVSSScore > 10) {
 		errs = append(errs, FieldError{Field: "cvss_score", Code: "invalid", Message: "cvss_score must be between 0 and 10"})
 	}
+	if in.RemediationDueDays != nil && *in.RemediationDueDays < 0 {
+		errs = append(errs, FieldError{Field: "remediation_due_days", Code: "invalid", Message: "remediation_due_days must not be negative"})
+	}
 	return errs
 }
 
@@ -335,7 +345,7 @@ type findingPatch struct {
 	Severity              *string  `json:"severity"`
 	CVSSVector            *string  `json:"cvss_vector"`
 	CVSSScore             *float64 `json:"cvss_score"`
-	RemediationDueOn      *string  `json:"remediation_due_on"`
+	RemediationDueDays    *int     `json:"remediation_due_days"`
 	OriginTestCaseID      *string  `json:"origin_test_case_id"`
 	ExecutiveSummary      *string  `json:"executive_summary"`
 	TechnicalDescription  *string  `json:"technical_description"`
@@ -352,7 +362,7 @@ type findingPatch struct {
 func (p findingPatch) applyTo(f store.Finding) store.FindingInput {
 	in := store.FindingInput{
 		AssetID: f.AssetID, Title: f.Title, Class: f.Class, Severity: f.Severity,
-		CVSSVector: f.CVSSVector, CVSSScore: f.CVSSScore, RemediationDueOn: f.RemediationDueOn,
+		CVSSVector: f.CVSSVector, CVSSScore: f.CVSSScore, RemediationDueDays: f.RemediationDueDays,
 		OriginTestCaseID:      f.OriginTestCaseID,
 		ExecutiveSummary:      f.ExecutiveSummary,
 		TechnicalDescription:  f.TechnicalDescription,
@@ -392,8 +402,8 @@ func (p findingPatch) applyTo(f store.Finding) store.FindingInput {
 	if p.CVSSScore != nil {
 		in.CVSSScore = p.CVSSScore
 	}
-	if p.RemediationDueOn != nil {
-		in.RemediationDueOn = p.RemediationDueOn
+	if p.RemediationDueDays != nil {
+		in.RemediationDueDays = p.RemediationDueDays
 	}
 	if p.OriginTestCaseID != nil {
 		in.OriginTestCaseID = p.OriginTestCaseID

@@ -70,6 +70,28 @@ func (s Severity) Less(other Severity) bool {
 	return s.Rank() < other.Rank()
 }
 
+// DefaultRemediationDueDays returns the number of days a finding of severity s is given to remediate
+// once delivered, counted from report release, when the pentester has not chosen a different window.
+// These are ordinary consultancy SLA windows, not a regulatory requirement; store.CreateFinding uses
+// this only when the caller supplies no explicit value, and the pentester can always override it,
+// per finding, before or after creation.
+func (s Severity) DefaultRemediationDueDays() int {
+	switch s {
+	case SeverityCritical:
+		return 7
+	case SeverityHigh:
+		return 15
+	case SeverityMedium:
+		return 30
+	case SeverityLow:
+		return 60
+	case SeverityInfo:
+		return 90
+	default:
+		return 30
+	}
+}
+
 // FindingClass answers "what kind of thing is this", independent of Severity. Vetor and score
 // CVSS are only meaningful for FindingClassVulnerability; see docs/prd.md section 4.1. Values
 // match the CHECK on finding.class in migrations/0001_init.sql.
