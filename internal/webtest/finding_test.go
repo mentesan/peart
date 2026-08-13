@@ -168,6 +168,68 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestFindingEditorCollapsibleContentFieldsExpandOnDemand is task 16.5's own required proof: the
+// three always-visible content fields render open textareas immediately, the other seven start
+// collapsed (no textarea in the DOM at all, only a toggle button), and expanding one to type into it
+// then collapsing it again does not lose the typed value -- the field is only ever hidden from the
+// DOM, never dropped from the form's own state.
+func TestFindingEditorCollapsibleContentFieldsExpandOnDemand(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const noteText = "Nota de defesa digitada pelo teste"
+	var alwaysVisibleCount, collapsedTextareaCount int
+	var textAfterCollapseAndReexpand string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="executive_summary"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(
+			'textarea[name="executive_summary"], textarea[name="technical_description"], textarea[name="recommendation"]'
+		).length`, &alwaysVisibleCount),
+		chromedp.Evaluate(`document.querySelector('textarea[name="defense_note"]') ? 1 : 0`, &collapsedTextareaCount),
+		// The seven collapsible fields render in CONTENT_FIELD_KEYS order past the first three, so the
+		// first .peart-finding-toggle-content-field button is always defense_note's.
+		chromedp.Click(".peart-finding-toggle-content-field", chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="defense_note"]`, chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`(() => {
+			const textarea = document.querySelector('textarea[name="defense_note"]');
+			textarea.value = %q;
+			textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`, noteText), nil),
+		// Collapse it again (same button, now showing "Collapse") and confirm the textarea leaves the
+		// DOM entirely -- this is the "não devem ocupar espaço" requirement, not just visually hidden.
+		chromedp.Click(".peart-finding-toggle-content-field", chromedp.ByQuery),
+		chromedp.WaitNotPresent(`textarea[name="defense_note"]`, chromedp.ByQuery),
+		// Expand it a third time: the typed value must still be there, proving _form kept it.
+		chromedp.Click(".peart-finding-toggle-content-field", chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="defense_note"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector('textarea[name="defense_note"]').value`, &textAfterCollapseAndReexpand),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if alwaysVisibleCount != 3 {
+		t.Errorf("always-visible textareas found = %d, want 3", alwaysVisibleCount)
+	}
+	if collapsedTextareaCount != 0 {
+		t.Error("defense_note's textarea is in the DOM before its toggle was ever clicked, want collapsed by default")
+	}
+	if textAfterCollapseAndReexpand != noteText {
+		t.Errorf("defense_note value after collapse and re-expand = %q, want %q", textAfterCollapseAndReexpand, noteText)
+	}
+	watcher.Assert(t)
+}
+
 // TestFindingEditorShowsHolderWhenLockedByAnotherUser is docs/ux-flows.md section 5's own
 // requirement: "a tela mostra quem e desde quando." The pentester demo user acquires the lock over
 // plain HTTP first (faster and just as real as a second browser tab, since the session cookie

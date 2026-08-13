@@ -31,6 +31,13 @@ export const CONTENT_FIELD_KEYS = [
   "presentation_notes",
 ];
 
+// Task 16.4's own feedback: ten open textareas at once made the edit form the "campos ocupando toda
+// a tela" complaint by itself. The first three of CONTENT_FIELD_KEYS -- the ones every finding needs
+// for a minimally usable report -- always render open; the rest render collapsed by default (a
+// button, not a textarea's worth of space) and expand on demand. This slices CONTENT_FIELD_KEYS
+// itself rather than naming the three again, so the two lists can never quietly drift apart.
+const ALWAYS_VISIBLE_CONTENT_FIELD_COUNT = 3;
+
 /**
  * PeartFindingEditor is task 8.7's page component: docs/ux-flows.md section 5's flow for a finding
  * that already exists, read-only until "Editar" acquires the edit lock. Three things the plan's own
@@ -67,6 +74,7 @@ export class PeartFindingEditor extends BaseElement {
     _finding: { state: true },
     _errorMessage: { state: true },
     _editing: { state: true },
+    _expandedContentFieldKeys: { state: true },
     _form: { state: true },
     _savedForm: { state: true },
     _saving: { state: true },
@@ -86,6 +94,8 @@ export class PeartFindingEditor extends BaseElement {
     this._finding = null;
     this._errorMessage = "";
     this._editing = false;
+    /** @type {Set<string>} */
+    this._expandedContentFieldKeys = new Set();
     /** @type {Record<string, unknown>} */
     this._form = {};
     /** @type {Record<string, unknown>} */
@@ -207,6 +217,7 @@ export class PeartFindingEditor extends BaseElement {
     this._form = this._formFromFinding();
     this._savedForm = { ...this._form };
     this._editing = true;
+    this._expandedContentFieldKeys = new Set();
     this._saveError = "";
     this._saveFieldErrors = [];
     this._startRenewal();
@@ -240,6 +251,17 @@ export class PeartFindingEditor extends BaseElement {
   /** @param {string} key @param {unknown} value */
   _setField(key, value) {
     this._form = { ...this._form, [key]: value };
+  }
+
+  /** @param {string} key */
+  _toggleContentField(key) {
+    const next = new Set(this._expandedContentFieldKeys);
+    if (next.has(key)) {
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    this._expandedContentFieldKeys = next;
   }
 
   /** @param {string} key */
@@ -419,7 +441,8 @@ export class PeartFindingEditor extends BaseElement {
             `
           : ""}
         ${this._renderInput("remediation_due_on", fields.remediation_due_on, { type: "date" })}
-        ${CONTENT_FIELD_KEYS.map((key) => this._renderTextarea(key, fields[key] ?? key))}
+        ${CONTENT_FIELD_KEYS.slice(0, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).map((key) => this._renderTextarea(key, fields[key] ?? key))}
+        ${CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).map((key) => this._renderCollapsibleField(key, fields[key] ?? key))}
       </form>
 
       <div class="peart-finding-actions">
@@ -464,14 +487,48 @@ export class PeartFindingEditor extends BaseElement {
     return html`
       <label class="peart-field peart-field--wide">
         <span>${label}</span>
-        <textarea
-          rows="4"
-          name=${key}
-          .value=${this._form[key] ?? ""}
-          @input=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
-        ></textarea>
-        ${this._fieldError(key) ? html`<span class="peart-field-error">${this._fieldError(key)}</span>` : ""}
+        ${this._renderTextareaControl(key)}
       </label>
+    `;
+  }
+
+  /** @param {string} key */
+  _renderTextareaControl(key) {
+    return html`
+      <textarea
+        rows="4"
+        name=${key}
+        .value=${this._form[key] ?? ""}
+        @input=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
+      ></textarea>
+      ${this._fieldError(key) ? html`<span class="peart-field-error">${this._fieldError(key)}</span>` : ""}
+    `;
+  }
+
+  /** A CONTENT_FIELD_KEYS entry past ALWAYS_VISIBLE_CONTENT_FIELD_COUNT: collapsed by default (a
+   * button, not an open textarea), expandable in place without losing the field's own value --
+   * _form already holds every content field regardless of what is currently rendered, so
+   * collapsing one never clears or omits it from the next save.
+   * @param {string} key @param {string} label */
+  _renderCollapsibleField(key, label) {
+    const expanded = this._expandedContentFieldKeys.has(key);
+    const hasContent = Boolean(this._form[key]);
+    return html`
+      <div class="peart-field peart-field--wide peart-finding-collapsible-field">
+        <button
+          type="button"
+          class="peart-button peart-button--secondary peart-finding-toggle-content-field"
+          aria-expanded=${expanded}
+          @click=${() => this._toggleContentField(key)}
+        >
+          <span>
+            ${label}
+            ${hasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+          </span>
+          <span>${expanded ? this.t("findingEditor.collapseFieldButton") : this.t("findingEditor.expandFieldButton")}</span>
+        </button>
+        ${expanded ? this._renderTextareaControl(key) : ""}
+      </div>
     `;
   }
 

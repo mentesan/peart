@@ -298,6 +298,34 @@
   font-size: var(--font-size-sm);
 }
 
+/* Task 16.5: the seven content fields past the three always-open ones (executive_summary,
+   technical_description, recommendation) collapse to one row -- a button, not a textarea's worth
+   of space -- until expanded. */
+.peart-finding-collapsible-field {
+  gap: 0;
+}
+
+.peart-finding-toggle-content-field {
+  width: 100%;
+  justify-content: space-between;
+  font-weight: 400;
+  text-align: left;
+}
+
+.peart-finding-collapsible-field-indicator {
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+
+.peart-finding-collapsible-field textarea {
+  margin-top: var(--space-2);
+}
+
 .peart-finding-actions {
   display: flex;
   gap: var(--space-3);
