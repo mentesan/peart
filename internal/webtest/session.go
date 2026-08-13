@@ -89,8 +89,10 @@ func sessionBridge(st *store.Store) httpapi.Middleware {
 			}
 
 			actor := httpapi.Actor{
-				UserID: account.ID,
-				Role:   account.Role,
+				UserID:      account.ID,
+				Role:        account.Role,
+				DisplayName: account.DisplayName,
+				Locale:      account.Locale,
 				IsEngagementMember: func(ctx context.Context, engagementID string) (bool, error) {
 					return st.IsEngagementMember(ctx, engagementID, account.ID)
 				},

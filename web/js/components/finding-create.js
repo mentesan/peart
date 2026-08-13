@@ -405,8 +405,8 @@ export class PeartFindingCreate extends BaseElement {
     const kinds = assetKindLabels();
     const testTypes = testTypeLabels();
     return html`
-      <form @submit=${this._submitAsset}>
-        <h4>${this.t("findingCreate.newAssetHeading")}</h4>
+      <form class="peart-finding-form" @submit=${this._submitAsset}>
+        <h4 class="peart-field--wide">${this.t("findingCreate.newAssetHeading")}</h4>
         <div class="peart-field">
           <label for="asset-name">${this.t("findingCreate.assetNameLabel")}</label>
           <input
@@ -454,19 +454,21 @@ export class PeartFindingCreate extends BaseElement {
             )}
           </select>
         </div>
-        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creatingAsset}>
-          ${this.t("findingCreate.createAssetButton")}
-        </button>
-        ${this._assets.length > 0
-          ? html`
-              <button
-                class="peart-button peart-button--secondary" type="button"
-                @click=${() => { this._showAssetForm = false; }}
-              >
-                ${this.t("common.dismiss")}
-              </button>
-            `
-          : ""}
+        <div class="peart-field--wide">
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creatingAsset}>
+            ${this.t("findingCreate.createAssetButton")}
+          </button>
+          ${this._assets.length > 0
+            ? html`
+                <button
+                  class="peart-button peart-button--secondary" type="button"
+                  @click=${() => { this._showAssetForm = false; }}
+                >
+                  ${this.t("common.dismiss")}
+                </button>
+              `
+            : ""}
+        </div>
       </form>
     `;
   }
@@ -496,12 +498,6 @@ export class PeartFindingCreate extends BaseElement {
               (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
             )}
           </select>
-          <button
-            class="peart-button peart-button--secondary" type="button"
-            @click=${() => { this._showAssetForm = true; }}
-          >
-            ${this.t("findingCreate.newAssetButton")}
-          </button>
         </div>
         <div class="peart-field">
           <label for="finding-severity">${this.t("field.severity")}</label>
@@ -559,22 +555,41 @@ export class PeartFindingCreate extends BaseElement {
               </div>
             `
           : ""}
-        <div class="peart-field--wide">
-          ${this._deleteError ? html`<p class="peart-setup-error">${this._deleteError}</p>` : ""}
-          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
-            ${this.t("findingCreate.createButton")}
-          </button>
-          ${this._draftFindingId
-            ? html`
-                <button
-                  class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
-                  ?disabled=${this._deletingDraft}
-                  @click=${this._cancelAndDeleteDraft}
-                >
-                  ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
-                </button>
-              `
-            : ""}
+        <div class="peart-field--wide peart-finding-create-actions">
+          <div>
+            ${this._deleteError ? html`<p class="peart-setup-error">${this._deleteError}</p>` : ""}
+            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
+              ${this.t("findingCreate.createButton")}
+            </button>
+            ${this._draftFindingId
+              ? html`
+                  <button
+                    class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
+                    ?disabled=${this._deletingDraft}
+                    @click=${this._cancelAndDeleteDraft}
+                  >
+                    ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
+                  </button>
+                `
+              : ""}
+          </div>
+          <div class="peart-field">
+            <label for="finding-new-asset-name">${this.t("findingCreate.newAssetButton")}</label>
+            <input
+              id="finding-new-asset-name" type="text"
+              placeholder=${this.t("findingCreate.newAssetNamePlaceholder")}
+              .value=${this._assetName}
+              @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
+              @keydown=${(/** @type {KeyboardEvent} */ e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                if (this._assetName.trim()) this._showAssetForm = true;
+              }}
+              @blur=${() => {
+                if (this._assetName.trim()) this._showAssetForm = true;
+              }}
+            >
+          </div>
         </div>
       </form>
     `;

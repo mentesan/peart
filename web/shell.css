@@ -18,8 +18,11 @@ body {
 .app-header {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-6);
+  gap: var(--space-3);
+  /* Condensed again in task 17.6, on top of task 14.6's own pass: --space-3, not --space-2 -- a
+     header this dense holds every day, not only a screenshot, still needs a comfortable click
+     target for the identity/sign-out row and the nav toggle, not just the tightest box that fits. */
+  padding: var(--space-3) var(--space-6);
   background: var(--color-brand);
   color: var(--color-text-on-brand);
 }
@@ -131,7 +134,7 @@ body {
   font-size: var(--font-size-lg);
   line-height: 1;
   cursor: pointer;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
 }
 
 .app-nav-toggle:hover,

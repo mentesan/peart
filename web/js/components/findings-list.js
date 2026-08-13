@@ -12,6 +12,15 @@ import "./finding-publish.js";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 
+// formatUpdatedAt condenses an RFC3339 instant ("2026-08-13T14:20:28Z") down to "2026-08-13 14:20":
+// task 17.7's own column-width pass only works if the longest cell in the "Updated at" column
+// actually is short. A plain slice, not Intl.DateTimeFormat: web/js/i18n.js exposes no raw locale
+// code today, only already-translated strings through t(), so there is nothing to format against
+// locale-aware -- and the ISO order reads unambiguously either way.
+function formatUpdatedAt(iso) {
+  return iso.slice(0, 16).replace("T", " ");
+}
+
 // Task 16.4: by default the table shows only the RECENT_LIMIT most recently updated findings, not
 // the whole (possibly long) list, with a button to expand into the ordinary cursor-paginated view.
 const RECENT_LIMIT = 5;
@@ -343,7 +352,17 @@ export class PeartFindingsList extends BaseElement {
     const publications = publicationLabels();
     const verifications = verificationLabels();
     return html`
-      <table class="peart-table">
+      <table class="peart-table peart-findings-table">
+        <colgroup>
+          <col class="peart-findings-col-actions">
+          <col class="peart-findings-col-id">
+          <col>
+          <col class="peart-findings-col-class">
+          <col class="peart-findings-col-severity">
+          <col class="peart-findings-col-state">
+          <col class="peart-findings-col-verification">
+          <col class="peart-findings-col-updated">
+        </colgroup>
         <thead>
           <tr>
             <th></th>
@@ -382,7 +401,7 @@ export class PeartFindingsList extends BaseElement {
                 <td><peart-severity-badge severity=${f.severity_adjusted ?? f.severity}></peart-severity-badge></td>
                 <td>${publications[f.publication_state] ?? f.publication_state}</td>
                 <td>${verifications[f.verification_status] ?? f.verification_status}</td>
-                <td>${f.updated_at}</td>
+                <td>${formatUpdatedAt(f.updated_at)}</td>
               </tr>
               ${this._editingIds.has(f.id)
                 ? html`

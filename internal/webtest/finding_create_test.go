@@ -86,3 +86,39 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 
 	watcher.Assert(t)
 }
+
+// TestNewAssetNameFieldOpensAssetFormOverBrowser is task 17.5's own required proof: the "New asset"
+// trigger, previously a button that looked enough like a text box to be mistaken for one, is now a
+// real text input living on the same row as "Create finding" (task 17.4) -- typing a name and
+// pressing Enter opens the (now condensed, one-row) asset creation form with that name already
+// carried over, no second trigger needed.
+func TestNewAssetNameFieldOpensAssetFormOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const assetName = "api.example.com"
+	var carriedName string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(`#finding-new-asset-name`, chromedp.ByQuery),
+		setInputValue(`#finding-new-asset-name`, assetName),
+		chromedp.Evaluate(`document.querySelector('#finding-new-asset-name')
+			.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`, nil),
+		chromedp.WaitVisible(`#asset-name`, chromedp.ByQuery),
+		chromedp.Value(`#asset-name`, &carriedName, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if carriedName != assetName {
+		t.Errorf("asset name field after opening the form = %q, want the typed name %q carried over", carriedName, assetName)
+	}
+	watcher.Assert(t)
+}

@@ -176,10 +176,10 @@ export class PeartLibraryList extends BaseElement {
     const classes = classLabels();
     const severities = severityLabels();
     return html`
-      <form @submit=${this._submitCreate}>
-        <h3>${this.t("library.createHeading")}</h3>
-        ${this._createError ? html`<p class="peart-setup-error">${this._createError}</p>` : ""}
-        <div class="peart-field">
+      <form class="peart-finding-form" @submit=${this._submitCreate}>
+        <h3 class="peart-field--wide">${this.t("library.createHeading")}</h3>
+        ${this._createError ? html`<p class="peart-setup-error peart-field--wide">${this._createError}</p>` : ""}
+        <div class="peart-field peart-field--wide">
           <label for="library-title">${this.t("field.title")}</label>
           <input
             id="library-title" name="title" type="text" required
@@ -269,9 +269,11 @@ export class PeartLibraryList extends BaseElement {
             }}
           ></textarea>
         </div>
-        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
-          ${this.t("library.createButton")}
-        </button>
+        <div class="peart-field--wide">
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
+            ${this.t("library.createButton")}
+          </button>
+        </div>
       </form>
     `;
   }
@@ -322,9 +324,9 @@ export class PeartLibraryList extends BaseElement {
     return html`
       <tr>
         <td colspan="5">
-          <form @submit=${(/** @type {SubmitEvent} */ ev) => this._submitEdit(ev, item)}>
-            ${this._editError ? html`<p class="peart-setup-error">${this._editError}</p>` : ""}
-            <div class="peart-field">
+          <form class="peart-finding-form" @submit=${(/** @type {SubmitEvent} */ ev) => this._submitEdit(ev, item)}>
+            ${this._editError ? html`<p class="peart-setup-error peart-field--wide">${this._editError}</p>` : ""}
+            <div class="peart-field peart-field--wide">
               <label>${this.t("field.title")}</label>
               <input name="title" type="text" required .value=${item.title}>
             </div>
@@ -368,15 +370,17 @@ export class PeartLibraryList extends BaseElement {
               <label>${this.t("field.exploitationSteps")}</label>
               <textarea name="exploitation_steps" .value=${item.exploitation_steps ?? ""}></textarea>
             </div>
-            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editSaving}>
-              ${this.t("common.save")}
-            </button>
-            <button
-              class="peart-button peart-button--secondary" type="button"
-              @click=${() => { this._editingId = ""; }}
-            >
-              ${this.t("common.dismiss")}
-            </button>
+            <div class="peart-field--wide">
+              <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editSaving}>
+                ${this.t("common.save")}
+              </button>
+              <button
+                class="peart-button peart-button--secondary" type="button"
+                @click=${() => { this._editingId = ""; }}
+              >
+                ${this.t("common.dismiss")}
+              </button>
+            </div>
           </form>
         </td>
       </tr>
