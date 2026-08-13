@@ -1200,6 +1200,13 @@ paths:
       tags: [frameworks]
       summary: List test cases of a framework
       parameters:
+        - name: include_inactive
+          in: query
+          description: |
+            Also returns test cases turned off through PATCH /test-cases/{id}'s own is_active
+            field. Defaults to false: a coverage picker or a finding's own origin test case
+            selector wants only what the framework currently offers.
+          schema: { type: boolean, default: false }
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -2697,6 +2704,7 @@ components:
           description: Stable identifier from the catalogue file.
         title: { type: string }
         description: { type: string }
+        is_active: { type: boolean }
 
     TestCaseCreate:
       type: object

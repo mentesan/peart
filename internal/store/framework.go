@@ -217,6 +217,7 @@ type TestCase struct {
 	Code         string
 	Title        string
 	Description  string
+	IsActive     bool
 }
 
 // Category is one row of test_case_category: a named grouping of test cases within a Framework.
@@ -232,12 +233,33 @@ type Category struct {
 // pagination shape ListCoverage uses, required for the same reason: ORDER BY has to agree with the
 // column the cursor compares against, or pagination silently skips or repeats rows. A caller wanting
 // display order (by category, then position) sorts client side; this only has to be stable.
-func (s *Store) ListTestCases(ctx context.Context, frameworkID, after string, limit int) (cases []TestCase, err error) {
+func (s *Store) ListTestCases(ctx context.Context, frameworkID, after string, limit int) ([]TestCase, error) {
+	return s.listTestCases(ctx, frameworkID, after, limit, true)
+}
+
+// ListTestCasesIncludingInactive is ListTestCases' own sibling with the is_active = 1 filter
+// dropped: reactivating a test case UpdateTestCase (task 15.7) turned off needs a way to see it
+// again in the first place, which ListTestCases alone can never offer once a test case is off. A
+// separate method, not a parameter threaded onto ListTestCases, so none of that method's own many
+// existing callers -- every one of them reading "the test cases a coverage picker or a finding's
+// origin selector should offer," never "everything, active or not" -- have to change at all.
+func (s *Store) ListTestCasesIncludingInactive(ctx context.Context, frameworkID, after string, limit int) ([]TestCase, error) {
+	return s.listTestCases(ctx, frameworkID, after, limit, false)
+}
+
+func (s *Store) listTestCases(ctx context.Context, frameworkID, after string, limit int, activeOnly bool) (cases []TestCase, err error) {
+	// activeFilter is one of two fixed, code-authored strings, never caller input -- the same
+	// pattern internal/store/finding.go's own listFindingIDs already uses for a sort expression
+	// selected by map lookup, not string concatenation of anything external.
+	activeFilter := ""
+	if activeOnly {
+		activeFilter = "AND tc.is_active = 1"
+	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT tc.id, tc.framework_id, tc.category_id, cat.name, tc.code, tc.title, tc.description
+		SELECT tc.id, tc.framework_id, tc.category_id, cat.name, tc.code, tc.title, tc.description, tc.is_active
 		FROM test_case tc
 		JOIN test_case_category cat ON cat.id = tc.category_id
-		WHERE tc.framework_id = ? AND tc.is_active = 1
+		WHERE tc.framework_id = ? `+activeFilter+`
 		  AND (? = '' OR tc.id > ?)
 		ORDER BY tc.id
 		LIMIT ?`,
@@ -252,7 +274,9 @@ func (s *Store) ListTestCases(ctx context.Context, frameworkID, after string, li
 
 	for rows.Next() {
 		var tc TestCase
-		if err := rows.Scan(&tc.ID, &tc.FrameworkID, &tc.CategoryID, &tc.CategoryName, &tc.Code, &tc.Title, &tc.Description); err != nil {
+		if err := rows.Scan(
+			&tc.ID, &tc.FrameworkID, &tc.CategoryID, &tc.CategoryName, &tc.Code, &tc.Title, &tc.Description, &tc.IsActive,
+		); err != nil {
 			return nil, fmt.Errorf("store: list test cases of framework %s: scan: %w", frameworkID, err)
 		}
 		cases = append(cases, tc)

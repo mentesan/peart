@@ -494,6 +494,7 @@ export async function collectAllPages(pager) {
  * @property {string} code Stable identifier from the catalogue file.
  * @property {string} title
  * @property {string} [description]
+ * @property {boolean} is_active
  */
 
 /**
@@ -1228,7 +1229,11 @@ export function exportFramework(frameworkId) {
 }
 
 /**
- * @param {string} frameworkId @param {{limit?: number}} [filters]
+ * include_inactive, false by default, also returns a test case turned off through
+ * updateTestCase's own is_active field -- a coverage picker or a finding's own origin test case
+ * selector wants only what the framework currently offers, so callers reaching for that leave it
+ * unset; the methodologies page's own reactivation UI is the one caller that sets it.
+ * @param {string} frameworkId @param {{limit?: number, include_inactive?: boolean}} [filters]
  * @returns {AsyncGenerator<TestCase[], void, void>}
  */
 export function listTestCases(frameworkId, filters) {

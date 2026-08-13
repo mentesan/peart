@@ -140,6 +140,37 @@ func TestListTestCasesExcludesInactiveAndDenormalisesCategoryName(t *testing.T) 
 	}
 }
 
+// TestListTestCasesIncludingInactiveReturnsBoth is the reactivation feature's own required proof:
+// a deactivated test case (UpdateTestCase, task 15.7) is invisible to ListTestCases forever after,
+// so reactivating it needs a way to see it again in the first place -- this is that way.
+func TestListTestCasesIncludingInactiveReturnsBoth(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	insertRawFramework(t, s, "fw1")
+	insertRawCategory(t, s, "cat1", "fw1")
+	insertRawTestCase(t, s, "tc1", "fw1", "cat1", true)
+	insertRawTestCase(t, s, "tc2", "fw1", "cat1", false)
+
+	cases, err := s.ListTestCasesIncludingInactive(ctx, "fw1", "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCasesIncludingInactive: %v", err)
+	}
+	if len(cases) != 2 {
+		t.Fatalf("ListTestCasesIncludingInactive = %+v, want both test cases", cases)
+	}
+	byID := map[string]TestCase{}
+	for _, tc := range cases {
+		byID[tc.ID] = tc
+	}
+	if !byID["tc1"].IsActive {
+		t.Error("tc1.IsActive = false, want true")
+	}
+	if byID["tc2"].IsActive {
+		t.Error("tc2.IsActive = true, want false")
+	}
+}
+
 func TestListTestCasesPaginatesByID(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

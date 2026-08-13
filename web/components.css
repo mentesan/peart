@@ -179,6 +179,10 @@
   border-left: 3px solid var(--color-severity-high);
 }
 
+.peart-row--inactive {
+  color: var(--color-text-muted);
+}
+
 /* Finding detail and editor (task 8.7). */
 
 .peart-finding-header {

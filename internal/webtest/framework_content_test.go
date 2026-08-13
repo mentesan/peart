@@ -182,6 +182,53 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (deactivate): %v", err)
 	}
 
+	// Once off, T1 is gone for good from the default view -- reactivating it needs the "Show
+	// inactive test cases" checkbox first, the only way this codebase offers to see it again.
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`.peart-framework-test-cases-row input[type="checkbox"]`, chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-framework-test-cases-row")?.textContent.includes("T1")`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (show inactive): %v", err)
+	}
+
+	var rowHTML string
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-framework-test-cases-row table tbody tr"))
+			.find((tr) => tr.textContent.includes("T1")).outerHTML`, &rowHTML),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read inactive row): %v", err)
+	}
+	if !strings.Contains(rowHTML, "inactive") {
+		t.Errorf("row for the deactivated test case = %s, want it marked inactive", rowHTML)
+	}
+
+	reactivateButtonExpr := `Array.from(
+		Array.from(document.querySelectorAll(".peart-framework-test-cases-row table tbody tr"))
+			.find((tr) => tr.textContent.includes("T1"))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === "Reactivate")`
+	// Scoped to the T1 row itself, not the whole .peart-framework-test-cases-row: the "Show
+	// inactive test cases" checkbox label in that same container also contains the substring
+	// "inactive", which made an earlier version of this check permanently false (a timeout, not a
+	// false pass) regardless of whether T1 itself was still marked inactive.
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(reactivateButtonExpr+".click()", nil),
+		chromedp.Poll(`!Array.from(document.querySelectorAll(".peart-framework-test-cases-row table tbody tr"))
+			.find((tr) => tr.textContent.includes("T1"))
+			?.textContent.includes("inactive")`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (reactivate): %v", err)
+	}
+
+	// Unchecking "Show inactive" and confirming T1 is back proves the reactivation reached the
+	// server, not only that the checkbox's own local state changed.
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`.peart-framework-test-cases-row input[type="checkbox"]`, chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-framework-test-cases-row")?.textContent.includes("T1")`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (hide inactive again): %v", err)
+	}
+
 	watcher.Assert(t)
 }
 

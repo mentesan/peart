@@ -527,12 +527,13 @@ type testCaseResponse struct {
 	Code         string `json:"code"`
 	Title        string `json:"title"`
 	Description  string `json:"description"`
+	IsActive     bool   `json:"is_active"`
 }
 
 func newTestCaseResponse(tc store.TestCase) testCaseResponse {
 	return testCaseResponse{
 		ID: tc.ID, FrameworkID: tc.FrameworkID, CategoryID: tc.CategoryID, CategoryName: tc.CategoryName,
-		Code: tc.Code, Title: tc.Title, Description: tc.Description,
+		Code: tc.Code, Title: tc.Title, Description: tc.Description, IsActive: tc.IsActive,
 	}
 }
 
@@ -540,6 +541,12 @@ func newTestCaseResponse(tc store.TestCase) testCaseResponse {
 // installation (ADR 0003), not engagement-scoped data, matching api/openapi.yaml's own route shape
 // (no engagementId in the path). requireRole alone is enough -- any authenticated actor may read the
 // installation's own catalogue.
+//
+// include_inactive=true (new) switches to store.ListTestCasesIncludingInactive: a deactivated test
+// case (PATCH /test-cases/{id}, task 15.7) is otherwise invisible forever, with no way to reactivate
+// one from the interface. Defaults to false -- every existing caller (the coverage matrix, a
+// finding's own origin test case picker) reads "the test cases this framework currently offers,"
+// never "everything, active or not," so the default stays exactly what it already was.
 func listTestCasesHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, prob, ok := requireRole(r); !ok {
@@ -557,7 +564,11 @@ func listTestCasesHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		cases, err := st.ListTestCases(r.Context(), frameworkID, after, limit+1)
+		list := st.ListTestCases
+		if q.Get("include_inactive") == "true" {
+			list = st.ListTestCasesIncludingInactive
+		}
+		cases, err := list(r.Context(), frameworkID, after, limit+1)
 		if err != nil {
 			WriteProblem(w, InternalError(r.Context(), err))
 			return

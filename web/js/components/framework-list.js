@@ -68,6 +68,7 @@ export class PeartFrameworkList extends BaseElement {
     _testCasesByFramework: { state: true },
     _testCasesLoadingIds: { state: true },
     _testCasesErrors: { state: true },
+    _showInactiveIds: { state: true },
     _editingId: { state: true },
     _editName: { state: true },
     _editDescription: { state: true },
@@ -118,6 +119,8 @@ export class PeartFrameworkList extends BaseElement {
     this._testCasesLoadingIds = new Set();
     /** @type {Map<string, string>} */
     this._testCasesErrors = new Map();
+    /** @type {Set<string>} */
+    this._showInactiveIds = new Set();
     this._editingId = "";
     this._editName = "";
     this._editDescription = "";
@@ -226,13 +229,38 @@ export class PeartFrameworkList extends BaseElement {
     await this._loadTestCases(frameworkId);
   }
 
-  /** Fetches (or re-fetches) frameworkId's own test cases and derives its category options from
-   * them -- see this file's own doc comment on why there is no dedicated list-categories call.
+  /** Toggles between the framework's own active-only test cases and every one, active or not
+   * (include_inactive=true), so a deactivated test case has somewhere to reappear and be
+   * reactivated at all -- otherwise permanent, since ListTestCases alone never surfaces it again.
+   * @param {string} frameworkId */
+  async _toggleShowInactive(frameworkId) {
+    this._showInactiveIds = this._showInactiveIds.has(frameworkId)
+      ? new Set([...this._showInactiveIds].filter((id) => id !== frameworkId))
+      : new Set([...this._showInactiveIds, frameworkId]);
+    await this._loadTestCases(frameworkId);
+  }
+
+  /** @param {import("../api.js").TestCase} tc @param {string} frameworkId */
+  async _reactivateTestCase(tc, frameworkId) {
+    this._testCasesErrors = new Map([...this._testCasesErrors].filter(([id]) => id !== frameworkId));
+    try {
+      await api.updateTestCase(tc.id, { title: tc.title, description: tc.description, is_active: true });
+      await this._loadTestCases(frameworkId);
+    } catch (err) {
+      const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
+    }
+  }
+
+  /** Fetches (or re-fetches) frameworkId's own test cases -- every one, active or not, when
+   * _showInactiveIds has it toggled on -- and derives its category options from them -- see this
+   * file's own doc comment on why there is no dedicated list-categories call.
    * @param {string} frameworkId */
   async _loadTestCases(frameworkId) {
     this._testCasesLoadingIds = new Set([...this._testCasesLoadingIds, frameworkId]);
     try {
-      const cases = await api.collectAllPages(api.listTestCases(frameworkId));
+      const filters = this._showInactiveIds.has(frameworkId) ? { include_inactive: true } : undefined;
+      const cases = await api.collectAllPages(api.listTestCases(frameworkId, filters));
       this._testCasesByFramework = new Map(this._testCasesByFramework).set(frameworkId, cases);
       /** @type {Map<string, string>} */
       const byId = new Map();
@@ -651,6 +679,18 @@ export class PeartFrameworkList extends BaseElement {
     return html`
       <tr class="peart-framework-test-cases-row">
         <td colspan=${this._isAdmin ? 5 : 4}>
+          ${canEditContent
+            ? html`
+                <label class="peart-filter-check">
+                  <input
+                    type="checkbox"
+                    .checked=${this._showInactiveIds.has(f.id)}
+                    @change=${() => this._toggleShowInactive(f.id)}
+                  >
+                  ${this.t("methodologies.showInactiveTestCasesLabel")}
+                </label>
+              `
+            : ""}
           ${this._testCasesLoadingIds.has(f.id)
             ? html`<p>${this.t("methodologies.testCasesLoading")}</p>`
             : this._testCasesErrors.has(f.id)
@@ -679,25 +719,36 @@ export class PeartFrameworkList extends BaseElement {
         <tbody>
           ${cases.map(
             (c) => html`
-              <tr>
+              <tr class=${c.is_active ? "" : "peart-row--inactive"}>
                 <td>${c.code}</td>
                 <td>${c.category_name}</td>
-                <td>${c.title}</td>
+                <td>${c.title}${c.is_active ? "" : ` (${this.t("methodologies.inactiveLabel")})`}</td>
                 ${canEditContent
                   ? html`
                       <td>
-                        <button
-                          class="peart-button peart-button--secondary" type="button"
-                          @click=${() => this._startEditTestCase(c)}
-                        >
-                          ${this.t("common.edit")}
-                        </button>
-                        <button
-                          class="peart-button peart-button--secondary" type="button"
-                          @click=${() => this._deactivateTestCase(c, f.id)}
-                        >
-                          ${this.t("methodologies.deactivateTestCaseButton")}
-                        </button>
+                        ${c.is_active
+                          ? html`
+                              <button
+                                class="peart-button peart-button--secondary" type="button"
+                                @click=${() => this._startEditTestCase(c)}
+                              >
+                                ${this.t("common.edit")}
+                              </button>
+                              <button
+                                class="peart-button peart-button--secondary" type="button"
+                                @click=${() => this._deactivateTestCase(c, f.id)}
+                              >
+                                ${this.t("methodologies.deactivateTestCaseButton")}
+                              </button>
+                            `
+                          : html`
+                              <button
+                                class="peart-button peart-button--secondary" type="button"
+                                @click=${() => this._reactivateTestCase(c, f.id)}
+                              >
+                                ${this.t("methodologies.reactivateTestCaseButton")}
+                              </button>
+                            `}
                       </td>
                     `
                   : ""}

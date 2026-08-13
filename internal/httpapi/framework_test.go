@@ -89,7 +89,7 @@ func TestFrameworkResponseFieldNames(t *testing.T) {
 func TestTestCaseResponseFieldNames(t *testing.T) {
 	resp := newTestCaseResponse(store.TestCase{
 		ID: "tc-1", FrameworkID: "fw-1", CategoryID: "cat-1", CategoryName: "Information Gathering",
-		Code: "WSTG-INFO-01", Title: "Conduct Search Engine Discovery", Description: "...",
+		Code: "WSTG-INFO-01", Title: "Conduct Search Engine Discovery", Description: "...", IsActive: true,
 	})
 	raw, err := json.Marshal(resp)
 	if err != nil {
@@ -99,10 +99,13 @@ func TestTestCaseResponseFieldNames(t *testing.T) {
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
-	for _, field := range []string{"id", "framework_id", "category_id", "category_name", "code", "title", "description"} {
+	for _, field := range []string{"id", "framework_id", "category_id", "category_name", "code", "title", "description", "is_active"} {
 		if _, ok := decoded[field]; !ok {
 			t.Errorf("response missing field %q: %s", field, raw)
 		}
+	}
+	if decoded["is_active"] != true {
+		t.Errorf("is_active = %v, want true", decoded["is_active"])
 	}
 	if decoded["category_name"] != "Information Gathering" {
 		t.Errorf("category_name = %v, want %q", decoded["category_name"], "Information Gathering")
@@ -168,6 +171,46 @@ func TestListTestCasesEmptyForUnknownFramework(t *testing.T) {
 	page := decodeBody[Page[testCaseResponse]](t, rec)
 	if len(page.Items) != 0 {
 		t.Fatalf("items = %+v, want none: an unknown framework has no test cases, not an error", page.Items)
+	}
+}
+
+// TestListTestCasesIncludeInactive proves the reactivation feature's own required HTTP-level path:
+// a deactivated test case is invisible by default (the same "coverage picker" contract every
+// existing caller of this route already relies on) and only appears with include_inactive=true.
+func TestListTestCasesIncludeInactive(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "include-inactive-family")
+	cases, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	if _, err := st.UpdateTestCase(context.Background(), cases[0].ID, store.TestCaseUpdateInput{
+		Title: cases[0].Title, Description: cases[0].Description, IsActive: false,
+	}); err != nil {
+		t.Fatalf("UpdateTestCase: %v", err)
+	}
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/frameworks/"+fw.ID+"/test-cases", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	page := decodeBody[Page[testCaseResponse]](t, rec)
+	if len(page.Items) != 0 {
+		t.Errorf("default listing = %+v, want the deactivated test case excluded", page.Items)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/frameworks/"+fw.ID+"/test-cases?include_inactive=true", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	page = decodeBody[Page[testCaseResponse]](t, rec)
+	if len(page.Items) != 1 {
+		t.Fatalf("include_inactive=true listing = %+v, want the one deactivated test case", page.Items)
+	}
+	if page.Items[0].IsActive {
+		t.Error("IsActive = true, want false")
 	}
 }
 
