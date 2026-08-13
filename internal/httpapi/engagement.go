@@ -43,7 +43,7 @@ func RegisterEngagementRoutes(r *Router, st *store.Store, evidenceRoot, renditio
 	r.HandleFunc("GET /engagements/{engagementId}/assets", Authenticated(), listAssetsHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/assets", AdminOnly(), createAssetHandler(st))
 	r.HandleFunc("PATCH /engagements/{engagementId}/assets/{assetId}", AdminOnly(), updateAssetHandler(st))
-	r.HandleFunc("DELETE /engagements/{engagementId}/assets/{assetId}", AdminOnly(), deleteAssetHandler(st))
+	r.HandleFunc("DELETE /engagements/{engagementId}/assets/{assetId}", AdminOnly(), deleteAssetHandler(st, evidenceRoot))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -69,8 +69,14 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return NotFound("no such resource")
 	case errors.Is(err, store.ErrClientHasEngagements):
 		return Conflict("client still has engagements")
-	case errors.Is(err, store.ErrAssetHasFindings):
-		return Conflict("asset still has findings")
+	case errors.Is(err, store.ErrAssetHasPublishedFindings):
+		return ValidationFailed("validation failed", []FieldError{
+			{Field: "assetId", Code: "has_published_findings", Message: "asset has published findings and cannot be deleted"},
+		})
+	case errors.Is(err, store.ErrAssetDeleteConfirmationRequired):
+		return ValidationFailed("validation failed", []FieldError{
+			{Field: "confirm", Code: "required", Message: "asset has findings; pass confirm=true to delete them together with the asset"},
+		})
 	case errors.Is(err, store.ErrReportNotReady):
 		return Conflict("report is not ready")
 	case errors.Is(err, store.ErrBuiltinReportProfile):
@@ -1064,7 +1070,13 @@ func updateAssetHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-func deleteAssetHandler(st *store.Store) http.HandlerFunc {
+// deleteAssetHandler is DELETE /engagements/{engagementId}/assets/{assetId}. ?confirm=true is the
+// caller's acknowledgement that the asset has findings, none of them published, that will be
+// deleted along with it -- store.DeleteAsset enforces the same three-way split
+// (store.ErrAssetHasPublishedFindings unconditionally refuses; store.ErrAssetDeleteConfirmationRequired
+// refuses only until this flag is set) regardless of what a client believes it already showed the
+// pentester, since the confirmation UI itself is not this route's job to trust.
+func deleteAssetHandler(st *store.Store, evidenceRoot string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, prob, ok := requireRole(r)
 		if !ok {
@@ -1078,7 +1090,8 @@ func deleteAssetHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if err := st.DeleteAsset(r.Context(), engagementID, assetID); err != nil {
+		confirm := r.URL.Query().Get("confirm") == "true"
+		if err := st.DeleteAsset(r.Context(), engagementID, assetID, confirm, evidenceRoot); err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}

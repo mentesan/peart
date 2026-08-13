@@ -8,7 +8,9 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
+	"github.com/mentesan/peart/internal/store"
 )
 
 // pasteScreenshotExpr synthesizes a small PNG via an off-screen canvas and dispatches it as a real
@@ -390,6 +392,67 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 	}
 	if !strings.Contains(afterToggleClass, "peart-evidence-list--column") {
 		t.Errorf("list class after toggling = %q, want it to include peart-evidence-list--column", afterToggleClass)
+	}
+	watcher.Assert(t)
+}
+
+// TestEvidenceThumbnailShowsInlineOverBrowser is Fase 18's own required proof for "a imagem nos
+// achados não está aparecendo inline, é preciso clicar em anotar para vê-la": once an image is
+// already attached, its thumbnail must render as part of the item list itself -- on the finding's
+// own edit page, and in the findings table's read-only "Expand" preview -- with no click on
+// "Annotate" needed to see it. A fresh engagement, so the expand preview shows exactly the one
+// finding this test set up, not app.Demo's own five.
+func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	engagement, err := app.Store.CreateEngagement(context.Background(), store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "Engajamento com miniatura de evidência",
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	asset, err := app.Store.CreateAsset(context.Background(), engagement.ID, store.AssetInput{
+		Name: "thumb.example.com", Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	finding, err := app.Store.CreateFinding(context.Background(), engagement.ID, store.FindingInput{
+		AssetID: asset.ID, Title: "Achado com evidência", Severity: domain.SeverityHigh,
+	}, &app.Demo.Admin.UserID)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
+		// Back to the item list, the same way a user closes the canvas without saving an annotation.
+		chromedp.Click(".peart-evidence-canvas-actions button.peart-button--secondary", chromedp.ByQuery),
+		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
+		// No click on .peart-evidence-annotate anywhere above this line: the thumbnail must already
+		// be part of the list render itself.
+		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
+
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
+		chromedp.WaitVisible(".peart-findings-toggle-expand", chromedp.ByQuery),
+		chromedp.Click(".peart-findings-toggle-expand", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
 	}
 	watcher.Assert(t)
 }

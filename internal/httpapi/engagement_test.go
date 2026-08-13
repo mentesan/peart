@@ -633,6 +633,60 @@ func TestAssetCreateListUpdateDelete(t *testing.T) {
 	}
 }
 
+// TestDeleteAssetRequiresConfirmationWithDraftFindings walks the HTTP shape of DeleteAsset's
+// middle outcome: a draft finding on the asset blocks the delete with a 422 naming "confirm" until
+// the caller passes ?confirm=true, at which point the asset and the draft finding are both gone.
+func TestDeleteAssetRequiresConfirmationWithDraftFindings(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	mustCreateTestFinding(t, st, e.ID, a.ID)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodDelete, "/engagements/"+e.ID+"/assets/"+a.ID, &admin, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status without confirm = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	prob := decodeBody[Problem](t, rec)
+	if len(prob.Errors) != 1 || prob.Errors[0].Field != "confirm" {
+		t.Fatalf("Errors = %+v, want one FieldError on confirm", prob.Errors)
+	}
+
+	rec = doRequest(t, mux, http.MethodDelete, "/engagements/"+e.ID+"/assets/"+a.ID+"?confirm=true", &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status with confirm = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestDeleteAssetRefusedWithPublishedFindings checks that a published finding blocks the delete
+// unconditionally, with a 422 naming "assetId" -- confirm=true cannot override it.
+func TestDeleteAssetRefusedWithPublishedFindings(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+	if rec := doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil); rec.Code != http.StatusOK {
+		t.Fatalf("publish status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodDelete, "/engagements/"+e.ID+"/assets/"+a.ID+"?confirm=true", &admin, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	prob := decodeBody[Problem](t, rec)
+	if len(prob.Errors) != 1 || prob.Errors[0].Field != "assetId" {
+		t.Fatalf("Errors = %+v, want one FieldError on assetId", prob.Errors)
+	}
+}
+
 // TestListAssetsNonMemberGetsNotFoundNotForbidden extends the engagement-level negation-by-default
 // property to assets: listing the assets of an engagement the pentester is not linked to must read
 // exactly like listing the assets of an engagement that does not exist.

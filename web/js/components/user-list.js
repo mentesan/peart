@@ -306,9 +306,9 @@ export class PeartUserList extends BaseElement {
     const adminLabel = this.t("userList.roleAdmin");
     const isClient = this._kind === "client";
     return html`
-      <form @submit=${this._submitInvite}>
-        <h3>${this.t("userList.inviteHeading")}</h3>
-        ${this._inviteError ? html`<p class="peart-setup-error">${this._inviteError}</p>` : ""}
+      <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitInvite}>
+        <h3 class="peart-field--wide">${this.t("userList.inviteHeading")}</h3>
+        ${this._inviteError ? html`<p class="peart-setup-error peart-field--wide">${this._inviteError}</p>` : ""}
         <div class="peart-field">
           <label for="user-kind">${this.t("userList.kindLabel")}</label>
           <select
@@ -338,9 +338,12 @@ export class PeartUserList extends BaseElement {
           >
         </div>
         ${isClient ? this._renderClientPicker() : this._renderRolePicker(pentesterLabel, adminLabel)}
-        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._inviting}>
-          ${this.t("userList.inviteButton")}
-        </button>
+        <div class="peart-field">
+          <label>&nbsp;</label>
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._inviting}>
+            ${this.t("userList.inviteButton")}
+          </button>
+        </div>
       </form>
     `;
   }

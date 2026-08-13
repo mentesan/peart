@@ -970,11 +970,22 @@ paths:
     delete:
       tags: [engagements]
       summary: Delete an asset
-      description: Refused while the asset still has findings, which would be orphaned by the cascade.
+      description: |
+        No finding referencing the asset: deleted immediately, confirm is ignored.
+        Every finding referencing it still a draft: refused (422, field confirm) unless confirm=true,
+        in which case the asset and every one of those draft findings are deleted together.
+        Any finding referencing it published: refused (422, field assetId) unconditionally --
+        confirm cannot override this one, since it would orphan an immutable finding_revision.
+      parameters:
+        - name: confirm
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+          description: Required to cascade-delete an asset that still has draft findings.
       responses:
         "204": { description: Deleted }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /engagements/{engagementId}/frameworks:
     parameters:

@@ -196,24 +196,27 @@
   border-left: 3px solid var(--color-severity-high);
 }
 
-/* The findings table's own fixed-width columns (task 17.7): every column but Title (the one <col>
-   with no width of its own, and so the one that absorbs whatever space the fixed columns do not
-   claim) is a short, bounded value -- an id, a badge, a handful of enum words, a timestamp --
-   pinning them narrow is what actually gives Title more room, not just tighter cell padding. Scoped
-   to .peart-findings-table specifically, not the shared .peart-table base rule every other table in
-   this codebase (client list, user list, coverage matrix...) also uses: table-layout: fixed with no
-   matching <colgroup> would visually break any of those instead of helping them.
+/* The findings table's own fixed-width columns (task 17.7, widened again in task 18.2): every
+   column but Title (the one <col> with no width of its own, and so the one that absorbs whatever
+   space the fixed columns do not claim) is a short, bounded value -- an id, a badge, a handful of
+   enum words, a timestamp -- pinning them narrow is what actually gives Title more room, not just
+   tighter cell padding. Sized against the pt-BR catalogue's own words, not the English ones: task
+   17.7's own first pass sized these against English text ("Vulnerability", "Expand"/"Edit"), which
+   wrapped once tested against pt-BR's longer equivalents ("Vulnerabilidade", "Expandir"/"Editar").
+   Scoped to .peart-findings-table specifically, not the shared .peart-table base rule every other
+   table in this codebase (client list, user list, coverage matrix...) also uses: table-layout:
+   fixed with no matching <colgroup> would visually break any of those instead of helping them.
 */
 .peart-findings-table {
   table-layout: fixed;
 }
 
-.peart-findings-col-actions { width: 9rem; }
+.peart-findings-col-actions { width: 11rem; }
 .peart-findings-col-id { width: 7.5rem; }
-.peart-findings-col-class { width: 6.5rem; }
+.peart-findings-col-class { width: 9rem; }
 .peart-findings-col-severity { width: 7.5rem; }
-.peart-findings-col-state { width: 5.5rem; }
-.peart-findings-col-verification { width: 6rem; }
+.peart-findings-col-state { width: 6.5rem; }
+.peart-findings-col-verification { width: 6.5rem; }
 .peart-findings-col-updated { width: 8.5rem; }
 
 .peart-findings-table td {
@@ -296,6 +299,16 @@
   margin-bottom: var(--space-4);
 }
 
+/* Fase 18's own fix for "um pouco estranho a listagem direta sem separação": Clients and Users
+   each show a creation form immediately above their own table, with nothing marking where one ends
+   and the other begins. The same border-and-padding shape .peart-finding-publish already uses to
+   separate two stacked sections, just on the opposite edge -- this is the section above the
+   boundary, not below it. */
+.peart-admin-create-form {
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
 .peart-field {
   display: flex;
   flex-direction: column;
@@ -316,6 +329,21 @@
   justify-content: space-between;
   align-items: flex-end;
   gap: var(--space-4);
+}
+
+/* Fase 18's own fix for "novo ativo esconde o formulário de achado": adding a second or later
+   asset now opens right below the "New asset" field instead of replacing the finding form, staying
+   in that field's own right-aligned column of .peart-finding-create-actions. */
+.peart-finding-inline-asset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
 }
 
 .peart-field input,
@@ -492,6 +520,42 @@
 .peart-evidence-annotated-badge {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
+}
+
+/* Task 18.3: an actual preview, not just a filename -- seeing the screenshot used to require
+   clicking "Annotate" first, which opens the full canvas editor, a heavier action than "look at
+   what was pasted." Clicking the thumbnail still opens that same editor; this only changes what is
+   visible before that click. */
+.peart-evidence-thumb {
+  cursor: pointer;
+  border-radius: var(--radius);
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+}
+
+.peart-evidence-list--row .peart-evidence-thumb {
+  width: 100%;
+  max-height: 10rem;
+}
+
+/* Stacked layout keeps each item a horizontal row (the base .peart-evidence-item rule): the
+   thumbnail sits as a small square before the filename, not full width above it. */
+.peart-evidence-list:not(.peart-evidence-list--row) .peart-evidence-thumb {
+  width: 3rem;
+  height: 3rem;
+  flex-shrink: 0;
+}
+
+.peart-evidence-item-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.peart-evidence-item-actions {
+  display: flex;
+  gap: var(--space-2);
 }
 
 .peart-evidence-canvas-wrap {

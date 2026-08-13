@@ -183,9 +183,13 @@ export class PeartFindingCreate extends BaseElement {
     }
   }
 
-  /** @param {SubmitEvent} event */
+  /** Doubles as a form submit handler (the zero-asset bootstrapping form, _renderAssetForm) and a
+   * plain button click handler (the inline "add another asset" panel next to the finding form,
+   * _renderInlineAssetFields) -- event is only ever a SubmitEvent in the first case, where
+   * preventDefault stops the page from navigating.
+   * @param {SubmitEvent} [event] */
   async _submitAsset(event) {
-    event.preventDefault();
+    event?.preventDefault();
     this._error = "";
     this._creatingAsset = true;
     try {
@@ -377,7 +381,7 @@ export class PeartFindingCreate extends BaseElement {
       <div>
         <h3>${this.t("findingCreate.heading")}</h3>
         ${this._error ? html`<p class="peart-setup-error">${this._error}</p>` : ""}
-        ${this._showAssetForm ? this._renderAssetForm() : this._renderFindingForm()}
+        ${this._showAssetForm && this._assets.length === 0 ? this._renderAssetForm() : this._renderFindingForm()}
       </div>
     `;
   }
@@ -401,75 +405,106 @@ export class PeartFindingCreate extends BaseElement {
     `;
   }
 
-  _renderAssetForm() {
+  /** The fields shared by the zero-asset bootstrapping form (_renderAssetForm, its own <form>) and
+   * the inline "add another asset" panel (_renderInlineAssetFields, nested inside the finding
+   * form's own <form> instead -- HTML forbids a nested <form>, which is why that path never gets
+   * one of its own). */
+  _renderAssetFormFields() {
     const kinds = assetKindLabels();
     const testTypes = testTypeLabels();
     return html`
+      <div class="peart-field">
+        <label for="asset-name">${this.t("findingCreate.assetNameLabel")}</label>
+        <input
+          id="asset-name" name="name" type="text" required
+          .value=${this._assetName}
+          @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
+        >
+      </div>
+      <div class="peart-field">
+        <label for="asset-kind">${this.t("findingCreate.assetKindLabel")}</label>
+        <select
+          id="asset-kind" name="kind"
+          @change=${(/** @type {Event} */ e) => {
+            this._assetKind = /** @type {HTMLSelectElement} */ (e.target).value;
+          }}
+        >
+          ${Object.entries(kinds).map(([value, label]) => this._renderEnumOption(value, label, this._assetKind))}
+        </select>
+      </div>
+      ${this._assetKind === "other"
+        ? html`
+            <div class="peart-field">
+              <label for="asset-kind-other">${this.t("findingCreate.assetKindOtherLabel")}</label>
+              <input
+                id="asset-kind-other" name="kind_other" type="text" required
+                .value=${this._assetKindOther}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._assetKindOther = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+            </div>
+          `
+        : ""}
+      <div class="peart-field">
+        <label for="asset-test-type">${this.t("field.testType")}</label>
+        <select
+          id="asset-test-type" name="test_type"
+          @change=${(/** @type {Event} */ e) => {
+            this._assetTestType = /** @type {HTMLSelectElement} */ (e.target).value;
+          }}
+        >
+          <option value="" ?selected=${this._assetTestType === ""}>${this.t("common.allMasculine")}</option>
+          ${Object.entries(testTypes).map(
+            ([value, label]) => this._renderEnumOption(value, label, this._assetTestType),
+          )}
+        </select>
+      </div>
+    `;
+  }
+
+  /** Zero-asset bootstrapping only (_loadFormData sets _showAssetForm when the engagement has none
+   * yet): the finding form has no asset to pick from in that state, so this is the only thing on
+   * the page, in its own <form>. */
+  _renderAssetForm() {
+    return html`
       <form class="peart-finding-form" @submit=${this._submitAsset}>
         <h4 class="peart-field--wide">${this.t("findingCreate.newAssetHeading")}</h4>
-        <div class="peart-field">
-          <label for="asset-name">${this.t("findingCreate.assetNameLabel")}</label>
-          <input
-            id="asset-name" name="name" type="text" required
-            .value=${this._assetName}
-            @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
-          >
-        </div>
-        <div class="peart-field">
-          <label for="asset-kind">${this.t("findingCreate.assetKindLabel")}</label>
-          <select
-            id="asset-kind" name="kind"
-            @change=${(/** @type {Event} */ e) => {
-              this._assetKind = /** @type {HTMLSelectElement} */ (e.target).value;
-            }}
-          >
-            ${Object.entries(kinds).map(([value, label]) => this._renderEnumOption(value, label, this._assetKind))}
-          </select>
-        </div>
-        ${this._assetKind === "other"
-          ? html`
-              <div class="peart-field">
-                <label for="asset-kind-other">${this.t("findingCreate.assetKindOtherLabel")}</label>
-                <input
-                  id="asset-kind-other" name="kind_other" type="text" required
-                  .value=${this._assetKindOther}
-                  @input=${(/** @type {InputEvent} */ e) => {
-                    this._assetKindOther = /** @type {HTMLInputElement} */ (e.target).value;
-                  }}
-                >
-              </div>
-            `
-          : ""}
-        <div class="peart-field">
-          <label for="asset-test-type">${this.t("field.testType")}</label>
-          <select
-            id="asset-test-type" name="test_type"
-            @change=${(/** @type {Event} */ e) => {
-              this._assetTestType = /** @type {HTMLSelectElement} */ (e.target).value;
-            }}
-          >
-            <option value="" ?selected=${this._assetTestType === ""}>${this.t("common.allMasculine")}</option>
-            ${Object.entries(testTypes).map(
-              ([value, label]) => this._renderEnumOption(value, label, this._assetTestType),
-            )}
-          </select>
-        </div>
+        ${this._renderAssetFormFields()}
         <div class="peart-field--wide">
           <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creatingAsset}>
             ${this.t("findingCreate.createAssetButton")}
           </button>
-          ${this._assets.length > 0
-            ? html`
-                <button
-                  class="peart-button peart-button--secondary" type="button"
-                  @click=${() => { this._showAssetForm = false; }}
-                >
-                  ${this.t("common.dismiss")}
-                </button>
-              `
-            : ""}
         </div>
       </form>
+    `;
+  }
+
+  /** Adding a second or later asset: unlike the zero-asset case, the finding form already has
+   * somewhere useful to send the pentester, so it stays fully visible and this renders inline,
+   * right below the "New asset" name field that triggers it -- never replacing the finding form the
+   * way _renderAssetForm's own full-page swap used to. type="button", not type="submit": this lives
+   * inside the finding form's own <form>, and HTML has no nested <form>. */
+  _renderInlineAssetFields() {
+    return html`
+      <div class="peart-finding-inline-asset">
+        ${this._renderAssetFormFields()}
+        <div>
+          <button
+            class="peart-button peart-button--primary" type="button"
+            ?disabled=${this._creatingAsset}
+            @click=${() => this._submitAsset()}
+          >
+            ${this.t("findingCreate.createAssetButton")}
+          </button>
+          <button
+            class="peart-button peart-button--secondary" type="button"
+            @click=${() => { this._showAssetForm = false; }}
+          >
+            ${this.t("common.dismiss")}
+          </button>
+        </div>
+      </div>
     `;
   }
 
@@ -579,6 +614,7 @@ export class PeartFindingCreate extends BaseElement {
               id="finding-new-asset-name" type="text"
               placeholder=${this.t("findingCreate.newAssetNamePlaceholder")}
               .value=${this._assetName}
+              ?readonly=${this._showAssetForm}
               @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
               @keydown=${(/** @type {KeyboardEvent} */ e) => {
                 if (e.key !== "Enter") return;
@@ -589,6 +625,7 @@ export class PeartFindingCreate extends BaseElement {
                 if (this._assetName.trim()) this._showAssetForm = true;
               }}
             >
+            ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
           </div>
         </div>
       </form>

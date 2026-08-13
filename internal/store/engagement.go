@@ -919,12 +919,24 @@ type AssetInput struct {
 	Position  int
 }
 
-// ErrAssetHasFindings means DeleteAsset was refused because at least one Finding still references
-// the asset. Unlike client.id -> engagement.client_id, asset.id -> finding.asset_id is declared ON
-// DELETE CASCADE, not RESTRICT, because engagement purge needs the cascade to reach findings too;
-// deleting a single asset on its own is the case that must not silently take its findings with it,
-// so this check runs in application code instead of relying on the schema to refuse it.
-var ErrAssetHasFindings = errors.New("store: asset has findings")
+// ErrAssetHasPublishedFindings means DeleteAsset was refused outright because at least one Finding
+// referencing the asset has been published (finding.published_revision_id IS NOT NULL) -- the exact
+// same test DeleteFinding's own ErrFindingPublished already uses, applied here per finding of the
+// asset instead of to one finding directly. Unlike client.id -> engagement.client_id, asset.id ->
+// finding.asset_id is declared ON DELETE CASCADE, not RESTRICT, because engagement purge needs the
+// cascade to reach findings too; deleting a single asset on its own is the case that must not
+// silently take a published finding's own revision history down with it, so this check runs in
+// application code instead of relying on the schema to refuse it. There is no confirmation that
+// overrides this one, unlike ErrAssetDeleteConfirmationRequired below: a published finding is not
+// this asset's alone to discard.
+var ErrAssetHasPublishedFindings = errors.New("store: asset has published findings")
+
+// ErrAssetDeleteConfirmationRequired means the asset has at least one Finding, none of them
+// published, and DeleteAsset was called with confirmCascade false. Calling it again with
+// confirmCascade true deletes the asset and every one of those draft findings together, in the same
+// transaction -- the cascade docs/data-model.md section 7 already documents for "Excluir Achado"
+// applies transitively once the finding rows themselves go.
+var ErrAssetDeleteConfirmationRequired = errors.New("store: asset has findings and requires confirmation to delete")
 
 // CreateAsset inserts a new Asset scoped to engagementID. It returns ErrNotFound if engagementID
 // does not name an existing Engagement.
@@ -1046,22 +1058,81 @@ func (s *Store) UpdateAsset(ctx context.Context, engagementID, assetID string, i
 	return s.GetAsset(ctx, engagementID, assetID)
 }
 
-// DeleteAsset removes the Asset identified by assetID, scoped to engagementID. It is refused with
-// ErrAssetHasFindings while any Finding still references the asset, checked and enforced here
-// because, unlike client -> engagement, the schema's own foreign key (ON DELETE CASCADE) would
-// otherwise let the delete silently take every one of the asset's findings down with it.
-func (s *Store) DeleteAsset(ctx context.Context, engagementID, assetID string) error {
+// DeleteAsset removes the Asset identified by assetID, scoped to engagementID, together with any
+// Finding referencing it that has never been published -- and everything ON DELETE CASCADE already
+// ties to each of those, the same reach DeleteFinding's own doc comment describes (evidence,
+// annotations, mappings, retests, the edit lock, coverage rows). Three outcomes, mirroring exactly
+// what the caller asked this task to guarantee:
+//
+//   - No finding references the asset at all: deleted immediately, confirmCascade is ignored.
+//   - Every finding referencing it is still a draft (published_revision_id IS NULL): refused with
+//     ErrAssetDeleteConfirmationRequired unless confirmCascade is true, in which case the asset and
+//     every one of those draft findings are deleted together, in this same transaction.
+//   - At least one finding referencing it has been published: refused with
+//     ErrAssetHasPublishedFindings, unconditionally -- confirmCascade cannot override this one.
+//
+// A caller deciding which of the three to show before ever calling this (listing the asset's own
+// findings first, e.g. GET /engagements/{id}/findings?asset_id=...) is a UX nicety this function
+// does not depend on: the same three outcomes are enforced here regardless, the one place a client
+// cannot talk it out of.
+//
+// Evidence's own encrypted files on disk are not part of the schema cascade -- SQLite has no idea
+// evidenceRoot exists -- so this collects every draft finding's evidence storage_path first, deletes
+// every row inside the transaction, and only removes each file after the transaction commits, the
+// same asymmetry DeleteFinding and DeleteEvidence already accept for the same reason: a file removed
+// before a commit that then rolled back would be unrecoverable, while a file removed after a
+// successful commit that fails to delete is merely an orphan on disk.
+func (s *Store) DeleteAsset(ctx context.Context, engagementID, assetID string, confirmCascade bool, evidenceRoot string) error {
+	var files []string
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		if _, err := scanAsset(ctx, tx, engagementID, assetID); err != nil {
 			return err
 		}
 
-		var findingCount int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM finding WHERE asset_id = ?`, assetID).Scan(&findingCount); err != nil {
-			return fmt.Errorf("count findings of asset %s: %w", assetID, err)
+		rows, err := tx.QueryContext(ctx, `SELECT id, published_revision_id FROM finding WHERE asset_id = ?`, assetID)
+		if err != nil {
+			return fmt.Errorf("list findings of asset %s: %w", assetID, err)
 		}
-		if findingCount > 0 {
-			return ErrAssetHasFindings
+		var draftFindingIDs []string
+		var hasPublished bool
+		for rows.Next() {
+			var id string
+			var publishedRevisionID sql.NullString
+			if err := rows.Scan(&id, &publishedRevisionID); err != nil {
+				return errors.Join(fmt.Errorf("scan findings of asset %s: %w", assetID, err), rows.Close())
+			}
+			if publishedRevisionID.Valid {
+				hasPublished = true
+			} else {
+				draftFindingIDs = append(draftFindingIDs, id)
+			}
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return fmt.Errorf("list findings of asset %s: %w", assetID, err)
+		}
+
+		if hasPublished {
+			return ErrAssetHasPublishedFindings
+		}
+		if len(draftFindingIDs) > 0 && !confirmCascade {
+			return ErrAssetDeleteConfirmationRequired
+		}
+
+		for _, findingID := range draftFindingIDs {
+			evRows, err := tx.QueryContext(ctx, `SELECT storage_path FROM evidence WHERE finding_id = ?`, findingID)
+			if err != nil {
+				return fmt.Errorf("list evidence of finding %s: %w", findingID, err)
+			}
+			for evRows.Next() {
+				var path string
+				if err := evRows.Scan(&path); err != nil {
+					return errors.Join(fmt.Errorf("scan evidence of finding %s: %w", findingID, err), evRows.Close())
+				}
+				files = append(files, path)
+			}
+			if err := errors.Join(evRows.Err(), evRows.Close()); err != nil {
+				return fmt.Errorf("list evidence of finding %s: %w", findingID, err)
+			}
 		}
 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM asset WHERE id = ?`, assetID); err != nil {
@@ -1071,6 +1142,12 @@ func (s *Store) DeleteAsset(ctx context.Context, engagementID, assetID string) e
 	})
 	if err != nil {
 		return fmt.Errorf("store: delete asset %s in engagement %s: %w", assetID, engagementID, err)
+	}
+
+	for _, path := range files {
+		if rmErr := os.Remove(evidenceFilePath(evidenceRoot, path)); rmErr != nil && !os.IsNotExist(rmErr) {
+			return fmt.Errorf("store: delete asset %s in engagement %s: remove evidence file: %w", assetID, engagementID, rmErr)
+		}
 	}
 	return nil
 }

@@ -122,3 +122,56 @@ func TestNewAssetNameFieldOpensAssetFormOverBrowser(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// TestNewAssetFormDoesNotHideFindingFormOverBrowser is Fase 18's own required proof for "ao
+// adicionar um novo ativo, ele encolhe/esconde o formulário de novo achado": opening the inline
+// "New asset" panel from an engagement that already has one (app.Demo.EngagementID does) must leave
+// the finding form -- and whatever the pentester already typed into it -- fully in place, and the
+// asset just created must show up in that same form's own asset picker afterwards.
+func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const findingTitle = "Path traversal no upload de arquivos"
+	const assetName = "files.example.com"
+	var titleWhileAssetFormOpen string
+	var assetOptions string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
+		setInputValue(`#finding-title`, findingTitle),
+
+		setInputValue(`#finding-new-asset-name`, assetName),
+		chromedp.Evaluate(`document.querySelector('#finding-new-asset-name')
+			.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`, nil),
+		chromedp.WaitVisible(`.peart-finding-inline-asset #asset-name`, chromedp.ByQuery),
+
+		// The finding form -- title included, still carrying what was typed above -- must still be on
+		// the page, not replaced by the asset panel the way it used to be.
+		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
+		chromedp.Value(`#finding-title`, &titleWhileAssetFormOpen, chromedp.ByQuery),
+
+		chromedp.Click(`.peart-finding-inline-asset button[type="button"].peart-button--primary`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`.peart-finding-inline-asset`, chromedp.ByQuery),
+		chromedp.Poll(elementContainsTextExpr("select#finding-asset", assetName), nil),
+		chromedp.Evaluate(`document.querySelector("#finding-asset").outerHTML`, &assetOptions),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if titleWhileAssetFormOpen != findingTitle {
+		t.Errorf("finding title while the asset panel was open = %q, want %q still there", titleWhileAssetFormOpen, findingTitle)
+	}
+	if !strings.Contains(assetOptions, assetName) {
+		t.Errorf("asset picker after creating %q = %s, want it listed", assetName, assetOptions)
+	}
+	watcher.Assert(t)
+}

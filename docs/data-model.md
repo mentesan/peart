@@ -278,12 +278,20 @@ Comportamento verificado contra o schema:
 | Excluir Cliente com engajamento vivo | Recusado (`RESTRICT`) |
 | Excluir revisão publicada isoladamente | Recusado (`RESTRICT` a partir de `finding`) |
 | Excluir Achado | Cascata para revisões, retestes, evidências, mapeamentos, passos de cadeia e exceções de perfil |
+| Excluir Ativo sem achado | Excluído imediatamente |
+| Excluir Ativo só com achados em rascunho | Recusado sem `confirm=true`; com confirmação, cascata para o ativo e cada achado em rascunho |
+| Excluir Ativo com algum achado publicado | Recusado, sempre — `confirm` não sobrepõe |
 | Excluir Engajamento | Cascata para toda a árvore de conteúdo |
 | Excluir usuário | Recusado (`RESTRICT`). Contas são desativadas, nunca excluídas, para preservar autoria |
 
 A referência circular entre `finding.published_revision_id` e `finding_revision.finding_id` está
 correta: ao excluir o achado, a cascata remove as revisões e o `RESTRICT` não bloqueia, porque a
 linha que referencia está saindo na mesma operação. Isso foi verificado; não é suposição.
+
+`asset.id -> finding.asset_id` é `ON DELETE CASCADE` no schema, não `RESTRICT`: nada em nível de
+banco impede excluir um ativo com achados. A garantia real é aplicada em `Store.DeleteAsset`
+(`internal/store/engagement.go`), fora do schema, pela mesma razão do CLAUDE.md invariante 1 —
+achado publicado é a evidência entregue ao cliente, e a cascata sozinha a apagaria em silêncio.
 
 **Expurgo** é mais do que a cascata. Remove a árvore do engajamento, apaga os arquivos de evidência,
 renditions e relatórios em disco, e **destrói a chave do engajamento** limpando `data_key_enc` e

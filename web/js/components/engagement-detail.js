@@ -193,15 +193,52 @@ export class PeartEngagementDetail extends BaseElement {
     }
   }
 
-  /** @param {import("../api.js").Asset} asset */
+  /**
+   * The three outcomes this asks the user to confirm mirror exactly what store.DeleteAsset itself
+   * enforces (internal/store/engagement.go): the findings fetched here only decide which prompt to
+   * show, never whether the delete is allowed -- that check runs again, authoritatively, on the
+   * server, so a finding published in the gap between this fetch and the click still refuses there.
+   * @param {import("../api.js").Asset} asset
+   */
   async _deleteAsset(asset) {
-    if (!window.confirm(this.t("engagementEdit.deleteAssetConfirm"))) return;
+    this._createAssetError = "";
+    let findings;
     try {
-      await api.deleteAsset(this._engagementId, asset.id);
+      findings = await api.collectAllPages(api.listFindings(this._engagementId, { asset_id: asset.id }));
+    } catch (err) {
+      this._createAssetError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      return;
+    }
+    const published = findings.filter((f) => f.publication_state !== "draft");
+    const drafts = findings.filter((f) => f.publication_state === "draft");
+
+    if (published.length > 0) {
+      window.alert(
+        `${this.t("engagementEdit.deleteAssetBlockedByPublished")}\n\n${this._findingsSummaryList(published)}`,
+      );
+      return;
+    }
+
+    let confirmCascade = false;
+    if (drafts.length > 0) {
+      const prompt = `${this.t("engagementEdit.deleteAssetConfirmWithDrafts")}\n\n${this._findingsSummaryList(drafts)}`;
+      if (!window.confirm(prompt)) return;
+      confirmCascade = true;
+    } else if (!window.confirm(this.t("engagementEdit.deleteAssetConfirm"))) {
+      return;
+    }
+
+    try {
+      await api.deleteAsset(this._engagementId, asset.id, confirmCascade);
       await this._loadAssets();
     } catch (err) {
       this._createAssetError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
+  }
+
+  /** @param {import("../api.js").FindingSummary[]} findings */
+  _findingsSummaryList(findings) {
+    return findings.map((f) => `${f.display_id} — ${f.title}`).join("\n");
   }
 
   render() {

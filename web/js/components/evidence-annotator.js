@@ -410,26 +410,38 @@ export class PeartEvidenceAnnotator extends BaseElement {
                     ${this._items.map(
                       (item) => html`
                         <li class="peart-evidence-item">
-                          <span>${item.original_filename || item.kind}</span>
-                          ${item.has_annotation
-                            ? html`<span class="peart-evidence-annotated-badge">${this.t("evidenceAnnotator.annotatedBadge")}</span>`
-                            : ""}
                           ${item.kind === "image"
-                            ? html`<button
-                                type="button"
-                                class="peart-button peart-button--secondary peart-evidence-annotate"
+                            ? html`<img
+                                class="peart-evidence-thumb"
+                                src="${api.evidenceContentURL(item.id)}"
+                                alt=${item.original_filename || item.kind}
                                 @click=${() => this._selectEvidence(item)}
-                              >
-                                ${this.t("evidenceAnnotator.annotateButton")}
-                              </button>`
+                              >`
                             : ""}
-                          <button
-                            type="button"
-                            class="peart-button peart-button--secondary peart-evidence-delete"
-                            @click=${() => this._deleteEvidence(item)}
-                          >
-                            ${this.t("evidenceAnnotator.deleteButton")}
-                          </button>
+                          <span class="peart-evidence-item-meta">
+                            <span>${item.original_filename || item.kind}</span>
+                            ${item.has_annotation
+                              ? html`<span class="peart-evidence-annotated-badge">${this.t("evidenceAnnotator.annotatedBadge")}</span>`
+                              : ""}
+                            <span class="peart-evidence-item-actions">
+                              ${item.kind === "image"
+                                ? html`<button
+                                    type="button"
+                                    class="peart-button peart-button--secondary peart-evidence-annotate"
+                                    @click=${() => this._selectEvidence(item)}
+                                  >
+                                    ${this.t("evidenceAnnotator.annotateButton")}
+                                  </button>`
+                                : ""}
+                              <button
+                                type="button"
+                                class="peart-button peart-button--secondary peart-evidence-delete"
+                                @click=${() => this._deleteEvidence(item)}
+                              >
+                                ${this.t("evidenceAnnotator.deleteButton")}
+                              </button>
+                            </span>
+                          </span>
                         </li>
                       `,
                     )}

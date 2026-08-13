@@ -107,7 +107,9 @@
   "engagementEdit.assetsLoadError": "Could not load assets.",
   "engagementEdit.assetsLoading": "Loading assets...",
   "engagementEdit.createAssetButton": "Create asset",
+  "engagementEdit.deleteAssetBlockedByPublished": "This asset has published findings and cannot be deleted:",
   "engagementEdit.deleteAssetConfirm": "Remove this asset? This cannot be undone.",
+  "engagementEdit.deleteAssetConfirmWithDrafts": "This asset has draft findings, which will be deleted together with it. Continue?",
   "engagementEdit.loadError": "Could not load the engagement.",
   "engagementEdit.loading": "Loading engagement...",
 

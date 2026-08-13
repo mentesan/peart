@@ -1171,11 +1171,17 @@ export function updateAsset(engagementId, assetId, input) {
 }
 
 /**
- * Refused while the asset still has findings, which would otherwise be orphaned by the cascade.
- * @param {string} engagementId @param {string} assetId @returns {Promise<void>}
+ * With no draft or published finding on the asset, deletes it immediately. With only draft
+ * findings, refused (422, field "confirm") unless confirmCascade is true, in which case the asset
+ * and every draft finding on it are deleted together. With any published finding, refused
+ * unconditionally (422, field "assetId") -- confirmCascade cannot override that one.
+ * @param {string} engagementId @param {string} assetId @param {boolean} [confirmCascade]
+ * @returns {Promise<void>}
  */
-export function deleteAsset(engagementId, assetId) {
-  return request("DELETE", `/engagements/${seg(engagementId)}/assets/${seg(assetId)}`);
+export function deleteAsset(engagementId, assetId, confirmCascade) {
+  return request("DELETE", `/engagements/${seg(engagementId)}/assets/${seg(assetId)}`, {
+    query: { confirm: confirmCascade ? "true" : undefined },
+  });
 }
 
 /** @param {string} engagementId @returns {Promise<Framework[]>} */

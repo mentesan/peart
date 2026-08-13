@@ -177,9 +177,9 @@ export class PeartClientList extends BaseElement {
 
   _renderCreateForm() {
     return html`
-      <form @submit=${this._submitCreate}>
-        <h3>${this.t("clientList.createHeading")}</h3>
-        ${this._createError ? html`<p class="peart-setup-error">${this._createError}</p>` : ""}
+      <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitCreate}>
+        <h3 class="peart-field--wide">${this.t("clientList.createHeading")}</h3>
+        ${this._createError ? html`<p class="peart-setup-error peart-field--wide">${this._createError}</p>` : ""}
         <div class="peart-field">
           <label for="client-display-name">${this.t("clientList.displayNameLabel")}</label>
           <input
@@ -208,9 +208,12 @@ export class PeartClientList extends BaseElement {
             @input=${(/** @type {InputEvent} */ e) => { this._notes = /** @type {HTMLInputElement} */ (e.target).value; }}
           >
         </div>
-        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
-          ${this.t("clientList.createButton")}
-        </button>
+        <div class="peart-field">
+          <label>&nbsp;</label>
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
+            ${this.t("clientList.createButton")}
+          </button>
+        </div>
       </form>
     `;
   }
@@ -264,8 +267,8 @@ export class PeartClientList extends BaseElement {
     return html`
       <tr>
         <td colspan="4">
-          <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitEdit(e, c.id)}>
-            ${this._editError ? html`<p class="peart-setup-error">${this._editError}</p>` : ""}
+          <form class="peart-finding-form" @submit=${(/** @type {SubmitEvent} */ e) => this._submitEdit(e, c.id)}>
+            ${this._editError ? html`<p class="peart-setup-error peart-field--wide">${this._editError}</p>` : ""}
             <div class="peart-field">
               <label for="client-edit-display-name">${this.t("clientList.displayNameLabel")}</label>
               <input
@@ -308,12 +311,17 @@ export class PeartClientList extends BaseElement {
                 ${this.t("clientList.activeLabel")}
               </label>
             </div>
-            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editSaving}>
-              ${this.t("common.save")}
-            </button>
-            <button class="peart-button peart-button--secondary" type="button" @click=${this._cancelEdit}>
-              ${this.t("common.dismiss")}
-            </button>
+            <div class="peart-field">
+              <label>&nbsp;</label>
+              <span>
+                <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editSaving}>
+                  ${this.t("common.save")}
+                </button>
+                <button class="peart-button peart-button--secondary" type="button" @click=${this._cancelEdit}>
+                  ${this.t("common.dismiss")}
+                </button>
+              </span>
+            </div>
           </form>
         </td>
       </tr>

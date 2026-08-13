@@ -645,7 +645,7 @@ func (s *Store) UpdateCategory(ctx context.Context, id string, in CategoryUpdate
 // or not, still references the category. test_case.category_id is ON DELETE CASCADE
 // (migrations/0001_init.sql), so deleting the category outright would silently destroy every test
 // case in it, including a deactivated one kept specifically for its own history -- the same
-// "refuse rather than cascade" stance ErrClientHasEngagements and ErrAssetHasFindings already take
+// "refuse rather than cascade" stance ErrClientHasEngagements and ErrAssetHasPublishedFindings already take
 // elsewhere in this codebase.
 var ErrCategoryHasTestCases = errors.New("store: category still has test cases and cannot be deleted")
 

@@ -107,7 +107,9 @@
   "engagementEdit.assetsLoadError": "Não foi possível carregar os ativos.",
   "engagementEdit.assetsLoading": "Carregando ativos...",
   "engagementEdit.createAssetButton": "Criar ativo",
+  "engagementEdit.deleteAssetBlockedByPublished": "Este ativo tem achados publicados e não pode ser excluído:",
   "engagementEdit.deleteAssetConfirm": "Remover este ativo? Isso não pode ser desfeito.",
+  "engagementEdit.deleteAssetConfirmWithDrafts": "Este ativo tem achados em rascunho, que serão excluídos junto com ele. Continuar?",
   "engagementEdit.loadError": "Não foi possível carregar o engajamento.",
   "engagementEdit.loading": "Carregando engajamento...",
 

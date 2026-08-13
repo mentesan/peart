@@ -63,23 +63,6 @@ func mustCreateAsset(t *testing.T, s *Store, engagementID string) Asset {
 	return a
 }
 
-// insertRawFinding writes a minimal finding row directly, bypassing the store: Task 2.5 is what
-// gives finding its own CRUD, but Task 2.4 still needs a finding to exist for two of its own
-// tests -- that asset deletion is refused while one references it, and that engagement deletion
-// cascades down to it.
-func insertRawFinding(t *testing.T, s *Store, id, engagementID, assetID, displayID string) {
-	t.Helper()
-	now := formatTime(time.Now().UTC())
-	_, err := s.db.ExecContext(context.Background(), `
-		INSERT INTO finding (id, engagement_id, asset_id, seq, display_id, title, severity, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, engagementID, assetID, 1, displayID, "Test finding", "high", now, now,
-	)
-	if err != nil {
-		t.Fatalf("insert raw finding: %v", err)
-	}
-}
-
 func countRows(t *testing.T, s *Store, query string, args ...any) int {
 	t.Helper()
 	var n int
@@ -592,7 +575,7 @@ func TestDeleteAssetSucceedsWithoutFindings(t *testing.T) {
 	e := mustCreateEngagement(t, s, c.ID)
 	a := mustCreateAsset(t, s, e.ID)
 
-	if err := s.DeleteAsset(ctx, e.ID, a.ID); err != nil {
+	if err := s.DeleteAsset(ctx, e.ID, a.ID, false, t.TempDir()); err != nil {
 		t.Fatalf("DeleteAsset: %v", err)
 	}
 	if _, err := s.GetAsset(ctx, e.ID, a.ID); !errors.Is(err, ErrNotFound) {
@@ -600,24 +583,86 @@ func TestDeleteAssetSucceedsWithoutFindings(t *testing.T) {
 	}
 }
 
-// TestDeleteAssetRefusedWithFindings checks the guard the OpenAPI contract documents in prose
-// ("refused while the asset still has findings, which would be orphaned by the cascade"):
-// asset.id -> finding.asset_id is ON DELETE CASCADE, not RESTRICT, so nothing at the schema level
-// stops this delete on its own -- the check has to live here.
-func TestDeleteAssetRefusedWithFindings(t *testing.T) {
+// TestDeleteAssetRequiresConfirmationWithDraftFindings checks the middle of the three outcomes
+// DeleteAsset's own doc comment describes: a draft finding blocks the delete until the caller
+// passes confirmCascade, at which point the asset and every draft finding referencing it are
+// deleted together in the same transaction. asset.id -> finding.asset_id is ON DELETE CASCADE, not
+// RESTRICT, so nothing at the schema level stops this delete on its own -- the check has to live
+// here.
+func TestDeleteAssetRequiresConfirmationWithDraftFindings(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
 	a := mustCreateAsset(t, s, e.ID)
-	insertRawFinding(t, s, "find1", e.ID, a.ID, e.Code+"-01")
+	f := mustCreateFinding(t, s, e.ID, a.ID)
 
-	err := s.DeleteAsset(ctx, e.ID, a.ID)
-	if !errors.Is(err, ErrAssetHasFindings) {
-		t.Fatalf("DeleteAsset error = %v, want ErrAssetHasFindings", err)
+	if err := s.DeleteAsset(ctx, e.ID, a.ID, false, t.TempDir()); !errors.Is(err, ErrAssetDeleteConfirmationRequired) {
+		t.Fatalf("DeleteAsset without confirmation = %v, want ErrAssetDeleteConfirmationRequired", err)
 	}
 	if _, err := s.GetAsset(ctx, e.ID, a.ID); err != nil {
 		t.Errorf("asset is gone despite the refused delete: GetAsset: %v", err)
+	}
+
+	if err := s.DeleteAsset(ctx, e.ID, a.ID, true, t.TempDir()); err != nil {
+		t.Fatalf("DeleteAsset with confirmation: %v", err)
+	}
+	if _, err := s.GetAsset(ctx, e.ID, a.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetAsset after confirmed delete = %v, want ErrNotFound", err)
+	}
+	if _, err := s.GetFinding(ctx, e.ID, f.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetFinding after confirmed cascade delete = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDeleteAssetRefusedWithPublishedFindings checks the third outcome: a published finding blocks
+// the delete unconditionally, confirmCascade cannot override it -- deleting the asset would orphan
+// a finding_revision, which is immutable and the record of what the client was actually shown.
+func TestDeleteAssetRefusedWithPublishedFindings(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+	mustPublish(t, s, e.ID, f.ID)
+
+	if err := s.DeleteAsset(ctx, e.ID, a.ID, true, t.TempDir()); !errors.Is(err, ErrAssetHasPublishedFindings) {
+		t.Fatalf("DeleteAsset with a published finding = %v, want ErrAssetHasPublishedFindings", err)
+	}
+	if _, err := s.GetAsset(ctx, e.ID, a.ID); err != nil {
+		t.Errorf("asset is gone despite the refused delete: GetAsset: %v", err)
+	}
+}
+
+// TestDeleteAssetCascadeRemovesEvidenceFiles proves the asymmetric-safety ordering DeleteAsset's
+// doc comment promises: evidence files on disk are only removed after the transaction that deletes
+// their rows has committed.
+func TestDeleteAssetCascadeRemovesEvidenceFiles(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+	evidenceRoot := t.TempDir()
+	master := mustGenerateMaster(t)
+	ingested := mustIngestPNG(t, 12, 10)
+	ev, err := s.CreateEvidence(ctx, e.ID, f.ID, ingested, "screenshot.png", "", nil, master, evidenceRoot)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+
+	path := evidenceFilePath(evidenceRoot, ev.StoragePath)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("evidence file missing before delete: %v", err)
+	}
+
+	if err := s.DeleteAsset(ctx, e.ID, a.ID, true, evidenceRoot); err != nil {
+		t.Fatalf("DeleteAsset: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("evidence file after cascade delete: stat = %v, want not-exist", err)
 	}
 }
 
