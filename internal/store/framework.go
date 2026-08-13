@@ -600,6 +600,108 @@ func (s *Store) CreateCategory(ctx context.Context, frameworkID string, in Categ
 	return cat, nil
 }
 
+// CategoryUpdateInput is UpdateCategory's input: name alone, the same "identity is fixed at
+// creation" restriction FrameworkUpdateInput's and TestCaseUpdateInput's own doc comments already
+// give for a framework's family/version/locale and a test case's own code -- a category's code is
+// not editable through this method either.
+type CategoryUpdateInput struct {
+	Name string
+}
+
+// UpdateCategory corrects the name of the category identified by id. Refused with
+// ErrFrameworkAdopted once the category's own framework is adopted, the same guard every other
+// write in this file already applies.
+func (s *Store) UpdateCategory(ctx context.Context, id string, in CategoryUpdateInput) (cat Category, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var frameworkID string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT framework_id FROM test_case_category WHERE id = ?`, id,
+		).Scan(&frameworkID); err != nil {
+			return wrapNotFound(err)
+		}
+
+		adopted, err := isFrameworkAdopted(ctx, tx, frameworkID)
+		if err != nil {
+			return err
+		}
+		if adopted {
+			return ErrFrameworkAdopted
+		}
+
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE test_case_category SET name = ? WHERE id = ?`, in.Name, id,
+		); err != nil {
+			return fmt.Errorf("update category: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Category{}, fmt.Errorf("store: update category %s: %w", id, err)
+	}
+	return getCategory(ctx, s.db, id)
+}
+
+// ErrCategoryHasTestCases means DeleteCategory was refused because at least one test case, active
+// or not, still references the category. test_case.category_id is ON DELETE CASCADE
+// (migrations/0001_init.sql), so deleting the category outright would silently destroy every test
+// case in it, including a deactivated one kept specifically for its own history -- the same
+// "refuse rather than cascade" stance ErrClientHasEngagements and ErrAssetHasFindings already take
+// elsewhere in this codebase.
+var ErrCategoryHasTestCases = errors.New("store: category still has test cases and cannot be deleted")
+
+// DeleteCategory removes the category identified by id. Refused with ErrFrameworkAdopted once its
+// own framework is adopted, and with ErrCategoryHasTestCases while any test case, active or not,
+// still belongs to it -- move or deactivate every one first.
+func (s *Store) DeleteCategory(ctx context.Context, id string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var frameworkID string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT framework_id FROM test_case_category WHERE id = ?`, id,
+		).Scan(&frameworkID); err != nil {
+			return wrapNotFound(err)
+		}
+
+		adopted, err := isFrameworkAdopted(ctx, tx, frameworkID)
+		if err != nil {
+			return err
+		}
+		if adopted {
+			return ErrFrameworkAdopted
+		}
+
+		var hasTestCases bool
+		if err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM test_case WHERE category_id = ?)`, id,
+		).Scan(&hasTestCases); err != nil {
+			return fmt.Errorf("check test cases of category %s: %w", id, err)
+		}
+		if hasTestCases {
+			return ErrCategoryHasTestCases
+		}
+
+		if _, err := tx.ExecContext(ctx, `DELETE FROM test_case_category WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("delete category: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("store: delete category %s: %w", id, err)
+	}
+	return nil
+}
+
+// getCategory returns the Category identified by id, or ErrNotFound.
+func getCategory(ctx context.Context, q querier, id string) (Category, error) {
+	var cat Category
+	err := q.QueryRowContext(ctx,
+		`SELECT id, framework_id, code, name FROM test_case_category WHERE id = ?`, id,
+	).Scan(&cat.ID, &cat.FrameworkID, &cat.Code, &cat.Name)
+	if err != nil {
+		return Category{}, fmt.Errorf("store: get category %s: %w", id, wrapNotFound(err))
+	}
+	return cat, nil
+}
+
 // NewTestCaseInput is CreateTestCase's input: which category the new test case belongs to (must
 // already exist in the same framework), a code unique within the framework (idx_test_case_code),
 // and its content. A new test case always starts active -- there is no caller-supplied is_active

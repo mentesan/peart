@@ -354,6 +354,152 @@ func TestCreateCategoryDuplicateCode(t *testing.T) {
 	}
 }
 
+func TestUpdateCategorySucceedsWhenNotAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("editable-category", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	cat, err := s.CreateCategory(ctx, fw.ID, CategoryInput{Code: "CUSTOM", Name: "Custom checks"})
+	if err != nil {
+		t.Fatalf("CreateCategory: %v", err)
+	}
+
+	updated, err := s.UpdateCategory(ctx, cat.ID, CategoryUpdateInput{Name: "Corrected name"})
+	if err != nil {
+		t.Fatalf("UpdateCategory: %v", err)
+	}
+	if updated.Name != "Corrected name" {
+		t.Errorf("Name = %q, want %q", updated.Name, "Corrected name")
+	}
+	if updated.Code != "CUSTOM" {
+		t.Errorf("Code = %q, want it unchanged (CUSTOM)", updated.Code)
+	}
+}
+
+func TestUpdateCategoryRefusedWhenAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	fw, err := s.CreateFramework(ctx, testCatalogue("frozen-category-update", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	cat, err := s.CreateCategory(ctx, fw.ID, CategoryInput{Code: "CUSTOM", Name: "Custom checks"})
+	if err != nil {
+		t.Fatalf("CreateCategory: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO engagement_framework (engagement_id, framework_id, position) VALUES (?, ?, 0)`, e.ID, fw.ID,
+	); err != nil {
+		t.Fatalf("adopt: %v", err)
+	}
+
+	_, err = s.UpdateCategory(ctx, cat.ID, CategoryUpdateInput{Name: "Should not apply"})
+	if !errors.Is(err, ErrFrameworkAdopted) {
+		t.Fatalf("err = %v, want ErrFrameworkAdopted", err)
+	}
+}
+
+func TestUpdateCategoryNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	_, err := s.UpdateCategory(ctx, "does-not-exist", CategoryUpdateInput{Name: "x"})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestDeleteCategorySucceedsWhenEmpty(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("deletable-category", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	cat, err := s.CreateCategory(ctx, fw.ID, CategoryInput{Code: "EMPTY", Name: "Empty category"})
+	if err != nil {
+		t.Fatalf("CreateCategory: %v", err)
+	}
+
+	if err := s.DeleteCategory(ctx, cat.ID); err != nil {
+		t.Fatalf("DeleteCategory: %v", err)
+	}
+	if _, err := getCategory(ctx, s.db, cat.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("getCategory after delete: err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDeleteCategoryRefusedWithTestCases is the safety net this task exists for:
+// test_case.category_id is ON DELETE CASCADE, so deleting a category with test cases in it -- even
+// a deactivated one, kept specifically for its own history -- must be refused outright, never
+// silently cascade.
+func TestDeleteCategoryRefusedWithTestCases(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	fw, err := s.CreateFramework(ctx, testCatalogue("nonempty-category", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	existing, err := s.ListTestCases(ctx, fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+
+	err = s.DeleteCategory(ctx, existing[0].CategoryID)
+	if !errors.Is(err, ErrCategoryHasTestCases) {
+		t.Fatalf("err = %v, want ErrCategoryHasTestCases", err)
+	}
+
+	// The refusal must be real: the category and its test case both still exist.
+	if _, err := getCategory(ctx, s.db, existing[0].CategoryID); err != nil {
+		t.Errorf("getCategory after refused delete: %v", err)
+	}
+	afterCases, err := s.ListTestCases(ctx, fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases after refused delete: %v", err)
+	}
+	if len(afterCases) != len(existing) {
+		t.Errorf("test case count after refused delete = %d, want %d (unchanged)", len(afterCases), len(existing))
+	}
+}
+
+func TestDeleteCategoryRefusedWhenAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	fw, err := s.CreateFramework(ctx, testCatalogue("frozen-category-delete", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	cat, err := s.CreateCategory(ctx, fw.ID, CategoryInput{Code: "CUSTOM", Name: "Custom checks"})
+	if err != nil {
+		t.Fatalf("CreateCategory: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO engagement_framework (engagement_id, framework_id, position) VALUES (?, ?, 0)`, e.ID, fw.ID,
+	); err != nil {
+		t.Fatalf("adopt: %v", err)
+	}
+
+	err = s.DeleteCategory(ctx, cat.ID)
+	if !errors.Is(err, ErrFrameworkAdopted) {
+		t.Fatalf("err = %v, want ErrFrameworkAdopted", err)
+	}
+}
+
+func TestDeleteCategoryNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	err := s.DeleteCategory(ctx, "does-not-exist")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
 func TestCreateTestCaseSucceedsWhenNotAdopted(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

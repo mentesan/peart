@@ -54,6 +54,8 @@ func RegisterFrameworkRoutes(r *Router, st *store.Store, catalogFS fs.FS) {
 	r.HandleFunc("POST /frameworks/{frameworkId}/categories", AdminOnly(), createCategoryHandler(st))
 	r.HandleFunc("POST /frameworks/{frameworkId}/test-cases", AdminOnly(), createTestCaseHandler(st))
 	r.HandleFunc("PATCH /test-cases/{testCaseId}", AdminOnly(), updateTestCaseHandler(st))
+	r.HandleFunc("PATCH /categories/{categoryId}", AdminOnly(), updateCategoryHandler(st))
+	r.HandleFunc("DELETE /categories/{categoryId}", AdminOnly(), deleteCategoryHandler(st))
 }
 
 // frameworkResponse is api/openapi.yaml's Framework schema.
@@ -725,5 +727,61 @@ func updateTestCaseHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, newTestCaseResponse(tc))
+	}
+}
+
+// updateCategoryBody is api/openapi.yaml's CategoryUpdate: name alone, the same restriction
+// store.CategoryUpdateInput's own doc comment gives -- a category's code is fixed at creation.
+type updateCategoryBody struct {
+	Name string `json:"name"`
+}
+
+// updateCategoryHandler is PATCH /categories/{id}: corrects a category's own name. Refused with
+// 422 once its framework is adopted, the same guard every sibling content-editing route already
+// applies.
+func updateCategoryHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body updateCategoryBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if body.Name == "" {
+			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+				{Field: "name", Code: "required", Message: "name is required"},
+			}))
+			return
+		}
+
+		cat, err := st.UpdateCategory(r.Context(), r.PathValue("categoryId"), store.CategoryUpdateInput{Name: body.Name})
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newCategoryResponse(cat))
+	}
+}
+
+// deleteCategoryHandler is DELETE /categories/{id}: refused with 422 once its own framework is
+// adopted, and with 409 while any test case, active or not, still belongs to it -- move or
+// deactivate every one first, store.ErrCategoryHasTestCases' own doc comment explains why this
+// never cascades.
+func deleteCategoryHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		if err := st.DeleteCategory(r.Context(), r.PathValue("categoryId")); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

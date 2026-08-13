@@ -256,10 +256,13 @@
 
   "methodologies.bundledHeading": "Catalogues included with this installation",
   "methodologies.bundledIntro": "Ready to import with one click -- no file to find or upload.",
+  "methodologies.categoriesHeading": "Categories",
   "methodologies.categoryCodeLabel": "Category code",
   "methodologies.collapseButton": "Collapse",
   "methodologies.deactivateTestCaseButton": "Deactivate",
   "methodologies.deactivateTestCaseConfirm": "Turn this test case off? It stops appearing here and in coverage, but its history is kept, and it can be turned back on later.",
+  "methodologies.deleteCategoryButton": "Delete",
+  "methodologies.deleteCategoryConfirm": "Delete this category permanently? Only possible while it has no test case of its own, and cannot be undone.",
   "methodologies.deriveButton": "Derive a copy",
   "methodologies.deriveCopySuffix": "custom copy",
   "methodologies.deriveIntro": "Creates an independent copy you can edit freely -- the original is never changed.",

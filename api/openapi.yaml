@@ -1305,6 +1305,48 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /categories/{categoryId}:
+    parameters:
+      - name: categoryId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [frameworks, admin]
+      summary: Correct a category's name
+      description: |
+        A category's own code is fixed at creation, the same restriction PATCH /test-cases/{id}
+        already gives a test case's own code. Refused with 422 once its framework is adopted.
+        Requires the admin role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CategoryUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [frameworks, admin]
+      summary: Delete a category
+      description: |
+        Refused with 409 while any test case, active or not, still belongs to it -- move or
+        deactivate every one first: test_case.category_id is ON DELETE CASCADE, so this never
+        cascades on its own. Refused with 422 once its framework is adopted. Requires the admin
+        role.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   # ------------------------------------------------------------------ coverage
 
   /engagements/{engagementId}/coverage:
@@ -2740,6 +2782,12 @@ components:
       required: [code, name]
       properties:
         code: { type: string }
+        name: { type: string }
+
+    CategoryUpdate:
+      type: object
+      required: [name]
+      properties:
         name: { type: string }
 
     Coverage:

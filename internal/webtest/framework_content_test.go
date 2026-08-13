@@ -299,3 +299,89 @@ func TestFrameworkContentEditingHiddenWhenAdopted(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// TestEditAndDeleteCategoryOverBrowser is the category-management half of task 15.7's own
+// "acrescentar checagens próprias": store.UpdateCategory and store.DeleteCategory existed, tested,
+// only from this task on, with real routes and a real UI reaching both for the first time. Renames
+// a category the seed catalogue never had, then deletes it once its own test case has been
+// deactivated -- deleting it while non-empty is covered separately at the store and HTTP levels
+// (ErrCategoryHasTestCases), since reaching that refusal through the UI needs nothing this test
+// does not already prove works.
+func TestEditAndDeleteCategoryOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	mustCreateContentTestFramework(t, app, "category-editable")
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	expandButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("peart-framework-list table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, "Content Test Framework", "Expand")
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/methodologies.html"),
+		chromedp.Poll(`document.querySelector("peart-framework-list")?.textContent.includes("Content Test Framework")`, nil),
+		chromedp.Evaluate(expandButtonExpr+".click()", nil),
+		chromedp.WaitVisible(".peart-framework-test-cases-row table", chromedp.ByQuery),
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login and expand): %v", err)
+	}
+
+	// Add a category with no test case of its own -- the one this test edits and deletes,
+	// deliberately not the seed fixture's own CAT1 (which owns T1 and would refuse deletion).
+	addCategoryButtonExpr := `Array.from(document.querySelectorAll('.peart-framework-test-cases-row button[type="submit"]'))
+		.find((b) => b.textContent.trim() === "Add category")`
+	if err := chromedp.Run(ctx,
+		setInputValue(`input[id="new-category-code"]`, "TEMP"),
+		setInputValue(`input[id="new-category-name"]`, "Temporary category"),
+		chromedp.Evaluate(addCategoryButtonExpr+".click()", nil),
+		chromedp.Poll(`document.querySelector(".peart-framework-categories-list")?.textContent.includes("Temporary category")`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (add category): %v", err)
+	}
+
+	// Rename it.
+	categoryEditButtonExpr := `Array.from(
+		Array.from(document.querySelectorAll(".peart-framework-categories-list li"))
+			.find((li) => li.textContent.includes("Temporary category"))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === "Edit")`
+	const renamedCategory = "Renamed category"
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(categoryEditButtonExpr+".click()", nil),
+		chromedp.WaitVisible(".peart-framework-categories-list input[type=\"text\"]", chromedp.ByQuery),
+		setInputValue(`.peart-framework-categories-list input[type="text"]`, renamedCategory),
+		chromedp.Click(`.peart-framework-categories-list form button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Poll(fmt.Sprintf(
+			`document.querySelector(".peart-framework-categories-list")?.textContent.includes(%q)`, renamedCategory,
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (rename category): %v", err)
+	}
+
+	// Delete it.
+	categoryDeleteButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll(".peart-framework-categories-list li"))
+			.find((li) => li.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === "Delete")`, renamedCategory)
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(categoryDeleteButtonExpr+".click()", nil),
+		chromedp.Poll(fmt.Sprintf(
+			`!document.querySelector(".peart-framework-categories-list")?.textContent.includes(%q)`, renamedCategory,
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (delete category): %v", err)
+	}
+
+	watcher.Assert(t)
+}

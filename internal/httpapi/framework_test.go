@@ -466,6 +466,112 @@ func TestCreateCategoryMissingFields(t *testing.T) {
 	}
 }
 
+func TestUpdateCategoryOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "update-category-family")
+	admin := adminActor()
+	createRec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/categories", &admin, map[string]any{
+		"code": "CUSTOM", "name": "Custom checks",
+	})
+	cat := decodeBody[categoryResponse](t, createRec)
+
+	rec := doRequest(t, mux, http.MethodPatch, "/categories/"+cat.ID, &admin, map[string]any{"name": "Corrected name"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[categoryResponse](t, rec)
+	if got.Name != "Corrected name" {
+		t.Fatalf("got = %+v", got)
+	}
+}
+
+func TestUpdateCategoryRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "update-category-forbidden-family")
+	admin := adminActor()
+	createRec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/categories", &admin, map[string]any{
+		"code": "CUSTOM", "name": "Custom checks",
+	})
+	cat := decodeBody[categoryResponse](t, createRec)
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodPatch, "/categories/"+cat.ID, &pentester, map[string]any{"name": "x"})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestUpdateCategoryRefusedWhenAdoptedOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	fw := mustCreateTestFramework(t, st, "update-category-adopted-family")
+	admin := adminActor()
+	createRec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/categories", &admin, map[string]any{
+		"code": "CUSTOM", "name": "Custom checks",
+	})
+	cat := decodeBody[categoryResponse](t, createRec)
+	doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/frameworks", &admin, map[string]any{
+		"framework_ids": []string{fw.ID},
+	})
+
+	rec := doRequest(t, mux, http.MethodPatch, "/categories/"+cat.ID, &admin, map[string]any{"name": "Should not apply"})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteCategoryOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "delete-category-family")
+	admin := adminActor()
+	createRec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/categories", &admin, map[string]any{
+		"code": "EMPTY", "name": "Empty category",
+	})
+	cat := decodeBody[categoryResponse](t, createRec)
+
+	rec := doRequest(t, mux, http.MethodDelete, "/categories/"+cat.ID, &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteCategoryRefusedWithTestCasesOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "delete-category-nonempty-family")
+	cases, err := st.ListTestCases(context.Background(), fw.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodDelete, "/categories/"+cases[0].CategoryID, &admin, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteCategoryRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "delete-category-forbidden-family")
+	admin := adminActor()
+	createRec := doRequest(t, mux, http.MethodPost, "/frameworks/"+fw.ID+"/categories", &admin, map[string]any{
+		"code": "EMPTY", "name": "Empty category",
+	})
+	cat := decodeBody[categoryResponse](t, createRec)
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodDelete, "/categories/"+cat.ID, &pentester, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 // TestCreateTestCaseOverHTTP is task 15.7's own HTTP-level happy path for the other half of
 // "acrescentar checagens próprias": a new test case under an existing category.
 func TestCreateTestCaseOverHTTP(t *testing.T) {

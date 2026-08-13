@@ -97,6 +97,11 @@ export class PeartFrameworkList extends BaseElement {
     _editTestCaseDescription: { state: true },
     _editTestCaseSaving: { state: true },
     _editTestCaseError: { state: true },
+    _editingCategoryId: { state: true },
+    _editCategoryName: { state: true },
+    _editCategorySaving: { state: true },
+    _editCategoryError: { state: true },
+    _categoryActionErrors: { state: true },
   };
 
   constructor() {
@@ -150,6 +155,12 @@ export class PeartFrameworkList extends BaseElement {
     this._editTestCaseDescription = "";
     this._editTestCaseSaving = false;
     this._editTestCaseError = "";
+    this._editingCategoryId = "";
+    this._editCategoryName = "";
+    this._editCategorySaving = false;
+    this._editCategoryError = "";
+    /** @type {Map<string, string>} */
+    this._categoryActionErrors = new Map();
   }
 
   async connectedCallback() {
@@ -249,6 +260,56 @@ export class PeartFrameworkList extends BaseElement {
     } catch (err) {
       const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
+    }
+  }
+
+  /** @param {{id: string, name: string}} cat */
+  _startEditCategory(cat) {
+    this._editingCategoryId = cat.id;
+    this._editCategoryName = cat.name;
+    this._editCategoryError = "";
+  }
+
+  _cancelEditCategory() {
+    this._editingCategoryId = "";
+  }
+
+  /** @param {SubmitEvent} event @param {string} frameworkId @param {string} categoryId */
+  async _submitEditCategory(event, frameworkId, categoryId) {
+    event.preventDefault();
+    this._editCategoryError = "";
+    this._editCategorySaving = true;
+    try {
+      const cat = await api.updateCategory(categoryId, { name: this._editCategoryName });
+      const known = this._categoriesByFramework.get(frameworkId) ?? [];
+      this._categoriesByFramework = new Map(this._categoriesByFramework).set(
+        frameworkId,
+        known.map((k) => (k.id === cat.id ? { id: cat.id, name: cat.name } : k)),
+      );
+      this._editingCategoryId = "";
+      // Renaming a category changes category_name on every test case row that carries it too.
+      await this._loadTestCases(frameworkId);
+    } catch (err) {
+      this._editCategoryError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._editCategorySaving = false;
+    }
+  }
+
+  /** @param {{id: string, name: string}} cat @param {string} frameworkId */
+  async _deleteCategory(cat, frameworkId) {
+    if (!window.confirm(this.t("methodologies.deleteCategoryConfirm"))) return;
+    this._categoryActionErrors = new Map([...this._categoryActionErrors].filter(([id]) => id !== frameworkId));
+    try {
+      await api.deleteCategory(cat.id);
+      const known = this._categoriesByFramework.get(frameworkId) ?? [];
+      this._categoriesByFramework = new Map(this._categoriesByFramework).set(
+        frameworkId,
+        known.filter((k) => k.id !== cat.id),
+      );
+    } catch (err) {
+      const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this._categoryActionErrors = new Map(this._categoryActionErrors).set(frameworkId, message);
     }
   }
 
@@ -696,10 +757,66 @@ export class PeartFrameworkList extends BaseElement {
             : this._testCasesErrors.has(f.id)
             ? html`<p class="peart-field-error">${this._testCasesErrors.get(f.id)}</p>`
             : this._renderTestCasesTable(f, this._testCasesByFramework.get(f.id) ?? [])}
+          ${canEditContent ? this._renderCategoriesList(f.id) : ""}
           ${canEditContent ? this._renderNewCategoryForm(f.id) : ""}
           ${canEditContent ? this._renderNewTestCaseForm(f.id) : ""}
         </td>
       </tr>
+    `;
+  }
+
+  /** @param {string} frameworkId */
+  _renderCategoriesList(frameworkId) {
+    const categories = this._categoriesByFramework.get(frameworkId) ?? [];
+    if (categories.length === 0) return "";
+    return html`
+      <h4>${this.t("methodologies.categoriesHeading")}</h4>
+      ${this._categoryActionErrors.has(frameworkId)
+        ? html`<p class="peart-field-error">${this._categoryActionErrors.get(frameworkId)}</p>`
+        : ""}
+      <ul class="peart-framework-categories-list">
+        ${categories.map(
+          (cat) =>
+            this._editingCategoryId === cat.id
+              ? html`
+                  <li>
+                    <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitEditCategory(e, frameworkId, cat.id)}>
+                      ${this._editCategoryError ? html`<p class="peart-setup-error">${this._editCategoryError}</p>` : ""}
+                      <input
+                        type="text" required
+                        .value=${this._editCategoryName}
+                        @input=${(/** @type {InputEvent} */ e) => {
+                          this._editCategoryName = /** @type {HTMLInputElement} */ (e.target).value;
+                        }}
+                      >
+                      <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editCategorySaving}>
+                        ${this.t("common.save")}
+                      </button>
+                      <button class="peart-button peart-button--secondary" type="button" @click=${this._cancelEditCategory}>
+                        ${this.t("common.dismiss")}
+                      </button>
+                    </form>
+                  </li>
+                `
+              : html`
+                  <li>
+                    ${cat.name}
+                    <button
+                      class="peart-button peart-button--secondary" type="button"
+                      @click=${() => this._startEditCategory(cat)}
+                    >
+                      ${this.t("common.edit")}
+                    </button>
+                    <button
+                      class="peart-button peart-button--secondary" type="button"
+                      @click=${() => this._deleteCategory(cat, frameworkId)}
+                    >
+                      ${this.t("methodologies.deleteCategoryButton")}
+                    </button>
+                  </li>
+                `,
+        )}
+      </ul>
     `;
   }
 

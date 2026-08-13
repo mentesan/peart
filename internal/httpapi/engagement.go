@@ -85,6 +85,8 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("a category with this code already exists in this framework")
 	case errors.Is(err, store.ErrTestCaseCodeConflict):
 		return Conflict("a test case with this code already exists in this framework")
+	case errors.Is(err, store.ErrCategoryHasTestCases):
+		return Conflict("category still has test cases and cannot be deleted")
 	case errors.Is(err, store.ErrFrameworkAdopted):
 		return ValidationFailed("validation failed", []FieldError{
 			{Field: "frameworkId", Code: "adopted", Message: "framework is adopted by an engagement and is immutable; derive a copy to edit"},

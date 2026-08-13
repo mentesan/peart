@@ -1296,6 +1296,25 @@ export function updateTestCase(testCaseId, input) {
   return request("PATCH", `/test-cases/${seg(testCaseId)}`, { body: input });
 }
 
+/**
+ * Corrects a category's own name. Its code is fixed at creation. Refused once the framework is
+ * adopted. Requires the admin role.
+ * @param {string} categoryId @param {{name: string}} input
+ * @returns {Promise<Category>}
+ */
+export function updateCategory(categoryId, input) {
+  return request("PATCH", `/categories/${seg(categoryId)}`, { body: input });
+}
+
+/**
+ * Deletes a category. Refused once the framework is adopted, or while any test case, active or
+ * not, still belongs to it -- move or deactivate every one first. Requires the admin role.
+ * @param {string} categoryId @returns {Promise<void>}
+ */
+export function deleteCategory(categoryId) {
+  return request("DELETE", `/categories/${seg(categoryId)}`);
+}
+
 // ---------------------------------------------------------------------------------------------
 // coverage
 // ---------------------------------------------------------------------------------------------

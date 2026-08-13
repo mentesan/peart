@@ -256,10 +256,13 @@
 
   "methodologies.bundledHeading": "Catálogos incluídos nesta instalação",
   "methodologies.bundledIntro": "Prontos para importar com um clique -- sem precisar encontrar ou enviar um arquivo.",
+  "methodologies.categoriesHeading": "Categorias",
   "methodologies.categoryCodeLabel": "Código da categoria",
   "methodologies.collapseButton": "Recolher",
   "methodologies.deactivateTestCaseButton": "Desativar",
   "methodologies.deactivateTestCaseConfirm": "Desativar este caso de teste? Ele deixa de aparecer aqui e na cobertura, mas seu histórico é mantido, e ele pode ser reativado depois.",
+  "methodologies.deleteCategoryButton": "Excluir",
+  "methodologies.deleteCategoryConfirm": "Excluir esta categoria permanentemente? Só é possível enquanto ela não tem nenhum caso de teste próprio, e não pode ser desfeito.",
   "methodologies.deriveButton": "Derivar uma cópia",
   "methodologies.deriveCopySuffix": "cópia personalizada",
   "methodologies.deriveIntro": "Cria uma cópia independente que você pode editar livremente -- o original nunca é alterado.",
