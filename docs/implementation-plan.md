@@ -502,6 +502,102 @@ abandonado na listagem.
 
 ---
 
+## Fase 15: continuação dos gaps de interface, achado sem sair da listagem
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 15.1 | Seletor de idioma da interface | `internal/i18n/`, `internal/store/account.go`, `internal/httpapi/auth.go`, `web/js/components/profile.js` | `PATCH /auth/locale` valida contra `i18n.AvailableLocales`; trocar o idioma recarrega a página e usa o catálogo pt-BR, completo e testado desde a Fase 9 mas inalcançável por nenhuma conta real |
+| 15.2 | Navegação só por teclado no login | as duas cópias de `PeartLoginForm` | Foco automático no campo de e-mail ao carregar a tela; Enter envia cada etapa (credenciais, código TOTP) sem exigir clique de mouse |
+| 15.3 | `db_path` e demais caminhos lidos de `config.yaml` | `cmd/peart/migrate.go`, `cmd/peart/seed.go`, `cmd/peart/backup.go`, `cmd/peart/fsck.go`, `Makefile` | Os quatro comandos aceitam `-config`, o mesmo arquivo que `peart serve` lê, com prioridade para flag explícita quando dada; `make migrate`, `make seed`, `make backup`, `make backup-roundtrip` e `make fsck` não divergem mais do banco, da raiz de evidência nem da chave mestra que o servidor usa de fato |
+| 15.4 | Excluir cliente, excluir achado rascunho, mensagem de validação real | `web/js/components/client-list.js`, `web/js/components/finding-editor.js`, `web/js/api.js`, `internal/portal/problem.go` | `DELETE /clients/{id}` (existente desde a tarefa 10.1) ganha botão na listagem; achado nunca publicado pode ser excluído a partir do editor; toda mensagem de erro de validação, nas duas superfícies, mostra o motivo real (`errors[]`), não mais o texto genérico "validation failed" que ~56 pontos de chamada em `internal/httpapi` repetiam |
+| 15.5 | Layout compacto: campos curtos em uma linha, menu retrátil | `web/js/components/finding-create.js`, `web/js/components/nav-menu.js`, `web/js/components/findings-list.js`, `web/shell.css` | Ativo, Severidade, Classe e item de biblioteca ficam lado a lado em Novo Achado, reaproveitando a grade responsiva que o editor já tinha; o menu de navegação vira painel retrátil (Escape, clique fora do painel ou clicar num link fecham; foco tratado e o painel fica inerte enquanto fechado); o filtro de severidade, antes um `<fieldset>` de caixas acima da tabela, ocupa o espaço liberado no cabeçalho |
+| 15.6 | Editar achado sem sair da listagem | `web/js/components/findings-list.js` | Botão Editar por linha monta `<peart-finding-editor>` no lugar da linha — o mesmo elemento que `finding.html` já monta sozinho, sem alteração nenhuma nele; fechar recarrega a lista inteira |
+| 15.7 | Edição de conteúdo de categoria e test case numa metodologia derivada | `internal/store/framework.go`, `internal/httpapi/framework.go`, `web/js/components/framework-list.js` | `POST /frameworks/{id}/categories`, `POST /frameworks/{id}/test-cases` e `PATCH /test-cases/{id}` (todas `AdminOnly()`) só aceitam em framework ainda não adotado, o mesmo `ErrFrameworkAdopted` que `UpdateFramework` já impunha; desativar um test case usa a própria coluna `is_active`, nunca exclui |
+
+Nasceu da mesma dinâmica das Fases 13 e 14: rodadas de teste real revelando lacunas de interface
+sobre um backend que já tinha ido além. As tarefas 15.1 a 15.4 são independentes entre si; 15.5 a
+15.7 dão sequência ao mesmo padrão que a Fase 14 já tinha estabelecido para a metodologia derivada
+(tarefas 14.5 e 14.7): "customização é derivação" (`docs/framework-format.md` seção 4) só entregava
+metade da promessa até a 15.7 — a cópia existia e era editável nos metadados, mas não no conteúdo
+que a justifica em primeiro lugar.
+
+A 15.3 nasceu de um caso real: apagar o banco padrão do Makefile e rodar `make migrate` de novo
+reportava sucesso contra um banco que `make run` nunca tocava, porque `migrate` e `seed` liam um
+`./data/peart.db` fixo, independente de `db_path` em `config.yaml`. `backup` e `backup-roundtrip`
+tinham um problema mais sério ainda: nunca liam `evidence_root` nem `rendition_root` de lugar
+nenhum além das próprias flags, então `make backup` produzia um artefato só com o banco — sem as
+pastas de evidência e rendition que `docs/security.md` seção 8 diz que um backup contém.
+
+A 15.4 juntou três correções descobertas na mesma rodada porque a terceira reescrevia os mesmos
+arquivos que as duas primeiras tocavam: excluir cliente e excluir achado rascunho já tinham rota
+pronta e testada, só faltava o botão; a mensagem de validação genérica era relatada como um problema
+específico (exclusão do último administrador), mas a raiz era sistêmica — praticamente todo
+componente lia `err.detail || err.title` e nunca olhava `errors[]`, o array que de fato carrega o
+motivo.
+
+Três itens ficaram deliberadamente adiados da 15.7 para depois, fechados nos commits seguintes já
+sob o rótulo desta mesma fase:
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 15.8 | Criação de achado sem sair da listagem | `web/js/components/finding-create.js` | Criar embute editor, publicação e anotador de evidência no lugar do formulário, os mesmos três componentes que `finding.html` já monta sozinho; "Concluído" dispara `peart-finding-created` e recarrega a lista |
+| 15.9 | Reativar test case desativado | `internal/store/framework.go`, `internal/httpapi/framework.go`, `web/js/components/framework-list.js` | `GET /frameworks/{id}/test-cases?include_inactive=true` (novo parâmetro, padrão `false`); checkbox "Mostrar test cases desativados" e botão Reativar chamando `PATCH /test-cases/{id}` com `is_active: true` |
+| 15.10 | Editar e excluir categoria de metodologia derivada | `internal/store/framework.go`, `internal/httpapi/framework.go`, `web/js/components/framework-list.js` | `PATCH /categories/{id}` renomeia, mantendo o código fixo; `DELETE /categories/{id}` recusa com `ErrCategoryHasTestCases` enquanto houver test case, ativo ou não, dentro dela |
+
+A 15.8 fechou a última inconsistência de navegação: a 15.6 já tinha tirado a edição de
+`finding.html`, mas criar um achado ainda redirecionava para lá para preencher conteúdo, publicar e
+colar evidência. A 15.9 existe porque a 15.7 deu um jeito de desativar um test case mas nenhum de
+voltar atrás — `ListTestCases` só retorna `is_active = 1`, então o test case simplesmente
+desaparecia da interface para sempre, alcançável de novo só chamando a API direto. A 15.10 é a
+metade que a 15.7 deixou de fora por escopo: criar categoria funcionava, renomear e excluir não;
+`DeleteCategory` recusa em vez de deixar o `ON DELETE CASCADE` de `test_case.category_id` apagar em
+silêncio todo test case da categoria, o mesmo raciocínio de "recusar em vez de cascatear" que
+`ErrClientHasEngagements` e `ErrAssetHasFindings` já aplicam em outros lugares deste código.
+
+---
+
+## Fase 16: legibilidade da tela de achados, evidência como editor, prazo de remediação
+
+| # | Tarefa | Saída | Critério de aceite |
+|---|---|---|---|
+| 16.1 | Excluir print de um achado | `web/js/components/evidence-annotator.js` | Botão Excluir por item chama `DELETE /evidence/{id}` (existente desde a tarefa 8.10, sem nenhum botão chamando); item some da tela e do banco |
+| 16.2 | Avatar no perfil próprio | `internal/httpapi/user_avatar.go`, `web/js/api.js`, `web/js/components/profile.js` | `PUT`/`DELETE /auth/avatar`, novas, self-service — o mesmo formato de `PATCH /auth/password` e `PATCH /auth/locale` — deixam qualquer conta, não só admin, definir o próprio avatar; a rota `AdminOnly()` existente (tarefa 11.6) recusava até o próprio dono |
+| 16.3 | Legibilidade do cabeçalho: badge de severidade e filtros Class/State | `web/shell.css`, `web/components.css`, `web/js/components/findings-list.js`, `web/tokens.css` | Fundo do badge cobre o texto inteiro (era um `line-height: 0` do botão do cabeçalho vazando para dentro do badge); Class e State ficam ao lado dos chips de severidade, não numa barra separada abaixo da tabela |
+| 16.4 | Densidade da tabela e lista condensada | `web/components.css`, `web/js/components/findings-list.js` | Linha da tabela com metade do preenchimento vertical de um campo de formulário; lista mostra os 5 achados mais recentes por padrão, com botão para ver a lista completa paginada e voltar |
+| 16.5 | Editor: três campos sempre visíveis, demais expansíveis | `web/js/components/finding-editor.js`, `web/components.css` | Executive summary, Technical description e Recommendation sempre abertos; os outros sete campos de conteúdo começam recolhidos como um botão de uma linha, sem ocupar espaço de textarea até serem expandidos, sem perder o valor ao recolher de novo |
+| 16.6 | Evidência sempre visível, colagem abre direto para anotação, lado a lado | `web/js/components/evidence-annotator.js`, `web/js/components/findings-list.js` | Abrir um achado (inclusive a pré-visualização "Expandir" da listagem, que antes não mostrava evidência nenhuma) mostra a evidência sem clique extra, com opção de esconder; colar uma captura já abre no canvas de anotação, sem precisar clicar em "Anotar"; itens ficam lado a lado por padrão, com opção de empilhar um embaixo do outro |
+| 16.7 | Prazo de remediação em dias, convertido em data na liberação do relatório | `migrations/0009_remediation_due_days.sql`, `internal/domain/types.go`, `internal/store/finding.go`, `internal/store/report.go`, `internal/report/loader.go`, `internal/report/model.go`, `internal/portal/read.go` | `remediation_due_days` sugerido por severidade (`domain.Severity.DefaultRemediationDueDays`) e sempre editável; `remediation_due_on` só é escrito por `ReleaseGeneratedReport`, na primeira liberação que inclui o achado, nunca revertido por retirada nem por reteste; relatório e portal leem o valor ao vivo, não do snapshot congelado |
+
+Nasceu de uma rodada de feedback real sobre a tela de achados, a mesma dinâmica das Fases 13-15. Os
+itens 16.1 a 16.6 vieram numa única mensagem; o 16.7 surgiu na sequência, como um pedido de redesenho
+depois de uma pergunta de esclarecimento sobre se o campo `remediation_due_on` ainda fazia sentido do
+jeito que estava.
+
+A 16.3 encontrou dois defeitos visuais junto do que foi pedido, não só o relatado: o `line-height: 0`
+do botão do cabeçalho (pensado para manter o alvo de clique compacto) cascateava para dentro do badge
+de severidade por herança de CSS, colapsando a caixa de cor sem afetar o tamanho do texto — a letra
+"vazava" para fora de uma faixa de cor quase invisível. Corrigido dando ao badge seu próprio
+`line-height`, sem tocar no botão. A segunda, descoberta só ao tirar uma captura de tela para
+conferir a correção: `--color-severity-low` era byte a byte idêntica a `--color-brand`, então o chip
+"Low" ficava literalmente invisível contra o fundo azul do cabeçalho — um bug pré-existente que só
+ficou visível quando a severidade se mudou para dentro do cabeçalho colorido.
+
+A 16.7 é a mais arriscada das sete, e a única com migration nova. O desenho final -- confirmado por
+duas perguntas diretas -- fixa o âncora de entrega como "a primeira liberação que incluiu o achado" e
+o prazo como fixo depois de calculado, só o `verification_status` reagindo a um reteste, o mesmo
+padrão de "um serviço dono, mesma transação" que `retest.go` já estabelece para aquela coluna
+(`docs/data-model.md` seção 5). A investigação para implementá-la encontrou um bug real e anterior a
+esta tarefa: tanto o gerador de relatório (`internal/report/loader.go`) quanto o portal
+(`internal/portal/read.go`) liam `remediation_due_on` do snapshot congelado na publicação, não da
+linha viva do achado -- o mesmo lugar de onde `verification_status` e `disposition` já tinham sido
+tirados pela ADR 0006, mas que este campo nunca acompanhou. Sem a correção, um achado publicado antes
+de qualquer liberação congelaria `remediation_due_on = nil` para sempre no snapshot, e a data que
+esta tarefa calcula nunca apareceria em relatório nenhum nem no portal -- só na tabela `finding` em
+si. `report.ResolvedFinding` e a consulta do portal agora leem o valor ao vivo, e cada correção tem
+teste de regressão dedicado provando que a variante antiga (ler do snapshot) teria falhado.
+
+---
+
 ## Marcos
 
 | Marco | Alcançado quando | Fases |
