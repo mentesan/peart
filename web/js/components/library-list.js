@@ -176,10 +176,10 @@ export class PeartLibraryList extends BaseElement {
     const classes = classLabels();
     const severities = severityLabels();
     return html`
-      <form class="peart-finding-form" @submit=${this._submitCreate}>
+      <form class="peart-finding-form peart-library-form" @submit=${this._submitCreate}>
         <h3 class="peart-field--wide">${this.t("library.createHeading")}</h3>
         ${this._createError ? html`<p class="peart-setup-error peart-field--wide">${this._createError}</p>` : ""}
-        <div class="peart-field peart-field--wide">
+        <div class="peart-field">
           <label for="library-title">${this.t("field.title")}</label>
           <input
             id="library-title" name="title" type="text" required
@@ -219,7 +219,7 @@ export class PeartLibraryList extends BaseElement {
             @input=${(/** @type {InputEvent} */ e) => { this._tags = /** @type {HTMLInputElement} */ (e.target).value; }}
           >
         </div>
-        <div class="peart-field peart-field--wide">
+        <div class="peart-field">
           <label for="library-executive-summary">${this.t("field.executiveSummary")}</label>
           <textarea
             id="library-executive-summary" name="executive_summary"
@@ -229,7 +229,7 @@ export class PeartLibraryList extends BaseElement {
             }}
           ></textarea>
         </div>
-        <div class="peart-field peart-field--wide">
+        <div class="peart-field">
           <label for="library-technical-description">${this.t("field.technicalDescription")}</label>
           <textarea
             id="library-technical-description" name="technical_description"
@@ -239,7 +239,7 @@ export class PeartLibraryList extends BaseElement {
             }}
           ></textarea>
         </div>
-        <div class="peart-field peart-field--wide">
+        <div class="peart-field">
           <label for="library-recommendation">${this.t("field.recommendation")}</label>
           <textarea
             id="library-recommendation" name="recommendation"
@@ -249,7 +249,7 @@ export class PeartLibraryList extends BaseElement {
             }}
           ></textarea>
         </div>
-        <div class="peart-field peart-field--wide">
+        <div class="peart-field">
           <label for="library-defense-note">${this.t("field.defenseNote")}</label>
           <textarea
             id="library-defense-note" name="defense_note"
@@ -259,7 +259,7 @@ export class PeartLibraryList extends BaseElement {
             }}
           ></textarea>
         </div>
-        <div class="peart-field peart-field--wide">
+        <div class="peart-field">
           <label for="library-exploitation-steps">${this.t("field.exploitationSteps")}</label>
           <textarea
             id="library-exploitation-steps" name="exploitation_steps"

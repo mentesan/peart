@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
@@ -453,6 +454,78 @@ func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+}
+
+// TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser is Fase 19's own required proof for
+// "veja se é possível também redimensionar a imagem na anotação": the zoom control steps the
+// canvas's own displayed size through peart-evidence-canvas--zoom-N (a CSS transform: scale, not an
+// inline style -- CLAUDE.md's own CSP invariant rules that out) while its internal pixel buffer
+// stays fixed at the image's natural resolution. _canvasPoint (evidence-annotator.js) is what makes
+// that safe: it reads the canvas's own post-transform getBoundingClientRect on every click, so a
+// shape drawn at any zoom level still lands at the right natural-pixel coordinates. This draws one
+// at 200% and confirms it actually commits, the one behavior a regression here would silently break
+// (a wrong scale factor would still let the mouse gesture happen, just place the shape somewhere
+// other than under the cursor -- which no click-count assertion alone would catch, but a shape
+// failing to commit at all, e.g. because the mapped point fell outside the canvas, would).
+func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["high"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var zoomLabel string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-zoom-in", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-zoom-in", chromedp.ByQuery),
+		chromedp.Text(".peart-evidence-zoom-level", &zoomLabel, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (zoom in): %v", err)
+	}
+	if zoomLabel != "200%" {
+		t.Fatalf("zoom level after two zoom-in clicks = %q, want 200%%", zoomLabel)
+	}
+
+	var shapeCountBefore, shapeCountAfter int
+	var rect struct{ X, Y, W, H float64 }
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapeCountBefore),
+		chromedp.Evaluate(`(() => {
+			const r = document.querySelector(".peart-evidence-canvas").getBoundingClientRect();
+			return {X: r.x, Y: r.y, W: r.width, H: r.height};
+		})()`, &rect),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read canvas rect): %v", err)
+	}
+
+	x1, y1 := rect.X+20, rect.Y+20
+	x2, y2 := rect.X+80, rect.Y+80
+	if err := chromedp.Run(ctx,
+		chromedp.MouseEvent(input.MouseMoved, x1, y1),
+		chromedp.MouseEvent(input.MousePressed, x1, y1, chromedp.ButtonLeft),
+		chromedp.MouseEvent(input.MouseMoved, x2, y2),
+		chromedp.MouseEvent(input.MouseReleased, x2, y2, chromedp.ButtonLeft),
+		chromedp.Poll(`document.querySelectorAll(".peart-evidence-shape-list li").length > 0`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapeCountAfter),
+	); err != nil {
+		t.Fatalf("chromedp.Run (draw at 200%%): %v", err)
+	}
+	if shapeCountAfter != shapeCountBefore+1 {
+		t.Errorf("shape count before=%d after=%d, want +1: a shape drawn at 200%% zoom did not commit", shapeCountBefore, shapeCountAfter)
 	}
 	watcher.Assert(t)
 }

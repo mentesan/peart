@@ -149,6 +149,8 @@
   "evidenceAnnotator.toolText": "Text",
   "evidenceAnnotator.undoButton": "Undo",
   "evidenceAnnotator.uploadError": "Could not attach the evidence.",
+  "evidenceAnnotator.zoomInButton": "Zoom in",
+  "evidenceAnnotator.zoomOutButton": "Zoom out",
   "evidenceAnnotator.uploading": "Uploading...",
 
   "field.assetId": "Asset",

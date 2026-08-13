@@ -299,14 +299,44 @@
   margin-bottom: var(--space-4);
 }
 
+/* Fase 19's own fix for "coloque os campos 2 por linha": .peart-finding-form's own auto-fit gives
+   as many columns as fit at 14rem each, which for a form built mostly of textareas (title down to
+   Exploitation steps) meant a single, tall column -- fine for a form with nothing below it, but
+   this one has the library's own table right underneath. A fixed two columns, instead of a
+   responsive count, is what "2 por linha" actually asked for. */
+.peart-library-form {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 /* Fase 18's own fix for "um pouco estranho a listagem direta sem separação": Clients and Users
    each show a creation form immediately above their own table, with nothing marking where one ends
    and the other begins. The same border-and-padding shape .peart-finding-publish already uses to
    separate two stacked sections, just on the opposite edge -- this is the section above the
-   boundary, not below it. */
+   boundary, not below it.
+   Fase 19's own fix for ".peart-finding-form's equal-width grid made every field -- including the
+   submit button -- share the row evenly": a flex row instead, where a text field grows to take its
+   share of the leftover space (.peart-field's own default) and a field that should stay its natural
+   size (a short <select>, the submit button) opts out with .peart-field--auto. .peart-field--wide
+   still forces its own full-width row -- grid-column is a grid-only property, a no-op once this
+   overrides display to flex, so flex-basis: 100% is what does the same job here. */
 .peart-admin-create-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--color-border);
+}
+
+.peart-admin-create-form .peart-field {
+  flex: 1 1 12rem;
+}
+
+.peart-admin-create-form .peart-field--auto {
+  flex: 0 0 auto;
+}
+
+.peart-admin-create-form .peart-field--wide {
+  flex-basis: 100%;
 }
 
 .peart-field {
@@ -318,6 +348,16 @@
 
 .peart-field--wide {
   grid-column: 1 / -1;
+}
+
+/* Fase 19's own fix for "o campo Ativo fica isolado em cima": a checkbox does not need a row of
+   its own the way a text field does -- it sits inline, at input height, beside whatever button row
+   already follows it, rather than forcing a standalone .peart-field for one control. */
+.peart-inline-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: var(--space-2);
 }
 
 /* New Finding's own submit row (task 17.4): "Create finding" (plus "Cancel", when a draft exists)
@@ -333,17 +373,35 @@
 
 /* Fase 18's own fix for "novo ativo esconde o formulário de achado": adding a second or later
    asset now opens right below the "New asset" field instead of replacing the finding form, staying
-   in that field's own right-aligned column of .peart-finding-create-actions. */
+   anchored to that field's own right-aligned column of .peart-finding-create-actions.
+   .peart-new-asset-field is the positioning context: without it, the box below would be a normal
+   block child stretched to that column's own width (the "New asset" input's width, an accident of
+   the field it happens to trigger from, not a real constraint on the box), which is what boxed the
+   fields inside it into a single cramped column no matter how much of the page sat empty to their
+   left. Taking it out of flow with position: absolute is Fase 19's own fix: the box sizes itself by
+   its own content instead, free to grow left of the "New asset" field as far as it needs, with
+   the fields inside it (a grid, not the earlier right-aligned flex column) sitting flush left and
+   sharing a row whenever it is wide enough to fit more than one. */
+.peart-new-asset-field {
+  position: relative;
+}
+
 .peart-finding-inline-asset {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--space-2);
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 5;
+  max-width: min(90vw, 44rem);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-3);
+  align-items: end;
   margin-top: var(--space-2);
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface-raised);
+  box-shadow: 0 0.25rem 0.75rem rgba(15, 23, 42, 0.12);
 }
 
 .peart-field input,
@@ -525,12 +583,31 @@
 /* Task 18.3: an actual preview, not just a filename -- seeing the screenshot used to require
    clicking "Annotate" first, which opens the full canvas editor, a heavier action than "look at
    what was pasted." Clicking the thumbnail still opens that same editor; this only changes what is
-   visible before that click. */
+   visible before that click.
+   Fase 19's own hover zoom: the thumbnail is cropped to a small fixed box to fit several side by
+   side, which is exactly what makes it too small to actually read on hover. Growing it with
+   transform, not by changing width/height, is what keeps this pure CSS -- a transform is always
+   animatable, where a transition into width/height: auto (needed to reach the image's own natural
+   size) is not, so that pair would have to snap instead of grow. transform-origin: center is the
+   closest a :hover-only rule can get to "expand under the mouse" without JS tracking the pointer:
+   it grows outward from roughly wherever the cursor already is, since that is where the thumbnail
+   was hovered from. z-index lifts it above whatever sibling thumbnails it now overlaps; .peart-
+   evidence-item needs position: relative for that z-index to actually stack above them, not just
+   above its own background. */
 .peart-evidence-thumb {
+  position: relative;
   cursor: pointer;
   border-radius: var(--radius);
   object-fit: cover;
   border: 1px solid var(--color-border);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transform-origin: center;
+}
+
+.peart-evidence-thumb:hover {
+  transform: scale(2.6);
+  z-index: 20;
+  box-shadow: 0 0.5rem 1.5rem rgba(15, 23, 42, 0.35);
 }
 
 .peart-evidence-list--row .peart-evidence-thumb {
@@ -567,7 +644,35 @@
 .peart-evidence-toolbar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.peart-evidence-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+.peart-evidence-zoom-level {
+  min-width: 3.5rem;
+  text-align: center;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* Fase 19's own "redimensionar a imagem na anotação": a canvas scaled up by one of the --zoom-N
+   classes below paints outside its own pre-transform layout box, which pushes nothing else out of
+   its way -- without this, a zoomed-in canvas would visually overlap the shape list and Save/Close
+   buttons that follow it, rather than making them unreachable behind an overlay. A bounded,
+   scrollable viewport around the canvas alone, not the whole .peart-evidence-canvas-wrap, is what
+   keeps that overlap contained to a fixed region instead: the toolbar above and the shape list and
+   actions below stay in their own normal flow, always reachable, while the image itself scrolls. */
+.peart-evidence-canvas-viewport {
+  max-height: 65vh;
+  overflow: auto;
   margin-bottom: var(--space-3);
 }
 
@@ -575,6 +680,31 @@
   max-width: 100%;
   border: 1px solid var(--color-border);
   cursor: crosshair;
+  transform-origin: top left;
+}
+
+/* Fixed steps, not a free-form slider: see ZOOM_LEVELS's own doc comment in evidence-annotator.js
+   for why this is 5 static classes and not one animated inline style. transform, not width/height,
+   is what keeps _canvasPoint's existing displayed-to-natural pixel mapping correct at every level
+   with no change to that code -- it reads the canvas's real post-transform bounding box already. */
+.peart-evidence-canvas--zoom-50 {
+  transform: scale(0.5);
+}
+
+.peart-evidence-canvas--zoom-75 {
+  transform: scale(0.75);
+}
+
+.peart-evidence-canvas--zoom-100 {
+  transform: scale(1);
+}
+
+.peart-evidence-canvas--zoom-150 {
+  transform: scale(1.5);
+}
+
+.peart-evidence-canvas--zoom-200 {
+  transform: scale(2);
 }
 
 .peart-evidence-shape-list {

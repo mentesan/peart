@@ -309,7 +309,7 @@ export class PeartUserList extends BaseElement {
       <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitInvite}>
         <h3 class="peart-field--wide">${this.t("userList.inviteHeading")}</h3>
         ${this._inviteError ? html`<p class="peart-setup-error peart-field--wide">${this._inviteError}</p>` : ""}
-        <div class="peart-field">
+        <div class="peart-field peart-field--auto">
           <label for="user-kind">${this.t("userList.kindLabel")}</label>
           <select
             id="user-kind" name="kind"
@@ -338,7 +338,7 @@ export class PeartUserList extends BaseElement {
           >
         </div>
         ${isClient ? this._renderClientPicker() : this._renderRolePicker(pentesterLabel, adminLabel)}
-        <div class="peart-field">
+        <div class="peart-field peart-field--auto">
           <label>&nbsp;</label>
           <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._inviting}>
             ${this.t("userList.inviteButton")}
@@ -351,7 +351,7 @@ export class PeartUserList extends BaseElement {
   /** @param {string} pentesterLabel @param {string} adminLabel */
   _renderRolePicker(pentesterLabel, adminLabel) {
     return html`
-      <div class="peart-field">
+      <div class="peart-field peart-field--auto">
         <label for="user-role">${this.t("userList.roleLabel")}</label>
         <select
           id="user-role" name="role"
@@ -366,7 +366,7 @@ export class PeartUserList extends BaseElement {
 
   _renderClientPicker() {
     return html`
-      <div class="peart-field">
+      <div class="peart-field peart-field--auto">
         <label for="user-client">${this.t("userList.clientLabel")}</label>
         <select
           id="user-client" name="client_id" required

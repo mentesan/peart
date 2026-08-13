@@ -208,7 +208,7 @@ export class PeartClientList extends BaseElement {
             @input=${(/** @type {InputEvent} */ e) => { this._notes = /** @type {HTMLInputElement} */ (e.target).value; }}
           >
         </div>
-        <div class="peart-field">
+        <div class="peart-field peart-field--auto">
           <label>&nbsp;</label>
           <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
             ${this.t("clientList.createButton")}
@@ -300,20 +300,18 @@ export class PeartClientList extends BaseElement {
               >
             </div>
             <div class="peart-field">
-              <label for="client-edit-active">
-                <input
-                  id="client-edit-active" name="is_active" type="checkbox"
-                  .checked=${this._editIsActive}
-                  @change=${(/** @type {Event} */ e) => {
-                    this._editIsActive = /** @type {HTMLInputElement} */ (e.target).checked;
-                  }}
-                >
-                ${this.t("clientList.activeLabel")}
-              </label>
-            </div>
-            <div class="peart-field">
               <label>&nbsp;</label>
               <span>
+                <label for="client-edit-active" class="peart-inline-checkbox">
+                  <input
+                    id="client-edit-active" name="is_active" type="checkbox"
+                    .checked=${this._editIsActive}
+                    @change=${(/** @type {Event} */ e) => {
+                      this._editIsActive = /** @type {HTMLInputElement} */ (e.target).checked;
+                    }}
+                  >
+                  ${this.t("clientList.activeLabel")}
+                </label>
                 <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editSaving}>
                   ${this.t("common.save")}
                 </button>

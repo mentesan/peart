@@ -13,6 +13,16 @@ import "./list-state.js";
 // single screenshot usually gets.
 const UNDO_LIMIT = 20;
 
+// ZOOM_LEVELS is the canvas's own discrete set of display sizes, a percentage of the image's
+// natural resolution -- fixed steps, not a free-form slider, keep every level a static CSS class
+// (.peart-evidence-canvas--zoom-N) rather than a value computed into an inline style attribute,
+// which CLAUDE.md's own CSP invariant (no style generated from data) rules out regardless of
+// whether the value itself is trusted. 100 is always one of the levels: it is _zoom's own default,
+// and _canvasPoint's mapping from displayed to natural pixels already tolerates any of these sizes
+// unchanged, since it reads the canvas's actual post-transform bounding box rather than assuming
+// a 1:1 scale.
+const ZOOM_LEVELS = [50, 75, 100, 150, 200];
+
 /** @returns {Record<string, string>} */
 function toolLabels() {
   return {
@@ -57,6 +67,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     _hidden: { state: true },
     _layout: { state: true },
     _selectedId: { state: true },
+    _zoom: { state: true },
     _tool: { state: true },
     _color: { state: true },
     _shapes: { state: true },
@@ -80,6 +91,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     /** @type {"row"|"column"} */
     this._layout = "row";
     this._selectedId = "";
+    this._zoom = 100;
     this._tool = "rect";
     this._color = "#ff0000";
     /** @type {AnnotationShape[]} */
@@ -157,6 +169,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
   /** @param {import("../api.js").Evidence} item */
   _selectEvidence(item) {
     this._selectedId = item.id;
+    this._zoom = 100;
     this._shapes = [...item.shapes];
     this._savedShapes = [...item.shapes];
     this._undoStack = [];
@@ -226,6 +239,13 @@ export class PeartEvidenceAnnotator extends BaseElement {
 
   _toggleLayout() {
     this._layout = this._layout === "row" ? "column" : "row";
+  }
+
+  /** @param {number} direction 1 to zoom in, -1 to zoom out, clamped at ZOOM_LEVELS's own ends. */
+  _stepZoom(direction) {
+    const index = ZOOM_LEVELS.indexOf(this._zoom);
+    const next = ZOOM_LEVELS[index + direction];
+    if (next !== undefined) this._zoom = next;
   }
 
   get _isDirty() {
@@ -482,14 +502,37 @@ export class PeartEvidenceAnnotator extends BaseElement {
           >
             ${this.t("evidenceAnnotator.undoButton")}
           </button>
+          <span class="peart-evidence-zoom">
+            <button
+              type="button"
+              class="peart-button peart-button--secondary peart-evidence-zoom-out"
+              aria-label=${this.t("evidenceAnnotator.zoomOutButton")}
+              ?disabled=${this._zoom === ZOOM_LEVELS[0]}
+              @click=${() => this._stepZoom(-1)}
+            >
+              −
+            </button>
+            <span class="peart-evidence-zoom-level">${this._zoom}%</span>
+            <button
+              type="button"
+              class="peart-button peart-button--secondary peart-evidence-zoom-in"
+              aria-label=${this.t("evidenceAnnotator.zoomInButton")}
+              ?disabled=${this._zoom === ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
+              @click=${() => this._stepZoom(1)}
+            >
+              +
+            </button>
+          </span>
         </div>
 
-        <canvas
-          class="peart-evidence-canvas"
-          @mousedown=${this._onCanvasMouseDown}
-          @mousemove=${this._onCanvasMouseMove}
-          @mouseup=${this._onCanvasMouseUp}
-        ></canvas>
+        <div class="peart-evidence-canvas-viewport">
+          <canvas
+            class="peart-evidence-canvas peart-evidence-canvas--zoom-${this._zoom}"
+            @mousedown=${this._onCanvasMouseDown}
+            @mousemove=${this._onCanvasMouseMove}
+            @mouseup=${this._onCanvasMouseUp}
+          ></canvas>
+        </div>
 
         <ul class="peart-evidence-shape-list">
           ${this._shapes.map(

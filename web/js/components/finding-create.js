@@ -608,7 +608,7 @@ export class PeartFindingCreate extends BaseElement {
                 `
               : ""}
           </div>
-          <div class="peart-field">
+          <div class="peart-field peart-new-asset-field">
             <label for="finding-new-asset-name">${this.t("findingCreate.newAssetButton")}</label>
             <input
               id="finding-new-asset-name" type="text"
