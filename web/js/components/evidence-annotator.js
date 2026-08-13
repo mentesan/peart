@@ -54,6 +54,8 @@ export class PeartEvidenceAnnotator extends BaseElement {
     _errorMessage: { state: true },
     _items: { state: true },
     _uploading: { state: true },
+    _hidden: { state: true },
+    _layout: { state: true },
     _selectedId: { state: true },
     _tool: { state: true },
     _color: { state: true },
@@ -72,6 +74,11 @@ export class PeartEvidenceAnnotator extends BaseElement {
     /** @type {Array<import("../api.js").Evidence>} */
     this._items = [];
     this._uploading = false;
+    // Visible by default every time this mounts (task 16.6): opening a finding must show its
+    // evidence without an extra click, with hiding it a deliberate, explicit choice instead.
+    this._hidden = false;
+    /** @type {"row"|"column"} */
+    this._layout = "row";
     this._selectedId = "";
     this._tool = "rect";
     this._color = "#ff0000";
@@ -136,6 +143,10 @@ export class PeartEvidenceAnnotator extends BaseElement {
     try {
       const created = await api.uploadEvidence(this.findingId, file);
       this._items = [...this._items, created];
+      // Task 16.6: a pasted screenshot opens straight into the canvas, the same as clicking
+      // "Annotate" would -- no reason to make the pentester take a second action on evidence they
+      // just placed on the clipboard specifically to attach and mark up.
+      if (created.kind === "image") this._selectEvidence(created);
     } catch (err) {
       this._errorMessage = api.apiErrorMessage(err, this.t("evidenceAnnotator.uploadError"));
     } finally {
@@ -207,6 +218,14 @@ export class PeartEvidenceAnnotator extends BaseElement {
   /** @param {string} tool */
   _setTool(tool) {
     this._tool = tool;
+  }
+
+  _toggleHidden() {
+    this._hidden = !this._hidden;
+  }
+
+  _toggleLayout() {
+    this._layout = this._layout === "row" ? "column" : "row";
   }
 
   get _isDirty() {
@@ -352,49 +371,73 @@ export class PeartEvidenceAnnotator extends BaseElement {
       return html`<peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>`;
     }
     return html`
-      <div
-        class="peart-evidence-paste-zone"
-        tabindex="0"
-        @paste=${this._handlePaste}
-      >
-        ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
+      <div class="peart-evidence-header">
+        <button
+          type="button"
+          class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
+          aria-expanded=${!this._hidden}
+          @click=${this._toggleHidden}
+        >
+          ${this._hidden ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
+        </button>
+        ${!this._hidden && this._items.length > 1
+          ? html`<button
+              type="button"
+              class="peart-button peart-button--secondary peart-evidence-toggle-layout"
+              @click=${this._toggleLayout}
+            >
+              ${this._layout === "row" ? this.t("evidenceAnnotator.stackButton") : this.t("evidenceAnnotator.sideBySideButton")}
+            </button>`
+          : ""}
       </div>
-      ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
 
-      ${this._items.length === 0
-        ? html`<peart-list-state state="empty" message=${this.t("evidenceAnnotator.empty")}></peart-list-state>`
+      ${this._hidden
+        ? ""
         : html`
-            <ul class="peart-evidence-list">
-              ${this._items.map(
-                (item) => html`
-                  <li class="peart-evidence-item">
-                    <span>${item.original_filename || item.kind}</span>
-                    ${item.has_annotation
-                      ? html`<span class="peart-evidence-annotated-badge">${this.t("evidenceAnnotator.annotatedBadge")}</span>`
-                      : ""}
-                    ${item.kind === "image"
-                      ? html`<button
-                          type="button"
-                          class="peart-button peart-button--secondary peart-evidence-annotate"
-                          @click=${() => this._selectEvidence(item)}
-                        >
-                          ${this.t("evidenceAnnotator.annotateButton")}
-                        </button>`
-                      : ""}
-                    <button
-                      type="button"
-                      class="peart-button peart-button--secondary peart-evidence-delete"
-                      @click=${() => this._deleteEvidence(item)}
-                    >
-                      ${this.t("evidenceAnnotator.deleteButton")}
-                    </button>
-                  </li>
-                `,
-              )}
-            </ul>
-          `}
+            <div
+              class="peart-evidence-paste-zone"
+              tabindex="0"
+              @paste=${this._handlePaste}
+            >
+              ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
+            </div>
+            ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
 
-      ${this._selectedId ? this._renderCanvas() : ""}
+            ${this._items.length === 0
+              ? html`<peart-list-state state="empty" message=${this.t("evidenceAnnotator.empty")}></peart-list-state>`
+              : html`
+                  <ul class="peart-evidence-list peart-evidence-list--${this._layout}">
+                    ${this._items.map(
+                      (item) => html`
+                        <li class="peart-evidence-item">
+                          <span>${item.original_filename || item.kind}</span>
+                          ${item.has_annotation
+                            ? html`<span class="peart-evidence-annotated-badge">${this.t("evidenceAnnotator.annotatedBadge")}</span>`
+                            : ""}
+                          ${item.kind === "image"
+                            ? html`<button
+                                type="button"
+                                class="peart-button peart-button--secondary peart-evidence-annotate"
+                                @click=${() => this._selectEvidence(item)}
+                              >
+                                ${this.t("evidenceAnnotator.annotateButton")}
+                              </button>`
+                            : ""}
+                          <button
+                            type="button"
+                            class="peart-button peart-button--secondary peart-evidence-delete"
+                            @click=${() => this._deleteEvidence(item)}
+                          >
+                            ${this.t("evidenceAnnotator.deleteButton")}
+                          </button>
+                        </li>
+                      `,
+                    )}
+                  </ul>
+                `}
+
+            ${this._selectedId ? this._renderCanvas() : ""}
+          `}
     `;
   }
 

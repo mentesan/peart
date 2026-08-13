@@ -285,3 +285,111 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// TestEvidencePasteOpensCanvasDirectly is task 16.6's own required proof for "a imagem ao ser colada
+// deve já aparecer, sem precisar clicar em Annotate": pasting a screenshot must open it straight into
+// the annotation canvas, with no separate click needed.
+func TestEvidencePasteOpensCanvasDirectly(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["low"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		// No click on .peart-evidence-annotate anywhere in this test: the canvas must appear from the
+		// paste alone.
+		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-evidence-canvas")?.width === 100`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+}
+
+// TestEvidenceHideShowToggle is task 16.6's own required proof for "pode haver opção de
+// escondê-los": evidence is visible the moment the component mounts (no gate to open it), and the
+// hide toggle removes the paste zone and item list from the page without navigating away, with a
+// show toggle bringing them straight back.
+func TestEvidenceHideShowToggle(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["info"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		// Visible immediately, with no prior click: this is the default this task exists to add.
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.WaitNotPresent(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+}
+
+// TestEvidenceSideBySideIsDefaultWithStackOption is task 16.6's own required proof for "coloque-as
+// lado a lado, mas deixe uma opção de mantê-las uma embaixo da outra": two or more evidence items lay
+// out side by side by default, and the layout toggle switches to the pre-existing one-below-another
+// list.
+func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["critical"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var defaultClass, afterToggleClass string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.Poll(`document.querySelectorAll(".peart-evidence-item").length === 2`, nil),
+		chromedp.WaitVisible(".peart-evidence-toggle-layout", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-evidence-list").className`, &defaultClass),
+		chromedp.Click(".peart-evidence-toggle-layout", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-evidence-list").className`, &afterToggleClass),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(defaultClass, "peart-evidence-list--row") {
+		t.Errorf("default list class = %q, want it to include peart-evidence-list--row", defaultClass)
+	}
+	if !strings.Contains(afterToggleClass, "peart-evidence-list--column") {
+		t.Errorf("list class after toggling = %q, want it to include peart-evidence-list--column", afterToggleClass)
+	}
+	watcher.Assert(t)
+}

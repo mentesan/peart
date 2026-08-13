@@ -461,6 +461,8 @@ export class PeartFindingsList extends BaseElement {
           `,
         )}
       </dl>
+      <h4>${this.t("common.evidence")}</h4>
+      <peart-evidence-annotator finding-id=${f.id}></peart-evidence-annotator>
     `;
   }
 }

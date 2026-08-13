@@ -171,6 +171,35 @@ func TestFindingsListExpandCollapseShowsContentForMultipleRows(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestFindingsListExpandRowShowsEvidence is task 16.6's own required proof: expanding a row in the
+// findings table's own read-only preview -- not editing it -- must show its evidence too, the same
+// "sempre que se abrir um achado, os prints devem vir na tela" requirement finding.html's standalone
+// page already satisfied. Before this task, the expanded row rendered only the text content fields.
+func TestFindingsListExpandRowShowsEvidence(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Click(".peart-findings-toggle-expand", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-content", chromedp.ByQuery),
+		// Not .peart-findings-toggle-edit anywhere in this test: this is the read-only expand path.
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+}
+
 // TestFindingsListShowsRecentFiveWithExpandToFull is task 16.4's own required proof: with more than
 // RECENT_LIMIT findings in the engagement, the table shows only the most recently updated 5 by
 // default, and "View full list" switches to the ordinary full, cursor-paginated view that shows
