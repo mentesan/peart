@@ -59,10 +59,11 @@ func TestFindingsListSeverityFilterNarrowsResults(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
-		// The severity filter (task 15.5) is portalled into the page header, not this element's own
-		// light DOM: #findings-severity-filter button:has(peart-severity-badge[severity="critical"])
-		// finds the chip by the severity it carries, independent of its own label text or locale.
-		chromedp.Click(`#findings-severity-filter button:has(peart-severity-badge[severity="critical"])`, chromedp.ByQuery),
+		// The severity filter (task 15.5, joined by class/state in task 16.3) is portalled into the
+		// page header, not this element's own light DOM: #findings-header-filters
+		// button:has(peart-severity-badge[severity="critical"]) finds the chip by the severity it
+		// carries, independent of its own label text or locale.
+		chromedp.Click(`#findings-header-filters button:has(peart-severity-badge[severity="critical"])`, chromedp.ByQuery),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &rowCount),
 	); err != nil {

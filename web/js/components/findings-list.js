@@ -217,17 +217,24 @@ export class PeartFindingsList extends BaseElement {
   }
 
   // updated (Lit's own post-render lifecycle hook, called after every property change) is what
-  // keeps the header's own severity chips in sync with this.severity: they render into
-  // #findings-severity-filter, a plain <div> findings.html's own static header markup carries, not
-  // into this element's own light DOM, so Lit's normal render() never reaches them on its own. This
-  // is the one page-specific coupling in this file -- deliberately so: the severity chips only mean
+  // keeps the header's own filter controls in sync with this component's own state: they render
+  // into #findings-header-filters, a plain <div> findings.html's own static header markup carries,
+  // not into this element's own light DOM, so Lit's normal render() never reaches them on its own.
+  // This is the one page-specific coupling in this file -- deliberately so: these filters only mean
   // anything next to a findings table, and findings.html is the one page that mounts one.
   updated() {
-    const target = document.getElementById("findings-severity-filter");
-    if (target) render(this._renderHeaderSeverityFilter(), target);
+    const target = document.getElementById("findings-header-filters");
+    if (target) render(this._renderHeaderFilters(), target);
   }
 
-  _renderHeaderSeverityFilter() {
+  // Severity, class and state all narrow the same list, so task 16.3 puts them in one row of the
+  // header instead of splitting severity (chips) from class/state (a separate form below the
+  // table) -- the split read as two unrelated filter bars rather than one filter. Every @event
+  // binding below is an arrow function, never a bare method reference: this template is portalled
+  // via lit-html's own standalone render() (imported at the top of this file), not LitElement's own
+  // render path, so there is no eventContext binding `this` to the component inside the handler --
+  // a bare `@change=${this._setClass}` would run with `this` set to the <select> itself.
+  _renderHeaderFilters() {
     return html`
       ${SEVERITIES.map((sev) => {
         const pressed = this.severity.length === 0 || this.severity.includes(sev);
@@ -241,32 +248,29 @@ export class PeartFindingsList extends BaseElement {
           </button>
         `;
       })}
+      <select
+        class="app-header-filter-select" name="class" aria-label=${this.t("field.class")}
+        @change=${(/** @type {Event} */ e) => this._setClass(e)}
+      >
+        <option value="" ?selected=${this.findingClass === ""}>${this.t("field.class")}: ${this.t("common.allFeminine")}</option>
+        ${Object.entries(classLabels()).map(
+          ([value, label]) => html`<option value=${value} ?selected=${this.findingClass === value}>${label}</option>`,
+        )}
+      </select>
+      <select
+        class="app-header-filter-select" name="publicationState" aria-label=${this.t("findingsList.stateLabel")}
+        @change=${(/** @type {Event} */ e) => this._setPublicationState(e)}
+      >
+        <option value="" ?selected=${this.publicationState === ""}>${this.t("findingsList.stateLabel")}: ${this.t("common.allMasculine")}</option>
+        ${Object.entries(publicationLabels()).map(
+          ([value, label]) => html`<option value=${value} ?selected=${this.publicationState === value}>${label}</option>`,
+        )}
+      </select>
     `;
   }
 
   render() {
     return html`
-      <form class="peart-filter-bar" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
-        <label>
-          ${this.t("field.class")}
-          <select name="class" @change=${this._setClass}>
-            <option value="" ?selected=${this.findingClass === ""}>${this.t("common.allFeminine")}</option>
-            ${Object.entries(classLabels()).map(
-              ([value, label]) => html`<option value=${value} ?selected=${this.findingClass === value}>${label}</option>`,
-            )}
-          </select>
-        </label>
-        <label>
-          ${this.t("findingsList.stateLabel")}
-          <select name="publicationState" @change=${this._setPublicationState}>
-            <option value="" ?selected=${this.publicationState === ""}>${this.t("common.allMasculine")}</option>
-            ${Object.entries(publicationLabels()).map(
-              ([value, label]) => html`<option value=${value} ?selected=${this.publicationState === value}>${label}</option>`,
-            )}
-          </select>
-        </label>
-      </form>
-
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("findingsList.loadingFindings")}></peart-list-state>`
         : ""}

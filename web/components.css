@@ -11,6 +11,11 @@
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius);
   font-size: var(--font-size-sm);
+  /* Own line-height, not inherited: shell.css's .app-header-filters button sets line-height: 0 on
+     its own text (to keep the chip's click target tight), which without this would cascade into the
+     badge's text too and collapse the line box the background is sized against, leaving letters
+     that visually overflow a background rectangle shrunk to near zero height. */
+  line-height: 1.4;
   font-weight: 600;
   color: var(--color-text-on-brand);
   white-space: nowrap;

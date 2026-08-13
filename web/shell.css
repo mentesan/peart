@@ -42,21 +42,25 @@ body {
   opacity: 0.85;
 }
 
-/* findings-list.js's own severity filter chips (task 15.5), portalled here via lit-html's own
- * render() into #findings-severity-filter -- a plain <div> only findings.html carries, empty on
- * every other page. Was a <fieldset> of checkboxes above the table itself, the "quadro de
- * severidade... espaço precioso" complaint this task exists for. aria-pressed carries the actual
- * toggle state per chip; a chip is drawn at full opacity whenever the filter is not narrowed at all
- * (nothing excludes it yet) as much as when it is explicitly selected -- see the component's own
- * doc comment on updated() for why the two count the same for display.
+/* findings-list.js's own header filter row (task 15.5, extended by task 16.3), portalled here via
+ * lit-html's own render() into #findings-header-filters -- a plain <div> only findings.html
+ * carries, empty on every other page. The severity chips were a <fieldset> of checkboxes above the
+ * table itself, the "quadro de severidade... espaço precioso" complaint task 15.5 exists for; the
+ * class/state selects were a separate <form class="peart-filter-bar"> further below, moved in here
+ * for task 16.3 so one filter (severity + class + state, all narrowing the same list) reads as one
+ * row instead of two unrelated bars. aria-pressed carries the actual toggle state per chip; a chip
+ * is drawn at full opacity whenever the filter is not narrowed at all (nothing excludes it yet) as
+ * much as when it is explicitly selected -- see the component's own doc comment on updated() for
+ * why the two count the same for display.
  */
-.app-header-severity-filter {
+.app-header-filters {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
-.app-header-severity-filter button {
+.app-header-filters button {
   background: none;
   border: 2px solid transparent;
   border-radius: var(--radius);
@@ -66,14 +70,27 @@ body {
   opacity: 0.55;
 }
 
-.app-header-severity-filter button[aria-pressed="true"] {
+.app-header-filters button[aria-pressed="true"] {
   opacity: 1;
 }
 
-.app-header-severity-filter button:hover,
-.app-header-severity-filter button:focus-visible {
+.app-header-filters button:hover,
+.app-header-filters button:focus-visible {
   opacity: 1;
   border-color: var(--color-text-on-brand);
+}
+
+.app-header-filter-select {
+  background: rgb(255 255 255 / 15%);
+  color: var(--color-text-on-brand);
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: var(--radius);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.app-header-filter-select option {
+  color: var(--color-text);
 }
 
 .app-header-right {
