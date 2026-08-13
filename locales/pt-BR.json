@@ -235,6 +235,8 @@
   "findingsList.loadError": "Não foi possível carregar os achados.",
   "findingsList.loadingFindings": "Carregando achados...",
   "findingsList.noEngagementSelected": "Nenhum engajamento selecionado.",
+  "findingsList.showFullListButton": "Ver lista completa",
+  "findingsList.showRecentOnlyButton": "Mostrar só os recentes",
   "findingsList.stateLabel": "Estado",
 
   "library.createButton": "Criar item",

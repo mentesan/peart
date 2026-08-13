@@ -12,6 +12,10 @@ import "./finding-publish.js";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 
+// Task 16.4: by default the table shows only the RECENT_LIMIT most recently updated findings, not
+// the whole (possibly long) list, with a button to expand into the ordinary cursor-paginated view.
+const RECENT_LIMIT = 5;
+
 /**
  * PeartFindingsList is task 8.6's page component (docs/ux-flows.md section 2's list-state
  * convention, applied to `GET /engagements/{id}/findings`). It owns three things together because
@@ -43,6 +47,7 @@ export class PeartFindingsList extends BaseElement {
     severity: { state: true },
     findingClass: { state: true },
     publicationState: { state: true },
+    _view: { state: true },
     _status: { state: true },
     _items: { state: true },
     _hasMore: { state: true },
@@ -61,6 +66,8 @@ export class PeartFindingsList extends BaseElement {
     this.severity = [];
     this.findingClass = "";
     this.publicationState = "";
+    /** @type {"recent"|"full"} */
+    this._view = "recent";
     this._status = "loading";
     /** @type {Array<import("../api.js").FindingSummary>} */
     this._items = [];
@@ -114,9 +121,9 @@ export class PeartFindingsList extends BaseElement {
     return filters;
   }
 
-  // _reload starts a brand new pager from scratch: every filter change (docs/ux-flows.md section 2's
-  // list states apply to any change of what is being listed, not only the first load) and the error
-  // state's own retry both call this, never api.listFindings directly.
+  // _reload starts loading from scratch, in whichever view is currently active: every filter change
+  // (docs/ux-flows.md section 2's list states apply to any change of what is being listed, not only
+  // the first load) and the error state's own retry both call this, never api.listFindings directly.
   _reload() {
     if (!this.engagementId) {
       this._status = "error";
@@ -126,8 +133,28 @@ export class PeartFindingsList extends BaseElement {
     this._items = [];
     this._hasMore = false;
     this._status = "loading";
+    if (this._view === "recent") {
+      this._loadRecent();
+      return;
+    }
     this._pager = api.listFindings(this.engagementId, this._currentFilters());
     this._loadNextPage();
+  }
+
+  // _loadRecent fetches exactly one page of at most RECENT_LIMIT findings, most recently updated
+  // first, and never touches this._pager: "recent" view has no "load more" of its own, only the
+  // button that switches to the ordinary full, cursor-paginated view.
+  async _loadRecent() {
+    try {
+      const pager = api.listFindings(this.engagementId, { ...this._currentFilters(), sort: "updated_at", limit: RECENT_LIMIT });
+      const { value } = await pager.next();
+      this._items = value ?? [];
+      this._hasMore = false;
+      this._status = this._items.length === 0 ? "empty" : "ready";
+    } catch (err) {
+      this._status = "error";
+      this._errorMessage = api.apiErrorMessage(err, this.t("findingsList.loadError"));
+    }
   }
 
   // _loadNextPage asks the pager for exactly one more page. The pager's own contract (task 8.3) never
@@ -150,6 +177,18 @@ export class PeartFindingsList extends BaseElement {
       this._status = "error";
       this._errorMessage = api.apiErrorMessage(err, this.t("findingsList.loadError"));
     }
+  }
+
+  // Switches between the two views task 16.4 adds: "recent" (at most RECENT_LIMIT rows, no
+  // pagination) and "full" (the pre-existing cursor-paginated view, unchanged).
+  _showFullList() {
+    this._view = "full";
+    this._reload();
+  }
+
+  _showRecentOnly() {
+    this._view = "recent";
+    this._reload();
   }
 
   /** @param {string} value @param {boolean} checked */
@@ -363,6 +402,24 @@ export class PeartFindingsList extends BaseElement {
           )}
         </tbody>
       </table>
+      ${this._view === "recent" && this._items.length >= RECENT_LIMIT
+        ? html`<button
+            type="button"
+            class="peart-button peart-button--secondary peart-findings-show-full-list"
+            @click=${this._showFullList}
+          >
+            ${this.t("findingsList.showFullListButton")}
+          </button>`
+        : ""}
+      ${this._view === "full"
+        ? html`<button
+            type="button"
+            class="peart-button peart-button--secondary peart-findings-show-recent-only"
+            @click=${this._showRecentOnly}
+          >
+            ${this.t("findingsList.showRecentOnlyButton")}
+          </button>`
+        : ""}
       ${this._hasMore
         ? html`<button
             type="button"

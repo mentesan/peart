@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
 )
 
 // TestFindingsListRendersSeededFindings is task 8.6's own required proof: web/findings.html, served
@@ -165,6 +167,61 @@ func TestFindingsListExpandCollapseShowsContentForMultipleRows(t *testing.T) {
 	}
 	if afterCollapseFirstCount != 1 {
 		t.Errorf("expanded rows after collapsing the first = %d, want 1 (the second must stay expanded)", afterCollapseFirstCount)
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingsListShowsRecentFiveWithExpandToFull is task 16.4's own required proof: with more than
+// RECENT_LIMIT findings in the engagement, the table shows only the most recently updated 5 by
+// default, and "View full list" switches to the ordinary full, cursor-paginated view that shows
+// every one of them.
+func TestFindingsListShowsRecentFiveWithExpandToFull(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	// SeedDemo already leaves 5 findings (one per severity); two more push the total to 7, past
+	// RECENT_LIMIT, so "recent" and "full" views actually differ.
+	for i := 0; i < 2; i++ {
+		if _, err := app.Store.CreateFinding(context.Background(), app.Demo.EngagementID, store.FindingInput{
+			AssetID:              app.Demo.AssetID,
+			Title:                fmt.Sprintf("Achado extra %d", i),
+			Class:                domain.FindingClassVulnerability,
+			Severity:             domain.SeverityMedium,
+			Disposition:          domain.DispositionNone,
+			ExecutiveSummary:     "Resumo executivo extra.",
+			TechnicalDescription: "Descrição técnica extra.",
+			Recommendation:       "Recomendação extra.",
+		}, &app.Demo.Admin.UserID); err != nil {
+			t.Fatalf("CreateFinding: %v", err)
+		}
+	}
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var recentRows, fullRows int
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &recentRows),
+		chromedp.WaitVisible(".peart-findings-show-full-list", chromedp.ByQuery),
+		chromedp.Click(".peart-findings-show-full-list", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-findings-show-recent-only", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &fullRows),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if recentRows != 5 {
+		t.Errorf("rows in the default recent view = %d, want 5 (RECENT_LIMIT)", recentRows)
+	}
+	if fullRows != 7 {
+		t.Errorf("rows after switching to the full list = %d, want 7 (every seeded finding)", fullRows)
 	}
 	watcher.Assert(t)
 }
