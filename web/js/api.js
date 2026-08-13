@@ -853,6 +853,23 @@ export function updateLocale(locale) {
   return request("PATCH", "/auth/locale", { body: { locale } });
 }
 
+/**
+ * Uploads the caller's own avatar, self-service. Same ingest pipeline as uploadUserAvatar; the
+ * admin route is AdminOnly() and refuses a pentester even for their own id, which is why this
+ * separate self route exists.
+ * @param {File|Blob} file @returns {Promise<User>}
+ */
+export function uploadOwnAvatar(file) {
+  const form = new FormData();
+  form.append("file", file);
+  return request("PUT", "/auth/avatar", { formData: form });
+}
+
+/** @returns {Promise<void>} */
+export function deleteOwnAvatar() {
+  return request("DELETE", "/auth/avatar");
+}
+
 /** @returns {Promise<Session>} */
 export function getSession() {
   return request("GET", "/auth/session");

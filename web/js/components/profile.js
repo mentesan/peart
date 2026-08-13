@@ -46,6 +46,9 @@ export class PeartProfile extends BaseElement {
     _success: { state: true },
     _localeSaving: { state: true },
     _localeError: { state: true },
+    _hasAvatar: { state: true },
+    _avatarBust: { state: true },
+    _avatarError: { state: true },
   };
 
   constructor() {
@@ -60,6 +63,9 @@ export class PeartProfile extends BaseElement {
     this._success = false;
     this._localeSaving = false;
     this._localeError = "";
+    this._hasAvatar = false;
+    this._avatarBust = 0;
+    this._avatarError = "";
   }
 
   async connectedCallback() {
@@ -68,6 +74,48 @@ export class PeartProfile extends BaseElement {
       this._session = await api.getSession();
     } catch {
       window.location.href = "/login.html";
+      return;
+    }
+    await this._refreshAvatar();
+  }
+
+  /** Session carries no has_avatar; the caller's own GET /users/{userId}/avatar is Authenticated(),
+   * not AdminOnly(), so probing it directly is cheaper than adding a field to every session. */
+  async _refreshAvatar() {
+    if (!this._session) return;
+    try {
+      await api.getUserAvatar(this._session.user_id);
+      this._hasAvatar = true;
+    } catch {
+      this._hasAvatar = false;
+    }
+  }
+
+  /** @param {Event} event */
+  async _uploadAvatar(event) {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+
+    this._avatarError = "";
+    try {
+      await api.uploadOwnAvatar(file);
+      this._avatarBust += 1;
+      await this._refreshAvatar();
+    } catch (err) {
+      this._avatarError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    }
+  }
+
+  async _removeAvatar() {
+    this._avatarError = "";
+    try {
+      await api.deleteOwnAvatar();
+      this._avatarBust += 1;
+      await this._refreshAvatar();
+    } catch (err) {
+      this._avatarError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
   }
 
@@ -112,6 +160,29 @@ export class PeartProfile extends BaseElement {
     if (!this._session) return html``;
     return html`
       <p>${this._session.display_name} — ${this._session.role}</p>
+
+      <h3>${this.t("profile.avatarHeading")}</h3>
+      ${this._avatarError ? html`<p class="peart-setup-error">${this._avatarError}</p>` : ""}
+      <div class="profile-avatar">
+        ${this._hasAvatar
+          ? html`<img
+              class="peart-avatar-thumb"
+              src="${api.userAvatarURL(this._session.user_id)}?v=${this._avatarBust}"
+              alt=""
+            >`
+          : ""}
+        <input id="profile-avatar-upload" type="file" accept="image/*" hidden @change=${this._uploadAvatar}>
+        <label class="peart-button peart-button--secondary" for="profile-avatar-upload">
+          ${this.t("profile.avatarUploadButton")}
+        </label>
+        ${this._hasAvatar
+          ? html`
+              <button class="peart-button peart-button--secondary" type="button" @click=${this._removeAvatar}>
+                ${this.t("profile.avatarRemoveButton")}
+              </button>
+            `
+          : ""}
+      </div>
 
       <h3>${this.t("profile.languageHeading")}</h3>
       ${this._localeError ? html`<p class="peart-setup-error">${this._localeError}</p>` : ""}

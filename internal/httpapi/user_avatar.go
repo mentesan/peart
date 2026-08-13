@@ -17,10 +17,18 @@ import (
 // SetAccountAvatar doc comment explains why the file is written plaintext -- an internal account
 // has no engagement data key to encrypt to in the first place, and an avatar is not confidential
 // pentest material.
+// PUT /auth/avatar and DELETE /auth/avatar (new) are self-service: the caller's own account only,
+// userId taken from the session actor rather than a path parameter, the same self-only shape
+// PATCH /auth/password and PATCH /auth/locale already have. Added because the admin-only routes
+// above left a pentester -- any non-admin session -- with no way to set an avatar for themselves at
+// all, not even their own: AdminOnly() refuses the request before the handler ever looks at whose
+// id is in the path.
 func RegisterUserAvatarRoutes(r *Router, st *store.Store, root string, limits evidence.Limits) {
 	r.HandleFunc("PUT /users/{userId}/avatar", AdminOnly(), uploadUserAvatarHandler(st, root, limits))
 	r.HandleFunc("GET /users/{userId}/avatar", Authenticated(), downloadUserAvatarHandler(st, root))
 	r.HandleFunc("DELETE /users/{userId}/avatar", AdminOnly(), deleteUserAvatarHandler(st, root))
+	r.HandleFunc("PUT /auth/avatar", Authenticated(), uploadOwnAvatarHandler(st, root, limits))
+	r.HandleFunc("DELETE /auth/avatar", Authenticated(), deleteOwnAvatarHandler(st, root))
 }
 
 // uploadUserAvatarHandler streams the request body through http.MaxBytesReader before parsing it
@@ -39,51 +47,73 @@ func uploadUserAvatarHandler(st *store.Store, root string, limits evidence.Limit
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
-
-		r.Body = http.MaxBytesReader(w, r.Body, limits.MaxBytes+maxMultipartOverhead)
-		mr, err := r.MultipartReader()
-		if err != nil {
-			WriteProblem(w, ValidationFailed("invalid multipart body", nil))
-			return
-		}
-
-		var ingested *evidence.Result
-		for {
-			part, err := mr.NextPart()
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				WriteProblem(w, evidenceIngestProblem(err))
-				return
-			}
-			if part.FormName() != "file" {
-				_ = part.Close()
-				continue
-			}
-			result, err := evidence.Ingest(part, 0, limits)
-			_ = part.Close()
-			if err != nil {
-				WriteProblem(w, evidenceIngestProblem(err))
-				return
-			}
-			ingested = result
-		}
-
-		if ingested == nil {
-			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
-				{Field: "file", Code: "required", Message: "file is required"},
-			}))
-			return
-		}
-
-		updated, err := st.SetAccountAvatar(r.Context(), userID, ingested, root)
-		if err != nil {
-			WriteProblem(w, storeErrorProblem(r.Context(), err))
-			return
-		}
-		writeJSON(w, http.StatusOK, newUserResponse(updated))
+		setAccountAvatarFromMultipart(w, r, st, root, limits, userID)
 	}
+}
+
+// uploadOwnAvatarHandler is PUT /auth/avatar: the same upload, self-service. userID comes from the
+// session actor, never a path parameter naming someone else -- there is no admin route that sets
+// another account's avatar under /auth. Skips the GetAccount existence check
+// uploadUserAvatarHandler makes for a path-supplied id: the actor's own id already names a real,
+// authenticated account by construction.
+func uploadOwnAvatarHandler(st *store.Store, root string, limits evidence.Limits) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		setAccountAvatarFromMultipart(w, r, st, root, limits, actor.UserID)
+	}
+}
+
+// setAccountAvatarFromMultipart is uploadUserAvatarHandler's and uploadOwnAvatarHandler's shared
+// body: parse the multipart upload, ingest it through the same pipeline evidence and client logos
+// already use, and write it as userID's own avatar.
+func setAccountAvatarFromMultipart(w http.ResponseWriter, r *http.Request, st *store.Store, root string, limits evidence.Limits, userID string) {
+	r.Body = http.MaxBytesReader(w, r.Body, limits.MaxBytes+maxMultipartOverhead)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		WriteProblem(w, ValidationFailed("invalid multipart body", nil))
+		return
+	}
+
+	var ingested *evidence.Result
+	for {
+		part, err := mr.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			WriteProblem(w, evidenceIngestProblem(err))
+			return
+		}
+		if part.FormName() != "file" {
+			_ = part.Close()
+			continue
+		}
+		result, err := evidence.Ingest(part, 0, limits)
+		_ = part.Close()
+		if err != nil {
+			WriteProblem(w, evidenceIngestProblem(err))
+			return
+		}
+		ingested = result
+	}
+
+	if ingested == nil {
+		WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+			{Field: "file", Code: "required", Message: "file is required"},
+		}))
+		return
+	}
+
+	updated, err := st.SetAccountAvatar(r.Context(), userID, ingested, root)
+	if err != nil {
+		WriteProblem(w, storeErrorProblem(r.Context(), err))
+		return
+	}
+	writeJSON(w, http.StatusOK, newUserResponse(updated))
 }
 
 // downloadUserAvatarHandler serves the stored avatar. Unlike getEvidenceContentHandler it does not
@@ -119,6 +149,24 @@ func deleteUserAvatarHandler(st *store.Store, root string) http.HandlerFunc {
 
 		userID := r.PathValue("userId")
 		if _, err := st.DeleteAccountAvatar(r.Context(), userID, root); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// deleteOwnAvatarHandler is DELETE /auth/avatar: the same removal, self-service, the same
+// self-only shape uploadOwnAvatarHandler already has.
+func deleteOwnAvatarHandler(st *store.Store, root string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		if _, err := st.DeleteAccountAvatar(r.Context(), actor.UserID, root); err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}

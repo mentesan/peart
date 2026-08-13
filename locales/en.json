@@ -320,6 +320,9 @@
   "portalEnroll.instructions": "Choose a password to activate the account for",
   "portalEnroll.invalidLinkError": "This link is invalid or has expired.",
 
+  "profile.avatarHeading": "Avatar",
+  "profile.avatarRemoveButton": "Remove avatar",
+  "profile.avatarUploadButton": "Upload avatar",
   "profile.changePasswordButton": "Change password",
   "profile.changePasswordHeading": "Change password",
   "profile.confirmPasswordLabel": "Confirm new password",

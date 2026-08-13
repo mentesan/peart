@@ -172,6 +172,43 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /auth/avatar:
+    put:
+      tags: [auth]
+      summary: Upload your own avatar
+      description: |
+        Self-service only: the caller's own account, never another one -- `userId` comes from the
+        session, not a path parameter. Added because `PUT /users/{userId}/avatar` is admin only and
+        left a pentester with no way to set an avatar even for themselves. Same ingest pipeline as
+        the admin route: magic byte detection, dimension check, re-encode and metadata stripping.
+        Internal accounts only; a portal account has no avatar route.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMedia" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    delete:
+      tags: [auth]
+      summary: Remove your own avatar
+      description: Self-service only, the same self-only shape the PUT above has.
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /auth/bootstrap:
     get:
       tags: [auth]

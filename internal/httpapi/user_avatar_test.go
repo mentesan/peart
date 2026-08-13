@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // mustCreateTestUser invites an internal account through POST /users and returns its id --
@@ -179,6 +181,97 @@ func TestUserAvatarRoutesRequireAuthentication(t *testing.T) {
 
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		rec := doRequest(t, mux, method, "/users/"+userID+"/avatar", nil, nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s with no Actor in context: status = %d, want 401", method, rec.Code)
+		}
+	}
+}
+
+// TestOwnAvatarUploadDownloadDelete is PUT/DELETE /auth/avatar's own round trip, mirroring
+// TestUserAvatarUploadDownloadDelete but for the actor's own account rather than a path-supplied
+// id, and as a pentester rather than an admin: this is the whole point of the self-service route,
+// since AdminOnly() on /users/{userId}/avatar refuses a pentester even for their own id.
+func TestOwnAvatarUploadDownloadDelete(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	userID := mustCreateTestUser(t, mux, admin)
+	pentester := Actor{UserID: userID, Role: domain.UserRolePentester}
+
+	rec := doRequest(t, mux, http.MethodGet, "/users/"+pentester.UserID+"/avatar", &pentester, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET before upload status = %d, want 404", rec.Code)
+	}
+
+	pngBytes := samplePNGBytes(t, 10, 8)
+	rec = doLogoUploadRequest(t, mux, "/auth/avatar", &pentester, "avatar.txt", "text/plain", pngBytes)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /auth/avatar status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[userResponse](t, rec)
+	if !updated.HasAvatar {
+		t.Fatal("has_avatar = false right after a successful upload")
+	}
+	if updated.ID != pentester.UserID {
+		t.Fatalf("updated user id = %q, want the actor's own id %q", updated.ID, pentester.UserID)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/users/"+pentester.UserID+"/avatar", &pentester, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET avatar status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Errorf("Content-Type = %q, want image/png (detected by magic bytes, not the .txt filename)", ct)
+	}
+
+	rec = doRequest(t, mux, http.MethodDelete, "/auth/avatar", &pentester, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("DELETE /auth/avatar status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodGet, "/users/"+pentester.UserID+"/avatar", &pentester, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET after delete status = %d, want 404", rec.Code)
+	}
+}
+
+// TestOwnAvatarCannotTargetAnotherAccount proves userID always comes from the session actor, never
+// from request data: a pentester uploading to /auth/avatar can only ever set their own avatar, with
+// no field or parameter able to name someone else's account.
+func TestOwnAvatarCannotTargetAnotherAccount(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	selfID := mustCreateTestUser(t, mux, admin)
+	pentester := Actor{UserID: selfID, Role: domain.UserRolePentester}
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Kind: "internal", Email: "avatar-other@example.com", DisplayName: "Avatar Other", Role: "pentester",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /users status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	otherUserID := decodeBody[createUserResponse](t, rec).User.ID
+
+	rec = doLogoUploadRequest(t, mux, "/auth/avatar", &pentester, "avatar.png", "image/png", samplePNGBytes(t, 4, 4))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /auth/avatar status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/users/"+otherUserID+"/avatar", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("other account's avatar status = %d, want 404: the upload must not have reached it", rec.Code)
+	}
+}
+
+// TestOwnAvatarRoutesRequireAuthentication proves /auth/avatar carries no implicit exemption from
+// Authenticated(), the same guarantee TestUserAvatarRoutesRequireAuthentication already gives the
+// admin-only routes.
+func TestOwnAvatarRoutesRequireAuthentication(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		rec := doRequest(t, mux, method, "/auth/avatar", nil, nil)
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s with no Actor in context: status = %d, want 401", method, rec.Code)
 		}

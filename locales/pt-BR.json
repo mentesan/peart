@@ -320,6 +320,9 @@
   "portalEnroll.instructions": "Escolha uma senha para ativar a conta de",
   "portalEnroll.invalidLinkError": "Este link é inválido ou expirou.",
 
+  "profile.avatarHeading": "Avatar",
+  "profile.avatarRemoveButton": "Remover avatar",
+  "profile.avatarUploadButton": "Enviar avatar",
   "profile.changePasswordButton": "Alterar senha",
   "profile.changePasswordHeading": "Alterar senha",
   "profile.confirmPasswordLabel": "Confirmar nova senha",

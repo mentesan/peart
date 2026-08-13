@@ -531,3 +531,17 @@
   object-fit: cover;
   vertical-align: middle;
 }
+
+/* PeartProfile's own avatar (task 16.2): same thumbnail, laid out inline with its upload/remove
+   controls rather than in a table cell. */
+.profile-avatar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.profile-avatar .peart-avatar-thumb {
+  width: 3rem;
+  height: 3rem;
+}

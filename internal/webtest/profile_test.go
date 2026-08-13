@@ -110,19 +110,68 @@ func TestChangeOwnLocaleOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login and open profile): %v", err)
 	}
 
-	var changePasswordHeading string
+	var languageHeading string
 	if err := chromedp.Run(ctx,
 		selectOptionByText(`#profile-locale`, "Português (Brasil)"),
 		// The picker's own change handler reloads the page; waiting for the select to exist again,
 		// now pre-selected to the new locale, is also waiting for that reload -- and everything it
 		// re-fetches, including the catalogue -- to have completed.
 		chromedp.WaitVisible(`#profile-locale`, chromedp.ByQuery),
-		chromedp.Text(`h3`, &changePasswordHeading, chromedp.ByQuery, chromedp.NodeVisible),
+		// XPath rather than a plain `h3` selector: task 16.2 added an avatar section with its own
+		// <h3> ahead of this one in document order, so "the first h3" no longer names this heading.
+		chromedp.Text(`//div[label[@for="profile-locale"]]/preceding-sibling::h3[1]`, &languageHeading, chromedp.NodeVisible),
 	); err != nil {
 		t.Fatalf("chromedp.Run (change locale): %v", err)
 	}
-	if changePasswordHeading != "Idioma da interface" {
-		t.Errorf("first <h3> after switching locale = %q, want the pt-BR catalogue's own profile.languageHeading", changePasswordHeading)
+	if languageHeading != "Idioma da interface" {
+		t.Errorf("language heading after switching locale = %q, want the pt-BR catalogue's own profile.languageHeading", languageHeading)
+	}
+
+	watcher.Assert(t)
+}
+
+// TestUploadAndRemoveOwnAvatarFromProfileOverBrowser is task 16.2's own end-to-end proof: PUT/DELETE
+// /auth/avatar (this task's new self-service routes) existed and were tested at the HTTP layer, but
+// a pentester had no way to reach them at all -- AdminOnly() on /users/{userId}/avatar refuses even
+// their own id. This proves the profile page's own upload/remove controls reach the new routes, the
+// same shape TestUploadAndRemoveOwnAvatarOverBrowser (user_avatar_test.go) already proves for an
+// admin managing someone else's avatar from the roster.
+func TestUploadAndRemoveOwnAvatarFromProfileOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+	avatarFile := sampleAvatarPNGFile(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
+		chromedp.Click(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
+		chromedp.WaitReady(`#profile-avatar-upload`, chromedp.ByQuery),
+		chromedp.SetUploadFiles(`#profile-avatar-upload`, []string{avatarFile}, chromedp.ByQuery),
+		chromedp.WaitVisible(`.profile-avatar img.peart-avatar-thumb`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login and upload avatar): %v", err)
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`.profile-avatar button`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`.profile-avatar img.peart-avatar-thumb`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (remove avatar): %v", err)
 	}
 
 	watcher.Assert(t)
