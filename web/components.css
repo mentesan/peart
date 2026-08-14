@@ -81,6 +81,21 @@
   border-color: var(--color-border);
 }
 
+/* Fase 22's own "aplique alguma carga 'dramática' ao botão de Excluir": filled, not outlined, so it
+   reads as heavier than every .peart-button--secondary next to it -- the same severity red the
+   overdue-remediation badge already uses, not a made-up danger color this codebase has no other use
+   for. */
+.peart-button--danger {
+  background: var(--color-severity-high);
+  color: var(--color-text-on-brand);
+  border-color: var(--color-severity-critical);
+}
+
+.peart-button--danger:hover,
+.peart-button--danger:focus-visible {
+  background: var(--color-severity-critical);
+}
+
 .peart-button:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
@@ -196,6 +211,14 @@
   border-left: 3px solid var(--color-severity-high);
 }
 
+/* Fase 22's own "quando a linha da tabela for Expandida, altere a cor de fundo da linha": a light
+   blue tint (the brand color's own family, not a made-up gray) so an expanded row stays visually
+   distinct from an ordinary hovered one -- set on the cells, not the row, so it wins over
+   .peart-table tbody tr:hover's own background instead of being painted under it. */
+.peart-row--expanded > td {
+  background: #eff6ff;
+}
+
 /* The findings table's own fixed-width columns (task 17.7, widened again in task 18.2): every
    column but Title (the one <col> with no width of its own, and so the one that absorbs whatever
    space the fixed columns do not claim) is a short, bounded value -- an id, a badge, a handful of
@@ -308,6 +331,47 @@
   white-space: pre-wrap;
 }
 
+/* Fase 22's own "abrir do modo como ficaria no relatório final em pdf": approximates
+   internal/report/html.go's own finding block shape (see findings-list.js's own
+   _renderExpandedContent doc comment) -- a report-like heading rhythm, not a second copy of the
+   real renderer's own CSS, which lives in internal/report and has no reason to be shared with this
+   pentester-only screen. */
+.peart-finding-preview h4 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-lg);
+}
+
+.peart-finding-preview h5 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: var(--font-size-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-text-muted);
+}
+
+.peart-finding-preview-meta {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-finding-preview-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.peart-finding-preview-internal {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--color-border);
+}
+
+.peart-finding-preview-internal h5 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
 .peart-finding-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
@@ -326,6 +390,75 @@
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: var(--space-4);
+}
+
+/* Fase 22's own "Descrição técnica ocupe todo o espaço desde o final do Título até a base da
+   Recomendação": Title, Executive summary and Recommendation stack in the left column (each its own
+   fixed, individually resizable height -- see .peart-textarea-size-* above); Technical description
+   is the only thing in the right column, grid-area spanning all three left rows, so its own height
+   is never fixed on its own -- it is however tall that stack currently is. Its textarea's own
+   resize handle stays off (flex: 1 1 auto already stretches it to fill the cell, and a manual resize
+   handle fighting a stretched flex child is more confusing than useful); making the left column
+   taller -- typing more into it, or resizing Executive summary/Recommendation up a tier -- is what
+   grows this one instead, which is the one behaviour actually being asked for here. */
+.peart-primary-fields-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas: "title techdesc" "summary techdesc" "recommendation techdesc";
+  gap: var(--space-3) var(--space-4);
+}
+
+.peart-primary-title { grid-area: title; }
+.peart-primary-summary { grid-area: summary; }
+.peart-primary-recommendation { grid-area: recommendation; }
+
+.peart-primary-techdesc {
+  grid-area: techdesc;
+  display: flex;
+  flex-direction: column;
+  min-height: 8rem;
+}
+
+.peart-primary-techdesc textarea {
+  flex: 1 1 auto;
+  min-height: 0;
+  resize: none;
+  overflow-y: auto;
+}
+
+/* Fase 22's own "3 primeiros mantenha na primeira linha, os outros em 4 na segunda linha", with "de
+   acordo com o redimensionamento mantenha 3 ou 4 ou até 1 campo por linha" as the narrow-viewport
+   fallback: two different minmax widths, not two different fixed column counts, is what makes both
+   true from the same auto-fit mechanism -- tier 1's own 3 fields at a wider minmax naturally settle
+   at 3 per row on an ordinary screen (matching .peart-finding-form's own 14rem), tier 2's 4 fields at
+   a narrower one settle at 4, and both alike collapse toward fewer, then one, per row as the window
+   narrows -- no separate breakpoint or remembered column count needed for either. */
+.peart-extra-fields-tier1 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-3);
+}
+
+.peart-extra-fields-tier2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-3);
+}
+
+/* Fase 22's own "esses campos ocupam muito espaço": Class, Severity, CVSS vector/score and Prazo
+   packed into one dense row instead of sharing .peart-finding-form's own 14rem-minimum columns --
+   a narrower minmax and a slightly smaller font (the user's own "se precisar diminua ligeiramente
+   a fonte") are what let five short fields actually fit one row on an ordinary screen instead of
+   wrapping across two or three. */
+.peart-finding-meta-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: var(--space-2) var(--space-3);
+  font-size: 0.75rem;
+}
+
+.peart-finding-meta-row .peart-field {
+  font-size: inherit;
 }
 
 /* Fase 18's own fix for "um pouco estranho a listagem direta sem separação": Clients and Users
@@ -469,19 +602,26 @@
   color: var(--color-text);
 }
 
-/* Fase 21's own "começando com 3 linhas e expandindo dinamicamente até 5 linhas, depois scroll,
-   mantenha a opção de redimensionamento como está": field-sizing: content is what grows the box to
-   fit what is typed, natively, with no JS and no per-keystroke inline style -- CLAUDE.md's own CSP
-   invariant rules out generating a style from data, and a JS resize handler measuring scrollHeight
-   is exactly that. min-height/max-height are ~3 and ~5 lines of --font-size-sm text at
-   --line-height-base, plus this rule's own padding; resize: vertical is kept, layered on top of the
-   automatic growth, for the pentester who wants a specific height field-sizing would not pick. */
-.peart-textarea-autogrow {
-  field-sizing: content;
-  min-height: 5rem;
-  max-height: 7.5rem;
-  overflow-y: auto;
+/* Fase 22's own "fixe o tamanho dos textos, deixe apenas opção de expandir manualmente, mas se
+   possível mantenha a memória do tamanho": Fase 21's field-sizing: content (grow while typing) is
+   gone -- every one of these starts at one fixed height, .peart-textarea-size-compact, and only
+   the native resize handle changes it from there. "Memória" is four fixed tiers, not a remembered
+   pixel value: finding-editor.js's own rememberedTextareaSizeClass/observeTextareaResize read and
+   write a tier NAME (a short string) to localStorage, never a height -- writing the height itself
+   back onto the element on a later mount would be exactly the "inline style generated from data"
+   CLAUDE.md's own CSP invariant already rules out elsewhere in this codebase. The resize handle
+   itself is native browser behaviour, not a style this page's own script writes, so it stays. */
+.peart-textarea-size-compact { height: 3rem; }
+.peart-textarea-size-comfortable { height: 6rem; }
+.peart-textarea-size-tall { height: 10rem; }
+.peart-textarea-size-xtall { height: 16rem; }
+
+.peart-textarea-size-compact,
+.peart-textarea-size-comfortable,
+.peart-textarea-size-tall,
+.peart-textarea-size-xtall {
   resize: vertical;
+  overflow-y: auto;
 }
 
 .peart-field-error {

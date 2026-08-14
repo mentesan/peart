@@ -3,7 +3,14 @@ import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { assetKindLabels, classLabels, fieldLabels, severityLabels, testTypeLabels } from "../labels.js";
-import { ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, CONTENT_FIELD_KEYS, DEFAULT_REMEDIATION_DUE_DAYS } from "./finding-editor.js";
+import {
+  ALWAYS_VISIBLE_CONTENT_FIELD_COUNT,
+  CONTENT_FIELD_KEYS,
+  DEFAULT_REMEDIATION_DUE_DAYS,
+  EXTRA_FIELD_TIER1_COUNT,
+  rememberedTextareaSizeClass,
+  rememberTextareaSizeOnResize,
+} from "./finding-editor.js";
 import "./evidence-annotator.js";
 import "./finding-editor.js";
 import "./finding-publish.js";
@@ -94,6 +101,7 @@ export class PeartFindingCreate extends BaseElement {
     _remediationDueDays: { state: true },
     _content: { state: true },
     _showExtraFields: { state: true },
+    _showExtraFieldsTier2: { state: true },
     _libraryItemId: { state: true },
     _testCases: { state: true },
     _originTestCaseId: { state: true },
@@ -136,7 +144,11 @@ export class PeartFindingCreate extends BaseElement {
      * before it was hidden -- the same guarantee finding-editor.js's own _form gives its content
      * fields. */
     this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
-    this._showExtraFields = false;
+    // null, not false: mirrors finding-editor.js's own _showExtraFields doc comment -- "se tiver
+    // dado em algum, só expande o conjunto que tiver dados" needs a tier with content to open with
+    // no click, but a later click still has to be able to close it, which false would make a no-op.
+    this._showExtraFields = null;
+    this._showExtraFieldsTier2 = null;
     this._libraryItemId = "";
     /** @type {Array<import("../api.js").TestCase & {frameworkName: string}>} */
     this._testCases = [];
@@ -290,7 +302,8 @@ export class PeartFindingCreate extends BaseElement {
     this._cvssScore = "";
     this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
     this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
-    this._showExtraFields = false;
+    this._showExtraFields = null;
+    this._showExtraFieldsTier2 = null;
     this._libraryItemId = "";
     this._originTestCaseId = "";
     this._draftFindingId = "";
@@ -345,8 +358,20 @@ export class PeartFindingCreate extends BaseElement {
     this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[value];
   }
 
+  /** Mirrors finding-editor.js's own _toggleExtraFields: flips off whichever is currently shown
+   * (the explicit choice when set, otherwise the content-based default), never a blind negation of
+   * _showExtraFields itself -- see that method's own doc comment for why a tier open only because
+   * it has content would otherwise never actually close on a click. */
   _toggleExtraFields() {
-    this._showExtraFields = !this._showExtraFields;
+    const tier1Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
+    const tier1HasContent = tier1Keys.some((key) => Boolean(this._content[key]));
+    this._showExtraFields = !(this._showExtraFields ?? tier1HasContent);
+  }
+
+  _toggleExtraFieldsTier2() {
+    const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
+    const tier2HasContent = tier2Keys.some((key) => Boolean(this._content[key]));
+    this._showExtraFieldsTier2 = !(this._showExtraFieldsTier2 ?? tier2HasContent);
   }
 
   /** Mirrors evidence-annotator.js's own _handlePaste, with one difference: this runs before any
@@ -410,7 +435,8 @@ export class PeartFindingCreate extends BaseElement {
       this._cvssScore = "";
       this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
       this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
-      this._showExtraFields = false;
+      this._showExtraFields = null;
+      this._showExtraFieldsTier2 = null;
       this._libraryItemId = "";
       this._originTestCaseId = "";
     } catch (err) {
@@ -457,12 +483,18 @@ export class PeartFindingCreate extends BaseElement {
     return html`<option value=${item.id} ?selected=${item.id === selectedId}>${item.title}</option>`;
   }
 
-  /** @param {import("../api.js").TestCase & {frameworkName: string}} testCase @param {string} selectedId */
+  /** Fase 22's own "não mostre a string inicial 'OWASP Web Security Testing Guide -', mostre
+   * apenas a partir de 'WSTG*'": frameworkName made every option (and the select's own collapsed
+   * width once one was chosen) grow with the framework's full name, which for OWASP WSTG is long
+   * enough on its own to be the thing "crescendo o dropdown". The code already carries everything
+   * needed to place a test case (it is the catalogue's own stable identifier, e.g. "WSTG-INPV-01"),
+   * so dropping frameworkName here is not a loss of information -- it is general, not a WSTG-only
+   * special case, since any framework's own code prefix already identifies which catalogue it is
+   * from without repeating that catalogue's full name next to it.
+   * @param {import("../api.js").TestCase & {frameworkName: string}} testCase @param {string} selectedId */
   _renderTestCaseOption(testCase, selectedId) {
     return html`
-      <option value=${testCase.id} ?selected=${testCase.id === selectedId}>
-        ${testCase.frameworkName} — ${testCase.code} — ${testCase.title}
-      </option>
+      <option value=${testCase.id} ?selected=${testCase.id === selectedId}>${testCase.code} — ${testCase.title}</option>
     `;
   }
 
@@ -472,39 +504,64 @@ export class PeartFindingCreate extends BaseElement {
       <label class="peart-field">
         <span>${label}</span>
         <textarea
-          class="peart-textarea-autogrow"
+          class=${rememberedTextareaSizeClass(key)}
           name=${key}
           .value=${this._content[key]}
           @input=${(/** @type {Event} */ e) => this._setContentField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
+          @mouseup=${(/** @type {MouseEvent} */ e) => rememberTextareaSizeOnResize(e, key)}
         ></textarea>
       </label>
     `;
   }
 
   /** Mirrors finding-editor.js's own _renderExtraFieldsToggle (see that method's doc comment for
-   * why the two are not one shared implementation): one "Campos extra" button for the seven
-   * CONTENT_FIELD_KEYS past the always-visible three, open or closed together. */
+   * why the two are not one shared implementation, and EXTRA_FIELD_TIER1_COUNT's own doc comment
+   * for the tier split): tier 1 (three likeliest fields, its own row of 3) opens first; tier 2
+   * (four least likely, its own row of 4) needs a second click, and either tier auto-opens on its
+   * own the moment it already has content. */
   _renderExtraFieldsToggle() {
     const fields = fieldLabels();
-    const extraKeys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT);
-    const hasContent = extraKeys.some((key) => Boolean(this._content[key]));
+    const tier1Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
+    const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
+    const tier1HasContent = tier1Keys.some((key) => Boolean(this._content[key]));
+    const tier2HasContent = tier2Keys.some((key) => Boolean(this._content[key]));
+    const showTier1 = this._showExtraFields ?? tier1HasContent;
+    const showTier2 = this._showExtraFieldsTier2 ?? tier2HasContent;
     return html`
       <div class="peart-field--wide">
         <button
           type="button"
           class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
-          aria-expanded=${this._showExtraFields}
+          aria-expanded=${showTier1}
           @click=${this._toggleExtraFields}
         >
           ${this.t("findingEditor.extraFieldsButton")}
-          ${hasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+          ${tier1HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
         </button>
       </div>
-      ${this._showExtraFields
+      ${showTier1
         ? html`
-            <div class="peart-field--wide peart-form-2col">
-              ${extraKeys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
+            <div class="peart-field--wide peart-extra-fields-tier1">
+              ${tier1Keys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
             </div>
+            <div class="peart-field--wide">
+              <button
+                type="button"
+                class="peart-button peart-button--secondary peart-finding-toggle-extra-fields-tier2"
+                aria-expanded=${showTier2}
+                @click=${this._toggleExtraFieldsTier2}
+              >
+                ${this.t("findingEditor.extraFieldsTier2Button")}
+                ${tier2HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+              </button>
+            </div>
+            ${showTier2
+              ? html`
+                  <div class="peart-field--wide peart-extra-fields-tier2">
+                    ${tier2Keys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
+                  </div>
+                `
+              : ""}
           `
         : ""}
     `;
@@ -619,8 +676,8 @@ export class PeartFindingCreate extends BaseElement {
     const fields = fieldLabels();
     return html`
       <form class="peart-finding-form" @submit=${this._submitFinding}>
-        <div class="peart-field--wide peart-form-2col">
-          <div class="peart-field">
+        <div class="peart-field--wide peart-primary-fields-grid">
+          <div class="peart-field peart-primary-title">
             <label for="finding-title">${fields.title} *</label>
             <input
               id="finding-title" name="title" type="text" required
@@ -629,109 +686,135 @@ export class PeartFindingCreate extends BaseElement {
               @blur=${this._onTitleBlur}
             >
           </div>
-          ${this._renderContentTextarea("executive_summary", fields.executive_summary)}
-        </div>
-        <div class="peart-field--wide peart-form-2col">
-          ${this._renderContentTextarea("technical_description", fields.technical_description)}
-          ${this._renderContentTextarea("recommendation", fields.recommendation)}
+          <label class="peart-field peart-primary-summary">
+            <span>${fields.executive_summary}</span>
+            <textarea
+              class=${rememberedTextareaSizeClass("executive_summary")}
+              name="executive_summary"
+              .value=${this._content.executive_summary}
+              @input=${(/** @type {Event} */ e) => this._setContentField("executive_summary", /** @type {HTMLTextAreaElement} */ (e.target).value)}
+              @mouseup=${(/** @type {MouseEvent} */ e) => rememberTextareaSizeOnResize(e, "executive_summary")}
+            ></textarea>
+          </label>
+          <label class="peart-field peart-primary-recommendation">
+            <span>${fields.recommendation}</span>
+            <textarea
+              class=${rememberedTextareaSizeClass("recommendation")}
+              name="recommendation"
+              .value=${this._content.recommendation}
+              @input=${(/** @type {Event} */ e) => this._setContentField("recommendation", /** @type {HTMLTextAreaElement} */ (e.target).value)}
+              @mouseup=${(/** @type {MouseEvent} */ e) => rememberTextareaSizeOnResize(e, "recommendation")}
+            ></textarea>
+          </label>
+          <label class="peart-field peart-primary-techdesc">
+            <span>${fields.technical_description}</span>
+            <textarea
+              name="technical_description"
+              .value=${this._content.technical_description}
+              @input=${(/** @type {Event} */ e) =>
+                this._setContentField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
+            ></textarea>
+          </label>
         </div>
         <div class="peart-field--wide">${this._renderEvidenceArea()}</div>
-        <div class="peart-field">
-          <label for="finding-asset">${this.t("field.assetId")}</label>
-          <select
-            id="finding-asset" name="asset_id" required
-            @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
-          >
-            ${this._assets.map(
-              (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
-            )}
-          </select>
+        <div class="peart-field--wide peart-finding-meta-row">
+          <div class="peart-field">
+            <label for="finding-asset">${this.t("field.assetId")}</label>
+            <select
+              id="finding-asset" name="asset_id" required
+              @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
+            >
+              ${this._assets.map(
+                (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
+              )}
+            </select>
+          </div>
+          <div class="peart-field">
+            <label for="finding-severity">${this.t("field.severity")}</label>
+            <select
+              id="finding-severity" name="severity"
+              @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
+            >
+              ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
+            </select>
+          </div>
+          <div class="peart-field">
+            <label for="finding-class">${this.t("field.class")}</label>
+            <select
+              id="finding-class" name="class"
+              @change=${(/** @type {Event} */ e) => {
+                this._findingClass = /** @type {HTMLSelectElement} */ (e.target).value;
+              }}
+            >
+              ${Object.entries(classes).map(
+                ([value, label]) => this._renderEnumOption(value, label, this._findingClass),
+              )}
+            </select>
+          </div>
+          ${this._findingClass === "vulnerability"
+            ? html`
+                <div class="peart-field">
+                  <label for="finding-cvss-vector">${fields.cvss_vector}</label>
+                  <input
+                    id="finding-cvss-vector" name="cvss_vector" type="text"
+                    .value=${this._cvssVector}
+                    @input=${(/** @type {InputEvent} */ e) => { this._cvssVector = /** @type {HTMLInputElement} */ (e.target).value; }}
+                  >
+                </div>
+                <div class="peart-field">
+                  <label for="finding-cvss-score">${this.t("field.cvssShort")}</label>
+                  <input
+                    id="finding-cvss-score" name="cvss_score" type="number"
+                    .value=${this._cvssScore}
+                    @input=${(/** @type {InputEvent} */ e) => { this._cvssScore = /** @type {HTMLInputElement} */ (e.target).value; }}
+                  >
+                </div>
+              `
+            : ""}
+          <div class="peart-field">
+            <label for="finding-remediation-due-days">
+              ${this.t("field.remediationDueDaysShort")}
+              <span class="peart-field-hint-icon" title=${this.t("field.remediationDueDaysHint")}>?</span>
+            </label>
+            <input
+              id="finding-remediation-due-days" name="remediation_due_days" type="number"
+              .value=${this._remediationDueDays}
+              @input=${(/** @type {InputEvent} */ e) => { this._remediationDueDays = /** @type {HTMLInputElement} */ (e.target).value; }}
+            >
+          </div>
+          <div class="peart-field">
+            <label for="finding-library-item">${this.t("findingCreate.libraryItemLabel")}</label>
+            <select
+              id="finding-library-item" name="library_item_id"
+              ?disabled=${!!this._draftFindingId}
+              @change=${(/** @type {Event} */ e) => {
+                this._libraryItemId = /** @type {HTMLSelectElement} */ (e.target).value;
+              }}
+            >
+              <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
+              ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
+            </select>
+            ${this._draftFindingId ? html`<p class="peart-field-hint">${this.t("findingCreate.libraryItemLockedHint")}</p>` : ""}
+          </div>
+          ${this._testCases.length > 0
+            ? html`
+                <div class="peart-field">
+                  <label for="finding-origin-test-case">${this.t("findingCreate.originTestCaseLabel")}</label>
+                  <select
+                    id="finding-origin-test-case" name="origin_test_case_id"
+                    @change=${(/** @type {Event} */ e) => {
+                      this._originTestCaseId = /** @type {HTMLSelectElement} */ (e.target).value;
+                    }}
+                  >
+                    <option value="" ?selected=${this._originTestCaseId === ""}>
+                      ${this.t("findingCreate.noOriginTestCase")}
+                    </option>
+                    ${this._testCases.map((c) => this._renderTestCaseOption(c, this._originTestCaseId))}
+                  </select>
+                </div>
+              `
+            : ""}
         </div>
-        <div class="peart-field">
-          <label for="finding-severity">${this.t("field.severity")}</label>
-          <select
-            id="finding-severity" name="severity"
-            @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
-          >
-            ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
-          </select>
-        </div>
-        <div class="peart-field">
-          <label for="finding-class">${this.t("field.class")}</label>
-          <select
-            id="finding-class" name="class"
-            @change=${(/** @type {Event} */ e) => {
-              this._findingClass = /** @type {HTMLSelectElement} */ (e.target).value;
-            }}
-          >
-            ${Object.entries(classes).map(
-              ([value, label]) => this._renderEnumOption(value, label, this._findingClass),
-            )}
-          </select>
-        </div>
-        ${this._findingClass === "vulnerability"
-          ? html`
-              <div class="peart-field">
-                <label for="finding-cvss-vector">${fields.cvss_vector}</label>
-                <input
-                  id="finding-cvss-vector" name="cvss_vector" type="text"
-                  .value=${this._cvssVector}
-                  @input=${(/** @type {InputEvent} */ e) => { this._cvssVector = /** @type {HTMLInputElement} */ (e.target).value; }}
-                >
-              </div>
-              <div class="peart-field">
-                <label for="finding-cvss-score">${fields.cvss_score}</label>
-                <input
-                  id="finding-cvss-score" name="cvss_score" type="number"
-                  .value=${this._cvssScore}
-                  @input=${(/** @type {InputEvent} */ e) => { this._cvssScore = /** @type {HTMLInputElement} */ (e.target).value; }}
-                >
-              </div>
-            `
-          : ""}
-        <div class="peart-field">
-          <label for="finding-remediation-due-days">
-            ${fields.remediation_due_days}
-            <span class="peart-field-hint-icon" title=${this.t("field.remediationDueDaysHint")}>?</span>
-          </label>
-          <input
-            id="finding-remediation-due-days" name="remediation_due_days" type="number"
-            .value=${this._remediationDueDays}
-            @input=${(/** @type {InputEvent} */ e) => { this._remediationDueDays = /** @type {HTMLInputElement} */ (e.target).value; }}
-          >
-        </div>
-        <div class="peart-field">
-          <label for="finding-library-item">${this.t("findingCreate.libraryItemLabel")}</label>
-          <select
-            id="finding-library-item" name="library_item_id"
-            ?disabled=${!!this._draftFindingId}
-            @change=${(/** @type {Event} */ e) => {
-              this._libraryItemId = /** @type {HTMLSelectElement} */ (e.target).value;
-            }}
-          >
-            <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
-            ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
-          </select>
-          ${this._draftFindingId ? html`<p class="peart-field-hint">${this.t("findingCreate.libraryItemLockedHint")}</p>` : ""}
-        </div>
-        ${this._testCases.length > 0
-          ? html`
-              <div class="peart-field">
-                <label for="finding-origin-test-case">${this.t("findingCreate.originTestCaseLabel")}</label>
-                <select
-                  id="finding-origin-test-case" name="origin_test_case_id"
-                  @change=${(/** @type {Event} */ e) => {
-                    this._originTestCaseId = /** @type {HTMLSelectElement} */ (e.target).value;
-                  }}
-                >
-                  <option value="" ?selected=${this._originTestCaseId === ""}>
-                    ${this.t("findingCreate.noOriginTestCase")}
-                  </option>
-                  ${this._testCases.map((c) => this._renderTestCaseOption(c, this._originTestCaseId))}
-                </select>
-              </div>
-            `
-          : ""}
         ${this._renderExtraFieldsToggle()}
         <div class="peart-field--wide peart-finding-create-actions">
           <div>

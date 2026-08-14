@@ -87,17 +87,21 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	// rather than a bare boolean followed by a separate Text() read: two round trips would leave a
 	// window between "condition observed true" and "text actually read" for the DOM to have moved
 	// on in between, exactly the class of race the title fix above already removed one cause of.
+	//
+	// Fase 22's own "não mostre a string inicial 'OWASP Web Security Testing Guide -'" drops the
+	// framework's own name from this badge (finding-editor.js's own _renderMeta doc comment): only
+	// the test case's code and title show now, so this polls for the code, not the framework name.
 	var headerText string
 	if err := chromedp.Run(ctx,
 		chromedp.Poll(`(() => {
 			const text = document.querySelector(".peart-finding-header")?.textContent ?? "";
-			return text.includes("Framework de demonstração") ? text : false;
+			return text.includes("TC-A1") ? text : false;
 		})()`, &headerText),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read finding header): %v", err)
 	}
-	if !strings.Contains(headerText, "Framework de demonstração") || !strings.Contains(headerText, "TC-A1") {
-		t.Errorf("finding header = %q, want it to name the origin framework and test case", headerText)
+	if !strings.Contains(headerText, "TC-A1") {
+		t.Errorf("finding header = %q, want it to name the origin test case", headerText)
 	}
 
 	watcher.Assert(t)

@@ -204,6 +204,14 @@ body {
   padding: var(--space-6);
 }
 
+/* Fase 22's own "diminua o espaço entre o Cabeçalho em azul e a linha de título da tabela":
+   findings.html specifically, since .app-content's own padding is shared by every page this shell
+   wraps -- narrowing it here instead of on the shared rule keeps every other page's own spacing
+   exactly as it was (components.html's own .components-gallery modifier is the same pattern). */
+.app-content--dense {
+  padding-top: var(--space-3);
+}
+
 :focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;

@@ -11,22 +11,29 @@ import "./list-state.js";
 // treat the lock as abandoned.
 const LOCK_RENEWAL_INTERVAL_MS = 5 * 60 * 1000;
 
-// CONTENT_FIELD_KEYS are FindingInput's plain string fields (api/openapi.yaml), in the order the
-// edit form lays them out; always sendable as an empty string with no ambiguity, per this
-// codebase's own convention that "empty" and "not informed" are the same thing for text
-// (GeneratedReport.error's doc comment states this explicitly; api.js's FindingInput typedef
-// mirrors it here). Labels come from labels.js's shared fieldLabels(). Exported so
-// findings-list.js's own expanded-row preview (task 13.2) shows exactly the same set of fields,
-// never a second, hand-maintained list that could quietly drift from this one.
+// CONTENT_FIELD_KEYS are FindingInput's plain string fields (api/openapi.yaml); always sendable as
+// an empty string with no ambiguity, per this codebase's own convention that "empty" and "not
+// informed" are the same thing for text (GeneratedReport.error's doc comment states this explicitly;
+// api.js's FindingInput typedef mirrors it here). Labels come from labels.js's shared fieldLabels().
+// Exported so findings-list.js's own expanded-row preview (task 13.2) shows exactly the same set of
+// fields, never a second, hand-maintained list that could quietly drift from this one.
+//
+// Order past the first three (always visible; see ALWAYS_VISIBLE_CONTENT_FIELD_COUNT) is Fase 22's
+// own "organize da maior para menor probabilidade de preenchimento": exploitation_steps and
+// reproduction_checklist are close to always filled for a real vulnerability, defense_note not far
+// behind; deepening_impact, chain_note, objection_draft and presentation_notes are each real but
+// occasional. This is a judgement call, not something measured -- it only needs to be roughly right,
+// since EXTRA_FIELD_TIER1_COUNT's own point is to open the likelier ones first, not to rank them
+// exactly.
 export const CONTENT_FIELD_KEYS = [
   "executive_summary",
   "technical_description",
   "recommendation",
+  "exploitation_steps",
+  "reproduction_checklist",
   "defense_note",
   "deepening_impact",
   "chain_note",
-  "exploitation_steps",
-  "reproduction_checklist",
   "objection_draft",
   "presentation_notes",
 ];
@@ -37,6 +44,13 @@ export const CONTENT_FIELD_KEYS = [
 // button, not a textarea's worth of space) and expand on demand. This slices CONTENT_FIELD_KEYS
 // itself rather than naming the three again, so the two lists can never quietly drift apart.
 export const ALWAYS_VISIBLE_CONTENT_FIELD_COUNT = 3;
+
+// Fase 22's own two-level "Campos extra": the seven fields past ALWAYS_VISIBLE_CONTENT_FIELD_COUNT
+// split into a first tier of the three likeliest (its own row of 3) and a second tier of the four
+// least likely (its own row of 4), each behind its own toggle -- opening the first does not force
+// the second open too, since the fields behind it are, by construction, the ones least often worth
+// the extra screen space.
+export const EXTRA_FIELD_TIER1_COUNT = 3;
 
 // DEFAULT_REMEDIATION_DUE_DAYS mirrors internal/domain.Severity.DefaultRemediationDueDays exactly
 // (types.go): store.CreateFinding already applies this server side when the caller sends no
@@ -51,6 +65,54 @@ export const DEFAULT_REMEDIATION_DUE_DAYS = {
   low: 60,
   info: 90,
 };
+
+// TEXTAREA_SIZE_TIERS backs Fase 22's own "memória do tamanho": four fixed, named heights (rem, at
+// the root font size, so independent of this element's own smaller --font-size-sm) matching the
+// .peart-textarea-size-* classes in components.css. A resized textarea is measured (read only) on
+// mouseup -- the natural end of a native resize-handle drag -- snapped to whichever tier its own
+// height lands closest to, and that tier's NAME (never the height itself) is what goes into
+// localStorage. Applying a remembered tier back is a plain Lit class binding
+// (rememberedTextareaSizeClass), the same kind of data-driven class every other dynamic `class=`
+// attribute in this codebase already uses -- never a style built from data, which is what writing
+// the height itself back onto the element on a later mount would be (CLAUDE.md's own CSP invariant).
+const TEXTAREA_SIZE_TIERS = [
+  { name: "compact", rem: 3 },
+  { name: "comfortable", rem: 6 },
+  { name: "tall", rem: 10 },
+  { name: "xtall", rem: 16 },
+];
+const TEXTAREA_SIZE_STORAGE_PREFIX = "peart:textarea-size:";
+
+/** @param {string} fieldKey @returns {string} one of components.css's own .peart-textarea-size-*
+ * class names, defaulting to "compact" when nothing was ever remembered for this field. */
+export function rememberedTextareaSizeClass(fieldKey) {
+  let tierName = "compact";
+  try {
+    const stored = window.localStorage.getItem(TEXTAREA_SIZE_STORAGE_PREFIX + fieldKey);
+    if (stored && TEXTAREA_SIZE_TIERS.some((tier) => tier.name === stored)) tierName = stored;
+  } catch {
+    // localStorage can throw (private browsing, storage disabled, quota); "compact" is a perfectly
+    // usable default, so this is not worth surfacing as an error anywhere.
+  }
+  return `peart-textarea-size-${tierName}`;
+}
+
+/** Reads the textarea's own current (post-drag) height, read only -- this never writes a style,
+ * only ever a tier NAME to localStorage, on the mouseup that ends a native resize-handle drag.
+ * @param {MouseEvent} event @param {string} fieldKey */
+export function rememberTextareaSizeOnResize(event, fieldKey) {
+  const el = /** @type {HTMLTextAreaElement} */ (event.currentTarget);
+  const heightRem = el.getBoundingClientRect().height / 16;
+  let nearest = TEXTAREA_SIZE_TIERS[0];
+  for (const tier of TEXTAREA_SIZE_TIERS) {
+    if (Math.abs(tier.rem - heightRem) < Math.abs(nearest.rem - heightRem)) nearest = tier;
+  }
+  try {
+    window.localStorage.setItem(TEXTAREA_SIZE_STORAGE_PREFIX + fieldKey, nearest.name);
+  } catch {
+    // Same as above: a failed write just means nothing gets remembered this time.
+  }
+}
 
 /**
  * PeartFindingEditor is task 8.7's page component: docs/ux-flows.md section 5's flow for a finding
@@ -90,6 +152,7 @@ export class PeartFindingEditor extends BaseElement {
     _errorMessage: { state: true },
     _editing: { state: true },
     _showExtraFields: { state: true },
+    _showExtraFieldsTier2: { state: true },
     _form: { state: true },
     _savedForm: { state: true },
     _saving: { state: true },
@@ -117,12 +180,16 @@ export class PeartFindingEditor extends BaseElement {
     this._finding = null;
     this._errorMessage = "";
     this._editing = false;
-    // Fase 21's own "Campos extra" button: one toggle for the whole remainder of CONTENT_FIELD_KEYS
-    // (Defense note through Presentation notes), replacing the earlier one-button-per-field version
-    // (task 16.4) now that Fase 20/21's redesign already keeps the always-visible three from
-    // overrunning the screen on their own -- a second row of N individual buttons above them was
-    // its own kind of clutter once that first problem was already solved differently.
-    this._showExtraFields = false;
+    // Fase 21/22's own "Campos extra": two toggles now, tier 1 (three likeliest fields) and tier 2
+    // (four least likely), each open or closed together rather than one button per field (task
+    // 16.4's original shape). null, not false: "se tiver dado em algum, só expande o conjunto que
+    // tiver dados" needs a tier with content to open on its own with no click at all, but a click
+    // has to be able to close it again afterward -- false here would make that click a no-op
+    // forever, since the content check would keep re-opening it on every render. null means "no
+    // explicit choice yet, follow whether the tier has content"; true/false means the pentester
+    // clicked the toggle at least once and that choice wins from then on, content or not.
+    this._showExtraFields = null;
+    this._showExtraFieldsTier2 = null;
     /** @type {Record<string, unknown>} */
     this._form = {};
     /** @type {Record<string, unknown>} */
@@ -135,7 +202,7 @@ export class PeartFindingEditor extends BaseElement {
     this._lockConflict = null;
     /** @type {ReturnType<typeof setInterval> | null} */
     this._renewTimer = null;
-    /** @type {{frameworkName: string, code: string, title: string} | null} */
+    /** @type {{code: string, title: string} | null} */
     this._originTestCase = null;
     this._deleting = false;
     this._deleteError = "";
@@ -199,7 +266,7 @@ export class PeartFindingEditor extends BaseElement {
         const cases = await api.collectAllPages(api.listTestCases(framework.id));
         const match = cases.find((c) => c.id === testCaseId);
         if (match) {
-          this._originTestCase = { frameworkName: framework.name, code: match.code, title: match.title };
+          this._originTestCase = { code: match.code, title: match.title };
           return;
         }
       }
@@ -248,7 +315,8 @@ export class PeartFindingEditor extends BaseElement {
     this._form = this._formFromFinding();
     this._savedForm = { ...this._form };
     this._editing = true;
-    this._showExtraFields = false;
+    this._showExtraFields = null;
+    this._showExtraFieldsTier2 = null;
     this._saveError = "";
     this._saveFieldErrors = [];
     this._startRenewal();
@@ -290,8 +358,21 @@ export class PeartFindingEditor extends BaseElement {
     }
   }
 
+  /** Flips off whichever is currently shown -- the explicit _showExtraFields when set, otherwise
+   * tier1HasContent's own default -- rather than blindly negating _showExtraFields itself: a tier
+   * open only because it has content would otherwise never actually close on a click, since the
+   * content check runs again on every render regardless of what this set _showExtraFields to. */
   _toggleExtraFields() {
-    this._showExtraFields = !this._showExtraFields;
+    const tier1Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
+    const tier1HasContent = tier1Keys.some((key) => Boolean(this._form[key]));
+    this._showExtraFields = !(this._showExtraFields ?? tier1HasContent);
+  }
+
+  /** Mirrors _toggleExtraFields's own reasoning, one tier down. */
+  _toggleExtraFieldsTier2() {
+    const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
+    const tier2HasContent = tier2Keys.some((key) => Boolean(this._form[key]));
+    this._showExtraFieldsTier2 = !(this._showExtraFieldsTier2 ?? tier2HasContent);
   }
 
   /** @param {string} key */
@@ -424,7 +505,7 @@ export class PeartFindingEditor extends BaseElement {
           ? html`
               <span>
                 ${this.t("findingEditor.originTestCasePrefix")}
-                ${this._originTestCase.frameworkName} — ${this._originTestCase.code} — ${this._originTestCase.title}
+                ${this._originTestCase.code} — ${this._originTestCase.title}
               </span>
             `
           : ""}
@@ -458,7 +539,7 @@ export class PeartFindingEditor extends BaseElement {
       ${f.publication_state === "draft"
         ? html`
             <button
-              type="button" class="peart-button peart-button--secondary peart-finding-delete"
+              type="button" class="peart-button peart-button--danger peart-finding-delete"
               ?disabled=${this._deleting} @click=${this._delete}
             >
               ${this.t("findingEditor.deleteButton")}
@@ -509,25 +590,46 @@ export class PeartFindingEditor extends BaseElement {
       ${this._deleteError ? html`<p class="peart-finding-lock-conflict">${this._deleteError}</p>` : ""}
 
       <form class="peart-finding-form" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
-        <div class="peart-field--wide peart-form-2col">
-          ${this._renderInput("title", fields.title, { required: true })}
-          ${this._renderTextarea("executive_summary", fields.executive_summary)}
+        <div class="peart-field--wide peart-primary-fields-grid">
+          <label class="peart-field peart-primary-title">
+            <span>${fields.title} *</span>
+            <input
+              type="text" name="title" required
+              .value=${this._form.title ?? ""}
+              @input=${(/** @type {Event} */ e) => this._setField("title", /** @type {HTMLInputElement} */ (e.target).value)}
+            />
+          </label>
+          <label class="peart-field peart-primary-summary">
+            <span>${fields.executive_summary}</span>
+            ${this._renderTextareaControl("executive_summary")}
+          </label>
+          <label class="peart-field peart-primary-recommendation">
+            <span>${fields.recommendation}</span>
+            ${this._renderTextareaControl("recommendation")}
+          </label>
+          <label class="peart-field peart-primary-techdesc">
+            <span>${fields.technical_description}</span>
+            <textarea
+              name="technical_description"
+              .value=${this._form.technical_description ?? ""}
+              @input=${(/** @type {Event} */ e) =>
+                this._setField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
+            ></textarea>
+          </label>
         </div>
-        <div class="peart-field--wide peart-form-2col">
-          ${this._renderTextarea("technical_description", fields.technical_description)}
-          ${this._renderTextarea("recommendation", fields.recommendation)}
+        <div class="peart-field--wide peart-finding-meta-row">
+          ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
+          ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
+          ${this._form.class === "vulnerability"
+            ? html`
+                ${this._renderInput("cvss_vector", fields.cvss_vector)}
+                ${this._renderInput("cvss_score", this.t("field.cvssShort"), { type: "number" })}
+              `
+            : ""}
+          ${this._renderInput("remediation_due_days", this.t("field.remediationDueDaysShort"), {
+            type: "number", hint: this.t("field.remediationDueDaysHint"),
+          })}
         </div>
-        ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
-        ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
-        ${this._form.class === "vulnerability"
-          ? html`
-              ${this._renderInput("cvss_vector", fields.cvss_vector)}
-              ${this._renderInput("cvss_score", fields.cvss_score, { type: "number" })}
-            `
-          : ""}
-        ${this._renderInput("remediation_due_days", fields.remediation_due_days, {
-          type: "number", hint: this.t("field.remediationDueDaysHint"),
-        })}
         ${this._renderExtraFieldsToggle(fields)}
       </form>
 
@@ -546,7 +648,7 @@ export class PeartFindingEditor extends BaseElement {
         ${this._finding.publication_state === "draft"
           ? html`
               <button
-                type="button" class="peart-button peart-button--secondary peart-finding-delete"
+                type="button" class="peart-button peart-button--danger peart-finding-delete"
                 ?disabled=${this._deleting} @click=${this._delete}
               >
                 ${this.t("findingEditor.deleteButton")}
@@ -592,40 +694,64 @@ export class PeartFindingEditor extends BaseElement {
   _renderTextareaControl(key) {
     return html`
       <textarea
-        class="peart-textarea-autogrow"
+        class=${rememberedTextareaSizeClass(key)}
         name=${key}
         .value=${this._form[key] ?? ""}
         @input=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
+        @mouseup=${(/** @type {MouseEvent} */ e) => rememberTextareaSizeOnResize(e, key)}
       ></textarea>
       ${this._fieldError(key) ? html`<span class="peart-field-error">${this._fieldError(key)}</span>` : ""}
     `;
   }
 
-  /** Fase 21's own "Campos extra": one toggle for the whole remainder of CONTENT_FIELD_KEYS
-   * (Defense note through Presentation notes), open or closed together rather than one button per
-   * field (task 16.4's original shape). _form already holds every one of these regardless of
-   * whether this is currently expanded, so collapsing it never clears or omits anything from the
-   * next save -- the button only ever controls what is on screen. */
+  /** Fase 22's own two-level "Campos extra" (see EXTRA_FIELD_TIER1_COUNT's own doc comment): tier 1
+   * (the three likeliest fields, its own row of 3) opens on the first click; tier 2 (the four least
+   * likely, its own row of 4) needs a second click, on its own button that only appears once tier 1
+   * is open. Either tier auto-opens on its own if any of its own fields already has content --
+   * "se tiver dado em algum, só expande o conjunto que tiver dados" -- so real content already on
+   * the finding is never hidden behind a click the pentester has no reason to expect they need. */
   _renderExtraFieldsToggle(fields) {
-    const extraKeys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT);
-    const hasContent = extraKeys.some((key) => Boolean(this._form[key]));
+    const tier1Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
+    const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
+    const tier1HasContent = tier1Keys.some((key) => Boolean(this._form[key]));
+    const tier2HasContent = tier2Keys.some((key) => Boolean(this._form[key]));
+    const showTier1 = this._showExtraFields ?? tier1HasContent;
+    const showTier2 = this._showExtraFieldsTier2 ?? tier2HasContent;
     return html`
       <div class="peart-field--wide">
         <button
           type="button"
           class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
-          aria-expanded=${this._showExtraFields}
+          aria-expanded=${showTier1}
           @click=${this._toggleExtraFields}
         >
           ${this.t("findingEditor.extraFieldsButton")}
-          ${hasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+          ${tier1HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
         </button>
       </div>
-      ${this._showExtraFields
+      ${showTier1
         ? html`
-            <div class="peart-field--wide peart-form-2col">
-              ${extraKeys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
+            <div class="peart-field--wide peart-extra-fields-tier1">
+              ${tier1Keys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
             </div>
+            <div class="peart-field--wide">
+              <button
+                type="button"
+                class="peart-button peart-button--secondary peart-finding-toggle-extra-fields-tier2"
+                aria-expanded=${showTier2}
+                @click=${this._toggleExtraFieldsTier2}
+              >
+                ${this.t("findingEditor.extraFieldsTier2Button")}
+                ${tier2HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+              </button>
+            </div>
+            ${showTier2
+              ? html`
+                  <div class="peart-field--wide peart-extra-fields-tier2">
+                    ${tier2Keys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
+                  </div>
+                `
+              : ""}
           `
         : ""}
     `;

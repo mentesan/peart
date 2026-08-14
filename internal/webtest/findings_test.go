@@ -143,15 +143,15 @@ func TestFindingsListExpandCollapseShowsContentForMultipleRows(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
 		chromedp.Click(".peart-findings-toggle-expand", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-finding-content", chromedp.ByQuery),
-		chromedp.Text(".peart-finding-content", &firstContentText, chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-content").length`, &afterFirstCount),
+		chromedp.WaitVisible(".peart-finding-preview", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-preview", &firstContentText, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-preview").length`, &afterFirstCount),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-toggle-expand")[1].click()`, nil),
-		chromedp.Poll(`document.querySelectorAll(".peart-finding-content").length === 2`, nil),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-content").length`, &afterSecondCount),
+		chromedp.Poll(`document.querySelectorAll(".peart-finding-preview").length === 2`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-preview").length`, &afterSecondCount),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-toggle-expand")[0].click()`, nil),
-		chromedp.Poll(`document.querySelectorAll(".peart-finding-content").length === 1`, nil),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-content").length`, &afterCollapseFirstCount),
+		chromedp.Poll(`document.querySelectorAll(".peart-finding-preview").length === 1`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-preview").length`, &afterCollapseFirstCount),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestFindingsListExpandRowShowsEvidence(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
 		chromedp.Click(".peart-findings-toggle-expand", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-finding-content", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-preview", chromedp.ByQuery),
 		// Not .peart-findings-toggle-edit anywhere in this test: this is the read-only expand path.
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 	); err != nil {
@@ -418,12 +418,12 @@ func TestFindingsListExpandThenEditClosesExpandOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
 		chromedp.Evaluate(rowButtonExpr("— low", "Expand")+".click()", nil),
-		chromedp.WaitVisible(".peart-finding-content", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-preview", chromedp.ByQuery),
 		// Editing the same row must take over the sub-row and drop the expanded read-only content --
 		// the bug being fixed here left it reachable underneath once editing closed.
 		chromedp.Evaluate(rowButtonExpr("— low", "Edit")+".click()", nil),
 		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
-		chromedp.Evaluate(`!!document.querySelector(".peart-finding-content")`, &contentReadOnlyPresent),
+		chromedp.Evaluate(`!!document.querySelector(".peart-finding-preview")`, &contentReadOnlyPresent),
 		chromedp.Evaluate(rowButtonExpr("— low", "Close")+".click()", nil),
 		// Close's own _toggleEditRow calls _reload(): the table is briefly absent altogether while
 		// _status is "loading" (render()'s own ternary), so the row this test keeps looking up by its
@@ -437,7 +437,7 @@ func TestFindingsListExpandThenEditClosesExpandOverBrowser(t *testing.T) {
 	}
 
 	if contentReadOnlyPresent {
-		t.Error(".peart-finding-content (the expanded read-only view) is still present while editing the same row")
+		t.Error(".peart-finding-preview (the expanded read-only view) is still present while editing the same row")
 	}
 	if expandButtonLabelAfterEdit != "Expand" {
 		t.Errorf("Expand button label after closing edit = %q, want %q -- it must not be stuck reading Collapse", expandButtonLabelAfterEdit, "Expand")
@@ -545,5 +545,67 @@ func TestFindingsListPublishFromStateCellOverBrowser(t *testing.T) {
 	}
 	if updated.PublishedRevisionID == nil {
 		t.Error("finding has no published_revision_id after publishing from the table's own state cell")
+	}
+}
+
+// TestFindingsListExpandDropsStaleCacheAfterEditOverBrowser is Fase 22's own required proof for
+// "mesmo com os itens preenchidos não aparece nada na expansão": _expandedContent caches a finding
+// by id the first time a row is expanded (task 13.2's own "collapsing and reopening the same row
+// never refetches"), which is exactly wrong the moment that same row gets edited afterwards --
+// without dropping the cache entry, expanding it again would show what the finding looked like
+// before the edit, not what was just saved. Expand once (to populate the stale entry), edit and
+// save a real change, close, then expand again: the fresh value must be what shows.
+func TestFindingsListExpandDropsStaleCacheAfterEditOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	rowButtonExpr := func(text, label string) string {
+		return fmt.Sprintf(`Array.from(
+			Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+				.find((tr) => tr.textContent.includes(%q))
+				?.querySelectorAll("button") ?? []
+		).find((b) => b.textContent.trim() === %q)`, text, label)
+	}
+	const newSummary = "Resumo alterado pelo teste de cache"
+
+	var expandedHTML string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		// Expand once, to populate the cache this bug left stale.
+		chromedp.Evaluate(rowButtonExpr("— low", "Expand")+".click()", nil),
+		chromedp.WaitVisible(".peart-finding-preview", chromedp.ByQuery),
+		chromedp.Evaluate(rowButtonExpr("— low", "Collapse")+".click()", nil),
+		chromedp.WaitNotPresent(".peart-finding-preview", chromedp.ByQuery),
+		chromedp.Evaluate(rowButtonExpr("— low", "Edit")+".click()", nil),
+		chromedp.WaitVisible(`peart-finding-editor textarea[name="executive_summary"]`, chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`(() => {
+			const el = document.querySelector('peart-finding-editor textarea[name="executive_summary"]');
+			el.value = %q;
+			el.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`, newSummary), nil),
+		chromedp.Click("peart-finding-editor .peart-finding-save", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
+		chromedp.Evaluate(rowButtonExpr("— low", "Close")+".click()", nil),
+		chromedp.WaitNotPresent("peart-finding-editor", chromedp.ByQuery),
+		chromedp.Poll(`!!(`+rowButtonExpr("— low", "Expand")+`)`, nil),
+		chromedp.Evaluate(rowButtonExpr("— low", "Expand")+".click()", nil),
+		chromedp.WaitVisible(".peart-finding-preview", chromedp.ByQuery),
+		chromedp.OuterHTML(".peart-finding-preview", &expandedHTML, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !strings.Contains(expandedHTML, newSummary) {
+		t.Errorf("expanded content after editing = %s, want it to contain the just-saved %q", expandedHTML, newSummary)
 	}
 }
