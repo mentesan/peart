@@ -363,8 +363,7 @@ export class PeartFindingCreate extends BaseElement {
     if (this._createdFinding) {
       return html`
         <div>
-          <h3>${this.t("findingCreate.createdHeading")}</h3>
-          <peart-finding-editor finding-id=${this._createdFinding.id}></peart-finding-editor>
+          <peart-finding-editor finding-id=${this._createdFinding.id} auto-edit></peart-finding-editor>
           <peart-finding-publish finding-id=${this._createdFinding.id}></peart-finding-publish>
           <h4>${this.t("common.evidence")}</h4>
           <peart-evidence-annotator finding-id=${this._createdFinding.id}></peart-evidence-annotator>

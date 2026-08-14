@@ -476,7 +476,10 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	// 30s, not this file's usual 20s: paste, two zoom clicks (each waited on individually) and a
+	// mouse-drag draw is more round trips than most tests here, so it is the first to run out of
+	// margin under load.
+	ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -491,6 +494,10 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 		}),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Click(".peart-evidence-zoom-in", chromedp.ByQuery),
+		// Waits for Lit's own re-render between the two clicks: under enough system load, a second
+		// click fired immediately after the first can land before _zoom's new value has flushed to
+		// the DOM, silently dropping one of the two steps (150% instead of 200%).
+		chromedp.Poll(`document.querySelector(".peart-evidence-zoom-level")?.textContent === "150%"`, nil),
 		chromedp.Click(".peart-evidence-zoom-in", chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-zoom-level", &zoomLabel, chromedp.ByQuery),
 	); err != nil {

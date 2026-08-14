@@ -20,6 +20,13 @@ import (
 // this element trying to own the finding's full content form itself. Since task 13.3 removed the
 // toggle that used to hide this form, the form (asset step first, since no asset exists yet) is
 // expected to already be visible on navigation, with no click needed to reveal it.
+//
+// Fase 20 extends this same scenario for its own required proof: "ao clicar em Criar achado, ela
+// abre outro formulário e aí tem que clicar em editar, não pode ser assim" -- the embedded editor
+// used to mount read-only (a static <dl>, "Editar" a separate click away) until finding-create.js
+// started passing it auto-edit. What follows the original assertions checks that fix directly:
+// the edit form's own content fields are on screen immediately, with no .peart-finding-edit button
+// anywhere to click.
 func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -82,6 +89,30 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	}
 	if len(assets) != 1 || assets[0].Name != assetName {
 		t.Errorf("assets = %+v, want exactly one named %q", assets, assetName)
+	}
+
+	// The edit form's own content fields, not the read-only <dl> summary: title, executive summary,
+	// technical description and recommendation are always visible; the rest (Defense note and the
+	// like) are collapsed behind an Expand button, not simply absent.
+	if err := chromedp.Run(ctx,
+		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-editor textarea[name="executive_summary"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-editor textarea[name="technical_description"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-editor textarea[name="recommendation"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-editor .peart-finding-toggle-content-field`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (edit fields visible with no click): %v", err)
+	}
+	var editButtonCount int
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(
+			`document.querySelectorAll("peart-finding-editor .peart-finding-edit").length`, &editButtonCount,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (count edit buttons): %v", err)
+	}
+	if editButtonCount != 0 {
+		t.Errorf("peart-finding-editor still shows %d .peart-finding-edit button(s); a freshly created finding should start already editable", editButtonCount)
 	}
 
 	watcher.Assert(t)

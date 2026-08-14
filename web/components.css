@@ -252,6 +252,18 @@
   color: var(--color-text-muted);
 }
 
+/* Fase 20's own fix for these badges reading as strings "jogadas" (thrown together) in pt-BR,
+   where several are whole phrases rather than single words: a middle dot between whichever items
+   actually rendered -- :not(:last-child) adapts on its own to which of this list's several
+   conditional spans (remediation window, revision, locked-by, origin test case) are present,
+   without a hand-maintained "is this the last one" check next to each condition. The same
+   separator engagement-detail.js's own _renderSummary already uses between its action links. */
+.peart-finding-meta > *:not(:last-child)::after {
+  content: "·";
+  margin-left: var(--space-3);
+  color: var(--color-border);
+}
+
 .peart-finding-locked-notice {
   color: var(--color-severity-medium);
   font-weight: 600;
@@ -299,13 +311,17 @@
   margin-bottom: var(--space-4);
 }
 
-/* Fase 19's own fix for "coloque os campos 2 por linha": .peart-finding-form's own auto-fit gives
-   as many columns as fit at 14rem each, which for a form built mostly of textareas (title down to
-   Exploitation steps) meant a single, tall column -- fine for a form with nothing below it, but
-   this one has the library's own table right underneath. A fixed two columns, instead of a
-   responsive count, is what "2 por linha" actually asked for. */
-.peart-library-form {
+/* Fase 19's own fix for "coloque os campos 2 por linha" (originally Library's own "New library
+   item" form, now shared with finding-editor.js's always-visible content fields, Fase 20):
+   .peart-finding-form's own auto-fit gives as many columns as fit at 14rem each, which for a form
+   built mostly of textareas meant a single, tall column -- fine for a form with nothing below it,
+   but not for one that needs to stay scannable next to other content (a table, the rest of the same
+   finding form). A fixed two columns, instead of a responsive count, is what "2 por linha" actually
+   asked for both times. */
+.peart-form-2col {
+  display: grid;
   grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-4);
 }
 
 /* Fase 18's own fix for "um pouco estranho a listagem direta sem separação": Clients and Users

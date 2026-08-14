@@ -176,7 +176,7 @@ export class PeartLibraryList extends BaseElement {
     const classes = classLabels();
     const severities = severityLabels();
     return html`
-      <form class="peart-finding-form peart-library-form" @submit=${this._submitCreate}>
+      <form class="peart-finding-form peart-form-2col" @submit=${this._submitCreate}>
         <h3 class="peart-field--wide">${this.t("library.createHeading")}</h3>
         ${this._createError ? html`<p class="peart-setup-error peart-field--wide">${this._createError}</p>` : ""}
         <div class="peart-field">

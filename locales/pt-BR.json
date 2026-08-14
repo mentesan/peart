@@ -149,9 +149,9 @@
   "evidenceAnnotator.toolText": "Texto",
   "evidenceAnnotator.undoButton": "Desfazer",
   "evidenceAnnotator.uploadError": "Não foi possível anexar a evidência.",
+  "evidenceAnnotator.uploading": "Enviando...",
   "evidenceAnnotator.zoomInButton": "Aumentar zoom",
   "evidenceAnnotator.zoomOutButton": "Diminuir zoom",
-  "evidenceAnnotator.uploading": "Enviando...",
 
   "field.assetId": "Ativo",
   "field.chainNote": "Nota de encadeamento",
@@ -193,7 +193,6 @@
   "findingCreate.cancelConfirm": "Excluir este achado e qualquer evidência já anexada a ele? Isso não pode ser desfeito.",
   "findingCreate.createAssetButton": "Criar ativo",
   "findingCreate.createButton": "Criar achado",
-  "findingCreate.createdHeading": "Termine de preencher o achado",
   "findingCreate.doneButton": "Concluir",
   "findingCreate.heading": "Novo achado",
   "findingCreate.libraryItemLabel": "Item da biblioteca",
@@ -221,7 +220,6 @@
   "findingEditor.dirty": "Não salvo",
   "findingEditor.editedByPrefix": "Editado por",
   "findingEditor.editedSince": "desde",
-  "findingEditor.editingSuffix": "editando",
   "findingEditor.expandFieldButton": "Expandir",
   "findingEditor.finishEditing": "Concluir edição",
   "findingEditor.hasContentIndicator": "Com conteúdo",
@@ -362,7 +360,7 @@
 
   "publication.draft": "Rascunho",
   "publication.published": "Publicado",
-  "publication.publishedWithPendingChanges": "Publicado, com alterações pendentes",
+  "publication.publishedWithPendingChanges": "Pendências",
 
   "reportFormat.markdown": "Markdown",
   "reportFormat.pdf": "PDF",

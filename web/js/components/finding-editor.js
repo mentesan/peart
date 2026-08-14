@@ -70,6 +70,7 @@ const ALWAYS_VISIBLE_CONTENT_FIELD_COUNT = 3;
 export class PeartFindingEditor extends BaseElement {
   static properties = {
     findingId: { type: String, attribute: "finding-id" },
+    autoEdit: { type: Boolean, attribute: "auto-edit" },
     _status: { state: true },
     _finding: { state: true },
     _errorMessage: { state: true },
@@ -89,6 +90,14 @@ export class PeartFindingEditor extends BaseElement {
   constructor() {
     super();
     this.findingId = "";
+    // Set by finding-create.js on the editor it embeds right after creating a finding (Fase 20):
+    // that finding has no other pentester who could already be looking at it, so there is no reason
+    // to make "keep filling it in" cost an extra click through the read-only view and its own
+    // "Editar" button -- _load starts the edit lock itself the moment the finding loads, once,
+    // never again after that (_autoEditDone guards it from re-firing on a later reload, e.g. after
+    // a publish).
+    this.autoEdit = false;
+    this._autoEditDone = false;
     this._status = "loading";
     /** @type {import("../api.js").Finding | null} */
     this._finding = null;
@@ -157,6 +166,10 @@ export class PeartFindingEditor extends BaseElement {
     this._originTestCase = null;
     if (this._finding.origin_test_case_id) {
       await this._resolveOriginTestCase(this._finding.engagement_id, this._finding.origin_test_case_id);
+    }
+    if (this.autoEdit && !this._autoEditDone) {
+      this._autoEditDone = true;
+      await this._startEditing();
     }
   }
 
@@ -358,42 +371,59 @@ export class PeartFindingEditor extends BaseElement {
     return this._editing ? this._renderEditor() : this._renderReadOnly();
   }
 
-  _renderReadOnly() {
+  /** The badge strip .peart-finding-header shows in both modes: read-only reads straight off
+   * _finding, mid-edit reads severity/class/remediation live off _form instead, so the badges track
+   * what the pentester is actually typing rather than lagging one save behind. Everything else here
+   * (publication state, verification, revision, locked-by, origin test case) has no editable control
+   * anywhere in this element, so it always comes from _finding regardless of mode.
+   * @param {{severity: string, severityAdjusted: string|null, cls: string, remediationDueDays: number|string|null}} live
+   */
+  _renderMeta(live) {
     const f = this._finding;
     const classes = classLabels();
     const publications = publicationLabels();
     const verifications = verificationLabels();
     return html`
+      <div class="peart-finding-meta">
+        <peart-severity-badge severity=${live.severityAdjusted ?? live.severity}></peart-severity-badge>
+        <span>${classes[live.cls] ?? live.cls}</span>
+        <span>${publications[f.publication_state] ?? f.publication_state}</span>
+        <span>${verifications[f.verification_status] ?? f.verification_status}</span>
+        ${f.remediation_due_on
+          ? html`<span class=${f.is_overdue ? "peart-finding-overdue-notice" : ""}>
+              ${this.t("findingEditor.remediationDuePrefix")} ${f.remediation_due_on}
+            </span>`
+          : live.remediationDueDays != null && live.remediationDueDays !== ""
+          ? html`<span>
+              ${this.t("findingEditor.remediationWindowPrefix")} ${live.remediationDueDays}
+              ${this.t("findingEditor.remediationWindowSuffix")}
+            </span>`
+          : ""}
+        ${f.published_revision
+          ? html`<span>${this.t("findingEditor.revisionPrefix")} ${f.published_revision.number}</span>`
+          : html`<span>${this.t("findingEditor.neverPublished")}</span>`}
+        ${f.locked_by ? html`<span class="peart-finding-locked-notice">${this.t("findingEditor.lockedByOther")}</span>` : ""}
+        ${this._originTestCase
+          ? html`
+              <span>
+                ${this.t("findingEditor.originTestCasePrefix")}
+                ${this._originTestCase.frameworkName} — ${this._originTestCase.code} — ${this._originTestCase.title}
+              </span>
+            `
+          : ""}
+      </div>
+    `;
+  }
+
+  _renderReadOnly() {
+    const f = this._finding;
+    return html`
       <div class="peart-finding-header">
         <h2>${f.display_id} — ${f.title}</h2>
-        <div class="peart-finding-meta">
-          <peart-severity-badge severity=${f.severity_adjusted ?? f.severity}></peart-severity-badge>
-          <span>${classes[f.class] ?? f.class}</span>
-          <span>${publications[f.publication_state] ?? f.publication_state}</span>
-          <span>${verifications[f.verification_status] ?? f.verification_status}</span>
-          ${f.remediation_due_on
-            ? html`<span class=${f.is_overdue ? "peart-finding-overdue-notice" : ""}>
-                ${this.t("findingEditor.remediationDuePrefix")} ${f.remediation_due_on}
-              </span>`
-            : f.remediation_due_days != null
-            ? html`<span>
-                ${this.t("findingEditor.remediationWindowPrefix")} ${f.remediation_due_days}
-                ${this.t("findingEditor.remediationWindowSuffix")}
-              </span>`
-            : ""}
-          ${f.published_revision
-            ? html`<span>${this.t("findingEditor.revisionPrefix")} ${f.published_revision.number}</span>`
-            : html`<span>${this.t("findingEditor.neverPublished")}</span>`}
-          ${f.locked_by ? html`<span class="peart-finding-locked-notice">${this.t("findingEditor.lockedByOther")}</span>` : ""}
-          ${this._originTestCase
-            ? html`
-                <span>
-                  ${this.t("findingEditor.originTestCasePrefix")}
-                  ${this._originTestCase.frameworkName} — ${this._originTestCase.code} — ${this._originTestCase.title}
-                </span>
-              `
-            : ""}
-        </div>
+        ${this._renderMeta({
+          severity: f.severity, severityAdjusted: f.severity_adjusted, cls: f.class,
+          remediationDueDays: f.remediation_due_days,
+        })}
       </div>
 
       ${this._lockConflict
@@ -438,15 +468,28 @@ export class PeartFindingEditor extends BaseElement {
     `;
   }
 
+  /** Fase 20's own fix for "abre outro formulário e aí tem que clicar em editar, tem que ser na
+   * mesma tela": this used to be a bare "Editing" heading with no badges at all -- the read-only
+   * view's own severity/class/state/remediation strip disappeared the moment editing started, which
+   * is what made switching into edit feel like leaving for a different screen rather than the same
+   * one becoming interactive. Reusing _renderMeta here (fed live severity/class/remediation_due_days
+   * off _form, since those three are directly editable right below) is what keeps it, unbroken,
+   * through that transition. */
   _renderEditor() {
     const fields = fieldLabels();
     return html`
       <div class="peart-finding-header">
-        <h2>${this._finding.display_id} — ${this.t("findingEditor.editingSuffix")}</h2>
+        <h2>${this._finding.display_id} — ${this._form.title || this._finding.title}</h2>
+        ${this._renderMeta({
+          severity: /** @type {string} */ (this._form.severity), severityAdjusted: null,
+          cls: /** @type {string} */ (this._form.class),
+          remediationDueDays: /** @type {number|string|null} */ (this._form.remediation_due_days),
+        })}
         <span class="peart-finding-dirty-indicator">${this._isDirty ? this.t("findingEditor.dirty") : this.t("findingEditor.clean")}</span>
       </div>
 
       ${this._saveError ? html`<p class="peart-finding-lock-conflict">${this._saveError}</p>` : ""}
+      ${this._deleteError ? html`<p class="peart-finding-lock-conflict">${this._deleteError}</p>` : ""}
 
       <form class="peart-finding-form" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
         ${this._renderInput("title", fields.title, { required: true })}
@@ -459,7 +502,9 @@ export class PeartFindingEditor extends BaseElement {
             `
           : ""}
         ${this._renderInput("remediation_due_days", fields.remediation_due_days, { type: "number" })}
-        ${CONTENT_FIELD_KEYS.slice(0, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).map((key) => this._renderTextarea(key, fields[key] ?? key))}
+        <div class="peart-field--wide peart-form-2col">
+          ${CONTENT_FIELD_KEYS.slice(0, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).map((key) => this._renderTextarea(key, fields[key] ?? key))}
+        </div>
         ${CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).map((key) => this._renderCollapsibleField(key, fields[key] ?? key))}
       </form>
 
@@ -475,6 +520,16 @@ export class PeartFindingEditor extends BaseElement {
         <button type="button" class="peart-button peart-button--secondary peart-finding-stop-editing" @click=${this._stopEditing}>
           ${this.t("findingEditor.finishEditing")}
         </button>
+        ${this._finding.publication_state === "draft"
+          ? html`
+              <button
+                type="button" class="peart-button peart-button--secondary peart-finding-delete"
+                ?disabled=${this._deleting} @click=${this._delete}
+              >
+                ${this.t("findingEditor.deleteButton")}
+              </button>
+            `
+          : ""}
       </div>
     `;
   }
@@ -503,7 +558,7 @@ export class PeartFindingEditor extends BaseElement {
   /** @param {string} key @param {string} label */
   _renderTextarea(key, label) {
     return html`
-      <label class="peart-field peart-field--wide">
+      <label class="peart-field">
         <span>${label}</span>
         ${this._renderTextareaControl(key)}
       </label>
