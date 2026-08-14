@@ -3,6 +3,14 @@ import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { classLabels, severityLabels, publicationLabels, verificationLabels, fieldLabels } from "../labels.js";
+import {
+  CVSS_V31_METRICS,
+  buildCvssV31Vector,
+  calculateCvssV31Score,
+  cvssOptionTooltip,
+  cvssVectorTooltip,
+  parseCvssV31Vector,
+} from "../cvss.js";
 import "./severity-badge.js";
 import "./list-state.js";
 
@@ -153,6 +161,8 @@ export class PeartFindingEditor extends BaseElement {
     _editing: { state: true },
     _showExtraFields: { state: true },
     _showExtraFieldsTier2: { state: true },
+    _cvssFreeText: { state: true },
+    _cvssDraft: { state: true },
     _form: { state: true },
     _savedForm: { state: true },
     _saving: { state: true },
@@ -190,6 +200,15 @@ export class PeartFindingEditor extends BaseElement {
     // clicked the toggle at least once and that choice wins from then on, content or not.
     this._showExtraFields = null;
     this._showExtraFieldsTier2 = null;
+    // Fase 22's own CVSS vector picker: null, same reasoning as the tiers above -- "no explicit
+    // choice yet, follow whether the current vector parses as CVSS v3.1" until the pentester clicks
+    // the toggle themselves. _cvssDraft holds the picker's own in-progress metric choices,
+    // separately from _form.cvss_vector: a half-picked vector (some metrics chosen, others not) has
+    // no valid CVSS string to assign to cvss_vector, so the draft is what keeps those choices on
+    // screen without ever writing an invalid value into the field the form actually submits.
+    this._cvssFreeText = null;
+    /** @type {Partial<import("../cvss.js").CvssMetrics>} */
+    this._cvssDraft = {};
     /** @type {Record<string, unknown>} */
     this._form = {};
     /** @type {Record<string, unknown>} */
@@ -317,6 +336,8 @@ export class PeartFindingEditor extends BaseElement {
     this._editing = true;
     this._showExtraFields = null;
     this._showExtraFieldsTier2 = null;
+    this._cvssFreeText = null;
+    this._cvssDraft = parseCvssV31Vector(/** @type {string} */ (this._form.cvss_vector ?? "")) ?? {};
     this._saveError = "";
     this._saveFieldErrors = [];
     this._startRenewal();
@@ -373,6 +394,43 @@ export class PeartFindingEditor extends BaseElement {
     const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
     const tier2HasContent = tier2Keys.some((key) => Boolean(this._form[key]));
     this._showExtraFieldsTier2 = !(this._showExtraFieldsTier2 ?? tier2HasContent);
+  }
+
+  get _cvssVectorParses() {
+    return parseCvssV31Vector(/** @type {string} */ (this._form.cvss_vector ?? "")) !== null;
+  }
+
+  /** The single source of truth _renderCvssField, the cvss_score readonly check, and
+   * _toggleCvssFreeText's own "currently shown" all read -- kept as one getter so the tri-state
+   * expression (explicit choice, else parses-or-not default) is never repeated with a risk of the
+   * three copies drifting apart. */
+  get _cvssIsFreeText() {
+    return this._cvssFreeText ?? (Boolean(this._form.cvss_vector) && !this._cvssVectorParses);
+  }
+
+  /** Mirrors _toggleExtraFields's own reasoning: an explicit click always wins over the
+   * parses-or-not default, in either direction. Switching TO the picker re-syncs _cvssDraft from
+   * whatever is currently in cvss_vector, so hand-typing a valid vector in free-text mode and then
+   * switching back to the picker still shows it correctly. */
+  _toggleCvssFreeText() {
+    const currentlyFreeText = this._cvssIsFreeText;
+    const next = !currentlyFreeText;
+    if (!next) {
+      this._cvssDraft = parseCvssV31Vector(/** @type {string} */ (this._form.cvss_vector ?? "")) ?? {};
+    }
+    this._cvssFreeText = next;
+  }
+
+  /** A metric picked in the CVSS picker updates the draft, then -- only once all 8 are set, so an
+   * in-progress pick never submits a malformed vector -- rebuilds cvss_vector and recalculates
+   * cvss_score together, in the same assignment, so the two are never inconsistent with each other
+   * even momentarily.
+   * @param {import("../cvss.js").CvssMetricKey} key @param {string} value */
+  _setCvssMetric(key, value) {
+    this._cvssDraft = { ...this._cvssDraft, [key]: value };
+    const vector = buildCvssV31Vector(this._cvssDraft);
+    const score = calculateCvssV31Score(this._cvssDraft);
+    this._form = { ...this._form, cvss_vector: vector ?? "", cvss_score: score ?? "" };
   }
 
   /** @param {string} key */
@@ -622,8 +680,11 @@ export class PeartFindingEditor extends BaseElement {
           ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
           ${this._form.class === "vulnerability"
             ? html`
-                ${this._renderInput("cvss_vector", fields.cvss_vector)}
-                ${this._renderInput("cvss_score", this.t("field.cvssShort"), { type: "number" })}
+                ${this._renderCvssField(fields)}
+                ${this._renderInput("cvss_score", this.t("field.cvssShort"), {
+                  type: "number",
+                  readonly: !this._cvssIsFreeText,
+                })}
               `
             : ""}
           ${this._renderInput("remediation_due_days", this.t("field.remediationDueDaysShort"), {
@@ -659,12 +720,74 @@ export class PeartFindingEditor extends BaseElement {
     `;
   }
 
+  /** Fase 22's own CVSS vector picker: "criar um esquema listando as possibilidades de cada vetor
+   * para escolha e após definir aparecer descritivo completo ao passar o mouse por cima". Picker
+   * mode is the default the moment a vector is empty or already parses as CVSS v3.1; free-text mode
+   * is the default the moment it doesn't (an existing v4.0 vector, or hand-typed noise) -- switching
+   * a non-parsing vector straight into 8 blank dropdowns would silently discard it the instant any
+   * one of them changed, which is worse than just leaving it as the text it already was. Either way
+   * the toggle link lets the pentester override that default explicitly, in both directions.
+   * @param {Record<string, string>} fields */
+  _renderCvssField(fields) {
+    const freeText = this._cvssIsFreeText;
+    if (freeText) {
+      return html`
+        <label class="peart-field peart-cvss-field">
+          <span>
+            ${fields.cvss_vector}
+            <button type="button" class="peart-button--link" @click=${this._toggleCvssFreeText}>
+              ${this.t("cvss.pickerToggle")}
+            </button>
+          </span>
+          <input
+            type="text" name="cvss_vector"
+            title=${this._form.cvss_vector && !this._cvssVectorParses ? this.t("cvss.customVectorHint") : ""}
+            .value=${this._form.cvss_vector ?? ""}
+            @input=${(/** @type {Event} */ e) => this._setField("cvss_vector", /** @type {HTMLInputElement} */ (e.target).value)}
+          />
+        </label>
+      `;
+    }
+    return html`
+      <div class="peart-field peart-cvss-field">
+        <span>
+          ${fields.cvss_vector}
+          <button type="button" class="peart-button--link" @click=${this._toggleCvssFreeText}>
+            ${this.t("cvss.freeTextToggle")}
+          </button>
+        </span>
+        <span class="peart-cvss-picker">
+          ${CVSS_V31_METRICS.map(
+            (metric) => html`
+              <label class="peart-cvss-metric">
+                <span>${metric.key}</span>
+                <select
+                  title=${this._cvssDraft[metric.key]
+                    ? cvssOptionTooltip(metric.key, this._cvssDraft[metric.key])
+                    : this.t(metric.nameKey)}
+                  @change=${(/** @type {Event} */ e) =>
+                    this._setCvssMetric(metric.key, /** @type {HTMLSelectElement} */ (e.target).value)}
+                >
+                  <option value="" ?selected=${!this._cvssDraft[metric.key]}>—</option>
+                  ${metric.values.map(
+                    (v) => html`<option value=${v.value} ?selected=${this._cvssDraft[metric.key] === v.value}>${this.t(v.labelKey)}</option>`,
+                  )}
+                </select>
+              </label>
+            `,
+          )}
+          <span class="peart-field-hint-icon" title=${cvssVectorTooltip(this._cvssDraft) || this.t("cvss.metricAV")}>i</span>
+        </span>
+      </div>
+    `;
+  }
+
   /**
    * @param {string} key @param {string} label
-   * @param {{type?: string, required?: boolean, hint?: string}} [options]
+   * @param {{type?: string, required?: boolean, hint?: string, readonly?: boolean}} [options]
    */
   _renderInput(key, label, options = {}) {
-    const { type = "text", required = false, hint = "" } = options;
+    const { type = "text", required = false, hint = "", readonly = false } = options;
     return html`
       <label class="peart-field">
         <span>${label}${required ? " *" : ""}${hint ? html`<span class="peart-field-hint-icon" title=${hint}>?</span>` : ""}</span>
@@ -673,6 +796,7 @@ export class PeartFindingEditor extends BaseElement {
           name=${key}
           .value=${this._form[key] ?? ""}
           ?required=${required}
+          ?readonly=${readonly}
           @input=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLInputElement} */ (e.target).value)}
         />
         ${this._fieldError(key) ? html`<span class="peart-field-error">${this._fieldError(key)}</span>` : ""}

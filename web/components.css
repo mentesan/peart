@@ -461,6 +461,55 @@
   font-size: inherit;
 }
 
+/* Fase 22's own CVSS vector picker ("criar um esquema listando as possibilidades de cada vetor
+   para escolha"): eight narrow <select> elements, one per base metric, laid out as a single dense
+   row rather than each getting its own full-width .peart-field -- the explicit ask was not to spend
+   a whole row on this. grid-column: span 3 (not auto width) is what actually gives it the room
+   eight selects need without the surrounding Class/Severity/Prazo cells shrinking to make space. */
+.peart-cvss-field {
+  grid-column: span 4;
+}
+
+.peart-cvss-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.peart-cvss-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.peart-cvss-metric > span {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.peart-cvss-metric select {
+  font-size: 0.65rem;
+  padding: 1px 2px;
+  max-width: 3.75rem;
+}
+
+/* A toggle link (picker <-> free text) next to a field label needs to read as secondary to the
+   label itself, not as another .peart-button competing for the same visual weight in an already
+   dense row -- plain underlined text, the same native-title-tooltip-only spirit as
+   .peart-field-hint-icon, just for an action instead of a hint. */
+.peart-button--link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-left: var(--space-1);
+  color: var(--color-brand);
+  font-size: inherit;
+  font-family: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* Fase 18's own fix for "um pouco estranho a listagem direta sem separação": Clients and Users
    each show a creation form immediately above their own table, with nothing marking where one ends
    and the other begins. The same border-and-padding shape .peart-finding-publish already uses to

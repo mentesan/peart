@@ -11,6 +11,14 @@ import {
   rememberedTextareaSizeClass,
   rememberTextareaSizeOnResize,
 } from "./finding-editor.js";
+import {
+  CVSS_V31_METRICS,
+  buildCvssV31Vector,
+  calculateCvssV31Score,
+  cvssOptionTooltip,
+  cvssVectorTooltip,
+  parseCvssV31Vector,
+} from "../cvss.js";
 import "./evidence-annotator.js";
 import "./finding-editor.js";
 import "./finding-publish.js";
@@ -98,6 +106,8 @@ export class PeartFindingCreate extends BaseElement {
     _findingClass: { state: true },
     _cvssVector: { state: true },
     _cvssScore: { state: true },
+    _cvssFreeText: { state: true },
+    _cvssDraft: { state: true },
     _remediationDueDays: { state: true },
     _content: { state: true },
     _showExtraFields: { state: true },
@@ -137,6 +147,10 @@ export class PeartFindingCreate extends BaseElement {
     this._findingClass = "vulnerability";
     this._cvssVector = "";
     this._cvssScore = "";
+    // Mirrors finding-editor.js's own _cvssFreeText/_cvssDraft -- see that file's own doc comment.
+    this._cvssFreeText = null;
+    /** @type {Partial<import("../cvss.js").CvssMetrics>} */
+    this._cvssDraft = {};
     /** @type {number|string} */
     this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
     /** @type {Record<string, string>} keyed by CONTENT_FIELD_KEYS; every key always present so a
@@ -300,6 +314,8 @@ export class PeartFindingCreate extends BaseElement {
     this._findingClass = "vulnerability";
     this._cvssVector = "";
     this._cvssScore = "";
+    this._cvssFreeText = null;
+    this._cvssDraft = {};
     this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
     this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
     this._showExtraFields = null;
@@ -374,6 +390,33 @@ export class PeartFindingCreate extends BaseElement {
     this._showExtraFieldsTier2 = !(this._showExtraFieldsTier2 ?? tier2HasContent);
   }
 
+  get _cvssVectorParses() {
+    return parseCvssV31Vector(this._cvssVector) !== null;
+  }
+
+  /** Mirrors finding-editor.js's own _cvssIsFreeText -- see that getter's own doc comment. */
+  get _cvssIsFreeText() {
+    return this._cvssFreeText ?? (Boolean(this._cvssVector) && !this._cvssVectorParses);
+  }
+
+  /** Mirrors finding-editor.js's own _toggleCvssFreeText -- see that method's own doc comment. */
+  _toggleCvssFreeText() {
+    const currentlyFreeText = this._cvssIsFreeText;
+    const next = !currentlyFreeText;
+    if (!next) {
+      this._cvssDraft = parseCvssV31Vector(this._cvssVector) ?? {};
+    }
+    this._cvssFreeText = next;
+  }
+
+  /** Mirrors finding-editor.js's own _setCvssMetric.
+   * @param {import("../cvss.js").CvssMetricKey} key @param {string} value */
+  _setCvssMetric(key, value) {
+    this._cvssDraft = { ...this._cvssDraft, [key]: value };
+    this._cvssVector = buildCvssV31Vector(this._cvssDraft) ?? "";
+    this._cvssScore = calculateCvssV31Score(this._cvssDraft) ?? "";
+  }
+
   /** Mirrors evidence-annotator.js's own _handlePaste, with one difference: this runs before any
    * finding-id exists, so the first image ever pasted here also has to create the finding it will
    * attach to. Once _ensureDraftFinding resolves, render() switches to the real
@@ -433,6 +476,8 @@ export class PeartFindingCreate extends BaseElement {
       this._findingClass = "vulnerability";
       this._cvssVector = "";
       this._cvssScore = "";
+      this._cvssFreeText = null;
+      this._cvssDraft = {};
       this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
       this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
       this._showExtraFields = null;
@@ -481,6 +526,80 @@ export class PeartFindingCreate extends BaseElement {
   /** @param {import("../api.js").LibraryItem} item @param {string} selectedId */
   _renderLibraryItemOption(item, selectedId) {
     return html`<option value=${item.id} ?selected=${item.id === selectedId}>${item.title}</option>`;
+  }
+
+  /** Mirrors finding-editor.js's own _renderCvssField -- see that method's own doc comment for why
+   * free-text mode is the default the moment the current vector doesn't parse as CVSS v3.1, and the
+   * toggle link for switching either way. Renders the vector field and the score field together
+   * (unlike the editor's own version, which keeps them as two separate calls): this form's score
+   * field has no fields.cvss_score-driven label to share, so folding both into one method call here
+   * keeps _renderFindingForm's own call site a single line instead of two.
+   * @param {Record<string, string>} fields */
+  _renderCvssField(fields) {
+    const freeText = this._cvssIsFreeText;
+    const scoreField = html`
+      <div class="peart-field">
+        <label for="finding-cvss-score">${this.t("field.cvssShort")}</label>
+        <input
+          id="finding-cvss-score" name="cvss_score" type="number"
+          ?readonly=${!freeText}
+          .value=${this._cvssScore}
+          @input=${(/** @type {InputEvent} */ e) => { this._cvssScore = /** @type {HTMLInputElement} */ (e.target).value; }}
+        >
+      </div>
+    `;
+    if (freeText) {
+      return html`
+        <div class="peart-field peart-cvss-field">
+          <label for="finding-cvss-vector">
+            ${fields.cvss_vector}
+            <button type="button" class="peart-button--link" @click=${this._toggleCvssFreeText}>
+              ${this.t("cvss.pickerToggle")}
+            </button>
+          </label>
+          <input
+            id="finding-cvss-vector" name="cvss_vector" type="text"
+            title=${this._cvssVector && !this._cvssVectorParses ? this.t("cvss.customVectorHint") : ""}
+            .value=${this._cvssVector}
+            @input=${(/** @type {InputEvent} */ e) => { this._cvssVector = /** @type {HTMLInputElement} */ (e.target).value; }}
+          >
+        </div>
+        ${scoreField}
+      `;
+    }
+    return html`
+      <div class="peart-field peart-cvss-field">
+        <span>
+          ${fields.cvss_vector}
+          <button type="button" class="peart-button--link" @click=${this._toggleCvssFreeText}>
+            ${this.t("cvss.freeTextToggle")}
+          </button>
+        </span>
+        <span class="peart-cvss-picker">
+          ${CVSS_V31_METRICS.map(
+            (metric) => html`
+              <label class="peart-cvss-metric">
+                <span>${metric.key}</span>
+                <select
+                  title=${this._cvssDraft[metric.key]
+                    ? cvssOptionTooltip(metric.key, this._cvssDraft[metric.key])
+                    : this.t(metric.nameKey)}
+                  @change=${(/** @type {Event} */ e) =>
+                    this._setCvssMetric(metric.key, /** @type {HTMLSelectElement} */ (e.target).value)}
+                >
+                  <option value="" ?selected=${!this._cvssDraft[metric.key]}>—</option>
+                  ${metric.values.map(
+                    (v) => html`<option value=${v.value} ?selected=${this._cvssDraft[metric.key] === v.value}>${this.t(v.labelKey)}</option>`,
+                  )}
+                </select>
+              </label>
+            `,
+          )}
+          <span class="peart-field-hint-icon" title=${cvssVectorTooltip(this._cvssDraft) || this.t("cvss.metricAV")}>i</span>
+        </span>
+      </div>
+      ${scoreField}
+    `;
   }
 
   /** Fase 22's own "não mostre a string inicial 'OWASP Web Security Testing Guide -', mostre
@@ -751,26 +870,7 @@ export class PeartFindingCreate extends BaseElement {
               )}
             </select>
           </div>
-          ${this._findingClass === "vulnerability"
-            ? html`
-                <div class="peart-field">
-                  <label for="finding-cvss-vector">${fields.cvss_vector}</label>
-                  <input
-                    id="finding-cvss-vector" name="cvss_vector" type="text"
-                    .value=${this._cvssVector}
-                    @input=${(/** @type {InputEvent} */ e) => { this._cvssVector = /** @type {HTMLInputElement} */ (e.target).value; }}
-                  >
-                </div>
-                <div class="peart-field">
-                  <label for="finding-cvss-score">${this.t("field.cvssShort")}</label>
-                  <input
-                    id="finding-cvss-score" name="cvss_score" type="number"
-                    .value=${this._cvssScore}
-                    @input=${(/** @type {InputEvent} */ e) => { this._cvssScore = /** @type {HTMLInputElement} */ (e.target).value; }}
-                  >
-                </div>
-              `
-            : ""}
+          ${this._findingClass === "vulnerability" ? this._renderCvssField(fields) : ""}
           <div class="peart-field">
             <label for="finding-remediation-due-days">
               ${this.t("field.remediationDueDaysShort")}
