@@ -2,7 +2,8 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { assetKindLabels, classLabels, severityLabels, testTypeLabels } from "../labels.js";
+import { assetKindLabels, classLabels, fieldLabels, severityLabels, testTypeLabels } from "../labels.js";
+import { ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, CONTENT_FIELD_KEYS, DEFAULT_REMEDIATION_DUE_DAYS } from "./finding-editor.js";
 import "./evidence-annotator.js";
 import "./finding-editor.js";
 import "./finding-publish.js";
@@ -20,20 +21,28 @@ import "./finding-publish.js";
  * when the engagement has no asset yet (there is nothing else to pick), otherwise reachable through
  * its own toggle so a second or third asset does not need a different screen either.
  *
- * finding-editor.js already owns every content field (executive summary, technical description, and
- * so on) a newly created finding still needs filled in, so this element's own form only asks for
- * what createFinding actually requires plus the optional library_item_id -- task 11.4's own library
- * screen is what populates the list this renders, which can be empty today without this element
- * needing to know or care.
+ * Fase 21's own "o 'novo achado' já é um 'criar achado', os campos devem estar todos lá": the
+ * content fields (CONTENT_FIELD_KEYS, imported from finding-editor.js so the two never list them
+ * twice) render right here in the pre-submit form too, not only after creation -- Title paired with
+ * Executive summary, Technical description paired with Recommendation, the rest behind the same
+ * single "Campos extra" toggle finding-editor.js's own _renderExtraFieldsToggle uses. This element
+ * keeps its own separate `_content` object rather than sharing finding-editor.js's `_form`: the two
+ * components' state shapes differ enough (this one also carries asset_id, library_item_id and the
+ * new-asset sub-form; finding-editor.js carries none of those) that merging them would cost more
+ * than the render code the two now duplicate. CreateFinding and UpdateFinding both already accept
+ * every one of these fields (store.FindingInput, api/openapi.yaml) -- _submitFinding already sends
+ * everything typed here in one call, content included, so nothing about the API layer needed to
+ * change for this.
  *
  * On success this used to redirect straight to finding.html?id=<new id> for that content-filling
- * step; a later fix (this task) embeds <peart-finding-editor> right here instead, in place of the
- * create form, the same component finding.html mounts standalone and findings-list.js already
- * embeds inline for editing an existing finding (task 15.6) -- creating a finding was the one path
- * left that still navigated away, an inconsistency reported once inline editing existed to compare
- * it against. "Done" (`_finishCreatedFinding`) dispatches `peart-finding-created` (bubbles,
- * composed) so findings-list.js can reload its own table, then brings the create form back, reset,
- * for the next finding.
+ * step; a later fix (task 15.6) embeds <peart-finding-editor auto-edit> right here instead, in place
+ * of the create form, the same component finding.html mounts standalone and findings-list.js already
+ * embeds inline for editing an existing finding -- creating a finding was the one path left that
+ * still navigated away, an inconsistency reported once inline editing existed to compare it against.
+ * Fase 21 also means that transition now rarely shows anything new: the fields were already on
+ * screen, filled in, before the finding even existed server side. "Done" (`_finishCreatedFinding`)
+ * dispatches `peart-finding-created` (bubbles, composed) so findings-list.js can reload its own
+ * table, then brings the create form back, reset, for the next finding.
  *
  * Task 13.3 removed the toggle that used to hide this form behind a "Create finding" button: the
  * form is now always visible below findings-list.js on findings.html, since the request that drives
@@ -80,6 +89,11 @@ export class PeartFindingCreate extends BaseElement {
     _title: { state: true },
     _severity: { state: true },
     _findingClass: { state: true },
+    _cvssVector: { state: true },
+    _cvssScore: { state: true },
+    _remediationDueDays: { state: true },
+    _content: { state: true },
+    _showExtraFields: { state: true },
     _libraryItemId: { state: true },
     _testCases: { state: true },
     _originTestCaseId: { state: true },
@@ -113,6 +127,16 @@ export class PeartFindingCreate extends BaseElement {
     this._severity = "medium";
     /** @type {import("../api.js").FindingClass} */
     this._findingClass = "vulnerability";
+    this._cvssVector = "";
+    this._cvssScore = "";
+    /** @type {number|string} */
+    this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
+    /** @type {Record<string, string>} keyed by CONTENT_FIELD_KEYS; every key always present so a
+     * field never being visible yet (behind "Campos extra") never loses what was typed into it
+     * before it was hidden -- the same guarantee finding-editor.js's own _form gives its content
+     * fields. */
+    this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
+    this._showExtraFields = false;
     this._libraryItemId = "";
     /** @type {Array<import("../api.js").TestCase & {frameworkName: string}>} */
     this._testCases = [];
@@ -211,16 +235,29 @@ export class PeartFindingCreate extends BaseElement {
     }
   }
 
+  /** Everything CreateFinding/UpdateFinding both accept (store.FindingInput), read off this
+   * element's own state -- title through the content fields, Fase 21 adds all of them here since
+   * they are all on screen from the start now, not only after the finding already exists. */
+  _buildInput() {
+    /** @type {Record<string, unknown>} */
+    const input = {
+      asset_id: this._assetId, title: this._title, severity: this._severity, class: this._findingClass,
+      origin_test_case_id: this._originTestCaseId || undefined,
+      ...this._content,
+    };
+    if (this._findingClass === "vulnerability" && this._cvssVector) input.cvss_vector = this._cvssVector;
+    if (this._findingClass === "vulnerability" && this._cvssScore !== "") input.cvss_score = Number(this._cvssScore);
+    if (this._remediationDueDays !== "") input.remediation_due_days = Number(this._remediationDueDays);
+    return input;
+  }
+
   /** @param {SubmitEvent} event */
   async _submitFinding(event) {
     event.preventDefault();
     this._error = "";
     this._creating = true;
     try {
-      const input = {
-        asset_id: this._assetId, title: this._title, severity: this._severity, class: this._findingClass,
-        origin_test_case_id: this._originTestCaseId || undefined,
-      };
+      const input = this._buildInput();
       // Finalizes a draft already created by an earlier paste or title blur (_ensureDraftFinding)
       // instead of creating a second finding: whichever field values the pentester landed on here
       // are the ones that count, draft or not.
@@ -249,6 +286,11 @@ export class PeartFindingCreate extends BaseElement {
     this._title = "";
     this._severity = "medium";
     this._findingClass = "vulnerability";
+    this._cvssVector = "";
+    this._cvssScore = "";
+    this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
+    this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
+    this._showExtraFields = false;
     this._libraryItemId = "";
     this._originTestCaseId = "";
     this._draftFindingId = "";
@@ -268,15 +310,8 @@ export class PeartFindingCreate extends BaseElement {
     this._draftCreatingPromise = (async () => {
       this._draftCreating = true;
       try {
-        const finding = await api.createFinding(
-          this.engagementId,
-          {
-            asset_id: this._assetId, title: this._title.trim() || this.t("findingCreate.untitledPlaceholder"),
-            severity: this._severity, class: this._findingClass,
-            origin_test_case_id: this._originTestCaseId || undefined,
-          },
-          this._libraryItemId || undefined,
-        );
+        const input = { ...this._buildInput(), title: this._title.trim() || this.t("findingCreate.untitledPlaceholder") };
+        const finding = await api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
         this._draftFindingId = finding.id;
         if (!this._title.trim()) this._title = finding.title;
       } catch (err) {
@@ -294,6 +329,24 @@ export class PeartFindingCreate extends BaseElement {
     if (this._title.trim() && !this._draftFindingId) {
       this._ensureDraftFinding();
     }
+  }
+
+  /** @param {string} key @param {string} value */
+  _setContentField(key, value) {
+    this._content = { ...this._content, [key]: value };
+  }
+
+  /** Mirrors finding-editor.js's own _setField: changing severity overwrites remediation_due_days
+   * with the new severity's own default, even over a value already typed -- see
+   * DEFAULT_REMEDIATION_DUE_DAYS's own doc comment for why.
+   * @param {import("../api.js").Severity} value */
+  _setSeverity(value) {
+    this._severity = value;
+    this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[value];
+  }
+
+  _toggleExtraFields() {
+    this._showExtraFields = !this._showExtraFields;
   }
 
   /** Mirrors evidence-annotator.js's own _handlePaste, with one difference: this runs before any
@@ -331,7 +384,11 @@ export class PeartFindingCreate extends BaseElement {
     if (!this._draftFindingId) return;
 
     const untouchedTitle = !this._title.trim() || this._title === this.t("findingCreate.untitledPlaceholder");
-    let hasContent = !untouchedTitle;
+    // Fase 21's own content fields are reachable before the finding is even submitted now, so an
+    // untouched title alone no longer proves there is nothing real to lose -- the pentester may
+    // have started with Executive summary instead.
+    const untouchedContent = CONTENT_FIELD_KEYS.every((key) => !this._content[key].trim());
+    let hasContent = !untouchedTitle || !untouchedContent;
     if (!hasContent) {
       try {
         hasContent = (await api.listEvidence(this._draftFindingId)).length > 0;
@@ -349,6 +406,11 @@ export class PeartFindingCreate extends BaseElement {
       this._title = "";
       this._severity = "medium";
       this._findingClass = "vulnerability";
+      this._cvssVector = "";
+      this._cvssScore = "";
+      this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
+      this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
+      this._showExtraFields = false;
       this._libraryItemId = "";
       this._originTestCaseId = "";
     } catch (err) {
@@ -401,6 +463,50 @@ export class PeartFindingCreate extends BaseElement {
       <option value=${testCase.id} ?selected=${testCase.id === selectedId}>
         ${testCase.frameworkName} — ${testCase.code} — ${testCase.title}
       </option>
+    `;
+  }
+
+  /** @param {string} key @param {string} label */
+  _renderContentTextarea(key, label) {
+    return html`
+      <label class="peart-field">
+        <span>${label}</span>
+        <textarea
+          class="peart-textarea-autogrow"
+          name=${key}
+          .value=${this._content[key]}
+          @input=${(/** @type {Event} */ e) => this._setContentField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
+        ></textarea>
+      </label>
+    `;
+  }
+
+  /** Mirrors finding-editor.js's own _renderExtraFieldsToggle (see that method's doc comment for
+   * why the two are not one shared implementation): one "Campos extra" button for the seven
+   * CONTENT_FIELD_KEYS past the always-visible three, open or closed together. */
+  _renderExtraFieldsToggle() {
+    const fields = fieldLabels();
+    const extraKeys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT);
+    const hasContent = extraKeys.some((key) => Boolean(this._content[key]));
+    return html`
+      <div class="peart-field--wide">
+        <button
+          type="button"
+          class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
+          aria-expanded=${this._showExtraFields}
+          @click=${this._toggleExtraFields}
+        >
+          ${this.t("findingEditor.extraFieldsButton")}
+          ${hasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+        </button>
+      </div>
+      ${this._showExtraFields
+        ? html`
+            <div class="peart-field--wide peart-form-2col">
+              ${extraKeys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
+            </div>
+          `
+        : ""}
     `;
   }
 
@@ -510,16 +616,24 @@ export class PeartFindingCreate extends BaseElement {
   _renderFindingForm() {
     const severities = severityLabels();
     const classes = classLabels();
+    const fields = fieldLabels();
     return html`
       <form class="peart-finding-form" @submit=${this._submitFinding}>
-        <div class="peart-field peart-field--wide">
-          <label for="finding-title">${this.t("field.title")}</label>
-          <input
-            id="finding-title" name="title" type="text" required
-            .value=${this._title}
-            @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
-            @blur=${this._onTitleBlur}
-          >
+        <div class="peart-field--wide peart-form-2col">
+          <div class="peart-field">
+            <label for="finding-title">${fields.title} *</label>
+            <input
+              id="finding-title" name="title" type="text" required
+              .value=${this._title}
+              @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
+              @blur=${this._onTitleBlur}
+            >
+          </div>
+          ${this._renderContentTextarea("executive_summary", fields.executive_summary)}
+        </div>
+        <div class="peart-field--wide peart-form-2col">
+          ${this._renderContentTextarea("technical_description", fields.technical_description)}
+          ${this._renderContentTextarea("recommendation", fields.recommendation)}
         </div>
         <div class="peart-field--wide">${this._renderEvidenceArea()}</div>
         <div class="peart-field">
@@ -537,9 +651,7 @@ export class PeartFindingCreate extends BaseElement {
           <label for="finding-severity">${this.t("field.severity")}</label>
           <select
             id="finding-severity" name="severity"
-            @change=${(/** @type {Event} */ e) => {
-              this._severity = /** @type {HTMLSelectElement} */ (e.target).value;
-            }}
+            @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
           >
             ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
           </select>
@@ -556,6 +668,37 @@ export class PeartFindingCreate extends BaseElement {
               ([value, label]) => this._renderEnumOption(value, label, this._findingClass),
             )}
           </select>
+        </div>
+        ${this._findingClass === "vulnerability"
+          ? html`
+              <div class="peart-field">
+                <label for="finding-cvss-vector">${fields.cvss_vector}</label>
+                <input
+                  id="finding-cvss-vector" name="cvss_vector" type="text"
+                  .value=${this._cvssVector}
+                  @input=${(/** @type {InputEvent} */ e) => { this._cvssVector = /** @type {HTMLInputElement} */ (e.target).value; }}
+                >
+              </div>
+              <div class="peart-field">
+                <label for="finding-cvss-score">${fields.cvss_score}</label>
+                <input
+                  id="finding-cvss-score" name="cvss_score" type="number"
+                  .value=${this._cvssScore}
+                  @input=${(/** @type {InputEvent} */ e) => { this._cvssScore = /** @type {HTMLInputElement} */ (e.target).value; }}
+                >
+              </div>
+            `
+          : ""}
+        <div class="peart-field">
+          <label for="finding-remediation-due-days">
+            ${fields.remediation_due_days}
+            <span class="peart-field-hint-icon" title=${this.t("field.remediationDueDaysHint")}>?</span>
+          </label>
+          <input
+            id="finding-remediation-due-days" name="remediation_due_days" type="number"
+            .value=${this._remediationDueDays}
+            @input=${(/** @type {InputEvent} */ e) => { this._remediationDueDays = /** @type {HTMLInputElement} */ (e.target).value; }}
+          >
         </div>
         <div class="peart-field">
           <label for="finding-library-item">${this.t("findingCreate.libraryItemLabel")}</label>
@@ -589,6 +732,7 @@ export class PeartFindingCreate extends BaseElement {
               </div>
             `
           : ""}
+        ${this._renderExtraFieldsToggle()}
         <div class="peart-field--wide peart-finding-create-actions">
           <div>
             ${this._deleteError ? html`<p class="peart-setup-error">${this._deleteError}</p>` : ""}

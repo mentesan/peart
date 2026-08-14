@@ -22,7 +22,7 @@ import { fieldLabels } from "../labels.js";
  * @element peart-finding-publish
  * @attr {string} finding-id
  * @fires peart-published When a publish succeeds, whether or not it actually created a revision.
- *   detail: {revisionNumber: number, unchanged: boolean}.
+ *   detail: {findingId: string, revisionNumber: number, unchanged: boolean}.
  */
 export class PeartFindingPublish extends BaseElement {
   static properties = {
@@ -62,7 +62,12 @@ export class PeartFindingPublish extends BaseElement {
         new CustomEvent("peart-published", {
           bubbles: true,
           composed: true,
-          detail: { revisionNumber: this._result.revisionNumber, unchanged: this._result.unchanged },
+          // findingId (Fase 21): findings-list.js's own listener needs to know which one row
+          // changed, so it can patch just that row's own publication_state locally instead of
+          // reloading the whole list -- a reload in the "recent" (updated_at-sorted) view moves the
+          // just-published row to the top, which tears down and rebuilds this very element before
+          // its own result panel below ever gets seen.
+          detail: { findingId: this.findingId, revisionNumber: this._result.revisionNumber, unchanged: this._result.unchanged },
         }),
       );
     } catch (err) {

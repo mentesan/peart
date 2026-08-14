@@ -36,7 +36,21 @@ export const CONTENT_FIELD_KEYS = [
 // for a minimally usable report -- always render open; the rest render collapsed by default (a
 // button, not a textarea's worth of space) and expand on demand. This slices CONTENT_FIELD_KEYS
 // itself rather than naming the three again, so the two lists can never quietly drift apart.
-const ALWAYS_VISIBLE_CONTENT_FIELD_COUNT = 3;
+export const ALWAYS_VISIBLE_CONTENT_FIELD_COUNT = 3;
+
+// DEFAULT_REMEDIATION_DUE_DAYS mirrors internal/domain.Severity.DefaultRemediationDueDays exactly
+// (types.go): store.CreateFinding already applies this server side when the caller sends no
+// explicit value, but Fase 21 also needs it client side -- changing Severity on an already-open
+// form has to overwrite whatever remediation_due_days currently holds (even a value the pentester
+// typed themselves) with the new severity's own default, since a stale window from the old severity
+// is actively misleading, not a preference worth preserving across the change.
+export const DEFAULT_REMEDIATION_DUE_DAYS = {
+  critical: 7,
+  high: 15,
+  medium: 30,
+  low: 60,
+  info: 90,
+};
 
 /**
  * PeartFindingEditor is task 8.7's page component: docs/ux-flows.md section 5's flow for a finding
@@ -75,7 +89,7 @@ export class PeartFindingEditor extends BaseElement {
     _finding: { state: true },
     _errorMessage: { state: true },
     _editing: { state: true },
-    _expandedContentFieldKeys: { state: true },
+    _showExtraFields: { state: true },
     _form: { state: true },
     _savedForm: { state: true },
     _saving: { state: true },
@@ -103,8 +117,12 @@ export class PeartFindingEditor extends BaseElement {
     this._finding = null;
     this._errorMessage = "";
     this._editing = false;
-    /** @type {Set<string>} */
-    this._expandedContentFieldKeys = new Set();
+    // Fase 21's own "Campos extra" button: one toggle for the whole remainder of CONTENT_FIELD_KEYS
+    // (Defense note through Presentation notes), replacing the earlier one-button-per-field version
+    // (task 16.4) now that Fase 20/21's redesign already keeps the always-visible three from
+    // overrunning the screen on their own -- a second row of N individual buttons above them was
+    // its own kind of clutter once that first problem was already solved differently.
+    this._showExtraFields = false;
     /** @type {Record<string, unknown>} */
     this._form = {};
     /** @type {Record<string, unknown>} */
@@ -230,7 +248,7 @@ export class PeartFindingEditor extends BaseElement {
     this._form = this._formFromFinding();
     this._savedForm = { ...this._form };
     this._editing = true;
-    this._expandedContentFieldKeys = new Set();
+    this._showExtraFields = false;
     this._saveError = "";
     this._saveFieldErrors = [];
     this._startRenewal();
@@ -261,20 +279,19 @@ export class PeartFindingEditor extends BaseElement {
     }
   }
 
-  /** @param {string} key @param {unknown} value */
+  /** Changing severity overwrites remediation_due_days with the new severity's own default, even
+   * over a value the pentester had already customized: see DEFAULT_REMEDIATION_DUE_DAYS's own doc
+   * comment for why a stale window is never worth preserving across the change.
+   * @param {string} key @param {unknown} value */
   _setField(key, value) {
     this._form = { ...this._form, [key]: value };
+    if (key === "severity" && typeof value === "string" && value in DEFAULT_REMEDIATION_DUE_DAYS) {
+      this._form = { ...this._form, remediation_due_days: DEFAULT_REMEDIATION_DUE_DAYS[value] };
+    }
   }
 
-  /** @param {string} key */
-  _toggleContentField(key) {
-    const next = new Set(this._expandedContentFieldKeys);
-    if (next.has(key)) {
-      next.delete(key);
-    } else {
-      next.add(key);
-    }
-    this._expandedContentFieldKeys = next;
+  _toggleExtraFields() {
+    this._showExtraFields = !this._showExtraFields;
   }
 
   /** @param {string} key */
@@ -492,7 +509,14 @@ export class PeartFindingEditor extends BaseElement {
       ${this._deleteError ? html`<p class="peart-finding-lock-conflict">${this._deleteError}</p>` : ""}
 
       <form class="peart-finding-form" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
-        ${this._renderInput("title", fields.title, { required: true })}
+        <div class="peart-field--wide peart-form-2col">
+          ${this._renderInput("title", fields.title, { required: true })}
+          ${this._renderTextarea("executive_summary", fields.executive_summary)}
+        </div>
+        <div class="peart-field--wide peart-form-2col">
+          ${this._renderTextarea("technical_description", fields.technical_description)}
+          ${this._renderTextarea("recommendation", fields.recommendation)}
+        </div>
         ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
         ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
         ${this._form.class === "vulnerability"
@@ -501,11 +525,10 @@ export class PeartFindingEditor extends BaseElement {
               ${this._renderInput("cvss_score", fields.cvss_score, { type: "number" })}
             `
           : ""}
-        ${this._renderInput("remediation_due_days", fields.remediation_due_days, { type: "number" })}
-        <div class="peart-field--wide peart-form-2col">
-          ${CONTENT_FIELD_KEYS.slice(0, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).map((key) => this._renderTextarea(key, fields[key] ?? key))}
-        </div>
-        ${CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).map((key) => this._renderCollapsibleField(key, fields[key] ?? key))}
+        ${this._renderInput("remediation_due_days", fields.remediation_due_days, {
+          type: "number", hint: this.t("field.remediationDueDaysHint"),
+        })}
+        ${this._renderExtraFieldsToggle(fields)}
       </form>
 
       <div class="peart-finding-actions">
@@ -536,13 +559,13 @@ export class PeartFindingEditor extends BaseElement {
 
   /**
    * @param {string} key @param {string} label
-   * @param {{type?: string, required?: boolean}} [options]
+   * @param {{type?: string, required?: boolean, hint?: string}} [options]
    */
   _renderInput(key, label, options = {}) {
-    const { type = "text", required = false } = options;
+    const { type = "text", required = false, hint = "" } = options;
     return html`
       <label class="peart-field">
-        <span>${label}${required ? " *" : ""}</span>
+        <span>${label}${required ? " *" : ""}${hint ? html`<span class="peart-field-hint-icon" title=${hint}>?</span>` : ""}</span>
         <input
           type=${type}
           name=${key}
@@ -569,7 +592,7 @@ export class PeartFindingEditor extends BaseElement {
   _renderTextareaControl(key) {
     return html`
       <textarea
-        rows="4"
+        class="peart-textarea-autogrow"
         name=${key}
         .value=${this._form[key] ?? ""}
         @input=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
@@ -578,30 +601,33 @@ export class PeartFindingEditor extends BaseElement {
     `;
   }
 
-  /** A CONTENT_FIELD_KEYS entry past ALWAYS_VISIBLE_CONTENT_FIELD_COUNT: collapsed by default (a
-   * button, not an open textarea), expandable in place without losing the field's own value --
-   * _form already holds every content field regardless of what is currently rendered, so
-   * collapsing one never clears or omits it from the next save.
-   * @param {string} key @param {string} label */
-  _renderCollapsibleField(key, label) {
-    const expanded = this._expandedContentFieldKeys.has(key);
-    const hasContent = Boolean(this._form[key]);
+  /** Fase 21's own "Campos extra": one toggle for the whole remainder of CONTENT_FIELD_KEYS
+   * (Defense note through Presentation notes), open or closed together rather than one button per
+   * field (task 16.4's original shape). _form already holds every one of these regardless of
+   * whether this is currently expanded, so collapsing it never clears or omits anything from the
+   * next save -- the button only ever controls what is on screen. */
+  _renderExtraFieldsToggle(fields) {
+    const extraKeys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT);
+    const hasContent = extraKeys.some((key) => Boolean(this._form[key]));
     return html`
-      <div class="peart-field peart-field--wide peart-finding-collapsible-field">
+      <div class="peart-field--wide">
         <button
           type="button"
-          class="peart-button peart-button--secondary peart-finding-toggle-content-field"
-          aria-expanded=${expanded}
-          @click=${() => this._toggleContentField(key)}
+          class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
+          aria-expanded=${this._showExtraFields}
+          @click=${this._toggleExtraFields}
         >
-          <span>
-            ${label}
-            ${hasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
-          </span>
-          <span>${expanded ? this.t("findingEditor.collapseFieldButton") : this.t("findingEditor.expandFieldButton")}</span>
+          ${this.t("findingEditor.extraFieldsButton")}
+          ${hasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
         </button>
-        ${expanded ? this._renderTextareaControl(key) : ""}
       </div>
+      ${this._showExtraFields
+        ? html`
+            <div class="peart-field--wide peart-form-2col">
+              ${extraKeys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
+            </div>
+          `
+        : ""}
     `;
   }
 

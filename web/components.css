@@ -215,9 +215,13 @@
 .peart-findings-col-id { width: 7.5rem; }
 .peart-findings-col-class { width: 9rem; }
 .peart-findings-col-severity { width: 7.5rem; }
-.peart-findings-col-state { width: 6.5rem; }
+.peart-findings-col-state { width: 8rem; }
 .peart-findings-col-verification { width: 6.5rem; }
 .peart-findings-col-updated { width: 8.5rem; }
+/* Fase 21's own "coloque o botão de excluir na linha (tabela) ... à extrema direita, após o campo
+   atualizado em": a ninth column, draft rows only -- .peart-findings-delete only ever renders for
+   one, the same guard the button already had inside the edit form it moved out of. */
+.peart-findings-col-delete { width: 6rem; }
 
 .peart-findings-table td {
   overflow-wrap: break-word;
@@ -362,6 +366,40 @@
   font-size: var(--font-size-sm);
 }
 
+/* Fase 21's own "Labels não devem quebrar linha": a label that wraps in a narrow grid cell reads as
+   broken layout, not as a label that happens to be long. The real fix for a genuinely long one is
+   never wrap it smaller -- it is to say less in the label itself and move the rest into a tooltip
+   (see .peart-field-hint-icon below), never to let the label claim two lines the field it names does
+   not need. Covers both this file's own label shapes: <label class="peart-field"><span>text</span>
+   ... (finding-editor.js) and <div class="peart-field"><label>text</label>... (client/user/library
+   lists) -- the field label is always that div/label's own first text-bearing child either way. */
+.peart-field > span:first-child,
+.peart-field > label {
+  white-space: nowrap;
+}
+
+/* A "?" next to a label whose own name does not need the parenthetical this used to carry (see
+   field.remediationDueDays's own history): a native title attribute is a real, accessible tooltip
+   with zero JS and zero risk of the CSP-relevant "style built from data" CLAUDE.md already forbids
+   elsewhere in this codebase for a fancier popup. Not .peart-field-hint: that class already names
+   the plain muted-text-below-a-field style a few other forms use for a hint that always shows, not
+   an icon that reveals one on hover -- two different jobs, so this is deliberately a second class
+   rather than overloading that one with a second visual shape. */
+.peart-field-hint-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-left: var(--space-1);
+  border-radius: 50%;
+  background: var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: help;
+}
+
 .peart-field--wide {
   grid-column: 1 / -1;
 }
@@ -431,6 +469,21 @@
   color: var(--color-text);
 }
 
+/* Fase 21's own "começando com 3 linhas e expandindo dinamicamente até 5 linhas, depois scroll,
+   mantenha a opção de redimensionamento como está": field-sizing: content is what grows the box to
+   fit what is typed, natively, with no JS and no per-keystroke inline style -- CLAUDE.md's own CSP
+   invariant rules out generating a style from data, and a JS resize handler measuring scrollHeight
+   is exactly that. min-height/max-height are ~3 and ~5 lines of --font-size-sm text at
+   --line-height-base, plus this rule's own padding; resize: vertical is kept, layered on top of the
+   automatic growth, for the pentester who wants a specific height field-sizing would not pick. */
+.peart-textarea-autogrow {
+  field-sizing: content;
+  min-height: 5rem;
+  max-height: 7.5rem;
+  overflow-y: auto;
+  resize: vertical;
+}
+
 .peart-field-error {
   color: var(--color-severity-high);
   font-weight: 600;
@@ -441,18 +494,19 @@
   font-size: var(--font-size-sm);
 }
 
-/* Task 16.5: the seven content fields past the three always-open ones (executive_summary,
-   technical_description, recommendation) collapse to one row -- a button, not a textarea's worth
-   of space -- until expanded. */
-.peart-finding-collapsible-field {
-  gap: 0;
+/* Task 16.5's own per-field toggle became Fase 21's single "Campos extra" button (finding-editor.js
+   own doc comment on _renderExtraFieldsToggle explains why): the seven content fields past the
+   three always-open ones (executive_summary, technical_description, recommendation) all collapse
+   or open together now, behind one button, not one apiece. The chevron is content, not an image or
+   icon font, so it costs nothing to flip with aria-expanded alone -- no JS, no second class toggled
+   in step with it. */
+.peart-finding-toggle-extra-fields::after {
+  content: "▸";
+  margin-left: var(--space-2);
 }
 
-.peart-finding-toggle-content-field {
-  width: 100%;
-  justify-content: space-between;
-  font-weight: 400;
-  text-align: left;
+.peart-finding-toggle-extra-fields[aria-expanded="true"]::after {
+  content: "▾";
 }
 
 .peart-finding-collapsible-field-indicator {
@@ -463,10 +517,6 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   font-weight: 400;
-}
-
-.peart-finding-collapsible-field textarea {
-  margin-top: var(--space-2);
 }
 
 .peart-finding-actions {

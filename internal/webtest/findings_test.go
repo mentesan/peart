@@ -311,13 +311,20 @@ func TestEditFindingInlineOverBrowser(t *testing.T) {
 			.querySelectorAll("button")
 	).find((b) => b.textContent.trim() === %q)`, "— low", "Edit")
 
+	// Fase 21's own "ao clicar em Editar... elimine esse passo": the table's own Edit button now
+	// passes auto-edit straight through to <peart-finding-editor>, so the editable form -- not the
+	// read-only view and its own second "Editar" click -- is what must appear here. A
+	// .peart-finding-edit button anywhere on the page after this would mean auto-edit silently
+	// stopped working.
 	var locationAfterOpen string
+	var readOnlyEditButtonCount int
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
 		chromedp.Evaluate(editButtonExpr+".click()", nil),
-		chromedp.WaitVisible("peart-finding-editor .peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll("peart-finding-editor .peart-finding-edit").length`, &readOnlyEditButtonCount),
 		chromedp.Location(&locationAfterOpen),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open inline editor): %v", err)
@@ -325,11 +332,12 @@ func TestEditFindingInlineOverBrowser(t *testing.T) {
 	if !strings.HasPrefix(locationAfterOpen, app.BaseURL()+"/findings.html") {
 		t.Errorf("location after opening the inline editor = %q, want to stay on findings.html", locationAfterOpen)
 	}
+	if readOnlyEditButtonCount != 0 {
+		t.Errorf("peart-finding-editor still shows %d .peart-finding-edit button(s); clicking the table's own Edit should go straight to the editable form", readOnlyEditButtonCount)
+	}
 
 	const newTitle = "Título editado inline pelo teste"
 	if err := chromedp.Run(ctx,
-		chromedp.Click("peart-finding-editor .peart-finding-edit", chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const input = document.querySelector('peart-finding-editor input[name="title"]');
 			input.value = %q;
@@ -373,4 +381,169 @@ func TestEditFindingInlineOverBrowser(t *testing.T) {
 		t.Error("inline editor is still present after closing it")
 	}
 	watcher.Assert(t)
+}
+
+// TestFindingsListExpandThenEditClosesExpandOverBrowser is Fase 21's own required proof for "quando
+// clica em editar o botão de expandir se mantém e não é possível 'Recolher' novamente": a row's own
+// Expand and Edit sub-views are mutually exclusive now (_toggleExpand/_toggleEditRow both clear the
+// other id's own Set before setting their own) -- expanding a row, then editing the same row, must
+// leave no trace of the expanded read-only view behind once editing closes again.
+func TestFindingsListExpandThenEditClosesExpandOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	// Optional chaining throughout: this is also used inside a chromedp.Poll predicate below, which
+	// evaluates it repeatedly while _toggleEditRow's own _reload() is still in flight and the table
+	// (render()'s own ternary) is briefly absent altogether -- a plain .querySelectorAll on the
+	// find()'s own undefined would throw on every one of those ticks instead of just yielding false.
+	rowButtonExpr := func(text, label string) string {
+		return fmt.Sprintf(`Array.from(
+			Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+				.find((tr) => tr.textContent.includes(%q))
+				?.querySelectorAll("button") ?? []
+		).find((b) => b.textContent.trim() === %q)`, text, label)
+	}
+
+	var expandButtonLabelAfterEdit string
+	var contentReadOnlyPresent bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Evaluate(rowButtonExpr("— low", "Expand")+".click()", nil),
+		chromedp.WaitVisible(".peart-finding-content", chromedp.ByQuery),
+		// Editing the same row must take over the sub-row and drop the expanded read-only content --
+		// the bug being fixed here left it reachable underneath once editing closed.
+		chromedp.Evaluate(rowButtonExpr("— low", "Edit")+".click()", nil),
+		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector(".peart-finding-content")`, &contentReadOnlyPresent),
+		chromedp.Evaluate(rowButtonExpr("— low", "Close")+".click()", nil),
+		// Close's own _toggleEditRow calls _reload(): the table is briefly absent altogether while
+		// _status is "loading" (render()'s own ternary), so the row this test keeps looking up by its
+		// own text has to be waited for again, not assumed still there the instant the editor itself
+		// is gone.
+		chromedp.WaitNotPresent("peart-finding-editor", chromedp.ByQuery),
+		chromedp.Poll(`!!(`+rowButtonExpr("— low", "Expand")+`)`, nil),
+		chromedp.Evaluate(rowButtonExpr("— low", "Expand")+".textContent.trim()", &expandButtonLabelAfterEdit),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if contentReadOnlyPresent {
+		t.Error(".peart-finding-content (the expanded read-only view) is still present while editing the same row")
+	}
+	if expandButtonLabelAfterEdit != "Expand" {
+		t.Errorf("Expand button label after closing edit = %q, want %q -- it must not be stuck reading Collapse", expandButtonLabelAfterEdit, "Expand")
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingsListDeleteButtonInTableRowOverBrowser is Fase 21's own required proof for "coloque o
+// botão de excluir na linha (tabela) do achado": a draft row's own Delete button lives in the table
+// row itself now, not only inside the (now auto-edit) editor, and clicking it removes the finding
+// without ever opening the editor first.
+func TestFindingsListDeleteButtonInTableRowOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	const findingTitle = "Achado descartável para o botão excluir da tabela"
+	finding, err := app.Store.CreateFinding(context.Background(), app.Demo.EngagementID, store.FindingInput{
+		AssetID: app.Demo.AssetID, Title: findingTitle, Severity: domain.SeverityLow,
+	}, &app.Demo.Admin.UserID)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	deleteButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, findingTitle, "Delete")
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID+"&view=full"),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Click(".peart-findings-show-full-list", chromedp.ByQuery),
+		chromedp.Poll(fmt.Sprintf(`document.querySelector("table.peart-table")?.textContent.includes(%q)`, findingTitle), nil),
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		chromedp.Evaluate(deleteButtonExpr+".click()", nil),
+		chromedp.Poll(fmt.Sprintf(`!document.querySelector("table.peart-table")?.textContent.includes(%q)`, findingTitle), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if _, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, finding.ID); err == nil {
+		t.Error("finding still exists after clicking the table row's own Delete button")
+	}
+}
+
+// TestFindingsListPublishFromStateCellOverBrowser is Fase 21's own required proof for "remova o
+// botão publicar e coloque a funcionalidade dentro da tabela no campo Rascunho": the draft state
+// cell itself opens the same <peart-finding-publish> the edit row used to always render, and a
+// successful publish updates the row's own State cell without a page reload -- _onPublished's own
+// reload listener is what that depends on.
+func TestFindingsListPublishFromStateCellOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	// SeedDemo's own findings already carry every field Publish requires (executive summary,
+	// technical description, recommendation): no extra setup needed to make this one publishable.
+	findingID := app.Demo.FindingID["low"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	stateButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, "— low", "Draft")
+
+	var tableHTML string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Evaluate(stateButtonExpr+".click()", nil),
+		chromedp.WaitVisible("peart-finding-publish", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-finding-publish-result") !== null`, nil),
+		// The reload _onPublished triggers replaces the whole table; poll for the row no longer
+		// reading Draft rather than assuming a fixed delay was enough.
+		chromedp.Poll(fmt.Sprintf(
+			`!(Array.from(document.querySelectorAll("table.peart-table tbody tr")).find((tr) => tr.textContent.includes(%q))?.textContent.includes("Draft"))`,
+			"— low",
+		), nil),
+		chromedp.OuterHTML("table.peart-table", &tableHTML, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	updated, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if updated.PublishedRevisionID == nil {
+		t.Error("finding has no published_revision_id after publishing from the table's own state cell")
+	}
 }

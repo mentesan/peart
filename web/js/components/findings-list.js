@@ -66,6 +66,9 @@ export class PeartFindingsList extends BaseElement {
     _expandedLoadingIds: { state: true },
     _expandedErrors: { state: true },
     _editingIds: { state: true },
+    _publishingIds: { state: true },
+    _rowActionError: { state: true },
+    _deletingIds: { state: true },
   };
 
   constructor() {
@@ -94,6 +97,14 @@ export class PeartFindingsList extends BaseElement {
     this._expandedErrors = new Map();
     /** @type {Set<string>} */
     this._editingIds = new Set();
+    // Fase 21's own "coloque a funcionalidade de publicar dentro da tabela": which rows currently
+    // show the inline <peart-finding-publish> sub-row the "Rascunho" state cell now opens, in place
+    // of the standalone Publish button the edit row used to always render.
+    /** @type {Set<string>} */
+    this._publishingIds = new Set();
+    this._rowActionError = "";
+    /** @type {Set<string>} */
+    this._deletingIds = new Set();
   }
 
   async connectedCallback() {
@@ -110,11 +121,27 @@ export class PeartFindingsList extends BaseElement {
     // picks up the new row, wherever the default sort (display_id) happens to place it.
     this._onFindingCreated = () => this._reload();
     document.addEventListener("peart-finding-created", this._onFindingCreated);
+    // finding-publish.js dispatches this on a successful publish (composed: true, detail.findingId):
+    // the row's own "State" cell must stop reading "Rascunho" once the inline publish panel this
+    // Fase 21 adds actually succeeds. A local patch of just that one row, not a full _reload(): the
+    // "recent" view is sorted by updated_at, and a publish bumps that column, so reloading would
+    // move the row to the top and (since .map() has no explicit per-row key) rebuild the very
+    // <peart-finding-publish> that just published, wiping its own result panel before anyone reads
+    // it -- publishFinding's own response already carries every field this row's cells show, so
+    // there is nothing a reload would add that this patch does not already have from the same
+    // response finding-publish.js already awaited.
+    this._onPublished = (/** @type {CustomEvent<{findingId: string}>} */ event) => {
+      const findingId = event.detail?.findingId;
+      if (!findingId) return;
+      this._items = this._items.map((f) => (f.id === findingId ? { ...f, publication_state: "published" } : f));
+    };
+    document.addEventListener("peart-published", this._onPublished);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     document.removeEventListener("peart-finding-created", this._onFindingCreated);
+    document.removeEventListener("peart-published", this._onPublished);
   }
 
   get _hasActiveFilters() {
@@ -225,12 +252,24 @@ export class PeartFindingsList extends BaseElement {
     this._reload();
   }
 
+  /** @param {Set<string>} set @param {string} id @returns {Set<string>} */
+  _without(set, id) {
+    return new Set([...set].filter((x) => x !== id));
+  }
+
   /** @param {string} id */
   async _toggleExpand(id) {
     if (this._expandedIds.has(id)) {
-      this._expandedIds = new Set([...this._expandedIds].filter((x) => x !== id));
+      this._expandedIds = this._without(this._expandedIds, id);
       return;
     }
+    // A row shows at most one of Expand/Edit/Publish's own sub-rows at a time (render()'s own
+    // priority order): opening this one closes whichever of the other two this id was already in,
+    // rather than leaving it set with nothing on screen to show for it -- Fase 21's own fix for the
+    // bug that left "Recolher" stuck showing (and unable to actually collapse) after editing closed
+    // with this id still silently expanded underneath.
+    this._editingIds = this._without(this._editingIds, id);
+    this._publishingIds = this._without(this._publishingIds, id);
     this._expandedIds = new Set([...this._expandedIds, id]);
     if (this._expandedContent.has(id)) return;
 
@@ -246,22 +285,58 @@ export class PeartFindingsList extends BaseElement {
     }
   }
 
-  /** Opens or closes an inline <peart-finding-editor> in place of id's own row, task 15.6's own
-   * fix for a finding edit that used to always navigate to finding.html: the editor manages its
-   * own read-only view, lock acquisition, saving and dirty tracking entirely by itself (it is the
-   * exact same element finding.html mounts standalone), so embedding it here needs nothing new from
-   * it. Closing reloads the whole list -- the one thing this wrapper does own -- since the outer
-   * table row's own title/severity/state cells are FindingSummary fields the embedded editor's own
-   * internal state never updates, and a stale row after a real edit would be a worse bug than the
-   * navigation this task exists to remove.
+  /** Opens or closes an inline <peart-finding-editor auto-edit> in place of id's own row (Fase 21
+   * passes auto-edit so this, like a freshly created finding, goes straight to the editable form --
+   * no separate read-only view and its own "Editar" button in between, "todo o processo de novo,
+   * editar deve ser o mais parecido possível"). The editor manages lock acquisition, saving and
+   * dirty tracking entirely by itself (it is the exact same element finding.html mounts standalone),
+   * so embedding it here needs nothing new from it. Closing reloads the whole list -- the one thing
+   * this wrapper does own -- since the outer table row's own title/severity/state cells are
+   * FindingSummary fields the embedded editor's own internal state never updates, and a stale row
+   * after a real edit would be a worse bug than the navigation task 15.6 removed.
    * @param {string} id */
   _toggleEditRow(id) {
     if (this._editingIds.has(id)) {
-      this._editingIds = new Set([...this._editingIds].filter((x) => x !== id));
+      this._editingIds = this._without(this._editingIds, id);
       this._reload();
       return;
     }
+    this._expandedIds = this._without(this._expandedIds, id);
+    this._publishingIds = this._without(this._publishingIds, id);
     this._editingIds = new Set([...this._editingIds, id]);
+  }
+
+  /** Fase 21's own "coloque a funcionalidade de publicar dentro da tabela no campo Rascunho": the
+   * "State" cell itself is the trigger, only when it reads draft -- opens the same
+   * <peart-finding-publish> the edit row used to always render, now reachable without editing
+   * first. @param {string} id */
+  _togglePublishRow(id) {
+    if (this._publishingIds.has(id)) {
+      this._publishingIds = this._without(this._publishingIds, id);
+      return;
+    }
+    this._expandedIds = this._without(this._expandedIds, id);
+    this._editingIds = this._without(this._editingIds, id);
+    this._publishingIds = new Set([...this._publishingIds, id]);
+  }
+
+  /** Fase 21's own "coloque o botão de excluir na linha (tabela)": DELETE /findings/{id} already
+   * refuses a published finding with a clear 422 (task 14.9); this button only ever renders for a
+   * draft row (render()'s own guard), so that refusal should never actually fire from here -- it
+   * stays server side as the real guarantee regardless, the same split every other row action in
+   * this codebase already accepts. @param {import("../api.js").FindingSummary} f */
+  async _delete(f) {
+    if (!window.confirm(this.t("findingEditor.deleteConfirm"))) return;
+    this._rowActionError = "";
+    this._deletingIds = new Set([...this._deletingIds, f.id]);
+    try {
+      await api.deleteFinding(f.id);
+      await this._reload();
+    } catch (err) {
+      this._rowActionError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._deletingIds = this._without(this._deletingIds, f.id);
+    }
   }
 
   // updated (Lit's own post-render lifecycle hook, called after every property change) is what
@@ -352,6 +427,7 @@ export class PeartFindingsList extends BaseElement {
     const publications = publicationLabels();
     const verifications = verificationLabels();
     return html`
+      ${this._rowActionError ? html`<p class="peart-setup-error">${this._rowActionError}</p>` : ""}
       <table class="peart-table peart-findings-table">
         <colgroup>
           <col class="peart-findings-col-actions">
@@ -362,6 +438,7 @@ export class PeartFindingsList extends BaseElement {
           <col class="peart-findings-col-state">
           <col class="peart-findings-col-verification">
           <col class="peart-findings-col-updated">
+          <col class="peart-findings-col-delete">
         </colgroup>
         <thead>
           <tr>
@@ -373,6 +450,7 @@ export class PeartFindingsList extends BaseElement {
             <th>${this.t("findingsList.stateLabel")}</th>
             <th>${this.t("common.verificationLabel")}</th>
             <th>${this.t("common.updatedAt")}</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -399,18 +477,50 @@ export class PeartFindingsList extends BaseElement {
                 <td>${f.title}</td>
                 <td>${classes[f.class] ?? f.class}</td>
                 <td><peart-severity-badge severity=${f.severity_adjusted ?? f.severity}></peart-severity-badge></td>
-                <td>${publications[f.publication_state] ?? f.publication_state}</td>
+                <td>
+                  ${f.publication_state === "draft"
+                    ? html`
+                        <button
+                          type="button" class="peart-button peart-button--secondary peart-findings-toggle-publish"
+                          aria-expanded=${this._publishingIds.has(f.id)}
+                          @click=${() => this._togglePublishRow(f.id)}
+                        >
+                          ${publications[f.publication_state]}
+                        </button>
+                      `
+                    : publications[f.publication_state] ?? f.publication_state}
+                </td>
                 <td>${verifications[f.verification_status] ?? f.verification_status}</td>
                 <td>${formatUpdatedAt(f.updated_at)}</td>
+                <td>
+                  ${f.publication_state === "draft"
+                    ? html`
+                        <button
+                          type="button" class="peart-button peart-button--secondary peart-findings-delete"
+                          ?disabled=${this._deletingIds.has(f.id)}
+                          @click=${() => this._delete(f)}
+                        >
+                          ${this.t("findingEditor.deleteButton")}
+                        </button>
+                      `
+                    : ""}
+                </td>
               </tr>
               ${this._editingIds.has(f.id)
                 ? html`
                     <tr class="peart-findings-expanded-row">
-                      <td colspan="8">
-                        <peart-finding-editor finding-id=${f.id}></peart-finding-editor>
-                        <peart-finding-publish finding-id=${f.id}></peart-finding-publish>
+                      <td colspan="9">
+                        <peart-finding-editor finding-id=${f.id} auto-edit></peart-finding-editor>
                         <h4>${this.t("common.evidence")}</h4>
                         <peart-evidence-annotator finding-id=${f.id}></peart-evidence-annotator>
+                      </td>
+                    </tr>
+                  `
+                : this._publishingIds.has(f.id)
+                ? html`
+                    <tr class="peart-findings-expanded-row">
+                      <td colspan="9">
+                        <peart-finding-publish finding-id=${f.id}></peart-finding-publish>
                       </td>
                     </tr>
                   `
@@ -455,7 +565,7 @@ export class PeartFindingsList extends BaseElement {
   _renderExpandedRow(id) {
     return html`
       <tr class="peart-findings-expanded-row">
-        <td colspan="8">
+        <td colspan="9">
           ${this._expandedLoadingIds.has(id)
             ? html`<p>${this.t("findingsList.expandedLoading")}</p>`
             : this._expandedErrors.has(id)

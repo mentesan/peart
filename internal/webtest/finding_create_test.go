@@ -99,7 +99,7 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`peart-finding-editor textarea[name="executive_summary"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-finding-editor textarea[name="technical_description"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-finding-editor textarea[name="recommendation"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-finding-editor .peart-finding-toggle-content-field`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-editor .peart-finding-toggle-extra-fields`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit fields visible with no click): %v", err)
 	}
@@ -205,4 +205,68 @@ func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
 		t.Errorf("asset picker after creating %q = %s, want it listed", assetName, assetOptions)
 	}
 	watcher.Assert(t)
+}
+
+// TestCreateFormContentFieldsPersistOnSubmitOverBrowser is Fase 21's own required proof for "os
+// campos devem estar todos lá": Executive summary, Technical description and Recommendation are
+// reachable on the pre-submit create form itself now, not only after the finding already exists,
+// and CreateFinding actually sends them along with title/asset/severity in one call -- there is no
+// separate save step for content typed before the finding exists.
+func TestCreateFormContentFieldsPersistOnSubmitOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const findingTitle = "Achado com conteúdo preenchido de cara"
+	const summary = "Resumo executivo preenchido antes de criar"
+	const techDesc = "Descrição técnica preenchida antes de criar"
+	const recommendation = "Recomendação preenchida antes de criar"
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
+		setInputValue(`#finding-title`, findingTitle),
+		setInputValue(`textarea[name="executive_summary"]`, summary),
+		setInputValue(`textarea[name="technical_description"]`, techDesc),
+		setInputValue(`textarea[name="recommendation"]`, recommendation),
+		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-editor .peart-finding-header", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	all, err := app.Store.ListFindings(context.Background(), app.Demo.EngagementID, store.FindingFilter{}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	var found *store.Finding
+	for i, f := range all {
+		if f.Title == findingTitle {
+			found = &all[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("no finding titled %q found among %d listed", findingTitle, len(all))
+	}
+	full, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, found.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if full.ExecutiveSummary != summary {
+		t.Errorf("ExecutiveSummary = %q, want %q", full.ExecutiveSummary, summary)
+	}
+	if full.TechnicalDescription != techDesc {
+		t.Errorf("TechnicalDescription = %q, want %q", full.TechnicalDescription, techDesc)
+	}
+	if full.Recommendation != recommendation {
+		t.Errorf("Recommendation = %q, want %q", full.Recommendation, recommendation)
+	}
 }

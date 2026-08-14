@@ -169,12 +169,15 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestFindingEditorCollapsibleContentFieldsExpandOnDemand is task 16.5's own required proof: the
-// three always-visible content fields render open textareas immediately, the other seven start
-// collapsed (no textarea in the DOM at all, only a toggle button), and expanding one to type into it
-// then collapsing it again does not lose the typed value -- the field is only ever hidden from the
-// DOM, never dropped from the form's own state.
-func TestFindingEditorCollapsibleContentFieldsExpandOnDemand(t *testing.T) {
+// TestFindingEditorExtraFieldsToggleExpandsAllSevenTogether is Fase 21's own required proof,
+// replacing task 16.5's per-field version now that a single "Campos extra" button opens or closes
+// all seven at once (finding-editor.js's own _renderExtraFieldsToggle doc comment) instead of one
+// button per field: the three always-visible content fields render open textareas immediately, the
+// other seven start collapsed (no textarea in the DOM at all, only the one toggle button), clicking
+// it opens all seven together, and typing into one then collapsing and re-expanding the group does
+// not lose the typed value -- a field is only ever hidden from the DOM, never dropped from the
+// form's own state.
+func TestFindingEditorExtraFieldsToggleExpandsAllSevenTogether(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
@@ -186,7 +189,7 @@ func TestFindingEditorCollapsibleContentFieldsExpandOnDemand(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	const noteText = "Nota de defesa digitada pelo teste"
-	var alwaysVisibleCount, collapsedTextareaCount int
+	var alwaysVisibleCount, collapsedTextareaCount, extraFieldsCountWhenOpen int
 	var textAfterCollapseAndReexpand string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
@@ -198,21 +201,23 @@ func TestFindingEditorCollapsibleContentFieldsExpandOnDemand(t *testing.T) {
 			'textarea[name="executive_summary"], textarea[name="technical_description"], textarea[name="recommendation"]'
 		).length`, &alwaysVisibleCount),
 		chromedp.Evaluate(`document.querySelector('textarea[name="defense_note"]') ? 1 : 0`, &collapsedTextareaCount),
-		// The seven collapsible fields render in CONTENT_FIELD_KEYS order past the first three, so the
-		// first .peart-finding-toggle-content-field button is always defense_note's.
-		chromedp.Click(".peart-finding-toggle-content-field", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="defense_note"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(
+			'textarea[name="defense_note"], textarea[name="deepening_impact"], textarea[name="chain_note"], textarea[name="exploitation_steps"], textarea[name="reproduction_checklist"], textarea[name="objection_draft"], textarea[name="presentation_notes"]'
+		).length`, &extraFieldsCountWhenOpen),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const textarea = document.querySelector('textarea[name="defense_note"]');
 			textarea.value = %q;
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, noteText), nil),
-		// Collapse it again (same button, now showing "Collapse") and confirm the textarea leaves the
-		// DOM entirely -- this is the "não devem ocupar espaço" requirement, not just visually hidden.
-		chromedp.Click(".peart-finding-toggle-content-field", chromedp.ByQuery),
+		// Collapse the whole group again (same button, now aria-expanded=false) and confirm every one
+		// of the seven leaves the DOM entirely -- this is the "não devem ocupar espaço" requirement,
+		// not just visually hidden.
+		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
 		chromedp.WaitNotPresent(`textarea[name="defense_note"]`, chromedp.ByQuery),
 		// Expand it a third time: the typed value must still be there, proving _form kept it.
-		chromedp.Click(".peart-finding-toggle-content-field", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="defense_note"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('textarea[name="defense_note"]').value`, &textAfterCollapseAndReexpand),
 	); err != nil {
@@ -223,7 +228,10 @@ func TestFindingEditorCollapsibleContentFieldsExpandOnDemand(t *testing.T) {
 		t.Errorf("always-visible textareas found = %d, want 3", alwaysVisibleCount)
 	}
 	if collapsedTextareaCount != 0 {
-		t.Error("defense_note's textarea is in the DOM before its toggle was ever clicked, want collapsed by default")
+		t.Error("defense_note's textarea is in the DOM before the extra-fields toggle was ever clicked, want collapsed by default")
+	}
+	if extraFieldsCountWhenOpen != 7 {
+		t.Errorf("extra textareas found after the toggle = %d, want all 7 to open together", extraFieldsCountWhenOpen)
 	}
 	if textAfterCollapseAndReexpand != noteText {
 		t.Errorf("defense_note value after collapse and re-expand = %q, want %q", textAfterCollapseAndReexpand, noteText)
@@ -289,6 +297,52 @@ func TestFindingEditorRemediationDueDaysDefaultsAndIsEditable(t *testing.T) {
 	}
 	if updated.RemediationDueDays == nil || *updated.RemediationDueDays != 3 {
 		t.Errorf("persisted RemediationDueDays = %v, want a pointer to 3", updated.RemediationDueDays)
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingEditorSeverityChangeOverwritesRemediationDueDays is Fase 21's own required proof: "ao
+// trocar a severidade o default deve sobrepor esse campo" -- changing Severity must overwrite
+// remediation_due_days with the new severity's own default (DEFAULT_REMEDIATION_DUE_DAYS,
+// finding-editor.js), even over a value the pentester had already typed themselves, since a window
+// left over from the old severity is misleading, not a preference worth preserving across the
+// change.
+func TestFindingEditorSeverityChangeOverwritesRemediationDueDays(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["critical"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var valueAfterSeverityChange string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="remediation_due_days"]`, chromedp.ByQuery),
+		// A custom value first, standing in for whatever the pentester had already typed -- it must
+		// not survive the severity change below.
+		chromedp.Evaluate(`(() => {
+			const input = document.querySelector('input[name="remediation_due_days"]');
+			input.value = "3";
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`, nil),
+		chromedp.SetValue(`select[name="severity"]`, "info", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector('select[name="severity"]').dispatchEvent(new Event("change", { bubbles: true }))`, nil),
+		chromedp.Value(`input[name="remediation_due_days"]`, &valueAfterSeverityChange, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	wantDefault := fmt.Sprintf("%d", domain.SeverityInfo.DefaultRemediationDueDays())
+	if valueAfterSeverityChange != wantDefault {
+		t.Errorf("remediation_due_days after switching to info severity = %q, want %q (info's own default, overwriting the custom 3)", valueAfterSeverityChange, wantDefault)
 	}
 	watcher.Assert(t)
 }
