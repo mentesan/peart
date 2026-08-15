@@ -101,7 +101,7 @@ func New(t *testing.T) *App {
 		t.Fatalf("webtest: new challenge signer: %v", err)
 	}
 	authSvc := httpapi.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 
 	apiRouter := httpapi.NewRouter()
@@ -138,7 +138,7 @@ func New(t *testing.T) *App {
 	// secureTransport is false: httptest.NewServer is plain HTTP, and HSTS on a connection that will
 	// never be TLS-capable is the exact misconfiguration SecurityHeaders' own doc comment warns
 	// against (internal/httpapi/webui_test.go already establishes this same convention).
-	handler := httpapi.Chain(httpapi.Recover, httpapi.SecurityHeaders(false), sessionBridge(st), httpapi.CSRF)(top)
+	handler := httpapi.Chain(httpapi.Recover, httpapi.SecurityHeaders(false), sessionBridge(st), httpapi.CSRF(false))(top)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
 

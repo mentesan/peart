@@ -105,7 +105,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 		t.Fatalf("webtest: new challenge signer: %v", err)
 	}
 	authSvc := httpapi.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 
 	evidenceRoot := t.TempDir()
@@ -135,7 +135,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	top.Handle("/", uiMux)
 
 	handler := httpapi.Chain(
-		httpapi.Recover, httpapi.SecurityHeaders(false), httpapi.SessionActor(authSvc), httpapi.CSRF,
+		httpapi.Recover, httpapi.SecurityHeaders(false), httpapi.SessionActor(authSvc), httpapi.CSRF(false),
 	)(top)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)

@@ -201,7 +201,7 @@ func newTestAuthService(t *testing.T, fake *fakeSessionStore) *AuthService {
 	if err != nil {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
-	return NewAuthService(fake, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams)
+	return NewAuthService(fake, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -697,7 +697,7 @@ func TestAuthServiceLoginRoundTripAgainstRealStore(t *testing.T) {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
 	svc := NewAuthService(
-		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 
 	loginTime := time.Now()

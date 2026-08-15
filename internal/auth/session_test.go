@@ -185,6 +185,30 @@ func TestRevokeAllRevokesOnlyActiveSessionsAndPreservesExistingRevokedAt(t *test
 	}
 }
 
+// TestNewSessionCookieSecureFlagMatchesTransport is the regression guard for a real bug: Secure
+// was hardcoded true regardless of secureTransport, which Chrome and Firefox tolerate on
+// http://localhost (both grant it the same "potentially trustworthy" exception a real TLS origin
+// gets) but Safari does not -- it silently drops a Secure cookie set over plain HTTP, so a
+// plain-HTTP local deployment (config.yaml's own tls: false) never actually established a session
+// in Safari at all, no matter how many times sign-in appeared to succeed server side.
+func TestNewSessionCookieSecureFlagMatchesTransport(t *testing.T) {
+	cases := []struct {
+		name            string
+		secureTransport bool
+	}{
+		{"plain HTTP", false},
+		{"TLS or TLS-terminating proxy", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cookie := NewSessionCookie(SurfaceInternal, "token-value", time.Now().Add(time.Hour), c.secureTransport)
+			if cookie.Secure != c.secureTransport {
+				t.Errorf("cookie Secure = %v, want %v (secureTransport)", cookie.Secure, c.secureTransport)
+			}
+		})
+	}
+}
+
 func TestCookieNameAndPathDifferPerSurface(t *testing.T) {
 	if CookieName(SurfaceInternal) == CookieName(SurfacePortal) {
 		t.Fatal("internal and portal surfaces share a cookie name, want distinct names")
@@ -205,8 +229,8 @@ func TestSessionTokenFromRequestReadsOnlyItsOwnSurfaceCookie(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
-	req.AddCookie(NewSessionCookie(SurfaceInternal, "internal-token-value", time.Now().Add(time.Hour)))
-	req.AddCookie(NewSessionCookie(SurfacePortal, "portal-token-value", time.Now().Add(time.Hour)))
+	req.AddCookie(NewSessionCookie(SurfaceInternal, "internal-token-value", time.Now().Add(time.Hour), true))
+	req.AddCookie(NewSessionCookie(SurfacePortal, "portal-token-value", time.Now().Add(time.Hour), true))
 
 	internalToken, err := SessionTokenFromRequest(req, SurfaceInternal)
 	if err != nil {
@@ -254,8 +278,8 @@ func TestPortalCookieNotSentToInternalPathThroughRealCookieJar(t *testing.T) {
 	}
 	expires := time.Now().Add(time.Hour)
 	jar.SetCookies(origin, []*http.Cookie{
-		NewSessionCookie(SurfaceInternal, "internal-token-value", expires),
-		NewSessionCookie(SurfacePortal, "portal-token-value", expires),
+		NewSessionCookie(SurfaceInternal, "internal-token-value", expires, true),
+		NewSessionCookie(SurfacePortal, "portal-token-value", expires, true),
 	})
 
 	internalURL, err := url.Parse("https://peart.example.com/api/v1/engagements")

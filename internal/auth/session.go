@@ -189,17 +189,27 @@ func CookiePath(surface Surface) string {
 
 // NewSessionCookie builds the http.Cookie to send a client for token on surface, expiring at
 // expires, with every attribute docs/security.md section 3.3 requires: HttpOnly (unreachable from
-// JavaScript, so no XSS turns into direct token theft), Secure (never sent over plain HTTP) and
-// SameSite=Lax (docs/security.md section 3.3's first layer of CSRF defense, alongside a
-// synchronized token on state-changing requests that a later task adds).
-func NewSessionCookie(surface Surface, token string, expires time.Time) *http.Cookie {
+// JavaScript, so no XSS turns into direct token theft), Secure when secureTransport (never sent
+// over plain HTTP once this deployment actually has HTTPS to send it over) and SameSite=Lax
+// (docs/security.md section 3.3's first layer of CSRF defense, alongside a synchronized token on
+// state-changing requests that a later task adds).
+//
+// secureTransport must reflect whether this connection is actually TLS, or is behind a reverse
+// proxy that terminates TLS on its behalf -- the same parameter and the same reasoning as
+// httpapi.SecurityHeaders's own secureTransport (that doc comment explains the HSTS side of this).
+// Hardcoding Secure: true regardless was a real bug, not just an inconsistency: Chrome and Firefox
+// both grant http://localhost the same "potentially trustworthy" exception a real TLS origin gets,
+// so a Secure cookie set there is still stored and sent -- Safari does not grant that exception and
+// silently drops it, so a plain-HTTP local deployment (config.yaml's own tls: false) never actually
+// established a session in Safari at all, no matter how many times sign-in appeared to succeed.
+func NewSessionCookie(surface Surface, token string, expires time.Time, secureTransport bool) *http.Cookie {
 	return &http.Cookie{
 		Name:     CookieName(surface),
 		Value:    token,
 		Path:     CookiePath(surface),
 		Expires:  expires,
 		HttpOnly: true,
-		Secure:   true,
+		Secure:   secureTransport,
 		SameSite: http.SameSiteLaxMode,
 	}
 }

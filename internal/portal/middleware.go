@@ -110,35 +110,44 @@ const csrfHeaderName = "X-CSRF-Token"
 // own browser test caught: logout failed with 403 "missing or invalid CSRF token" because
 // web/portal/js/api.js could never see the cookie it needed to echo back. Path "/" still reaches
 // every request under apiPrefix (a prefix match), so this loses nothing CSRF needs.
-func CSRF(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(csrfCookieName)
-		if err != nil || cookie.Value == "" {
-			if token, genErr := generateCSRFToken(); genErr == nil {
-				http.SetCookie(w, &http.Cookie{
-					Name:     csrfCookieName,
-					Value:    token,
-					Path:     "/",
-					Secure:   true,
-					SameSite: http.SameSiteLaxMode,
-					// Deliberately not HttpOnly: the whole point is that same-origin script can
-					// read this value back and put it in the header, which is what an attacker's
-					// cross-site page cannot do.
-				})
-				cookie = &http.Cookie{Value: token}
+//
+// secureTransport mirrors SecurityHeaders's own parameter, and for the same reason internal/httpapi
+// .CSRF now takes one too: the cookie's own Secure flag must match whether this connection is
+// actually TLS-capable, not be hardcoded true, or Safari (which does not grant http://localhost the
+// same "potentially trustworthy" exception Chrome and Firefox do) silently drops the cookie this
+// middleware just set, and the very first state-changing request -- sign-in itself -- 403s with
+// "missing or invalid CSRF token".
+func CSRF(secureTransport bool) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cookie, err := r.Cookie(csrfCookieName)
+			if err != nil || cookie.Value == "" {
+				if token, genErr := generateCSRFToken(); genErr == nil {
+					http.SetCookie(w, &http.Cookie{
+						Name:     csrfCookieName,
+						Value:    token,
+						Path:     "/",
+						Secure:   secureTransport,
+						SameSite: http.SameSiteLaxMode,
+						// Deliberately not HttpOnly: the whole point is that same-origin script can
+						// read this value back and put it in the header, which is what an attacker's
+						// cross-site page cannot do.
+					})
+					cookie = &http.Cookie{Value: token}
+				}
 			}
-		}
 
-		if !isSafeMethod(r.Method) {
-			header := r.Header.Get(csrfHeaderName)
-			if cookie == nil || header == "" || subtle.ConstantTimeCompare([]byte(header), []byte(cookie.Value)) != 1 {
-				WriteProblem(w, Forbidden("missing or invalid CSRF token"))
-				return
+			if !isSafeMethod(r.Method) {
+				header := r.Header.Get(csrfHeaderName)
+				if cookie == nil || header == "" || subtle.ConstantTimeCompare([]byte(header), []byte(cookie.Value)) != 1 {
+					WriteProblem(w, Forbidden("missing or invalid CSRF token"))
+					return
+				}
 			}
-		}
 
-		next.ServeHTTP(w, r)
-	})
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func isSafeMethod(method string) bool {

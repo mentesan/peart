@@ -50,7 +50,7 @@ func createDemoUser(ctx context.Context, st *store.Store, email, displayName str
 		return DemoUser{}, fmt.Errorf("webtest: create demo session for %s: %w", email, err)
 	}
 
-	cookie := auth.NewSessionCookie(auth.SurfaceInternal, token, now.Add(auth.DefaultTimeouts.Absolute))
+	cookie := auth.NewSessionCookie(auth.SurfaceInternal, token, now.Add(auth.DefaultTimeouts.Absolute), false)
 	return DemoUser{UserID: userID, Role: role, Cookie: cookie}, nil
 }
 

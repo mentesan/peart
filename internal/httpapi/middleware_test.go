@@ -84,7 +84,7 @@ func TestSecurityHeadersSendsHSTSOnlyOverSecureTransport(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestCSRFAllowsSafeMethodWithoutToken(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 
@@ -93,8 +93,46 @@ func TestCSRFAllowsSafeMethodWithoutToken(t *testing.T) {
 	}
 }
 
+// TestCSRFCookieSecureFlagMatchesTransport is the regression guard for a real bug: the cookie's own
+// Secure flag was hardcoded true regardless of secureTransport, which Chrome and Firefox tolerate
+// on http://localhost (both grant it the same "potentially trustworthy" exception a real TLS origin
+// gets) but Safari does not -- it silently drops a Secure cookie set over plain HTTP, so the very
+// next state-changing request (sign-in itself) has no cookie to echo back and 403s with "missing or
+// invalid CSRF token". SecurityHeaders already takes this same parameter for HSTS; CSRF's own
+// cookie needed the identical treatment.
+func TestCSRFCookieSecureFlagMatchesTransport(t *testing.T) {
+	cases := []struct {
+		name            string
+		secureTransport bool
+	}{
+		{"plain HTTP", false},
+		{"TLS or TLS-terminating proxy", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			handler := CSRF(c.secureTransport)(http.HandlerFunc(okHandler))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+			var found bool
+			for _, cookie := range rec.Result().Cookies() {
+				if cookie.Name != csrfCookieName {
+					continue
+				}
+				found = true
+				if cookie.Secure != c.secureTransport {
+					t.Errorf("cookie Secure = %v, want %v (secureTransport)", cookie.Secure, c.secureTransport)
+				}
+			}
+			if !found {
+				t.Fatal("CSRF cookie was not issued")
+			}
+		})
+	}
+}
+
 func TestCSRFRejectsStateChangingRequestWithoutToken(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", nil))
 
@@ -104,7 +142,7 @@ func TestCSRFRejectsStateChangingRequestWithoutToken(t *testing.T) {
 }
 
 func TestCSRFRejectsMismatchedHeaderAndCookie(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "cookie-value"})
 	req.Header.Set(csrfHeaderName, "a-different-value")
@@ -118,7 +156,7 @@ func TestCSRFRejectsMismatchedHeaderAndCookie(t *testing.T) {
 }
 
 func TestCSRFAcceptsStateChangingRequestWithMatchingTokenIssuedByAnEarlierRequest(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 
 	// A GET establishes the CSRF cookie, the same way a page load would.
 	getRec := httptest.NewRecorder()
@@ -149,7 +187,7 @@ func TestCSRFAcceptsStateChangingRequestWithMatchingTokenIssuedByAnEarlierReques
 // reasoning directly: a request never reachable via a browser's automatic credential attachment is
 // not something CSRF can exploit, so it is exempt from this check entirely.
 func TestCSRFAllowsBearerAuthenticatedRequestsWithoutAToken(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("Authorization", "Bearer some-api-token")
 

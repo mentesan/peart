@@ -76,7 +76,7 @@ func New(t *testing.T) *App {
 		t.Fatalf("portaltest: new challenge signer: %v", err)
 	}
 	authSvc := portal.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 	readSvc := portal.NewReadService(db, st, renditionRoot, reportRoot)
 
@@ -108,7 +108,7 @@ func New(t *testing.T) *App {
 	handler := portal.Chain(
 		portal.Recover,
 		portal.SecurityHeaders(importMapScriptHash(webportal.ImportMapScriptContent), false),
-		portal.CSRF,
+		portal.CSRF(false),
 	)(top)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)

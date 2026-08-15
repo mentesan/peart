@@ -163,12 +163,13 @@ func (c *ChallengeSigner) Verify(challengeID string, now time.Time) (subject str
 // itself rather than taking it as a parameter, so an internal session can never be created against,
 // or validated against, the portal's own cookie name and path.
 type AuthService struct {
-	store      InternalSessionStore
-	checker    *auth.CredentialChecker
-	attempts   *auth.InMemoryAttemptTracker
-	signer     *ChallengeSigner
-	timeouts   auth.Timeouts
-	hashParams auth.PasswordParams
+	store           InternalSessionStore
+	checker         *auth.CredentialChecker
+	attempts        *auth.InMemoryAttemptTracker
+	signer          *ChallengeSigner
+	timeouts        auth.Timeouts
+	hashParams      auth.PasswordParams
+	secureTransport bool
 }
 
 // NewAuthService returns an AuthService ready to use. checker, attempts and signer are constructed
@@ -176,13 +177,15 @@ type AuthService struct {
 // their own doc comments requires. hashParams is the same auth.PasswordParams value the caller
 // already built checker from -- ChangePassword needs it separately because CredentialChecker
 // itself only ever verifies a password against an existing hash (Check), never produces a new one.
+// secureTransport is threaded straight through to every auth.NewSessionCookie call this service
+// makes -- see that function's own doc comment for why it can never be hardcoded true.
 func NewAuthService(
 	sessionStore InternalSessionStore, checker *auth.CredentialChecker, attempts *auth.InMemoryAttemptTracker,
-	signer *ChallengeSigner, timeouts auth.Timeouts, hashParams auth.PasswordParams,
+	signer *ChallengeSigner, timeouts auth.Timeouts, hashParams auth.PasswordParams, secureTransport bool,
 ) *AuthService {
 	return &AuthService{
 		store: sessionStore, checker: checker, attempts: attempts, signer: signer,
-		timeouts: timeouts, hashParams: hashParams,
+		timeouts: timeouts, hashParams: hashParams, secureTransport: secureTransport,
 	}
 }
 
@@ -307,7 +310,7 @@ func (a *AuthService) establishSession(
 		IsEngagementMember: a.membershipFunc(cred.UserID),
 	}
 	return LoginResult{
-		Cookie: auth.NewSessionCookie(auth.SurfaceInternal, token, rec.ExpiresAt),
+		Cookie: auth.NewSessionCookie(auth.SurfaceInternal, token, rec.ExpiresAt, a.secureTransport),
 		Actor:  actor,
 	}, nil
 }

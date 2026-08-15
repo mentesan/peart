@@ -132,7 +132,7 @@ func newTestAuthService(st *store.Store) *AuthService {
 		panic(err)
 	}
 	return NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 }
 

@@ -43,7 +43,7 @@ func newEnrollTestServer(t *testing.T) (baseURL string, st *store.Store) {
 		t.Fatalf("webtest: new challenge signer: %v", err)
 	}
 	authSvc := httpapi.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 
 	apiRouter := httpapi.NewRouter()
@@ -65,7 +65,7 @@ func newEnrollTestServer(t *testing.T) (baseURL string, st *store.Store) {
 	top.Handle("/", uiMux)
 
 	handler := httpapi.Chain(
-		httpapi.Recover, httpapi.SecurityHeaders(false), httpapi.SessionActor(authSvc), httpapi.CSRF,
+		httpapi.Recover, httpapi.SecurityHeaders(false), httpapi.SessionActor(authSvc), httpapi.CSRF(false),
 	)(top)
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)

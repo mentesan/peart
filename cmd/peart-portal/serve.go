@@ -158,6 +158,7 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 	}
 	authSvc := portal.NewAuthService(
 		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		cfg.secureTransport,
 	)
 	readSvc := portal.NewReadService(db, sessionStore, cfg.renditionRoot, cfg.reportRoot)
 
@@ -190,7 +191,7 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 	handler := portal.Chain(
 		portal.Recover,
 		portal.SecurityHeaders(importMapScriptHash(webportal.ImportMapScriptContent), cfg.secureTransport),
-		portal.CSRF,
+		portal.CSRF(cfg.secureTransport),
 	)(top)
 
 	server := &http.Server{Handler: handler}

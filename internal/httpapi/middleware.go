@@ -109,40 +109,51 @@ const csrfHeaderName = "X-CSRF-Token"
 // não seja alcançável por CSRF," skips this check entirely: nothing about that credential is ever
 // attached to a request automatically by a browser, so it is not something CSRF can exploit in the
 // first place.
-func CSRF(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-			next.ServeHTTP(w, r)
-			return
-		}
-
-		cookie, err := r.Cookie(csrfCookieName)
-		if err != nil || cookie.Value == "" {
-			if token, genErr := generateCSRFToken(); genErr == nil {
-				http.SetCookie(w, &http.Cookie{
-					Name:     csrfCookieName,
-					Value:    token,
-					Path:     "/",
-					Secure:   true,
-					SameSite: http.SameSiteLaxMode,
-					// Deliberately not HttpOnly: the whole point is that same-origin script can
-					// read this value back and put it in the header, which is what an attacker's
-					// cross-site page cannot do.
-				})
-				cookie = &http.Cookie{Value: token}
-			}
-		}
-
-		if !isSafeMethod(r.Method) {
-			header := r.Header.Get(csrfHeaderName)
-			if cookie == nil || header == "" || subtle.ConstantTimeCompare([]byte(header), []byte(cookie.Value)) != 1 {
-				WriteProblem(w, Forbidden("missing or invalid CSRF token"))
+//
+// secureTransport mirrors SecurityHeaders's own parameter, and for the same reason: the cookie's
+// own Secure flag must match whether this connection is actually TLS-capable, not be hardcoded
+// true. Chrome and Firefox both special-case http://localhost as "potentially trustworthy" and
+// store a Secure cookie there anyway, which is what let this ship unnoticed; Safari does not grant
+// that exception and silently drops a Secure cookie set over plain HTTP, so the cookie this
+// middleware just set is never actually in the browser's jar, the next request's header is empty,
+// and every state-changing request 403s with "missing or invalid CSRF token" -- reachable from the
+// very first sign-in attempt, since the login POST is itself state-changing.
+func CSRF(secureTransport bool) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+				next.ServeHTTP(w, r)
 				return
 			}
-		}
 
-		next.ServeHTTP(w, r)
-	})
+			cookie, err := r.Cookie(csrfCookieName)
+			if err != nil || cookie.Value == "" {
+				if token, genErr := generateCSRFToken(); genErr == nil {
+					http.SetCookie(w, &http.Cookie{
+						Name:     csrfCookieName,
+						Value:    token,
+						Path:     "/",
+						Secure:   secureTransport,
+						SameSite: http.SameSiteLaxMode,
+						// Deliberately not HttpOnly: the whole point is that same-origin script can
+						// read this value back and put it in the header, which is what an attacker's
+						// cross-site page cannot do.
+					})
+					cookie = &http.Cookie{Value: token}
+				}
+			}
+
+			if !isSafeMethod(r.Method) {
+				header := r.Header.Get(csrfHeaderName)
+				if cookie == nil || header == "" || subtle.ConstantTimeCompare([]byte(header), []byte(cookie.Value)) != 1 {
+					WriteProblem(w, Forbidden("missing or invalid CSRF token"))
+					return
+				}
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 func isSafeMethod(method string) bool {

@@ -101,7 +101,7 @@ func newAPIClientTestServer(t *testing.T) *httptest.Server {
 	})
 	mux.Handle("/", http.FileServerFS(web.FS))
 
-	srv := httptest.NewServer(Chain(SecurityHeaders(false), CSRF)(mux))
+	srv := httptest.NewServer(Chain(SecurityHeaders(false), CSRF(false))(mux))
 	t.Cleanup(srv.Close)
 	return srv
 }

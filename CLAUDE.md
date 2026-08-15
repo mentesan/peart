@@ -158,6 +158,13 @@ defesa principal.
 **Excluir o reteste mais recente** precisa recalcular o estado a partir do anterior. É o caso que
 se esquece.
 
+**Cookie `Secure` em `http://localhost`.** Chrome e Firefox tratam `localhost` como origem
+"potencialmente confiável" e armazenam um cookie `Secure` mesmo sem TLS; o Safari não dá essa
+concessão e descarta o cookie em silêncio. Um `Secure: true` fixo faz o CSRF e a sessão nunca se
+estabelecerem no Safari contra um `make run` local (`tls: false`), sem nenhum erro visível além do
+403 seguinte. O flag precisa vir de `secureTransport`, o mesmo parâmetro que já existe para o HSTS
+em `SecurityHeaders`, propagado até `auth.NewSessionCookie` e `CSRF`.
+
 ## Protocolo de tarefa
 
 O desenvolvimento segue `docs/implementation-plan.md`, uma tarefa por vez. Estas regras valem para

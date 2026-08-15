@@ -52,12 +52,13 @@ var _ PortalSessionStore = (*store.Store)(nil)
 // a later task's job, the same way internal/httpapi's own router (Fase 5) arrived only after
 // internal/store, internal/auth and internal/crypto already existed (Fases 2 through 4).
 type AuthService struct {
-	store      PortalSessionStore
-	checker    *auth.CredentialChecker
-	attempts   *auth.InMemoryAttemptTracker
-	signer     *ChallengeSigner
-	timeouts   auth.Timeouts
-	hashParams auth.PasswordParams
+	store           PortalSessionStore
+	checker         *auth.CredentialChecker
+	attempts        *auth.InMemoryAttemptTracker
+	signer          *ChallengeSigner
+	timeouts        auth.Timeouts
+	hashParams      auth.PasswordParams
+	secureTransport bool
 }
 
 // NewAuthService returns an AuthService ready to use. checker, attempts and signer are constructed
@@ -65,13 +66,15 @@ type AuthService struct {
 // (CredentialChecker, InMemoryAttemptTracker, ChallengeSigner): no hidden mutable global state.
 // hashParams is task 11.5's own addition: the same auth.PasswordParams value the caller already
 // built for checker, reused to hash the password an invited client chooses during enrollment.
+// secureTransport is threaded straight through to every auth.NewSessionCookie call this service
+// makes -- see that function's own doc comment for why it can never be hardcoded true.
 func NewAuthService(
 	sessionStore PortalSessionStore, checker *auth.CredentialChecker, attempts *auth.InMemoryAttemptTracker,
-	signer *ChallengeSigner, timeouts auth.Timeouts, hashParams auth.PasswordParams,
+	signer *ChallengeSigner, timeouts auth.Timeouts, hashParams auth.PasswordParams, secureTransport bool,
 ) *AuthService {
 	return &AuthService{
 		store: sessionStore, checker: checker, attempts: attempts, signer: signer,
-		timeouts: timeouts, hashParams: hashParams,
+		timeouts: timeouts, hashParams: hashParams, secureTransport: secureTransport,
 	}
 }
 
@@ -187,7 +190,7 @@ func (a *AuthService) establishSession(
 		DisplayName: cred.DisplayName, Locale: cred.Locale, ExpiresAt: rec.ExpiresAt,
 	}
 	return LoginResult{
-		Cookie: auth.NewSessionCookie(auth.SurfacePortal, token, rec.ExpiresAt),
+		Cookie: auth.NewSessionCookie(auth.SurfacePortal, token, rec.ExpiresAt, a.secureTransport),
 		Actor:  actor,
 	}, nil
 }

@@ -41,7 +41,7 @@ func newPortalTestHarness(t *testing.T) *portalTestHarness {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
 	authSvc := NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 
 	r := NewRouter()

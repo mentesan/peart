@@ -146,7 +146,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		return 1
 	}
 	authSvc := httpapi.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, cfg.TLS,
 	)
 
 	renderTimeout, err := time.ParseDuration(cfg.Render.Timeout)
@@ -220,7 +220,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		httpapi.AccessLog,
 		httpapi.SecurityHeaders(cfg.TLS),
 		httpapi.SessionActor(authSvc),
-		httpapi.CSRF,
+		httpapi.CSRF(cfg.TLS),
 	)(top)
 
 	server := &http.Server{Handler: handler}

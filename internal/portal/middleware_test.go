@@ -123,7 +123,7 @@ func TestSecurityHeadersSendsHSTSOnlyOverSecureTransport(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestCSRFAllowsSafeMethodWithoutToken(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 
@@ -132,8 +132,43 @@ func TestCSRFAllowsSafeMethodWithoutToken(t *testing.T) {
 	}
 }
 
+// TestCSRFCookieSecureFlagMatchesTransport mirrors internal/httpapi's own regression guard for the
+// same bug: the cookie's own Secure flag was hardcoded true regardless of secureTransport, which
+// Safari (unlike Chrome and Firefox) refuses to store over plain http://localhost, so the very next
+// state-changing request has no cookie to echo back and 403s with "missing or invalid CSRF token".
+func TestCSRFCookieSecureFlagMatchesTransport(t *testing.T) {
+	cases := []struct {
+		name            string
+		secureTransport bool
+	}{
+		{"plain HTTP", false},
+		{"TLS or TLS-terminating proxy", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			handler := CSRF(c.secureTransport)(http.HandlerFunc(okHandler))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+			var found bool
+			for _, cookie := range rec.Result().Cookies() {
+				if cookie.Name != csrfCookieName {
+					continue
+				}
+				found = true
+				if cookie.Secure != c.secureTransport {
+					t.Errorf("cookie Secure = %v, want %v (secureTransport)", cookie.Secure, c.secureTransport)
+				}
+			}
+			if !found {
+				t.Fatal("CSRF cookie was not issued")
+			}
+		})
+	}
+}
+
 func TestCSRFRejectsStateChangingRequestWithoutToken(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/", nil))
 
@@ -143,7 +178,7 @@ func TestCSRFRejectsStateChangingRequestWithoutToken(t *testing.T) {
 }
 
 func TestCSRFRejectsMismatchedHeaderAndCookie(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "cookie-value"})
 	req.Header.Set(csrfHeaderName, "a-different-value")
@@ -157,7 +192,7 @@ func TestCSRFRejectsMismatchedHeaderAndCookie(t *testing.T) {
 }
 
 func TestCSRFAcceptsStateChangingRequestWithMatchingTokenIssuedByAnEarlierRequest(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 
 	getRec := httptest.NewRecorder()
 	handler.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -199,7 +234,7 @@ func TestCSRFCookieNameDiffersFromInternalSurface(t *testing.T) {
 // session cookie, this one exists specifically for JavaScript to read back into a header, so its
 // Path has to cover the pages that need to read it, not just the API paths it gets attached to.
 func TestCSRFCookiePathIsRootNotPortal(t *testing.T) {
-	handler := CSRF(http.HandlerFunc(okHandler))
+	handler := CSRF(false)(http.HandlerFunc(okHandler))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 
