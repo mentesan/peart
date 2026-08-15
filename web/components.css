@@ -442,36 +442,56 @@
   overflow-y: auto;
 }
 
-/* Fase 22's own "encolhessemos o campo Descrição técnica e abaixo dele colocarmos [a metadata]":
-   finding-create.js's own version only -- .peart-primary-fields-grid.peart-primary-fields-grid
-   --with-meta needs both classes to out-specificity the plain rule above, or that one would win on
-   specificity regardless of source order (the same mistake .peart-cvss-field's own history already
-   caught once). Technical description now spans only the title row, not all three -- meta1/meta2
-   take over the rows Summary and Recommendation used to share alone with it, which is what
-   actually frees the space this was for. Its own height stops being grid-derived once it no longer
-   spans three rows worth of them, so it becomes an ordinary tier-resizable textarea instead
-   (rememberedTextareaSizeClass, the same as Summary/Recommendation) -- flex: 0 0 auto so that
-   explicit height wins over the plain rule's own flex: 1 1 auto stretch. */
-.peart-primary-fields-grid.peart-primary-fields-grid--with-meta {
-  grid-template-areas: "title techdesc" "summary meta1" "recommendation meta2";
+/* Fase 22's own "encolhessemos o campo Descrição técnica e abaixo dele colocarmos [a metadata]",
+   and then "precisam ficar uma colada na outra... sem espaço desnecessário sobrando":
+   finding-create.js's own version only, and deliberately NOT a --with-meta variant of the grid
+   above anymore -- CSS Grid's own row-matching is exactly what caused every "colado" complaint in
+   the first place. A shared grid row is only ever as short as its shortest cell, which meant
+   Title (one line) sat inside a row tall enough for Technical description, .peart-finding-meta
+   -row's own align-items: flex-end pushed Ativo's row down to the bottom of a row stretched to
+   match Executive summary, and so on -- every one of those gaps was real, dead space inside a
+   cell, not just the grid's own row-gap. Two independent flex columns instead: neither column's
+   own row heights are matched to the other's at all, each one just stacks its own children with a
+   tight, uniform gap, and align-items: stretch on the row-direction .peart-primary-fields-flex
+   itself is what makes the two columns end up the same overall height -- Technical description's
+   own flex: 1 1 auto is what absorbs whatever difference that leaves, "ocupar todo o restante do
+   espaço" applied for real this time, not fighting a grid row it never actually filled. */
+.peart-primary-fields-flex {
+  display: flex;
+  gap: var(--space-4);
 }
 
-.peart-primary-fields-grid--with-meta .peart-primary-techdesc textarea {
-  flex: 0 0 auto;
-  resize: vertical;
-  overflow-y: auto;
+.peart-primary-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 0;
+  min-width: 0;
 }
 
-/* The plain rule's own min-height: 8rem was sized for spanning all three rows (Title through
-   Recommendation combined); left in place here it forces the title row alone to that height,
-   which is what actually caused both "espaço desproporcional" complaints -- the title row itself
-   ballooning, and the gap between the (now short) textarea and Ativo's own label below it. */
-.peart-primary-fields-grid--with-meta .peart-primary-techdesc {
+.peart-primary-fields-flex .peart-primary-techdesc {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
 }
 
-.peart-primary-meta1 { grid-area: meta1; }
-.peart-primary-meta2 { grid-area: meta2; }
+.peart-primary-fields-flex .peart-primary-techdesc textarea {
+  flex: 1 1 auto;
+  min-height: 0;
+  resize: none;
+  overflow-y: auto;
+}
+
+/* Ativo/Severidade/etc and Item da biblioteca/Passo da metodologia are each just one more child of
+   .peart-primary-col now, not a shared grid row with Summary/Recommendation on the other side, so
+   .peart-finding-meta-row's own align-items: flex-end (there to line up each row's own input
+   controls when fields within it have slightly different label heights) never has a taller
+   sibling forcing empty space above it the way the old shared-row layout did. */
+.peart-primary-meta1,
+.peart-primary-meta2 {
+  flex: 0 0 auto;
+}
 
 /* Fase 22's own "3 primeiros mantenha na primeira linha, os outros em 4 na segunda linha", with "de
    acordo com o redimensionamento mantenha 3 ou 4 ou até 1 campo por linha" as the narrow-viewport
