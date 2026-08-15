@@ -467,7 +467,21 @@ export class PeartFindingsList extends BaseElement {
             <th>${this.t("findingsList.stateLabel")}</th>
             <th>${this.t("common.verificationLabel")}</th>
             <th>${this.t("common.updatedAt")}</th>
-            <th></th>
+            <th class="peart-findings-view-toggle-cell">
+              ${this._view === "recent" && this._items.length >= RECENT_LIMIT
+                ? html`
+                    <button type="button" class="peart-button--link peart-findings-show-full-list" @click=${this._showFullList}>
+                      ${this.t("findingsList.showFullListLink")}
+                    </button>
+                  `
+                : this._view === "full"
+                ? html`
+                    <button type="button" class="peart-button--link peart-findings-show-recent-only" @click=${this._showRecentOnly}>
+                      ${this.t("findingsList.showRecentOnlyLink")}
+                    </button>
+                  `
+                : ""}
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -548,24 +562,6 @@ export class PeartFindingsList extends BaseElement {
           )}
         </tbody>
       </table>
-      ${this._view === "recent" && this._items.length >= RECENT_LIMIT
-        ? html`<button
-            type="button"
-            class="peart-button peart-button--secondary peart-findings-show-full-list"
-            @click=${this._showFullList}
-          >
-            ${this.t("findingsList.showFullListButton")}
-          </button>`
-        : ""}
-      ${this._view === "full"
-        ? html`<button
-            type="button"
-            class="peart-button peart-button--secondary peart-findings-show-recent-only"
-            @click=${this._showRecentOnly}
-          >
-            ${this.t("findingsList.showRecentOnlyButton")}
-          </button>`
-        : ""}
       ${this._hasMore
         ? html`<button
             type="button"

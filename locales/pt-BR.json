@@ -304,8 +304,8 @@
   "findingsList.loadingFindings": "Carregando achados...",
   "findingsList.noEngagementSelected": "Nenhum engajamento selecionado.",
   "findingsList.pentesterOnlySectionTitle": "Notas só do pentester (fora do relatório do cliente)",
-  "findingsList.showFullListButton": "Ver lista completa",
-  "findingsList.showRecentOnlyButton": "Mostrar só os recentes",
+  "findingsList.showFullListLink": "Ver tudo",
+  "findingsList.showRecentOnlyLink": "Recentes",
   "findingsList.stateLabel": "Estado",
 
   "library.createButton": "Criar item",

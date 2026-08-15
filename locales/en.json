@@ -304,8 +304,8 @@
   "findingsList.loadingFindings": "Loading findings...",
   "findingsList.noEngagementSelected": "No engagement selected.",
   "findingsList.pentesterOnlySectionTitle": "Pentester-only notes (not in the client report)",
-  "findingsList.showFullListButton": "View full list",
-  "findingsList.showRecentOnlyButton": "Show recent only",
+  "findingsList.showFullListLink": "View all",
+  "findingsList.showRecentOnlyLink": "Recent",
   "findingsList.stateLabel": "State",
 
   "library.createButton": "Create item",

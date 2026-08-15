@@ -253,6 +253,19 @@
   overflow-wrap: break-word;
 }
 
+/* Fase 22's own follow-up: "esse botão 'ver lista completa' está ocupando um espaço precioso de
+   uma linha inteira" -- true elimination, not a smaller button in the same spot: the toggle moves
+   into the Delete column's own header cell, which the table already renders on every page load
+   regardless, so this adds no height of its own the way even a link on its own row still would. */
+.peart-findings-view-toggle-cell {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.peart-findings-view-toggle-cell .peart-button--link {
+  font-weight: inherit;
+}
+
 .peart-row--inactive {
   color: var(--color-text-muted);
 }
@@ -695,6 +708,17 @@
   justify-content: space-between;
   align-items: flex-end;
   gap: var(--space-4);
+}
+
+/* Fase 22's own follow-up: "trazer o botão Criar achado ao lado do botão 'Campos extra'" -- the
+   toggle (finding-create.js's own _renderExtraFieldsToggleButtons doc comment explains why its own
+   revealed fields stay put while just the buttons move here) now shares this row with Create
+   finding and Cancel, instead of a whole line of its own above them. */
+.peart-finding-create-actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 /* Fase 18's own fix for "novo ativo esconde o formulário de achado": adding a second or later

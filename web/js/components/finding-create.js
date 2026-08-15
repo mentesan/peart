@@ -642,54 +642,73 @@ export class PeartFindingCreate extends BaseElement {
     `;
   }
 
-  /** Mirrors finding-editor.js's own _renderExtraFieldsToggle (see that method's doc comment for
-   * why the two are not one shared implementation, and EXTRA_FIELD_TIER1_COUNT's own doc comment
-   * for the tier split): tier 1 (three likeliest fields, its own row of 3) opens first; tier 2
-   * (four least likely, its own row of 4) needs a second click, and either tier auto-opens on its
-   * own the moment it already has content. */
-  _renderExtraFieldsToggle() {
-    const fields = fieldLabels();
+  /** Shared by _renderExtraFieldsToggleButtons and _renderExtraFieldsContent -- computed once so
+   * the two, now rendered in different parts of the form (Fase 22's own follow-up: "trazer o botão
+   * Criar achado ao lado do botão 'Campos extra'" moved the buttons down into the actions row,
+   * while the fields they reveal stay where they were, right after the metadata row, so opening
+   * them never pushes the Create finding button itself down the page), can never read a different
+   * showTier1/showTier2 than each other. */
+  get _extraFieldsState() {
     const tier1Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
     const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
     const tier1HasContent = tier1Keys.some((key) => Boolean(this._content[key]));
     const tier2HasContent = tier2Keys.some((key) => Boolean(this._content[key]));
-    const showTier1 = this._showExtraFields ?? tier1HasContent;
-    const showTier2 = this._showExtraFieldsTier2 ?? tier2HasContent;
+    return {
+      tier1Keys, tier2Keys, tier1HasContent, tier2HasContent,
+      showTier1: this._showExtraFields ?? tier1HasContent,
+      showTier2: this._showExtraFieldsTier2 ?? tier2HasContent,
+    };
+  }
+
+  /** Mirrors finding-editor.js's own _renderExtraFieldsToggle (see that method's doc comment for
+   * why the two are not one shared implementation, and EXTRA_FIELD_TIER1_COUNT's own doc comment
+   * for the tier split): tier 1 (three likeliest fields) opens first; tier 2 (four least likely)
+   * needs a second click, and either tier auto-opens on its own the moment it already has content.
+   * Just the buttons -- rendered inline with Create finding in the actions row; see
+   * _renderExtraFieldsContent for the fields they reveal. */
+  _renderExtraFieldsToggleButtons() {
+    const { tier1HasContent, tier2HasContent, showTier1, showTier2 } = this._extraFieldsState;
     return html`
-      <div class="peart-field--wide">
-        <button
-          type="button"
-          class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
-          aria-expanded=${showTier1}
-          @click=${this._toggleExtraFields}
-        >
-          ${this.t("findingEditor.extraFieldsButton")}
-          ${tier1HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
-        </button>
-      </div>
+      <button
+        type="button"
+        class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
+        aria-expanded=${showTier1}
+        @click=${this._toggleExtraFields}
+      >
+        ${this.t("findingEditor.extraFieldsButton")}
+        ${tier1HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+      </button>
       ${showTier1
         ? html`
-            <div class="peart-field--wide peart-extra-fields-tier1">
-              ${tier1Keys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
+            <button
+              type="button"
+              class="peart-button peart-button--secondary peart-finding-toggle-extra-fields-tier2"
+              aria-expanded=${showTier2}
+              @click=${this._toggleExtraFieldsTier2}
+            >
+              ${this.t("findingEditor.extraFieldsTier2Button")}
+              ${tier2HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+            </button>
+          `
+        : ""}
+    `;
+  }
+
+  /** The fields _renderExtraFieldsToggleButtons's own buttons reveal -- see that method's own doc
+   * comment for why the two are separate now. */
+  _renderExtraFieldsContent() {
+    const fields = fieldLabels();
+    const { tier1Keys, tier2Keys, showTier1, showTier2 } = this._extraFieldsState;
+    if (!showTier1) return "";
+    return html`
+      <div class="peart-field--wide peart-extra-fields-tier1">
+        ${tier1Keys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
+      </div>
+      ${showTier2
+        ? html`
+            <div class="peart-field--wide peart-extra-fields-tier2">
+              ${tier2Keys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
             </div>
-            <div class="peart-field--wide">
-              <button
-                type="button"
-                class="peart-button peart-button--secondary peart-finding-toggle-extra-fields-tier2"
-                aria-expanded=${showTier2}
-                @click=${this._toggleExtraFieldsTier2}
-              >
-                ${this.t("findingEditor.extraFieldsTier2Button")}
-                ${tier2HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
-              </button>
-            </div>
-            ${showTier2
-              ? html`
-                  <div class="peart-field--wide peart-extra-fields-tier2">
-                    ${tier2Keys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
-                  </div>
-                `
-              : ""}
           `
         : ""}
     `;
@@ -924,24 +943,27 @@ export class PeartFindingCreate extends BaseElement {
               `
             : ""}
         </div>
-        ${this._renderExtraFieldsToggle()}
+        ${this._renderExtraFieldsContent()}
         <div class="peart-field--wide peart-finding-create-actions">
-          <div>
+          <div class="peart-finding-create-actions-left">
             ${this._deleteError ? html`<p class="peart-setup-error">${this._deleteError}</p>` : ""}
-            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
-              ${this.t("findingCreate.createButton")}
-            </button>
-            ${this._draftFindingId
-              ? html`
-                  <button
-                    class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
-                    ?disabled=${this._deletingDraft}
-                    @click=${this._cancelAndDeleteDraft}
-                  >
-                    ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
-                  </button>
-                `
-              : ""}
+            <div class="peart-finding-create-actions-buttons">
+              ${this._renderExtraFieldsToggleButtons()}
+              <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
+                ${this.t("findingCreate.createButton")}
+              </button>
+              ${this._draftFindingId
+                ? html`
+                    <button
+                      class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
+                      ?disabled=${this._deletingDraft}
+                      @click=${this._cancelAndDeleteDraft}
+                    >
+                      ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
+                    </button>
+                  `
+                : ""}
+            </div>
           </div>
           <div class="peart-field peart-new-asset-field">
             <label for="finding-new-asset-name">${this.t("findingCreate.newAssetButton")}</label>
