@@ -32,7 +32,7 @@ function formatUpdatedAt(iso) {
 
 // Task 16.4: by default the table shows only the RECENT_LIMIT most recently updated findings, not
 // the whole (possibly long) list, with a button to expand into the ordinary cursor-paginated view.
-const RECENT_LIMIT = 5;
+const RECENT_LIMIT = 4;
 
 /**
  * PeartFindingsList is task 8.6's page component (docs/ux-flows.md section 2's list-state

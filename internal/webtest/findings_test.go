@@ -14,7 +14,11 @@ import (
 
 // TestFindingsListRendersSeededFindings is task 8.6's own required proof: web/findings.html, served
 // by a real App, lists the real findings SeedDemo created -- one row per severity -- through
-// web/js/components/findings-list.js's own pager, with zero CSP violations or console errors.
+// web/js/components/findings-list.js's own pager, with zero CSP violations or console errors. The
+// default view is "recent" (task 16.4, RECENT_LIMIT lowered to 4 in Fase 22's own follow-up pass),
+// which with 5 seeded findings already hides one -- "View full list" is what this test's own
+// "lists the real findings SeedDemo created" actually needs, unchanged since before that view
+// existed.
 func TestFindingsListRendersSeededFindings(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -31,6 +35,8 @@ func TestFindingsListRendersSeededFindings(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Click(".peart-findings-show-full-list", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-findings-show-recent-only", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &rowCount),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -107,6 +113,11 @@ func TestFindingsListEmptyStateOffersClearFilters(t *testing.T) {
 		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &afterFilterRows),
 		chromedp.Click(".peart-findings-clear-filters", chromedp.ByQuery),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		// "Recent" (RECENT_LIMIT, lowered to 4 in Fase 22's own follow-up pass) is the default view,
+		// which with 5 seeded findings would already hide one on its own -- "View full list" is what
+		// this test's own "brings every row back" actually needs.
+		chromedp.Click(".peart-findings-show-full-list", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-findings-show-recent-only", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &afterClearRows),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -200,11 +211,11 @@ func TestFindingsListExpandRowShowsEvidence(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestFindingsListShowsRecentFiveWithExpandToFull is task 16.4's own required proof: with more than
-// RECENT_LIMIT findings in the engagement, the table shows only the most recently updated 5 by
-// default, and "View full list" switches to the ordinary full, cursor-paginated view that shows
-// every one of them.
-func TestFindingsListShowsRecentFiveWithExpandToFull(t *testing.T) {
+// TestFindingsListShowsRecentFourWithExpandToFull is task 16.4's own required proof (RECENT_LIMIT
+// lowered from 5 to 4 in Fase 22's own follow-up pass): with more than RECENT_LIMIT findings in the
+// engagement, the table shows only the most recently updated 4 by default, and "View full list"
+// switches to the ordinary full, cursor-paginated view that shows every one of them.
+func TestFindingsListShowsRecentFourWithExpandToFull(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
@@ -246,8 +257,8 @@ func TestFindingsListShowsRecentFiveWithExpandToFull(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	if recentRows != 5 {
-		t.Errorf("rows in the default recent view = %d, want 5 (RECENT_LIMIT)", recentRows)
+	if recentRows != 4 {
+		t.Errorf("rows in the default recent view = %d, want 4 (RECENT_LIMIT)", recentRows)
 	}
 	if fullRows != 7 {
 		t.Errorf("rows after switching to the full list = %d, want 7 (every seeded finding)", fullRows)

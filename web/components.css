@@ -65,7 +65,11 @@
   padding: var(--space-2) var(--space-4);
   border: 1px solid transparent;
   border-radius: var(--radius);
-  font-size: var(--font-size-base);
+  /* Fase 22's own "a fonte dos botões está muito grande": var(--font-size-base) (1rem) read as
+     oversized next to how compact everything else on these forms has gotten -- --font-size-sm
+     (0.875rem) is the same size .peart-table td .peart-button's own row-action buttons already
+     use, just applied everywhere instead of one place at a time. */
+  font-size: var(--font-size-sm);
   font-family: inherit;
   cursor: pointer;
 }
@@ -204,7 +208,6 @@
    for a standalone form action, not a control repeated once per condensed table row. */
 .peart-table td .peart-button {
   padding: var(--space-1) var(--space-2);
-  font-size: var(--font-size-sm);
 }
 
 .peart-row--overdue td:first-child {
@@ -445,53 +448,140 @@
   gap: var(--space-3);
 }
 
-/* Fase 22's own "esses campos ocupam muito espaço": Class, Severity, CVSS vector/score and Prazo
-   packed into one dense row instead of sharing .peart-finding-form's own 14rem-minimum columns --
-   a narrower minmax and a slightly smaller font (the user's own "se precisar diminua ligeiramente
-   a fonte") are what let five short fields actually fit one row on an ordinary screen instead of
-   wrapping across two or three. */
+/* Fase 22's own "esses campos ocupam muito espaço": Class, Severity, CVSS and Prazo packed into
+   one dense row instead of sharing .peart-finding-form's own 14rem-minimum columns -- a slightly
+   smaller font (the user's own "se precisar diminua ligeiramente a fonte") is what lets several
+   short fields fit one row on an ordinary screen instead of wrapping across two or three.
+   Flex, not grid, in a follow-up pass: a field with a fixed set of options (Severity) or a single
+   number (CVSS, Prazo) should size to its own content and stop there, not stretch to share
+   whatever's left in an equal-width grid track -- exactly .peart-admin-create-form's own existing
+   "some fields grow, some opt out with .peart-field--auto" reasoning, reused here rather than
+   invented a second time. What DOES still need the room (Item da biblioteca, Passo da metodologia
+   in finding-create.js's own version of this row) is what that freed space actually goes to. */
 .peart-finding-meta-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: var(--space-2) var(--space-3);
   font-size: 0.75rem;
 }
 
 .peart-finding-meta-row .peart-field {
   font-size: inherit;
+  flex: 1 1 9rem;
 }
 
-/* Fase 22's own CVSS vector picker ("criar um esquema listando as possibilidades de cada vetor
-   para escolha"): eight narrow <select> elements, one per base metric, laid out as a single dense
-   row rather than each getting its own full-width .peart-field -- the explicit ask was not to spend
-   a whole row on this. grid-column: span 3 (not auto width) is what actually gives it the room
-   eight selects need without the surrounding Class/Severity/Prazo cells shrinking to make space. */
-.peart-cvss-field {
-  grid-column: span 4;
+.peart-finding-meta-row .peart-field:has(select[name="severity"]) {
+  flex: 0 0 auto;
 }
 
-.peart-cvss-picker {
+.peart-finding-meta-row select[name="severity"] {
+  width: 6.5rem;
+}
+
+.peart-finding-meta-row .peart-field:has(input[name="remediation_due_days"]) {
+  flex: 0 0 auto;
+}
+
+.peart-finding-meta-row input[name="remediation_due_days"] {
+  width: 3.5rem;
+}
+
+/* "aumente o campo Ativo para mostrar a string do ativo adequadamente": the one field in this row
+   whose own content (an asset's own name, picked freely when the asset was created) has no fixed,
+   known-length option set to size against -- min-width, not a fixed one, so it still grows past
+   this floor for a longer name. */
+.peart-finding-meta-row select[name="asset_id"] {
+  min-width: 11rem;
+}
+
+.peart-finding-meta-row input[type="number"]::-webkit-inner-spin-button,
+.peart-finding-meta-row input[type="number"]::-webkit-outer-spin-button,
+.peart-cvss-dialog input[type="number"]::-webkit-inner-spin-button,
+.peart-cvss-dialog input[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.peart-finding-meta-row input[type="number"],
+.peart-cvss-dialog input[type="number"] {
+  appearance: textfield;
+}
+
+/* Fase 22's own follow-up: "manter no achado somente o campo CVSS e ao clicar em cima dele abrir
+   um popup". The row shows only the score now, sized for a number and nothing else ("caber só o
+   número"); the picker moved into .peart-cvss-dialog below, a native <dialog> -- no JS-positioned
+   overlay, no custom backdrop handling, the same reliance on a real browser feature this codebase
+   already leans on for .peart-field-hint-icon's own native title tooltip. */
+/* .peart-finding-meta-row .peart-cvss-field, not .peart-cvss-field alone: specificity has to match
+   or beat .peart-finding-meta-row .peart-field's own flex:1 rule above, or that one wins on
+   specificity regardless of source order and this box stretches anyway. */
+.peart-finding-meta-row .peart-cvss-field {
+  flex: 0 0 auto;
+  width: 3.5rem;
+}
+
+.peart-cvss-summary {
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  font-family: inherit;
+  font-size: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.peart-cvss-summary:hover,
+.peart-cvss-summary:focus-visible {
+  border-color: var(--color-brand);
+}
+
+.peart-cvss-dialog {
+  width: min(36rem, 92vw);
+  max-height: 85vh;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.peart-cvss-dialog::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.peart-cvss-dialog h3 {
+  margin: 0 0 var(--space-1);
+}
+
+.peart-cvss-dialog-toggle {
+  margin: 0 0 var(--space-3);
+}
+
+.peart-cvss-dialog-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.peart-cvss-dialog-metric {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
   gap: var(--space-1);
+  font-size: var(--font-size-sm);
 }
 
-.peart-cvss-metric {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.peart-cvss-metric > span {
+.peart-cvss-dialog-desc {
+  min-height: 2.2em;
   color: var(--color-text-muted);
-  font-weight: 600;
 }
 
-.peart-cvss-metric select {
-  font-size: 0.65rem;
-  padding: 1px 2px;
-  max-width: 3.75rem;
+.peart-cvss-dialog-vector {
+  font-family: monospace;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  word-break: break-all;
 }
 
 /* A toggle link (picker <-> free text) next to a field label needs to read as secondary to the

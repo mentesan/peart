@@ -7,8 +7,7 @@ import {
   CVSS_V31_METRICS,
   buildCvssV31Vector,
   calculateCvssV31Score,
-  cvssOptionTooltip,
-  cvssVectorTooltip,
+  cvssOptionDescription,
   parseCvssV31Vector,
 } from "../cvss.js";
 import "./severity-badge.js";
@@ -433,6 +432,25 @@ export class PeartFindingEditor extends BaseElement {
     this._form = { ...this._form, cvss_vector: vector ?? "", cvss_score: score ?? "" };
   }
 
+  /** Fase 22's own "manter no achado somente o campo CVSS e ao clicar em cima dele abrir um
+   * popup": the row itself shows only the score, a native <dialog> (no custom overlay library,
+   * no JS-built positioning -- the same CSP-safe, native-browser-feature spirit as the rest of
+   * this codebase's own UI) carries the picker. querySelector, not a Lit ref: this codebase has
+   * no ref.js directive vendored (web/vendor/lit/ only carries repeat.js), and light DOM
+   * (BaseElement's own createRenderRoot) makes a plain this.querySelector work exactly like it
+   * would on any other element here. */
+  _openCvssDialog() {
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-cvss-dialog");
+    dialog?.showModal();
+  }
+
+  _closeCvssDialog() {
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-cvss-dialog");
+    dialog?.close();
+  }
+
   /** @param {string} key */
   _fieldError(key) {
     const found = this._saveFieldErrors.find((e) => e.field === key);
@@ -678,15 +696,7 @@ export class PeartFindingEditor extends BaseElement {
         <div class="peart-field--wide peart-finding-meta-row">
           ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
           ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
-          ${this._form.class === "vulnerability"
-            ? html`
-                ${this._renderCvssField(fields)}
-                ${this._renderInput("cvss_score", this.t("field.cvssShort"), {
-                  type: "number",
-                  readonly: !this._cvssIsFreeText,
-                })}
-              `
-            : ""}
+          ${this._form.class === "vulnerability" ? this._renderCvssField(fields) : ""}
           ${this._renderInput("remediation_due_days", this.t("field.remediationDueDaysShort"), {
             type: "number", hint: this.t("field.remediationDueDaysHint"),
           })}
@@ -728,57 +738,77 @@ export class PeartFindingEditor extends BaseElement {
    * one of them changed, which is worse than just leaving it as the text it already was. Either way
    * the toggle link lets the pentester override that default explicitly, in both directions.
    * @param {Record<string, string>} fields */
+  /** Fase 22's own follow-up: "manter no achado somente o campo CVSS e ao clicar em cima dele
+   * abrir um popup". The row now shows only the score (a button, not an input -- clicking it opens
+   * the dialog rather than typing directly into it); the dialog carries everything the inline row
+   * used to (the picker or the free-text override, its own toggle) plus, since a dialog has the
+   * room a dense metadata row never did, each metric's own full name as its label and the chosen
+   * option's own full sentence as visible text underneath it -- "coloque também as descrições dos
+   * campos" -- not just a hover tooltip. @param {Record<string, string>} fields */
   _renderCvssField(fields) {
     const freeText = this._cvssIsFreeText;
-    if (freeText) {
-      return html`
-        <label class="peart-field peart-cvss-field">
-          <span>
-            ${fields.cvss_vector}
-            <button type="button" class="peart-button--link" @click=${this._toggleCvssFreeText}>
-              ${this.t("cvss.pickerToggle")}
-            </button>
-          </span>
-          <input
-            type="text" name="cvss_vector"
-            title=${this._form.cvss_vector && !this._cvssVectorParses ? this.t("cvss.customVectorHint") : ""}
-            .value=${this._form.cvss_vector ?? ""}
-            @input=${(/** @type {Event} */ e) => this._setField("cvss_vector", /** @type {HTMLInputElement} */ (e.target).value)}
-          />
-        </label>
-      `;
-    }
+    const score = this._form.cvss_score;
+    const scoreDisplay = score !== "" && score != null ? String(score) : "—";
     return html`
       <div class="peart-field peart-cvss-field">
-        <span>
-          ${fields.cvss_vector}
-          <button type="button" class="peart-button--link" @click=${this._toggleCvssFreeText}>
-            ${this.t("cvss.freeTextToggle")}
-          </button>
-        </span>
-        <span class="peart-cvss-picker">
-          ${CVSS_V31_METRICS.map(
-            (metric) => html`
-              <label class="peart-cvss-metric">
-                <span>${metric.key}</span>
-                <select
-                  title=${this._cvssDraft[metric.key]
-                    ? cvssOptionTooltip(metric.key, this._cvssDraft[metric.key])
-                    : this.t(metric.nameKey)}
-                  @change=${(/** @type {Event} */ e) =>
-                    this._setCvssMetric(metric.key, /** @type {HTMLSelectElement} */ (e.target).value)}
-                >
-                  <option value="" ?selected=${!this._cvssDraft[metric.key]}>—</option>
-                  ${metric.values.map(
-                    (v) => html`<option value=${v.value} ?selected=${this._cvssDraft[metric.key] === v.value}>${this.t(v.labelKey)}</option>`,
-                  )}
-                </select>
-              </label>
-            `,
-          )}
-          <span class="peart-field-hint-icon" title=${cvssVectorTooltip(this._cvssDraft) || this.t("cvss.metricAV")}>i</span>
-        </span>
+        <span>${this.t("field.cvssShort")}</span>
+        <button type="button" class="peart-cvss-summary" @click=${this._openCvssDialog}>${scoreDisplay}</button>
       </div>
+      <dialog class="peart-cvss-dialog">
+        <h3>${fields.cvss_vector}</h3>
+        <p class="peart-cvss-dialog-toggle">
+          <button type="button" class="peart-button--link" @click=${this._toggleCvssFreeText}>
+            ${freeText ? this.t("cvss.pickerToggle") : this.t("cvss.freeTextToggle")}
+          </button>
+        </p>
+        ${freeText
+          ? html`
+              <label class="peart-field">
+                <span>${fields.cvss_vector}</span>
+                <input
+                  type="text" name="cvss_vector"
+                  title=${this._form.cvss_vector && !this._cvssVectorParses ? this.t("cvss.customVectorHint") : ""}
+                  .value=${this._form.cvss_vector ?? ""}
+                  @input=${(/** @type {Event} */ e) => this._setField("cvss_vector", /** @type {HTMLInputElement} */ (e.target).value)}
+                />
+              </label>
+              <label class="peart-field">
+                <span>${this.t("field.cvssShort")}</span>
+                <input
+                  type="number" name="cvss_score"
+                  .value=${this._form.cvss_score ?? ""}
+                  @input=${(/** @type {Event} */ e) => this._setField("cvss_score", /** @type {HTMLInputElement} */ (e.target).value)}
+                />
+              </label>
+            `
+          : html`
+              <div class="peart-cvss-dialog-metrics">
+                ${CVSS_V31_METRICS.map(
+                  (metric) => html`
+                    <label class="peart-cvss-dialog-metric">
+                      <span>${metric.key} — ${this.t(metric.nameKey)}</span>
+                      <select
+                        @change=${(/** @type {Event} */ e) =>
+                          this._setCvssMetric(metric.key, /** @type {HTMLSelectElement} */ (e.target).value)}
+                      >
+                        <option value="" ?selected=${!this._cvssDraft[metric.key]}>—</option>
+                        ${metric.values.map(
+                          (v) => html`<option value=${v.value} ?selected=${this._cvssDraft[metric.key] === v.value}>${this.t(v.labelKey)}</option>`,
+                        )}
+                      </select>
+                      <span class="peart-cvss-dialog-desc">
+                        ${this._cvssDraft[metric.key] ? cvssOptionDescription(metric.key, this._cvssDraft[metric.key]) : ""}
+                      </span>
+                    </label>
+                  `,
+                )}
+              </div>
+              <p class="peart-cvss-dialog-vector">${buildCvssV31Vector(this._cvssDraft) ?? this.t("cvss.incomplete")}</p>
+            `}
+        <button type="button" class="peart-button peart-button--secondary" @click=${this._closeCvssDialog}>
+          ${this.t("common.close")}
+        </button>
+      </dialog>
     `;
   }
 

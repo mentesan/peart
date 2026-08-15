@@ -104,6 +104,7 @@
   "cvss.impactHigh": "High",
   "cvss.impactLow": "Low",
   "cvss.impactNone": "None",
+  "cvss.incomplete": "Pick every metric to build the vector.",
   "cvss.integrityHighDesc": "Total loss of integrity: the attacker can modify any data in the affected component.",
   "cvss.integrityLowDesc": "Some loss of integrity: data modification is possible but limited.",
   "cvss.integrityNoneDesc": "No loss of integrity.",

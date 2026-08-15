@@ -171,24 +171,13 @@ export function calculateCvssV31Score(metrics) {
     : roundup(Math.min(impact + exploitability, 10));
 }
 
-/** The <select>'s own `title` once a value is set: metric name, chosen option's short label, and
- * its fuller sentence -- "após definir aparecer descritivo completo ao passar o mouse por cima".
+/** The chosen option's own sentence -- "coloque também as descrições dos campos": the picker's own
+ * popup dialog shows a metric's full name as its own label already (finding-editor.js's own
+ * _renderCvssField), so this is just the description text underneath it, not a combined
+ * "name: label — description" string built for a hover tooltip that no longer exists here.
  * @param {CvssMetricKey} key @param {string} value @returns {string} */
-export function cvssOptionTooltip(key, value) {
+export function cvssOptionDescription(key, value) {
   const metric = CVSS_V31_METRICS.find((m) => m.key === key);
   const option = metric?.values.find((v) => v.value === value);
-  if (!metric || !option) return "";
-  return `${t(metric.nameKey)}: ${t(option.labelKey)} — ${t(option.descKey)}`;
-}
-
-/** The assembled vector's own tooltip: every metric's name/chosen-label pair, one per line, native
- * `title` newlines -- "descritivo completo" for the vector as a whole, not just one metric at a
- * time. @param {Partial<CvssMetrics>} metrics @returns {string} */
-export function cvssVectorTooltip(metrics) {
-  return CVSS_V31_METRICS.filter((m) => metrics[m.key])
-    .map((m) => {
-      const option = m.values.find((v) => v.value === metrics[m.key]);
-      return `${t(m.nameKey)}: ${option ? t(option.labelKey) : metrics[m.key]}`;
-    })
-    .join("\n");
+  return option ? t(option.descKey) : "";
 }
