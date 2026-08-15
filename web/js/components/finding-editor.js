@@ -666,40 +666,44 @@ export class PeartFindingEditor extends BaseElement {
       ${this._deleteError ? html`<p class="peart-finding-lock-conflict">${this._deleteError}</p>` : ""}
 
       <form class="peart-finding-form" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
-        <div class="peart-field--wide peart-primary-fields-grid">
-          <label class="peart-field peart-primary-title">
-            <span>${fields.title} *</span>
-            <input
-              type="text" name="title" required
-              .value=${this._form.title ?? ""}
-              @input=${(/** @type {Event} */ e) => this._setField("title", /** @type {HTMLInputElement} */ (e.target).value)}
-            />
-          </label>
-          <label class="peart-field peart-primary-summary">
-            <span>${fields.executive_summary}</span>
-            ${this._renderTextareaControl("executive_summary")}
-          </label>
-          <label class="peart-field peart-primary-recommendation">
-            <span>${fields.recommendation}</span>
-            ${this._renderTextareaControl("recommendation")}
-          </label>
-          <label class="peart-field peart-primary-techdesc">
-            <span>${fields.technical_description}</span>
-            <textarea
-              name="technical_description"
-              .value=${this._form.technical_description ?? ""}
-              @input=${(/** @type {Event} */ e) =>
-                this._setField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
-            ></textarea>
-          </label>
-        </div>
-        <div class="peart-field--wide peart-finding-meta-row">
-          ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
-          ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
-          ${this._form.class === "vulnerability" ? this._renderCvssField(fields) : ""}
-          ${this._renderInput("remediation_due_days", this.t("field.remediationDueDaysShort"), {
-            type: "number", hint: this.t("field.remediationDueDaysHint"),
-          })}
+        <div class="peart-field--wide peart-primary-fields-flex">
+          <div class="peart-primary-col">
+            <label class="peart-field">
+              <span>${fields.title} *</span>
+              <input
+                type="text" name="title" required
+                .value=${this._form.title ?? ""}
+                @input=${(/** @type {Event} */ e) => this._setField("title", /** @type {HTMLInputElement} */ (e.target).value)}
+              />
+            </label>
+            <label class="peart-field">
+              <span>${fields.executive_summary}</span>
+              ${this._renderTextareaControl("executive_summary")}
+            </label>
+            <label class="peart-field">
+              <span>${fields.recommendation}</span>
+              ${this._renderTextareaControl("recommendation")}
+            </label>
+          </div>
+          <div class="peart-primary-col">
+            <label class="peart-field peart-primary-techdesc">
+              <span>${fields.technical_description}</span>
+              <textarea
+                name="technical_description"
+                .value=${this._form.technical_description ?? ""}
+                @input=${(/** @type {Event} */ e) =>
+                  this._setField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
+              ></textarea>
+            </label>
+            <div class="peart-finding-meta-row peart-primary-meta1">
+              ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
+              ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
+              ${this._form.class === "vulnerability" ? this._renderCvssField(fields) : ""}
+              ${this._renderInput("remediation_due_days", this.t("field.remediationDueDaysShort"), {
+                type: "number", hint: this.t("field.remediationDueDaysHint"),
+              })}
+            </div>
+          </div>
         </div>
         ${this._renderExtraFieldsToggle(fields)}
       </form>

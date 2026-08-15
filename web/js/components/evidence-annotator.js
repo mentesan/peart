@@ -54,12 +54,24 @@ function toolLabels() {
  * with no real caller yet is exactly the speculative generalisation CLAUDE.md's own protocol rules
  * out.
  *
+ * Task 22's own read-only mode (`readonly`) drops the paste zone and every mutating control --
+ * annotate/delete on each item, the whole toolbar (tool picker, color, undo, save) inside the
+ * canvas -- for the findings-list.js inline "expand" preview, which shows a finding the way it
+ * would read in the final report and must not offer an editing surface a pure preview cannot back
+ * (the same fields-are-read-only rule the preview already applies to title/summary/etc.). Zoom and
+ * the thumbnail click into the canvas both stay: reviewing an already-placed screenshot at full size
+ * is still "reading" the finding, not editing it. _onCanvasMouseDown returning early is what makes
+ * clicking or dragging on the canvas inert instead of starting a shape, since mousemove/mouseup only
+ * ever act on a drag _onCanvasMouseDown itself started.
+ *
  * @element peart-evidence-annotator
  * @attr {string} finding-id
+ * @attr {boolean} readonly
  */
 export class PeartEvidenceAnnotator extends BaseElement {
   static properties = {
     findingId: { type: String, attribute: "finding-id" },
+    readonly: { type: Boolean },
     _status: { state: true },
     _errorMessage: { state: true },
     _items: { state: true },
@@ -80,6 +92,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
   constructor() {
     super();
     this.findingId = "";
+    this.readonly = false;
     this._status = "loading";
     this._errorMessage = "";
     /** @type {Array<import("../api.js").Evidence>} */
@@ -284,6 +297,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
 
   /** @param {MouseEvent} event */
   _onCanvasMouseDown(event) {
+    if (this.readonly) return;
     const point = this._canvasPoint(event);
     if (this._tool === "text") {
       const text = window.prompt(this.t("evidenceAnnotator.textPrompt"));
@@ -414,13 +428,17 @@ export class PeartEvidenceAnnotator extends BaseElement {
       ${this._hidden
         ? ""
         : html`
-            <div
-              class="peart-evidence-paste-zone"
-              tabindex="0"
-              @paste=${this._handlePaste}
-            >
-              ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
-            </div>
+            ${this.readonly
+              ? ""
+              : html`
+                  <div
+                    class="peart-evidence-paste-zone"
+                    tabindex="0"
+                    @paste=${this._handlePaste}
+                  >
+                    ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
+                  </div>
+                `}
             ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
 
             ${this._items.length === 0
@@ -443,24 +461,28 @@ export class PeartEvidenceAnnotator extends BaseElement {
                             ${item.has_annotation
                               ? html`<span class="peart-evidence-annotated-badge">${this.t("evidenceAnnotator.annotatedBadge")}</span>`
                               : ""}
-                            <span class="peart-evidence-item-actions">
-                              ${item.kind === "image"
-                                ? html`<button
-                                    type="button"
-                                    class="peart-button peart-button--secondary peart-evidence-annotate"
-                                    @click=${() => this._selectEvidence(item)}
-                                  >
-                                    ${this.t("evidenceAnnotator.annotateButton")}
-                                  </button>`
-                                : ""}
-                              <button
-                                type="button"
-                                class="peart-button peart-button--secondary peart-evidence-delete"
-                                @click=${() => this._deleteEvidence(item)}
-                              >
-                                ${this.t("evidenceAnnotator.deleteButton")}
-                              </button>
-                            </span>
+                            ${this.readonly
+                              ? ""
+                              : html`
+                                  <span class="peart-evidence-item-actions">
+                                    ${item.kind === "image"
+                                      ? html`<button
+                                          type="button"
+                                          class="peart-button peart-button--secondary peart-evidence-annotate"
+                                          @click=${() => this._selectEvidence(item)}
+                                        >
+                                          ${this.t("evidenceAnnotator.annotateButton")}
+                                        </button>`
+                                      : ""}
+                                    <button
+                                      type="button"
+                                      class="peart-button peart-button--secondary peart-evidence-delete"
+                                      @click=${() => this._deleteEvidence(item)}
+                                    >
+                                      ${this.t("evidenceAnnotator.deleteButton")}
+                                    </button>
+                                  </span>
+                                `}
                           </span>
                         </li>
                       `,
@@ -478,30 +500,34 @@ export class PeartEvidenceAnnotator extends BaseElement {
     return html`
       <div class="peart-evidence-canvas-wrap">
         <div class="peart-evidence-toolbar">
-          ${Object.entries(tools).map(
-            ([tool, label]) => html`
-              <button
-                type="button"
-                class="peart-button ${this._tool === tool ? "peart-button--primary" : "peart-button--secondary"} peart-evidence-tool-${tool}"
-                @click=${() => this._setTool(tool)}
-              >
-                ${label}
-              </button>
-            `,
-          )}
-          <input
-            type="color"
-            .value=${this._color}
-            @input=${(/** @type {Event} */ e) => (this._color = /** @type {HTMLInputElement} */ (e.target).value)}
-          />
-          <button
-            type="button"
-            class="peart-button peart-button--secondary peart-evidence-undo"
-            ?disabled=${this._undoStack.length === 0}
-            @click=${this._undo}
-          >
-            ${this.t("evidenceAnnotator.undoButton")}
-          </button>
+          ${this.readonly
+            ? ""
+            : html`
+                ${Object.entries(tools).map(
+                  ([tool, label]) => html`
+                    <button
+                      type="button"
+                      class="peart-button ${this._tool === tool ? "peart-button--primary" : "peart-button--secondary"} peart-evidence-tool-${tool}"
+                      @click=${() => this._setTool(tool)}
+                    >
+                      ${label}
+                    </button>
+                  `,
+                )}
+                <input
+                  type="color"
+                  .value=${this._color}
+                  @input=${(/** @type {Event} */ e) => (this._color = /** @type {HTMLInputElement} */ (e.target).value)}
+                />
+                <button
+                  type="button"
+                  class="peart-button peart-button--secondary peart-evidence-undo"
+                  ?disabled=${this._undoStack.length === 0}
+                  @click=${this._undo}
+                >
+                  ${this.t("evidenceAnnotator.undoButton")}
+                </button>
+              `}
           <span class="peart-evidence-zoom">
             <button
               type="button"
@@ -534,31 +560,39 @@ export class PeartEvidenceAnnotator extends BaseElement {
           ></canvas>
         </div>
 
-        <ul class="peart-evidence-shape-list">
-          ${this._shapes.map(
-            (shape, i) => html`
-              <li>
-                ${tools[shape.type] ?? shape.type}
-                <button type="button" class="peart-button peart-button--secondary" @click=${() => this._removeShape(i)}>
-                  ${this.t("common.remove")}
-                </button>
-              </li>
-            `,
-          )}
-        </ul>
+        ${this.readonly
+          ? ""
+          : html`
+              <ul class="peart-evidence-shape-list">
+                ${this._shapes.map(
+                  (shape, i) => html`
+                    <li>
+                      ${tools[shape.type] ?? shape.type}
+                      <button type="button" class="peart-button peart-button--secondary" @click=${() => this._removeShape(i)}>
+                        ${this.t("common.remove")}
+                      </button>
+                    </li>
+                  `,
+                )}
+              </ul>
 
-        ${this._saveError ? html`<p class="peart-field-error">${this._saveError}</p>` : ""}
+              ${this._saveError ? html`<p class="peart-field-error">${this._saveError}</p>` : ""}
+            `}
 
         <div class="peart-evidence-canvas-actions">
-          <span class="peart-finding-dirty-indicator">${this._isDirty ? this.t("findingEditor.dirty") : this.t("findingEditor.clean")}</span>
-          <button
-            type="button"
-            class="peart-button peart-button--primary peart-evidence-save"
-            ?disabled=${this._saving}
-            @click=${this._saveAnnotation}
-          >
-            ${this._saving ? this.t("common.saving") : this.t("evidenceAnnotator.saveAnnotations")}
-          </button>
+          ${this.readonly
+            ? ""
+            : html`
+                <span class="peart-finding-dirty-indicator">${this._isDirty ? this.t("findingEditor.dirty") : this.t("findingEditor.clean")}</span>
+                <button
+                  type="button"
+                  class="peart-button peart-button--primary peart-evidence-save"
+                  ?disabled=${this._saving}
+                  @click=${this._saveAnnotation}
+                >
+                  ${this._saving ? this.t("common.saving") : this.t("evidenceAnnotator.saveAnnotations")}
+                </button>
+              `}
           <button type="button" class="peart-button peart-button--secondary" @click=${this._closeCanvas}>
             ${this.t("common.close")}
           </button>

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
@@ -182,13 +183,20 @@ func TestFindingsListExpandCollapseShowsContentForMultipleRows(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestFindingsListExpandRowShowsEvidence is task 16.6's own required proof: expanding a row in the
-// findings table's own read-only preview -- not editing it -- must show its evidence too, the same
-// "sempre que se abrir um achado, os prints devem vir na tela" requirement finding.html's standalone
-// page already satisfied. Before this task, the expanded row rendered only the text content fields.
+// TestFindingsListExpandRowShowsEvidence is task 16.6's own required proof, updated for Fase 22's
+// own read-only rework: expanding a row in the findings table's own read-only preview -- not editing
+// it -- must show its evidence too, the same "sempre que se abrir um achado, os prints devem vir na
+// tela" requirement finding.html's standalone page already satisfied. Before task 16.6, the expanded
+// row rendered only the text content fields; before this test's own update, it embedded a fully
+// writable <peart-evidence-annotator> (paste zone, annotate/delete buttons, the whole toolbar) inside
+// what is otherwise a strictly read-only preview -- an inconsistency the operator reported directly
+// ("não aparecem os campos para edição mas tem área para colar print"). It must now show the evidence
+// already attached (thumbnail, opens into a view-only canvas with zoom) with every mutating control
+// gone; editing evidence is what the row's own Edit button (a real, writable annotator) is for.
 func TestFindingsListExpandRowShowsEvidence(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
+	findingID := app.Demo.FindingID["low"]
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
@@ -197,16 +205,74 @@ func TestFindingsListExpandRowShowsEvidence(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
+	// Attaches one real screenshot through finding.html's own writable annotator first, so the
+	// list's read-only preview below has something real to display -- not asserting a paste-zone's
+	// mere presence, which is exactly the control this test used to (wrongly) require.
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (attach evidence): %v", err)
+	}
+
+	// Matched by its own row's text, the same reasoning TestEditFindingInlineOverBrowser's own
+	// editButtonExpr gives: five findings are seeded, one per severity, only the "low" one is the
+	// row the evidence above was actually attached to, and (per the rest of this file's own
+	// convention of matching on "— low") it is also the one guaranteed to still show in the
+	// default "recent" view -- unlike "critical", seeded first and so the one RECENT_LIMIT hides.
+	expandButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, "— low", "Expand")
+
+	var pasteZoneCount, annotateButtonCount, deleteButtonCount, toolbarButtonCount, saveButtonCount, zoomCount int
+	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
-		chromedp.Click(".peart-findings-toggle-expand", chromedp.ByQuery),
+		chromedp.Evaluate(expandButtonExpr+".click()", nil),
 		chromedp.WaitVisible(".peart-finding-preview", chromedp.ByQuery),
 		// Not .peart-findings-toggle-edit anywhere in this test: this is the read-only expand path.
-		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
+		// Scoped to .peart-findings-expanded-row, not document-wide: findings.html also always mounts
+		// <peart-finding-create> below the table, whose own _renderEvidenceArea deliberately reuses
+		// .peart-evidence-paste-zone verbatim (finding-create.js's own doc comment says so) for a
+		// finding that does not exist yet -- an unscoped query would find that one too and report a
+		// false positive here.
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-paste-zone").length`, &pasteZoneCount),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-annotate").length`, &annotateButtonCount),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-delete").length`, &deleteButtonCount),
+		chromedp.Click(".peart-evidence-thumb", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-toolbar button[class*='peart-evidence-tool-']").length`, &toolbarButtonCount),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-save").length`, &saveButtonCount),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-zoom").length`, &zoomCount),
 	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
+		t.Fatalf("chromedp.Run (expand and inspect): %v", err)
+	}
+
+	if pasteZoneCount != 0 {
+		t.Error("expanded row's read-only evidence still renders a paste zone")
+	}
+	if annotateButtonCount != 0 {
+		t.Error("expanded row's read-only evidence still renders an Annotate button")
+	}
+	if deleteButtonCount != 0 {
+		t.Error("expanded row's read-only evidence still renders a Delete button")
+	}
+	if toolbarButtonCount != 0 {
+		t.Error("expanded row's read-only evidence canvas still renders drawing tool buttons")
+	}
+	if saveButtonCount != 0 {
+		t.Error("expanded row's read-only evidence canvas still renders a Save button")
+	}
+	if zoomCount != 1 {
+		t.Errorf("zoom controls in expanded row's evidence canvas = %d, want 1 (zoom must stay available read-only)", zoomCount)
 	}
 	watcher.Assert(t)
 }

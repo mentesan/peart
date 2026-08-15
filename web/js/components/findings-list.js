@@ -657,7 +657,12 @@ export class PeartFindingsList extends BaseElement {
           `
         : ""}
       <h4>${this.t("common.evidence")}</h4>
-      <peart-evidence-annotator finding-id=${f.id}></peart-evidence-annotator>
+      <!-- readonly: a preview has no business offering the paste zone or the annotate/delete/redact
+           controls the plain component always renders otherwise -- reporting this same "not
+           editable here" inconsistency for evidence as for every field above it is what the Edit
+           button (peart-finding-editor, which does carry a writable peart-evidence-annotator
+           beside it) exists to resolve. -->
+      <peart-evidence-annotator finding-id=${f.id} readonly></peart-evidence-annotator>
     `;
   }
 }

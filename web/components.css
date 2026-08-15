@@ -408,51 +408,19 @@
   gap: var(--space-4);
 }
 
-/* Fase 22's own "Descrição técnica ocupe todo o espaço desde o final do Título até a base da
-   Recomendação": Title, Executive summary and Recommendation stack in the left column (each its own
-   fixed, individually resizable height -- see .peart-textarea-size-* above); Technical description
-   is the only thing in the right column, grid-area spanning all three left rows, so its own height
-   is never fixed on its own -- it is however tall that stack currently is. Its textarea's own
-   resize handle stays off (flex: 1 1 auto already stretches it to fill the cell, and a manual resize
-   handle fighting a stretched flex child is more confusing than useful); making the left column
-   taller -- typing more into it, or resizing Executive summary/Recommendation up a tier -- is what
-   grows this one instead, which is the one behaviour actually being asked for here. */
-.peart-primary-fields-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-areas: "title techdesc" "summary techdesc" "recommendation techdesc";
-  gap: var(--space-3) var(--space-4);
-}
-
-.peart-primary-title { grid-area: title; }
-.peart-primary-summary { grid-area: summary; }
-.peart-primary-recommendation { grid-area: recommendation; }
-
-.peart-primary-techdesc {
-  grid-area: techdesc;
-  display: flex;
-  flex-direction: column;
-  min-height: 8rem;
-}
-
-.peart-primary-techdesc textarea {
-  flex: 1 1 auto;
-  min-height: 0;
-  resize: none;
-  overflow-y: auto;
-}
-
 /* Fase 22's own "encolhessemos o campo Descrição técnica e abaixo dele colocarmos [a metadata]",
-   and then "precisam ficar uma colada na outra... sem espaço desnecessário sobrando":
-   finding-create.js's own version only, and deliberately NOT a --with-meta variant of the grid
-   above anymore -- CSS Grid's own row-matching is exactly what caused every "colado" complaint in
-   the first place. A shared grid row is only ever as short as its shortest cell, which meant
-   Title (one line) sat inside a row tall enough for Technical description, .peart-finding-meta
-   -row's own align-items: flex-end pushed Ativo's row down to the bottom of a row stretched to
-   match Executive summary, and so on -- every one of those gaps was real, dead space inside a
-   cell, not just the grid's own row-gap. Two independent flex columns instead: neither column's
-   own row heights are matched to the other's at all, each one just stacks its own children with a
-   tight, uniform gap, and align-items: stretch on the row-direction .peart-primary-fields-flex
+   and then "precisam ficar uma colada na outra... sem espaço desnecessário sobrando", later reused
+   by finding-editor.js's own _renderEditor to close the gap between it and finding-create.js's
+   layout ("o formulário de edição é o antigo, precisa ser o mesmo do 'novo achado'") -- deliberately
+   NOT a CSS Grid, which is what both forms' primary fields used to share and is exactly what caused
+   every "colado" complaint in the first place. A shared grid row is only ever as short as its
+   shortest cell, which meant Title (one line) sat inside a row tall enough for Technical
+   description, .peart-finding-meta-row's own align-items: flex-end pushed Ativo's row down to the
+   bottom of a row stretched to match Executive summary, and so on -- every one of those gaps was
+   real, dead space inside a cell, not just the grid's own row-gap. Two independent flex columns
+   instead: neither column's own row heights are matched to the other's at all, each one just stacks
+   its own children with a tight, uniform gap, and align-items: stretch on the row-direction
+   .peart-primary-fields-flex
    itself is what makes the two columns end up the same overall height -- Technical description's
    own flex: 1 1 auto is what absorbs whatever difference that leaves, "ocupar todo o restante do
    espaço" applied for real this time, not fighting a grid row it never actually filled. */
