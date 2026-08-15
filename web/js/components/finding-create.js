@@ -823,7 +823,7 @@ export class PeartFindingCreate extends BaseElement {
     const fields = fieldLabels();
     return html`
       <form class="peart-finding-form" @submit=${this._submitFinding}>
-        <div class="peart-field--wide peart-primary-fields-grid">
+        <div class="peart-field--wide peart-primary-fields-grid peart-primary-fields-grid--with-meta">
           <div class="peart-field peart-primary-title">
             <label for="finding-title">${fields.title} *</label>
             <input
@@ -856,93 +856,97 @@ export class PeartFindingCreate extends BaseElement {
           <label class="peart-field peart-primary-techdesc">
             <span>${fields.technical_description}</span>
             <textarea
+              class=${rememberedTextareaSizeClass("technical_description")}
               name="technical_description"
               .value=${this._content.technical_description}
               @input=${(/** @type {Event} */ e) =>
                 this._setContentField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
+              @mouseup=${(/** @type {MouseEvent} */ e) => rememberTextareaSizeOnResize(e, "technical_description")}
             ></textarea>
           </label>
+          <div class="peart-finding-meta-row peart-primary-meta1">
+            <div class="peart-field">
+              <label for="finding-asset">${this.t("field.assetId")}</label>
+              <select
+                id="finding-asset" name="asset_id" required
+                @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
+              >
+                ${this._assets.map(
+                  (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
+                )}
+              </select>
+            </div>
+            <div class="peart-field">
+              <label for="finding-severity">${this.t("field.severity")}</label>
+              <select
+                id="finding-severity" name="severity"
+                @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
+              >
+                ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
+              </select>
+            </div>
+            <div class="peart-field">
+              <label for="finding-class">${this.t("field.class")}</label>
+              <select
+                id="finding-class" name="class"
+                @change=${(/** @type {Event} */ e) => {
+                  this._findingClass = /** @type {HTMLSelectElement} */ (e.target).value;
+                }}
+              >
+                ${Object.entries(classes).map(
+                  ([value, label]) => this._renderEnumOption(value, label, this._findingClass),
+                )}
+              </select>
+            </div>
+            ${this._findingClass === "vulnerability" ? this._renderCvssField(fields) : ""}
+            <div class="peart-field">
+              <label for="finding-remediation-due-days">
+                ${this.t("field.remediationDueDaysShort")}
+                <span class="peart-field-hint-icon" title=${this.t("field.remediationDueDaysHint")}>?</span>
+              </label>
+              <input
+                id="finding-remediation-due-days" name="remediation_due_days" type="number"
+                .value=${this._remediationDueDays}
+                @input=${(/** @type {InputEvent} */ e) => { this._remediationDueDays = /** @type {HTMLInputElement} */ (e.target).value; }}
+              >
+            </div>
+          </div>
+          <div class="peart-finding-meta-row peart-primary-meta2">
+            <div class="peart-field">
+              <label for="finding-library-item">${this.t("findingCreate.libraryItemLabel")}</label>
+              <select
+                id="finding-library-item" name="library_item_id"
+                ?disabled=${!!this._draftFindingId}
+                @change=${(/** @type {Event} */ e) => {
+                  this._libraryItemId = /** @type {HTMLSelectElement} */ (e.target).value;
+                }}
+              >
+                <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
+                ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
+              </select>
+              ${this._draftFindingId ? html`<p class="peart-field-hint">${this.t("findingCreate.libraryItemLockedHint")}</p>` : ""}
+            </div>
+            ${this._testCases.length > 0
+              ? html`
+                  <div class="peart-field">
+                    <label for="finding-origin-test-case">${this.t("findingCreate.originTestCaseLabel")}</label>
+                    <select
+                      id="finding-origin-test-case" name="origin_test_case_id"
+                      @change=${(/** @type {Event} */ e) => {
+                        this._originTestCaseId = /** @type {HTMLSelectElement} */ (e.target).value;
+                      }}
+                    >
+                      <option value="" ?selected=${this._originTestCaseId === ""}>
+                        ${this.t("findingCreate.noOriginTestCase")}
+                      </option>
+                      ${this._testCases.map((c) => this._renderTestCaseOption(c, this._originTestCaseId))}
+                    </select>
+                  </div>
+                `
+              : ""}
+          </div>
         </div>
         <div class="peart-field--wide">${this._renderEvidenceArea()}</div>
-        <div class="peart-field--wide peart-finding-meta-row">
-          <div class="peart-field">
-            <label for="finding-asset">${this.t("field.assetId")}</label>
-            <select
-              id="finding-asset" name="asset_id" required
-              @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
-            >
-              ${this._assets.map(
-                (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
-              )}
-            </select>
-          </div>
-          <div class="peart-field">
-            <label for="finding-severity">${this.t("field.severity")}</label>
-            <select
-              id="finding-severity" name="severity"
-              @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
-            >
-              ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
-            </select>
-          </div>
-          <div class="peart-field">
-            <label for="finding-class">${this.t("field.class")}</label>
-            <select
-              id="finding-class" name="class"
-              @change=${(/** @type {Event} */ e) => {
-                this._findingClass = /** @type {HTMLSelectElement} */ (e.target).value;
-              }}
-            >
-              ${Object.entries(classes).map(
-                ([value, label]) => this._renderEnumOption(value, label, this._findingClass),
-              )}
-            </select>
-          </div>
-          ${this._findingClass === "vulnerability" ? this._renderCvssField(fields) : ""}
-          <div class="peart-field">
-            <label for="finding-remediation-due-days">
-              ${this.t("field.remediationDueDaysShort")}
-              <span class="peart-field-hint-icon" title=${this.t("field.remediationDueDaysHint")}>?</span>
-            </label>
-            <input
-              id="finding-remediation-due-days" name="remediation_due_days" type="number"
-              .value=${this._remediationDueDays}
-              @input=${(/** @type {InputEvent} */ e) => { this._remediationDueDays = /** @type {HTMLInputElement} */ (e.target).value; }}
-            >
-          </div>
-          <div class="peart-field">
-            <label for="finding-library-item">${this.t("findingCreate.libraryItemLabel")}</label>
-            <select
-              id="finding-library-item" name="library_item_id"
-              ?disabled=${!!this._draftFindingId}
-              @change=${(/** @type {Event} */ e) => {
-                this._libraryItemId = /** @type {HTMLSelectElement} */ (e.target).value;
-              }}
-            >
-              <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
-              ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
-            </select>
-            ${this._draftFindingId ? html`<p class="peart-field-hint">${this.t("findingCreate.libraryItemLockedHint")}</p>` : ""}
-          </div>
-          ${this._testCases.length > 0
-            ? html`
-                <div class="peart-field">
-                  <label for="finding-origin-test-case">${this.t("findingCreate.originTestCaseLabel")}</label>
-                  <select
-                    id="finding-origin-test-case" name="origin_test_case_id"
-                    @change=${(/** @type {Event} */ e) => {
-                      this._originTestCaseId = /** @type {HTMLSelectElement} */ (e.target).value;
-                    }}
-                  >
-                    <option value="" ?selected=${this._originTestCaseId === ""}>
-                      ${this.t("findingCreate.noOriginTestCase")}
-                    </option>
-                    ${this._testCases.map((c) => this._renderTestCaseOption(c, this._originTestCaseId))}
-                  </select>
-                </div>
-              `
-            : ""}
-        </div>
         ${this._renderExtraFieldsContent()}
         <div class="peart-field--wide peart-finding-create-actions">
           <div class="peart-finding-create-actions-left">

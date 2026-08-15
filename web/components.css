@@ -442,6 +442,29 @@
   overflow-y: auto;
 }
 
+/* Fase 22's own "encolhessemos o campo Descrição técnica e abaixo dele colocarmos [a metadata]":
+   finding-create.js's own version only -- .peart-primary-fields-grid.peart-primary-fields-grid
+   --with-meta needs both classes to out-specificity the plain rule above, or that one would win on
+   specificity regardless of source order (the same mistake .peart-cvss-field's own history already
+   caught once). Technical description now spans only the title row, not all three -- meta1/meta2
+   take over the rows Summary and Recommendation used to share alone with it, which is what
+   actually frees the space this was for. Its own height stops being grid-derived once it no longer
+   spans three rows worth of them, so it becomes an ordinary tier-resizable textarea instead
+   (rememberedTextareaSizeClass, the same as Summary/Recommendation) -- flex: 0 0 auto so that
+   explicit height wins over the plain rule's own flex: 1 1 auto stretch. */
+.peart-primary-fields-grid.peart-primary-fields-grid--with-meta {
+  grid-template-areas: "title techdesc" "summary meta1" "recommendation meta2";
+}
+
+.peart-primary-fields-grid--with-meta .peart-primary-techdesc textarea {
+  flex: 0 0 auto;
+  resize: vertical;
+  overflow-y: auto;
+}
+
+.peart-primary-meta1 { grid-area: meta1; }
+.peart-primary-meta2 { grid-area: meta2; }
+
 /* Fase 22's own "3 primeiros mantenha na primeira linha, os outros em 4 na segunda linha", with "de
    acordo com o redimensionamento mantenha 3 ou 4 ou até 1 campo por linha" as the narrow-viewport
    fallback: two different minmax widths, not two different fixed column counts, is what makes both
