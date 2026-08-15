@@ -462,6 +462,14 @@
   overflow-y: auto;
 }
 
+/* The plain rule's own min-height: 8rem was sized for spanning all three rows (Title through
+   Recommendation combined); left in place here it forces the title row alone to that height,
+   which is what actually caused both "espaço desproporcional" complaints -- the title row itself
+   ballooning, and the gap between the (now short) textarea and Ativo's own label below it. */
+.peart-primary-fields-grid--with-meta .peart-primary-techdesc {
+  min-height: 0;
+}
+
 .peart-primary-meta1 { grid-area: meta1; }
 .peart-primary-meta2 { grid-area: meta2; }
 
