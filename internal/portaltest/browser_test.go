@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/store"
@@ -241,6 +242,63 @@ func TestEngagementDetailReportsTabShowsOnlyReleased(t *testing.T) {
 	}
 	if !strings.Contains(tabText, "deadbeefcafe") {
 		t.Errorf("reports tab does not show the released report's hash: %q", tabText)
+	}
+	watcher.Assert(t)
+}
+
+// TestPortalInterfaceFollowsBrowserLanguageAndTimeZone is Fase 23's own required proof for "tanto o
+// idioma quanto o timezone do portal... deve acompanhar o mesmo do browser": web/portal/js/i18n.js
+// used to pick the interface language from the session's own stored account locale, a value nothing
+// lets a client contact change themselves -- detectLocale now reads navigator.languages directly
+// instead, so a browser configured for Portuguese renders the portal in Portuguese regardless of
+// whatever locale the account was created with.
+//
+// Emulation.setUserAgentOverride's own acceptLanguage parameter is what actually changes
+// navigator.language/navigator.languages inside the browser chromedp drives, the CDP-level
+// equivalent of a real visitor's own OS/browser language setting -- Emulation.setLocaleOverride
+// (tried first) looked like the more obviously-named tool for this, but only affects Intl-based
+// locale resolution, never navigator.language/navigator.languages themselves, confirmed by reading
+// both directly back out of a live page before settling on this one instead.
+//
+// The time zone half needs no separate lever: Intl.DateTimeFormat with no explicit timeZone option
+// already resolves to the browser's own local time zone on its own, which is enough to prove
+// generated_at is no longer rendered as a raw, unformatted ISO string.
+func TestPortalInterfaceFollowsBrowserLanguageAndTimeZone(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var identityText, generatedAtText string
+	if err := chromedp.Run(ctx,
+		emulation.SetUserAgentOverride("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36").
+			WithAcceptLanguage("pt-BR"),
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/"),
+		chromedp.WaitVisible(`.app-header-identity`, chromedp.ByQuery),
+		chromedp.Text(`.app-header-identity`, &identityText, chromedp.ByQuery),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
+		chromedp.WaitVisible(`.peart-tab`, chromedp.ByQuery),
+		chromedp.Click(`.peart-tabs .peart-tab:nth-of-type(2)`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
+		chromedp.Text(`table.peart-table tbody tr td:nth-of-type(2)`, &generatedAtText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(identityText, "Sair") {
+		t.Errorf("identity area text = %q, want it to contain \"Sair\" (pt-BR's own common.signOut) with the browser's own locale overridden to pt-BR", identityText)
+	}
+	// A raw api.js GeneratedReport.generated_at (RFC3339) always has a literal "T" separating date
+	// and time; Intl.DateTimeFormat's own output never does, in any locale.
+	if strings.Contains(generatedAtText, "T") {
+		t.Errorf("generated_at cell text = %q, want it formatted (Intl.DateTimeFormat), not the raw RFC3339 string", generatedAtText)
+	}
+	// formatGeneratedAt's own doc comment names exactly this bug, caught only by actually looking at
+	// a screenshot: Intl.DateTimeFormat(undefined, ...) resolves against the OS/ICU default locale,
+	// not navigator.language, so the date rendered in English ("Aug 17, 2026") even with the rest of
+	// the interface already switched to Portuguese by the acceptLanguage override above. Explicitly
+	// passing navigator.language is what a August month abbreviation here would mean regressed.
+	if strings.Contains(generatedAtText, "Aug") {
+		t.Errorf("generated_at cell text = %q, want it formatted in pt-BR (navigator.language), not English", generatedAtText)
 	}
 	watcher.Assert(t)
 }

@@ -4,6 +4,26 @@ import { BaseElement } from "/js/base.js";
 import * as api from "/js/api.js";
 import { severityLabels, classLabels, verificationLabels, reportFormatLabels } from "/js/labels.js";
 
+/** Fase 23's own "o timezone do portal deve acompanhar o mesmo do browser": generated_at
+ * (api/openapi-portal.yaml: format date-time) used to render as the raw RFC3339 string GET
+ * /engagements/{id}/reports returns. Intl.DateTimeFormat with no explicit timeZone option already
+ * resolves to the browser's own local time zone on its own -- but navigator.language, not undefined
+ * (which resolves against the underlying OS/ICU default locale instead), is what has to be passed
+ * explicitly for the date's own formatting to track the same signal i18n.js's own detectLocale
+ * already reads for the interface text, since the two are not guaranteed to agree (found by actually
+ * looking at a screenshot with the interface in Portuguese and this date still in English).
+ * starts_on/ends_on/remediation_due_on/performed_on elsewhere in this element are format: date, a
+ * plain calendar date with no time-of-day or time zone component to begin with, so none of them need
+ * this same treatment.
+ * @param {string} iso @returns {string} */
+function formatGeneratedAt(iso) {
+  try {
+    return new Intl.DateTimeFormat(navigator.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
 /**
  * PeartEngagementDetail is docs/ux-flows.md section 9 steps 3 and 6, one component since both tabs
  * share the same engagementId and the same "not found" failure mode: identification, scope,
@@ -244,7 +264,7 @@ export class PeartEngagementDetail extends BaseElement {
           ${this._reports.map((r) => html`
             <tr>
               <td>${formats[r.format] ?? r.format}</td>
-              <td>${r.generated_at}</td>
+              <td>${formatGeneratedAt(r.generated_at)}</td>
               <td>${r.size_bytes.toLocaleString()} ${this.t("engagementDetail.bytesSuffix")}</td>
               <td class="peart-report-hash">${r.sha256}</td>
               <td><a href=${api.reportDownloadURL(r.id)}>${this.t("common.download")}</a></td>

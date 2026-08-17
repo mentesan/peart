@@ -6,16 +6,22 @@
  * locales/*.json files (the one resource genuinely common to both, alongside tokens.css), but
  * everything about how a page reaches them is its own copy, per task 8.14's own acceptance line.
  *
- * Locale is read from the session, GET /portal/api/v1/auth/session, the same source
- * web/portal/js/api.js's own PortalSession typedef already carries a locale field for -- unlike the
- * internal surface, the portal has a real, working session (task 8.11-8.13), so this fallback is
- * only ever exercised on an anonymous page (login.html) or a genuinely expired session, not on
- * every page unconditionally.
+ * Fase 23's own "o idioma do portal deve acompanhar o mesmo do browser": locale used to be read
+ * from the session (GET /portal/api/v1/auth/session's own locale field, set once at account
+ * creation with no self-service way for a client to change it afterward). Reported directly as
+ * wanting the browser's own language instead -- the account's own stored locale is no longer read
+ * for this at all, on purpose: a client contact whose consultancy set one language on their behalf
+ * still sees the interface in whatever language their own browser is configured for. The account's
+ * `locale` column and the session response's own field are untouched (nothing else in the codebase
+ * reads either client-side), in case a real per-account preference is what a future task needs.
  */
 
-const SESSION_URL = "/portal/api/v1/auth/session";
 const CATALOG_BASE = "/locales/";
 const DEFAULT_LOCALE = "en";
+// The only two catalogues locales/ actually has (embed.go's own directive) -- detectLocale never
+// returns anything outside this set, so fetchCatalog's own 404-tolerant fallback is a safety net
+// for a locale this list already forgot to update, not the normal path.
+const SUPPORTED_LOCALES = ["en", "pt-BR"];
 
 /** @type {Promise<void> | null} */
 let readyPromise = null;
@@ -23,16 +29,27 @@ let readyPromise = null;
 /** @type {Record<string, string>} */
 let catalog = {};
 
-/** @returns {Promise<string>} */
-async function detectLocale() {
-  try {
-    const res = await fetch(SESSION_URL, { credentials: "same-origin" });
-    if (!res.ok) return DEFAULT_LOCALE;
-    const session = await res.json();
-    return typeof session.locale === "string" && session.locale ? session.locale : DEFAULT_LOCALE;
-  } catch {
-    return DEFAULT_LOCALE;
+/** Picks the first of navigator.languages (falling back to the single navigator.language) that
+ * SUPPORTED_LOCALES actually has a catalogue for -- an exact match first ("pt-BR" itself), then a
+ * language-only prefix match (a browser reporting "pt-PT" or bare "pt" still lands on "pt-BR", the
+ * only Portuguese catalogue that exists, rather than falling straight through to English for a
+ * dialect difference nobody asked this codebase to distinguish). DEFAULT_LOCALE is what a language
+ * with no catalogue at all falls back to.
+ * @returns {string} */
+function detectLocale() {
+  const languages = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+  for (const lang of languages) {
+    if (!lang) continue;
+    const exact = SUPPORTED_LOCALES.find((l) => l.toLowerCase() === lang.toLowerCase());
+    if (exact) return exact;
   }
+  for (const lang of languages) {
+    if (!lang) continue;
+    const prefix = lang.split("-")[0].toLowerCase();
+    const byPrefix = SUPPORTED_LOCALES.find((l) => l.toLowerCase().startsWith(prefix));
+    if (byPrefix) return byPrefix;
+  }
+  return DEFAULT_LOCALE;
 }
 
 /** @param {string} locale @returns {Promise<Record<string, string>>} */
@@ -47,7 +64,7 @@ async function fetchCatalog(locale) {
 }
 
 async function load() {
-  const locale = await detectLocale();
+  const locale = detectLocale();
   const en = await fetchCatalog(DEFAULT_LOCALE);
   const loc = locale === DEFAULT_LOCALE ? en : await fetchCatalog(locale);
 
