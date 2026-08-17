@@ -43,7 +43,20 @@ body {
   gap: var(--space-4);
 }
 
-.app-nav a,
+/* .app-nav sits inside .app-content (white background), unlike .app-header-identity, which is
+   inside .app-header (blue) -- reported directly as an all-but-invisible link: sharing
+   --color-text-on-brand with .app-header-identity here meant white text on white, not the on-brand
+   color it was actually written for. */
+.app-nav a {
+  color: var(--color-brand);
+  text-decoration: none;
+  background: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
 .app-header-identity a,
 .app-header-identity button {
   color: var(--color-text-on-brand);
