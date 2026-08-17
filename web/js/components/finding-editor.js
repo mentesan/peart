@@ -668,6 +668,7 @@ export class PeartFindingEditor extends BaseElement {
                   this._setField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
               ></textarea>
             </label>
+            ${this._renderTextarea("references_note", fields.references_note)}
             <div class="peart-finding-meta-row peart-primary-meta1">
               ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
               ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
@@ -850,7 +851,14 @@ export class PeartFindingEditor extends BaseElement {
    * "se tiver dado em algum, só expande o conjunto que tiver dados" -- so real content already on
    * the finding is never hidden behind a click the pentester has no reason to expect they need. */
   _renderExtraFieldsToggle(fields) {
-    const tier1Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
+    // references_note renders directly below Technical description now (filling the primary
+    // column's own dead space when there is no library item or methodology step to balance
+    // against, reported directly), not behind this toggle -- CONTENT_FIELD_KEYS itself stays
+    // untouched, still shared with finding-create.js and finding-content-preview.js, which still
+    // group it here; this filters it out of tier 1's own rendering in this component alone.
+    const tier1Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT).filter(
+      (key) => key !== "references_note",
+    );
     const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
     const tier1HasContent = tier1Keys.some((key) => Boolean(this._form[key]));
     const tier2HasContent = tier2Keys.some((key) => Boolean(this._form[key]));

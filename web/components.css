@@ -447,7 +447,13 @@
 .peart-primary-fields-flex .peart-primary-techdesc textarea {
   flex: 1 1 auto;
   min-height: 0;
-  resize: none;
+  /* Reported directly: this was the one textarea in the whole form that could not be dragged
+     taller or shorter, unlike every other field here (which remember their own manually-picked
+     size, see rememberedTextareaSizeClass in finding-editor.js). resize: vertical still coexists
+     with flex: 1 1 auto's own auto-fill sizing -- the flex-computed height is only ever the
+     starting point, a manual drag simply overrides it for that element same as it would outside a
+     flex column. */
+  resize: vertical;
   overflow-y: auto;
 }
 
