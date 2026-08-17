@@ -132,6 +132,7 @@ type FindingDetail struct {
 	SeverityAdjustReason string
 	CVSSVector           *string
 	CVSSScore            *float64
+	ReferencesNote       string
 	DefenseNote          string
 	DeepeningImpact      string
 	ChainNote            string
@@ -411,6 +412,9 @@ func buildFindingDetail(f ResolvedFinding, profileDefaults map[string]bool) Find
 	}
 	if visible("cvss_score") {
 		d.CVSSScore = f.Snapshot.CVSSScore
+	}
+	if visible("references_note") {
+		d.ReferencesNote = f.Snapshot.ReferencesNote
 	}
 	if visible("defense_note") {
 		d.DefenseNote = f.Snapshot.DefenseNote

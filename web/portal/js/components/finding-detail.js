@@ -93,6 +93,7 @@ export class PeartFindingDetail extends BaseElement {
         ${f.cvss_vector
           ? html`<dt>${this.t("field.cvssVector")}</dt><dd>${f.cvss_vector} (${f.cvss_score ?? "—"})</dd>`
           : ""}
+        ${f.references_note ? html`<dt>${this.t("field.referencesNote")}</dt><dd>${f.references_note}</dd>` : ""}
         ${f.defense_note ? html`<dt>${this.t("field.defenseNote")}</dt><dd>${f.defense_note}</dd>` : ""}
         ${f.deepening_impact ? html`<dt>${this.t("field.deepeningImpact")}</dt><dd>${f.deepening_impact}</dd>` : ""}
         ${f.chain_note ? html`<dt>${this.t("field.chainNote")}</dt><dd>${f.chain_note}</dd>` : ""}

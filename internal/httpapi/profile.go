@@ -119,7 +119,7 @@ var optionalReportProfileSectionKeys = map[string]bool{
 // have no key here.
 var reportProfileFieldKeys = map[string]bool{
 	"severity_adjusted": true, "severity_adjust_reason": true, "cvss_vector": true, "cvss_score": true,
-	"defense_note": true, "deepening_impact": true, "chain_note": true, "remediation_due_on": true,
+	"references_note": true, "defense_note": true, "deepening_impact": true, "chain_note": true, "remediation_due_on": true,
 	"mappings": true, "disposition": true, "disposition_reason": true,
 }
 

@@ -138,6 +138,7 @@ export function fieldLabels() {
     executive_summary: t("field.executiveSummary"),
     technical_description: t("field.technicalDescription"),
     recommendation: t("field.recommendation"),
+    references_note: t("field.referencesNote"),
     defense_note: t("field.defenseNote"),
     deepening_impact: t("field.deepeningImpact"),
     chain_note: t("field.chainNote"),

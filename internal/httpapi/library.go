@@ -35,6 +35,7 @@ type libraryItemResponse struct {
 	ExecutiveSummary     string                  `json:"executive_summary"`
 	TechnicalDescription string                  `json:"technical_description"`
 	Recommendation       string                  `json:"recommendation"`
+	ReferencesNote       string                  `json:"references_note"`
 	DefenseNote          string                  `json:"defense_note"`
 	ExploitationSteps    string                  `json:"exploitation_steps"`
 	Tags                 []string                `json:"tags"`
@@ -55,7 +56,8 @@ func newLibraryItemResponse(item store.LibraryItem) libraryItemResponse {
 	return libraryItemResponse{
 		ID: item.ID, Title: item.Title, Class: string(item.Class), Severity: string(item.Severity),
 		ExecutiveSummary: item.ExecutiveSummary, TechnicalDescription: item.TechnicalDescription,
-		Recommendation: item.Recommendation, DefenseNote: item.DefenseNote, ExploitationSteps: item.ExploitationSteps,
+		Recommendation: item.Recommendation, ReferencesNote: item.ReferencesNote,
+		DefenseNote: item.DefenseNote, ExploitationSteps: item.ExploitationSteps,
 		Tags: tags, Mappings: mappings, Version: item.Version, UsageCount: item.UsageCount,
 	}
 }
@@ -70,6 +72,7 @@ type libraryItemBody struct {
 	ExecutiveSummary     string                  `json:"executive_summary"`
 	TechnicalDescription string                  `json:"technical_description"`
 	Recommendation       string                  `json:"recommendation"`
+	ReferencesNote       string                  `json:"references_note"`
 	DefenseNote          string                  `json:"defense_note"`
 	ExploitationSteps    string                  `json:"exploitation_steps"`
 	Tags                 []string                `json:"tags"`
@@ -82,7 +85,8 @@ func (b libraryItemBody) toInput() (store.LibraryItemInput, []FieldError) {
 
 	in := store.LibraryItemInput{
 		Title: b.Title, ExecutiveSummary: b.ExecutiveSummary, TechnicalDescription: b.TechnicalDescription,
-		Recommendation: b.Recommendation, DefenseNote: b.DefenseNote, ExploitationSteps: b.ExploitationSteps,
+		Recommendation: b.Recommendation, ReferencesNote: b.ReferencesNote,
+		DefenseNote: b.DefenseNote, ExploitationSteps: b.ExploitationSteps,
 		Tags: b.Tags, Mappings: b.Mappings, IsActive: b.IsActive,
 	}
 

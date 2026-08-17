@@ -16,11 +16,15 @@
 // behind; deepening_impact, chain_note, objection_draft and presentation_notes are each real but
 // occasional. This is a judgement call, not something measured -- it only needs to be roughly right,
 // since EXTRA_FIELD_TIER1_COUNT's own point is to open the likelier ones first, not to rank them
-// exactly.
+// exactly. references_note (Fase 23) was reported to belong right before exploitation_steps, ahead
+// of that whole ranking -- inserted there literally, which is also what bumped defense_note out of
+// tier 1 and into tier 2 as an automatic consequence of tier grouping being a plain slice of this
+// array, not a hand-curated membership list.
 export const CONTENT_FIELD_KEYS = [
   "executive_summary",
   "technical_description",
   "recommendation",
+  "references_note",
   "exploitation_steps",
   "reproduction_checklist",
   "defense_note",

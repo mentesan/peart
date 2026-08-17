@@ -312,6 +312,7 @@ type PortalFinding struct {
 	CVSSScore                                              *float64
 	DispositionReason                                      string
 	ExecutiveSummary, TechnicalDescription, Recommendation string
+	ReferencesNote                                         string
 	DefenseNote, DeepeningImpact, ChainNote                string
 	Mappings                                               []PortalMapping
 	Evidence                                               []PortalEvidenceRef
@@ -489,6 +490,9 @@ func (r *ReadService) GetFinding(ctx context.Context, actor Actor, findingID str
 	}
 	if visible("cvss_score") {
 		pf.CVSSScore = snap.CVSSScore
+	}
+	if visible("references_note") {
+		pf.ReferencesNote = snap.ReferencesNote
 	}
 	if visible("defense_note") {
 		pf.DefenseNote = snap.DefenseNote

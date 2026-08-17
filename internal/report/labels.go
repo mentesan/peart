@@ -34,7 +34,7 @@ type Labels struct {
 
 	HeadingExecutiveSummary, HeadingTechnicalDescription, HeadingRecommendation string
 	HeadingSeverityAdjustment, HeadingDefenseNote, HeadingImpactDeepening       string
-	HeadingChainNote                                                            string
+	HeadingChainNote, HeadingReferencesNote                                     string
 
 	RemediationDuePrefix, DispositionPrefix string
 
@@ -91,7 +91,8 @@ var enLabels = Labels{
 
 	HeadingExecutiveSummary: "Executive summary", HeadingTechnicalDescription: "Technical description",
 	HeadingRecommendation: "Recommendation", HeadingSeverityAdjustment: "Severity adjustment",
-	HeadingDefenseNote: "Defense note", HeadingImpactDeepening: "Impact deepening", HeadingChainNote: "Chain note",
+	HeadingReferencesNote: "References",
+	HeadingDefenseNote:    "Defense note", HeadingImpactDeepening: "Impact deepening", HeadingChainNote: "Chain note",
 
 	RemediationDuePrefix: "Remediation due", DispositionPrefix: "Disposition",
 
@@ -138,7 +139,8 @@ var ptBRLabels = Labels{
 
 	HeadingExecutiveSummary: "Resumo executivo", HeadingTechnicalDescription: "Descrição técnica",
 	HeadingRecommendation: "Recomendação", HeadingSeverityAdjustment: "Ajuste de severidade",
-	HeadingDefenseNote: "Nota de defesa", HeadingImpactDeepening: "Aprofundamento de impacto",
+	HeadingReferencesNote: "Referências",
+	HeadingDefenseNote:    "Nota de defesa", HeadingImpactDeepening: "Aprofundamento de impacto",
 	HeadingChainNote: "Nota de encadeamento",
 
 	RemediationDuePrefix: "Prazo de remediação", DispositionPrefix: "Disposição",

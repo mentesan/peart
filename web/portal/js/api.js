@@ -335,7 +335,7 @@ export async function collectAllPages(pager) {
  * @typedef {PortalFindingSummary & {
  *   severity_adjust_reason: string, cvss_vector: ?string, cvss_score: ?number,
  *   disposition_reason: string, executive_summary: string, technical_description: string,
- *   recommendation: string, defense_note: string, deepening_impact: string, chain_note: string,
+ *   recommendation: string, references_note: string, defense_note: string, deepening_impact: string, chain_note: string,
  *   mappings: PortalMapping[], evidence: PortalEvidenceRef[], retests: PortalRetest[],
  *   revision_number: number
  * }} PortalFinding

@@ -135,6 +135,9 @@ func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail, labels Labe
 		}
 		b.WriteString("\n\n")
 	}
+	if d.ReferencesNote != "" {
+		fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingReferencesNote, d.ReferencesNote)
+	}
 	if d.DefenseNote != "" {
 		fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingDefenseNote, d.DefenseNote)
 	}
@@ -251,6 +254,7 @@ func writeKitFinding(b *strings.Builder, d FindingDetail) {
 	writeKitField(b, "Technical description", d.TechnicalDescription)
 	writeKitField(b, "Recommendation", d.Recommendation)
 	writeKitField(b, "Severity adjustment reason", d.SeverityAdjustReason)
+	writeKitField(b, "References", d.ReferencesNote)
 	writeKitField(b, "Defense note", d.DefenseNote)
 	writeKitField(b, "Impact deepening", d.DeepeningImpact)
 	writeKitField(b, "Chain note", d.ChainNote)

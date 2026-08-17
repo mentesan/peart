@@ -564,6 +564,7 @@ export async function collectAllPages(pager) {
  * @property {string} [executive_summary] Restricted Markdown.
  * @property {string} [technical_description] Restricted Markdown.
  * @property {string} [recommendation] Restricted Markdown.
+ * @property {string} [references_note] Restricted Markdown.
  * @property {string} [defense_note] Restricted Markdown.
  * @property {string} [deepening_impact] Restricted Markdown.
  * @property {string} [chain_note] Restricted Markdown.
@@ -593,6 +594,7 @@ export async function collectAllPages(pager) {
  * @property {string} [executive_summary]
  * @property {string} [technical_description]
  * @property {string} [recommendation]
+ * @property {string} [references_note]
  * @property {string} [defense_note]
  * @property {string} [deepening_impact]
  * @property {string} [chain_note]
@@ -722,6 +724,7 @@ export async function collectAllPages(pager) {
  * @property {string} [executive_summary]
  * @property {string} [technical_description]
  * @property {string} [recommendation]
+ * @property {string} [references_note]
  * @property {string} [defense_note]
  * @property {string} [exploitation_steps]
  * @property {string[]} [tags]
@@ -739,6 +742,7 @@ export async function collectAllPages(pager) {
  * @property {string} [executive_summary]
  * @property {string} [technical_description]
  * @property {string} [recommendation]
+ * @property {string} [references_note]
  * @property {string} [defense_note]
  * @property {string} [exploitation_steps]
  * @property {string[]} [tags]

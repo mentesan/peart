@@ -14,14 +14,18 @@ func TestCreateLibraryItem(t *testing.T) {
 	item, err := s.CreateLibraryItem(ctx, LibraryItemInput{
 		Title: "Reflected XSS", Severity: domain.SeverityHigh,
 		ExecutiveSummary: "summary v1", TechnicalDescription: "technical v1",
-		Tags:     []string{"web", "xss"},
-		Mappings: []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-79", Label: "Cross-site Scripting"}},
+		ReferencesNote: "https://owasp.org/www-community/attacks/xss/",
+		Tags:           []string{"web", "xss"},
+		Mappings:       []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-79", Label: "Cross-site Scripting"}},
 	}, nil)
 	if err != nil {
 		t.Fatalf("CreateLibraryItem: %v", err)
 	}
 	if item.ID == "" || item.Class != domain.FindingClassVulnerability {
 		t.Fatalf("got = %+v, want class defaulted to vulnerability", item)
+	}
+	if item.ReferencesNote != "https://owasp.org/www-community/attacks/xss/" {
+		t.Errorf("ReferencesNote = %q, want it round-tripped", item.ReferencesNote)
 	}
 	if item.Version != 1 || item.UsageCount != 0 || !item.IsActive {
 		t.Fatalf("got = %+v, want a fresh item: version 1, usage_count 0, active", item)
@@ -142,6 +146,34 @@ func TestListLibraryItemsFiltersByQuery(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Title != "SQL Injection" {
 		t.Fatalf("got = %+v", got)
+	}
+}
+
+// TestListLibraryItemsFiltersByQueryMatchingReferencesNote proves the free-text search
+// (docs/prd.md section 9: "pesquisáveis por título, texto...") actually covers references_note too,
+// not just the content fields that existed before it -- the new OR clause in ListLibraryItems' own
+// query, not something a search against any other field would already exercise.
+func TestListLibraryItemsFiltersByQueryMatchingReferencesNote(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	if _, err := s.CreateLibraryItem(ctx, LibraryItemInput{
+		Title: "SQL Injection", Severity: domain.SeverityLow,
+		ReferencesNote: "https://owasp.org/www-community/attacks/SQL_Injection",
+	}, nil); err != nil {
+		t.Fatalf("CreateLibraryItem: %v", err)
+	}
+	if _, err := s.CreateLibraryItem(ctx, LibraryItemInput{
+		Title: "Reflected XSS", Severity: domain.SeverityLow,
+	}, nil); err != nil {
+		t.Fatalf("CreateLibraryItem: %v", err)
+	}
+
+	got, err := s.ListLibraryItems(ctx, LibraryItemFilter{Query: "owasp.org"}, "", 50)
+	if err != nil {
+		t.Fatalf("ListLibraryItems: %v", err)
+	}
+	if len(got) != 1 || got[0].Title != "SQL Injection" {
+		t.Fatalf("got = %+v, want the free-text search to match references_note too", got)
 	}
 }
 

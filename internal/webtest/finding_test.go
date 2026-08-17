@@ -203,15 +203,18 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 }
 
 // TestFindingEditorExtraFieldsTwoTierToggle is Fase 22's own required proof, replacing Fase 21's
-// single-button version now that the seven fields past ALWAYS_VISIBLE_CONTENT_FIELD_COUNT split
-// into two tiers (finding-editor.js's own EXTRA_FIELD_TIER1_COUNT and _renderExtraFieldsToggle doc
-// comments): the three always-visible content fields render open textareas immediately, tier 1 (the
-// three likeliest fields: exploitation_steps, reproduction_checklist, defense_note, in that order)
-// opens on the first "Campos extra" click, tier 2 (the remaining four: deepening_impact, chain_note,
-// objection_draft, presentation_notes) needs its own second button that only appears once tier 1 is
-// open, and typing into a field then collapsing tier 1 (which also drops tier 2 from the DOM, since
-// its own block is nested inside tier 1's) and re-expanding both never loses what was typed -- a
-// field is only ever hidden from the DOM, never dropped from the form's own state.
+// single-button version now that the fields past ALWAYS_VISIBLE_CONTENT_FIELD_COUNT split into two
+// tiers (finding-editor.js's own EXTRA_FIELD_TIER1_COUNT and _renderExtraFieldsToggle doc comments):
+// the three always-visible content fields render open textareas immediately, tier 1 (the three
+// likeliest fields: references_note, exploitation_steps, reproduction_checklist, in that order --
+// references_note took defense_note's former slot when Fase 23 inserted it ahead of
+// exploitation_steps in CONTENT_FIELD_KEYS, which bumped defense_note down into tier 2 as an
+// automatic consequence of tier grouping being a plain slice) opens on the first "Campos extra"
+// click, tier 2 (the remaining five: defense_note, deepening_impact, chain_note, objection_draft,
+// presentation_notes) needs its own second button that only appears once tier 1 is open, and typing
+// into a field then collapsing tier 1 (which also drops tier 2 from the DOM, since its own block is
+// nested inside tier 1's) and re-expanding both never loses what was typed -- a field is only ever
+// hidden from the DOM, never dropped from the form's own state.
 func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -223,11 +226,11 @@ func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	const defenseNoteText = "Nota de defesa digitada pelo teste"
+	const referencesNoteText = "Referência digitada pelo teste"
 	const deepeningImpactText = "Aprofundamento digitado pelo teste"
 	var alwaysVisibleCount, collapsedTier1Count, tier1CountWhenOpen, tier2CountBeforeItsOwnClick int
 	var tier2CountWhenOpen, tier1CountAfterCollapse int
-	var defenseNoteAfterReexpand, deepeningImpactAfterReexpand string
+	var referencesNoteAfterReexpand, deepeningImpactAfterReexpand string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
@@ -237,24 +240,24 @@ func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 		chromedp.Evaluate(`document.querySelectorAll(
 			'textarea[name="executive_summary"], textarea[name="technical_description"], textarea[name="recommendation"]'
 		).length`, &alwaysVisibleCount),
-		chromedp.Evaluate(`document.querySelector('textarea[name="defense_note"]') ? 1 : 0`, &collapsedTier1Count),
+		chromedp.Evaluate(`document.querySelector('textarea[name="references_note"]') ? 1 : 0`, &collapsedTier1Count),
 		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
-		chromedp.WaitVisible(`textarea[name="defense_note"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="references_note"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(
-			'textarea[name="exploitation_steps"], textarea[name="reproduction_checklist"], textarea[name="defense_note"]'
+			'textarea[name="references_note"], textarea[name="exploitation_steps"], textarea[name="reproduction_checklist"]'
 		).length`, &tier1CountWhenOpen),
 		chromedp.Evaluate(`document.querySelectorAll(
-			'textarea[name="deepening_impact"], textarea[name="chain_note"], textarea[name="objection_draft"], textarea[name="presentation_notes"]'
+			'textarea[name="defense_note"], textarea[name="deepening_impact"], textarea[name="chain_note"], textarea[name="objection_draft"], textarea[name="presentation_notes"]'
 		).length`, &tier2CountBeforeItsOwnClick),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
-			const textarea = document.querySelector('textarea[name="defense_note"]');
+			const textarea = document.querySelector('textarea[name="references_note"]');
 			textarea.value = %q;
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
-		})()`, defenseNoteText), nil),
+		})()`, referencesNoteText), nil),
 		chromedp.Click(".peart-finding-toggle-extra-fields-tier2", chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(
-			'textarea[name="deepening_impact"], textarea[name="chain_note"], textarea[name="objection_draft"], textarea[name="presentation_notes"]'
+			'textarea[name="defense_note"], textarea[name="deepening_impact"], textarea[name="chain_note"], textarea[name="objection_draft"], textarea[name="presentation_notes"]'
 		).length`, &tier2CountWhenOpen),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const textarea = document.querySelector('textarea[name="deepening_impact"]');
@@ -264,15 +267,15 @@ func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 		// Collapsing tier 1 drops its own block -- and tier 2's, nested inside it -- from the DOM
 		// entirely: the "não devem ocupar espaço" requirement, not just visually hidden.
 		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
-		chromedp.WaitNotPresent(`textarea[name="defense_note"]`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`textarea[name="references_note"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(
-			'textarea[name="defense_note"], textarea[name="deepening_impact"]'
+			'textarea[name="references_note"], textarea[name="deepening_impact"]'
 		).length`, &tier1CountAfterCollapse),
 		// Re-expanding tier 1 alone brings tier 2 back too (its own toggle state was never reset), and
 		// both typed values must still be there, proving _form kept them.
 		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector('textarea[name="defense_note"]').value`, &defenseNoteAfterReexpand),
+		chromedp.Evaluate(`document.querySelector('textarea[name="references_note"]').value`, &referencesNoteAfterReexpand),
 		chromedp.Evaluate(`document.querySelector('textarea[name="deepening_impact"]').value`, &deepeningImpactAfterReexpand),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -282,7 +285,7 @@ func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 		t.Errorf("always-visible textareas found = %d, want 3", alwaysVisibleCount)
 	}
 	if collapsedTier1Count != 0 {
-		t.Error("defense_note's textarea is in the DOM before either extra-fields toggle was ever clicked, want collapsed by default")
+		t.Error("references_note's textarea is in the DOM before either extra-fields toggle was ever clicked, want collapsed by default")
 	}
 	if tier1CountWhenOpen != 3 {
 		t.Errorf("tier 1 textareas found after its own toggle = %d, want 3", tier1CountWhenOpen)
@@ -290,14 +293,14 @@ func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 	if tier2CountBeforeItsOwnClick != 0 {
 		t.Error("tier 2 textareas are in the DOM before tier 2's own toggle was clicked, want it to stay collapsed on its own")
 	}
-	if tier2CountWhenOpen != 4 {
-		t.Errorf("tier 2 textareas found after its own toggle = %d, want 4", tier2CountWhenOpen)
+	if tier2CountWhenOpen != 5 {
+		t.Errorf("tier 2 textareas found after its own toggle = %d, want 5", tier2CountWhenOpen)
 	}
 	if tier1CountAfterCollapse != 0 {
 		t.Errorf("tier 1/2 textareas still in the DOM after collapsing tier 1 = %d, want 0", tier1CountAfterCollapse)
 	}
-	if defenseNoteAfterReexpand != defenseNoteText {
-		t.Errorf("defense_note value after collapse and re-expand = %q, want %q", defenseNoteAfterReexpand, defenseNoteText)
+	if referencesNoteAfterReexpand != referencesNoteText {
+		t.Errorf("references_note value after collapse and re-expand = %q, want %q", referencesNoteAfterReexpand, referencesNoteText)
 	}
 	if deepeningImpactAfterReexpand != deepeningImpactText {
 		t.Errorf("deepening_impact value after collapse and re-expand = %q, want %q", deepeningImpactAfterReexpand, deepeningImpactText)

@@ -64,6 +64,7 @@ type FindingSnapshot struct {
 	ExecutiveSummary     string `json:"executive_summary"`
 	TechnicalDescription string `json:"technical_description"`
 	Recommendation       string `json:"recommendation"`
+	ReferencesNote       string `json:"references_note"`
 	DefenseNote          string `json:"defense_note"`
 	DeepeningImpact      string `json:"deepening_impact"`
 	ChainNote            string `json:"chain_note"`

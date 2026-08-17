@@ -222,6 +222,7 @@
   "field.objectionDraft": "Minuta de contestação",
   "field.presentationNotes": "Notas de apresentação",
   "field.recommendation": "Recomendação",
+  "field.referencesNote": "Referências",
   "field.remediationDueDays": "Prazo de remediação",
   "field.remediationDueDaysHint": "Prazo de remediação, em dias a partir da entrega. Trocar a severidade redefine este valor para o padrão da nova severidade.",
   "field.remediationDueDaysShort": "Prazo",

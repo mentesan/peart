@@ -33,9 +33,9 @@ func insertRawLibraryItem(t *testing.T, s *Store, id string) {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO library_item (
 			id, title, class, severity, executive_summary, technical_description,
-			recommendation, defense_note, exploitation_steps, version, created_at, updated_at
+			recommendation, references_note, defense_note, exploitation_steps, version, created_at, updated_at
 		) VALUES (?, 'Reflected XSS', 'vulnerability', 'high', 'summary v1', 'technical v1',
-			'recommend v1', 'defense v1', 'exploit v1', 1, ?, ?)`,
+			'recommend v1', 'references v1', 'defense v1', 'exploit v1', 1, ?, ?)`,
 		id, now, now,
 	)
 	if err != nil {
@@ -288,6 +288,9 @@ func TestCreateFindingFromLibraryItemIsIndependentOfLaterEdits(t *testing.T) {
 	if f.Title != "Reflected XSS" || f.TechnicalDescription != "technical v1" {
 		t.Fatalf("copied fields = %+v, want the library item's original content", f)
 	}
+	if f.ReferencesNote != "references v1" {
+		t.Errorf("ReferencesNote = %q, want the library item's own references_note copied byte for byte", f.ReferencesNote)
+	}
 	if f.LibraryItemID == nil || *f.LibraryItemID != "lib1" {
 		t.Fatalf("LibraryItemID = %v, want lib1", f.LibraryItemID)
 	}
@@ -301,9 +304,11 @@ func TestCreateFindingFromLibraryItemIsIndependentOfLaterEdits(t *testing.T) {
 		t.Errorf("library_item.usage_count = %d, want 1", n)
 	}
 
-	// Edit the library item after the copy: title, technical description and version all change.
+	// Edit the library item after the copy: title, technical description, references and version
+	// all change.
 	if _, err := s.db.ExecContext(ctx, `
-		UPDATE library_item SET title = 'Stored XSS', technical_description = 'technical v2', version = 2
+		UPDATE library_item SET title = 'Stored XSS', technical_description = 'technical v2',
+			references_note = 'references v2', version = 2
 		WHERE id = ?`, "lib1",
 	); err != nil {
 		t.Fatal(err)
@@ -318,6 +323,9 @@ func TestCreateFindingFromLibraryItemIsIndependentOfLaterEdits(t *testing.T) {
 	}
 	if reloaded.TechnicalDescription != "technical v1" {
 		t.Errorf("finding technical_description is %q after the library item was edited, want the original 'technical v1'", reloaded.TechnicalDescription)
+	}
+	if reloaded.ReferencesNote != "references v1" {
+		t.Errorf("finding references_note is %q after the library item was edited, want the original 'references v1'", reloaded.ReferencesNote)
 	}
 	if reloaded.LibraryItemVersion == nil || *reloaded.LibraryItemVersion != 1 {
 		t.Errorf("LibraryItemVersion is %v, want the original 1: a fixed record of what was copied, not the item's current version", reloaded.LibraryItemVersion)

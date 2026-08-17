@@ -161,6 +161,7 @@ mappings:
   - { schema: Finding, field: executive_summary, table: finding, column: executive_summary }
   - { schema: Finding, field: technical_description, table: finding, column: technical_description }
   - { schema: Finding, field: recommendation, table: finding, column: recommendation }
+  - { schema: Finding, field: references_note, table: finding, column: references_note }
   - { schema: Finding, field: defense_note, table: finding, column: defense_note }
   - { schema: Finding, field: deepening_impact, table: finding, column: deepening_impact }
   - { schema: Finding, field: chain_note, table: finding, column: chain_note }
@@ -182,6 +183,7 @@ mappings:
   - { schema: FindingInput, field: executive_summary, table: finding, column: executive_summary }
   - { schema: FindingInput, field: technical_description, table: finding, column: technical_description }
   - { schema: FindingInput, field: recommendation, table: finding, column: recommendation }
+  - { schema: FindingInput, field: references_note, table: finding, column: references_note }
   - { schema: FindingInput, field: defense_note, table: finding, column: defense_note }
   - { schema: FindingInput, field: deepening_impact, table: finding, column: deepening_impact }
   - { schema: FindingInput, field: chain_note, table: finding, column: chain_note }

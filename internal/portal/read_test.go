@@ -568,6 +568,32 @@ func TestFieldVisibilityEnabledByProfileDefault(t *testing.T) {
 	}
 }
 
+// TestFieldVisibilityEnabledByProfileDefaultReferencesNote is Fase 23's own required proof that
+// references_note (a new client-facing field, reported directly) is actually wired into
+// read.go's own visibility gate for the portal specifically -- TestFieldVisibilityEnabledByProfileDefault
+// above already proves the underlying mechanism generically (via cvss_vector), but not the specific
+// `if visible("references_note")` branch GetFinding needed added, which a copy-paste slip or a
+// "references_note" vs "referencesNote" key mismatch would not be caught by that one alone.
+func TestFieldVisibilityEnabledByProfileDefaultReferencesNote(t *testing.T) {
+	st, db, rs := newTestReadFixture(t)
+	client := mustCreateTestClient(t, st, "Acme")
+	mustCreateReportProfile(t, db, "profile-1", map[string]bool{"references_note": true})
+	profileID := "profile-1"
+	e := mustCreateTestEngagement(t, st, client.ID, &profileID)
+	asset := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, func(in *store.FindingInput) {
+		in.ReferencesNote = "https://owasp.org/www-community/attacks/SQL_Injection"
+	})
+
+	got, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if got.ReferencesNote != "https://owasp.org/www-community/attacks/SQL_Injection" {
+		t.Errorf("ReferencesNote = %q, want it enabled by the profile default", got.ReferencesNote)
+	}
+}
+
 func TestFieldVisibilityOverriddenPerFinding(t *testing.T) {
 	st, db, rs := newTestReadFixture(t)
 	client := mustCreateTestClient(t, st, "Acme")

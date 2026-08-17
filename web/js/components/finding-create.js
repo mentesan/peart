@@ -531,6 +531,7 @@ export class PeartFindingCreate extends BaseElement {
       executive_summary: this._content.executive_summary,
       technical_description: this._content.technical_description,
       recommendation: this._content.recommendation,
+      references_note: this._content.references_note,
       defense_note: this._content.defense_note,
       exploitation_steps: this._content.exploitation_steps,
     });

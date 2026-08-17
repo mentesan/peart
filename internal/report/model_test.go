@@ -76,6 +76,7 @@ func mustCreateResolvedFinding(
 		ExecutiveSummary:     "An attacker can bypass authentication.",
 		TechnicalDescription: "The login form concatenates SQL.",
 		Recommendation:       "Use parameterised queries.",
+		ReferencesNote:       "https://owasp.org/www-community/attacks/SQL_Injection",
 		ChainNote:            "Chained with PEART-0002 for full account takeover.",
 		DispositionReason:    "",
 
@@ -205,6 +206,40 @@ func TestResolveFieldHiddenByDefault(t *testing.T) {
 
 	if got := doc.AssetGroups[0].Details[0].ChainNote; got != "" {
 		t.Fatalf("ChainNote = %q, want empty: negação por padrão with no profile default", got)
+	}
+}
+
+// TestResolveFieldVisibilityReferencesNote is Fase 23's own required proof that references_note
+// (a new client-facing field, reported directly) is actually wired into buildFindingDetail's own
+// visibility gate -- the underlying domain.FieldVisibility mechanism is already proven generic by
+// TestResolveFieldVisibilityProfileDefault/TestResolveFieldHiddenByDefault's own use of chain_note,
+// but neither of those exercises the specific `if visible("references_note")` branch this field
+// needed added to buildFindingDetail, model.go, which a copy-paste slip (writing to the wrong
+// FindingDetail field, or a "references_note" vs "referencesNote" key mismatch against
+// internal/httpapi/profile.go's own reportProfileFieldKeys) would not be caught by either.
+func TestResolveFieldVisibilityReferencesNote(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	asset := mustCreateAsset(t, st, e.ID, "app.example.com")
+	finding := mustCreateResolvedFinding(t, st, e.ID, asset.ID, nil)
+
+	hidden := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: client, Engagement: e,
+		Assets: []store.Asset{asset}, Findings: []ResolvedFinding{finding},
+	})
+	if got := hidden.AssetGroups[0].Details[0].ReferencesNote; got != "" {
+		t.Fatalf("ReferencesNote = %q, want empty: negação por padrão with no profile default", got)
+	}
+
+	shown := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: client, Engagement: e,
+		Assets: []store.Asset{asset}, Findings: []ResolvedFinding{finding},
+		FieldDefaults: map[string]bool{"references_note": true},
+	})
+	if shown.AssetGroups[0].Details[0].ReferencesNote != finding.Snapshot.ReferencesNote {
+		t.Fatalf("ReferencesNote = %q, want the profile default to make the snapshot's own value visible: %q",
+			shown.AssetGroups[0].Details[0].ReferencesNote, finding.Snapshot.ReferencesNote)
 	}
 }
 

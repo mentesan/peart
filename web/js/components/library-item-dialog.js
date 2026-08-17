@@ -43,6 +43,7 @@ export class PeartLibraryItemDialog extends BaseElement {
     _executiveSummary: { state: true },
     _technicalDescription: { state: true },
     _recommendation: { state: true },
+    _referencesNote: { state: true },
     _defenseNote: { state: true },
     _exploitationSteps: { state: true },
     _saving: { state: true },
@@ -65,6 +66,7 @@ export class PeartLibraryItemDialog extends BaseElement {
     this._executiveSummary = "";
     this._technicalDescription = "";
     this._recommendation = "";
+    this._referencesNote = "";
     this._defenseNote = "";
     this._exploitationSteps = "";
     this._saving = false;
@@ -72,10 +74,10 @@ export class PeartLibraryItemDialog extends BaseElement {
   }
 
   /** Opens the dialog pre-filled from source, whose keys match LibraryItemInput's own field names
-   * (title, class, severity, executive_summary, technical_description, recommendation, defense_note,
-   * exploitation_steps) -- a Finding, a finding-editor.js `_form`, and finding-create.js's own draft
-   * state (mapped to this shape by the caller) all satisfy it identically, so this method never needs
-   * to know which of the three it was called from.
+   * (title, class, severity, executive_summary, technical_description, recommendation,
+   * references_note, defense_note, exploitation_steps) -- a Finding, a finding-editor.js `_form`,
+   * and finding-create.js's own draft state (mapped to this shape by the caller) all satisfy it
+   * identically, so this method never needs to know which of the three it was called from.
    * @param {Partial<import("../api.js").LibraryItemInput>} source */
   async open(source) {
     this._resetForm();
@@ -85,6 +87,7 @@ export class PeartLibraryItemDialog extends BaseElement {
     this._executiveSummary = source.executive_summary ?? "";
     this._technicalDescription = source.technical_description ?? "";
     this._recommendation = source.recommendation ?? "";
+    this._referencesNote = source.references_note ?? "";
     this._defenseNote = source.defense_note ?? "";
     this._exploitationSteps = source.exploitation_steps ?? "";
     // Fields must actually be in the DOM (the dialog's own inputs read .value=${this._title} etc.)
@@ -122,6 +125,7 @@ export class PeartLibraryItemDialog extends BaseElement {
         executive_summary: this._executiveSummary || undefined,
         technical_description: this._technicalDescription || undefined,
         recommendation: this._recommendation || undefined,
+        references_note: this._referencesNote || undefined,
         defense_note: this._defenseNote || undefined,
         exploitation_steps: this._exploitationSteps || undefined,
         tags: this._parseTags(this._tags),
@@ -212,6 +216,14 @@ export class PeartLibraryItemDialog extends BaseElement {
                     id="library-dialog-recommendation"
                     .value=${this._recommendation}
                     @input=${(/** @type {InputEvent} */ e) => { this._recommendation = /** @type {HTMLTextAreaElement} */ (e.target).value; }}
+                  ></textarea>
+                </div>
+                <div class="peart-field">
+                  <label for="library-dialog-references-note">${fields.references_note}</label>
+                  <textarea
+                    id="library-dialog-references-note"
+                    .value=${this._referencesNote}
+                    @input=${(/** @type {InputEvent} */ e) => { this._referencesNote = /** @type {HTMLTextAreaElement} */ (e.target).value; }}
                   ></textarea>
                 </div>
                 <div class="peart-field">

@@ -38,7 +38,8 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	const title = "Item reutilizável a partir do formulário de criação"
-	var prefilledTitle string
+	const references = "https://owasp.org/www-community/attacks/SQL_Injection"
+	var prefilledTitle, prefilledReferences string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
@@ -50,9 +51,16 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 		// needs something real to cancel.
 		chromedp.Evaluate(`document.querySelector("peart-finding-create input#finding-title").dispatchEvent(new Event("blur", { bubbles: true }))`, nil),
 		chromedp.WaitVisible(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+		// references_note lives behind "Extra fields" -- proves the dialog's own prefill reads
+		// _content generically (this._openLibraryItemDialog's own mapping), not a hand-picked subset
+		// that happened to leave the always-visible three working and everything past them untested.
+		chromedp.Click(`peart-finding-create .peart-finding-toggle-extra-fields`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-create textarea[name="references_note"]`, chromedp.ByQuery),
+		setInputValue(`peart-finding-create textarea[name="references_note"]`, references),
 		chromedp.Click(`peart-finding-create .peart-library-item-add-button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.peart-library-item-dialog input#library-dialog-title`, chromedp.ByQuery),
 		chromedp.Value(`.peart-library-item-dialog input#library-dialog-title`, &prefilledTitle, chromedp.ByQuery),
+		chromedp.Value(`.peart-library-item-dialog textarea#library-dialog-references-note`, &prefilledReferences, chromedp.ByQuery),
 		chromedp.Click(`.peart-library-item-dialog form button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.peart-library-item-dialog-success`, chromedp.ByQuery),
 		chromedp.Evaluate(closeLibraryItemDialogExpr("Close"), nil),
@@ -70,6 +78,9 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 	if prefilledTitle != title {
 		t.Errorf("dialog's own title field = %q, want it pre-filled with %q", prefilledTitle, title)
 	}
+	if prefilledReferences != references {
+		t.Errorf("dialog's own references_note field = %q, want it pre-filled with %q", prefilledReferences, references)
+	}
 
 	items, err := app.Store.ListLibraryItems(context.Background(), store.LibraryItemFilter{Query: title}, "", 10)
 	if err != nil {
@@ -80,6 +91,9 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 	}
 	if items[0].Title != title {
 		t.Errorf("created library item title = %q, want %q", items[0].Title, title)
+	}
+	if items[0].ReferencesNote != references {
+		t.Errorf("created library item references_note = %q, want %q", items[0].ReferencesNote, references)
 	}
 
 	findings, err := app.Store.ListFindings(context.Background(), app.Demo.EngagementID, store.FindingFilter{}, store.FindingSortDisplayID, "", 20)

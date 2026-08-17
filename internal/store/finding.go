@@ -60,6 +60,7 @@ type Finding struct {
 	ExecutiveSummary      string
 	TechnicalDescription  string
 	Recommendation        string
+	ReferencesNote        string
 	DefenseNote           string
 	DeepeningImpact       string
 	ChainNote             string
@@ -122,6 +123,7 @@ type FindingInput struct {
 	ExecutiveSummary      string
 	TechnicalDescription  string
 	Recommendation        string
+	ReferencesNote        string
 	DefenseNote           string
 	DeepeningImpact       string
 	ChainNote             string
@@ -178,6 +180,7 @@ func (s *Store) CreateFinding(ctx context.Context, engagementID string, in Findi
 			ExecutiveSummary:      in.ExecutiveSummary,
 			TechnicalDescription:  in.TechnicalDescription,
 			Recommendation:        in.Recommendation,
+			ReferencesNote:        in.ReferencesNote,
 			DefenseNote:           in.DefenseNote,
 			DeepeningImpact:       in.DeepeningImpact,
 			ChainNote:             in.ChainNote,
@@ -224,6 +227,7 @@ type libraryItemForCopy struct {
 	ExecutiveSummary     string
 	TechnicalDescription string
 	Recommendation       string
+	ReferencesNote       string
 	DefenseNote          string
 	ExploitationSteps    string
 	Version              int
@@ -279,6 +283,7 @@ func (s *Store) CreateFindingFromLibraryItem(ctx context.Context, engagementID, 
 			ExecutiveSummary:     item.ExecutiveSummary,
 			TechnicalDescription: item.TechnicalDescription,
 			Recommendation:       item.Recommendation,
+			ReferencesNote:       item.ReferencesNote,
 			DefenseNote:          item.DefenseNote,
 			ExploitationSteps:    item.ExploitationSteps,
 			LibraryItemID:        &libraryItemID,
@@ -314,10 +319,10 @@ func readLibraryItemForCopy(ctx context.Context, tx *sql.Tx, id string) (library
 	var li libraryItemForCopy
 	err := tx.QueryRowContext(ctx, `
 		SELECT title, class, severity, executive_summary, technical_description, recommendation,
-		       defense_note, exploitation_steps, version
+		       references_note, defense_note, exploitation_steps, version
 		FROM library_item WHERE id = ?`, id,
 	).Scan(&li.Title, &li.Class, &li.Severity, &li.ExecutiveSummary, &li.TechnicalDescription,
-		&li.Recommendation, &li.DefenseNote, &li.ExploitationSteps, &li.Version)
+		&li.Recommendation, &li.ReferencesNote, &li.DefenseNote, &li.ExploitationSteps, &li.Version)
 	if err != nil {
 		return libraryItemForCopy{}, fmt.Errorf("read library item %s: %w", id, wrapNotFound(err))
 	}
@@ -439,7 +444,7 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 			cvss_vector, cvss_score,
 			disposition, disposition_reason, disposition_by, disposition_at,
 			remediation_due_days,
-			executive_summary, technical_description, recommendation, defense_note, deepening_impact, chain_note,
+			executive_summary, technical_description, recommendation, references_note, defense_note, deepening_impact, chain_note,
 			exploitation_steps, reproduction_checklist, objection_draft, presentation_notes,
 			origin_test_case_id, library_item_id, library_item_version,
 			created_by, created_at, updated_at
@@ -449,7 +454,7 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 			?, ?,
 			?, ?, ?, ?,
 			?,
-			?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?,
 			?, ?, ?,
 			?, ?, ?
@@ -459,7 +464,7 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 		f.CVSSVector, f.CVSSScore,
 		f.Disposition, f.DispositionReason, f.DispositionBy, f.DispositionAt,
 		f.RemediationDueDays,
-		f.ExecutiveSummary, f.TechnicalDescription, f.Recommendation, f.DefenseNote, f.DeepeningImpact, f.ChainNote,
+		f.ExecutiveSummary, f.TechnicalDescription, f.Recommendation, f.ReferencesNote, f.DefenseNote, f.DeepeningImpact, f.ChainNote,
 		f.ExploitationSteps, f.ReproductionChecklist, f.ObjectionDraft, f.PresentationNotes,
 		f.OriginTestCaseID, f.LibraryItemID, f.LibraryItemVersion,
 		f.CreatedBy, f.CreatedAt, f.UpdatedAt,
@@ -528,7 +533,7 @@ func scanFinding(ctx context.Context, q querier, engagementID, findingID string)
 		       cvss_vector, cvss_score, verification_status,
 		       disposition, disposition_reason, disposition_by, disposition_at,
 		       remediation_due_days, remediation_due_on,
-		       executive_summary, technical_description, recommendation, defense_note, deepening_impact, chain_note,
+		       executive_summary, technical_description, recommendation, references_note, defense_note, deepening_impact, chain_note,
 		       exploitation_steps, reproduction_checklist, objection_draft, presentation_notes,
 		       origin_test_case_id, library_item_id, library_item_version,
 		       published_revision_id, has_pending_changes,
@@ -540,7 +545,7 @@ func scanFinding(ctx context.Context, q querier, engagementID, findingID string)
 		&f.CVSSVector, &f.CVSSScore, &f.VerificationStatus,
 		&f.Disposition, &f.DispositionReason, &f.DispositionBy, &f.DispositionAt,
 		&f.RemediationDueDays, &f.RemediationDueOn,
-		&f.ExecutiveSummary, &f.TechnicalDescription, &f.Recommendation, &f.DefenseNote, &f.DeepeningImpact, &f.ChainNote,
+		&f.ExecutiveSummary, &f.TechnicalDescription, &f.Recommendation, &f.ReferencesNote, &f.DefenseNote, &f.DeepeningImpact, &f.ChainNote,
 		&f.ExploitationSteps, &f.ReproductionChecklist, &f.ObjectionDraft, &f.PresentationNotes,
 		&f.OriginTestCaseID, &f.LibraryItemID, &f.LibraryItemVersion,
 		&f.PublishedRevisionID, &f.HasPendingChanges,
@@ -822,7 +827,7 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 				cvss_vector = ?, cvss_score = ?,
 				disposition = ?, disposition_reason = ?, disposition_by = ?, disposition_at = ?,
 				remediation_due_days = ?,
-				executive_summary = ?, technical_description = ?, recommendation = ?, defense_note = ?,
+				executive_summary = ?, technical_description = ?, recommendation = ?, references_note = ?, defense_note = ?,
 				deepening_impact = ?, chain_note = ?,
 				exploitation_steps = ?, reproduction_checklist = ?, objection_draft = ?, presentation_notes = ?,
 				origin_test_case_id = ?, updated_at = ?,
@@ -833,7 +838,7 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 			in.CVSSVector, in.CVSSScore,
 			defaultDisposition(in.Disposition), in.DispositionReason, in.DispositionBy, in.DispositionAt,
 			in.RemediationDueDays,
-			in.ExecutiveSummary, in.TechnicalDescription, in.Recommendation, in.DefenseNote,
+			in.ExecutiveSummary, in.TechnicalDescription, in.Recommendation, in.ReferencesNote, in.DefenseNote,
 			in.DeepeningImpact, in.ChainNote,
 			in.ExploitationSteps, in.ReproductionChecklist, in.ObjectionDraft, in.PresentationNotes,
 			in.OriginTestCaseID, formatTime(time.Now().UTC()),

@@ -32,6 +32,7 @@ export class PeartLibraryList extends BaseElement {
     _executiveSummary: { state: true },
     _technicalDescription: { state: true },
     _recommendation: { state: true },
+    _referencesNote: { state: true },
     _defenseNote: { state: true },
     _exploitationSteps: { state: true },
     _tags: { state: true },
@@ -55,6 +56,7 @@ export class PeartLibraryList extends BaseElement {
     this._executiveSummary = "";
     this._technicalDescription = "";
     this._recommendation = "";
+    this._referencesNote = "";
     this._defenseNote = "";
     this._exploitationSteps = "";
     this._tags = "";
@@ -99,6 +101,7 @@ export class PeartLibraryList extends BaseElement {
         executive_summary: this._executiveSummary || undefined,
         technical_description: this._technicalDescription || undefined,
         recommendation: this._recommendation || undefined,
+        references_note: this._referencesNote || undefined,
         defense_note: this._defenseNote || undefined,
         exploitation_steps: this._exploitationSteps || undefined,
         tags: this._parseTags(this._tags),
@@ -107,6 +110,7 @@ export class PeartLibraryList extends BaseElement {
       this._executiveSummary = "";
       this._technicalDescription = "";
       this._recommendation = "";
+      this._referencesNote = "";
       this._defenseNote = "";
       this._exploitationSteps = "";
       this._tags = "";
@@ -139,6 +143,7 @@ export class PeartLibraryList extends BaseElement {
         executive_summary: /** @type {string} */ (data.get("executive_summary")) || undefined,
         technical_description: /** @type {string} */ (data.get("technical_description")) || undefined,
         recommendation: /** @type {string} */ (data.get("recommendation")) || undefined,
+        references_note: /** @type {string} */ (data.get("references_note")) || undefined,
         defense_note: /** @type {string} */ (data.get("defense_note")) || undefined,
         exploitation_steps: /** @type {string} */ (data.get("exploitation_steps")) || undefined,
         tags: this._parseTags(/** @type {string} */ (data.get("tags")) ?? ""),
@@ -246,6 +251,16 @@ export class PeartLibraryList extends BaseElement {
             .value=${this._recommendation}
             @input=${(/** @type {InputEvent} */ e) => {
               this._recommendation = /** @type {HTMLTextAreaElement} */ (e.target).value;
+            }}
+          ></textarea>
+        </div>
+        <div class="peart-field">
+          <label for="library-references-note">${this.t("field.referencesNote")}</label>
+          <textarea
+            id="library-references-note" name="references_note"
+            .value=${this._referencesNote}
+            @input=${(/** @type {InputEvent} */ e) => {
+              this._referencesNote = /** @type {HTMLTextAreaElement} */ (e.target).value;
             }}
           ></textarea>
         </div>
@@ -361,6 +376,10 @@ export class PeartLibraryList extends BaseElement {
             <div class="peart-field peart-field--wide">
               <label>${this.t("field.recommendation")}</label>
               <textarea name="recommendation" .value=${item.recommendation ?? ""}></textarea>
+            </div>
+            <div class="peart-field peart-field--wide">
+              <label>${this.t("field.referencesNote")}</label>
+              <textarea name="references_note" .value=${item.references_note ?? ""}></textarea>
             </div>
             <div class="peart-field peart-field--wide">
               <label>${this.t("field.defenseNote")}</label>

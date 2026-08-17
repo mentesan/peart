@@ -122,6 +122,7 @@ type findingDetailView struct {
 	ExecutiveSummary, TechnicalDescription, Recommendation template.HTML
 	SeverityAdjustReason                                   template.HTML
 	CVSSVector, CVSSScore                                  string
+	ReferencesNote                                         template.HTML
 	DefenseNote, DeepeningImpact, ChainNote                template.HTML
 	RemediationDueOn                                       string
 	Mappings                                               []domain.FindingMapping
@@ -242,6 +243,10 @@ func buildFindingDetailView(
 	if err != nil {
 		return findingDetailView{}, err
 	}
+	referencesNote, err := renderMarkdown(renderer, d.ReferencesNote, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
 	defenseNote, err := renderMarkdown(renderer, d.DefenseNote, evidence)
 	if err != nil {
 		return findingDetailView{}, err
@@ -266,7 +271,8 @@ func buildFindingDetailView(
 		ExecutiveSummary: executive, TechnicalDescription: technical, Recommendation: recommendation,
 		SeverityAdjustReason: severityReason,
 		CVSSVector:           derefString(d.CVSSVector), CVSSScore: formatScore(d.CVSSScore),
-		DefenseNote: defenseNote, DeepeningImpact: deepeningImpact, ChainNote: chainNote,
+		ReferencesNote: referencesNote,
+		DefenseNote:    defenseNote, DeepeningImpact: deepeningImpact, ChainNote: chainNote,
 		RemediationDueOn: derefString(d.RemediationDueOn), Mappings: d.Mappings,
 		Disposition: d.Disposition, DispositionReason: dispositionReason,
 	}, nil
@@ -522,6 +528,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{.Recommendation}}
 {{if .SeverityAdjustReason}}<h5>{{$.Labels.HeadingSeverityAdjustment}}</h5>{{.SeverityAdjustReason}}{{end}}
 {{if .CVSSVector}}<p>CVSS: {{.CVSSVector}}{{if .CVSSScore}} ({{.CVSSScore}}){{end}}</p>{{end}}
+{{if .ReferencesNote}}<h5>{{$.Labels.HeadingReferencesNote}}</h5>{{.ReferencesNote}}{{end}}
 {{if .DefenseNote}}<h5>{{$.Labels.HeadingDefenseNote}}</h5>{{.DefenseNote}}{{end}}
 {{if .DeepeningImpact}}<h5>{{$.Labels.HeadingImpactDeepening}}</h5>{{.DeepeningImpact}}{{end}}
 {{if .ChainNote}}<h5>{{$.Labels.HeadingChainNote}}</h5>{{.ChainNote}}{{end}}

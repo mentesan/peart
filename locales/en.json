@@ -222,6 +222,7 @@
   "field.objectionDraft": "Objection draft",
   "field.presentationNotes": "Presentation notes",
   "field.recommendation": "Recommendation",
+  "field.referencesNote": "References",
   "field.remediationDueDays": "Remediation due",
   "field.remediationDueDaysHint": "Remediation due window, in days from delivery. Changing severity resets this to the new severity's own default.",
   "field.remediationDueDaysShort": "Due",

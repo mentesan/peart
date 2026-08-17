@@ -2909,6 +2909,7 @@ components:
             executive_summary: { $ref: "#/components/schemas/Markdown" }
             technical_description: { $ref: "#/components/schemas/Markdown" }
             recommendation: { $ref: "#/components/schemas/Markdown" }
+            references_note: { $ref: "#/components/schemas/Markdown" }
             defense_note: { $ref: "#/components/schemas/Markdown" }
             deepening_impact: { $ref: "#/components/schemas/Markdown" }
             chain_note: { $ref: "#/components/schemas/Markdown" }
@@ -2960,6 +2961,7 @@ components:
         executive_summary: { $ref: "#/components/schemas/Markdown" }
         technical_description: { $ref: "#/components/schemas/Markdown" }
         recommendation: { $ref: "#/components/schemas/Markdown" }
+        references_note: { $ref: "#/components/schemas/Markdown" }
         defense_note: { $ref: "#/components/schemas/Markdown" }
         deepening_impact: { $ref: "#/components/schemas/Markdown" }
         chain_note: { $ref: "#/components/schemas/Markdown" }
@@ -3130,6 +3132,7 @@ components:
         executive_summary: { $ref: "#/components/schemas/Markdown" }
         technical_description: { $ref: "#/components/schemas/Markdown" }
         recommendation: { $ref: "#/components/schemas/Markdown" }
+        references_note: { $ref: "#/components/schemas/Markdown" }
         defense_note: { $ref: "#/components/schemas/Markdown" }
         exploitation_steps: { $ref: "#/components/schemas/Markdown" }
         tags:
@@ -3156,6 +3159,7 @@ components:
         executive_summary: { $ref: "#/components/schemas/Markdown" }
         technical_description: { $ref: "#/components/schemas/Markdown" }
         recommendation: { $ref: "#/components/schemas/Markdown" }
+        references_note: { $ref: "#/components/schemas/Markdown" }
         defense_note: { $ref: "#/components/schemas/Markdown" }
         exploitation_steps: { $ref: "#/components/schemas/Markdown" }
         tags:

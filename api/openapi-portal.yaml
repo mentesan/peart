@@ -471,6 +471,7 @@ components:
             executive_summary: { type: string }
             technical_description: { type: string }
             recommendation: { type: string }
+            references_note: { type: string }
             defense_note: { type: string }
             deepening_impact: { type: string }
             chain_note: { type: string }

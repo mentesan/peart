@@ -261,6 +261,7 @@ export class PeartFindingEditor extends BaseElement {
       executive_summary: f.executive_summary ?? "",
       technical_description: f.technical_description ?? "",
       recommendation: f.recommendation ?? "",
+      references_note: f.references_note ?? "",
       defense_note: f.defense_note ?? "",
       deepening_impact: f.deepening_impact ?? "",
       chain_note: f.chain_note ?? "",

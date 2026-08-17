@@ -21,6 +21,7 @@ type LibraryItem struct {
 	Class                                                               domain.FindingClass
 	Severity                                                            domain.Severity
 	ExecutiveSummary, TechnicalDescription, Recommendation, DefenseNote string
+	ReferencesNote                                                      string
 	ExploitationSteps                                                   string
 	Tags                                                                []string
 	Mappings                                                            []domain.FindingMapping
@@ -44,6 +45,7 @@ type LibraryItemInput struct {
 	Class                                                               domain.FindingClass
 	Severity                                                            domain.Severity
 	ExecutiveSummary, TechnicalDescription, Recommendation, DefenseNote string
+	ReferencesNote                                                      string
 	ExploitationSteps                                                   string
 	Tags                                                                []string
 	Mappings                                                            []domain.FindingMapping
@@ -69,7 +71,8 @@ func (s *Store) CreateLibraryItem(
 		item = LibraryItem{
 			ID: s.ids.NewULID(now), Title: in.Title, Class: defaultFindingClass(in.Class), Severity: in.Severity,
 			ExecutiveSummary: in.ExecutiveSummary, TechnicalDescription: in.TechnicalDescription,
-			Recommendation: in.Recommendation, DefenseNote: in.DefenseNote, ExploitationSteps: in.ExploitationSteps,
+			Recommendation: in.Recommendation, ReferencesNote: in.ReferencesNote,
+			DefenseNote: in.DefenseNote, ExploitationSteps: in.ExploitationSteps,
 			Tags: in.Tags, Mappings: in.Mappings, Version: 1, UsageCount: 0, IsActive: true,
 			CreatedBy: createdBy, CreatedAt: formatTime(now), UpdatedAt: formatTime(now),
 		}
@@ -77,11 +80,11 @@ func (s *Store) CreateLibraryItem(
 		_, err := tx.ExecContext(ctx, `
 			INSERT INTO library_item (
 				id, title, class, severity, executive_summary, technical_description, recommendation,
-				defense_note, exploitation_steps, version, usage_count, is_active, created_by,
+				references_note, defense_note, exploitation_steps, version, usage_count, is_active, created_by,
 				created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 1, ?, ?, ?)`,
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 1, ?, ?, ?)`,
 			item.ID, item.Title, string(item.Class), string(item.Severity), item.ExecutiveSummary,
-			item.TechnicalDescription, item.Recommendation, item.DefenseNote, item.ExploitationSteps,
+			item.TechnicalDescription, item.Recommendation, item.ReferencesNote, item.DefenseNote, item.ExploitationSteps,
 			item.CreatedBy, item.CreatedAt, item.UpdatedAt,
 		)
 		if err != nil {
@@ -111,11 +114,11 @@ func (s *Store) UpdateLibraryItem(ctx context.Context, id string, in LibraryItem
 		result, err := tx.ExecContext(ctx, `
 			UPDATE library_item SET
 				title = ?, class = ?, severity = ?, executive_summary = ?, technical_description = ?,
-				recommendation = ?, defense_note = ?, exploitation_steps = ?, is_active = COALESCE(?, is_active),
+				recommendation = ?, references_note = ?, defense_note = ?, exploitation_steps = ?, is_active = COALESCE(?, is_active),
 				version = version + 1, updated_at = ?
 			WHERE id = ?`,
 			in.Title, string(defaultFindingClass(in.Class)), string(in.Severity), in.ExecutiveSummary,
-			in.TechnicalDescription, in.Recommendation, in.DefenseNote, in.ExploitationSteps, in.IsActive, now, id,
+			in.TechnicalDescription, in.Recommendation, in.ReferencesNote, in.DefenseNote, in.ExploitationSteps, in.IsActive, now, id,
 		)
 		if err != nil {
 			return fmt.Errorf("update library item %s: %w", id, err)
@@ -145,11 +148,11 @@ func getLibraryItem(ctx context.Context, q querier, id string) (LibraryItem, err
 	var class, severity string
 	err := q.QueryRowContext(ctx, `
 		SELECT id, title, class, severity, executive_summary, technical_description, recommendation,
-		       defense_note, exploitation_steps, version, usage_count, is_active, created_by,
+		       references_note, defense_note, exploitation_steps, version, usage_count, is_active, created_by,
 		       created_at, updated_at
 		FROM library_item WHERE id = ?`, id,
 	).Scan(&item.ID, &item.Title, &class, &severity, &item.ExecutiveSummary, &item.TechnicalDescription,
-		&item.Recommendation, &item.DefenseNote, &item.ExploitationSteps, &item.Version, &item.UsageCount,
+		&item.Recommendation, &item.ReferencesNote, &item.DefenseNote, &item.ExploitationSteps, &item.Version, &item.UsageCount,
 		&item.IsActive, &item.CreatedBy, &item.CreatedAt, &item.UpdatedAt)
 	if err != nil {
 		return LibraryItem{}, fmt.Errorf("store: get library item %s: %w", id, wrapNotFound(err))
@@ -189,10 +192,11 @@ func (s *Store) ListLibraryItems(
 		b.WriteString(` AND (
 			li.title LIKE '%' || ? || '%' OR li.executive_summary LIKE '%' || ? || '%' OR
 			li.technical_description LIKE '%' || ? || '%' OR li.recommendation LIKE '%' || ? || '%' OR
+			li.references_note LIKE '%' || ? || '%' OR
 			li.defense_note LIKE '%' || ? || '%' OR li.exploitation_steps LIKE '%' || ? || '%' OR
 			m.code LIKE '%' || ? || '%' OR m.label LIKE '%' || ? || '%'
 		)`)
-		for range 8 {
+		for range 9 {
 			args = append(args, filter.Query)
 		}
 	}

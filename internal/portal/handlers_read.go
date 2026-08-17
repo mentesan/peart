@@ -227,6 +227,7 @@ type portalFindingResponse struct {
 	ExecutiveSummary     string                      `json:"executive_summary"`
 	TechnicalDescription string                      `json:"technical_description"`
 	Recommendation       string                      `json:"recommendation"`
+	ReferencesNote       string                      `json:"references_note"`
 	DefenseNote          string                      `json:"defense_note"`
 	DeepeningImpact      string                      `json:"deepening_impact"`
 	ChainNote            string                      `json:"chain_note"`
@@ -257,6 +258,7 @@ func newPortalFindingResponse(f PortalFinding) portalFindingResponse {
 		ExecutiveSummary:             f.ExecutiveSummary,
 		TechnicalDescription:         f.TechnicalDescription,
 		Recommendation:               f.Recommendation,
+		ReferencesNote:               f.ReferencesNote,
 		DefenseNote:                  f.DefenseNote,
 		DeepeningImpact:              f.DeepeningImpact,
 		ChainNote:                    f.ChainNote,
