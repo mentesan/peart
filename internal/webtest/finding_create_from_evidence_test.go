@@ -8,13 +8,17 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/store"
 )
 
 // TestCreateFindingStartingFromPastedEvidenceOverBrowser is task 14.9's own end-to-end proof: a
 // screenshot pasted before any title is typed creates the underlying finding by itself
 // (_ensureDraftFinding), attaches the pasted image to it, and lets the pentester finish the rest of
 // the form -- title included -- afterward, exactly the "às vezes começo pelo print" workflow this
-// task exists for.
+// task exists for. Fase 23's own rework means submitting no longer leaves the finished finding on
+// screen in an embedded editor (a required "Concluir" click used to be the only way to leave that
+// view, reported directly as redundant); the finding is looked up by title afterward instead, the
+// same way TestCreateFormContentFieldsPersistOnSubmitOverBrowser already does.
 func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -53,11 +57,14 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 	}
 
 	const realTitle = "Reflected XSS in the search box"
-	var finalURL string
+	var finalURL, titleAfterSubmit string
 	if err := chromedp.Run(ctx,
 		setInputValue(`input[name="title"]`, realTitle),
 		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible("peart-finding-create peart-finding-editor .peart-finding-header", chromedp.ByQuery),
+		// Fase 23's own rework: submitting resets the form immediately, no intermediate screen to
+		// wait out -- the title input going back to empty is what proves the round trip completed.
+		chromedp.Poll(`document.querySelector('input[name="title"]')?.value === ""`, nil),
+		chromedp.Value(`input[name="title"]`, &titleAfterSubmit, chromedp.ByQuery),
 		chromedp.Location(&finalURL),
 	); err != nil {
 		t.Fatalf("chromedp.Run (finish and submit): %v", err)
@@ -65,21 +72,37 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 	if !strings.HasPrefix(finalURL, app.BaseURL()+"/findings.html") {
 		t.Fatalf("final URL = %q, want to have stayed on findings.html", finalURL)
 	}
+	if titleAfterSubmit != "" {
+		t.Errorf("title input after submit = %q, want the form reset back to blank with no further click", titleAfterSubmit)
+	}
+
+	findings, err := app.Store.ListFindings(context.Background(), app.Demo.EngagementID, store.FindingFilter{}, store.FindingSortDisplayID, "", 20)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	var findingID string
+	for _, f := range findings {
+		if f.Title == realTitle {
+			findingID = f.ID
+		}
+	}
+	if findingID == "" {
+		t.Fatalf("no finding titled %q found among %d listed", realTitle, len(findings))
+	}
 
 	var headerText string
-	if err := chromedp.Run(ctx, chromedp.Text(".peart-finding-header", &headerText, chromedp.ByQuery)); err != nil {
-		t.Fatalf("chromedp.Run (read finding header): %v", err)
-	}
-	if !strings.Contains(headerText, realTitle) {
-		t.Errorf("finding header = %q, want it to contain the final title %q", headerText, realTitle)
-	}
-
 	var evidenceItemCount int
 	if err := chromedp.Run(ctx,
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-header", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-header", &headerText, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-item").length`, &evidenceItemCount),
 	); err != nil {
-		t.Fatalf("chromedp.Run (read evidence list): %v", err)
+		t.Fatalf("chromedp.Run (read finished finding): %v", err)
+	}
+	if !strings.Contains(headerText, realTitle) {
+		t.Errorf("finding header = %q, want it to contain the final title %q", headerText, realTitle)
 	}
 	if evidenceItemCount != 1 {
 		t.Errorf("evidence item count on the finished finding = %d, want 1 (the screenshot pasted before the title existed)", evidenceItemCount)

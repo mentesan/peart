@@ -15,18 +15,15 @@ import (
 // (previously undiscoverable) gap the same investigation found -- an engagement with no asset yet
 // has nothing for the finding form's own asset picker to offer -- is what this test deliberately
 // exercises, using a fresh engagement rather than app.Demo.EngagementID, which already has an asset
-// seeded. Ends with <peart-finding-editor> embedded in place of the create form (a later fix,
-// replacing an earlier redirect to finding.html -- see finding-create.js's own doc comment), not
-// this element trying to own the finding's full content form itself. Since task 13.3 removed the
-// toggle that used to hide this form, the form (asset step first, since no asset exists yet) is
-// expected to already be visible on navigation, with no click needed to reveal it.
+// seeded. Since task 13.3 removed the toggle that used to hide this form, the form (asset step
+// first, since no asset exists yet) is expected to already be visible on navigation, with no click
+// needed to reveal it.
 //
-// Fase 20 extends this same scenario for its own required proof: "ao clicar em Criar achado, ela
-// abre outro formulário e aí tem que clicar em editar, não pode ser assim" -- the embedded editor
-// used to mount read-only (a static <dl>, "Editar" a separate click away) until finding-create.js
-// started passing it auto-edit. What follows the original assertions checks that fix directly:
-// the edit form's own content fields are on screen immediately, with no .peart-finding-edit button
-// anywhere to click.
+// Fase 23's own rework replaced the embedded-editor screen this test used to end on ("Criar achado"
+// then a required "Concluir" click, reported directly as redundant for the common case) with an
+// immediate finish: submitting resets the form straight back to blank and tells the table to reload,
+// with no intermediate screen at all. What follows the submit here checks that directly -- the title
+// input empty again, and the finding itself real, in the table and in the store.
 func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -47,7 +44,7 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 
 	const assetName = "app.example.com"
 	const findingTitle = "SQL injection no login"
-	var finalURL string
+	var finalURL, titleAfterSubmit string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
@@ -63,10 +60,11 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 		setInputValue(`input[name="title"]`, findingTitle),
 		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
 
-		// peart-finding-editor itself exists in the DOM well before its own async getFinding call
-		// resolves; waiting on it alone would be vacuously true. .peart-finding-header only renders
-		// once the fetched finding's own title is available to show.
-		chromedp.WaitVisible("peart-finding-editor .peart-finding-header", chromedp.ByQuery),
+		// Polling, not WaitVisible: the title input never leaves the DOM (there is no intermediate
+		// screen to wait out anymore), it just goes back to empty once _resetForm runs.
+		chromedp.Poll(`document.querySelector('input[name="title"]')?.value === ""`, nil),
+		chromedp.Value(`input[name="title"]`, &titleAfterSubmit, chromedp.ByQuery),
+		chromedp.Poll(elementContainsTextExpr("table.peart-table", findingTitle), nil),
 		chromedp.Location(&finalURL),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -74,13 +72,8 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	if !strings.HasPrefix(finalURL, app.BaseURL()+"/findings.html") {
 		t.Errorf("final URL = %q, want to have stayed on findings.html", finalURL)
 	}
-
-	var editorHTML string
-	if err := chromedp.Run(ctx, chromedp.OuterHTML("peart-finding-editor", &editorHTML, chromedp.ByQuery)); err != nil {
-		t.Fatalf("chromedp.Run (read editor): %v", err)
-	}
-	if !strings.Contains(editorHTML, findingTitle) {
-		t.Errorf("finding editor does not show the newly created finding's title %q:\n%s", findingTitle, editorHTML)
+	if titleAfterSubmit != "" {
+		t.Errorf("title input after submit = %q, want the form reset back to blank with no further click", titleAfterSubmit)
 	}
 
 	assets, err := app.Store.ListAssets(context.Background(), engagement.ID)
@@ -91,28 +84,12 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 		t.Errorf("assets = %+v, want exactly one named %q", assets, assetName)
 	}
 
-	// The edit form's own content fields, not the read-only <dl> summary: title, executive summary,
-	// technical description and recommendation are always visible; the rest (Defense note and the
-	// like) are collapsed behind an Expand button, not simply absent.
-	if err := chromedp.Run(ctx,
-		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-finding-editor textarea[name="executive_summary"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-finding-editor textarea[name="technical_description"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-finding-editor textarea[name="recommendation"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-finding-editor .peart-finding-toggle-extra-fields`, chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run (edit fields visible with no click): %v", err)
+	findings, err := app.Store.ListFindings(context.Background(), engagement.ID, store.FindingFilter{}, store.FindingSortDisplayID, "", 10)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
 	}
-	var editButtonCount int
-	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(
-			`document.querySelectorAll("peart-finding-editor .peart-finding-edit").length`, &editButtonCount,
-		),
-	); err != nil {
-		t.Fatalf("chromedp.Run (count edit buttons): %v", err)
-	}
-	if editButtonCount != 0 {
-		t.Errorf("peart-finding-editor still shows %d .peart-finding-edit button(s); a freshly created finding should start already editable", editButtonCount)
+	if len(findings) != 1 || findings[0].Title != findingTitle {
+		t.Errorf("findings = %+v, want exactly one titled %q", findings, findingTitle)
 	}
 
 	watcher.Assert(t)
@@ -237,7 +214,9 @@ func TestCreateFormContentFieldsPersistOnSubmitOverBrowser(t *testing.T) {
 		setInputValue(`textarea[name="technical_description"]`, techDesc),
 		setInputValue(`textarea[name="recommendation"]`, recommendation),
 		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible("peart-finding-editor .peart-finding-header", chromedp.ByQuery),
+		// Fase 23's own rework: submitting resets the form immediately, no intermediate screen to
+		// wait out -- the title input going back to empty is what proves the round trip completed.
+		chromedp.Poll(`document.querySelector('#finding-title')?.value === ""`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}

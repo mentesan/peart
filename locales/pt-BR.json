@@ -247,7 +247,6 @@
   "findingCreate.cancelConfirm": "Excluir este achado e qualquer evidência já anexada a ele? Isso não pode ser desfeito.",
   "findingCreate.createAssetButton": "Criar ativo",
   "findingCreate.createButton": "Criar achado",
-  "findingCreate.doneButton": "Concluir",
   "findingCreate.heading": "Novo achado",
   "findingCreate.libraryItemLabel": "Item da biblioteca",
   "findingCreate.libraryItemLockedHint": "Disponível só antes de o achado existir; este já existe.",
@@ -292,6 +291,7 @@
 
   "findingPublish.changedFieldsLabel": "Campos alterados:",
   "findingPublish.error": "Não foi possível publicar.",
+  "findingPublish.irreversibleWarning": "Depois de publicado, este achado não pode mais ser excluído -- só atualizado com uma nova revisão.",
   "findingPublish.published": "publicada.",
   "findingPublish.publishing": "Publicando...",
   "findingPublish.unchanged": "Nenhuma alteração de conteúdo; nenhuma revisão nova foi criada.",

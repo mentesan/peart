@@ -571,10 +571,12 @@ func TestFindingsListDeleteButtonInTableRowOverBrowser(t *testing.T) {
 }
 
 // TestFindingsListPublishFromStateCellOverBrowser is Fase 21's own required proof for "remova o
-// botão publicar e coloque a funcionalidade dentro da tabela no campo Rascunho": the draft state
-// cell itself opens the same <peart-finding-publish> the edit row used to always render, and a
-// successful publish updates the row's own State cell without a page reload -- _onPublished's own
-// reload listener is what that depends on.
+// botão publicar e coloque a funcionalidade dentro da tabela no campo Rascunho," updated for Fase
+// 23's own rework of the same feature into a centered dialog (no-trigger: the row's own "Draft"
+// button is the only trigger, opening peart-finding-publish.js's own dialog directly via `open()`
+// rather than expanding a colspan="9" sub-row): a successful publish updates the row's own State
+// cell without a page reload -- _onPublished's own local patch (findings-list.js's own
+// connectedCallback) is what that depends on, not a full _reload().
 func TestFindingsListPublishFromStateCellOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -601,11 +603,15 @@ func TestFindingsListPublishFromStateCellOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
 		chromedp.Evaluate(stateButtonExpr+".click()", nil),
-		chromedp.WaitVisible("peart-finding-publish", chromedp.ByQuery),
+		// no-trigger means peart-finding-publish itself renders nothing visible until its own dialog
+		// is actually open (async: _openPublishDialog awaits updateComplete before calling open());
+		// waiting on the confirm button inside it is what actually waits for that, rather than the
+		// custom element's own light-DOM wrapper, which has no box of its own to become visible.
+		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".peart-finding-publish-result") !== null`, nil),
-		// The reload _onPublished triggers replaces the whole table; poll for the row no longer
-		// reading Draft rather than assuming a fixed delay was enough.
+		// _onPublished's own local patch is what updates the row without a reload; poll for the row
+		// no longer reading Draft rather than assuming a fixed delay was enough.
 		chromedp.Poll(fmt.Sprintf(
 			`!(Array.from(document.querySelectorAll("table.peart-table tbody tr")).find((tr) => tr.textContent.includes(%q))?.textContent.includes("Draft"))`,
 			"— low",

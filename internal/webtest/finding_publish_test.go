@@ -44,6 +44,53 @@ func inputFromFinding(f store.Finding) store.FindingInput {
 	}
 }
 
+// TestFindingPublishDialogShowsIrreversibleWarningAndClosesOnCancel is Fase 23's own required proof
+// for the dialog rework: before confirming, the pentester must see the warning that a published
+// finding can no longer be deleted (nothing in the interface said so before this), and backing out
+// via Dismiss must neither publish anything nor leave the dialog open.
+func TestFindingPublishDialogShowsIrreversibleWarningAndClosesOnCancel(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["medium"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var warningText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-publish-warning", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-publish-warning", &warningText, chromedp.ByQuery),
+		// The Dismiss button inside the pre-publish view (not .peart-finding-publish-result's own,
+		// which only exists after a real publish): backs out without ever clicking
+		// .peart-finding-publish-button.
+		chromedp.Click(".peart-finding-publish-dialog-actions .peart-button--secondary", chromedp.ByQuery),
+		chromedp.WaitNotPresent(".peart-finding-publish-dialog[open]", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !strings.Contains(warningText, "can no longer be deleted") {
+		t.Errorf("publish dialog warning = %q, want it to name the delete restriction", warningText)
+	}
+
+	after, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if after.PublishedRevisionID != nil {
+		t.Error("finding has a published_revision_id after only opening and cancelling the publish dialog")
+	}
+}
+
 // TestFindingPublishUnchangedSecondTimeReportsNoNewRevision covers docs/ux-flows.md section 5's
 // "publicar sem alteração de conteúdo não cria revisão e informa isso ao usuário": publishing twice
 // with nothing changed between the two must not pretend a second revision exists.
@@ -63,11 +110,16 @@ func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-publish-result", &firstResultText, chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-result .peart-button", chromedp.ByQuery), // dismiss
+		chromedp.Click(".peart-finding-publish-result .peart-button", chromedp.ByQuery), // dismiss, closes the dialog
+		chromedp.WaitNotPresent(".peart-finding-publish-dialog[open]", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-publish-result", &secondResultText, chromedp.ByQuery),
@@ -133,6 +185,8 @@ func TestFindingPublishAfterEditShowsChangedFieldsList(t *testing.T) {
 	if err := chromedp.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
@@ -180,6 +234,8 @@ func TestFindingPublishMissingRequiredFieldShowsError(t *testing.T) {
 	if err := chromedp.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-error", chromedp.ByQuery),

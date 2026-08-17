@@ -247,7 +247,6 @@
   "findingCreate.cancelConfirm": "Delete this finding and any evidence already attached to it? This cannot be undone.",
   "findingCreate.createAssetButton": "Create asset",
   "findingCreate.createButton": "Create finding",
-  "findingCreate.doneButton": "Done",
   "findingCreate.heading": "New finding",
   "findingCreate.libraryItemLabel": "Library item",
   "findingCreate.libraryItemLockedHint": "Only available before the finding exists; this one already does.",
@@ -292,6 +291,7 @@
 
   "findingPublish.changedFieldsLabel": "Changed fields:",
   "findingPublish.error": "Could not publish.",
+  "findingPublish.irreversibleWarning": "Once published, this finding can no longer be deleted -- only updated with a new revision.",
   "findingPublish.published": "published.",
   "findingPublish.publishing": "Publishing...",
   "findingPublish.unchanged": "No content change; no new revision was created.",

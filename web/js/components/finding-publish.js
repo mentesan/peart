@@ -19,14 +19,35 @@ import { fieldLabels } from "../labels.js";
  * The result stays visible until dismissed or replaced by the next publish (docs/ux-flows.md
  * section 5, step 7), never on a timer.
  *
+ * Fase 23's own rework: the button used to sit directly beside an inline result panel, both wrapped
+ * in a plain div -- findings-list.js's own "Rascunho" state cell mounted the whole thing inside a
+ * colspan="9" table row, which read as "a button shoved into the far-left corner of an otherwise
+ * empty wide row" (reported directly). Both now live inside a native <dialog>, the same sizing and
+ * ::backdrop shape as finding-editor.js's own CVSS picker and library-item-dialog.js.
+ *
+ * Renders its own always-visible trigger button by default -- finding.html and finding-create.js's
+ * own post-creation view both mount this standalone, with nothing else on the page to open it any
+ * other way -- but findings-list.js's own "Rascunho" state cell IS already its own trigger for the
+ * exact same action, so a second "Publish" button right next to it would be a redundant control
+ * doing the same thing. The `no-trigger` attribute suppresses this element's own button for exactly
+ * that caller; `open()` is what it calls directly on the element once it decides to mount one.
+ *
+ * DELETE /findings/{id} (internal/store's own ErrFindingPublished) refuses once
+ * published_revision_id is set, permanently -- the one-way door this dialog's own warning names
+ * before the pentester crosses it, since nothing else in the interface said so before this.
+ *
  * @element peart-finding-publish
  * @attr {string} finding-id
+ * @attr {boolean} no-trigger
  * @fires peart-published When a publish succeeds, whether or not it actually created a revision.
  *   detail: {findingId: string, revisionNumber: number, unchanged: boolean}.
+ * @fires peart-finding-publish-dismissed When the dialog closes, for any reason (explicit dismiss,
+ *   Escape). detail: {findingId: string}.
  */
 export class PeartFindingPublish extends BaseElement {
   static properties = {
     findingId: { type: String, attribute: "finding-id" },
+    noTrigger: { type: Boolean, attribute: "no-trigger" },
     _publishing: { state: true },
     _errorMessage: { state: true },
     _result: { state: true },
@@ -35,6 +56,7 @@ export class PeartFindingPublish extends BaseElement {
   constructor() {
     super();
     this.findingId = "";
+    this.noTrigger = false;
     this._publishing = false;
     this._errorMessage = "";
     /** @type {{revisionNumber: number, changedFields: string[], unchanged: boolean} | null} */
@@ -46,6 +68,38 @@ export class PeartFindingPublish extends BaseElement {
     if (!this.findingId) {
       this.findingId = new URLSearchParams(location.search).get("id") || "";
     }
+  }
+
+  /** Opens the dialog. findings-list.js's own trigger mounts a fresh element instance lazily, on
+   * click, and unmounts it again once peart-finding-publish-dismissed fires, so its own defaults are
+   * already clean every time -- but finding.html and finding-create.js's own post-creation view both
+   * mount this once and may call `open()` again later, after an earlier publish's own result was
+   * already dismissed, so the reset here (mirroring library-item-dialog.js's own `open()`) is what
+   * keeps that second open from showing the first publish's stale result or error. */
+  async open() {
+    this._result = null;
+    this._errorMessage = "";
+    await this.updateComplete;
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-finding-publish-dialog");
+    dialog?.showModal();
+  }
+
+  _close() {
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-finding-publish-dialog");
+    dialog?.close();
+  }
+
+  /** The native <dialog> `close` event does not bubble (unlike this element's own custom events),
+   * so a caller outside this element's own light DOM has no way to hear it directly -- this listener
+   * re-announces it as a bubbling, composed event, the same document-level bus peart-published and
+   * peart-finding-created already use. Fires whichever way the dialog actually closed: this._close,
+   * a `close()` call from outside, or the browser's own Escape handling. */
+  _onDialogClose() {
+    this.dispatchEvent(
+      new CustomEvent("peart-finding-publish-dismissed", { bubbles: true, composed: true, detail: { findingId: this.findingId } }),
+    );
   }
 
   async _publish() {
@@ -81,27 +135,39 @@ export class PeartFindingPublish extends BaseElement {
     }
   }
 
-  _dismiss() {
-    this._result = null;
-  }
-
   render() {
     return html`
-      <div class="peart-finding-publish">
-        <button
-          type="button"
-          class="peart-button peart-button--primary peart-finding-publish-button"
-          ?disabled=${this._publishing}
-          @click=${this._publish}
-        >
-          ${this._publishing ? this.t("findingPublish.publishing") : this.t("common.publish")}
-        </button>
-
-        ${this._errorMessage
-          ? html`<p class="peart-finding-lock-conflict peart-finding-publish-error">${this._errorMessage}</p>`
-          : ""}
-        ${this._result ? this._renderResult() : ""}
-      </div>
+      ${this.noTrigger
+        ? ""
+        : html`
+            <button type="button" class="peart-button peart-button--secondary peart-finding-publish-trigger" @click=${this.open}>
+              ${this.t("common.publish")}
+            </button>
+          `}
+      <dialog class="peart-finding-publish-dialog" @close=${this._onDialogClose}>
+        <h3>${this.t("common.publish")}</h3>
+        ${this._result
+          ? this._renderResult()
+          : html`
+              <p class="peart-finding-publish-warning">${this.t("findingPublish.irreversibleWarning")}</p>
+              ${this._errorMessage
+                ? html`<p class="peart-finding-lock-conflict peart-finding-publish-error">${this._errorMessage}</p>`
+                : ""}
+              <div class="peart-finding-publish-dialog-actions">
+                <button
+                  type="button"
+                  class="peart-button peart-button--primary peart-finding-publish-button"
+                  ?disabled=${this._publishing}
+                  @click=${this._publish}
+                >
+                  ${this._publishing ? this.t("findingPublish.publishing") : this.t("common.publish")}
+                </button>
+                <button type="button" class="peart-button peart-button--secondary" @click=${this._close}>
+                  ${this.t("common.dismiss")}
+                </button>
+              </div>
+            `}
+      </dialog>
     `;
   }
 
@@ -112,7 +178,7 @@ export class PeartFindingPublish extends BaseElement {
       return html`
         <div class="peart-finding-publish-result">
           <p>${this.t("findingPublish.unchanged")}</p>
-          <button type="button" class="peart-button peart-button--secondary" @click=${this._dismiss}>
+          <button type="button" class="peart-button peart-button--secondary" @click=${this._close}>
             ${this.t("common.dismiss")}
           </button>
         </div>
@@ -129,7 +195,7 @@ export class PeartFindingPublish extends BaseElement {
               </ul>
             `
           : ""}
-        <button type="button" class="peart-button peart-button--secondary" @click=${this._dismiss}>
+        <button type="button" class="peart-button peart-button--secondary" @click=${this._close}>
           ${this.t("common.dismiss")}
         </button>
       </div>

@@ -676,9 +676,8 @@
 
 /* Fase 18's own fix for "um pouco estranho a listagem direta sem separação": Clients and Users
    each show a creation form immediately above their own table, with nothing marking where one ends
-   and the other begins. The same border-and-padding shape .peart-finding-publish already uses to
-   separate two stacked sections, just on the opposite edge -- this is the section above the
-   boundary, not below it.
+   and the other begins -- a border-and-padding shape separating two stacked sections, on the
+   section above the boundary, not below it.
    Fase 19's own fix for ".peart-finding-form's equal-width grid made every field -- including the
    submit button -- share the row evenly": a flex row instead, where a text field grows to take its
    share of the leftover space (.peart-field's own default) and a field that should stay its natural
@@ -727,10 +726,11 @@
 /* A "?" next to a label whose own name does not need the parenthetical this used to carry (see
    field.remediationDueDays's own history): a native title attribute is a real, accessible tooltip
    with zero JS and zero risk of the CSP-relevant "style built from data" CLAUDE.md already forbids
-   elsewhere in this codebase for a fancier popup. Not .peart-field-hint: that class already names
-   the plain muted-text-below-a-field style a few other forms use for a hint that always shows, not
-   an icon that reveals one on hover -- two different jobs, so this is deliberately a second class
-   rather than overloading that one with a second visual shape. */
+   elsewhere in this codebase for a fancier popup. A blocking-until-hovered hint that always showed
+   as its own line below the field (.peart-field-hint) used to exist as a second, competing pattern
+   for the same job -- reported directly as breaking the layout of a tight row -- and was replaced by
+   this icon everywhere it was still used, rather than kept as a second visual shape for the same
+   kind of message. */
 .peart-field-hint-icon {
   display: inline-flex;
   align-items: center;
@@ -744,6 +744,15 @@
   font-size: 0.7rem;
   font-weight: 700;
   cursor: help;
+}
+
+/* Same icon, same native-title-only mechanism, for a hint that explains why a field is currently
+   unavailable or blocked rather than merely adding context to one that works -- the same severity
+   red .peart-button--danger already uses, so a constraint reads as a constraint at a glance instead
+   of blending into the neutral hints beside it. */
+.peart-field-hint-icon--warning {
+  background: var(--color-severity-high);
+  color: var(--color-text-on-brand);
 }
 
 .peart-field--wide {
@@ -853,11 +862,6 @@
   font-weight: 600;
 }
 
-.peart-field-hint {
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-}
-
 /* Task 16.5's own per-field toggle became Fase 21's single "Campos extra" button (finding-editor.js
    own doc comment on _renderExtraFieldsToggle explains why): the seven content fields past the
    three always-open ones (executive_summary, technical_description, recommendation) all collapse
@@ -888,12 +892,41 @@
   gap: var(--space-3);
 }
 
-/* Publish flow (task 8.8). */
+/* Publish flow (task 8.8). Fase 23's own rework: finding-publish.js used to render its own
+   always-visible button plus an inline result panel, wrapped in .peart-finding-publish, directly
+   inside whatever sub-row or view mounted it -- findings-list.js's own colspan="9" row for it is
+   what put the button "deslocado totalmente para a esquerda," reported directly. A native <dialog>
+   now, same sizing/backdrop shape as .peart-cvss-dialog and .peart-library-item-dialog, so
+   .peart-finding-publish itself is gone rather than repurposed. */
 
-.peart-finding-publish {
-  margin-top: var(--space-6);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
+.peart-finding-publish-dialog {
+  width: min(28rem, 92vw);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.peart-finding-publish-dialog::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.peart-finding-publish-dialog h3 {
+  margin: 0 0 var(--space-3);
+}
+
+.peart-finding-publish-warning {
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-severity-high);
+  border-radius: var(--radius);
+  color: var(--color-severity-high);
+  font-weight: 600;
+}
+
+.peart-finding-publish-dialog-actions {
+  display: flex;
+  gap: var(--space-2);
 }
 
 .peart-finding-publish-result {

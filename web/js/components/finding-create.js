@@ -18,8 +18,6 @@ import {
   parseCvssV31Vector,
 } from "../cvss.js";
 import "./evidence-annotator.js";
-import "./finding-editor.js";
-import "./finding-publish.js";
 import "./library-item-dialog.js";
 
 /**
@@ -49,14 +47,16 @@ import "./library-item-dialog.js";
  * change for this.
  *
  * On success this used to redirect straight to finding.html?id=<new id> for that content-filling
- * step; a later fix (task 15.6) embeds <peart-finding-editor auto-edit> right here instead, in place
- * of the create form, the same component finding.html mounts standalone and findings-list.js already
- * embeds inline for editing an existing finding -- creating a finding was the one path left that
- * still navigated away, an inconsistency reported once inline editing existed to compare it against.
- * Fase 21 also means that transition now rarely shows anything new: the fields were already on
- * screen, filled in, before the finding even existed server side. "Done" (`_finishCreatedFinding`)
- * dispatches `peart-finding-created` (bubbles, composed) so findings-list.js can reload its own
- * table, then brings the create form back, reset, for the next finding.
+ * step; a later fix (task 15.6) embedded <peart-finding-editor auto-edit> right here instead, in
+ * place of the create form -- Fase 21 already meant that transition rarely showed anything new,
+ * since the fields were on screen, filled in, before the finding even existed server side, which is
+ * exactly what made the required extra click to leave it ("Concluir") read as redundant rather than
+ * as a real step: two clicks for the common case of a finding that needed nothing more. Fase 23's
+ * own fix: _submitFinding itself now finishes the moment the finding is created, dispatching
+ * `peart-finding-created` (bubbles, composed) so findings-list.js can reload its own table and
+ * resetting this element straight back to a blank form for the next finding, with no intermediate
+ * embedded-editor screen at all. Continuing to edit content, attach evidence or publish a finding
+ * just created is reached the same way as any other: opening it again from the list.
  *
  * Task 13.3 removed the toggle that used to hide this form behind a "Create finding" button: the
  * form is now always visible below findings-list.js on findings.html, since the request that drives
@@ -127,7 +127,6 @@ export class PeartFindingCreate extends BaseElement {
     _pasteError: { state: true },
     _deletingDraft: { state: true },
     _deleteError: { state: true },
-    _createdFinding: { state: true },
   };
 
   constructor() {
@@ -183,8 +182,6 @@ export class PeartFindingCreate extends BaseElement {
     this._pasteError = "";
     this._deletingDraft = false;
     this._deleteError = "";
-    /** @type {import("../api.js").Finding | null} */
-    this._createdFinding = null;
   }
 
   async connectedCallback() {
@@ -276,7 +273,13 @@ export class PeartFindingCreate extends BaseElement {
     return input;
   }
 
-  /** @param {SubmitEvent} event */
+  /** Fase 23's own "criar achado já finaliza tudo de uma vez": success tells findings-list.js to
+   * reload its own table (peart-finding-created, the same document-level custom-event-bus pattern
+   * finding-publish.js's own peart-published already uses) and resets this element straight back to
+   * a blank form for the next finding -- no intermediate embedded-editor screen, no separate
+   * "Concluir" click. The finding created still exists in full, evidence-paste-before-title included;
+   * a pentester who wants to keep refining it opens it again from the list, the same as any other.
+   * @param {SubmitEvent} event */
   async _submitFinding(event) {
     event.preventDefault();
     this._error = "";
@@ -286,25 +289,18 @@ export class PeartFindingCreate extends BaseElement {
       // Finalizes a draft already created by an earlier paste or title blur (_ensureDraftFinding)
       // instead of creating a second finding: whichever field values the pentester landed on here
       // are the ones that count, draft or not.
-      const finding = this._draftFindingId
-        ? await api.updateFinding(this._draftFindingId, input)
-        : await api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
-      this._createdFinding = finding;
+      if (this._draftFindingId) {
+        await api.updateFinding(this._draftFindingId, input);
+      } else {
+        await api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
+      }
+      document.dispatchEvent(new CustomEvent("peart-finding-created", { bubbles: true, composed: true }));
+      this._resetForm();
     } catch (err) {
       this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._creating = false;
     }
-  }
-
-  /** Leaves the embedded editor for the finding _submitFinding just created, tells
-   * findings-list.js to reload its own table (peart-finding-created, the same document-level
-   * custom-event-bus pattern finding-publish.js's own peart-published already uses), and resets
-   * this element back to a fresh create form for the next one. */
-  _finishCreatedFinding() {
-    document.dispatchEvent(new CustomEvent("peart-finding-created", { bubbles: true, composed: true }));
-    this._createdFinding = null;
-    this._resetForm();
   }
 
   _resetForm() {
@@ -492,22 +488,6 @@ export class PeartFindingCreate extends BaseElement {
 
   render() {
     if (!this.engagementId) return "";
-    if (this._createdFinding) {
-      return html`
-        <div>
-          <peart-finding-editor finding-id=${this._createdFinding.id} auto-edit></peart-finding-editor>
-          <peart-finding-publish finding-id=${this._createdFinding.id}></peart-finding-publish>
-          <h4>${this.t("common.evidence")}</h4>
-          <peart-evidence-annotator finding-id=${this._createdFinding.id}></peart-evidence-annotator>
-          <button
-            class="peart-button peart-button--primary peart-finding-create-done" type="button"
-            @click=${this._finishCreatedFinding}
-          >
-            ${this.t("findingCreate.doneButton")}
-          </button>
-        </div>
-      `;
-    }
     return html`
       <div>
         <h3>${this.t("findingCreate.heading")}</h3>
@@ -943,7 +923,12 @@ export class PeartFindingCreate extends BaseElement {
             </div>
             <div class="peart-finding-meta-row peart-primary-meta2">
               <div class="peart-field">
-                <label for="finding-library-item">${this.t("findingCreate.libraryItemLabel")}</label>
+                <label for="finding-library-item">
+                  ${this.t("findingCreate.libraryItemLabel")}
+                  ${this._draftFindingId
+                    ? html`<span class="peart-field-hint-icon peart-field-hint-icon--warning" title=${this.t("findingCreate.libraryItemLockedHint")}>?</span>`
+                    : ""}
+                </label>
                 <select
                   id="finding-library-item" name="library_item_id"
                   ?disabled=${!!this._draftFindingId}
@@ -954,7 +939,6 @@ export class PeartFindingCreate extends BaseElement {
                   <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
                   ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
                 </select>
-                ${this._draftFindingId ? html`<p class="peart-field-hint">${this.t("findingCreate.libraryItemLockedHint")}</p>` : ""}
               </div>
               <button
                 type="button" class="peart-button peart-button--secondary peart-library-item-add-button"

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/store"
 )
 
 // TestCreateFindingFromCoverageOverBrowser is task 14.8's own end-to-end proof: the coverage
@@ -69,18 +70,39 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	// true before _resolveOriginTestCase's own async chain (listEngagementFrameworks then
 	// listTestCases) had actually finished -- exactly the false-pass this test's own first version
 	// had, caught only under a loaded machine slow enough for the two to fall out of lockstep.
+	// Fase 23's own rework: submitting resets the form immediately (no intermediate embedded-editor
+	// screen to read the header off of anymore), so the finding is looked up by title afterward and
+	// its origin test case badge checked on finding.html instead.
 	const findingTitle = "SQL injection found in the login form"
-	var finalURL string
+	var finalURL, titleAfterSubmit string
 	if err := chromedp.Run(ctx,
 		setInputValue(`input[name="title"]`, findingTitle),
 		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible("peart-finding-create peart-finding-editor .peart-finding-header", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector('input[name="title"]')?.value === ""`, nil),
+		chromedp.Value(`input[name="title"]`, &titleAfterSubmit, chromedp.ByQuery),
 		chromedp.Location(&finalURL),
 	); err != nil {
 		t.Fatalf("chromedp.Run (create finding): %v", err)
 	}
 	if !strings.HasPrefix(finalURL, app.BaseURL()+"/findings.html") {
 		t.Fatalf("final URL = %q, want to have stayed on findings.html", finalURL)
+	}
+	if titleAfterSubmit != "" {
+		t.Errorf("title input after submit = %q, want the form reset back to blank with no further click", titleAfterSubmit)
+	}
+
+	findings, err := app.Store.ListFindings(context.Background(), app.Demo.EngagementID, store.FindingFilter{}, store.FindingSortDisplayID, "", 20)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	var findingID string
+	for _, f := range findings {
+		if f.Title == findingTitle {
+			findingID = f.ID
+		}
+	}
+	if findingID == "" {
+		t.Fatalf("no finding titled %q found among %d listed", findingTitle, len(findings))
 	}
 
 	// The poll expression itself returns the header's own text once it satisfies the condition,
@@ -93,6 +115,7 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	// the test case's code and title show now, so this polls for the code, not the framework name.
 	var headerText string
 	if err := chromedp.Run(ctx,
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.Poll(`(() => {
 			const text = document.querySelector(".peart-finding-header")?.textContent ?? "";
 			return text.includes("TC-A1") ? text : false;

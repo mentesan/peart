@@ -98,8 +98,11 @@ export class PeartFindingsList extends BaseElement {
     /** @type {Set<string>} */
     this._editingIds = new Set();
     // Fase 21's own "coloque a funcionalidade de publicar dentro da tabela": which rows currently
-    // show the inline <peart-finding-publish> sub-row the "Rascunho" state cell now opens, in place
-    // of the standalone Publish button the edit row used to always render.
+    // have a <peart-finding-publish> mounted, lazily, so an idle draft row carries no dialog markup
+    // at all until the "Rascunho" state cell is actually clicked. Fase 23's own follow-up turned that
+    // element from an always-wide colspan="9" sub-row into a centered modal dialog (see
+    // _openPublishDialog's own doc comment); this set still controls whether the element exists at
+    // all, just no longer a sub-row's own visibility.
     /** @type {Set<string>} */
     this._publishingIds = new Set();
     this._rowActionError = "";
@@ -136,12 +139,24 @@ export class PeartFindingsList extends BaseElement {
       this._items = this._items.map((f) => (f.id === findingId ? { ...f, publication_state: "published" } : f));
     };
     document.addEventListener("peart-published", this._onPublished);
+    // finding-publish.js dispatches this once its own dialog closes, however that happened (its own
+    // Dismiss button, or Escape) -- this is what actually unmounts the lazily-mounted
+    // <peart-finding-publish> _openPublishDialog created, the same "close tells the parent to drop
+    // it" contract findings-list.js already relies on for expand/edit, now extended to the publish
+    // dialog since it is no longer a sub-row that toggle handler alone controls.
+    this._onPublishDismissed = (/** @type {CustomEvent<{findingId: string}>} */ event) => {
+      const findingId = event.detail?.findingId;
+      if (!findingId) return;
+      this._publishingIds = this._without(this._publishingIds, findingId);
+    };
+    document.addEventListener("peart-finding-publish-dismissed", this._onPublishDismissed);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     document.removeEventListener("peart-finding-created", this._onFindingCreated);
     document.removeEventListener("peart-published", this._onPublished);
+    document.removeEventListener("peart-finding-publish-dismissed", this._onPublishDismissed);
   }
 
   get _hasActiveFilters() {
@@ -263,13 +278,13 @@ export class PeartFindingsList extends BaseElement {
       this._expandedIds = this._without(this._expandedIds, id);
       return;
     }
-    // A row shows at most one of Expand/Edit/Publish's own sub-rows at a time (render()'s own
-    // priority order): opening this one closes whichever of the other two this id was already in,
-    // rather than leaving it set with nothing on screen to show for it -- Fase 21's own fix for the
-    // bug that left "Recolher" stuck showing (and unable to actually collapse) after editing closed
-    // with this id still silently expanded underneath.
+    // A row shows at most one of Expand/Edit's own sub-rows at a time (render()'s own priority
+    // order): opening this one closes whichever the other this id was already in, rather than
+    // leaving it set with nothing on screen to show for it -- Fase 21's own fix for the bug that
+    // left "Recolher" stuck showing (and unable to actually collapse) after editing closed with this
+    // id still silently expanded underneath. Publish (Fase 23) is no longer one of these: it is a
+    // modal dialog now, not a sub-row, so it never competes with either for the same row space.
     this._editingIds = this._without(this._editingIds, id);
-    this._publishingIds = this._without(this._publishingIds, id);
     this._expandedIds = new Set([...this._expandedIds, id]);
     if (this._expandedContent.has(id)) return;
 
@@ -310,22 +325,24 @@ export class PeartFindingsList extends BaseElement {
       return;
     }
     this._expandedIds = this._without(this._expandedIds, id);
-    this._publishingIds = this._without(this._publishingIds, id);
     this._editingIds = new Set([...this._editingIds, id]);
   }
 
   /** Fase 21's own "coloque a funcionalidade de publicar dentro da tabela no campo Rascunho": the
-   * "State" cell itself is the trigger, only when it reads draft -- opens the same
-   * <peart-finding-publish> the edit row used to always render, now reachable without editing
-   * first. @param {string} id */
-  _togglePublishRow(id) {
-    if (this._publishingIds.has(id)) {
-      this._publishingIds = this._without(this._publishingIds, id);
-      return;
-    }
-    this._expandedIds = this._without(this._expandedIds, id);
-    this._editingIds = this._without(this._editingIds, id);
+   * "State" cell itself is the trigger, only when it reads draft. Fase 23's own follow-up moved
+   * <peart-finding-publish> itself from an always-wide colspan="9" sub-row (reported directly as
+   * leaving its own button "deslocado totalmente para a esquerda") to a centered modal dialog,
+   * matching finding-editor.js's own CVSS picker and library-item-dialog.js -- the table's own row
+   * layout never changes for this anymore. _publishingIds still lazily mounts the element (so an
+   * idle draft row carries no dialog markup at all until actually opened), but no longer toggles a
+   * sub-row: open() itself shows the dialog, once the element backing it has actually rendered.
+   * @param {string} id */
+  async _openPublishDialog(id) {
     this._publishingIds = new Set([...this._publishingIds, id]);
+    await this.updateComplete;
+    /** @type {import("./finding-publish.js").PeartFindingPublish | null} */
+    const dialog = this.querySelector(`peart-finding-publish[finding-id="${id}"]`);
+    dialog?.open();
   }
 
   /** Fase 21's own "coloque o botão de excluir na linha (tabela)": DELETE /findings/{id} already
@@ -504,13 +521,21 @@ export class PeartFindingsList extends BaseElement {
                     ? html`
                         <button
                           type="button" class="peart-button peart-button--secondary peart-findings-toggle-publish"
-                          aria-expanded=${this._publishingIds.has(f.id)}
-                          @click=${() => this._togglePublishRow(f.id)}
+                          @click=${() => this._openPublishDialog(f.id)}
                         >
                           ${publications[f.publication_state]}
                         </button>
                       `
                     : publications[f.publication_state] ?? f.publication_state}
+                  <!-- Mounted here, not in a colspan="9" sub-row: a <dialog> shown via showModal()
+                       renders in the browser's own top layer regardless of where in the document it
+                       sits, so this tiny cell is all the DOM room it ever needs. Kept mounted after
+                       a successful publish flips f.publication_state (and so hides the button above)
+                       until peart-finding-publish-dismissed actually closes it -- the pentester is
+                       still meant to read the result panel that just appeared. -->
+                  ${this._publishingIds.has(f.id)
+                    ? html`<peart-finding-publish finding-id=${f.id} no-trigger></peart-finding-publish>`
+                    : ""}
                 </td>
                 <td>${verifications[f.verification_status] ?? f.verification_status}</td>
                 <td>${formatUpdatedAt(f.updated_at)}</td>
@@ -535,14 +560,6 @@ export class PeartFindingsList extends BaseElement {
                         <peart-finding-editor finding-id=${f.id} auto-edit></peart-finding-editor>
                         <h4>${this.t("common.evidence")}</h4>
                         <peart-evidence-annotator finding-id=${f.id}></peart-evidence-annotator>
-                      </td>
-                    </tr>
-                  `
-                : this._publishingIds.has(f.id)
-                ? html`
-                    <tr class="peart-findings-expanded-row">
-                      <td colspan="9">
-                        <peart-finding-publish finding-id=${f.id}></peart-finding-publish>
                       </td>
                     </tr>
                   `

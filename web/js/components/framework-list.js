@@ -951,10 +951,15 @@ export class PeartFrameworkList extends BaseElement {
     const categories = this._categoriesByFramework.get(frameworkId) ?? [];
     return html`
       <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitNewTestCase(e, frameworkId)}>
-        <h4>${this.t("methodologies.newTestCaseHeading")}</h4>
+        <h4>
+          ${this.t("methodologies.newTestCaseHeading")}
+          ${categories.length === 0
+            ? html`<span class="peart-field-hint-icon peart-field-hint-icon--warning" title=${this.t("methodologies.newTestCaseNoCategoryHint")}>?</span>`
+            : ""}
+        </h4>
         ${this._newTestCaseError ? html`<p class="peart-setup-error">${this._newTestCaseError}</p>` : ""}
         ${categories.length === 0
-          ? html`<p class="peart-field-hint">${this.t("methodologies.newTestCaseNoCategoryHint")}</p>`
+          ? ""
           : html`
               <div class="peart-field">
                 <label for="new-test-case-category">${this.t("methodologies.testCaseCategoryLabel")}</label>
