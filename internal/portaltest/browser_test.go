@@ -9,6 +9,8 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/auth"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
 )
@@ -60,6 +62,38 @@ func TestLoginTOTPRedirectsToEngagementList(t *testing.T) {
 	}
 	if !strings.HasSuffix(url, "/") {
 		t.Errorf("url after TOTP login = %q, want the engagement list at the origin root", url)
+	}
+	watcher.Assert(t)
+}
+
+// TestLoginKeyboardOnlyOverBrowser mirrors internal/webtest's own TestLoginKeyboardOnlyOverBrowser:
+// PeartLoginForm (web/portal/js/components/login-form.js) is the same single-submit-button <form>
+// pattern as the internal surface's copy, so a real Enter keypress -- not a click on the submit
+// button -- must submit both the credentials step and the TOTP step, reaching the engagement list
+// with the keyboard alone.
+func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+
+	var url string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(app.BaseURL()+"/login.html"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		chromedp.SendKeys(`input[name="email"]`, app.Demo.TenantA.TOTPEmail, chromedp.ByQuery),
+		chromedp.SendKeys(`input[name="password"]`, app.Demo.TenantA.TOTPPassword, chromedp.ByQuery),
+		// A real Enter keypress dispatched at the focused field, not a click on the submit button:
+		// this is what actually proves the single-submit-button <form> honours Enter.
+		chromedp.KeyEvent(kb.Enter),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		chromedp.SendKeys(`input[name="code"]`, auth.GenerateTOTP(app.Demo.TenantA.TOTPSecret, time.Now()), chromedp.ByQuery),
+		chromedp.KeyEvent(kb.Enter),
+		chromedp.WaitVisible(`peart-engagement-list`, chromedp.ByQuery),
+		chromedp.Location(&url),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.HasSuffix(url, "/") {
+		t.Errorf("url after keyboard-only login = %q, want the engagement list at the origin root", url)
 	}
 	watcher.Assert(t)
 }
