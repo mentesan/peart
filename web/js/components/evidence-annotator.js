@@ -435,6 +435,17 @@ export class PeartEvidenceAnnotator extends BaseElement {
         >
           ${this._hidden ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
         </button>
+        ${this.readonly
+          ? ""
+          : html`
+              <div
+                class="peart-evidence-paste-zone"
+                tabindex="0"
+                @paste=${this._handlePaste}
+              >
+                ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
+              </div>
+            `}
         ${!this._hidden && this._items.length > 1
           ? html`<button
               type="button"
@@ -446,22 +457,12 @@ export class PeartEvidenceAnnotator extends BaseElement {
           : ""}
       </div>
 
-      ${this.readonly
-        ? ""
-        : html`
-            <div
-              class="peart-evidence-paste-zone"
-              tabindex="0"
-              @paste=${this._handlePaste}
-            >
-              ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
-            </div>
-          `}
       ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
 
       ${this._hidden
         ? ""
         : html`
+            ${this._renderAnnotationArea()}
             ${this._items.length === 0
               ? html`<peart-list-state state="empty" message=${this.t("evidenceAnnotator.empty")}></peart-list-state>`
               : html`
@@ -510,21 +511,21 @@ export class PeartEvidenceAnnotator extends BaseElement {
                     )}
                   </ul>
                 `}
-
-            ${this._renderAnnotationArea()}
           `}
     `;
   }
 
   /** The stacked picker on the left is what a pasted screenshot is selected into, and what lets a
    * pentester switch which one they are annotating without ever leaving the canvas -- separate from
-   * the fuller item list above (filenames, the annotated badge, delete), which stays exactly what it
-   * was; this is a second, purpose-built list, not that one reflowed sideways. Thumbnail only, no
-   * filename or delete button here: those actions already live in the list above, and duplicating
-   * them here would be a second place to keep in sync with no benefit. Non-image items never appear
-   * here since only images are annotatable at all (see the item list's own `item.kind === "image"`
-   * guard on the Annotate button). readonly mode never reaches this at all: _selectedId is only ever
-   * set through _selectEvidence, which readonly's own item list never offers a control for. */
+   * the fuller item list below (filenames, the annotated badge, delete), which stays exactly what it
+   * was; this is a second, purpose-built list, not that one reflowed sideways. Rendered ahead of that
+   * fuller list (reported directly: paste, then annotation, then the list, top to bottom) rather than
+   * after it. Thumbnail only, no filename or delete button here: those actions already live in the
+   * list below, and duplicating them here would be a second place to keep in sync with no benefit.
+   * Non-image items never appear here since only images are annotatable at all (see the item list's
+   * own `item.kind === "image"` guard on the Annotate button). readonly mode never reaches this at
+   * all: _selectedId is only ever set through _selectEvidence, which readonly's own item list never
+   * offers a control for. */
   _renderAnnotationArea() {
     if (!this._selectedId) return "";
     const imageItems = this._items.filter((item) => item.kind === "image");

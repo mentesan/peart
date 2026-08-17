@@ -570,6 +570,54 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 	watcher.Assert(t)
 }
 
+// TestEvidenceLayoutOrderPasteZoneBesideToggleAnnotationAboveList is the required proof for the
+// reported layout: the paste zone sits beside "Hide evidence" inside .peart-evidence-header (no
+// longer its own full-width banner above everything else), and once something is pasted, the
+// annotation split (picker + canvas) renders ahead of the fuller item list (filenames, Annotate,
+// Delete) in the DOM -- "logo abaixo da área Cole aqui... a listagem... sempre abaixo do div de
+// anotação" taken literally: paste zone, then annotation, then the list, top to bottom.
+func TestEvidenceLayoutOrderPasteZoneBesideToggleAnnotationAboveList(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["low"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var pasteZoneInsideHeader bool
+	var splitBeforeList bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(
+			`document.querySelector(".peart-evidence-header .peart-evidence-paste-zone") !== null`,
+			&pasteZoneInsideHeader,
+		),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(".peart-evidence-annotate-split", chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const all = Array.from(document.querySelectorAll(".peart-evidence-annotate-split, .peart-evidence-list"));
+			return all[0]?.classList.contains("peart-evidence-annotate-split") && all[1]?.classList.contains("peart-evidence-list");
+		})()`, &splitBeforeList),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !pasteZoneInsideHeader {
+		t.Error("paste zone is not inside .peart-evidence-header, want it beside the Hide/Show button")
+	}
+	if !splitBeforeList {
+		t.Error("annotation split does not come before the fuller item list in the DOM")
+	}
+	watcher.Assert(t)
+}
+
 // TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser is Fase 19's own required proof for
 // "veja se é possível também redimensionar a imagem na anotação": the zoom control steps the
 // canvas's own displayed size through peart-evidence-canvas--zoom-N (a CSS transform: scale, not an
