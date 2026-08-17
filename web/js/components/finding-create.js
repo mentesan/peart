@@ -38,7 +38,8 @@ import "./library-item-dialog.js";
  * content fields (CONTENT_FIELD_KEYS, imported from finding-editor.js so the two never list them
  * twice) render right here in the pre-submit form too, not only after creation -- Title paired with
  * Executive summary, Technical description paired with Recommendation, the rest behind the same
- * single "Campos extra" toggle finding-editor.js's own _renderExtraFieldsToggle uses. This element
+ * single "Campos extra" toggle finding-editor.js's own _renderExtraFieldsToggleButton/
+ * _renderExtraFieldsContent pair uses. This element
  * keeps its own separate `_content` object rather than sharing finding-editor.js's `_form`: the two
  * components' state shapes differ enough (this one also carries asset_id, library_item_id and the
  * new-asset sub-form; finding-editor.js carries none of those) that merging them would cost more
@@ -721,8 +722,9 @@ export class PeartFindingCreate extends BaseElement {
     };
   }
 
-  /** Mirrors finding-editor.js's own _renderExtraFieldsToggle (see that method's doc comment for
-   * why the two are not one shared implementation, and EXTRA_FIELD_TIER1_COUNT's own doc comment
+  /** Mirrors finding-editor.js's own _renderExtraFieldsToggleButton/_renderExtraFieldsContent pair
+   * (see those methods' own doc comments for why the two are not one shared implementation, and
+   * EXTRA_FIELD_TIER1_COUNT's own doc comment
    * for the tier split): tier 1 (three likeliest fields) opens first; tier 2 (four least likely)
    * needs a second click, and either tier auto-opens on its own the moment it already has content.
    * Just the buttons -- rendered inline with Create finding in the actions row; see
@@ -915,7 +917,6 @@ export class PeartFindingCreate extends BaseElement {
                 @mouseup=${(/** @type {MouseEvent} */ e) => rememberTextareaSizeOnResize(e, "recommendation")}
               ></textarea>
             </label>
-            ${this._renderEvidenceAnnotator()}
           </div>
           <div class="peart-primary-col">
             <label class="peart-field peart-primary-techdesc">
@@ -1063,16 +1064,20 @@ export class PeartFindingCreate extends BaseElement {
             ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
           </div>
         </div>
+        ${this._renderEvidenceAnnotator()}
       </form>
     `;
   }
 
-  /** Mounted right below Recommendation (reported directly), not in its own full-width block
-   * anywhere else: nothing renders here at all before a draft finding exists, since
-   * peart-evidence-annotator has nothing yet to load or show -- the compact toggle and paste zone in
-   * the action row (_renderEvidenceToggleAndPaste) work with or without a draft already, this does
-   * not. `?collapsed` is this element's own state, not evidence-annotator's: see that element's own
-   * class-level doc comment for why a writable mount now controls that from outside. */
+  /** Mounted full width, directly below the action row that carries the compact paste zone
+   * (_renderEvidenceToggleAndPaste) -- reported directly as broken when this instead lived inside
+   * the narrow left-hand primary column, right below Recommendation: peart-evidence-annotator's own
+   * picker-plus-canvas split is wide, built for a full-width spot, and squeezed that column's own
+   * two-column layout. Nothing renders here at all before a draft finding exists, since
+   * peart-evidence-annotator has nothing yet to load or show; the toggle and paste zone in the
+   * action row work with or without a draft already, this does not. `?collapsed` is this element's
+   * own state, not evidence-annotator's: see that element's own class-level doc comment for why a
+   * writable mount now controls that from outside. */
   _renderEvidenceAnnotator() {
     if (!this._draftFindingId) return "";
     return html`<peart-evidence-annotator finding-id=${this._draftFindingId} ?collapsed=${this._evidenceCollapsed}></peart-evidence-annotator>`;

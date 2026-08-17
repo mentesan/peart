@@ -629,21 +629,25 @@ func TestFindingEditorEvidenceToggleAndPasteInActionsRow(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var toggleInActionsRow, pasteZoneInActionsRow bool
+	// One marker class per item, in the exact order reported: "Campos extra, Mostrar evidências,
+	// Adicionar à biblioteca, Cole aqui..., Salvar, Concluir edição." Excluir is not part of that
+	// list (the demo's own "high" finding is never a draft anyway, so it never renders here), kept
+	// out of this assertion rather than guessed at.
+	const orderExpr = `Array.from(document.querySelectorAll(".peart-finding-actions > *"))
+		.map((el) => [
+			"peart-finding-toggle-extra-fields", "peart-evidence-toggle-hidden", "peart-library-item-add-button",
+			"peart-evidence-paste-zone", "peart-finding-save", "peart-finding-stop-editing",
+		].find((cls) => el.classList.contains(cls)))
+		.filter(Boolean)`
+
+	var order []string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-actions .peart-evidence-toggle-hidden", chromedp.ByQuery),
-		chromedp.Evaluate(
-			`document.querySelector(".peart-finding-actions .peart-evidence-toggle-hidden") !== null`,
-			&toggleInActionsRow,
-		),
-		chromedp.Evaluate(
-			`document.querySelector(".peart-finding-actions .peart-evidence-paste-zone") !== null`,
-			&pasteZoneInActionsRow,
-		),
+		chromedp.Evaluate(orderExpr, &order),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
@@ -651,11 +655,19 @@ func TestFindingEditorEvidenceToggleAndPasteInActionsRow(t *testing.T) {
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
-	if !toggleInActionsRow {
-		t.Error("'Show evidence' toggle is not inside .peart-finding-actions, want it beside Save/Delete")
+
+	wantOrder := []string{
+		"peart-finding-toggle-extra-fields", "peart-evidence-toggle-hidden", "peart-library-item-add-button",
+		"peart-evidence-paste-zone", "peart-finding-save", "peart-finding-stop-editing",
 	}
-	if !pasteZoneInActionsRow {
-		t.Error("paste zone is not inside .peart-finding-actions, want it beside Save/Delete")
+	if len(order) != len(wantOrder) {
+		t.Fatalf("actions row order = %v, want %v", order, wantOrder)
+	}
+	for i, want := range wantOrder {
+		if order[i] != want {
+			t.Errorf("actions row order = %v, want %v", order, wantOrder)
+			break
+		}
 	}
 	watcher.Assert(t)
 }
@@ -677,7 +689,8 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 
 	watcher := NewWatcher(ctx, t)
 
-	var annotationFollowsRecommendation bool
+	var annotatorInsideRecommendationColumn bool
+	var annotationFollowsActionsRow bool
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
@@ -686,15 +699,24 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 			return p.WithAwaitPromise(true)
 		}),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-item", chromedp.ByQuery),
-		// The DOM order this component actually renders in: Recommendation's own <label> has to have
-		// peart-evidence-annotator as its very next sibling.
+		// Reported directly as broken: mounted inside the narrow left-hand primary column (the same
+		// one Recommendation's own <label> sits in), the wide picker-plus-canvas split squeezed that
+		// column's two-column layout. It must not be there anymore.
 		chromedp.Evaluate(`document.querySelector('peart-finding-create textarea[name="recommendation"]')
-			.closest("label").nextElementSibling?.tagName === "PEART-EVIDENCE-ANNOTATOR"`, &annotationFollowsRecommendation),
+			.closest(".peart-primary-col").contains(document.querySelector("peart-finding-create peart-evidence-annotator"))`,
+			&annotatorInsideRecommendationColumn),
+		// The DOM order this component actually renders in instead: full width, directly after the
+		// action row that carries the compact paste zone.
+		chromedp.Evaluate(`document.querySelector('peart-finding-create .peart-finding-create-actions')
+			.nextElementSibling?.tagName === "PEART-EVIDENCE-ANNOTATOR"`, &annotationFollowsActionsRow),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
-	if !annotationFollowsRecommendation {
-		t.Error("peart-evidence-annotator does not immediately follow the Recommendation field, want it directly below")
+	if annotatorInsideRecommendationColumn {
+		t.Error("peart-evidence-annotator is inside the primary column, want it out of there entirely")
+	}
+	if !annotationFollowsActionsRow {
+		t.Error("peart-evidence-annotator does not immediately follow .peart-finding-create-actions, want it directly below that row")
 	}
 	watcher.Assert(t)
 }

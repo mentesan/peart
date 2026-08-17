@@ -265,13 +265,15 @@ export class PeartFindingEditor extends BaseElement {
     }
   }
 
-  /** The show/hide toggle and paste zone, compact, for this element's own actions row -- reported
-   * directly: "Mostrar evidências" belongs beside "Excluir," with the paste zone filling the rest of
-   * that same row. evidence-annotator.js no longer renders either for a writable mount (see that
-   * element's own class-level doc comment); this element owns them now, and reaches the actual
-   * <peart-evidence-annotator> sibling through _findEvidenceAnnotator to act on a paste and to keep
-   * its own collapsed state in sync (updated(), above). */
-  _renderEvidenceToggleAndPaste() {
+  /** "Mostrar evidências" alone, compact -- split from the paste zone (below) so the editing view's
+   * own actions row can interleave "Adicionar à biblioteca" between the two, in the exact order
+   * reported ("Campos extra, Mostrar evidências, Adicionar à biblioteca, Cole aqui..., Salvar,
+   * Concluir edição"); _renderReadOnly's own row keeps them adjacent via
+   * _renderEvidenceToggleAndPaste below, unaffected. evidence-annotator.js no longer renders this
+   * itself for a writable mount (see that element's own class-level doc comment); this element owns
+   * it now, keeping the actual <peart-evidence-annotator> sibling's own collapsed state in sync
+   * through _findEvidenceAnnotator and updated() (above). */
+  _renderEvidenceToggleButton() {
     return html`
       <button
         type="button"
@@ -281,11 +283,26 @@ export class PeartFindingEditor extends BaseElement {
       >
         ${this._evidenceCollapsed ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
       </button>
+    `;
+  }
+
+  /** The paste zone alone, compact -- see _renderEvidenceToggleButton's own doc comment for why it
+   * split from the toggle button. Reaches the actual <peart-evidence-annotator> sibling through
+   * _findEvidenceAnnotator to act on a paste. */
+  _renderEvidencePasteZone() {
+    return html`
       <div class="peart-evidence-paste-zone" tabindex="0" @paste=${this._handleEvidencePaste}>
         ${this._evidencePasteUploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
       </div>
       ${this._evidencePasteError ? html`<p class="peart-field-error">${this._evidencePasteError}</p>` : ""}
     `;
+  }
+
+  /** _renderReadOnly's own version of the pair, kept adjacent (unlike the editing view's own row,
+   * which interleaves "Adicionar à biblioteca" between them -- see _renderEvidenceToggleButton's own
+   * doc comment): "Mostrar evidências" was never reported as needing to move in the read-only view. */
+  _renderEvidenceToggleAndPaste() {
+    return html`${this._renderEvidenceToggleButton()}${this._renderEvidencePasteZone()}`;
   }
 
   async _load() {
@@ -766,10 +783,16 @@ export class PeartFindingEditor extends BaseElement {
             </div>
           </div>
         </div>
-        ${this._renderExtraFieldsToggle(fields)}
+        ${this._renderExtraFieldsContent(fields)}
       </form>
 
       <div class="peart-finding-actions">
+        ${this._renderExtraFieldsToggleButton()}
+        ${this._renderEvidenceToggleButton()}
+        <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>
+          ${this.t("library.addFromFindingButton")}
+        </button>
+        ${this._renderEvidencePasteZone()}
         <button
           type="button"
           class="peart-button peart-button--primary peart-finding-save"
@@ -786,9 +809,6 @@ export class PeartFindingEditor extends BaseElement {
         >
           ${this.t("findingEditor.finishEditing")}
         </button>
-        <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>
-          ${this.t("library.addFromFindingButton")}
-        </button>
         ${this._finding.publication_state === "draft"
           ? html`
               <button
@@ -799,7 +819,6 @@ export class PeartFindingEditor extends BaseElement {
               </button>
             `
           : ""}
-        ${this._renderEvidenceToggleAndPaste()}
       </div>
     `;
   }
@@ -932,64 +951,86 @@ export class PeartFindingEditor extends BaseElement {
     `;
   }
 
-  /** Fase 22's own two-level "Campos extra" (see EXTRA_FIELD_TIER1_COUNT's own doc comment): tier 1
-   * (the three likeliest fields, its own row of 3) opens on the first click; tier 2 (the four least
-   * likely, its own row of 4) needs a second click, on its own button that only appears once tier 1
-   * is open. Either tier auto-opens on its own if any of its own fields already has content --
-   * "se tiver dado em algum, só expande o conjunto que tiver dados" -- so real content already on
-   * the finding is never hidden behind a click the pentester has no reason to expect they need. */
-  _renderExtraFieldsToggle(fields) {
-    // references_note renders directly below Technical description now (filling the primary
-    // column's own dead space when there is no library item or methodology step to balance
-    // against, reported directly), not behind this toggle -- CONTENT_FIELD_KEYS itself stays
-    // untouched, still shared with finding-create.js and finding-content-preview.js, which still
-    // group it here; this filters it out of tier 1's own rendering in this component alone.
-    const tier1Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT).filter(
+  /** references_note renders directly below Technical description now (filling the primary column's
+   * own dead space when there is no library item or methodology step to balance against, reported
+   * directly), not behind "Campos extra" -- CONTENT_FIELD_KEYS itself stays untouched, still shared
+   * with finding-create.js and finding-content-preview.js, which still group it here; this filters
+   * it out of tier 1's own rendering in this component alone. Shared by
+   * _renderExtraFieldsToggleButton and _renderExtraFieldsContent so the two can never compute a
+   * different tier 1 by accident now that they render in two different places (the button in
+   * .peart-finding-actions, the content still where it always was, right after the primary fields --
+   * see both methods' own doc comments for why they split). */
+  get _tier1ExtraFieldKeys() {
+    return CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT).filter(
       (key) => key !== "references_note",
     );
+  }
+
+  /** "Campos extra" itself, reported directly as needing to sit in .peart-finding-actions now
+   * (beside Save/Concluir edição, in the exact order asked for), permanently reachable there whether
+   * or not tier 1/2 are currently expanded -- if they are and that pushes the rest of this row below
+   * the fold, the pentester's own way back up is to collapse them again, an accepted tradeoff, not a
+   * bug to route around with sticky positioning. _renderExtraFieldsContent (called from inside the
+   * form, in this button's own former position) is what tier 1/2 actually render into now; a click
+   * here toggles the very same _showExtraFields that content already reads, so the two stay in sync
+   * despite no longer being adjacent in the DOM. */
+  _renderExtraFieldsToggleButton() {
+    const tier1Keys = this._tier1ExtraFieldKeys;
+    const tier1HasContent = tier1Keys.some((key) => Boolean(this._form[key]));
+    const showTier1 = this._showExtraFields ?? tier1HasContent;
+    return html`
+      <button
+        type="button"
+        class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
+        aria-expanded=${showTier1}
+        @click=${this._toggleExtraFields}
+      >
+        ${this.t("findingEditor.extraFieldsButton")}
+        ${tier1HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+      </button>
+    `;
+  }
+
+  /** Fase 22's own two-level "Campos extra" (see EXTRA_FIELD_TIER1_COUNT's own doc comment): tier 1
+   * (the three likeliest fields, its own row of 3) opens on the first click of the toggle button
+   * (now in .peart-finding-actions, _renderExtraFieldsToggleButton, above); tier 2 (the four least
+   * likely, its own row of 4) needs a second click, on its own button that only appears once tier 1
+   * is open -- that one stays right here, not moved, since it was never reported as needing to move.
+   * Either tier auto-opens on its own if any of its own fields already has content -- "se tiver dado
+   * em algum, só expande o conjunto que tiver dados" -- so real content already on the finding is
+   * never hidden behind a click the pentester has no reason to expect they need. */
+  _renderExtraFieldsContent(fields) {
+    const tier1Keys = this._tier1ExtraFieldKeys;
     const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
     const tier1HasContent = tier1Keys.some((key) => Boolean(this._form[key]));
     const tier2HasContent = tier2Keys.some((key) => Boolean(this._form[key]));
     const showTier1 = this._showExtraFields ?? tier1HasContent;
     const showTier2 = this._showExtraFieldsTier2 ?? tier2HasContent;
-    return html`
-      <div class="peart-field--wide">
-        <button
-          type="button"
-          class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
-          aria-expanded=${showTier1}
-          @click=${this._toggleExtraFields}
-        >
-          ${this.t("findingEditor.extraFieldsButton")}
-          ${tier1HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
-        </button>
-      </div>
-      ${showTier1
-        ? html`
-            <div class="peart-field--wide peart-extra-fields-tier1">
-              ${tier1Keys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
-            </div>
-            <div class="peart-field--wide">
-              <button
-                type="button"
-                class="peart-button peart-button--secondary peart-finding-toggle-extra-fields-tier2"
-                aria-expanded=${showTier2}
-                @click=${this._toggleExtraFieldsTier2}
-              >
-                ${this.t("findingEditor.extraFieldsTier2Button")}
-                ${tier2HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
-              </button>
-            </div>
-            ${showTier2
-              ? html`
-                  <div class="peart-field--wide peart-extra-fields-tier2">
-                    ${tier2Keys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
-                  </div>
-                `
-              : ""}
-          `
-        : ""}
-    `;
+    return showTier1
+      ? html`
+          <div class="peart-field--wide peart-extra-fields-tier1">
+            ${tier1Keys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
+          </div>
+          <div class="peart-field--wide">
+            <button
+              type="button"
+              class="peart-button peart-button--secondary peart-finding-toggle-extra-fields-tier2"
+              aria-expanded=${showTier2}
+              @click=${this._toggleExtraFieldsTier2}
+            >
+              ${this.t("findingEditor.extraFieldsTier2Button")}
+              ${tier2HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
+            </button>
+          </div>
+          ${showTier2
+            ? html`
+                <div class="peart-field--wide peart-extra-fields-tier2">
+                  ${tier2Keys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
+                </div>
+              `
+            : ""}
+        `
+      : "";
   }
 
   /**
