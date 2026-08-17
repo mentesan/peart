@@ -147,6 +147,9 @@ func TestGetFindingReturnsPublishedDetail(t *testing.T) {
 	if out.ID != f.ID || out.Title != "SQL Injection in login form" {
 		t.Errorf("got = %+v", out)
 	}
+	if out.EngagementID != fx.engagement.ID {
+		t.Errorf("EngagementID = %q, want %q -- the finding-navigation feature reads this to fetch siblings", out.EngagementID, fx.engagement.ID)
+	}
 }
 
 func TestGetFindingNotFoundForDraft(t *testing.T) {

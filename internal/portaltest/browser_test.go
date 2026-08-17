@@ -11,6 +11,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
 )
@@ -391,6 +392,103 @@ func TestFindingDetailShowsContentEvidenceAndRetests(t *testing.T) {
 		t.Errorf("page does not show the retest result: %q", pageText)
 	}
 	watcher.Assert(t)
+}
+
+// TestFindingDetailPreviousNextNavigatesBetweenSiblingsOverBrowser is the required proof for
+// "a navegação pra frente e pra trás nos achados se dá apenas por vias de browser": reported
+// directly as missing, a centered Previous/Next control above the title must let a client move
+// between every published finding of the same engagement, in the same order the engagement's own
+// findings table lists them, with no browser back/forward needed -- and it must actually stay
+// correctly disabled at either end, not just visually present.
+func TestFindingDetailPreviousNextNavigatesBetweenSiblingsOverBrowser(t *testing.T) {
+	app := New(t)
+	tenant := app.Demo.TenantA
+
+	// tenant.PublishedFindingID (seed.go) was published first, during seed: it is sibling 1 of 3.
+	// findingB and findingC, published here in this order, become siblings 2 and 3.
+	findingB, err := app.Store.CreateFinding(context.Background(), tenant.EngagementID, store.FindingInput{
+		AssetID: mustSeedAssetID(t, app, tenant.EngagementID), Title: "Achado B do meio",
+		Class: domain.FindingClassVulnerability, Severity: domain.SeverityMedium,
+		ExecutiveSummary: "Resumo B.", TechnicalDescription: "Descrição técnica B.", Recommendation: "Recomendação B.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding B: %v", err)
+	}
+	if _, err := app.Store.Publish(context.Background(), tenant.EngagementID, findingB.ID, "", nil); err != nil {
+		t.Fatalf("Publish B: %v", err)
+	}
+	findingC, err := app.Store.CreateFinding(context.Background(), tenant.EngagementID, store.FindingInput{
+		AssetID: findingB.AssetID, Title: "Achado C do fim",
+		Class: domain.FindingClassVulnerability, Severity: domain.SeverityLow,
+		ExecutiveSummary: "Resumo C.", TechnicalDescription: "Descrição técnica C.", Recommendation: "Recomendação C.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding C: %v", err)
+	}
+	if _, err := app.Store.Publish(context.Background(), tenant.EngagementID, findingC.ID, "", nil); err != nil {
+		t.Fatalf("Publish C: %v", err)
+	}
+
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, tenant.Email, tenant.Password)
+
+	var positionAtB string
+	var prevDisabledAtA, nextDisabledAtC bool
+	var titleAfterPrevFromB, titleAfterNextFromB string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingB.ID),
+		chromedp.WaitVisible(`.peart-finding-nav`, chromedp.ByQuery),
+		chromedp.Text(`.peart-finding-nav-position`, &positionAtB, chromedp.ByQuery),
+		chromedp.Click(`.peart-finding-nav-prev`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-finding-header`, chromedp.ByQuery),
+		chromedp.Text(`.peart-finding-header h2`, &titleAfterPrevFromB, chromedp.ByQuery),
+		// Sibling 1 of 3: Previous must now be disabled, there is nothing before it.
+		chromedp.WaitVisible(`.peart-finding-nav`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-finding-nav-prev").disabled`, &prevDisabledAtA),
+
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingB.ID),
+		chromedp.WaitVisible(`.peart-finding-nav`, chromedp.ByQuery),
+		chromedp.Click(`.peart-finding-nav-next`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-finding-header`, chromedp.ByQuery),
+		chromedp.Text(`.peart-finding-header h2`, &titleAfterNextFromB, chromedp.ByQuery),
+		// Sibling 3 of 3: Next must now be disabled, there is nothing after it.
+		chromedp.WaitVisible(`.peart-finding-nav`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-finding-nav-next").disabled`, &nextDisabledAtC),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(positionAtB, "2") || !strings.Contains(positionAtB, "3") {
+		t.Errorf("position text at the middle finding = %q, want it to name 2 and 3", positionAtB)
+	}
+	if !strings.Contains(titleAfterPrevFromB, "Injeção de SQL no formulário de login") {
+		t.Errorf("title after clicking Previous from B = %q, want the seeded first finding's own title", titleAfterPrevFromB)
+	}
+	if !prevDisabledAtA {
+		t.Error("Previous is not disabled at the first finding")
+	}
+	if !strings.Contains(titleAfterNextFromB, "Achado C do fim") {
+		t.Errorf("title after clicking Next from B = %q, want %q", titleAfterNextFromB, "Achado C do fim")
+	}
+	if !nextDisabledAtC {
+		t.Error("Next is not disabled at the last finding")
+	}
+	watcher.Assert(t)
+}
+
+// mustSeedAssetID reuses the asset seed.go already created for tenant's own engagement, rather than
+// creating a second one this test would have to name and clean up itself.
+func mustSeedAssetID(t *testing.T, app *App, engagementID string) string {
+	t.Helper()
+	assets, err := app.Store.ListAssets(context.Background(), engagementID)
+	if err != nil {
+		t.Fatalf("ListAssets: %v", err)
+	}
+	if len(assets) == 0 {
+		t.Fatalf("engagement %s has no seeded asset", engagementID)
+	}
+	return assets[0].ID
 }
 
 // TestFindingDetailNeverExposesInternalOnlyContent is CLAUDE.md invariant 6 and docs/ux-flows.md

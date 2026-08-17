@@ -264,6 +264,9 @@
   "findingDetail.evidenceHeading": "Evidence",
   "findingDetail.loadError": "Could not load the finding.",
   "findingDetail.loading": "Loading finding...",
+  "findingDetail.navNext": "Next",
+  "findingDetail.navPositionOf": "of",
+  "findingDetail.navPrevious": "Previous",
   "findingDetail.notFound": "Finding not found.",
   "findingDetail.retestHistoryHeading": "Retest history",
 

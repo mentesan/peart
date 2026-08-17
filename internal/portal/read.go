@@ -275,13 +275,13 @@ func effectiveSeverity(snap domain.FindingSnapshot) string {
 
 // PortalFindingSummary is api/openapi-portal.yaml's PortalFindingSummary schema.
 type PortalFindingSummary struct {
-	ID, DisplayID, AssetID, Title   string
-	Class, Severity                 string
-	SeverityAdjusted                *string
-	VerificationStatus, Disposition string
-	RemediationDueOn                *string
-	UnderRevision                   bool
-	PublishedAt                     string
+	ID, EngagementID, DisplayID, AssetID, Title string
+	Class, Severity                             string
+	SeverityAdjusted                            *string
+	VerificationStatus, Disposition             string
+	RemediationDueOn                            *string
+	UnderRevision                               bool
+	PublishedAt                                 string
 }
 
 // PortalMapping is api/openapi-portal.yaml's mapping entry of PortalFinding.mappings.
@@ -364,8 +364,8 @@ func (r *ReadService) ListFindings(
 	ctx context.Context, actor Actor, engagementID string, filter FindingFilter,
 ) ([]PortalFindingSummary, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT f.id, f.has_pending_changes, f.verification_status, f.disposition, f.remediation_due_on,
-		       fr.snapshot, fr.created_at`+
+		SELECT f.id, f.engagement_id, f.has_pending_changes, f.verification_status, f.disposition,
+		       f.remediation_due_on, fr.snapshot, fr.created_at`+
 		findingListJoin+` AND f.engagement_id = ? AND (? = '' OR f.verification_status = ?)
 		ORDER BY fr.created_at, f.id`,
 		actor.ClientID, engagementID, filter.VerificationStatus, filter.VerificationStatus)
@@ -403,21 +403,21 @@ func (r *ReadService) ListFindings(
 // findingRow is the shared scan target for ListFindings and GetFinding's own first query: both
 // start from the exact same published-only, client-scoped columns.
 type findingRow struct {
-	id, verificationStatus, disposition, snapshotJSON, publishedAt string
-	hasPendingChanges                                              bool
-	remediationDueOn                                               *string
+	id, engagementID, verificationStatus, disposition, snapshotJSON, publishedAt string
+	hasPendingChanges                                                            bool
+	remediationDueOn                                                             *string
 }
 
 func (row *findingRow) scan(s rowScanner) error {
 	return s.Scan(
-		&row.id, &row.hasPendingChanges, &row.verificationStatus, &row.disposition, &row.remediationDueOn,
-		&row.snapshotJSON, &row.publishedAt,
+		&row.id, &row.engagementID, &row.hasPendingChanges, &row.verificationStatus, &row.disposition,
+		&row.remediationDueOn, &row.snapshotJSON, &row.publishedAt,
 	)
 }
 
 func newPortalFindingSummary(row findingRow, snap domain.FindingSnapshot) PortalFindingSummary {
 	s := PortalFindingSummary{
-		ID: row.id, DisplayID: snap.DisplayID, AssetID: snap.AssetID, Title: snap.Title,
+		ID: row.id, EngagementID: row.engagementID, DisplayID: snap.DisplayID, AssetID: snap.AssetID, Title: snap.Title,
 		Class: string(snap.Class), Severity: string(snap.Severity),
 		VerificationStatus: row.verificationStatus, Disposition: row.disposition,
 		RemediationDueOn: row.remediationDueOn, UnderRevision: row.hasPendingChanges,
@@ -440,8 +440,9 @@ func newPortalFindingSummary(row findingRow, snap domain.FindingSnapshot) Portal
 // own minimum list names "acesso do cliente... a achado" directly.
 func (r *ReadService) GetFinding(ctx context.Context, actor Actor, findingID string) (PortalFinding, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT f.id, f.has_pending_changes, f.verification_status, f.disposition, f.disposition_reason,
-		       f.remediation_due_on, e.portal_profile_id, fr.number, fr.snapshot, fr.created_at`+
+		SELECT f.id, f.engagement_id, f.has_pending_changes, f.verification_status, f.disposition,
+		       f.disposition_reason, f.remediation_due_on, e.portal_profile_id, fr.number, fr.snapshot,
+		       fr.created_at`+
 		findingListJoin+` AND f.id = ?`,
 		actor.ClientID, findingID)
 
@@ -451,8 +452,8 @@ func (r *ReadService) GetFinding(ctx context.Context, actor Actor, findingID str
 		portalProfileID   sql.NullString
 		revisionNumber    int
 	)
-	err := row.Scan(&fr.id, &fr.hasPendingChanges, &fr.verificationStatus, &fr.disposition, &dispositionReason,
-		&fr.remediationDueOn, &portalProfileID, &revisionNumber, &fr.snapshotJSON, &fr.publishedAt)
+	err := row.Scan(&fr.id, &fr.engagementID, &fr.hasPendingChanges, &fr.verificationStatus, &fr.disposition,
+		&dispositionReason, &fr.remediationDueOn, &portalProfileID, &revisionNumber, &fr.snapshotJSON, &fr.publishedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			r.auditFindingAccess(ctx, actor, findingID, store.AuditResultDenied)

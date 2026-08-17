@@ -443,6 +443,7 @@ components:
       type: object
       properties:
         id: { type: string }
+        engagement_id: { type: string }
         display_id: { type: string, examples: ["2026-014-07"] }
         asset_id: { type: string }
         title: { type: string }

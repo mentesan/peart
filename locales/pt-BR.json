@@ -264,6 +264,9 @@
   "findingDetail.evidenceHeading": "Evidências",
   "findingDetail.loadError": "Falha ao carregar o achado.",
   "findingDetail.loading": "Carregando achado...",
+  "findingDetail.navNext": "Próximo",
+  "findingDetail.navPositionOf": "de",
+  "findingDetail.navPrevious": "Anterior",
   "findingDetail.notFound": "Achado não encontrado.",
   "findingDetail.retestHistoryHeading": "Histórico de retestes",
 

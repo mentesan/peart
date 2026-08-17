@@ -140,6 +140,7 @@ type portalRetestResponse struct {
 
 type portalFindingSummaryResponse struct {
 	ID                 string  `json:"id"`
+	EngagementID       string  `json:"engagement_id"`
 	DisplayID          string  `json:"display_id"`
 	AssetID            string  `json:"asset_id"`
 	Title              string  `json:"title"`

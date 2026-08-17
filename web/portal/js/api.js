@@ -295,6 +295,7 @@ export async function collectAllPages(pager) {
 /**
  * @typedef {Object} PortalFindingSummary
  * @property {string} id
+ * @property {string} engagement_id
  * @property {string} display_id
  * @property {string} asset_id
  * @property {string} title

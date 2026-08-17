@@ -295,6 +295,9 @@ func TestListFindingsOnlyPublished(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("got %d findings, want 1 (the draft must not appear)", len(got))
 	}
+	if got[0].EngagementID != e.ID {
+		t.Errorf("EngagementID = %q, want %q -- the finding-navigation feature reads this to fetch siblings", got[0].EngagementID, e.ID)
+	}
 }
 
 func TestListFindingsScopedToClientReturnsEmpty(t *testing.T) {

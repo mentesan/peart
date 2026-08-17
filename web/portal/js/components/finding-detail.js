@@ -18,6 +18,10 @@ export class PeartFindingDetail extends BaseElement {
   static properties = {
     _state: { state: true },
     _finding: { state: true },
+    _siblingIndex: { state: true },
+    _siblingCount: { state: true },
+    _prevId: { state: true },
+    _nextId: { state: true },
   };
 
   constructor() {
@@ -26,6 +30,17 @@ export class PeartFindingDetail extends BaseElement {
     this._state = "loading";
     /** @type {import("/js/api.js").PortalFinding | null} */
     this._finding = null;
+    // Position among every published finding of the same engagement, in the same order the
+    // engagement's own findings table lists them (publication order) -- reported directly, the
+    // browser's own back/forward being the only way to move between findings until now. A missing
+    // sibling list (the fetch failed, or this finding is not in it for some reason) just means no
+    // nav renders; it is never worth blocking the finding detail itself over.
+    this._siblingIndex = -1;
+    this._siblingCount = 0;
+    /** @type {string|null} */
+    this._prevId = null;
+    /** @type {string|null} */
+    this._nextId = null;
   }
 
   get _findingId() {
@@ -47,7 +62,57 @@ export class PeartFindingDetail extends BaseElement {
       this._state = "loaded";
     } catch (err) {
       this._state = err instanceof api.ApiError && err.status === 404 ? "not-found" : "error";
+      return;
     }
+    this._loadSiblingNav();
+  }
+
+  /** Best-effort: a failure here never changes _state, since the finding itself already loaded
+   * fine -- Previous/Next is a convenience on top of it, not a prerequisite for it. */
+  async _loadSiblingNav() {
+    try {
+      const siblings = await api.collectAllPages(api.listFindings(/** @type {import("/js/api.js").PortalFinding} */ (this._finding).engagement_id));
+      const index = siblings.findIndex((s) => s.id === this._findingId);
+      if (index === -1) return;
+      this._siblingIndex = index;
+      this._siblingCount = siblings.length;
+      this._prevId = index > 0 ? siblings[index - 1].id : null;
+      this._nextId = index < siblings.length - 1 ? siblings[index + 1].id : null;
+    } catch {
+      // Left at the constructor's own defaults (no nav rendered): see this method's own doc comment.
+    }
+  }
+
+  /** @param {string} id */
+  _navigateTo(id) {
+    window.location.href = `/finding.html?id=${encodeURIComponent(id)}`;
+  }
+
+  _renderSiblingNav() {
+    if (this._siblingIndex === -1) return "";
+    return html`
+      <div class="peart-finding-nav">
+        <button
+          type="button"
+          class="peart-finding-nav-prev"
+          ?disabled=${!this._prevId}
+          @click=${() => this._prevId && this._navigateTo(this._prevId)}
+        >
+          ← ${this.t("findingDetail.navPrevious")}
+        </button>
+        <span class="peart-finding-nav-position">
+          ${this._siblingIndex + 1} ${this.t("findingDetail.navPositionOf")} ${this._siblingCount}
+        </span>
+        <button
+          type="button"
+          class="peart-finding-nav-next"
+          ?disabled=${!this._nextId}
+          @click=${() => this._nextId && this._navigateTo(this._nextId)}
+        >
+          ${this.t("findingDetail.navNext")} →
+        </button>
+      </div>
+    `;
   }
 
   render() {
@@ -67,6 +132,7 @@ export class PeartFindingDetail extends BaseElement {
     const verifications = verificationLabels();
     const dispositions = dispositionLabels();
     return html`
+      ${this._renderSiblingNav()}
       <div class="peart-finding-header">
         <h2>${f.display_id} — ${f.title}</h2>
         <span class="peart-severity-badge peart-severity-badge--${severity}">

@@ -253,6 +253,43 @@
 
 /* Finding detail (step 4). */
 
+/* Previous/Next between findings of the same engagement, reported directly as missing (only the
+   browser's own back/forward moved between them before this): centered, above the title, sized to
+   fit inside the vertical space .peart-finding-header's own <h2> already left above itself (a
+   browser default margin, reclaimed by peart-finding-header h2 below) rather than adding a new
+   band of its own -- "sem aumentar o espaço já existente" taken literally. */
+.peart-finding-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.peart-finding-nav button {
+  background: none;
+  border: none;
+  color: var(--color-brand);
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.peart-finding-nav button:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.peart-finding-nav button:not(:disabled):hover,
+.peart-finding-nav button:not(:disabled):focus-visible {
+  text-decoration: underline;
+}
+
+.peart-finding-nav-position {
+  color: var(--color-text-muted);
+}
+
 .peart-finding-header {
   display: flex;
   flex-wrap: wrap;
@@ -260,6 +297,10 @@
   justify-content: space-between;
   gap: var(--space-4);
   margin-bottom: var(--space-4);
+}
+
+.peart-finding-header h2 {
+  margin-top: 0;
 }
 
 .peart-finding-content {
