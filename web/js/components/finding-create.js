@@ -20,6 +20,7 @@ import {
 import "./evidence-annotator.js";
 import "./finding-editor.js";
 import "./finding-publish.js";
+import "./library-item-dialog.js";
 
 /**
  * PeartFindingCreate is task 11.1's own "criar um achado pela interface": POST
@@ -512,6 +513,13 @@ export class PeartFindingCreate extends BaseElement {
         <h3>${this.t("findingCreate.heading")}</h3>
         ${this._error ? html`<p class="peart-setup-error">${this._error}</p>` : ""}
         ${this._showAssetForm && this._assets.length === 0 ? this._renderAssetForm() : this._renderFindingForm()}
+        <!-- Not nested inside _renderFindingForm's own <form>: peart-library-item-dialog.js carries
+             its own <form>, and HTML forbids a <form> descendant of another <form> -- the browser's
+             own parser silently breaks whichever one loses, which is exactly what made
+             ".peart-finding-create form button[type='submit']" (finding_create_test.go's own
+             selector, matching the FIRST submit button in document order) click this dialog's own
+             "Create item" button instead of the real asset/finding form submit further down. -->
+        <peart-library-item-dialog></peart-library-item-dialog>
       </div>
     `;
   }
@@ -524,6 +532,28 @@ export class PeartFindingCreate extends BaseElement {
   /** @param {import("../api.js").LibraryItem} item @param {string} selectedId */
   _renderLibraryItemOption(item, selectedId) {
     return html`<option value=${item.id} ?selected=${item.id === selectedId}>${item.title}</option>`;
+  }
+
+  /** Opens peart-library-item-dialog.js's own dialog, pre-filled from whatever is currently typed
+   * into this pre-submit form -- title/class/severity plus the same content fields
+   * library-item-dialog.js's own `open` doc comment names, mapped from this element's own separate
+   * state (`_title`/`_findingClass`/`_severity`/`_content`) into that dialog's shared prefill shape.
+   * Nothing here waits for _ensureDraftFinding: adding to the library is independent of whether this
+   * finding itself is ever actually created, exactly the guarantee reported directly ("mesmo que o
+   * achado sendo criado seja cancelado ou alterado, deve funcionar a adição do item à biblioteca"). */
+  _openLibraryItemDialog() {
+    /** @type {import("./library-item-dialog.js").PeartLibraryItemDialog | null} */
+    const dialog = this.querySelector("peart-library-item-dialog");
+    dialog?.open({
+      title: this._title,
+      class: this._findingClass,
+      severity: this._severity,
+      executive_summary: this._content.executive_summary,
+      technical_description: this._content.technical_description,
+      recommendation: this._content.recommendation,
+      defense_note: this._content.defense_note,
+      exploitation_steps: this._content.exploitation_steps,
+    });
   }
 
   /** Mirrors finding-editor.js's own _openCvssDialog/_closeCvssDialog -- see that method's own doc
@@ -926,6 +956,12 @@ export class PeartFindingCreate extends BaseElement {
                 </select>
                 ${this._draftFindingId ? html`<p class="peart-field-hint">${this.t("findingCreate.libraryItemLockedHint")}</p>` : ""}
               </div>
+              <button
+                type="button" class="peart-button peart-button--secondary peart-library-item-add-button"
+                @click=${this._openLibraryItemDialog}
+              >
+                ${this.t("library.addFromFindingButton")}
+              </button>
               ${this._testCases.length > 0
                 ? html`
                     <div class="peart-field">

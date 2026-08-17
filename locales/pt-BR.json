@@ -308,6 +308,9 @@
   "findingsList.showRecentOnlyLink": "Recentes",
   "findingsList.stateLabel": "Estado",
 
+  "library.addFromFindingButton": "Adicionar à biblioteca",
+  "library.addFromFindingHeading": "Novo item de biblioteca (a partir deste achado)",
+  "library.addFromFindingSuccess": "Adicionado à biblioteca.",
   "library.createButton": "Criar item",
   "library.createHeading": "Novo item de biblioteca",
   "library.editButton": "Editar",

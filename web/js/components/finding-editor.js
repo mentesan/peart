@@ -19,6 +19,7 @@ import {
 import { renderFindingContentSections, renderFindingPentesterOnlySection } from "./finding-content-preview.js";
 import "./severity-badge.js";
 import "./list-state.js";
+import "./library-item-dialog.js";
 
 // LOCK_RENEWAL_INTERVAL_MS must stay comfortably under internal/httpapi/lock.go's findingLockTTL
 // (15 minutes): a third of it gives two missed renewals of margin before the server would ever
@@ -494,7 +495,24 @@ export class PeartFindingEditor extends BaseElement {
     if (this._status === "error") {
       return html`<peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>`;
     }
-    return this._editing ? this._renderEditor() : this._renderReadOnly();
+    // The dialog is hoisted above the editing/read-only fork, not rendered inside each branch
+    // separately, so toggling between them (Editar/Concluir edição) never remounts it -- a single
+    // instance shared by _openLibraryItemDialog regardless of which branch's own button opened it.
+    return html`${this._editing ? this._renderEditor() : this._renderReadOnly()}<peart-library-item-dialog></peart-library-item-dialog>`;
+  }
+
+  /** Opens peart-library-item-dialog.js's own dialog, pre-filled from whichever of this element's
+   * two field sources is currently authoritative: this._form while editing (so a pentester who
+   * changed the technical description five minutes ago and never saved yet still gets THAT text in
+   * the library item, not the last-saved one), this._finding otherwise. Both already use exactly the
+   * field names LibraryItemInput does, so no per-mode mapping is needed the way finding-create.js's
+   * own version of this method needs one. Reported directly ("criar um item de biblioteca à partir
+   * de um achado em qualquer estado, inclusive que esteja sendo editado"), this is the "sendo
+   * editado" half; _renderReadOnly's own button covers the other. */
+  _openLibraryItemDialog() {
+    /** @type {import("./library-item-dialog.js").PeartLibraryItemDialog | null} */
+    const dialog = this.querySelector("peart-library-item-dialog");
+    dialog?.open(this._editing ? this._form : this._finding);
   }
 
   /** The badge strip .peart-finding-header shows in both modes: read-only reads straight off
@@ -563,6 +581,9 @@ export class PeartFindingEditor extends BaseElement {
 
       <button type="button" class="peart-button peart-button--primary peart-finding-edit" @click=${this._startEditing}>
         ${this.t("common.edit")}
+      </button>
+      <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>
+        ${this.t("library.addFromFindingButton")}
       </button>
       ${f.publication_state === "draft"
         ? html`
@@ -657,6 +678,9 @@ export class PeartFindingEditor extends BaseElement {
         </button>
         <button type="button" class="peart-button peart-button--secondary peart-finding-stop-editing" @click=${this._stopEditing}>
           ${this.t("findingEditor.finishEditing")}
+        </button>
+        <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>
+          ${this.t("library.addFromFindingButton")}
         </button>
         ${this._finding.publication_state === "draft"
           ? html`

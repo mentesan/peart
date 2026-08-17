@@ -527,6 +527,18 @@
   min-width: 11rem;
 }
 
+/* "encolher um pouco o dropdown 'Achado em branco'" -- makes room for
+   .peart-library-item-add-button right beside it in the same row, since a library item's own
+   title (unlike Ativo's) is rarely the thing worth reading in full at a glance here. */
+.peart-finding-meta-row select[name="library_item_id"] {
+  max-width: 10rem;
+}
+
+.peart-finding-meta-row .peart-library-item-add-button {
+  flex: 0 0 auto;
+  align-self: flex-end;
+}
+
 .peart-finding-meta-row input[type="number"]::-webkit-inner-spin-button,
 .peart-finding-meta-row input[type="number"]::-webkit-outer-spin-button,
 .peart-cvss-dialog input[type="number"]::-webkit-inner-spin-button,
@@ -614,6 +626,36 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   word-break: break-all;
+}
+
+/* peart-library-item-dialog.js's own dialog: same native <dialog> sizing/backdrop as
+   .peart-cvss-dialog above, kept as its own rule rather than sharing a class -- the two dialogs
+   belong to unrelated features and have no other reason to stay visually identical if one changes
+   later. */
+.peart-library-item-dialog {
+  width: min(36rem, 92vw);
+  max-height: 85vh;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.peart-library-item-dialog::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.peart-library-item-dialog h3 {
+  margin: 0 0 var(--space-3);
+}
+
+.peart-library-item-dialog-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.peart-library-item-dialog-success {
+  color: var(--color-brand);
+  font-weight: 600;
 }
 
 /* A toggle link (picker <-> free text) next to a field label needs to read as secondary to the
