@@ -123,6 +123,7 @@ export class PeartFindingCreate extends BaseElement {
     _error: { state: true },
     _draftFindingId: { state: true },
     _draftCreating: { state: true },
+    _evidenceCollapsed: { state: true },
     _pasteUploading: { state: true },
     _pasteError: { state: true },
     _deletingDraft: { state: true },
@@ -178,6 +179,9 @@ export class PeartFindingCreate extends BaseElement {
     /** @type {Promise<string> | null} not a reactive property: this is bookkeeping for
      * _ensureDraftFinding's own de-duplication, never read by render(). */
     this._draftCreatingPromise = null;
+    // Collapsed by default, matching evidence-annotator.js's own writable-mount default before this
+    // element took over owning it -- see this element's own _renderEvidenceToggleAndPaste doc comment.
+    this._evidenceCollapsed = true;
     this._pasteUploading = false;
     this._pasteError = "";
     this._deletingDraft = false;
@@ -318,6 +322,7 @@ export class PeartFindingCreate extends BaseElement {
     this._libraryItemId = "";
     this._originTestCaseId = "";
     this._draftFindingId = "";
+    this._evidenceCollapsed = true;
     this._error = "";
   }
 
@@ -412,13 +417,23 @@ export class PeartFindingCreate extends BaseElement {
     this._cvssScore = calculateCvssV31Score(this._cvssDraft) ?? "";
   }
 
-  /** Mirrors evidence-annotator.js's own _handlePaste, with one difference: this runs before any
-   * finding-id exists, so the first image ever pasted here also has to create the finding it will
-   * attach to. Once _ensureDraftFinding resolves, render() switches to the real
-   * <peart-evidence-annotator>, which lists this same upload back (GET /findings/{id}/evidence) the
-   * moment it mounts -- nothing here duplicates that list itself.
+  /** The action row's own single paste target, before or after a draft finding exists: with no
+   * draft yet, the first image ever pasted here also has to create the finding it will attach to
+   * (_ensureDraftFinding), then uploads directly since peart-evidence-annotator has not mounted yet
+   * to do it instead. _ensureDraftFinding setting _draftFindingId is what makes that element mount
+   * for the very first time (_renderEvidenceAnnotator's own condition), on the SAME render pass this
+   * function is still paused inside its own `await api.uploadEvidence(...)` line for -- its first
+   * _load() fires immediately on mount and reliably beats that upload to the server, finding nothing
+   * yet. reload() afterward is what makes it actually pick up what it missed; without it the item
+   * would stay invisible here until a full page reload happened to call _load() again with the
+   * upload already long done. With a draft already there, none of this applies: the element mounted
+   * and loaded a while ago, so this forwards straight to its own public uploadFile instead (its own
+   * doc comment explains why paste zones are the host's job now), which updates its _items directly
+   * with no fetch to race. Either way, a successful paste always reveals the evidence area, even
+   * from collapsed: the pentester acted on this specific screenshot moments ago, so hiding the
+   * result of their own action would be surprising regardless of the section's resting state.
    * @param {ClipboardEvent} event */
-  async _handlePrePaste(event) {
+  async _handlePaste(event) {
     const items = event.clipboardData ? Array.from(event.clipboardData.items) : [];
     const imageItem = items.find((item) => item.type.startsWith("image/"));
     if (!imageItem) return;
@@ -429,9 +444,19 @@ export class PeartFindingCreate extends BaseElement {
     this._pasteUploading = true;
     this._pasteError = "";
     try {
-      const findingId = await this._ensureDraftFinding();
-      if (!findingId) return;
-      await api.uploadEvidence(findingId, file);
+      if (this._draftFindingId) {
+        /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
+        const annotator = this.querySelector("peart-evidence-annotator");
+        await annotator?.uploadFile(file);
+      } else {
+        const findingId = await this._ensureDraftFinding();
+        if (!findingId) return;
+        await api.uploadEvidence(findingId, file);
+        await this.updateComplete;
+        /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
+        (this.querySelector("peart-evidence-annotator"))?.reload();
+      }
+      this._evidenceCollapsed = false;
     } catch (err) {
       this._pasteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -479,6 +504,7 @@ export class PeartFindingCreate extends BaseElement {
       this._showExtraFieldsTier2 = null;
       this._libraryItemId = "";
       this._originTestCaseId = "";
+      this._evidenceCollapsed = true;
     } catch (err) {
       this._deleteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -864,6 +890,7 @@ export class PeartFindingCreate extends BaseElement {
                 @mouseup=${(/** @type {MouseEvent} */ e) => rememberTextareaSizeOnResize(e, "recommendation")}
               ></textarea>
             </label>
+            ${this._renderEvidenceAnnotator()}
           </div>
           <div class="peart-primary-col">
             <label class="peart-field peart-primary-techdesc">
@@ -968,7 +995,6 @@ export class PeartFindingCreate extends BaseElement {
             </div>
           </div>
         </div>
-        <div class="peart-field--wide">${this._renderEvidenceArea()}</div>
         ${this._renderExtraFieldsContent()}
         <div class="peart-field--wide peart-finding-create-actions">
           <div class="peart-finding-create-actions-left">
@@ -991,6 +1017,7 @@ export class PeartFindingCreate extends BaseElement {
                 : ""}
             </div>
           </div>
+          <div class="peart-finding-create-actions-evidence">${this._renderEvidenceToggleAndPaste()}</div>
           <div class="peart-field peart-new-asset-field">
             <label for="finding-new-asset-name">${this.t("findingCreate.newAssetButton")}</label>
             <input
@@ -1015,18 +1042,36 @@ export class PeartFindingCreate extends BaseElement {
     `;
   }
 
-  /** Before a draft finding exists, a paste zone identical in shape to evidence-annotator.js's own
-   * (same class, tabindex, @paste) but with nowhere yet to upload to except through
-   * _ensureDraftFinding; once one exists, the real component takes over, undo stack and all. */
-  _renderEvidenceArea() {
-    if (this._draftFindingId) {
-      return html`<peart-evidence-annotator finding-id=${this._draftFindingId}></peart-evidence-annotator>`;
-    }
+  /** Mounted right below Recommendation (reported directly), not in its own full-width block
+   * anywhere else: nothing renders here at all before a draft finding exists, since
+   * peart-evidence-annotator has nothing yet to load or show -- the compact toggle and paste zone in
+   * the action row (_renderEvidenceToggleAndPaste) work with or without a draft already, this does
+   * not. `?collapsed` is this element's own state, not evidence-annotator's: see that element's own
+   * class-level doc comment for why a writable mount now controls that from outside. */
+  _renderEvidenceAnnotator() {
+    if (!this._draftFindingId) return "";
+    return html`<peart-evidence-annotator finding-id=${this._draftFindingId} ?collapsed=${this._evidenceCollapsed}></peart-evidence-annotator>`;
+  }
+
+  /** The show/hide toggle and the paste zone, compact, for the action row: reported directly as too
+   * large in its own former full-width spot. Works identically before or after a draft finding
+   * exists -- _handlePaste below branches on that the same way _ensureDraftFinding's other callers
+   * already do -- so this single control is always present, never swapped for a lookalike the way
+   * the evidence area itself used to be. */
+  _renderEvidenceToggleAndPaste() {
     return html`
+      <button
+        type="button"
+        class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
+        aria-expanded=${!this._evidenceCollapsed}
+        @click=${() => { this._evidenceCollapsed = !this._evidenceCollapsed; }}
+      >
+        ${this._evidenceCollapsed ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
+      </button>
       <div
         class="peart-evidence-paste-zone"
         tabindex="0"
-        @paste=${this._handlePrePaste}
+        @paste=${this._handlePaste}
       >
         ${this._pasteUploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
       </div>

@@ -124,6 +124,9 @@ export class PeartFindingEditor extends BaseElement {
     _originTestCase: { state: true },
     _deleting: { state: true },
     _deleteError: { state: true },
+    _evidenceCollapsed: { state: true },
+    _evidencePasteUploading: { state: true },
+    _evidencePasteError: { state: true },
   };
 
   constructor() {
@@ -177,6 +180,12 @@ export class PeartFindingEditor extends BaseElement {
     this._originTestCase = null;
     this._deleting = false;
     this._deleteError = "";
+    // Collapsed by default, matching evidence-annotator.js's own writable-mount default before this
+    // element took over rendering its toggle and paste zone -- see _renderEvidenceToggleAndPaste's
+    // own doc comment for why this element, not that one, owns it now.
+    this._evidenceCollapsed = true;
+    this._evidencePasteUploading = false;
+    this._evidencePasteError = "";
   }
 
   async connectedCallback() {
@@ -202,6 +211,81 @@ export class PeartFindingEditor extends BaseElement {
     if (this._onPublished) {
       document.removeEventListener("peart-published", this._onPublished);
     }
+  }
+
+  /** Pushes _evidenceCollapsed to whichever <peart-evidence-annotator> currently matches this
+   * element's own findingId, every render: that sibling can mount after this element does (document
+   * order in finding.html), or not exist yet at all the first few renders, so a one-time push in
+   * connectedCallback would miss it -- this keeps retrying for free on every update instead. Cheap
+   * and idempotent when nothing changed. */
+  updated() {
+    const annotator = this._findEvidenceAnnotator();
+    if (annotator) annotator.collapsed = this._evidenceCollapsed;
+  }
+
+  /** Reaches the sibling <peart-evidence-annotator> that finding.html (or findings-list.js's own
+   * inline edit row) mounts alongside this element -- never a child of it, so this.querySelector
+   * (the pattern _openLibraryItemDialog uses for a real child) cannot reach it. Matched by findingId
+   * rather than a fixed DOM position: findings-list.js can have more than one row's own pair mounted
+   * at once, each sharing the same finding-id between its own <peart-finding-editor> and
+   * <peart-evidence-annotator>, so a bare document.querySelector would risk grabbing a different
+   * row's own instance. @returns {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
+  _findEvidenceAnnotator() {
+    for (const el of document.querySelectorAll("peart-evidence-annotator")) {
+      if (/** @type {any} */ (el).findingId === this.findingId) {
+        return /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator} */ (el);
+      }
+    }
+    return null;
+  }
+
+  /** @param {ClipboardEvent} event */
+  async _handleEvidencePaste(event) {
+    const items = event.clipboardData ? Array.from(event.clipboardData.items) : [];
+    const imageItem = items.find((item) => item.type.startsWith("image/"));
+    if (!imageItem) return;
+    event.preventDefault();
+    const file = imageItem.getAsFile();
+    if (!file) return;
+    const annotator = this._findEvidenceAnnotator();
+    if (!annotator) return;
+
+    this._evidencePasteUploading = true;
+    this._evidencePasteError = "";
+    try {
+      await annotator.uploadFile(file);
+      // A successful paste always reveals the evidence area, even from collapsed: the pentester
+      // acted on this specific screenshot moments ago, so hiding the result of their own action
+      // would be surprising regardless of the section's resting state.
+      this._evidenceCollapsed = false;
+    } catch (err) {
+      this._evidencePasteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._evidencePasteUploading = false;
+    }
+  }
+
+  /** The show/hide toggle and paste zone, compact, for this element's own actions row -- reported
+   * directly: "Mostrar evidências" belongs beside "Excluir," with the paste zone filling the rest of
+   * that same row. evidence-annotator.js no longer renders either for a writable mount (see that
+   * element's own class-level doc comment); this element owns them now, and reaches the actual
+   * <peart-evidence-annotator> sibling through _findEvidenceAnnotator to act on a paste and to keep
+   * its own collapsed state in sync (updated(), above). */
+  _renderEvidenceToggleAndPaste() {
+    return html`
+      <button
+        type="button"
+        class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
+        aria-expanded=${!this._evidenceCollapsed}
+        @click=${() => { this._evidenceCollapsed = !this._evidenceCollapsed; }}
+      >
+        ${this._evidenceCollapsed ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
+      </button>
+      <div class="peart-evidence-paste-zone" tabindex="0" @paste=${this._handleEvidencePaste}>
+        ${this._evidencePasteUploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
+      </div>
+      ${this._evidencePasteError ? html`<p class="peart-field-error">${this._evidencePasteError}</p>` : ""}
+    `;
   }
 
   async _load() {
@@ -593,22 +677,25 @@ export class PeartFindingEditor extends BaseElement {
       ${this._errorMessage ? html`<p class="peart-finding-lock-conflict">${this._errorMessage}</p>` : ""}
       ${this._deleteError ? html`<p class="peart-finding-lock-conflict">${this._deleteError}</p>` : ""}
 
-      <button type="button" class="peart-button peart-button--primary peart-finding-edit" @click=${this._startEditing}>
-        ${this.t("common.edit")}
-      </button>
-      <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>
-        ${this.t("library.addFromFindingButton")}
-      </button>
-      ${f.publication_state === "draft"
-        ? html`
-            <button
-              type="button" class="peart-button peart-button--danger peart-finding-delete"
-              ?disabled=${this._deleting} @click=${this._delete}
-            >
-              ${this.t("findingEditor.deleteButton")}
-            </button>
-          `
-        : ""}
+      <div class="peart-finding-actions">
+        <button type="button" class="peart-button peart-button--primary peart-finding-edit" @click=${this._startEditing}>
+          ${this.t("common.edit")}
+        </button>
+        <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>
+          ${this.t("library.addFromFindingButton")}
+        </button>
+        ${f.publication_state === "draft"
+          ? html`
+              <button
+                type="button" class="peart-button peart-button--danger peart-finding-delete"
+                ?disabled=${this._deleting} @click=${this._delete}
+              >
+                ${this.t("findingEditor.deleteButton")}
+              </button>
+            `
+          : ""}
+        ${this._renderEvidenceToggleAndPaste()}
+      </div>
 
       <div class="peart-finding-preview">${renderFindingContentSections(f)}</div>
       ${renderFindingPentesterOnlySection(f)}
@@ -712,6 +799,7 @@ export class PeartFindingEditor extends BaseElement {
               </button>
             `
           : ""}
+        ${this._renderEvidenceToggleAndPaste()}
       </div>
     `;
   }

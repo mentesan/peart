@@ -786,6 +786,19 @@
   gap: var(--space-4);
 }
 
+/* Reported directly: the paste zone belongs "entre o botão 'Cancelar e apagar tudo' e o 'Novo
+   ativo', ocupando o espaço horizontal vago entre eles" -- the third child this row's own
+   space-between naturally leaves in the middle. flex: 1 1 auto is what makes it grow into that gap
+   instead of just sitting at its own intrinsic width inside it; the buttons block and the New asset
+   field stay their own natural sizes on either side, unmodified. */
+.peart-finding-create-actions-evidence {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* Fase 22's own follow-up: "trazer o botão Criar achado ao lado do botão 'Campos extra'" -- the
    toggle (finding-create.js's own _renderExtraFieldsToggleButtons doc comment explains why its own
    revealed fields stay put while just the buttons move here) now shares this row with Create
@@ -997,15 +1010,18 @@
   margin-bottom: var(--space-2);
 }
 
-/* Reported directly as too large for what it does: beside the Hide/Show button now, roughly its own
-   width, rather than a full-width banner of its own above everything else. The dashed border is
-   what still marks it as a drop target at this size -- the text alone, this small, would not. */
+/* Reported directly as too large for what it does: compact now, living in whichever host row asked
+   for it (finding-create.js's own action row; finding-editor.js's own Save/Delete row) rather than a
+   full-width banner above everything else. flex: 1 1 auto is what fills that row's own vacant space
+   without growing the row's total width -- the host, not this rule, decides how much room the row
+   has to begin with. The dashed border is what still marks it as a drop target at this size -- the
+   text alone, this small, would not. */
 .peart-evidence-paste-zone {
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
-  width: 11rem;
+  flex: 1 1 auto;
+  min-width: 8rem;
   padding: var(--space-2) var(--space-3);
   text-align: center;
   font-size: var(--font-size-sm);

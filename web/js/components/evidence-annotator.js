@@ -64,28 +64,32 @@ function toolLabels() {
  * clicking or dragging on the canvas inert instead of starting a shape, since mousemove/mouseup only
  * ever act on a drag _onCanvasMouseDown itself started.
  *
- * Collapsed by default in every writable mount, reported directly as clutter on an otherwise plain
- * finding page (superseding task 16.6's original "visible by default"): the paste zone itself is the
- * one part that never collapses, since pasting -- including the very first paste on a brand new
- * finding, before anything else has been touched -- has to stay possible with zero clicks first, and
- * a successful paste always reveals whatever it just attached regardless of the resting state
- * (_handlePaste's own `this._hidden = false`). readonly mode is the one exception to the new default,
- * unchanged from before: the findings-list.js "Expand" preview already is the deliberate "show me the
- * evidence" action, so collapsing it again on top would just be a second click for the same intent.
+ * Reported directly, twice: the paste zone and the show/hide toggle used to render as this
+ * element's own full-width block above everything else, which was both too large and never in the
+ * exact spot either host page actually wanted them (finding-create.js's own action row;
+ * finding-editor.js's own Save/Finish editing/Delete row). Both are now the writable host's own
+ * responsibility to render, wherever it wants, wired to this element's public uploadFile(file) and
+ * its `collapsed` property -- see those members' own doc comments. readonly mode is the one
+ * exception: nobody hosts a paste zone for it at all (readonly never accepts new evidence), so it
+ * keeps a small self-rendered toggle here, exactly as before, for the findings-list.js "Expand"
+ * preview.
  *
  * @element peart-evidence-annotator
  * @attr {string} finding-id
  * @attr {boolean} readonly
+ * @attr {boolean} collapsed
  */
 export class PeartEvidenceAnnotator extends BaseElement {
   static properties = {
     findingId: { type: String, attribute: "finding-id" },
     readonly: { type: Boolean },
+    // Host-controlled for a writable mount (finding-create.js, finding-editor.js), which renders its
+    // own toggle button and passes this down; self-controlled for a readonly mount, which has no host
+    // to do that for it -- see this element's own doc comment and _renderReadonlyToggle.
+    collapsed: { type: Boolean },
     _status: { state: true },
     _errorMessage: { state: true },
     _items: { state: true },
-    _uploading: { state: true },
-    _hidden: { state: true },
     _layout: { state: true },
     _selectedId: { state: true },
     _zoom: { state: true },
@@ -102,14 +106,11 @@ export class PeartEvidenceAnnotator extends BaseElement {
     super();
     this.findingId = "";
     this.readonly = false;
+    this.collapsed = false;
     this._status = "loading";
     this._errorMessage = "";
     /** @type {Array<import("../api.js").Evidence>} */
     this._items = [];
-    this._uploading = false;
-    // Real value set in connectedCallback, once the readonly attribute (present in the initial
-    // markup, if at all) has actually applied -- see that method's own doc comment for why.
-    this._hidden = false;
     /** @type {"row"|"column"} */
     this._layout = "row";
     this._selectedId = "";
@@ -140,19 +141,22 @@ export class PeartEvidenceAnnotator extends BaseElement {
     if (!this.findingId) {
       this.findingId = new URLSearchParams(location.search).get("id") || "";
     }
-    // Collapsed by default in every writable mount (create and edit): opening a finding no longer
-    // shows a wall of evidence UI unasked for, reported directly as clutter. readonly mounts (the
-    // findings-list.js "Expand" report-style preview) are the one exception, kept exactly as before
-    // -- reaching that view is already the deliberate "show me the evidence" action, so collapsing
-    // it again on top would be a second click for the same intent. this.readonly is trustworthy
-    // here specifically because connectedCallback, unlike the constructor, runs after Lit has
-    // already applied any readonly attribute present in the initial markup.
-    this._hidden = !this.readonly;
     this._load();
   }
 
   updated() {
     this._redrawCanvas();
+  }
+
+  /** Public: lets a host that uploaded evidence some other way than uploadFile (finding-create.js's
+   * own pre-draft path, which has to call api.uploadEvidence directly since this element has not
+   * mounted yet at that point -- there is no draft finding id to give it) ask this element to pick
+   * up what it missed. Needed specifically because this element's own first _load(), fired the
+   * moment it mounts (the same render that made _draftFindingId truthy in the first place), races
+   * that still-in-flight upload and loses almost every time: nothing else ever re-fetches
+   * afterward, so without this call the item would stay invisible until a full page reload. */
+  reload() {
+    return this._load();
   }
 
   async _load() {
@@ -171,33 +175,20 @@ export class PeartEvidenceAnnotator extends BaseElement {
     }
   }
 
-  /** @param {ClipboardEvent} event */
-  async _handlePaste(event) {
-    const items = event.clipboardData ? Array.from(event.clipboardData.items) : [];
-    const imageItem = items.find((item) => item.type.startsWith("image/"));
-    if (!imageItem) return;
-    event.preventDefault();
-    const file = imageItem.getAsFile();
-    if (!file) return;
-
-    this._uploading = true;
-    this._errorMessage = "";
-    try {
-      const created = await api.uploadEvidence(this.findingId, file);
-      this._items = [...this._items, created];
-      // A paste always reveals whatever it just attached, even from the now-collapsed-by-default
-      // state: the pentester acted on this specific screenshot moments ago, so hiding the result of
-      // their own action would be surprising regardless of whatever the section's resting state is.
-      this._hidden = false;
-      // Task 16.6: a pasted screenshot opens straight into the canvas, the same as clicking
-      // "Annotate" would -- no reason to make the pentester take a second action on evidence they
-      // just placed on the clipboard specifically to attach and mark up.
-      if (created.kind === "image") this._selectEvidence(created);
-    } catch (err) {
-      this._errorMessage = api.apiErrorMessage(err, this.t("evidenceAnnotator.uploadError"));
-    } finally {
-      this._uploading = false;
-    }
+  /** Uploads file as a new evidence item and, if it is an image, opens it straight into the canvas
+   * (task 16.6: the same "no extra click" guarantee clicking "Annotate" gives, now here too) --
+   * public because the paste zone that used to call this internally now lives in the writable host's
+   * own template (finding-create.js's action row; finding-editor.js's Save/Delete row), which
+   * extracts the File from its own paste event and forwards it here directly. Throws on failure:
+   * uploading state and any error message are the host's own to show now, the same shift `collapsed`
+   * already made for visibility. Never called for a readonly mount -- readonly hosts no paste zone
+   * anywhere, so nothing ever has a File to forward.
+   * @param {File} file @returns {Promise<import("../api.js").Evidence>} */
+  async uploadFile(file) {
+    const created = await api.uploadEvidence(this.findingId, file);
+    this._items = [...this._items, created];
+    if (created.kind === "image") this._selectEvidence(created);
+    return created;
   }
 
   /** @param {import("../api.js").Evidence} item */
@@ -267,8 +258,12 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._tool = tool;
   }
 
-  _toggleHidden() {
-    this._hidden = !this._hidden;
+  /** readonly's own self-toggle: no host renders one for it, since a readonly mount never hosts a
+   * paste zone (there is nothing writable to build a host-owned toggle around). Writable mounts never
+   * call this -- their own host button sets `collapsed` directly instead, see this element's own doc
+   * comment. */
+  _toggleCollapsedReadonly() {
+    this.collapsed = !this.collapsed;
   }
 
   _toggleLayout() {
@@ -418,6 +413,23 @@ export class PeartEvidenceAnnotator extends BaseElement {
     ctx.fill();
   }
 
+  /** readonly's own self-contained show/hide, unchanged in behavior from before this element gave up
+   * owning it for writable mounts -- see this element's own class-level doc comment. */
+  _renderReadonlyToggle() {
+    return html`
+      <div class="peart-evidence-header">
+        <button
+          type="button"
+          class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
+          aria-expanded=${!this.collapsed}
+          @click=${this._toggleCollapsedReadonly}
+        >
+          ${this.collapsed ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
+        </button>
+      </div>
+    `;
+  }
+
   render() {
     if (this._status === "loading") {
       return html`<peart-list-state state="loading" message=${this.t("evidenceAnnotator.loading")}></peart-list-state>`;
@@ -426,46 +438,25 @@ export class PeartEvidenceAnnotator extends BaseElement {
       return html`<peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>`;
     }
     return html`
-      <div class="peart-evidence-header">
-        <button
-          type="button"
-          class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
-          aria-expanded=${!this._hidden}
-          @click=${this._toggleHidden}
-        >
-          ${this._hidden ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
-        </button>
-        ${this.readonly
-          ? ""
-          : html`
-              <div
-                class="peart-evidence-paste-zone"
-                tabindex="0"
-                @paste=${this._handlePaste}
-              >
-                ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
-              </div>
-            `}
-        ${!this._hidden && this._items.length > 1
-          ? html`<button
-              type="button"
-              class="peart-button peart-button--secondary peart-evidence-toggle-layout"
-              @click=${this._toggleLayout}
-            >
-              ${this._layout === "row" ? this.t("evidenceAnnotator.stackButton") : this.t("evidenceAnnotator.sideBySideButton")}
-            </button>`
-          : ""}
-      </div>
-
+      ${this.readonly ? this._renderReadonlyToggle() : ""}
       ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
 
-      ${this._hidden
+      ${this.collapsed
         ? ""
         : html`
             ${this._renderAnnotationArea()}
             ${this._items.length === 0
               ? html`<peart-list-state state="empty" message=${this.t("evidenceAnnotator.empty")}></peart-list-state>`
               : html`
+                  ${this._items.length > 1
+                    ? html`<button
+                        type="button"
+                        class="peart-button peart-button--secondary peart-evidence-toggle-layout"
+                        @click=${this._toggleLayout}
+                      >
+                        ${this._layout === "row" ? this.t("evidenceAnnotator.stackButton") : this.t("evidenceAnnotator.sideBySideButton")}
+                      </button>`
+                    : ""}
                   <ul class="peart-evidence-list peart-evidence-list--${this._layout}">
                     ${this._items.map(
                       (item) => html`

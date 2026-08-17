@@ -570,13 +570,13 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 	watcher.Assert(t)
 }
 
-// TestEvidenceLayoutOrderPasteZoneBesideToggleAnnotationAboveList is the required proof for the
-// reported layout: the paste zone sits beside "Hide evidence" inside .peart-evidence-header (no
-// longer its own full-width banner above everything else), and once something is pasted, the
-// annotation split (picker + canvas) renders ahead of the fuller item list (filenames, Annotate,
-// Delete) in the DOM -- "logo abaixo da área Cole aqui... a listagem... sempre abaixo do div de
-// anotação" taken literally: paste zone, then annotation, then the list, top to bottom.
-func TestEvidenceLayoutOrderPasteZoneBesideToggleAnnotationAboveList(t *testing.T) {
+// TestEvidenceAnnotationSplitComesBeforeTheFullerList is the required proof that survives from the
+// original layout report even after the paste zone itself moved on to a host-owned action row (see
+// TestFindingEditorEvidenceToggleAndPasteInActionsRow and
+// TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation for that half): the
+// annotation split (picker + canvas) still renders ahead of the fuller item list (filenames,
+// Annotate, Delete) inside peart-evidence-annotator's own DOM, top to bottom, exactly as before.
+func TestEvidenceAnnotationSplitComesBeforeTheFullerList(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 	findingID := app.Demo.FindingID["low"]
@@ -588,16 +588,11 @@ func TestEvidenceLayoutOrderPasteZoneBesideToggleAnnotationAboveList(t *testing.
 
 	watcher := NewWatcher(ctx, t)
 
-	var pasteZoneInsideHeader bool
 	var splitBeforeList bool
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(
-			`document.querySelector(".peart-evidence-header .peart-evidence-paste-zone") !== null`,
-			&pasteZoneInsideHeader,
-		),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
@@ -609,11 +604,97 @@ func TestEvidenceLayoutOrderPasteZoneBesideToggleAnnotationAboveList(t *testing.
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
-	if !pasteZoneInsideHeader {
-		t.Error("paste zone is not inside .peart-evidence-header, want it beside the Hide/Show button")
-	}
 	if !splitBeforeList {
 		t.Error("annotation split does not come before the fuller item list in the DOM")
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingEditorEvidenceToggleAndPasteInActionsRow is the required proof for the edit screen's
+// own reported layout: "Mostrar evidências" sits inside .peart-finding-actions, the same row as
+// Save/Concluir edição/Adicionar à biblioteca/Excluir, with the paste zone right after it in that
+// same row -- not evidence-annotator.js's own former full-width block above everything else.
+// Pasting through it must reach the real peart-evidence-annotator sibling (matched by finding-id,
+// not a fixed DOM position -- see finding-editor.js's own _findEvidenceAnnotator doc comment) and
+// reveal it, even though this element does not render that sibling itself.
+func TestFindingEditorEvidenceToggleAndPasteInActionsRow(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["high"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var toggleInActionsRow, pasteZoneInActionsRow bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-actions .peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.Evaluate(
+			`document.querySelector(".peart-finding-actions .peart-evidence-toggle-hidden") !== null`,
+			&toggleInActionsRow,
+		),
+		chromedp.Evaluate(
+			`document.querySelector(".peart-finding-actions .peart-evidence-paste-zone") !== null`,
+			&pasteZoneInActionsRow,
+		),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !toggleInActionsRow {
+		t.Error("'Show evidence' toggle is not inside .peart-finding-actions, want it beside Save/Delete")
+	}
+	if !pasteZoneInActionsRow {
+		t.Error("paste zone is not inside .peart-finding-actions, want it beside Save/Delete")
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation is the required proof
+// for the new finding screen's own reported layout: the paste zone lives in
+// .peart-finding-create-actions-evidence, between "Cancelar e apagar tudo" and "Novo ativo" (the
+// vacant space that row's own space-between already left), and once something is pasted, the
+// annotation view (picker + canvas) appears directly below Recommendation, not in its own separate,
+// full-width spot further down the form.
+func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var annotationFollowsRecommendation bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("peart-finding-create .peart-finding-create-actions-evidence .peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible("peart-finding-create .peart-evidence-item", chromedp.ByQuery),
+		// The DOM order this component actually renders in: Recommendation's own <label> has to have
+		// peart-evidence-annotator as its very next sibling.
+		chromedp.Evaluate(`document.querySelector('peart-finding-create textarea[name="recommendation"]')
+			.closest("label").nextElementSibling?.tagName === "PEART-EVIDENCE-ANNOTATOR"`, &annotationFollowsRecommendation),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !annotationFollowsRecommendation {
+		t.Error("peart-evidence-annotator does not immediately follow the Recommendation field, want it directly below")
 	}
 	watcher.Assert(t)
 }
