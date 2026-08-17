@@ -8,9 +8,8 @@ import {
   CONTENT_FIELD_KEYS,
   DEFAULT_REMEDIATION_DUE_DAYS,
   EXTRA_FIELD_TIER1_COUNT,
-  rememberedTextareaSizeClass,
-  rememberTextareaSizeOnResize,
-} from "./finding-editor.js";
+} from "./finding-fields.js";
+import { rememberedTextareaSizeClass, rememberTextareaSizeOnResize } from "./finding-editor.js";
 import {
   CVSS_V31_METRICS,
   buildCvssV31Vector,

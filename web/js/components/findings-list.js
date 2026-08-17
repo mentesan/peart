@@ -3,23 +3,14 @@ import { html } from "lit";
 import { render } from "lit-html";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { classLabels, fieldLabels, publicationLabels, severityLabels, verificationLabels } from "../labels.js";
-import { ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, CONTENT_FIELD_KEYS } from "./finding-editor.js";
+import { classLabels, publicationLabels, severityLabels, verificationLabels } from "../labels.js";
+import { renderFindingContentSections, renderFindingPentesterOnlySection } from "./finding-content-preview.js";
 import "./severity-badge.js";
 import "./list-state.js";
 import "./evidence-annotator.js";
 import "./finding-publish.js";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
-
-// PENTESTER_ONLY_FIELD_KEYS mirrors labels.js's own fieldLabels doc comment (itself quoting
-// FindingSnapshot's doc comment, internal/domain/revision.go): these four never appear in the
-// client-facing report at all, unlike the rest of CONTENT_FIELD_KEYS. _renderExpandedContent (Fase
-// 22's own "abrir do modo como ficaria no relatório final em pdf") needs the split to keep its own
-// report-shaped section limited to fields the report actually shows, with these kept in a clearly
-// separate "pentester only" section rather than silently folded into a structure that would imply
-// they are part of the client's own document.
-const PENTESTER_ONLY_FIELD_KEYS = ["exploitation_steps", "reproduction_checklist", "objection_draft", "presentation_notes"];
 
 // formatUpdatedAt condenses an RFC3339 instant ("2026-08-13T14:20:28Z") down to "2026-08-13 14:20":
 // task 17.7's own column-width pass only works if the longest cell in the "Updated at" column
@@ -591,34 +582,17 @@ export class PeartFindingsList extends BaseElement {
     `;
   }
 
-  /** Fase 22's own "abrir do modo como ficaria no relatório final em pdf": approximates
-   * internal/report/html.go's own finding block (article/h4/meta line/h5-per-section, each section
-   * conditional on the field actually having something) rather than the flat one-row-per-field <dl>
-   * this used to be -- "aproximado apenas", not a second implementation of the real renderer.
-   * Mappings and Disposition are the two report sections this intentionally leaves out: both come
-   * from retest/coverage state this list does not otherwise load, and neither is something typed
-   * into a content field, so approximating them here would need real data this component has no
-   * other reason to fetch. PENTESTER_ONLY_FIELD_KEYS's own fields (exploitation_steps and the rest)
-   * never appear in the client's report at all -- they render in a visually separate block below,
-   * never inside the report-shaped <article>, so this preview never implies they are part of the
-   * document the client actually receives.
+  /** Fase 22's own "abrir do modo como ficaria no relatório final em pdf": a report-like heading
+   * (h4/meta line) this method still owns directly, wrapping renderFindingContentSections's own
+   * report-shaped body (see that function's own doc comment for why it looks the way it does).
+   * renderFindingPentesterOnlySection deliberately renders as a sibling of the <article> below, not
+   * a child of it, so this preview never implies pentester-only fields are part of the document the
+   * client actually receives.
    * @param {import("../api.js").Finding} f */
   _renderExpandedContent(f) {
-    const fields = fieldLabels();
     const classes = classLabels();
     const severities = severityLabels();
     const verifications = verificationLabels();
-    // Same order internal/report/html.go's own template renders these in: the always-visible three,
-    // then severity adjustment and CVSS, then the rest of the report's own content fields, then the
-    // remediation window -- Mappings and Disposition are left out (see this method's own doc
-    // comment).
-    const primaryKeys = CONTENT_FIELD_KEYS.slice(0, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT);
-    const secondaryReportKeys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).filter(
-      (key) => !PENTESTER_ONLY_FIELD_KEYS.includes(key),
-    );
-    const pentesterKeys = PENTESTER_ONLY_FIELD_KEYS.filter((key) => f[key]);
-    const renderSection = (key) =>
-      f[key] ? html`<h5>${fields[key] ?? key}</h5><p class="peart-finding-preview-text">${f[key]}</p>` : "";
     return html`
       <article class="peart-finding-preview">
         <h4>${f.display_id} — ${f.title}</h4>
@@ -631,31 +605,9 @@ export class PeartFindingsList extends BaseElement {
           ·
           ${verifications[f.verification_status] ?? f.verification_status}
         </p>
-        ${primaryKeys.map(renderSection)}
-        ${f.severity_adjust_reason
-          ? html`<h5>${fields.severity_adjust_reason}</h5><p class="peart-finding-preview-text">${f.severity_adjust_reason}</p>`
-          : ""}
-        ${f.cvss_vector || f.cvss_score != null
-          ? html`
-              <h5>${fields.cvss_vector}</h5>
-              <p class="peart-finding-preview-text">${[f.cvss_vector, f.cvss_score].filter((v) => v != null && v !== "").join(" — ")}</p>
-            `
-          : ""}
-        ${secondaryReportKeys.map(renderSection)}
-        ${f.remediation_due_on
-          ? html`<h5>${fields.remediation_due_on}</h5><p class="peart-finding-preview-text">${f.remediation_due_on}</p>`
-          : ""}
+        ${renderFindingContentSections(f)}
       </article>
-      ${pentesterKeys.length > 0
-        ? html`
-            <div class="peart-finding-preview-internal">
-              <h5>${this.t("findingsList.pentesterOnlySectionTitle")}</h5>
-              <dl class="peart-finding-content">
-                ${pentesterKeys.map((key) => html`<dt>${fields[key] ?? key}</dt><dd>${f[key]}</dd>`)}
-              </dl>
-            </div>
-          `
-        : ""}
+      ${renderFindingPentesterOnlySection(f)}
       <h4>${this.t("common.evidence")}</h4>
       <!-- readonly: a preview has no business offering the paste zone or the annotate/delete/redact
            controls the plain component always renders otherwise -- reporting this same "not

@@ -62,7 +62,12 @@ func acquireLockOverHTTP(t *testing.T, app *App, user DemoUser, findingID string
 }
 
 // TestFindingEditorShowsReadOnlyDetail is task 8.7's own first requirement: opening a finding shows
-// its published state, without the editor being reachable before "Editar" is clicked.
+// its published state, without the editor being reachable before "Editar" is clicked. Fase 22's own
+// follow-up ("a tela de apresentação deve ser sempre esse novo formato") also requires the content
+// fields themselves to render through the same report-style preview findings-list.js's own
+// "Expandir" already used -- renderFindingContentSections's own .peart-finding-preview-text
+// paragraphs, not finding-editor.js's old flat <dl class="peart-finding-content">, which this test
+// never actually asserted against one way or the other before this fix.
 func TestFindingEditorShowsReadOnlyDetail(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -74,13 +79,20 @@ func TestFindingEditorShowsReadOnlyDetail(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var headerText, publicationText string
+	var headerText, publicationText, previewText string
+	var oldDlCount int
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["critical"]),
 		chromedp.WaitVisible(".peart-finding-header h2", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-header h2", &headerText, chromedp.ByQuery),
 		chromedp.Text(".peart-finding-meta", &publicationText, chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-preview .peart-finding-preview-text", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-preview", &previewText, chromedp.ByQuery),
+		// The seeded finding has none of PENTESTER_ONLY_FIELD_KEYS filled in, so the old flat <dl>
+		// (still legitimately used elsewhere, for the pentester-only block) must not appear at all
+		// here -- its presence would mean the read-only view fell back to the pre-fix rendering.
+		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-content").length`, &oldDlCount),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -94,12 +106,22 @@ func TestFindingEditorShowsReadOnlyDetail(t *testing.T) {
 	if !strings.Contains(publicationText, "Never published") {
 		t.Errorf("meta = %q, want it to say the finding was never published", publicationText)
 	}
+	if !strings.Contains(previewText, "Resumo executivo de demonstração.") {
+		t.Errorf("report-style preview = %q, want it to contain the seeded executive summary", previewText)
+	}
+	if oldDlCount != 0 {
+		t.Errorf("old-style .peart-finding-content dl count = %d, want 0 (report-style preview only)", oldDlCount)
+	}
 	watcher.Assert(t)
 }
 
 // TestFindingEditorAcquireEditSaveTracksDirtyState is the plan's own acceptance line for the other
 // two thirds: editing acquires the lock, the dirty indicator flips the moment a field changes and
-// flips back only once the save round-trips, and the saved title is what a fresh load shows.
+// flips back only once the save round-trips, and the saved title is what a fresh load shows. It also
+// covers the exact regression reported after Fase 22's own read-only rework landed: "Concluir
+// edição" (.peart-finding-stop-editing) used to drop back to finding-editor.js's own old flat <dl>
+// read-only view, a visibly older screen than the report-style preview "Expandir" already showed --
+// afterStopEditing below must show that same report-style preview instead.
 func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -112,7 +134,8 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	const newTitle = "Título editado pelo teste"
-	var beforeEdit, afterEdit, afterSave string
+	var beforeEdit, afterEdit, afterSave, afterStopEditing string
+	var oldDlCountAfterStopEditing int
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
@@ -145,8 +168,18 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 		}),
 		chromedp.Click(".peart-finding-stop-editing", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-preview .peart-finding-preview-text", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-preview", &afterStopEditing, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-content").length`, &oldDlCountAfterStopEditing),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(afterStopEditing, "Resumo executivo de demonstração.") {
+		t.Errorf("report-style preview after Finish editing = %q, want it to contain the seeded executive summary", afterStopEditing)
+	}
+	if oldDlCountAfterStopEditing != 0 {
+		t.Errorf("old-style .peart-finding-content dl count after Finish editing = %d, want 0 (report-style preview only)", oldDlCountAfterStopEditing)
 	}
 
 	if beforeEdit != "All saved" {

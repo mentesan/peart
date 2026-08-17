@@ -10,6 +10,13 @@ import {
   cvssOptionDescription,
   parseCvssV31Vector,
 } from "../cvss.js";
+import {
+  ALWAYS_VISIBLE_CONTENT_FIELD_COUNT,
+  CONTENT_FIELD_KEYS,
+  DEFAULT_REMEDIATION_DUE_DAYS,
+  EXTRA_FIELD_TIER1_COUNT,
+} from "./finding-fields.js";
+import { renderFindingContentSections, renderFindingPentesterOnlySection } from "./finding-content-preview.js";
 import "./severity-badge.js";
 import "./list-state.js";
 
@@ -17,61 +24,6 @@ import "./list-state.js";
 // (15 minutes): a third of it gives two missed renewals of margin before the server would ever
 // treat the lock as abandoned.
 const LOCK_RENEWAL_INTERVAL_MS = 5 * 60 * 1000;
-
-// CONTENT_FIELD_KEYS are FindingInput's plain string fields (api/openapi.yaml); always sendable as
-// an empty string with no ambiguity, per this codebase's own convention that "empty" and "not
-// informed" are the same thing for text (GeneratedReport.error's doc comment states this explicitly;
-// api.js's FindingInput typedef mirrors it here). Labels come from labels.js's shared fieldLabels().
-// Exported so findings-list.js's own expanded-row preview (task 13.2) shows exactly the same set of
-// fields, never a second, hand-maintained list that could quietly drift from this one.
-//
-// Order past the first three (always visible; see ALWAYS_VISIBLE_CONTENT_FIELD_COUNT) is Fase 22's
-// own "organize da maior para menor probabilidade de preenchimento": exploitation_steps and
-// reproduction_checklist are close to always filled for a real vulnerability, defense_note not far
-// behind; deepening_impact, chain_note, objection_draft and presentation_notes are each real but
-// occasional. This is a judgement call, not something measured -- it only needs to be roughly right,
-// since EXTRA_FIELD_TIER1_COUNT's own point is to open the likelier ones first, not to rank them
-// exactly.
-export const CONTENT_FIELD_KEYS = [
-  "executive_summary",
-  "technical_description",
-  "recommendation",
-  "exploitation_steps",
-  "reproduction_checklist",
-  "defense_note",
-  "deepening_impact",
-  "chain_note",
-  "objection_draft",
-  "presentation_notes",
-];
-
-// Task 16.4's own feedback: ten open textareas at once made the edit form the "campos ocupando toda
-// a tela" complaint by itself. The first three of CONTENT_FIELD_KEYS -- the ones every finding needs
-// for a minimally usable report -- always render open; the rest render collapsed by default (a
-// button, not a textarea's worth of space) and expand on demand. This slices CONTENT_FIELD_KEYS
-// itself rather than naming the three again, so the two lists can never quietly drift apart.
-export const ALWAYS_VISIBLE_CONTENT_FIELD_COUNT = 3;
-
-// Fase 22's own two-level "Campos extra": the seven fields past ALWAYS_VISIBLE_CONTENT_FIELD_COUNT
-// split into a first tier of the three likeliest (its own row of 3) and a second tier of the four
-// least likely (its own row of 4), each behind its own toggle -- opening the first does not force
-// the second open too, since the fields behind it are, by construction, the ones least often worth
-// the extra screen space.
-export const EXTRA_FIELD_TIER1_COUNT = 3;
-
-// DEFAULT_REMEDIATION_DUE_DAYS mirrors internal/domain.Severity.DefaultRemediationDueDays exactly
-// (types.go): store.CreateFinding already applies this server side when the caller sends no
-// explicit value, but Fase 21 also needs it client side -- changing Severity on an already-open
-// form has to overwrite whatever remediation_due_days currently holds (even a value the pentester
-// typed themselves) with the new severity's own default, since a stale window from the old severity
-// is actively misleading, not a preference worth preserving across the change.
-export const DEFAULT_REMEDIATION_DUE_DAYS = {
-  critical: 7,
-  high: 15,
-  medium: 30,
-  low: 60,
-  info: 90,
-};
 
 // TEXTAREA_SIZE_TIERS backs Fase 22's own "memória do tamanho": four fixed, named heights (rem, at
 // the root font size, so independent of this element's own smaller --font-size-sm) matching the
@@ -623,22 +575,8 @@ export class PeartFindingEditor extends BaseElement {
           `
         : ""}
 
-      ${this._renderContentReadOnly()}
-    `;
-  }
-
-  _renderContentReadOnly() {
-    const f = this._finding;
-    const fields = fieldLabels();
-    return html`
-      <dl class="peart-finding-content">
-        ${CONTENT_FIELD_KEYS.map(
-          (key) => html`
-            <dt>${fields[key] ?? key}</dt>
-            <dd>${f[key] || "—"}</dd>
-          `,
-        )}
-      </dl>
+      <div class="peart-finding-preview">${renderFindingContentSections(f)}</div>
+      ${renderFindingPentesterOnlySection(f)}
     `;
   }
 
