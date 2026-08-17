@@ -16,6 +16,7 @@ import {
   calculateCvssV31Score,
   cvssOptionDescription,
   parseCvssV31Vector,
+  severityFromCvssScore,
 } from "../cvss.js";
 import "./evidence-annotator.js";
 import "./library-item-dialog.js";
@@ -102,6 +103,7 @@ export class PeartFindingCreate extends BaseElement {
     _assetId: { state: true },
     _title: { state: true },
     _severity: { state: true },
+    _severityTouched: { state: true },
     _findingClass: { state: true },
     _cvssVector: { state: true },
     _cvssScore: { state: true },
@@ -142,6 +144,10 @@ export class PeartFindingCreate extends BaseElement {
     this._title = "";
     /** @type {import("../api.js").Severity} */
     this._severity = "medium";
+    // See _setCvssMetric's own doc comment: false until the pentester picks Severity themselves,
+    // which is the one thing that ever sets it true again for the rest of this finding's own
+    // creation.
+    this._severityTouched = false;
     /** @type {import("../api.js").FindingClass} */
     this._findingClass = "vulnerability";
     this._cvssVector = "";
@@ -310,6 +316,7 @@ export class PeartFindingCreate extends BaseElement {
   _resetForm() {
     this._title = "";
     this._severity = "medium";
+    this._severityTouched = false;
     this._findingClass = "vulnerability";
     this._cvssVector = "";
     this._cvssScore = "";
@@ -367,10 +374,13 @@ export class PeartFindingCreate extends BaseElement {
 
   /** Mirrors finding-editor.js's own _setField: changing severity overwrites remediation_due_days
    * with the new severity's own default, even over a value already typed -- see
-   * DEFAULT_REMEDIATION_DUE_DAYS's own doc comment for why.
+   * DEFAULT_REMEDIATION_DUE_DAYS's own doc comment for why. Also the one thing that ever marks
+   * _severityTouched true: from here on, _setCvssMetric's own suggestion never overwrites this
+   * field again for the rest of this finding's own creation -- see that method's own doc comment.
    * @param {import("../api.js").Severity} value */
   _setSeverity(value) {
     this._severity = value;
+    this._severityTouched = true;
     this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[value];
   }
 
@@ -409,12 +419,26 @@ export class PeartFindingCreate extends BaseElement {
     this._cvssFreeText = next;
   }
 
-  /** Mirrors finding-editor.js's own _setCvssMetric.
-   * @param {import("../cvss.js").CvssMetricKey} key @param {string} value */
+  /** Mirrors finding-editor.js's own _setCvssMetric, plus one thing that element deliberately does
+   * not do: once the vector is complete, this fills Severity with the CVSS v3.1 score's own
+   * official qualitative rating (severityFromCvssScore) as a starting suggestion -- reported
+   * directly ("a Severidade deve ser 'a princípio' calculada a partir do CVSS, mas passível de ser
+   * alterada") -- but only while _severityTouched is still false, i.e. only before the pentester has
+   * ever picked Severity themselves on this finding; _setSeverity is the one thing that flips it,
+   * permanently, for the rest of this creation. docs/prd.md section 4.1 ("CVSS é documental... nunca
+   * sobrescreve a severidade automaticamente") is why this stays scoped to the moment a value is
+   * merely a placeholder nobody chose yet, and why finding-editor.js's own copy of this method,
+   * editing a finding whose stored severity already IS somebody's real choice, does not get this
+   * behavior at all. */
   _setCvssMetric(key, value) {
     this._cvssDraft = { ...this._cvssDraft, [key]: value };
     this._cvssVector = buildCvssV31Vector(this._cvssDraft) ?? "";
-    this._cvssScore = calculateCvssV31Score(this._cvssDraft) ?? "";
+    const score = calculateCvssV31Score(this._cvssDraft);
+    this._cvssScore = score ?? "";
+    if (score !== null && !this._severityTouched) {
+      this._severity = severityFromCvssScore(score);
+      this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
+    }
   }
 
   /** The action row's own single paste target, before or after a draft finding exists: with no
@@ -493,6 +517,7 @@ export class PeartFindingCreate extends BaseElement {
       this._draftFindingId = "";
       this._title = "";
       this._severity = "medium";
+      this._severityTouched = false;
       this._findingClass = "vulnerability";
       this._cvssVector = "";
       this._cvssScore = "";
@@ -915,15 +940,6 @@ export class PeartFindingCreate extends BaseElement {
                 </select>
               </div>
               <div class="peart-field">
-                <label for="finding-severity">${this.t("field.severity")}</label>
-                <select
-                  id="finding-severity" name="severity"
-                  @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
-                >
-                  ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
-                </select>
-              </div>
-              <div class="peart-field">
                 <label for="finding-class">${this.t("field.class")}</label>
                 <select
                   id="finding-class" name="class"
@@ -937,6 +953,15 @@ export class PeartFindingCreate extends BaseElement {
                 </select>
               </div>
               ${this._findingClass === "vulnerability" ? this._renderCvssField(fields) : ""}
+              <div class="peart-field">
+                <label for="finding-severity">${this.t("field.severity")}</label>
+                <select
+                  id="finding-severity" name="severity"
+                  @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
+                >
+                  ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
+                </select>
+              </div>
               <div class="peart-field">
                 <label for="finding-remediation-due-days">
                   ${this.t("field.remediationDueDaysShort")}

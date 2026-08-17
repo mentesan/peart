@@ -137,6 +137,10 @@ de achado. A separação também resolve a regra de CVSS de forma mais limpa.
 Vetor e pontuação CVSS são oferecidos apenas quando `classe = vulnerabilidade`. Nos demais casos o
 campo é estruturalmente ausente, não opcional em branco. CVSS é documental: ele nunca sobrescreve a
 severidade automaticamente, e a severidade é a única fonte de verdade para ordenação, cor e matriz.
+Exceção única: na tela de novo achado, antes de o pentester escolher uma severidade, completar o
+vetor CVSS preenche a severidade como sugestão inicial (a escala qualitativa oficial do CVSS v3.1);
+a partir do primeiro ajuste manual, essa sugestão para de agir pelo resto da criação. Um achado já
+existente nunca tem sua severidade já definida tocada por uma mudança no CVSS.
 
 **Severidade ajustada.** Campo opcional com justificativa obrigatória quando preenchido, para
 registrar renegociação com o cliente por controle compensatório ou contexto de exposição. Quando

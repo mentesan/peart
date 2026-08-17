@@ -758,8 +758,8 @@ export class PeartFindingEditor extends BaseElement {
             ${this._renderTextarea("references_note", fields.references_note)}
             <div class="peart-finding-meta-row peart-primary-meta1">
               ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
-              ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
               ${this._form.class === "vulnerability" ? this._renderCvssField(fields) : ""}
+              ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
               ${this._renderInput("remediation_due_days", this.t("field.remediationDueDaysShort"), {
                 type: "number", hint: this.t("field.remediationDueDaysHint"),
               })}

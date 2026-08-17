@@ -181,3 +181,19 @@ export function cvssOptionDescription(key, value) {
   const option = metric?.values.find((v) => v.value === value);
   return option ? t(option.descKey) : "";
 }
+
+/** FIRST.org's own published CVSS v3.1 qualitative severity rating (section 5), mapped onto this
+ * codebase's five severity levels -- "None" (0.0) becomes "info", the closest analog docs/prd.md
+ * section 4.1 has to a CVSS score of zero. Used only as an initial suggestion on the new-finding
+ * screen (finding-create.js's own doc comment on _setCvssMetric explains the scoping): docs/prd.md
+ * is explicit that "CVSS é documental... nunca sobrescreve a severidade automaticamente," which a
+ * suggestion that never touches a value the pentester already chose respects, but re-deriving a
+ * severity already stored on an existing finding (finding-editor.js) would not.
+ * @param {number} score @returns {import("./api.js").Severity} */
+export function severityFromCvssScore(score) {
+  if (score >= 9.0) return "critical";
+  if (score >= 7.0) return "high";
+  if (score >= 4.0) return "medium";
+  if (score >= 0.1) return "low";
+  return "info";
+}

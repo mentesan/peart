@@ -127,6 +127,86 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 	}
 }
 
+// TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged is the required proof for "a Severidade
+// deve ser 'a princípio' calculada a partir do CVSS, mas passível de ser alterada/ajustada pelo
+// pentester": completing the CVSS v3.1 picker on the new-finding form fills Severity with the
+// official score-to-rating mapping (FIRST.org's own canonical 9.8 example is "critical"), but only
+// as a starting suggestion -- the moment the pentester picks Severity themselves, a further CVSS
+// change (lowering the score enough to imply a different rating) must never overwrite that choice
+// again. finding-editor.js's own copy of the CVSS picker deliberately does not get this behavior at
+// all (docs/prd.md section 4.1's "CVSS é documental... nunca sobrescreve a severidade
+// automaticamente" is about a value already stored, not a fresh placeholder nobody has chosen yet).
+func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var severityAfterCvss string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("peart-finding-create .peart-cvss-summary", chromedp.ByQuery),
+		chromedp.Click("peart-finding-create .peart-cvss-summary", chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
+		chromedp.Sleep(150*time.Millisecond),
+		cvssMetricSet("peart-finding-create", 0, "N"), // AV: Network
+		cvssMetricSet("peart-finding-create", 1, "L"), // AC: Low
+		cvssMetricSet("peart-finding-create", 2, "N"), // PR: None
+		cvssMetricSet("peart-finding-create", 3, "N"), // UI: None
+		cvssMetricSet("peart-finding-create", 4, "U"), // S: Unchanged
+		cvssMetricSet("peart-finding-create", 5, "H"), // C: High
+		cvssMetricSet("peart-finding-create", 6, "H"), // I: High
+		cvssMetricSet("peart-finding-create", 7, "H"), // A: High -- FIRST.org's own 9.8 example
+		chromedp.Poll(`document.querySelector('peart-finding-create .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
+		chromedp.Click("peart-finding-create .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
+		chromedp.WaitNotPresent("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
+		chromedp.Value(`peart-finding-create select[name="severity"]`, &severityAfterCvss, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (complete CVSS picker): %v", err)
+	}
+	if severityAfterCvss != "critical" {
+		t.Fatalf("severity after completing a 9.8 CVSS vector = %q, want %q (FIRST.org's own canonical example)", severityAfterCvss, "critical")
+	}
+
+	var severityAfterManualPick string
+	if err := chromedp.Run(ctx,
+		chromedp.SetValue(`peart-finding-create select[name="severity"]`, "low", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector('peart-finding-create select[name="severity"]').dispatchEvent(new Event("change", { bubbles: true }))`, nil),
+		chromedp.Value(`peart-finding-create select[name="severity"]`, &severityAfterManualPick, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (manually pick severity): %v", err)
+	}
+	if severityAfterManualPick != "low" {
+		t.Fatalf("severity after the pentester's own manual pick = %q, want %q", severityAfterManualPick, "low")
+	}
+
+	var severityAfterSecondCvssChange string
+	if err := chromedp.Run(ctx,
+		chromedp.Click("peart-finding-create .peart-cvss-summary", chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
+		chromedp.Sleep(150*time.Millisecond),
+		// AV: Physical instead of Network drops the score well out of "critical" territory --
+		// if the suggestion were still live, severity would move; it must not.
+		cvssMetricSet("peart-finding-create", 0, "P"),
+		chromedp.Poll(`document.querySelector('peart-finding-create .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
+		chromedp.Click("peart-finding-create .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
+		chromedp.WaitNotPresent("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
+		chromedp.Value(`peart-finding-create select[name="severity"]`, &severityAfterSecondCvssChange, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (change CVSS again after manual severity pick): %v", err)
+	}
+	if severityAfterSecondCvssChange != "low" {
+		t.Errorf("severity after a further CVSS change = %q, want it to stay %q (the pentester's own manual pick, never overwritten again)", severityAfterSecondCvssChange, "low")
+	}
+	watcher.Assert(t)
+}
+
 // TestFindingEditorCvssNonV31VectorStaysFreeText is the picker's own required safety net: a vector
 // that does not parse as CVSS v3.1 (a v4.0 vector here, but the same applies to any hand-typed
 // string the picker's own 8 metrics don't cover) must never be silently replaced by 8 blank selects
