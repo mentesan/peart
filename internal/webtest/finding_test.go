@@ -202,6 +202,59 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestFindingEditorStopEditingSavesUnsavedChangeFirst is the required proof for a real bug found
+// while explaining these two buttons' own logic: "Concluir edição" used to call neither _save nor
+// anything else that persisted the form, so a pentester who typed something and clicked it without
+// ever clicking "Salvar" first lost that edit silently. This clicks "Concluir edição" directly, with
+// no ".peart-finding-save" click anywhere in the test, and requires the edit to have reached the
+// server anyway.
+func TestFindingEditorStopEditingSavesUnsavedChangeFirst(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["medium"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const newTitle = "Título editado sem clicar em Salvar"
+	var afterStopEditingText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`(() => {
+			const input = document.querySelector('input[name="title"]');
+			input.value = %q;
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`, newTitle), nil),
+		// No click on .peart-finding-save anywhere in this test: "Concluir edição" alone must persist
+		// this on its own.
+		chromedp.Click(".peart-finding-stop-editing", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-header", &afterStopEditingText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !strings.Contains(afterStopEditingText, newTitle) {
+		t.Errorf("finding header after Concluir edição = %q, want it to contain %q", afterStopEditingText, newTitle)
+	}
+
+	updated, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if updated.Title != newTitle {
+		t.Errorf("persisted title = %q, want %q -- Concluir edição must save an unsaved change, not discard it", updated.Title, newTitle)
+	}
+	watcher.Assert(t)
+}
+
 // TestFindingEditorExtraFieldsTwoTierToggle is Fase 22's own required proof, replacing Fase 21's
 // single-button version now that the fields past ALWAYS_VISIBLE_CONTENT_FIELD_COUNT split into two
 // tiers (finding-editor.js's own EXTRA_FIELD_TIER1_COUNT and _renderExtraFieldsToggle doc comments):

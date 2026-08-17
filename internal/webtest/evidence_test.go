@@ -273,8 +273,12 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
 
 		// A fresh navigation: the annotator has to load this from the API, not from any state kept
-		// in memory across the reload.
+		// in memory across the reload. The item list is collapsed by default on a fresh mount now, so
+		// this expands it first -- the reload itself, not "already expanded," is what this test means
+		// to prove.
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
 		chromedp.Click(".peart-evidence-annotate", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
@@ -321,11 +325,14 @@ func TestEvidencePasteOpensCanvasDirectly(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestEvidenceHideShowToggle is task 16.6's own required proof for "pode haver opção de
-// escondê-los": evidence is visible the moment the component mounts (no gate to open it), and the
-// hide toggle removes the paste zone and item list from the page without navigating away, with a
-// show toggle bringing them straight back.
-func TestEvidenceHideShowToggle(t *testing.T) {
+// TestEvidenceCollapsedByDefaultWithAlwaysAvailablePasteZone supersedes task 16.6's original
+// "visible by default": reported directly as clutter on an otherwise plain finding page, the item
+// list (and, once something is selected, the annotation split) now starts collapsed, and the hide
+// toggle's own label reflects that starting state. The paste zone itself is the one thing that never
+// collapses -- pasting the very first screenshot has to work with zero prior clicks, seeded evidence
+// or not -- proven here against a finding that already has a saved item, so the paste zone's own
+// presence cannot be mistaken for "nothing to collapse yet."
+func TestEvidenceCollapsedByDefaultWithAlwaysAvailablePasteZone(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 	findingID := app.Demo.FindingID["info"]
@@ -340,11 +347,23 @@ func TestEvidenceHideShowToggle(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
-		// Visible immediately, with no prior click: this is the default this task exists to add.
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
+		// A fresh navigation: the item just pasted is now a saved item like any other, so this is a
+		// clean read of the collapsed-by-default resting state, not the paste's own auto-expand.
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		// Never collapsed, even though the list below it is: this is what keeps a second paste
+		// possible with zero clicks.
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.WaitNotPresent(".peart-evidence-item", chromedp.ByQuery),
 		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
-		chromedp.WaitNotPresent(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
 		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.WaitNotPresent(".peart-evidence-item", chromedp.ByQuery),
+		// The paste zone is still there after collapsing again: the toggle only ever gates the list.
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -454,6 +473,99 @@ func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+}
+
+// TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots is the required proof for "ao lado
+// esquerdo uma listagem dos prints... para escolher qual será anotado": pasting a second screenshot
+// while a first one is already annotated must list both in the stacked picker beside the canvas, the
+// newest one selected automatically (task 16.6's own paste-opens-canvas-directly, now through the
+// picker), and clicking the other one in the picker must load that item's own already-saved shapes,
+// not the one just left -- proving the switch is real, not merely a highlighted thumbnail.
+func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["low"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		// Screenshot A: pasted, annotated with one shape, saved.
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.Poll(`document.querySelector(".peart-evidence-canvas")?.width === 100`, nil),
+		chromedp.Evaluate(drawShapeExpr, nil),
+		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-save", chromedp.ByQuery),
+		chromedp.Evaluate(waitForDirtyIndicatorExpr("All saved"), nil,
+			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+	); err != nil {
+		t.Fatalf("chromedp.Run (screenshot A, annotated and saved): %v", err)
+	}
+
+	var pickerCount int
+	var selectedAfterB, aItemSelectedClass string
+	if err := chromedp.Run(ctx,
+		// Screenshot B: pasted while A is still selected. Auto-select must move to B.
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.Poll(`document.querySelectorAll(".peart-evidence-picker-item").length === 2`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-picker-item").length`, &pickerCount),
+		// B, the just-pasted one, must be second in upload order and the one currently selected; A
+		// must not be.
+		chromedp.Evaluate(`document.querySelector(".peart-evidence-picker li:nth-child(2) .peart-evidence-picker-item").getAttribute("aria-pressed")`, &selectedAfterB),
+		chromedp.Evaluate(`document.querySelector(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item").className`, &aItemSelectedClass),
+	); err != nil {
+		t.Fatalf("chromedp.Run (screenshot B pasted): %v", err)
+	}
+	if pickerCount != 2 {
+		t.Fatalf("picker items = %d, want 2", pickerCount)
+	}
+	if selectedAfterB != "true" {
+		t.Errorf("screenshot B (just pasted, second in the picker) aria-pressed = %q, want it auto-selected", selectedAfterB)
+	}
+	if strings.Contains(aItemSelectedClass, "peart-evidence-picker-item--selected") {
+		t.Errorf("screenshot A's picker item class = %q, want it not selected once B was auto-selected", aItemSelectedClass)
+	}
+
+	// B has no shapes of its own yet, since it was pasted fresh: the canvas must show none.
+	var bShapeCount int
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &bShapeCount),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read B's own shape list): %v", err)
+	}
+	if bShapeCount != 0 {
+		t.Errorf("screenshot B's own shape count = %d, want 0 (it was never annotated)", bShapeCount)
+	}
+
+	// Switching back to A through the picker must load A's own saved shape, not B's empty one.
+	var aShapeCountAfterSwitch int
+	var bItemSelectedAfterSwitch string
+	if err := chromedp.Run(ctx,
+		chromedp.Click(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &aShapeCountAfterSwitch),
+		chromedp.Evaluate(`document.querySelector(".peart-evidence-picker li:nth-child(2) .peart-evidence-picker-item").getAttribute("aria-pressed")`, &bItemSelectedAfterSwitch),
+	); err != nil {
+		t.Fatalf("chromedp.Run (switch back to A via the picker): %v", err)
+	}
+	if aShapeCountAfterSwitch != 1 {
+		t.Errorf("shape count after switching back to A = %d, want 1 (A's own saved shape)", aShapeCountAfterSwitch)
+	}
+	if bItemSelectedAfterSwitch != "false" {
+		t.Errorf("screenshot B's aria-pressed after switching away = %q, want false", bItemSelectedAfterSwitch)
 	}
 	watcher.Assert(t)
 }

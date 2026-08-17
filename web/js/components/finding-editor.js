@@ -460,7 +460,20 @@ export class PeartFindingEditor extends BaseElement {
     }
   }
 
+  /** "Concluir edição" used to discard an unsaved edit silently: it never called _save, so a
+   * pentester who typed something and clicked this without ever clicking "Salvar" first lost it with
+   * no warning beyond the dirty indicator they may not have been looking at -- reported directly as
+   * the two buttons feeling redundant, which this is the actual cause of. Saving here first, exactly
+   * the same _save the standalone button already calls, means the common case (edit, then leave) is
+   * one click again, while "Salvar" without leaving stays meaningful on its own for a long session:
+   * it persists progress without releasing the lock, this releases the lock and always persists
+   * first. Bailing out on a save error leaves editing on, lock and all, so the pentester can fix
+   * whatever the server rejected instead of losing it a second, more silent way. */
   async _stopEditing() {
+    if (this._isDirty) {
+      await this._save();
+      if (this._saveError) return;
+    }
     this._stopRenewal();
     this._editing = false;
     try {
@@ -677,7 +690,12 @@ export class PeartFindingEditor extends BaseElement {
         >
           ${this._saving ? this.t("common.saving") : this.t("common.save")}
         </button>
-        <button type="button" class="peart-button peart-button--secondary peart-finding-stop-editing" @click=${this._stopEditing}>
+        <button
+          type="button"
+          class="peart-button peart-button--secondary peart-finding-stop-editing"
+          ?disabled=${this._saving}
+          @click=${this._stopEditing}
+        >
           ${this.t("findingEditor.finishEditing")}
         </button>
         <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>

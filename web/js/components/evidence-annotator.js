@@ -64,6 +64,15 @@ function toolLabels() {
  * clicking or dragging on the canvas inert instead of starting a shape, since mousemove/mouseup only
  * ever act on a drag _onCanvasMouseDown itself started.
  *
+ * Collapsed by default in every writable mount, reported directly as clutter on an otherwise plain
+ * finding page (superseding task 16.6's original "visible by default"): the paste zone itself is the
+ * one part that never collapses, since pasting -- including the very first paste on a brand new
+ * finding, before anything else has been touched -- has to stay possible with zero clicks first, and
+ * a successful paste always reveals whatever it just attached regardless of the resting state
+ * (_handlePaste's own `this._hidden = false`). readonly mode is the one exception to the new default,
+ * unchanged from before: the findings-list.js "Expand" preview already is the deliberate "show me the
+ * evidence" action, so collapsing it again on top would just be a second click for the same intent.
+ *
  * @element peart-evidence-annotator
  * @attr {string} finding-id
  * @attr {boolean} readonly
@@ -98,8 +107,8 @@ export class PeartEvidenceAnnotator extends BaseElement {
     /** @type {Array<import("../api.js").Evidence>} */
     this._items = [];
     this._uploading = false;
-    // Visible by default every time this mounts (task 16.6): opening a finding must show its
-    // evidence without an extra click, with hiding it a deliberate, explicit choice instead.
+    // Real value set in connectedCallback, once the readonly attribute (present in the initial
+    // markup, if at all) has actually applied -- see that method's own doc comment for why.
     this._hidden = false;
     /** @type {"row"|"column"} */
     this._layout = "row";
@@ -131,6 +140,14 @@ export class PeartEvidenceAnnotator extends BaseElement {
     if (!this.findingId) {
       this.findingId = new URLSearchParams(location.search).get("id") || "";
     }
+    // Collapsed by default in every writable mount (create and edit): opening a finding no longer
+    // shows a wall of evidence UI unasked for, reported directly as clutter. readonly mounts (the
+    // findings-list.js "Expand" report-style preview) are the one exception, kept exactly as before
+    // -- reaching that view is already the deliberate "show me the evidence" action, so collapsing
+    // it again on top would be a second click for the same intent. this.readonly is trustworthy
+    // here specifically because connectedCallback, unlike the constructor, runs after Lit has
+    // already applied any readonly attribute present in the initial markup.
+    this._hidden = !this.readonly;
     this._load();
   }
 
@@ -168,6 +185,10 @@ export class PeartEvidenceAnnotator extends BaseElement {
     try {
       const created = await api.uploadEvidence(this.findingId, file);
       this._items = [...this._items, created];
+      // A paste always reveals whatever it just attached, even from the now-collapsed-by-default
+      // state: the pentester acted on this specific screenshot moments ago, so hiding the result of
+      // their own action would be surprising regardless of whatever the section's resting state is.
+      this._hidden = false;
       // Task 16.6: a pasted screenshot opens straight into the canvas, the same as clicking
       // "Annotate" would -- no reason to make the pentester take a second action on evidence they
       // just placed on the clipboard specifically to attach and mark up.
@@ -425,22 +446,22 @@ export class PeartEvidenceAnnotator extends BaseElement {
           : ""}
       </div>
 
+      ${this.readonly
+        ? ""
+        : html`
+            <div
+              class="peart-evidence-paste-zone"
+              tabindex="0"
+              @paste=${this._handlePaste}
+            >
+              ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
+            </div>
+          `}
+      ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
+
       ${this._hidden
         ? ""
         : html`
-            ${this.readonly
-              ? ""
-              : html`
-                  <div
-                    class="peart-evidence-paste-zone"
-                    tabindex="0"
-                    @paste=${this._handlePaste}
-                  >
-                    ${this._uploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
-                  </div>
-                `}
-            ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
-
             ${this._items.length === 0
               ? html`<peart-list-state state="empty" message=${this.t("evidenceAnnotator.empty")}></peart-list-state>`
               : html`
@@ -490,8 +511,48 @@ export class PeartEvidenceAnnotator extends BaseElement {
                   </ul>
                 `}
 
-            ${this._selectedId ? this._renderCanvas() : ""}
+            ${this._renderAnnotationArea()}
           `}
+    `;
+  }
+
+  /** The stacked picker on the left is what a pasted screenshot is selected into, and what lets a
+   * pentester switch which one they are annotating without ever leaving the canvas -- separate from
+   * the fuller item list above (filenames, the annotated badge, delete), which stays exactly what it
+   * was; this is a second, purpose-built list, not that one reflowed sideways. Thumbnail only, no
+   * filename or delete button here: those actions already live in the list above, and duplicating
+   * them here would be a second place to keep in sync with no benefit. Non-image items never appear
+   * here since only images are annotatable at all (see the item list's own `item.kind === "image"`
+   * guard on the Annotate button). readonly mode never reaches this at all: _selectedId is only ever
+   * set through _selectEvidence, which readonly's own item list never offers a control for. */
+  _renderAnnotationArea() {
+    if (!this._selectedId) return "";
+    const imageItems = this._items.filter((item) => item.kind === "image");
+    return html`
+      <div class="peart-evidence-annotate-split">
+        <ul class="peart-evidence-picker">
+          ${imageItems.map(
+            (item) => html`
+              <li>
+                <button
+                  type="button"
+                  class="peart-evidence-picker-item ${item.id === this._selectedId ? "peart-evidence-picker-item--selected" : ""}"
+                  aria-pressed=${item.id === this._selectedId}
+                  aria-label=${item.original_filename || item.kind}
+                  @click=${() => this._selectEvidence(item)}
+                >
+                  <img
+                    class="peart-evidence-picker-thumb"
+                    src="${api.evidenceContentURL(item.id)}"
+                    alt=${item.original_filename || item.kind}
+                  >
+                </button>
+              </li>
+            `,
+          )}
+        </ul>
+        ${this._renderCanvas()}
+      </div>
     `;
   }
 

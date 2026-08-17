@@ -96,6 +96,12 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-header", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-header", &headerText, chromedp.ByQuery),
+		// The item list is collapsed by default on this fresh mount (Fase 24's own change): the
+		// screenshot pasted through finding-create.js's own pre-draft paste zone never went through
+		// the real annotator's own auto-expand-on-paste, since that upload happened before the real
+		// component even existed.
+		chromedp.WaitVisible(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-item").length`, &evidenceItemCount),
 	); err != nil {
