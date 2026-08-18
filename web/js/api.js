@@ -1732,12 +1732,23 @@ export function releaseReport(reportId) {
  * @param {string} reportId @returns {Promise<void>}
  */
 export function withdrawReport(reportId) {
-  return request("DELETE", `/reports/${seg(reportId)}`);
+  return request("DELETE", `/reports/${seg(reportId)}/release`);
 }
 
 /** @param {string} reportId @returns {Promise<{blob: Blob, contentType: string, filename: string}>} */
 export function downloadReport(reportId) {
   return requestBlob("GET", `/reports/${seg(reportId)}/download`);
+}
+
+/**
+ * reportDownloadURL returns the same URL downloadReport fetches, as a plain string, for a page that
+ * wants a plain `<a href>` download link instead of fetching the bytes into a Blob itself -- the
+ * same shape web/portal/js/api.js's own reportDownloadURL already uses for the portal's reports tab,
+ * and, like it, the one sanctioned way a page reaches this path without hand-building it.
+ * @param {string} reportId @returns {string}
+ */
+export function reportDownloadURL(reportId) {
+  return BASE_PATH + `/reports/${seg(reportId)}/download`;
 }
 
 // ---------------------------------------------------------------------------------------------
