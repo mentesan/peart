@@ -98,6 +98,25 @@ export function engagementStatusLabels() {
   };
 }
 
+/** @returns {Record<string, string>} */
+export function reportStatusLabels() {
+  return {
+    pending: t("reportStatus.pending"),
+    ready: t("reportStatus.ready"),
+    failed: t("reportStatus.failed"),
+  };
+}
+
+/** @returns {Record<string, string>} */
+export function reportFormatLabels() {
+  return {
+    pdf: t("reportFormat.pdf"),
+    markdown: t("reportFormat.markdown"),
+    xlsx: t("reportFormat.xlsx"),
+    kit: t("reportFormat.kit"),
+  };
+}
+
 /**
  * COVERAGE_STATUSES_REQUIRING_REASON are CoverageStatus values docs/ux-flows.md section 7 requires
  * a reason for -- both here and, authoritatively, server-side; this list only lets the coverage

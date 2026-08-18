@@ -70,5 +70,6 @@ export function reportFormatLabels() {
     pdf: t("reportFormat.pdf"),
     markdown: t("reportFormat.markdown"),
     xlsx: t("reportFormat.xlsx"),
+    kit: t("reportFormat.kit"),
   };
 }
