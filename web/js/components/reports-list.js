@@ -1,0 +1,481 @@
+// @ts-check
+import { html } from "lit";
+import { BaseElement } from "../base.js";
+import * as api from "../api.js";
+import { reportFormatLabels, reportStatusLabels } from "../labels.js";
+import "./list-state.js";
+
+// POLL_INTERVAL_MS: docs/ux-flows.md section 8's own "a geração é assíncrona e a tela acompanha o
+// progresso" -- api.generateReport's own JSDoc says plainly "poll getGeneratedReport until status is
+// ready." No existing component in this codebase polls a job to a terminal state (finding-editor.js's
+// own setInterval renews a lock forever, a different shape); this is the first.
+const POLL_INTERVAL_MS = 3000;
+
+/**
+ * PeartReportsList is docs/implementation-plan.md's own named gap, Fase 12: "uma ferramenta de
+ * relatório de pentest sem botão nenhum para gerar um relatório pela interface." The backend
+ * (internal/httpapi/reports.go, internal/report's async Queue) has existed since long before this
+ * component; nothing anywhere ever called it.
+ *
+ * Follows docs/ux-flows.md section 8 end to end: choose a profile and format (with a summary of
+ * what the profile includes), a warning when findings have unpublished changes (they would enter the
+ * report through their last published revision, not the working copy, with a shortcut to
+ * findings.html to fix that first), submit (async, polled here until the row leaves "pending"), and
+ * a table of every report ever generated for the engagement -- unlike the portal's own reports tab
+ * (web/portal/js/components/engagement-detail.js), which only ever shows released, ready reports,
+ * this one shows pending and failed rows too: the pentester who just generated one needs to see it.
+ *
+ * Release and withdraw have no ux-flows.md section of their own, but api.js's own releaseReport
+ * JSDoc draws the parallel directly: "the same principle as finding publication, ADR 0006." Release
+ * reuses finding-publish.js's own CSS classes for its confirm dialog (nothing about them is
+ * finding-specific); withdraw is a plain window.confirm(), the same weight
+ * engagement-detail.js's own _deleteAsset already gives a destructive-but-recoverable action.
+ *
+ * Reads `?engagement=` off its own location, the same convention findings-list.js and
+ * coverage-matrix.js already use for an engagement-scoped page with no client-side router (ADR
+ * 0014) to pass an id any other way.
+ *
+ * @element peart-reports-list
+ */
+export class PeartReportsList extends BaseElement {
+  static properties = {
+    _profiles: { state: true },
+    _profilesStatus: { state: true },
+    _selectedProfileId: { state: true },
+    _selectedFormat: { state: true },
+    _selectedLocale: { state: true },
+    _hasUnpublishedChanges: { state: true },
+    _submitting: { state: true },
+    _submitError: { state: true },
+    _reports: { state: true },
+    _reportsStatus: { state: true },
+    _releaseReportId: { state: true },
+    _releaseBusy: { state: true },
+    _releaseError: { state: true },
+    _actionError: { state: true },
+  };
+
+  constructor() {
+    super();
+    this._engagementId = new URLSearchParams(window.location.search).get("engagement") ?? "";
+    /** @type {import("../api.js").ReportProfile[]} */
+    this._profiles = [];
+    this._profilesStatus = "loading";
+    this._selectedProfileId = "";
+    /** @type {import("../api.js").ReportFormat} */
+    this._selectedFormat = "pdf";
+    this._selectedLocale = "";
+    /** @type {boolean | null} null means the check has not resolved yet. */
+    this._hasUnpublishedChanges = null;
+    this._submitting = false;
+    this._submitError = "";
+    /** @type {import("../api.js").GeneratedReport[]} */
+    this._reports = [];
+    this._reportsStatus = "loading";
+    this._releaseReportId = "";
+    this._releaseBusy = false;
+    this._releaseError = "";
+    this._actionError = "";
+    /** @type {ReturnType<typeof setInterval> | null} */
+    this._pollTimer = null;
+    /** @type {Set<string>} report ids currently pending, polled together on one shared timer. */
+    this._pollingIds = new Set();
+  }
+
+  async connectedCallback() {
+    await super.connectedCallback();
+    if (!this._engagementId) return;
+    this._loadProfiles();
+    this._loadReports();
+    this._checkUnpublishedChanges();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    this._stopPolling();
+  }
+
+  async _loadProfiles() {
+    this._profilesStatus = "loading";
+    try {
+      this._profiles = await api.listReportProfiles();
+      this._selectedProfileId = this._profiles[0]?.id ?? "";
+      this._profilesStatus = "ready";
+    } catch (err) {
+      this._profilesStatus = "error";
+      this._actionError = api.apiErrorMessage(err, this.t("reportGenerate.profilesLoadError"));
+    }
+  }
+
+  _reload() {
+    this._loadReports();
+  }
+
+  async _loadReports() {
+    this._reportsStatus = "loading";
+    try {
+      this._reports = await api.listGeneratedReports(this._engagementId);
+      this._reportsStatus = this._reports.length === 0 ? "empty" : "ready";
+    } catch (err) {
+      this._reportsStatus = "error";
+      this._actionError = api.apiErrorMessage(err, this.t("reportGenerate.reportsLoadError"));
+    }
+  }
+
+  // Advisory only (docs/ux-flows.md section 8 step 3: a warning, not a gate) -- a failure here must
+  // never block the generate form itself, so any error just leaves the warning unshown rather than
+  // surfacing its own error state.
+  async _checkUnpublishedChanges() {
+    try {
+      const drafts = await api.listFindings(this._engagementId, { publication_state: "draft" }).next();
+      if (drafts.value && drafts.value.length > 0) {
+        this._hasUnpublishedChanges = true;
+        return;
+      }
+      const pending = await api
+        .listFindings(this._engagementId, { publication_state: "published_with_pending_changes" })
+        .next();
+      this._hasUnpublishedChanges = Boolean(pending.value && pending.value.length > 0);
+    } catch {
+      this._hasUnpublishedChanges = false;
+    }
+  }
+
+  /** @param {SubmitEvent} event */
+  async _submitGenerate(event) {
+    event.preventDefault();
+    this._submitError = "";
+    this._submitting = true;
+    try {
+      const report = await api.generateReport(this._engagementId, {
+        profile_id: this._selectedProfileId,
+        format: this._selectedFormat,
+        locale: this._selectedLocale || undefined,
+      });
+      this._reports = [report, ...this._reports];
+      this._reportsStatus = "ready";
+      // A full queue backlog answers already failed (report.Queue's own doc comment): nothing to
+      // poll in that case, the row is already in its terminal state.
+      if (report.status === "pending") this._startPolling(report.id);
+    } catch (err) {
+      this._submitError = api.apiErrorMessage(err, this.t("reportGenerate.submitError"));
+    } finally {
+      this._submitting = false;
+    }
+  }
+
+  /** @param {string} reportId */
+  _startPolling(reportId) {
+    this._pollingIds = new Set([...this._pollingIds, reportId]);
+    if (this._pollTimer) return;
+    this._pollTimer = setInterval(() => this._poll(), POLL_INTERVAL_MS);
+  }
+
+  _stopPolling() {
+    if (this._pollTimer) {
+      clearInterval(this._pollTimer);
+      this._pollTimer = null;
+    }
+    this._pollingIds = new Set();
+  }
+
+  async _poll() {
+    const stillPending = new Set();
+    for (const id of this._pollingIds) {
+      try {
+        const report = await api.getGeneratedReport(id);
+        this._reports = this._reports.map((r) => (r.id === id ? report : r));
+        if (report.status === "pending") stillPending.add(id);
+      } catch {
+        // Transient failure (network blip): keep polling this id, the next tick tries again.
+        stillPending.add(id);
+      }
+    }
+    this._pollingIds = stillPending;
+    if (stillPending.size === 0) this._stopPolling();
+  }
+
+  /** @param {string} reportId */
+  async _openReleaseDialog(reportId) {
+    this._releaseError = "";
+    this._releaseReportId = reportId;
+    await this.updateComplete;
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-report-release-dialog");
+    dialog?.showModal();
+  }
+
+  _closeReleaseDialog() {
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-report-release-dialog");
+    dialog?.close();
+  }
+
+  // The native <dialog> close event fires however the dialog actually closed (Dismiss, Escape, or
+  // _closeReleaseDialog's own explicit close()) -- this is the one place that actually clears
+  // _releaseReportId, the same split finding-publish.js's own _close/_onDialogClose already use.
+  _onReleaseDialogClose() {
+    this._releaseReportId = "";
+  }
+
+  async _confirmRelease() {
+    this._releaseBusy = true;
+    this._releaseError = "";
+    try {
+      const released = await api.releaseReport(this._releaseReportId);
+      this._reports = this._reports.map((r) => (r.id === released.id ? released : r));
+      this._closeReleaseDialog();
+    } catch (err) {
+      this._releaseError = api.apiErrorMessage(err, this.t("reportGenerate.releaseError"));
+    } finally {
+      this._releaseBusy = false;
+    }
+  }
+
+  /** @param {string} reportId */
+  async _withdraw(reportId) {
+    if (!window.confirm(this.t("reportGenerate.withdrawConfirm"))) return;
+    this._actionError = "";
+    try {
+      const updated = await api.withdrawReport(reportId).then(() => api.getGeneratedReport(reportId));
+      this._reports = this._reports.map((r) => (r.id === reportId ? updated : r));
+    } catch (err) {
+      this._actionError = api.apiErrorMessage(err, this.t("reportGenerate.withdrawError"));
+    }
+  }
+
+  render() {
+    if (!this._engagementId) {
+      return html`<p>${this.t("reportGenerate.noEngagementSelected")}</p>`;
+    }
+    return html`
+      <h2>${this.t("common.reports")}</h2>
+      ${this._actionError ? html`<p class="peart-setup-error">${this._actionError}</p>` : ""}
+      ${this._renderGenerateForm()}
+      ${this._renderReportsTable()}
+      ${this._releaseReportId ? this._renderReleaseDialog() : ""}
+    `;
+  }
+
+  _renderGenerateForm() {
+    const formats = reportFormatLabels();
+    const selectedProfile = this._profiles.find((p) => p.id === this._selectedProfileId);
+    return html`
+      <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitGenerate(e)}>
+        ${this._submitError ? html`<p class="peart-setup-error">${this._submitError}</p>` : ""}
+        ${this._hasUnpublishedChanges
+          ? html`
+              <p class="peart-finding-publish-warning">
+                ${this.t("reportGenerate.unpublishedChangesWarning")}
+                <a href="/findings.html?engagement=${encodeURIComponent(this._engagementId)}">
+                  ${this.t("reportGenerate.goToFindingsLink")}
+                </a>
+              </p>
+            `
+          : ""}
+        ${this._profilesStatus === "loading"
+          ? html`<peart-list-state state="loading" message=${this.t("reportGenerate.loadingProfiles")}></peart-list-state>`
+          : html`
+              <div class="peart-field">
+                <label for="report-profile">${this.t("reportGenerate.profileLabel")}</label>
+                <select
+                  id="report-profile" name="profile_id" required
+                  @change=${(/** @type {Event} */ e) => {
+                    this._selectedProfileId = /** @type {HTMLSelectElement} */ (e.target).value;
+                  }}
+                >
+                  ${this._profiles.map(
+                    (p) => html`<option value=${p.id} ?selected=${p.id === this._selectedProfileId}>${p.name}</option>`,
+                  )}
+                </select>
+              </div>
+              <div class="peart-field">
+                <label for="report-format">${this.t("reportGenerate.formatLabel")}</label>
+                <select
+                  id="report-format" name="format"
+                  @change=${(/** @type {Event} */ e) => {
+                    this._selectedFormat = /** @type {import("../api.js").ReportFormat} */ (
+                      /** @type {HTMLSelectElement} */ (e.target).value
+                    );
+                  }}
+                >
+                  ${Object.entries(formats).map(
+                    ([value, label]) => html`<option value=${value} ?selected=${value === this._selectedFormat}>${label}</option>`,
+                  )}
+                </select>
+              </div>
+              <div class="peart-field">
+                <label for="report-locale">${this.t("reportGenerate.localeLabel")}</label>
+                <input
+                  id="report-locale" name="locale" type="text"
+                  .value=${this._selectedLocale}
+                  @input=${(/** @type {InputEvent} */ e) => {
+                    this._selectedLocale = /** @type {HTMLInputElement} */ (e.target).value;
+                  }}
+                >
+              </div>
+              ${selectedProfile ? this._renderProfileSummary(selectedProfile) : ""}
+            `}
+        <button
+          class="peart-button peart-button--primary" type="submit"
+          ?disabled=${this._submitting || this._profilesStatus !== "ready"}
+        >
+          ${this._submitting ? this.t("reportGenerate.generating") : this.t("reportGenerate.generateButton")}
+        </button>
+      </form>
+    `;
+  }
+
+  /** docs/ux-flows.md section 8 step 2: "a tela mostra um resumo do que o perfil inclui."
+   * @param {import("../api.js").ReportProfile} profile */
+  _renderProfileSummary(profile) {
+    const sections = (profile.sections ?? []).filter((s) => s.enabled).map((s) => s.key);
+    return html`
+      <dl class="peart-finding-content">
+        <dt>${this.t("reportGenerate.profileSummaryChainMode")}</dt>
+        <dd>${profile.chain_mode ?? "—"}</dd>
+        <dt>${this.t("reportGenerate.profileSummaryCoverageDetail")}</dt>
+        <dd>${profile.coverage_detail ?? "—"}</dd>
+        <dt>${this.t("reportGenerate.profileSummaryLocale")}</dt>
+        <dd>${profile.locale ?? "—"}</dd>
+        <dt>${this.t("reportGenerate.profileSummarySections")}</dt>
+        <dd>${sections.length > 0 ? sections.join(", ") : "—"}</dd>
+      </dl>
+    `;
+  }
+
+  _renderReportsTable() {
+    const statuses = reportStatusLabels();
+    const formats = reportFormatLabels();
+    return html`
+      ${this._reportsStatus === "loading"
+        ? html`<peart-list-state state="loading" message=${this.t("reportGenerate.loadingReports")}></peart-list-state>`
+        : ""}
+      ${this._reportsStatus === "error"
+        ? html`<peart-list-state
+            state="error"
+            message=${this.t("reportGenerate.reportsLoadError")}
+            @peart-retry=${() => this._reload()}
+          ></peart-list-state>`
+        : ""}
+      ${this._reportsStatus === "empty"
+        ? html`<peart-list-state state="empty" message=${this.t("reportGenerate.reportsEmpty")}></peart-list-state>`
+        : ""}
+      ${this._reportsStatus === "ready"
+        ? html`
+            <table class="peart-table peart-reports-table">
+              <thead>
+                <tr>
+                  <th>${this.t("reportGenerate.columnProfile")}</th>
+                  <th>${this.t("reportGenerate.columnFormat")}</th>
+                  <th>${this.t("reportGenerate.columnStatus")}</th>
+                  <th>${this.t("reportGenerate.columnGeneratedAt")}</th>
+                  <th>${this.t("reportGenerate.columnSize")}</th>
+                  <th>${this.t("reportGenerate.columnSha256")}</th>
+                  <th>${this.t("reportGenerate.columnReleased")}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                ${this._reports.map((r) => this._renderReportRow(r, statuses, formats))}
+              </tbody>
+            </table>
+          `
+        : ""}
+    `;
+  }
+
+  /**
+   * @param {import("../api.js").GeneratedReport} r
+   * @param {Record<string, string>} statuses
+   * @param {Record<string, string>} formats
+   */
+  _renderReportRow(r, statuses, formats) {
+    return html`
+      <tr>
+        <td>${r.profile_name}</td>
+        <td>${formats[r.format] ?? r.format}</td>
+        <td>
+          ${statuses[r.status] ?? r.status}
+          ${r.status === "failed" ? html`<br><span class="peart-finding-lock-conflict">${this.t("reportGenerate.errorLabel")} ${r.error}</span>` : ""}
+        </td>
+        <td>${formatTimestamp(r.generated_at)}</td>
+        <td>${r.size_bytes != null ? formatSize(r.size_bytes) : "—"}</td>
+        <td>${r.sha256 ? html`<span title=${r.sha256}>${r.sha256.slice(0, 12)}…</span>` : "—"}</td>
+        <td>${r.released_at ? formatTimestamp(r.released_at) : "—"}</td>
+        <td>
+          ${r.status === "ready"
+            ? html`<a href=${api.reportDownloadURL(r.id)}>${this.t("common.download")}</a>`
+            : ""}
+          ${r.status === "ready" && !r.released_at
+            ? html`
+                <button
+                  class="peart-button peart-button--secondary" type="button"
+                  @click=${() => this._openReleaseDialog(r.id)}
+                >
+                  ${this.t("reportGenerate.releaseButton")}
+                </button>
+              `
+            : ""}
+          ${r.released_at
+            ? html`
+                <button
+                  class="peart-button peart-button--secondary" type="button"
+                  @click=${() => this._withdraw(r.id)}
+                >
+                  ${this.t("reportGenerate.withdrawButton")}
+                </button>
+              `
+            : ""}
+        </td>
+      </tr>
+    `;
+  }
+
+  // Reuses finding-publish.js's own CSS classes verbatim (web/components.css): nothing about
+  // .peart-finding-publish-dialog and its companions is finding-specific, and releaseReport's own
+  // JSDoc already draws the parallel to finding publication (ADR 0006). peart-report-release-dialog
+  // is the query hook _openReleaseDialog/_closeReleaseDialog use, not a styled class of its own.
+  _renderReleaseDialog() {
+    return html`
+      <dialog
+        class="peart-finding-publish-dialog peart-report-release-dialog"
+        @close=${() => this._onReleaseDialogClose()}
+      >
+        <h3>${this.t("reportGenerate.releaseButton")}</h3>
+        <p class="peart-finding-publish-warning">${this.t("reportGenerate.releaseWarning")}</p>
+        ${this._releaseError ? html`<p class="peart-finding-lock-conflict">${this._releaseError}</p>` : ""}
+        <div class="peart-finding-publish-dialog-actions">
+          <button
+            class="peart-button peart-button--primary" type="button"
+            ?disabled=${this._releaseBusy}
+            @click=${() => this._confirmRelease()}
+          >
+            ${this._releaseBusy ? this.t("reportGenerate.releasing") : this.t("reportGenerate.releaseConfirm")}
+          </button>
+          <button class="peart-button peart-button--secondary" type="button" @click=${() => this._closeReleaseDialog()}>
+            ${this.t("common.dismiss")}
+          </button>
+        </div>
+      </dialog>
+    `;
+  }
+}
+
+// formatTimestamp mirrors findings-list.js's own formatUpdatedAt: an RFC3339 instant condensed to
+// "YYYY-MM-DD HH:MM", plain slicing rather than Intl.DateTimeFormat for the same reason that file
+// gives (web/js/i18n.js exposes no raw locale code to format against, and the ISO order reads
+// unambiguously either way).
+/** @param {string} iso */
+function formatTimestamp(iso) {
+  return iso.slice(0, 16).replace("T", " ");
+}
+
+/** @param {number} bytes */
+function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+customElements.define("peart-reports-list", PeartReportsList);
