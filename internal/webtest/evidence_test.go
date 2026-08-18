@@ -40,6 +40,33 @@ const pasteScreenshotExpr = `(async () => {
   }
 })()`
 
+// pasteHTMLImageExpr simulates the clipboard shape a web app's own rich-copy handler writes instead
+// of a raw bitmap -- reported directly: copying a selected image out of Word Online pasted nothing
+// at all, because its own clipboard write carries only text/html with an inline
+// <img src="data:image/...;base64,...">, no image/* DataTransferItem the way a screenshot tool or a
+// plain webpage's own "Copy Image" both produce (pasteScreenshotExpr, above). No File in the
+// DataTransfer at all here, deliberately: this is the one path web/js/evidence-paste.js's own
+// extractPastedImageFile falls back to decoding text/html for.
+const pasteHTMLImageExpr = `(async () => {
+  const source = document.createElement("canvas");
+  source.width = 100;
+  source.height = 100;
+  const sctx = source.getContext("2d");
+  sctx.fillStyle = "#663399";
+  sctx.fillRect(0, 0, 100, 100);
+  const dataURL = source.toDataURL("image/png");
+  const html = "<meta charset='utf-8'><img width=\"100\" height=\"100\" src=\"" + dataURL + "\">";
+  const dt = new DataTransfer();
+  dt.setData("text/html", html);
+  const zone = document.querySelector(".peart-evidence-paste-zone");
+  zone.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+
+  const deadline = Date.now() + 5000;
+  while (!document.querySelector(".peart-evidence-item") && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+})()`
+
 // drawShapeExpr dispatches a synthetic mouse drag on the annotation canvas -- mousedown, mousemove,
 // mouseup, exactly the sequence PeartEvidenceAnnotator's own handlers expect -- at coordinates
 // expressed as a fraction of the canvas's displayed size, so the drawn shape's exact pixel geometry
@@ -138,6 +165,51 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 		t.Errorf("persisted shape type = %q, want %q", items[0].Shapes[0].Type, evidence.ShapeRedaction)
 	}
 	watcher.Assert(t)
+}
+
+// TestEvidenceAnnotatorPasteFromHTMLClipboardUploads is the required proof for the reported "só
+// funciona colar como print": pasting an image copied out of Word Online -- confirmed, by
+// inspecting the clipboard directly, to carry only text/html with an inline data: URI <img>, no
+// image/* DataTransferItem at all -- must upload exactly the same way a screenshot does.
+// web/js/evidence-paste.js's own extractPastedImageFile is what falls back to decoding that HTML;
+// pasteHTMLImageExpr (above) is the same clipboard shape, synthesized rather than requiring a real
+// Word Online document for a test to depend on.
+func TestEvidenceAnnotatorPasteFromHTMLClipboardUploads(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["medium"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteHTMLImageExpr, nil,
+			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	items, err := app.Store.ListEvidence(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("ListEvidence: %v", err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("ListEvidence = %+v, want exactly one uploaded item", items)
+	}
+	if items[0].Kind != evidence.KindImage {
+		t.Errorf("uploaded evidence kind = %q, want %q", items[0].Kind, evidence.KindImage)
+	}
 }
 
 // TestEvidenceAnnotatorDeleteOverBrowser is this task's own required proof: DELETE /evidence/{id}

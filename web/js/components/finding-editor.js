@@ -17,6 +17,7 @@ import {
   EXTRA_FIELD_TIER1_COUNT,
 } from "./finding-fields.js";
 import { renderFindingContentSections, renderFindingPentesterOnlySection } from "./finding-content-preview.js";
+import { extractPastedImageFile } from "../evidence-paste.js";
 import "./severity-badge.js";
 import "./list-state.js";
 import "./library-item-dialog.js";
@@ -287,12 +288,9 @@ export class PeartFindingEditor extends BaseElement {
 
   /** @param {ClipboardEvent} event */
   async _handleEvidencePaste(event) {
-    const items = event.clipboardData ? Array.from(event.clipboardData.items) : [];
-    const imageItem = items.find((item) => item.type.startsWith("image/"));
-    if (!imageItem) return;
-    event.preventDefault();
-    const file = imageItem.getAsFile();
+    const file = extractPastedImageFile(event);
     if (!file) return;
+    event.preventDefault();
     const annotator = this._findEvidenceAnnotator();
     if (!annotator) return;
 

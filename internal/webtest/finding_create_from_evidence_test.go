@@ -117,6 +117,37 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestCreateFindingFromHTMLClipboardPasteOverBrowser confirms finding-create.js's own paste zone
+// reaches the same web/js/evidence-paste.js fallback evidence_test.go's own
+// TestEvidenceAnnotatorPasteFromHTMLClipboardUploads already proves in detail (a clipboard carrying
+// only text/html with an inline data: URI <img>, the shape Word Online writes instead of a raw
+// bitmap, reported directly) -- this only needs to prove the wiring, not re-prove the extraction
+// logic itself, which is shared, not duplicated.
+func TestCreateFindingFromHTMLClipboardPasteOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteHTMLImageExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+}
+
 // TestCancelDeletesDraftFindingOverBrowser is task 14.9's own required proof for the other half:
 // "Cancelar e apagar tudo" removes a draft finding for real, evidence included, once the pentester
 // confirms (window.confirm, patched to auto-accept -- the same pattern

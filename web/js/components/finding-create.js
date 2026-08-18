@@ -10,6 +10,7 @@ import {
   EXTRA_FIELD_TIER1_COUNT,
 } from "./finding-fields.js";
 import { rememberedTextareaSizeClass, rememberTextareaSizeOnResize } from "./finding-editor.js";
+import { extractPastedImageFile } from "../evidence-paste.js";
 import {
   CVSS_V31_METRICS,
   buildCvssV31Vector,
@@ -79,8 +80,9 @@ import "./library-item-dialog.js";
  * zone below, or leaving the title field with real text in it, creates the underlying finding
  * (`_ensureDraftFinding`) the moment either happens -- whichever comes first, never demanding both
  * before there is something to attach evidence to. Before that finding exists, the paste zone here
- * mirrors evidence-annotator.js's own markup and paste handling verbatim (the same CSS class,
- * `tabindex="0"`, `@paste`), just without a finding-id to upload against yet; once
+ * mirrors finding-editor.js's own markup verbatim (the same CSS class, `tabindex="0"`, `@paste`) and
+ * shares its actual extraction logic (../evidence-paste.js's own extractPastedImageFile), just
+ * without a finding-id to upload against yet; once
  * `_ensureDraftFinding` resolves, this element renders the real `<peart-evidence-annotator>` in its
  * place, which takes over every later paste, its own undo stack (task 13.1) included. The library
  * item picker only applies at creation time (createFinding's own library_item_id parameter copies
@@ -459,12 +461,9 @@ export class PeartFindingCreate extends BaseElement {
    * result of their own action would be surprising regardless of the section's resting state.
    * @param {ClipboardEvent} event */
   async _handlePaste(event) {
-    const items = event.clipboardData ? Array.from(event.clipboardData.items) : [];
-    const imageItem = items.find((item) => item.type.startsWith("image/"));
-    if (!imageItem) return;
-    event.preventDefault();
-    const file = imageItem.getAsFile();
+    const file = extractPastedImageFile(event);
     if (!file) return;
+    event.preventDefault();
 
     this._pasteUploading = true;
     this._pasteError = "";
