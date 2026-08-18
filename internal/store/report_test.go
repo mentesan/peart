@@ -56,6 +56,60 @@ func TestCreateGeneratedReportUnknownEngagement(t *testing.T) {
 	}
 }
 
+// TestListGeneratedReports is the required proof for the new "achado direto: nenhuma tela alcança
+// GET /engagements/{id}/reports" gap: pending and failed rows must come back too, not only ready
+// ones (that filtering is portal.ReadService.ListReports's own job, not this one's), newest first,
+// and scoped to the engagement asked for.
+func TestListGeneratedReports(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+
+	pending, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport (pending): %v", err)
+	}
+	readyRaw, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatMarkdown, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport (ready): %v", err)
+	}
+	ready, err := s.FinalizeGeneratedReport(ctx, e1.ID, readyRaw.ID, []byte("x"), nil, t.TempDir())
+	if err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	failedRaw, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatXLSX, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport (failed): %v", err)
+	}
+	if err := s.MarkReportFailed(ctx, e1.ID, failedRaw.ID, "boom"); err != nil {
+		t.Fatalf("MarkReportFailed: %v", err)
+	}
+	failed, err := s.GetGeneratedReport(ctx, e1.ID, failedRaw.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport (failed): %v", err)
+	}
+
+	if _, err := s.CreateGeneratedReport(ctx, e2.ID, nil, "x", domain.ReportFormatPDF, "en", nil); err != nil {
+		t.Fatalf("CreateGeneratedReport (other engagement): %v", err)
+	}
+
+	got, err := s.ListGeneratedReports(ctx, e1.ID)
+	if err != nil {
+		t.Fatalf("ListGeneratedReports: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("len(ListGeneratedReports) = %d, want 3 (other engagement's report must not appear)", len(got))
+	}
+	wantIDs := []string{failed.ID, ready.ID, pending.ID}
+	for i, r := range got {
+		if r.ID != wantIDs[i] {
+			t.Errorf("ListGeneratedReports[%d].ID = %q, want %q (newest generated_at first)", i, r.ID, wantIDs[i])
+		}
+	}
+}
+
 func TestFinalizeGeneratedReportWritesPlaintextAndManifest(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

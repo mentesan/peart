@@ -165,6 +165,46 @@ func newReportsTestMux(t *testing.T, st *store.Store, q *report.Queue, root stri
 	return mux
 }
 
+// TestListGeneratedReportsHandler is the required proof that GET /engagements/{id}/reports exists
+// and, unlike the portal's own list (internal/portal/read.go's ListReports, released_at IS NOT NULL
+// only), includes a report that never reached ready -- the pentester who just submitted it is
+// exactly who needs to see why it failed, not only what a client would eventually be shown.
+func TestListGeneratedReportsHandler(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	// workers=0, queueDepth=0: Submit's own job never runs, so it comes back already failed
+	// (backlog full) -- the one non-ready status this test can construct deterministically, no
+	// timing race against a worker goroutine required.
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 0, 0)
+	mux := newReportsTestMux(t, st, q, fx.root)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	submitRec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+		map[string]any{"profile_id": fx.profileID, "format": "pdf"})
+	submitted := decodeBody[generatedReportResponse](t, submitRec)
+	if submitted.Status != "failed" {
+		t.Fatalf("submit status with no workers = %q, want %q (backlog full)", submitted.Status, "failed")
+	}
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/"+fx.engagement.ID+"/reports", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[[]generatedReportResponse](t, rec)
+	if len(got) != 1 {
+		t.Fatalf("len(list) = %d, want 1", len(got))
+	}
+	if got[0].ID != submitted.ID || got[0].Status != "failed" {
+		t.Errorf("list[0] = %+v, want id %q and status %q (failed rows must not be filtered out)",
+			got[0], submitted.ID, "failed")
+	}
+
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+	if rec := doRequest(t, mux, http.MethodGet, "/engagements/"+fx.engagement.ID+"/reports", &nonMember, nil); rec.Code != http.StatusNotFound {
+		t.Errorf("list status for a non-member = %d, want 404", rec.Code)
+	}
+}
+
 func TestSubmitReportFullCycleViaHTTP(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)

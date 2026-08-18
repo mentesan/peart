@@ -11,14 +11,13 @@ import (
 	"github.com/mentesan/peart/internal/store"
 )
 
-// RegisterReportRoutes registers tasks 7.4, 7.5 and 9.18's routes: submit a generation job, poll
-// its state, download the artefact, release it to the client portal, and withdraw it. All
-// Authenticated(): generating, downloading and releasing a report is part of the same "achados...
-// nos engajamentos aos quais está vinculado" grant every other engagement-scoped route already
-// relies on.
-//
-// List (GET .../reports) is in api/openapi.yaml but out of scope here; no task has named it yet.
+// RegisterReportRoutes registers tasks 7.4, 7.5 and 9.18's routes: list generated reports, submit a
+// generation job, poll its state, download the artefact, release it to the client portal, and
+// withdraw it. All Authenticated(): generating, listing, downloading and releasing a report is part
+// of the same "achados... nos engajamentos aos quais está vinculado" grant every other
+// engagement-scoped route already relies on.
 func RegisterReportRoutes(r *Router, st *store.Store, q *report.Queue, reportRoot string) {
+	r.HandleFunc("GET /engagements/{engagementId}/reports", Authenticated(), listGeneratedReportsHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/reports", Authenticated(), submitReportHandler(st, q))
 	r.HandleFunc("GET /reports/{reportId}", Authenticated(), getReportHandler(st))
 	r.HandleFunc("GET /reports/{reportId}/download", Authenticated(), downloadReportHandler(st, reportRoot))
@@ -73,6 +72,37 @@ func newGeneratedReportResponse(ctx context.Context, st *store.Store, r store.Ge
 		SizeBytes: r.SizeBytes, SHA256: r.SHA256, RevisionIDs: revisionIDs,
 		GeneratedBy: r.GeneratedBy, GeneratedAt: r.GeneratedAt,
 		ReleasedAt: r.ReleasedAt, ReleasedBy: r.ReleasedBy, Error: r.Error,
+	}
+}
+
+// listGeneratedReportsHandler backs GET /engagements/{engagementId}/reports: every report ever
+// generated for the engagement, newest first, including pending and failed rows -- the pentester
+// polling a generation or diagnosing a failure needs those too, unlike the portal's own list
+// (internal/portal/read.go's ListReports), which only ever shows released, ready reports.
+func listGeneratedReportsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		reports, err := st.ListGeneratedReports(r.Context(), engagementID)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		resp := make([]generatedReportResponse, len(reports))
+		for i, rep := range reports {
+			resp[i] = newGeneratedReportResponse(r.Context(), st, rep)
+		}
+		writeJSON(w, http.StatusOK, resp)
 	}
 }
 

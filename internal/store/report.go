@@ -157,6 +157,41 @@ func (s *Store) GetGeneratedReportContent(
 	return r, data, nil
 }
 
+// ListGeneratedReports returns every report generated for engagementID, newest first. Unlike
+// portal.ReadService's own ListReports (internal/portal/read.go), this is not filtered by
+// released_at: the pentester who generated a pending or failed report is exactly who needs to see it
+// to poll it or to diagnose why it failed, not only the ones already visible to the client.
+func (s *Store) ListGeneratedReports(ctx context.Context, engagementID string) ([]GeneratedReport, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, engagement_id, profile_id, profile_name, format, locale, status, error,
+		       storage_path, size_bytes, sha256, enc_scheme, generated_by, generated_at, released_at, released_by
+		FROM generated_report WHERE engagement_id = ?
+		ORDER BY generated_at DESC, id DESC`, engagementID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: list generated reports of engagement %s: %w", engagementID, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	reports := []GeneratedReport{}
+	for rows.Next() {
+		var r GeneratedReport
+		var format, status string
+		if err := rows.Scan(
+			&r.ID, &r.EngagementID, &r.ProfileID, &r.ProfileName, &format, &r.Locale, &status, &r.Error,
+			&r.StoragePath, &r.SizeBytes, &r.SHA256, &r.EncScheme, &r.GeneratedBy, &r.GeneratedAt, &r.ReleasedAt, &r.ReleasedBy,
+		); err != nil {
+			return nil, fmt.Errorf("store: list generated reports of engagement %s: %w", engagementID, err)
+		}
+		r.Format, r.Status = domain.ReportFormat(format), domain.ReportStatus(status)
+		reports = append(reports, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list generated reports of engagement %s: %w", engagementID, err)
+	}
+	return reports, nil
+}
+
 func scanGeneratedReport(ctx context.Context, q querier, engagementID, reportID string) (GeneratedReport, error) {
 	var r GeneratedReport
 	var format, status string
