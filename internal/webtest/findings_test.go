@@ -207,10 +207,14 @@ func TestFindingsListExpandRowShowsEvidence(t *testing.T) {
 
 	// Attaches one real screenshot through finding.html's own writable annotator first, so the
 	// list's read-only preview below has something real to display -- not asserting a paste-zone's
-	// mere presence, which is exactly the control this test used to (wrongly) require.
+	// mere presence, which is exactly the control this test used to (wrongly) require. The paste
+	// zone only renders once editing (reported directly: it must not still be there in read-only
+	// presentation mode after "Concluir edição"), so this clicks "Editar" first.
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
