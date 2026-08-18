@@ -69,13 +69,25 @@ type Timeouts struct {
 	Absolute   time.Duration
 }
 
-// DefaultTimeouts is a conservative starting point until configuration wiring exists to override
-// it: 30 minutes idle, 12 hours absolute, in line with what OWASP's Session Management Cheat Sheet
-// suggests for a system handling sensitive data.
+// DefaultTimeouts is what internal/config.Config.SessionTimeouts falls back to when an operator
+// leaves session.inactivity_timeout or session.absolute_timeout unset in config.yaml: 1 hour idle,
+// 12 hours absolute. Reported directly: 30 minutes idle (this package's own original default)
+// clipped mid-task work with no server round trip of its own to renew it -- annotating pasted
+// evidence (drawing a redaction, a note) is exactly that, purely client-side until "save" is
+// clicked. 1 hour is still well inside what OWASP's Session Management Cheat Sheet allows for a
+// system handling sensitive data, and MaxInactivityTimeout below is the ceiling a config file is
+// allowed to push it out to.
 var DefaultTimeouts = Timeouts{
-	Inactivity: 30 * time.Minute,
+	Inactivity: 1 * time.Hour,
 	Absolute:   12 * time.Hour,
 }
+
+// MaxInactivityTimeout is the longest session.inactivity_timeout internal/config.Config.Validate
+// accepts: a config file can raise the idle timeout past DefaultTimeouts' own 1 hour, but not
+// without bound -- a session forgotten on an unlocked machine is still real exposure to client
+// vulnerability data, evidence and credentials found during an engagement, the highest-value asset
+// this system holds (docs/security.md section 2.1).
+const MaxInactivityTimeout = 4 * time.Hour
 
 // SessionRecord mirrors the columns of one session row that this package's decisions -- validity,
 // rotation, bulk revocation -- actually need. internal/store, when it implements session

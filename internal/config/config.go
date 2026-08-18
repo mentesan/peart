@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/mentesan/peart/internal/auth"
 	"gopkg.in/yaml.v3"
 )
 
@@ -24,6 +25,15 @@ const insecurePlaceholder = "CHANGE_ME"
 // SurfaceConfig is the one setting specific to each of the two HTTP surfaces PEART runs.
 type SurfaceConfig struct {
 	ListenAddr string `yaml:"listen_addr"`
+}
+
+// SessionConfig is docs/security.md section 3.3's own "timeout de inatividade e timeout absoluto,
+// ambos configuráveis" -- shared by both surfaces, the same session policy for an internal
+// pentester account and a portal client account alike. Either field left empty falls back to
+// auth.DefaultTimeouts' own value; see Config.SessionTimeouts.
+type SessionConfig struct {
+	InactivityTimeout string `yaml:"inactivity_timeout"`
+	AbsoluteTimeout   string `yaml:"absolute_timeout"`
 }
 
 // RenderConfig is how peart and peart-portal reach the WeasyPrint rendering sidecar
@@ -59,6 +69,8 @@ type Config struct {
 
 	Internal SurfaceConfig `yaml:"internal"`
 	Portal   SurfaceConfig `yaml:"portal"`
+
+	Session SessionConfig `yaml:"session"`
 
 	// TLS is true when this deployment sits behind a reverse proxy that terminates TLS (or
 	// terminates TLS itself, though PEART's own HTTP server never does; docs/security.md
@@ -143,7 +155,52 @@ func (cfg Config) validateCommon() error {
 			"without TLS termination, or terminate TLS in front of this service")
 	}
 
-	return nil
+	_, err := cfg.SessionTimeouts()
+	return err
+}
+
+// SessionTimeouts resolves cfg.Session into the auth.Timeouts both cmd/peart/serve.go and
+// cmd/peart-portal/serve.go build their own AuthService from. An empty field falls back to
+// auth.DefaultTimeouts' own value (1 hour idle, 12 hours absolute) -- docs/security.md section
+// 3.3's "ambos configuráveis" met without forcing every operator to name a value they are happy to
+// leave at its default. inactivity_timeout is capped at auth.MaxInactivityTimeout;
+// absolute_timeout has no upper bound of its own but must be at least as long as the resolved
+// inactivity timeout, or the idle clock would never get the chance to fire before the absolute one
+// already had.
+func (cfg Config) SessionTimeouts() (auth.Timeouts, error) {
+	inactivity := auth.DefaultTimeouts.Inactivity
+	if cfg.Session.InactivityTimeout != "" {
+		d, err := time.ParseDuration(cfg.Session.InactivityTimeout)
+		if err != nil {
+			return auth.Timeouts{}, fmt.Errorf("config: session.inactivity_timeout %q: %w", cfg.Session.InactivityTimeout, err)
+		}
+		if d <= 0 {
+			return auth.Timeouts{}, fmt.Errorf("config: session.inactivity_timeout %q must be positive", cfg.Session.InactivityTimeout)
+		}
+		if d > auth.MaxInactivityTimeout {
+			return auth.Timeouts{}, fmt.Errorf(
+				"config: session.inactivity_timeout %q exceeds the maximum of %s", cfg.Session.InactivityTimeout, auth.MaxInactivityTimeout)
+		}
+		inactivity = d
+	}
+
+	absolute := auth.DefaultTimeouts.Absolute
+	if cfg.Session.AbsoluteTimeout != "" {
+		d, err := time.ParseDuration(cfg.Session.AbsoluteTimeout)
+		if err != nil {
+			return auth.Timeouts{}, fmt.Errorf("config: session.absolute_timeout %q: %w", cfg.Session.AbsoluteTimeout, err)
+		}
+		if d <= 0 {
+			return auth.Timeouts{}, fmt.Errorf("config: session.absolute_timeout %q must be positive", cfg.Session.AbsoluteTimeout)
+		}
+		absolute = d
+	}
+
+	if absolute < inactivity {
+		return auth.Timeouts{}, fmt.Errorf(
+			"config: session.absolute_timeout (%s) is shorter than session.inactivity_timeout (%s)", absolute, inactivity)
+	}
+	return auth.Timeouts{Inactivity: inactivity, Absolute: absolute}, nil
 }
 
 func (cfg Config) validateRender() error {

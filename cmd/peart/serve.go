@@ -145,8 +145,16 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		writef(errOut, "serve: %v\n", err)
 		return 1
 	}
+	sessionTimeouts, err := cfg.SessionTimeouts()
+	if err != nil {
+		// Unreachable once cfg.Validate has run, which cmdServe always calls first; still checked
+		// explicitly rather than trusted, the same discipline cfg.Render.Timeout's own two call
+		// sites (Validate, then this function) already establish below.
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
 	authSvc := httpapi.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, cfg.TLS,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, sessionTimeouts, auth.DefaultPasswordParams, cfg.TLS,
 	)
 
 	renderTimeout, err := time.ParseDuration(cfg.Render.Timeout)

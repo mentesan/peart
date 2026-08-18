@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/mentesan/peart/internal/auth"
 	"gopkg.in/yaml.v3"
 )
 
@@ -135,6 +137,17 @@ func TestValidateRequiredFields(t *testing.T) {
 		{"render.timeout malformed", func(c *Config) { c.Render.Timeout = "not-a-duration" }},
 		{"render.timeout zero", func(c *Config) { c.Render.Timeout = "0s" }},
 		{"render.timeout negative", func(c *Config) { c.Render.Timeout = "-1s" }},
+		{"session.inactivity_timeout malformed", func(c *Config) { c.Session.InactivityTimeout = "not-a-duration" }},
+		{"session.inactivity_timeout zero", func(c *Config) { c.Session.InactivityTimeout = "0s" }},
+		{"session.inactivity_timeout negative", func(c *Config) { c.Session.InactivityTimeout = "-1h" }},
+		{"session.inactivity_timeout exceeds max", func(c *Config) { c.Session.InactivityTimeout = "5h" }},
+		{"session.absolute_timeout malformed", func(c *Config) { c.Session.AbsoluteTimeout = "not-a-duration" }},
+		{"session.absolute_timeout zero", func(c *Config) { c.Session.AbsoluteTimeout = "0s" }},
+		{"session.absolute_timeout negative", func(c *Config) { c.Session.AbsoluteTimeout = "-1h" }},
+		{"session.absolute_timeout shorter than inactivity", func(c *Config) {
+			c.Session.InactivityTimeout = "2h"
+			c.Session.AbsoluteTimeout = "1h"
+		}},
 	}
 
 	for _, tt := range tests {
@@ -148,6 +161,56 @@ func TestValidateRequiredFields(t *testing.T) {
 				t.Fatalf("Validate: want an error for %s, got nil", tt.name)
 			}
 		})
+	}
+}
+
+// TestSessionTimeoutsDefaultsToAuthDefaultTimeouts is docs/security.md section 3.3's "ambos
+// configuráveis" met without forcing every operator to name a value: validYAML carries no session
+// block at all, so both fields resolve to auth.DefaultTimeouts' own values.
+func TestSessionTimeoutsDefaultsToAuthDefaultTimeouts(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	got, err := cfg.SessionTimeouts()
+	if err != nil {
+		t.Fatalf("SessionTimeouts: %v", err)
+	}
+	if got != auth.DefaultTimeouts {
+		t.Errorf("SessionTimeouts() = %+v, want auth.DefaultTimeouts %+v", got, auth.DefaultTimeouts)
+	}
+}
+
+// TestSessionTimeoutsHonorsConfiguredValues is the user-facing half of the same requirement: an
+// operator naming both fields gets exactly those values back, up to auth.MaxInactivityTimeout.
+func TestSessionTimeoutsHonorsConfiguredValues(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Session.InactivityTimeout = "3h"
+	cfg.Session.AbsoluteTimeout = "24h"
+
+	got, err := cfg.SessionTimeouts()
+	if err != nil {
+		t.Fatalf("SessionTimeouts: %v", err)
+	}
+	want := auth.Timeouts{Inactivity: 3 * time.Hour, Absolute: 24 * time.Hour}
+	if got != want {
+		t.Errorf("SessionTimeouts() = %+v, want %+v", got, want)
+	}
+}
+
+// TestSessionTimeoutsAcceptsTheMaxInactivityTimeoutExactly is the boundary case for the "exceeds
+// max" refusal above: the ceiling itself must still be accepted, only what is strictly greater.
+func TestSessionTimeoutsAcceptsTheMaxInactivityTimeoutExactly(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Session.InactivityTimeout = auth.MaxInactivityTimeout.String()
+	if _, err := cfg.SessionTimeouts(); err != nil {
+		t.Errorf("SessionTimeouts() with inactivity_timeout at exactly the max = %v, want nil", err)
 	}
 }
 

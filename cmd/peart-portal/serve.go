@@ -46,6 +46,7 @@ type serveConfig struct {
 	dbPath                    string
 	renditionRoot, reportRoot string
 	secureTransport           bool
+	sessionTimeouts           auth.Timeouts
 }
 
 // cmdServe parses the serve subcommand's one flag, loads and validates the configuration it names,
@@ -79,6 +80,13 @@ func cmdServe(args []string) int {
 		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
 		return 2
 	}
+	sessionTimeouts, err := cfg.SessionTimeouts()
+	if err != nil {
+		// Unreachable once cfg.ValidatePortal has run, just above; still checked explicitly rather
+		// than trusted, the same discipline this file's own render-timeout-adjacent checks establish.
+		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
+		return 2
+	}
 
 	ln, err := net.Listen("tcp", cfg.Portal.ListenAddr)
 	if err != nil {
@@ -91,7 +99,7 @@ func cmdServe(args []string) int {
 
 	return runServe(ctx, serveConfig{
 		dbPath: cfg.DBPath, renditionRoot: cfg.RenditionRoot, reportRoot: cfg.ReportRoot,
-		secureTransport: cfg.TLS,
+		secureTransport: cfg.TLS, sessionTimeouts: sessionTimeouts,
 	}, ln, os.Stdout, os.Stderr)
 }
 
@@ -157,7 +165,7 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 		return 1
 	}
 	authSvc := portal.NewAuthService(
-		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams,
+		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, cfg.sessionTimeouts, auth.DefaultPasswordParams,
 		cfg.secureTransport,
 	)
 	readSvc := portal.NewReadService(db, sessionStore, cfg.renditionRoot, cfg.reportRoot)
