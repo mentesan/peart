@@ -635,6 +635,77 @@ func TestFindingsListPublishFromStateCellOverBrowser(t *testing.T) {
 	}
 }
 
+// TestFindingsListRepublishFromPendingChangesStateCellOverBrowser is the required proof for the
+// reported "não tem como tirar do estado Pendências": findings-list.js's own State cell trigger used
+// to gate on publication_state === "draft" alone, so a finding already published once and then
+// edited (published_with_pending_changes, "Pendências") had no discoverable way back to Published
+// from the table -- api.publishFinding already cleared that state correctly server-side
+// (TestFindingPublishAfterEditShowsChangedFieldsList proves as much), the gap was purely a missing
+// trigger, now PUBLISHABLE_STATES.
+func TestFindingsListRepublishFromPendingChangesStateCellOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["medium"]
+	ctx := context.Background()
+
+	if _, err := app.Store.Publish(ctx, app.Demo.EngagementID, findingID, "", nil); err != nil {
+		t.Fatalf("initial Publish: %v", err)
+	}
+	current, err := app.Store.GetFinding(ctx, app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	changed := inputFromFinding(current)
+	changed.Title = "Achado de demonstração — medium (editado)"
+	if _, err := app.Store.UpdateFinding(ctx, app.Demo.EngagementID, findingID, changed); err != nil {
+		t.Fatalf("UpdateFinding: %v", err)
+	}
+
+	browserCtx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	browserCtx, cancel = context.WithTimeout(browserCtx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(browserCtx, t)
+
+	stateButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, "editado", "Published, with pending changes")
+
+	if err := chromedp.Run(browserCtx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Evaluate(stateButtonExpr+".click()", nil),
+		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-finding-publish-result") !== null`, nil),
+		// _onPublished's own local patch always sets "published" regardless of the row's prior state
+		// (see findings-list.js), so polling for the row no longer reading "pending changes" is enough
+		// to prove this specific gap closed, the same shape as the sibling draft test above.
+		chromedp.Poll(fmt.Sprintf(
+			`!(Array.from(document.querySelectorAll("table.peart-table tbody tr")).find((tr) => tr.textContent.includes(%q))?.textContent.includes("pending changes"))`,
+			"editado",
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	updated, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if updated.HasPendingChanges {
+		t.Error("has_pending_changes is still true after republishing from the table's own state cell")
+	}
+	if updated.PublishedRevisionID == nil {
+		t.Error("finding has no published_revision_id after republishing from the table's own state cell")
+	}
+}
+
 // TestFindingsListExpandDropsStaleCacheAfterEditOverBrowser is Fase 22's own required proof for
 // "mesmo com os itens preenchidos não aparece nada na expansão": _expandedContent caches a finding
 // by id the first time a row is expanded (task 13.2's own "collapsing and reopening the same row

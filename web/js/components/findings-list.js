@@ -12,6 +12,13 @@ import "./finding-publish.js";
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 
+// PUBLISHABLE_STATES: which publication_state values make the "State" cell itself the publish
+// trigger (see render()'s own State cell). "Publicar" is what clears published_with_pending_changes
+// server-side too (api.publishFinding always creates a fresh revision from the current working
+// copy), so the reported "não tem como tirá-lo do estado Pendências" gap is this same trigger, not a
+// missing action -- draft was the only member of this set before the report.
+const PUBLISHABLE_STATES = new Set(["draft", "published_with_pending_changes"]);
+
 // formatUpdatedAt condenses an RFC3339 instant ("2026-08-13T14:20:28Z") down to "2026-08-13 14:20":
 // task 17.7's own column-width pass only works if the longest cell in the "Updated at" column
 // actually is short. A plain slice, not Intl.DateTimeFormat: web/js/i18n.js exposes no raw locale
@@ -329,7 +336,10 @@ export class PeartFindingsList extends BaseElement {
   }
 
   /** Fase 21's own "coloque a funcionalidade de publicar dentro da tabela no campo Rascunho": the
-   * "State" cell itself is the trigger, only when it reads draft. Fase 23's own follow-up moved
+   * "State" cell itself is the trigger, whenever f.publication_state is in PUBLISHABLE_STATES --
+   * draft at first, joined by published_with_pending_changes once the reported "não tem como tirar
+   * do estado Pendências" made clear that republishing needed the same discoverable trigger, not a
+   * second, separate control. Fase 23's own follow-up moved
    * <peart-finding-publish> itself from an always-wide colspan="9" sub-row (reported directly as
    * leaving its own button "deslocado totalmente para a esquerda") to a centered modal dialog,
    * matching finding-editor.js's own CVSS picker and library-item-dialog.js -- the table's own row
@@ -517,7 +527,7 @@ export class PeartFindingsList extends BaseElement {
                 <td>${classes[f.class] ?? f.class}</td>
                 <td><peart-severity-badge severity=${f.severity_adjusted ?? f.severity}></peart-severity-badge></td>
                 <td>
-                  ${f.publication_state === "draft"
+                  ${PUBLISHABLE_STATES.has(f.publication_state)
                     ? html`
                         <button
                           type="button" class="peart-button peart-button--secondary peart-findings-toggle-publish"
