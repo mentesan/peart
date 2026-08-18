@@ -235,6 +235,23 @@
 */
 .peart-findings-table {
   table-layout: fixed;
+  /* Matches .peart-finding-form .peart-field's own font-size: xs (the New/Edit Finding screen's
+     fix) -- reported directly as the next place the same "two sizes on one screen" split showed up,
+     the table's own .peart-table default (--font-size-sm) next to that now-compact form. Scoped
+     here rather than on .peart-table itself for the same reason: client list, user list and the
+     coverage matrix all share that base rule and were never part of the report. */
+  font-size: var(--font-size-xs);
+}
+
+/* .peart-button and .peart-severity-badge both hardcode their own font-size (see .peart-button's
+   own doc comment above), so neither shrinks with the table's own font-size just from inheriting it
+   -- this is what actually pulls Expand/Edit/Delete/Publish and the Severity column's own badge down
+   to match the row text they sit beside. Scoped to the table, not the shared .peart-severity-badge
+   rule itself: the same element also renders the header's own severity filter chips (task 16.3),
+   which were never part of this report either. */
+.peart-findings-table .peart-button,
+.peart-findings-table .peart-severity-badge {
+  font-size: var(--font-size-xs);
 }
 
 .peart-findings-col-actions { width: 11rem; }
@@ -258,7 +275,7 @@
    into the Delete column's own header cell, which the table already renders on every page load
    regardless, so this adds no height of its own the way even a link on its own row still would. */
 .peart-findings-view-toggle-cell {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 
