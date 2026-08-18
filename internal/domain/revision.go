@@ -80,11 +80,30 @@ type FindingSnapshot struct {
 // anything a caller's data could actually trigger.
 var ErrIncompleteSnapshot = errors.New("domain: finding snapshot is missing a required field")
 
-// Validate reports ErrIncompleteSnapshot, naming which fields are empty, if s is missing content
-// docs/prd.md section 4.2 requires before a finding may be published. Publish (internal/store) runs
-// this before computing the canonical hash or writing anything, per docs/ux-flows.md section 5: "a
-// validação roda antes de qualquer escrita." An incomplete draft is refused and whatever revision
-// already existed is left exactly as it was.
+// IncompleteSnapshotError is ErrIncompleteSnapshot with the actual field names attached, returned
+// by Validate below. errors.Is(err, ErrIncompleteSnapshot) still works unchanged (Unwrap); a caller
+// that wants the field names uses errors.As to reach Missing directly, rather than parsing Error()'s
+// own text -- store.Publish wraps this several layers deep ("store: publish finding %s in
+// engagement %s: store: transaction: %w"), which makes that full text unsafe to show a user
+// verbatim (CLAUDE.md invariant 18: no internal detail in a user-facing error), while Missing alone
+// names nothing but the finding's own content, safe by construction.
+type IncompleteSnapshotError struct {
+	Missing []string
+}
+
+func (e *IncompleteSnapshotError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrIncompleteSnapshot, strings.Join(e.Missing, ", "))
+}
+
+func (e *IncompleteSnapshotError) Unwrap() error {
+	return ErrIncompleteSnapshot
+}
+
+// Validate reports an *IncompleteSnapshotError, naming which fields are empty, if s is missing
+// content docs/prd.md section 4.2 requires before a finding may be published. Publish
+// (internal/store) runs this before computing the canonical hash or writing anything, per
+// docs/ux-flows.md section 5: "a validação roda antes de qualquer escrita." An incomplete draft is
+// refused and whatever revision already existed is left exactly as it was.
 func (s FindingSnapshot) Validate() error {
 	var missing []string
 	if s.Title == "" {
@@ -102,7 +121,7 @@ func (s FindingSnapshot) Validate() error {
 	if len(missing) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%w: %s", ErrIncompleteSnapshot, strings.Join(missing, ", "))
+	return &IncompleteSnapshotError{Missing: missing}
 }
 
 // FindingMapping is one CWE, OWASP, CAPEC or other taxonomy entry attached to a finding, matching

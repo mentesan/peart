@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -211,6 +212,27 @@ func TestPublishRefusedWithIncompleteFindingCreatesNoRevision(t *testing.T) {
 	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+
+	// Reported directly: this 422 used to carry store.Publish's own wrap chain verbatim ("store:
+	// publish finding <id> in engagement <id>: store: transaction: domain: ..."), leaking both ids
+	// and every internal layer name (CLAUDE.md invariant 18). The response must name the missing
+	// field, useful and intended (docs/ux-flows.md section 5: "indica o que falta"), and nothing else.
+	problem := decodeBody[Problem](t, rec)
+	if strings.Contains(problem.Detail, "store:") || strings.Contains(problem.Detail, created.ID) || strings.Contains(problem.Detail, e.ID) {
+		t.Errorf("problem.detail = %q, leaks internal wrapping or an id", problem.Detail)
+	}
+	foundMissingExecutiveSummary := false
+	for _, fe := range problem.Errors {
+		if strings.Contains(fe.Message, "store:") || strings.Contains(fe.Message, created.ID) || strings.Contains(fe.Message, e.ID) {
+			t.Errorf("problem.errors field %q message = %q, leaks internal wrapping or an id", fe.Field, fe.Message)
+		}
+		if fe.Field == "executive_summary" {
+			foundMissingExecutiveSummary = true
+		}
+	}
+	if !foundMissingExecutiveSummary {
+		t.Errorf("problem.errors = %+v, want an entry naming executive_summary as missing", problem.Errors)
 	}
 
 	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/revisions", &admin, nil)

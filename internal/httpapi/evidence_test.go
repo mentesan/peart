@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"strings"
 	"testing"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -356,6 +357,18 @@ func TestEvidenceAnnotationRejectsShapeOutsideImageBounds(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
 	}
+	// Reported directly (the sibling publish leak, same class of bug): this used to carry
+	// SetEvidenceAnnotation's own wrap chain verbatim ("store: set annotation of evidence <id> in
+	// engagement <id>: ..."), leaking both ids (CLAUDE.md invariant 18).
+	problem := decodeBody[Problem](t, rec)
+	if strings.Contains(problem.Detail, "store:") || strings.Contains(problem.Detail, created.ID) || strings.Contains(problem.Detail, e.ID) {
+		t.Errorf("problem.detail = %q, leaks internal wrapping or an id", problem.Detail)
+	}
+	for _, fe := range problem.Errors {
+		if strings.Contains(fe.Message, "store:") || strings.Contains(fe.Message, created.ID) || strings.Contains(fe.Message, e.ID) {
+			t.Errorf("problem.errors field %q message = %q, leaks internal wrapping or an id", fe.Field, fe.Message)
+		}
+	}
 }
 
 func TestEvidenceAnnotationRequiresImageKind(t *testing.T) {
@@ -373,6 +386,15 @@ func TestEvidenceAnnotationRequiresImageKind(t *testing.T) {
 	})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	problem := decodeBody[Problem](t, rec)
+	if strings.Contains(problem.Detail, "store:") || strings.Contains(problem.Detail, created.ID) || strings.Contains(problem.Detail, e.ID) {
+		t.Errorf("problem.detail = %q, leaks internal wrapping or an id", problem.Detail)
+	}
+	for _, fe := range problem.Errors {
+		if strings.Contains(fe.Message, "store:") || strings.Contains(fe.Message, created.ID) || strings.Contains(fe.Message, e.ID) {
+			t.Errorf("problem.errors field %q message = %q, leaks internal wrapping or an id", fe.Field, fe.Message)
+		}
 	}
 }
 

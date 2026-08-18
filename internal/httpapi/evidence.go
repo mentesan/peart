@@ -356,8 +356,20 @@ func setEvidenceAnnotationHandler(st *store.Store, master *crypto.MasterIdentity
 		userID := actor.UserID
 		updated, err := st.SetEvidenceAnnotation(r.Context(), engagementID, evidenceID, body.Shapes, &userID, master, root)
 		if err != nil {
-			if errors.Is(err, evidence.ErrInvalidShape) || errors.Is(err, store.ErrAnnotationRequiresImage) {
-				WriteProblem(w, ValidationFailed(err.Error(), nil))
+			// err.Error() here would be SetEvidenceAnnotation's own wrap chain ("store: set
+			// annotation of evidence <id> in engagement <id>: ..."), an internal-detail leak
+			// CLAUDE.md invariant 18 forbids -- a hand-written message per case, the same shape
+			// every other entry in storeErrorProblem already uses, is what stays safe.
+			switch {
+			case errors.Is(err, store.ErrAnnotationRequiresImage):
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "evidenceId", Code: "not_image", Message: "only image evidence can be annotated"},
+				}))
+				return
+			case errors.Is(err, evidence.ErrInvalidShape):
+				WriteProblem(w, ValidationFailed("validation failed", []FieldError{
+					{Field: "shapes", Code: "invalid", Message: "one or more annotation shapes are invalid"},
+				}))
 				return
 			}
 			WriteProblem(w, storeErrorProblem(r.Context(), err))

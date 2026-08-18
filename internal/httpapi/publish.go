@@ -87,7 +87,20 @@ func publishFindingHandler(st *store.Store, master *crypto.MasterIdentity, evide
 		result, err := st.Publish(r.Context(), f.EngagementID, findingID, body.Note, &userID)
 		if err != nil {
 			if errors.Is(err, domain.ErrIncompleteSnapshot) {
-				WriteProblem(w, ValidationFailed(err.Error(), nil))
+				// err.Error() here would be store.Publish's own wrap chain ("store: publish finding
+				// <id> in engagement <id>: store: transaction: ..."), an internal-detail leak
+				// CLAUDE.md invariant 18 forbids -- errors.As reaches the safe field list directly,
+				// domain.IncompleteSnapshotError's own doc comment explains why that split exists.
+				var incomplete *domain.IncompleteSnapshotError
+				var fields []FieldError
+				if errors.As(err, &incomplete) {
+					for _, field := range incomplete.Missing {
+						fields = append(fields, FieldError{
+							Field: field, Code: "required", Message: field + " is required to publish this finding",
+						})
+					}
+				}
+				WriteProblem(w, ValidationFailed("finding is missing required content", fields))
 				return
 			}
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
