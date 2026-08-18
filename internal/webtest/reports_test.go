@@ -3,6 +3,7 @@ package webtest
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,5 +46,155 @@ func TestReportRoutesReachableThroughApp(t *testing.T) {
 	}
 	if result.Status != "pending" && result.Status != "failed" {
 		t.Errorf("generateReport status = %q, want %q or %q (queue backlog full)", result.Status, "pending", "failed")
+	}
+}
+
+// TestReportGenerateFlowFromSubmitToReady is docs/ux-flows.md section 8's own required proof, steps
+// 1 through 5: choosing a profile and format, confirming, and the row's own status cell following
+// the generation from pending to ready through peart-reports-list.js's own poll loop -- not a fixed
+// sleep, a real Poll against the fake sidecar (internal/webtest/report.go) actually finishing the
+// job -- ending with a working download link.
+func TestReportGenerateFlowFromSubmitToReady(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var downloadHref string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".peart-button--primary", chromedp.ByQuery),
+		chromedp.Click(".peart-button--primary", chromedp.ByQuery),
+		chromedp.WaitVisible("table.peart-reports-table", chromedp.ByQuery),
+		chromedp.Poll(
+			`document.querySelector("table.peart-reports-table tbody tr")?.textContent.includes("Ready")`, nil,
+			chromedp.WithPollingTimeout(15*time.Second),
+		),
+		chromedp.AttributeValue(
+			`table.peart-reports-table tbody tr a`, "href", &downloadHref, nil, chromedp.ByQuery,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !strings.Contains(downloadHref, "/api/v1/reports/") || !strings.HasSuffix(downloadHref, "/download") {
+		t.Errorf("download link href = %q, want it to point at /api/v1/reports/{id}/download", downloadHref)
+	}
+}
+
+// TestReportReleaseAndWithdraw is the required proof for release and withdraw, mirroring
+// TestFindingPublishDialogShowsIrreversibleWarningAndClosesOnCancel's own shape for the warning
+// check: seeds a ready report directly (release/withdraw's own concern is the action, not
+// generation, already covered above), releases it through the dialog, confirms the row shows
+// released, withdraws it, confirms it no longer does.
+func TestReportReleaseAndWithdraw(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+
+	r, err := app.Store.CreateGeneratedReport(ctx, app.Demo.EngagementID, nil, "x", "pdf", "pt-BR", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := app.Store.FinalizeGeneratedReport(ctx, app.Demo.EngagementID, r.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	browserCtx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	browserCtx, cancel = context.WithTimeout(browserCtx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(browserCtx, t)
+
+	var warningText string
+	if err := chromedp.Run(browserCtx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("table.peart-reports-table", chromedp.ByQuery),
+		chromedp.Click(".peart-reports-table .peart-button--secondary", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-report-release-dialog[open]", chromedp.ByQuery),
+		chromedp.Text(".peart-report-release-dialog .peart-finding-publish-warning", &warningText, chromedp.ByQuery),
+		chromedp.Click(".peart-report-release-dialog .peart-finding-publish-dialog-actions .peart-button--primary", chromedp.ByQuery),
+		chromedp.WaitNotPresent(".peart-report-release-dialog[open]", chromedp.ByQuery),
+		chromedp.Poll(
+			`document.querySelector("table.peart-reports-table tbody tr")?.textContent.includes("Withdraw")`, nil,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (release): %v", err)
+	}
+	if !strings.Contains(warningText, "portal") {
+		t.Errorf("release dialog warning = %q, want it to mention the client portal", warningText)
+	}
+
+	released, err := app.Store.GetGeneratedReport(ctx, app.Demo.EngagementID, r.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport after release: %v", err)
+	}
+	if released.ReleasedAt == nil {
+		t.Error("ReleasedAt = nil after releasing through the dialog, want it set")
+	}
+
+	if err := chromedp.Run(browserCtx,
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		chromedp.Click(".peart-reports-table .peart-button--secondary", chromedp.ByQuery),
+		chromedp.Poll(
+			`!document.querySelector("table.peart-reports-table tbody tr")?.textContent.includes("Withdraw")`, nil,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (withdraw): %v", err)
+	}
+	watcher.Assert(t)
+
+	withdrawn, err := app.Store.GetGeneratedReport(ctx, app.Demo.EngagementID, r.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport after withdrawal: %v", err)
+	}
+	if withdrawn.ReleasedAt != nil {
+		t.Error("ReleasedAt is still set after withdrawing through the table, want nil")
+	}
+}
+
+// TestReportGenerateShowsUnpublishedChangesWarning is docs/ux-flows.md section 8 step 3's own
+// required proof: a finding still in draft must produce the warning, with a working shortcut to
+// findings.html, before the pentester generates a report that would otherwise silently leave it out.
+func TestReportGenerateShowsUnpublishedChangesWarning(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var warningVisible bool
+	var linkHref string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible("form", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector("form .peart-finding-publish-warning") !== null`, nil),
+		chromedp.Evaluate(`document.querySelector("form .peart-finding-publish-warning") !== null`, &warningVisible),
+		chromedp.AttributeValue("form .peart-finding-publish-warning a", "href", &linkHref, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !warningVisible {
+		t.Fatal("unpublished-changes warning did not appear for an engagement whose only findings are drafts")
+	}
+	want := "/findings.html?engagement=" + app.Demo.EngagementID
+	if linkHref != want {
+		t.Errorf("warning link href = %q, want %q", linkHref, want)
 	}
 }
