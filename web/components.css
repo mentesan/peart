@@ -501,7 +501,7 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--space-2) var(--space-3);
-  font-size: 0.75rem;
+  font-size: var(--font-size-xs);
 }
 
 .peart-finding-meta-row .peart-field {
@@ -715,6 +715,16 @@
   flex-direction: column;
   gap: var(--space-1);
   font-size: var(--font-size-sm);
+}
+
+/* Reported directly: the New/Edit Finding screen read as two different font sizes, the
+   .peart-finding-meta-row (Ativo/Classe/Severidade/CVSS) noticeably smaller than every other field's
+   label and textarea -- .peart-field's own --font-size-sm above is the shared default every other
+   screen using this class (login, admin lists, portal enrollment) still gets, so the fix narrows to
+   .peart-finding-form specifically rather than lowering that shared default under screens that were
+   never part of the report. */
+.peart-finding-form .peart-field {
+  font-size: var(--font-size-xs);
 }
 
 /* Fase 21's own "Labels não devem quebrar linha": a label that wraps in a narrow grid cell reads as
