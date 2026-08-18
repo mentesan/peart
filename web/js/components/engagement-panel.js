@@ -208,8 +208,8 @@ export class PeartEngagementPanel extends BaseElement {
 
   render() {
     return html`
-      <h2>${this.t("panel.heading")}</h2>
       ${this._isAdmin ? this._renderCreateForm() : ""}
+      <h4>${this.t("panel.heading")}</h4>
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("engagementList.loading")}></peart-list-state>`
         : ""}

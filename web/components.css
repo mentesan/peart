@@ -254,13 +254,21 @@
   font-size: var(--font-size-xs);
 }
 
-.peart-findings-col-actions { width: 11rem; }
+/* Widths trimmed again once .peart-findings-table's own font-size dropped to --font-size-xs: the
+   pt-BR words these were sized against (see task 17.7's own comment above) got visibly narrower
+   without the fixed columns following, reported directly as excess dead space between Edit/ID,
+   Class/Severity and State/Verification/Updated at. Still sized against pt-BR, still leaving each
+   column its own margin rather than shrinking to the exact pixel its longest word needs -- a value
+   like "Pendências" or "Parcialmente corrigido" wrapping to a second line is accepted already
+   (table-layout: fixed only ever wraps, never overflows), just not pushed any closer to that edge
+   than it already was. */
+.peart-findings-col-actions { width: 9rem; }
 .peart-findings-col-id { width: 7.5rem; }
-.peart-findings-col-class { width: 9rem; }
+.peart-findings-col-class { width: 8rem; }
 .peart-findings-col-severity { width: 7.5rem; }
-.peart-findings-col-state { width: 8rem; }
-.peart-findings-col-verification { width: 6.5rem; }
-.peart-findings-col-updated { width: 8.5rem; }
+.peart-findings-col-state { width: 7rem; }
+.peart-findings-col-verification { width: 6rem; }
+.peart-findings-col-updated { width: 8rem; }
 /* Fase 21's own "coloque o botão de excluir na linha (tabela) ... à extrema direita, após o campo
    atualizado em": a ninth column, draft rows only -- .peart-findings-delete only ever renders for
    one, the same guard the button already had inside the edit form it moved out of. */

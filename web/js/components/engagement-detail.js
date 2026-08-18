@@ -266,6 +266,7 @@ export class PeartEngagementDetail extends BaseElement {
         ? html`<peart-list-state state="empty" message=${this.t("engagementEdit.assetsEmpty")}></peart-list-state>`
         : ""}
       ${this._assetsStatus === "ready" ? this._renderAssetsTable() : ""}
+      <h4>${this.t("findingCreate.newAssetHeading")}</h4>
       ${this._renderCreateAssetForm()}
     `;
   }
