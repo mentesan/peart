@@ -115,6 +115,13 @@ export class PeartFindingsList extends BaseElement {
     this._rowActionError = "";
     /** @type {Set<string>} */
     this._deletingIds = new Set();
+    // Fed to the fresh <peart-finding-editor highlight-fields=...> _onPublishIncomplete mounts below
+    // (that element does not exist yet when the event fires, so it cannot hear it directly the way
+    // finding.html's own standalone mount does -- see finding-editor.js's own highlight-fields doc
+    // comment). Not reactive state of its own: whichever render reads it always follows an
+    // _editingIds change that already triggers one.
+    /** @type {Map<string, string[]>} */
+    this._highlightFieldsByFindingId = new Map();
   }
 
   async connectedCallback() {
@@ -157,6 +164,20 @@ export class PeartFindingsList extends BaseElement {
       this._publishingIds = this._without(this._publishingIds, findingId);
     };
     document.addEventListener("peart-finding-publish-dismissed", this._onPublishDismissed);
+    // finding-publish.js's own doc comment on this event: a publish refused for a missing required
+    // field, reported directly as leaving the pentester stuck reading one error sentence with no
+    // direct path to the field itself. Drops the (now redundant) publish dialog and opens the same
+    // row straight into edit -- _toggleEditRow's own "auto-edit, no separate Editar click in
+    // between" shape, just triggered here instead of a click -- with highlight-fields carrying which
+    // ones to highlight to the fresh <peart-finding-editor> this mounts.
+    this._onPublishIncomplete = (/** @type {CustomEvent<{findingId: string, missingFields: string[]}>} */ event) => {
+      const findingId = event.detail?.findingId;
+      if (!findingId || !this._items.some((f) => f.id === findingId)) return;
+      this._publishingIds = this._without(this._publishingIds, findingId);
+      this._highlightFieldsByFindingId.set(findingId, event.detail.missingFields ?? []);
+      this._editingIds = new Set([...this._editingIds, findingId]);
+    };
+    document.addEventListener("peart-publish-incomplete", this._onPublishIncomplete);
   }
 
   disconnectedCallback() {
@@ -164,6 +185,7 @@ export class PeartFindingsList extends BaseElement {
     document.removeEventListener("peart-finding-created", this._onFindingCreated);
     document.removeEventListener("peart-published", this._onPublished);
     document.removeEventListener("peart-finding-publish-dismissed", this._onPublishDismissed);
+    document.removeEventListener("peart-publish-incomplete", this._onPublishIncomplete);
   }
 
   get _hasActiveFilters() {
@@ -328,6 +350,7 @@ export class PeartFindingsList extends BaseElement {
       const content = new Map(this._expandedContent);
       content.delete(id);
       this._expandedContent = content;
+      this._highlightFieldsByFindingId.delete(id);
       this._reload();
       return;
     }
@@ -567,7 +590,10 @@ export class PeartFindingsList extends BaseElement {
                 ? html`
                     <tr class="peart-findings-expanded-row">
                       <td colspan="9">
-                        <peart-finding-editor finding-id=${f.id} auto-edit></peart-finding-editor>
+                        <peart-finding-editor
+                          finding-id=${f.id} auto-edit
+                          highlight-fields=${(this._highlightFieldsByFindingId.get(f.id) ?? []).join(",")}
+                        ></peart-finding-editor>
                         <h4>${this.t("common.evidence")}</h4>
                         <peart-evidence-annotator finding-id=${f.id}></peart-evidence-annotator>
                       </td>

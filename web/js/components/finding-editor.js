@@ -26,6 +26,12 @@ import "./library-item-dialog.js";
 // treat the lock as abandoned.
 const LOCK_RENEWAL_INTERVAL_MS = 5 * 60 * 1000;
 
+// HIGHLIGHT_DURATION_MS bounds how long a field stays highlighted after a failed publish names it
+// missing (see _onPublishIncomplete below) if the pentester never touches it -- _setField itself
+// clears a field's own highlight the moment they start fixing it, this is only the fallback for
+// "read it, then went to make coffee."
+const HIGHLIGHT_DURATION_MS = 6000;
+
 // TEXTAREA_SIZE_TIERS backs Fase 22's own "memória do tamanho": four fixed, named heights (rem, at
 // the root font size, so independent of this element's own smaller --font-size-sm) matching the
 // .peart-textarea-size-* classes in components.css. A resized textarea is measured (read only) on
@@ -93,6 +99,12 @@ export function rememberTextareaSizeOnResize(event, fieldKey) {
  *
  * @element peart-finding-editor
  * @attr {string} finding-id
+ * @attr {string} highlight-fields Comma-separated field keys to highlight the instant edit mode
+ *   starts, read once in _startEditing -- findings-list.js's own reaction to a failed publish
+ *   (peart-publish-incomplete) sets this on the fresh element it mounts, since that element does
+ *   not exist yet when the event fires and so cannot have heard it directly. A standalone mount
+ *   (finding.html) that is already on the page when the event fires instead reaches
+ *   _onPublishIncomplete's own document-level listener below.
  *
  * Task 14.8 adds showing the finding's own origin test case, when it has one -- pentester-only
  * (internal/portal/read.go already excludes origin_test_case_id from the portal's own response, so
@@ -107,6 +119,7 @@ export class PeartFindingEditor extends BaseElement {
   static properties = {
     findingId: { type: String, attribute: "finding-id" },
     autoEdit: { type: Boolean, attribute: "auto-edit" },
+    highlightFields: { type: String, attribute: "highlight-fields" },
     _status: { state: true },
     _finding: { state: true },
     _errorMessage: { state: true },
@@ -128,6 +141,7 @@ export class PeartFindingEditor extends BaseElement {
     _evidencePasteUploading: { state: true },
     _evidencePasteError: { state: true },
     _currentUserId: { state: true },
+    _highlightFields: { state: true },
   };
 
   constructor() {
@@ -141,6 +155,11 @@ export class PeartFindingEditor extends BaseElement {
     // a publish).
     this.autoEdit = false;
     this._autoEditDone = false;
+    this.highlightFields = "";
+    /** @type {Set<string>} */
+    this._highlightFields = new Set();
+    /** @type {ReturnType<typeof setTimeout> | null} */
+    this._highlightTimer = null;
     this._status = "loading";
     /** @type {import("../api.js").Finding | null} */
     this._finding = null;
@@ -214,13 +233,29 @@ export class PeartFindingEditor extends BaseElement {
     // publish component having to know anything about this one's internal state.
     this._onPublished = () => this._load();
     document.addEventListener("peart-published", this._onPublished);
+    // finding-publish.js's own doc comment on this event: a standalone mount (finding.html) is
+    // already on the page, so unlike findings-list.js's own freshly-mounted-per-failure case it can
+    // hear this directly instead of needing highlight-fields passed in at mount time. Opens edit mode
+    // first if not already in it -- a refused publish happens from the read-only view too.
+    this._onPublishIncomplete = async (/** @type {CustomEvent<{findingId: string, missingFields: string[]}>} */ event) => {
+      if (event.detail?.findingId !== this.findingId) return;
+      if (!this._editing) await this._startEditing();
+      if (!this._editing) return; // lock conflict: nothing to highlight in a view that stayed read-only
+      this._highlightFields = new Set(event.detail.missingFields ?? []);
+      this._scheduleHighlightClear();
+    };
+    document.addEventListener("peart-publish-incomplete", this._onPublishIncomplete);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     this._stopRenewal();
+    if (this._highlightTimer) clearTimeout(this._highlightTimer);
     if (this._onPublished) {
       document.removeEventListener("peart-published", this._onPublished);
+    }
+    if (this._onPublishIncomplete) {
+      document.removeEventListener("peart-publish-incomplete", this._onPublishIncomplete);
     }
   }
 
@@ -402,7 +437,29 @@ export class PeartFindingEditor extends BaseElement {
     this._cvssDraft = parseCvssV31Vector(/** @type {string} */ (this._form.cvss_vector ?? "")) ?? {};
     this._saveError = "";
     this._saveFieldErrors = [];
+    // findings-list.js's own reaction to peart-publish-incomplete sets this attribute on the fresh
+    // element it mounts (it does not exist yet when the event fires, so cannot have heard it
+    // directly) -- read once, here, since auto-edit's own _load->_startEditing path is that
+    // element's only route into edit mode. _onPublishIncomplete's own listener overwrites this right
+    // after for the already-mounted (finding.html) case, which reaches this method with the
+    // attribute empty.
+    this._highlightFields = new Set(this.highlightFields ? this.highlightFields.split(",").filter(Boolean) : []);
+    this._scheduleHighlightClear();
     this._startRenewal();
+  }
+
+  /** Clears every current highlight after HIGHLIGHT_DURATION_MS, for whichever field the pentester
+   * never touches -- _setField's own per-key clear (below) is the immediate path for the ones they
+   * do. Restarts on every call rather than accumulating timers, the same guard _startRenewal already
+   * gives its own interval. */
+  _scheduleHighlightClear() {
+    if (this._highlightTimer) clearTimeout(this._highlightTimer);
+    this._highlightTimer = null;
+    if (this._highlightFields.size === 0) return;
+    this._highlightTimer = setTimeout(() => {
+      this._highlightFields = new Set();
+      this._highlightTimer = null;
+    }, HIGHLIGHT_DURATION_MS);
   }
 
   _startRenewal() {
@@ -438,6 +495,12 @@ export class PeartFindingEditor extends BaseElement {
     this._form = { ...this._form, [key]: value };
     if (key === "severity" && typeof value === "string" && value in DEFAULT_REMEDIATION_DUE_DAYS) {
       this._form = { ...this._form, remediation_due_days: DEFAULT_REMEDIATION_DUE_DAYS[value] };
+    }
+    // A field the pentester is now actively fixing does not need to keep pulsing at them; the
+    // fallback timer (_scheduleHighlightClear) still covers whichever other highlighted field, if
+    // any, they have not gotten to yet.
+    if (this._highlightFields.has(key)) {
+      this._highlightFields = new Set([...this._highlightFields].filter((k) => k !== key));
     }
   }
 
@@ -759,7 +822,7 @@ export class PeartFindingEditor extends BaseElement {
       <form class="peart-finding-form" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
         <div class="peart-field--wide peart-primary-fields-flex">
           <div class="peart-primary-col">
-            <label class="peart-field">
+            <label class="peart-field ${this._highlightFields.has("title") ? "peart-field--highlight" : ""}">
               <span>${fields.title} *</span>
               <input
                 type="text" name="title" required
@@ -767,17 +830,17 @@ export class PeartFindingEditor extends BaseElement {
                 @input=${(/** @type {Event} */ e) => this._setField("title", /** @type {HTMLInputElement} */ (e.target).value)}
               />
             </label>
-            <label class="peart-field">
+            <label class="peart-field ${this._highlightFields.has("executive_summary") ? "peart-field--highlight" : ""}">
               <span>${fields.executive_summary}</span>
               ${this._renderTextareaControl("executive_summary")}
             </label>
-            <label class="peart-field">
+            <label class="peart-field ${this._highlightFields.has("recommendation") ? "peart-field--highlight" : ""}">
               <span>${fields.recommendation}</span>
               ${this._renderTextareaControl("recommendation")}
             </label>
           </div>
           <div class="peart-primary-col">
-            <label class="peart-field peart-primary-techdesc">
+            <label class="peart-field peart-primary-techdesc ${this._highlightFields.has("technical_description") ? "peart-field--highlight" : ""}">
               <span>${fields.technical_description}</span>
               <textarea
                 name="technical_description"

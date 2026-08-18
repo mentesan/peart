@@ -706,6 +706,88 @@ func TestFindingsListRepublishFromPendingChangesStateCellOverBrowser(t *testing.
 	}
 }
 
+// TestFindingsListPublishIncompleteOpensHighlightedEditOverBrowser is the required proof for the
+// reported "não deveria ser esse caminho Rascunho->Publicar->Erro": clicking a draft row's own
+// state cell and confirming publish, when the finding is missing required content, must not just
+// show one error sentence in a dialog with no direct path forward -- it must dismiss that dialog,
+// expand the row straight into edit (the same auto-edit shape _toggleEditRow already gives a manual
+// "Edit" click), and highlight (.peart-field--highlight, web/components.css) exactly the fields
+// domain.IncompleteSnapshotError named as missing. Direct API calls (Burp, ZAP, a bypassed
+// interface) still only ever see the sanitized 422 body TestPublishRefusedWithIncompleteFinding-
+// CreatesNoRevision (internal/httpapi/publish_test.go) already proves -- this is a frontend
+// convenience layered on top of that, not a replacement for it.
+func TestFindingsListPublishIncompleteOpensHighlightedEditOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+
+	asset, err := app.Store.CreateAsset(ctx, app.Demo.EngagementID, store.AssetInput{
+		Name: "attackerpayload", Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	// Title is set (so it is not among the fields this test expects highlighted); executive_summary,
+	// technical_description and recommendation are left empty, the three domain.FindingSnapshot.
+	// Validate always checks and title never is in practice, since the create form requires it.
+	finding, err := app.Store.CreateFinding(ctx, app.Demo.EngagementID, store.FindingInput{
+		AssetID: asset.ID, Title: "Achado incompleto", Class: domain.FindingClassVulnerability, Severity: domain.SeverityCritical,
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	ctx2, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx2, cancel = context.WithTimeout(ctx2, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx2, t)
+
+	stateButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, "Achado incompleto", "Draft")
+
+	var highlightedFields []string
+	if err := chromedp.Run(ctx2,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID+"&view=full"),
+		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+		chromedp.Evaluate(stateButtonExpr+".click()", nil),
+		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-editor .peart-field--highlight", chromedp.ByQuery),
+		chromedp.WaitNotPresent(".peart-finding-publish-dialog[open]", chromedp.ByQuery),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-finding-editor .peart-field--highlight"))
+			.map((el) => el.querySelector("textarea, input")?.name).sort()`, &highlightedFields),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	want := []string{"executive_summary", "recommendation", "technical_description"}
+	if len(highlightedFields) != len(want) {
+		t.Fatalf("highlighted fields = %v, want %v", highlightedFields, want)
+	}
+	for i, field := range want {
+		if highlightedFields[i] != field {
+			t.Errorf("highlighted fields = %v, want %v", highlightedFields, want)
+			break
+		}
+	}
+
+	// Publish was refused, so the finding must still be exactly what it was: a draft, unpublished.
+	after, err := app.Store.GetFinding(ctx, app.Demo.EngagementID, finding.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if after.PublishedRevisionID != nil {
+		t.Error("finding has a published_revision_id after a publish that should have been refused")
+	}
+}
+
 // TestFindingsListExpandDropsStaleCacheAfterEditOverBrowser is Fase 22's own required proof for
 // "mesmo com os itens preenchidos não aparece nada na expansão": _expandedContent caches a finding
 // by id the first time a row is expanded (task 13.2's own "collapsing and reopening the same row

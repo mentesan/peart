@@ -231,6 +231,7 @@ func TestFindingPublishMissingRequiredFieldShowsError(t *testing.T) {
 	watcher := NewWatcher(browserCtx, t)
 
 	var errorText string
+	var highlightedFields []string
 	if err := chromedp.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
@@ -240,12 +241,22 @@ func TestFindingPublishMissingRequiredFieldShowsError(t *testing.T) {
 		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-error", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-publish-error", &errorText, chromedp.ByQuery),
+		// peart-publish-incomplete (finding-publish.js's own doc comment): the sibling
+		// <peart-finding-editor>, already on this page, must react by switching itself into edit
+		// mode and highlighting the field this same error just named -- reported directly as
+		// leaving no direct path from "here is what's wrong" to actually fixing it.
+		chromedp.WaitVisible("peart-finding-editor .peart-field--highlight", chromedp.ByQuery),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-finding-editor .peart-field--highlight"))
+			.map((el) => el.querySelector("textarea, input")?.name)`, &highlightedFields),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
 	if !strings.Contains(errorText, "recommendation") {
 		t.Errorf("publish error = %q, want it to name the missing recommendation field", errorText)
+	}
+	if len(highlightedFields) != 1 || highlightedFields[0] != "recommendation" {
+		t.Errorf("highlighted fields = %v, want exactly [\"recommendation\"]", highlightedFields)
 	}
 
 	after, err := app.Store.GetFinding(ctx, app.Demo.EngagementID, findingID)

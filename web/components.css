@@ -742,6 +742,25 @@
   font-size: var(--font-size-sm);
 }
 
+@keyframes peart-field-highlight-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(180, 83, 9, 0); }
+  50% { box-shadow: 0 0 0 0.2rem rgba(180, 83, 9, 0.35); }
+}
+
+/* Reported directly: publishing a draft refused for a missing required field left the pentester
+   with one error sentence and no direct path to the textarea that actually needed fixing.
+   finding-publish.js's own peart-publish-incomplete event (see its own doc comment) is what opens
+   edit mode and adds this class to precisely the fields domain.IncompleteSnapshotError named --
+   box-shadow, not border-width, so the pulse never shifts layout, and border-color alone (not
+   background) so it reads as "needs attention," not as an error state repainting the field itself.
+   finding-editor.js's own _setField clears this the moment the pentester starts fixing a field, and
+   a timeout (HIGHLIGHT_DURATION_MS) clears whichever one they have not gotten to yet. */
+.peart-field--highlight textarea,
+.peart-field--highlight input {
+  animation: peart-field-highlight-pulse 1s ease-in-out 3;
+  border-color: var(--color-severity-medium);
+}
+
 /* Reported directly: the New/Edit Finding screen read as two different font sizes, the
    .peart-finding-meta-row (Ativo/Classe/Severidade/CVSS) noticeably smaller than every other field's
    label and textarea -- .peart-field's own --font-size-sm above is the shared default every other

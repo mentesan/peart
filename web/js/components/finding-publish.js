@@ -43,6 +43,13 @@ import { fieldLabels } from "../labels.js";
  *   detail: {findingId: string, revisionNumber: number, unchanged: boolean}.
  * @fires peart-finding-publish-dismissed When the dialog closes, for any reason (explicit dismiss,
  *   Escape). detail: {findingId: string}.
+ * @fires peart-publish-incomplete When a publish is refused for a missing required field (422,
+ *   domain.ErrIncompleteSnapshot). detail: {findingId: string, missingFields: string[]}. Reported
+ *   directly: reading one error sentence, dismissing the dialog, then finding the row's own "Edit"
+ *   button left the pentester with no direct path to the field that actually needed fixing.
+ *   finding-editor.js listens for this to open edit mode and highlight exactly those fields;
+ *   this._errorMessage below still renders too, so a context with no such listener (finding-
+ *   create.js's own post-creation view) still shows something.
  */
 export class PeartFindingPublish extends BaseElement {
   static properties = {
@@ -125,11 +132,23 @@ export class PeartFindingPublish extends BaseElement {
         }),
       );
     } catch (err) {
-      // A 422 here is domain.ErrIncompleteSnapshot: err.detail already names which required field
-      // is missing (title, executive_summary, technical_description or recommendation),
+      // A 422 here is domain.ErrIncompleteSnapshot: err.errors names which required fields are
+      // missing (title, executive_summary, technical_description or recommendation),
       // docs/ux-flows.md section 5's own "indica o que falta." No revision was created; the
       // previous one, if any, is untouched.
       this._errorMessage = api.apiErrorMessage(err, this.t("findingPublish.error"));
+      if (err instanceof api.ApiError && err.errors.length > 0) {
+        const missingFields = err.errors.map((fieldError) => fieldError.field).filter(Boolean);
+        if (missingFields.length > 0) {
+          this.dispatchEvent(
+            new CustomEvent("peart-publish-incomplete", {
+              bubbles: true,
+              composed: true,
+              detail: { findingId: this.findingId, missingFields },
+            }),
+          );
+        }
+      }
     } finally {
       this._publishing = false;
     }
