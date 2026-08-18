@@ -1073,14 +1073,22 @@ export class PeartFindingCreate extends BaseElement {
    * (_renderEvidenceToggleAndPaste) -- reported directly as broken when this instead lived inside
    * the narrow left-hand primary column, right below Recommendation: peart-evidence-annotator's own
    * picker-plus-canvas split is wide, built for a full-width spot, and squeezed that column's own
-   * two-column layout. Nothing renders here at all before a draft finding exists, since
-   * peart-evidence-annotator has nothing yet to load or show; the toggle and paste zone in the
-   * action row work with or without a draft already, this does not. `?collapsed` is this element's
-   * own state, not evidence-annotator's: see that element's own class-level doc comment for why a
-   * writable mount now controls that from outside. */
+   * two-column layout. That earlier fix moved it out of the nested column but, .peart-finding-form
+   * itself being a CSS grid (auto-fit, minmax(14rem, 1fr)), left it as a bare, unclassed grid item --
+   * auto-placed into a single ~14rem track regardless, the same cramped toolbar reported again on
+   * this screen specifically, finding.html's own copy fine because that page mounts the element
+   * outside any grid entirely. class="peart-field--wide" (grid-column: 1 / -1, the same span every
+   * other full-width row in this form already uses) is what actually finishes the fix. Nothing
+   * renders here at all before a draft finding exists, since peart-evidence-annotator has nothing yet
+   * to load or show; the toggle and paste zone in the action row work with or without a draft
+   * already, this does not. `?collapsed` is this element's own state, not evidence-annotator's: see
+   * that element's own class-level doc comment for why a writable mount now controls that from
+   * outside. */
   _renderEvidenceAnnotator() {
     if (!this._draftFindingId) return "";
-    return html`<peart-evidence-annotator finding-id=${this._draftFindingId} ?collapsed=${this._evidenceCollapsed}></peart-evidence-annotator>`;
+    return html`<peart-evidence-annotator
+      class="peart-field--wide" finding-id=${this._draftFindingId} ?collapsed=${this._evidenceCollapsed}
+    ></peart-evidence-annotator>`;
   }
 
   /** The show/hide toggle and the paste zone, compact, for the action row: reported directly as too
