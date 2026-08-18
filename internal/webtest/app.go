@@ -13,6 +13,7 @@ import (
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/httpapi"
+	"github.com/mentesan/peart/internal/report"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
@@ -28,12 +29,6 @@ import (
 // origin. api/openapi.yaml's servers entry and web/js/api.js's own BASE_PATH both already assume
 // this, so App is the first place in this codebase that assembles it for real, ahead of the
 // cmd/peart serve command a later task still owes.
-//
-// Report generation (RegisterReportRoutes, report.Queue) is deliberately not wired in: it needs a
-// running render sidecar, real or faked, and no browser test needs one yet. A future task that
-// browser-tests report generation extends App the way internal/report/queue_test.go's own
-// fakeSidecar already shows how to fake that sidecar, rather than this package guessing at the shape
-// speculatively.
 type App struct {
 	Store  *store.Store
 	Master *crypto.MasterIdentity
@@ -51,8 +46,9 @@ type App struct {
 	DB *sql.DB
 }
 
-// New boots an App: temporary database, migrated; a fresh master identity; every non-report route
-// family registered and reachable at BaseURL(); demonstration data already seeded. It fails the test
+// New boots an App: temporary database, migrated; a fresh master identity; every route family
+// registered and reachable at BaseURL(), report generation included, against a fake render sidecar
+// (fakeReportSidecar, report.go); demonstration data already seeded. It fails the test
 // immediately (t.Fatalf) on any setup error, the same convention every other must* test helper in
 // this codebase already uses -- a browser test's own body should never have to handle a setup
 // failure that has nothing to do with what it is actually testing.
@@ -119,6 +115,16 @@ func New(t *testing.T) *App {
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, avatarRoot, evidence.DefaultLimits)
 	httpapi.RegisterClientLogoRoutes(apiRouter, st, logoRoot, evidence.DefaultLimits)
 	httpapi.RegisterLibraryRoutes(apiRouter, st)
+	// The render sidecar is faked (fakeReportSidecar, report.go): no browser test needs a real
+	// WeasyPrint process, only something that answers /healthz and /render the same shape. Close is
+	// deferred, not called here -- a real browser test submits a report and polls it over real wall
+	// clock time, so the queue must outlive this function, unlike internal/httpapi/reports_test.go's
+	// own per-test queues, which call Close() deliberately, synchronously, the moment a test wants
+	// its one submitted job to have finished.
+	reportQueue := report.NewQueue(st, fakeReportSidecar(t), renditionRoot, reportRoot, 2, 8)
+	t.Cleanup(reportQueue.Close)
+	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue, reportRoot)
+	httpapi.RegisterReportProfileRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()
 	if err != nil {
 		t.Fatalf("webtest: build API router: %v", err)
