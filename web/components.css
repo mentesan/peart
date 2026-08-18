@@ -962,6 +962,18 @@
 
 /* Coverage matrix (task 8.9). */
 
+/* Reported directly: every link into this page only ever carries an engagement id, since coverage
+   is per-asset and nothing upstream knows which one yet -- this is what replaces the old dead-end
+   error state ("Tentar novamente" with nothing for it to actually retry) once no asset is picked. */
+.peart-coverage-asset-picker {
+  list-style: none;
+  margin: var(--space-2) 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .peart-coverage-category {
   margin-bottom: var(--space-8);
 }

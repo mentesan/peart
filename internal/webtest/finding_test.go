@@ -559,6 +559,63 @@ func TestFindingEditorShowsHolderWhenLockedByAnotherUser(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestFindingEditorLockedNoticeDistinguishesOwnLockFromAnothers is the required proof for a real
+// bug found and reported directly: the meta strip's own "locked" badge (.peart-finding-locked-
+// notice, fed straight off f.locked_by -- distinct from .peart-finding-lock-conflict above, which
+// only ever appears when acquiring the lock failed) used to read "Being edited by another user" the
+// moment ANY lock existed, including the pentester's own -- saving mid-edit refetches the finding,
+// which is what first surfaced it, since f.locked_by only ever gets populated at that point.
+// f.locked_by carries the plain holder user id either way; the fix compares it against the caller's
+// own session (GET /auth/session) to tell the two cases apart.
+func TestFindingEditorLockedNoticeDistinguishesOwnLockFromAnothers(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	// Someone else's lock: the badge must still say so -- this is the case the bug never got wrong,
+	// kept here as the control half of the same proof.
+	acquireLockOverHTTP(t, app, app.Demo.Pentester, app.Demo.FindingID["medium"])
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var noticeForOtherUser string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["medium"]),
+		chromedp.WaitVisible(".peart-finding-locked-notice", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-locked-notice", &noticeForOtherUser, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (someone else's lock): %v", err)
+	}
+	if !strings.Contains(noticeForOtherUser, "another user") {
+		t.Errorf("notice for the pentester's own lock, read by the admin = %q, want it to say \"another user\"", noticeForOtherUser)
+	}
+
+	// The admin's own lock, on a different finding: saving mid-edit is what refetches the finding
+	// with f.locked_by populated for the first time (_save's own this._finding = await
+	// api.updateFinding(...)) -- the exact moment the bug appeared.
+	var noticeForOwnLock string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["low"]),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-save", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-locked-notice", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-locked-notice", &noticeForOwnLock, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (admin's own lock): %v", err)
+	}
+	if strings.Contains(noticeForOwnLock, "another user") {
+		t.Errorf("notice for the admin's own lock = %q, want it to say the lock is the admin's own, not another user's", noticeForOwnLock)
+	}
+	watcher.Assert(t)
+}
+
 // findingEditorRenewProbeExpr calls the editor's own renewal method directly instead of waiting on
 // its real interval (LOCK_RENEWAL_INTERVAL_MS is five minutes, far too slow for a test): it exercises
 // the exact code path the timer would fire, and reports whether editing survived it -- a failed

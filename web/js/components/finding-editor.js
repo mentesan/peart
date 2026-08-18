@@ -127,6 +127,7 @@ export class PeartFindingEditor extends BaseElement {
     _evidenceCollapsed: { state: true },
     _evidencePasteUploading: { state: true },
     _evidencePasteError: { state: true },
+    _currentUserId: { state: true },
   };
 
   constructor() {
@@ -186,6 +187,7 @@ export class PeartFindingEditor extends BaseElement {
     this._evidenceCollapsed = true;
     this._evidencePasteUploading = false;
     this._evidencePasteError = "";
+    this._currentUserId = "";
   }
 
   async connectedCallback() {
@@ -196,6 +198,15 @@ export class PeartFindingEditor extends BaseElement {
     if (!this.findingId) {
       this.findingId = new URLSearchParams(location.search).get("id") || "";
     }
+    // Own fetch, not a listener on peart-header-identity's own "peart-session-ready" event: that
+    // event only fires once, on that element's own connectedCallback, with no guarantee this
+    // element's listener attaches before it does. _renderMeta needs this to tell "you hold this
+    // finding's own lock" apart from "someone else does" (f.locked_by carries a plain user id
+    // either way, reported directly as showing "another user" even for the pentester's own lock).
+    api.getSession().then((session) => { this._currentUserId = session.user_id; }).catch(() => {
+      // Left "": _renderMeta's own comparison against it just never matches, so the badge falls
+      // back to "someone" rather than ever claiming a lock is the viewer's own without proof.
+    });
     this._load();
     // finding-publish.js dispatches this at document level (composed: true) on every successful
     // publish; the two components otherwise never reference each other directly (see that file's
@@ -658,7 +669,13 @@ export class PeartFindingEditor extends BaseElement {
         ${f.published_revision
           ? html`<span>${this.t("findingEditor.revisionPrefix")} ${f.published_revision.number}</span>`
           : html`<span>${this.t("findingEditor.neverPublished")}</span>`}
-        ${f.locked_by ? html`<span class="peart-finding-locked-notice">${this.t("findingEditor.lockedByOther")}</span>` : ""}
+        ${f.locked_by
+          ? html`<span class="peart-finding-locked-notice">
+              ${f.locked_by === this._currentUserId
+                ? this.t("findingEditor.lockedByYou")
+                : this.t("findingEditor.lockedByOther")}
+            </span>`
+          : ""}
         ${this._originTestCase
           ? html`
               <span>

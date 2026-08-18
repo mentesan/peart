@@ -252,7 +252,6 @@ export class PeartEngagementDetail extends BaseElement {
       <h2>${this._engagement.title}</h2>
       ${this._editing ? this._renderEditForm() : this._renderSummary()}
       <h3>${this.t("engagementEdit.assetsHeading")}</h3>
-      ${this._renderCreateAssetForm()}
       ${this._assetsStatus === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("engagementEdit.assetsLoading")}></peart-list-state>`
         : ""}
@@ -267,6 +266,7 @@ export class PeartEngagementDetail extends BaseElement {
         ? html`<peart-list-state state="empty" message=${this.t("engagementEdit.assetsEmpty")}></peart-list-state>`
         : ""}
       ${this._assetsStatus === "ready" ? this._renderAssetsTable() : ""}
+      ${this._renderCreateAssetForm()}
     `;
   }
 

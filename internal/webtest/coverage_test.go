@@ -126,6 +126,48 @@ func TestCoverageMatrixShowsGroupedCategoriesWithCounts(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestCoverageMatrixPicksAssetWhenNoneSelected is the required proof for a reported dead end: every
+// link into this page (the panel's own "Cobertura," the engagement screen's own) only ever carries
+// `?engagement=`, since coverage is per-asset and neither one knows which asset the pentester wants
+// yet -- the old plain error state's own "Tentar novamente" could never succeed, since nothing ever
+// set an asset afterward. This proves the fix reaches all the way through: a working picker listing
+// the engagement's own asset, that a click actually leads to a real, working matrix for it.
+func TestCoverageMatrixPicksAssetWhenNoneSelected(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	seedCoverageFixture(t, app, app.Demo.EngagementID)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var pickerLinkText string
+	var categoryCount int
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		// No &asset= anywhere in this URL: exactly what every real link into this page sends today.
+		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".peart-coverage-asset-picker a", chromedp.ByQuery),
+		chromedp.Text(".peart-coverage-asset-picker a", &pickerLinkText, chromedp.ByQuery),
+		chromedp.Click(".peart-coverage-asset-picker a", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-coverage-category", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-coverage-category").length`, &categoryCount),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(pickerLinkText, "Aplicação web principal") {
+		t.Errorf("picker's own link text = %q, want the demo asset's own name", pickerLinkText)
+	}
+	if categoryCount != 2 {
+		t.Fatalf("category sections rendered after picking the asset = %d, want 2 (the seeded fixture)", categoryCount)
+	}
+	watcher.Assert(t)
+}
+
 // TestCoverageMatrixBulkApplyInformsWrittenAndPreserved is the plan's own acceptance line:
 // "informa escritas e preservadas." Applying a status to category A must write the two rows with no
 // prior manual choice and leave the manually set one exactly as it was.

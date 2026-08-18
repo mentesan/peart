@@ -92,6 +92,40 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestEngagementDetailAssetsTableFollowsHeadingDirectly is the required proof for a reported
+// layout fix: the "New asset" form used to sit between the "Ativos" heading and the assets table
+// itself, pushing the table below it; the table now comes directly after the heading, with the
+// create form moved to after it instead.
+func TestEngagementDetailAssetsTableFollowsHeadingDirectly(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var headingNextIsTable bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		chromedp.WaitVisible(`peart-engagement-detail table.peart-table`, chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const heading = Array.from(document.querySelectorAll("peart-engagement-detail h3"))
+				.find((h) => h.textContent.trim() !== "");
+			return heading?.nextElementSibling?.tagName === "TABLE";
+		})()`, &headingNextIsTable),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if !headingNextIsTable {
+		t.Error("the assets heading's own next sibling is not the table, want the table directly below it")
+	}
+	watcher.Assert(t)
+}
+
 // TestEngagementDetailAssetCreateEditDeleteOverBrowser is task 12.1's own end-to-end proof for the
 // "nele é que devemos criar o Asset" half: GET/POST/PATCH/DELETE /engagements/{id}/assets/{assetId}
 // have existed, tested, since Fase 5, but only creation ever had an interface path

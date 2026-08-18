@@ -59,6 +59,8 @@ export class PeartCoverageMatrix extends BaseElement {
     this._savingRows = new Set();
     /** @type {Map<string, string>} */
     this._rowErrors = new Map();
+    /** @type {import("../api.js").Asset[]} */
+    this._assets = [];
   }
 
   async connectedCallback() {
@@ -72,10 +74,29 @@ export class PeartCoverageMatrix extends BaseElement {
     this._load();
   }
 
+  /** Every link into this page (the panel's own "Cobertura," the engagement screen's own) only
+   * ever carries `?engagement=`, since coverage is per-asset and neither one knows which asset the
+   * pentester wants yet -- reported directly as a dead end: the old plain error state's own "Tentar
+   * novamente" could never succeed, since nothing anywhere ever set assetId afterward. With an
+   * engagement id at least, this fetches that engagement's own assets and renders a real picker
+   * (_renderAssetPicker) instead of an error with no way out. No engagement id at all (a directly
+   * mistyped URL, essentially) is the one case still left as a plain error -- there is nothing to
+   * offer a picker over. */
   async _load() {
-    if (!this.engagementId || !this.assetId) {
+    if (!this.engagementId) {
       this._status = "error";
       this._errorMessage = this.t("coverageMatrix.noAssetSelected");
+      return;
+    }
+    if (!this.assetId) {
+      this._status = "loading";
+      try {
+        this._assets = await api.listAssets(this.engagementId);
+        this._status = "no-asset";
+      } catch (err) {
+        this._status = "error";
+        this._errorMessage = api.apiErrorMessage(err, this.t("coverageMatrix.noAssetSelected"));
+      }
       return;
     }
     this._status = "loading";
@@ -253,10 +274,36 @@ export class PeartCoverageMatrix extends BaseElement {
     if (this._status === "error") {
       return html`<peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>`;
     }
+    if (this._status === "no-asset") {
+      return this._renderAssetPicker();
+    }
     if (this._status === "empty") {
       return html`<peart-list-state state="empty" message=${this.t("coverageMatrix.emptyMessage")}></peart-list-state>`;
     }
     return html`${repeat(this._categories, (category) => category.key, (category) => this._renderCategory(category))}`;
+  }
+
+  /** Plain links, not a click handler that sets assetId and re-runs _load in place: a real
+   * navigation keeps the URL (and so a bookmark or a reload) matching whatever asset ended up
+   * selected, the same convention every other cross-page link in this codebase already follows. */
+  _renderAssetPicker() {
+    if (this._assets.length === 0) {
+      return html`<peart-list-state state="empty" message=${this.t("coverageMatrix.noAssetsInEngagement")}></peart-list-state>`;
+    }
+    return html`
+      <p>${this.t("coverageMatrix.pickAssetPrompt")}</p>
+      <ul class="peart-coverage-asset-picker">
+        ${this._assets.map(
+          (asset) => html`
+            <li>
+              <a href="/coverage.html?engagement=${encodeURIComponent(this.engagementId)}&asset=${encodeURIComponent(asset.id)}">
+                ${asset.name}
+              </a>
+            </li>
+          `,
+        )}
+      </ul>
+    `;
   }
 
   /** @param {CategoryGroup} category */
