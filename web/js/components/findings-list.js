@@ -339,8 +339,22 @@ export class PeartFindingsList extends BaseElement {
    * FindingSummary fields the embedded editor's own internal state never updates, and a stale row
    * after a real edit would be a worse bug than the navigation task 15.6 removed.
    * @param {string} id */
-  _toggleEditRow(id) {
+  async _toggleEditRow(id) {
     if (this._editingIds.has(id)) {
+      // Reported directly, the same gap as finding-create.js's own submit flow: an unsaved
+      // annotation drawn in this row's own <peart-evidence-annotator> (a sibling of
+      // <peart-finding-editor> below, not its child -- neither one can reach the other's own DOM,
+      // only this element renders both) is discarded the moment this closes the row, since that
+      // unmounts the annotator with the shapes still only in its own memory. Bails out on a failed
+      // save (saveIfDirty's own doc comment covers why it throws) so the row -- and the annotator's
+      // own now-visible _saveError -- stays open instead of closing over still-unsaved work.
+      /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
+      const annotator = this.querySelector(`peart-evidence-annotator[finding-id="${id}"]`);
+      try {
+        await annotator?.saveIfDirty();
+      } catch {
+        return;
+      }
       this._editingIds = this._without(this._editingIds, id);
       // _expandedContent's own cache (task 13.2's "collapsing and reopening the same row never
       // refetches") is exactly wrong the moment editing just changed the very row it cached: without

@@ -281,8 +281,17 @@ export class PeartEvidenceAnnotator extends BaseElement {
     return JSON.stringify(this._shapes) !== JSON.stringify(this._savedShapes);
   }
 
-  async _saveAnnotation() {
-    this._saving = true;
+  /** Public: a writable host (finding-create.js's own submit, findings-list.js's own close-the-edit-
+   * row) calls this right before an action that finalizes or unmounts this element -- reported
+   * directly, pasting a screenshot, drawing an annotation, then clicking "Criar achado" (or closing
+   * an in-progress edit row) without ever clicking this element's own "Salvar anotações" button first
+   * discarded the drawing silently. A no-op when there is nothing unsaved, so a host can call it
+   * unconditionally on every such action without adding a redundant round trip on the common case.
+   * Sets _saveError the same way _saveAnnotation's own catch below does (so its inline message shows
+   * regardless of which caller triggered the save) and rethrows, so a host bails out of its own
+   * close/reset instead of finishing the action and losing the work anyway. */
+  async saveIfDirty() {
+    if (!this._isDirty) return;
     this._saveError = "";
     try {
       const updated = await api.setEvidenceAnnotation(this._selectedId, this._shapes);
@@ -290,7 +299,21 @@ export class PeartEvidenceAnnotator extends BaseElement {
       this._savedShapes = [...updated.shapes];
       this._shapes = [...updated.shapes];
     } catch (err) {
+      // Set here, not left to each caller: findings-list.js's own _toggleEditRow calls this
+      // directly (never through _saveAnnotation below), and still needs the same inline message
+      // this element already shows below the item list -- rethrown so a caller bailing out of its
+      // own close/reset on failure (both do) has something to branch on.
       this._saveError = api.apiErrorMessage(err, this.t("evidenceAnnotator.saveError"));
+      throw err;
+    }
+  }
+
+  async _saveAnnotation() {
+    this._saving = true;
+    try {
+      await this.saveIfDirty();
+    } catch {
+      // saveIfDirty already set _saveError above.
     } finally {
       this._saving = false;
     }

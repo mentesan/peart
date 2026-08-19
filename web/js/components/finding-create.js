@@ -298,6 +298,16 @@ export class PeartFindingCreate extends BaseElement {
     this._error = "";
     this._creating = true;
     try {
+      // Reported directly: a screenshot pasted and annotated, then "Criar achado" clicked without
+      // ever clicking the annotator's own "Salvar anotações" first, discarded the drawing silently --
+      // _resetForm below unmounts <peart-evidence-annotator> the moment this succeeds, with the
+      // unsaved shapes still only in that element's own memory. Flushed here, before that reset can
+      // happen; saveIfDirty's own doc comment (evidence-annotator.js) covers why it throws instead of
+      // swallowing a failed save the way its toolbar button does.
+      /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
+      const annotator = this.querySelector("peart-evidence-annotator");
+      await annotator?.saveIfDirty();
+
       const input = this._buildInput();
       // Finalizes a draft already created by an earlier paste or title blur (_ensureDraftFinding)
       // instead of creating a second finding: whichever field values the pentester landed on here
@@ -651,13 +661,12 @@ export class PeartFindingCreate extends BaseElement {
                     <label class="peart-cvss-dialog-metric">
                       <span>${metric.key} — ${this.t(metric.nameKey)}</span>
                       <select
+                        .value=${this._cvssDraft[metric.key] ?? ""}
                         @change=${(/** @type {Event} */ e) =>
                           this._setCvssMetric(metric.key, /** @type {HTMLSelectElement} */ (e.target).value)}
                       >
-                        <option value="" ?selected=${!this._cvssDraft[metric.key]}>—</option>
-                        ${metric.values.map(
-                          (v) => html`<option value=${v.value} ?selected=${this._cvssDraft[metric.key] === v.value}>${this.t(v.labelKey)}</option>`,
-                        )}
+                        <option value="">—</option>
+                        ${metric.values.map((v) => html`<option value=${v.value}>${this.t(v.labelKey)}</option>`)}
                       </select>
                       <span class="peart-cvss-dialog-desc">
                         ${this._cvssDraft[metric.key] ? cvssOptionDescription(metric.key, this._cvssDraft[metric.key]) : ""}
