@@ -243,6 +243,8 @@
   "field.timezone": "Fuso horário",
   "field.title": "Título",
 
+  "findingCreate.addToLibraryButton": "Adicionar",
+  "findingCreate.addToLibraryHint": "Salva os campos preenchidos deste achado como um novo item reutilizável na biblioteca.",
   "findingCreate.assetKindLabel": "Tipo de ativo",
   "findingCreate.assetKindOtherLabel": "Qual tipo",
   "findingCreate.assetNameLabel": "Nome do ativo",

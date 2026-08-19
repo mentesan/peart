@@ -482,13 +482,72 @@
   overflow-y: auto;
 }
 
-/* Ativo/Severidade/etc and Item da biblioteca/Passo da metodologia are each just one more child of
-   .peart-primary-col now, not a shared grid row with Summary/Recommendation on the other side, so
-   .peart-finding-meta-row's own align-items: flex-end (there to line up each row's own input
-   controls when fields within it have slightly different label heights) never has a taller
-   sibling forcing empty space above it the way the old shared-row layout did. */
-.peart-primary-meta1,
-.peart-primary-meta2 {
+/* finding-create.js's own equivalent of .peart-primary-techdesc above, generalised: reported
+   directly, reorganizing that screen's own primary columns into Title/Descrição técnica/Resumo
+   executivo and Recomendação/Referências left the two columns different natural heights (three
+   stacked fields against two) -- applied to each column's own last field, this is what absorbs
+   .peart-primary-fields-flex's own align-items: stretch difference instead of leaving dead space at
+   the bottom of the shorter column. Not named after any one field, unlike .peart-primary-techdesc:
+   finding-create.js's own _renderContentTextarea applies it via an optional parameter, whichever
+   field happens to render last in its own column. */
+.peart-primary-fill-remaining {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.peart-primary-fill-remaining textarea {
+  flex: 1 1 auto;
+  min-height: 0;
+  resize: vertical;
+  overflow-y: auto;
+}
+
+/* Ativo/Severidade/etc is just one more child of .peart-finding-form's own grid now (see
+   .peart-field--wide on the element itself in both finding-create.js and finding-editor.js), not a
+   shared grid row with Summary/Recommendation on the other side, so .peart-finding-meta-row's own
+   align-items: flex-end (there to line up each row's own input controls when fields within it have
+   slightly different label heights) never has a taller sibling forcing empty space above it the way
+   the old shared-row layout did. finding-editor.js's own copy still nests inside .peart-primary-col;
+   finding-create.js's own moved out to sit directly below .peart-primary-fields-flex instead
+   (reported directly, "depois vem a linha... como já estão"), which .peart-primary-meta1 alone
+   already covers either way -- .peart-primary-meta2 named the library-item/methodology-step row this
+   selector used to also cover, replaced by .peart-finding-methodology-row below now that row no
+   longer shares its own former sibling's flex-column context. */
+.peart-primary-meta1 {
+  flex: 0 0 auto;
+}
+
+/* Reported directly: Item da biblioteca, the "Adicionar" button and Passo da metodologia used to
+   wrap across as many as three separate lines by simple lack of room. Forcing all three onto one
+   (flex-wrap: nowrap, overriding .peart-finding-meta-row's own wrap above) plus giving Passo da
+   metodologia half the row and Item da biblioteca whatever is left -- both min-width: 0, so a flex
+   item can actually shrink below its own content's intrinsic width instead of blowing past its own
+   flex-basis -- is what makes that fit. Opening either dropdown still shows its own full option text
+   regardless: that is the native <select> popup's own behaviour, unrelated to how narrow the closed
+   control itself renders here. */
+.peart-finding-meta-row.peart-finding-methodology-row {
+  flex-wrap: nowrap;
+}
+
+.peart-finding-methodology-row .peart-field:has(select[name="origin_test_case_id"]) {
+  flex: 0 0 50%;
+  min-width: 0;
+}
+
+.peart-finding-methodology-row .peart-field:has(select[name="library_item_id"]) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* The button plus its own hint icon act as one compact unit within the row -- "o botão 'Adicionar à
+   biblioteca' vai ser somente 'Adicionar' [com um] ?", the fuller explanation moved into the icon's
+   own native title tooltip instead of staying spelled out in the button's own label. */
+.peart-finding-add-to-library {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
   flex: 0 0 auto;
 }
 
@@ -556,13 +615,6 @@
    this floor for a longer name. */
 .peart-finding-meta-row select[name="asset_id"] {
   min-width: 11rem;
-}
-
-/* "encolher um pouco o dropdown 'Achado em branco'" -- makes room for
-   .peart-library-item-add-button right beside it in the same row, since a library item's own
-   title (unlike Ativo's) is rarely the thing worth reading in full at a glance here. */
-.peart-finding-meta-row select[name="library_item_id"] {
-  max-width: 10rem;
 }
 
 .peart-finding-meta-row .peart-library-item-add-button {

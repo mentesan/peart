@@ -11,12 +11,13 @@ import (
 )
 
 // TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser is Fase 23's own required
-// proof for "Faltou também o Campo 'Referências'... antes dos passos de exploração": the field
-// lives in the extra-fields area (not always-visible), positioned as the first field "Extra fields"
-// reveals -- ahead of Exploitation steps, per CONTENT_FIELD_KEYS' own ordering
-// (web/js/components/finding-fields.js) -- persists through creation, and shows in the report-style
-// preview both findings-list.js's own "Expandir" and finding.html's read-only view already use
-// (renderFindingContentSections, finding-content-preview.js).
+// proof for "Faltou também o Campo 'Referências'... antes dos passos de exploração", updated for the
+// reported "vamos... acrescentar o campo Recomendação [sic: Referências] à tela padrão de novo
+// achado": the field is always visible now (the second column, alongside Recomendação), no longer
+// behind "Extra fields" -- _extraFieldsState (finding-create.js) filters it out of tier 1 for
+// exactly that reason, the same way finding-editor.js's own _tier1ExtraFieldKeys already did before
+// this task. This still confirms exploitation_steps is what "Extra fields" reveals first now that
+// references_note no longer occupies that slot.
 func TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -37,13 +38,13 @@ func TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser(t *testi
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
 		setInputValue(`#finding-title`, findingTitle),
+		setInputValue(`peart-finding-create textarea[name="references_note"]`, references),
 		chromedp.Click(`peart-finding-create .peart-finding-toggle-extra-fields`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-finding-create .peart-extra-fields-tier1 textarea`, chromedp.ByQuery),
 		chromedp.Evaluate(
 			`document.querySelector("peart-finding-create .peart-extra-fields-tier1 textarea").name`,
 			&firstExtraFieldName,
 		),
-		setInputValue(`peart-finding-create textarea[name="references_note"]`, references),
 		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
 		// Fase 23's own rework: submitting resets the form immediately, no intermediate screen to
 		// wait out -- the title input going back to empty is what proves the round trip completed.
@@ -53,8 +54,8 @@ func TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser(t *testi
 	}
 	watcher.Assert(t)
 
-	if firstExtraFieldName != "references_note" {
-		t.Errorf("first extra field revealed by \"Extra fields\" = %q, want references_note (ahead of exploitation_steps)", firstExtraFieldName)
+	if firstExtraFieldName != "exploitation_steps" {
+		t.Errorf("first extra field revealed by \"Extra fields\" = %q, want exploitation_steps (references_note is always visible now)", firstExtraFieldName)
 	}
 
 	all, err := app.Store.ListFindings(context.Background(), app.Demo.EngagementID, store.FindingFilter{}, "", "", 50)

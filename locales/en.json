@@ -243,6 +243,8 @@
   "field.timezone": "Timezone",
   "field.title": "Title",
 
+  "findingCreate.addToLibraryButton": "Add",
+  "findingCreate.addToLibraryHint": "Saves this finding's filled-in fields as a new, reusable library item.",
   "findingCreate.assetKindLabel": "Asset kind",
   "findingCreate.assetKindOtherLabel": "Which kind",
   "findingCreate.assetNameLabel": "Asset name",
