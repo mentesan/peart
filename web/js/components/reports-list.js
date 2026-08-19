@@ -5,6 +5,22 @@ import * as api from "../api.js";
 import { reportFormatLabels, reportStatusLabels } from "../labels.js";
 import "./list-state.js";
 
+/** Display name for each locale the report catalogue itself ships (internal/report/labels.go's own
+ * reportCatalogues), shown in that locale's own language rather than run through t() -- the same
+ * reasoning and the same two entries as profile.js's own LOCALE_LABELS, kept as a separate constant
+ * rather than imported from there: the report's own catalogue is deliberately independent of the
+ * interface one (internal/report/labels.go's own doc comment, "this package does not import
+ * internal/i18n... the two must never be confused"), and this mirrors that on the frontend rather
+ * than coupling the two pages through a shared import for what is, today, a coincidentally identical
+ * pair. A free-text input here used to let a pentester type a locale ResolveLabels does not carry a
+ * catalogue for (anything but these two silently renders the report in English) -- reported
+ * directly.
+ * @type {Record<string, string>} */
+const REPORT_LOCALE_LABELS = {
+  en: "English",
+  "pt-BR": "Português (Brasil)",
+};
+
 // POLL_INTERVAL_MS: docs/ux-flows.md section 8's own "a geração é assíncrona e a tela acompanha o
 // progresso" -- api.generateReport's own JSDoc says plainly "poll getGeneratedReport until status is
 // ready." No existing component in this codebase polls a job to a terminal state (finding-editor.js's
@@ -261,11 +277,11 @@ export class PeartReportsList extends BaseElement {
     const formats = reportFormatLabels();
     const selectedProfile = this._profiles.find((p) => p.id === this._selectedProfileId);
     return html`
-      <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitGenerate(e)}>
-        ${this._submitError ? html`<p class="peart-setup-error">${this._submitError}</p>` : ""}
+      <form class="peart-finding-form peart-admin-create-form" @submit=${(/** @type {SubmitEvent} */ e) => this._submitGenerate(e)}>
+        ${this._submitError ? html`<p class="peart-setup-error peart-field--wide">${this._submitError}</p>` : ""}
         ${this._hasUnpublishedChanges
           ? html`
-              <p class="peart-finding-publish-warning">
+              <p class="peart-finding-publish-warning peart-field--wide">
                 ${this.t("reportGenerate.unpublishedChangesWarning")}
                 <a href="/findings.html?engagement=${encodeURIComponent(this._engagementId)}">
                   ${this.t("reportGenerate.goToFindingsLink")}
@@ -306,22 +322,30 @@ export class PeartReportsList extends BaseElement {
               </div>
               <div class="peart-field">
                 <label for="report-locale">${this.t("reportGenerate.localeLabel")}</label>
-                <input
-                  id="report-locale" name="locale" type="text"
+                <select
+                  id="report-locale" name="locale"
                   .value=${this._selectedLocale}
-                  @input=${(/** @type {InputEvent} */ e) => {
-                    this._selectedLocale = /** @type {HTMLInputElement} */ (e.target).value;
+                  @change=${(/** @type {Event} */ e) => {
+                    this._selectedLocale = /** @type {HTMLSelectElement} */ (e.target).value;
                   }}
                 >
+                  <option value="">—</option>
+                  ${Object.entries(REPORT_LOCALE_LABELS).map(
+                    ([value, label]) => html`<option value=${value}>${label}</option>`,
+                  )}
+                </select>
+              </div>
+              <div class="peart-field peart-field--auto">
+                <label>&nbsp;</label>
+                <button
+                  class="peart-button peart-button--primary" type="submit"
+                  ?disabled=${this._submitting || this._profilesStatus !== "ready"}
+                >
+                  ${this._submitting ? this.t("reportGenerate.generating") : this.t("reportGenerate.generateButton")}
+                </button>
               </div>
               ${selectedProfile ? this._renderProfileSummary(selectedProfile) : ""}
             `}
-        <button
-          class="peart-button peart-button--primary" type="submit"
-          ?disabled=${this._submitting || this._profilesStatus !== "ready"}
-        >
-          ${this._submitting ? this.t("reportGenerate.generating") : this.t("reportGenerate.generateButton")}
-        </button>
       </form>
     `;
   }
@@ -331,7 +355,7 @@ export class PeartReportsList extends BaseElement {
   _renderProfileSummary(profile) {
     const sections = (profile.sections ?? []).filter((s) => s.enabled).map((s) => s.key);
     return html`
-      <dl class="peart-finding-content">
+      <dl class="peart-finding-content peart-field--wide">
         <dt>${this.t("reportGenerate.profileSummaryChainMode")}</dt>
         <dd>${profile.chain_mode ?? "—"}</dd>
         <dt>${this.t("reportGenerate.profileSummaryCoverageDetail")}</dt>
@@ -407,7 +431,7 @@ export class PeartReportsList extends BaseElement {
           ${r.status === "ready"
             ? html`<a href=${api.reportDownloadURL(r.id)}>${this.t("common.download")}</a>`
             : ""}
-          ${r.status === "ready" && !r.released_at
+          ${r.status === "ready" && !r.released_at && r.format !== "kit"
             ? html`
                 <button
                   class="peart-button peart-button--secondary" type="button"

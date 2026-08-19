@@ -223,7 +223,7 @@ func downloadReportHandler(st *store.Store, reportRoot string) http.HandlerFunc 
 			return
 		}
 
-		filename := "report." + string(result.Format)
+		filename := "report." + result.Format.FileExtension()
 		h := w.Header()
 		h.Set("Content-Type", "application/octet-stream")
 		h.Set("X-Content-Type-Options", "nosniff")

@@ -79,6 +79,8 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		})
 	case errors.Is(err, store.ErrReportNotReady):
 		return Conflict("report is not ready")
+	case errors.Is(err, store.ErrReportFormatNotReleasable):
+		return Conflict("report format is not releasable")
 	case errors.Is(err, store.ErrBuiltinReportProfile):
 		return Conflict("built-in report profile cannot be changed")
 	case errors.Is(err, store.ErrProfileSlugConflict):

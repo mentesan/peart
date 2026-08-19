@@ -192,6 +192,48 @@ func TestParseUserRole(t *testing.T) {
 	}
 }
 
+// TestReportFormatFileExtension is FileExtension's own required proof: reported directly, a
+// downloaded kit came out named "report.kit", nothing recognizes that extension, because the
+// download handler used to write the format value straight into the filename. Markdown and Kit are
+// both plain text on disk (GenerateMarkdown, GenerateKit) and both need ".md" for that reason; PDF
+// and XLSX already match their own format value, so they stay that way.
+func TestReportFormatFileExtension(t *testing.T) {
+	cases := []struct {
+		format ReportFormat
+		want   string
+	}{
+		{ReportFormatPDF, "pdf"},
+		{ReportFormatXLSX, "xlsx"},
+		{ReportFormatMarkdown, "md"},
+		{ReportFormatKit, "md"},
+	}
+	for _, c := range cases {
+		if got := c.format.FileExtension(); got != c.want {
+			t.Errorf("%q.FileExtension() = %q, want %q", c.format, got, c.want)
+		}
+	}
+}
+
+// TestReportFormatReleasable is Releasable's own required proof: the manual assembly kit is a
+// drafting aid for the pentester's own working copy, never one of docs/prd.md section 12's three
+// delivered formats, so it is the only one this must refuse.
+func TestReportFormatReleasable(t *testing.T) {
+	cases := []struct {
+		format ReportFormat
+		want   bool
+	}{
+		{ReportFormatPDF, true},
+		{ReportFormatMarkdown, true},
+		{ReportFormatXLSX, true},
+		{ReportFormatKit, false},
+	}
+	for _, c := range cases {
+		if got := c.format.Releasable(); got != c.want {
+			t.Errorf("%q.Releasable() = %v, want %v", c.format, got, c.want)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------------------------
 // The test above this line checks that the Go code behaves the way the Go code says it should.
 // It cannot catch the failure mode this task exists to prevent: someone edits the CHECK in the

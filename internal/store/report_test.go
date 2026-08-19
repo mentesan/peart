@@ -363,6 +363,31 @@ func TestReleaseGeneratedReportRequiresReady(t *testing.T) {
 	}
 }
 
+// TestReleaseGeneratedReportRefusesKitFormat is domain.ReportFormat.Releasable's own required
+// proof at the store layer: the manual assembly kit is a drafting aid for the pentester's own
+// working copy (internal/report/labels.go's own doc comment on GenerateKit), never one of
+// docs/prd.md section 12's three delivered formats, so it must never reach the portal regardless of
+// how ready the row itself is.
+func TestReleaseGeneratedReportRefusesKitFormat(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatKit, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("# kit"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser); !errors.Is(err, ErrReportFormatNotReleasable) {
+		t.Errorf("ReleaseGeneratedReport on a ready kit report = %v, want ErrReportFormatNotReleasable", err)
+	}
+}
+
 func TestWithdrawGeneratedReportClearsReleaseAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

@@ -473,6 +473,30 @@ func (f ReportFormat) Valid() bool {
 	return false
 }
 
+// FileExtension is the extension a downloaded artefact of this format should carry, which is not
+// always f's own string value: ReportFormatMarkdown and ReportFormatKit are both plain Markdown text
+// on disk (GenerateMarkdown, GenerateKit, internal/report/markdown.go), so both need the extension
+// an actual reader recognizes, ".md", rather than "markdown" or "kit" verbatim -- reported directly,
+// a downloaded kit came out named "report.kit", which nothing on the pentester's own machine knows
+// how to open.
+func (f ReportFormat) FileExtension() string {
+	switch f {
+	case ReportFormatMarkdown, ReportFormatKit:
+		return "md"
+	default:
+		return string(f)
+	}
+}
+
+// Releasable reports whether f is one of docs/prd.md section 12's three delivered report formats --
+// the manual assembly kit (ReportFormatKit) is documented there as "a drafting aid for the
+// pentester's own working copy" (internal/report/labels.go's own doc comment on GenerateKit), never
+// one of the artefacts a client receives, so it must never reach ReleaseGeneratedReport or the
+// portal regardless of who asks.
+func (f ReportFormat) Releasable() bool {
+	return f != ReportFormatKit
+}
+
 // ReportStatus is a generated report's own lifecycle, task 7.4's asynchronous generation: a row is
 // born pending and moves to exactly one of ready or failed, never back. Values match the CHECK on
 // generated_report.status in migrations/0004_report_generation_state.sql.

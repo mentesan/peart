@@ -2317,7 +2317,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/GeneratedReport" }
         "409":
-          description: The report is not ready
+          description: The report is not ready, or its format cannot be released to the portal (the
+            manual assembly kit is a drafting aid for the pentester only)
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }

@@ -333,6 +333,14 @@ func (s *Store) MarkReportFailed(ctx context.Context, engagementID, reportID, re
 // ready: still pending, or failed. api/openapi.yaml's own 409 for POST /reports/{reportId}/release.
 var ErrReportNotReady = errors.New("store: report is not ready")
 
+// ErrReportFormatNotReleasable means ReleaseGeneratedReport was asked to release a report whose
+// format is not one of docs/prd.md section 12's three delivered formats -- domain.ReportFormat.
+// Releasable's own doc comment covers why the manual assembly kit specifically can never reach the
+// portal. Reported directly: nothing stopped a kit-format report from being released and served to
+// a client exactly like any other, which is not merely undocumented, it hands the client a document
+// meant only as the pentester's own drafting aid. Also a 409, the same family as ErrReportNotReady.
+var ErrReportFormatNotReleasable = errors.New("store: report format is not releasable")
+
 // ReleaseGeneratedReport makes reportID visible to the client portal, scoped to engagementID:
 // docs/prd.md section 12.1, "gerar não é entregar." migrations/0004's own CHECK
 // (released_at IS NULL OR status = 'ready') enforces the same rule this function checks first, so a
@@ -358,6 +366,9 @@ func (s *Store) ReleaseGeneratedReport(ctx context.Context, engagementID, report
 		}
 		if r.Status != domain.ReportStatusReady {
 			return ErrReportNotReady
+		}
+		if !r.Format.Releasable() {
+			return ErrReportFormatNotReleasable
 		}
 
 		now := formatTime(time.Now().UTC())

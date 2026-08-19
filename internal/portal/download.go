@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -117,7 +118,8 @@ func (r *ReadService) GetReportContent(ctx context.Context, actor Actor, reportI
 	}
 
 	r.auditReportAccess(ctx, actor, reportID, store.AuditResultSuccess)
-	return PortalReportContent{Data: data, Filename: "report." + format}, nil
+	filename := "report." + domain.ReportFormat(format).FileExtension()
+	return PortalReportContent{Data: data, Filename: filename}, nil
 }
 
 // auditReportAccess records docs/security.md section 9's own minimum: "download de relatório."
