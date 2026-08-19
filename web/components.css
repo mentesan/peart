@@ -482,18 +482,33 @@
   overflow-y: auto;
 }
 
-/* Reported directly (second pass): "Recomendação, Referências... até o Prazo" all live inside the
-   right .peart-primary-col now, stacked below Título/Descrição técnica/Resumo executivo's own
-   shorter left column -- .peart-primary-fields-flex's own align-items: stretch (the flex row
-   default) no longer needs to match the two columns' heights, since the right column is deliberately
-   taller by design now. Nothing below Resumo executivo on the left is meant to fill that gap; it
-   just stays empty beside the taller right column, ordinary flex-column behaviour once neither
-   column forces a child to grow into the leftover space. */
+/* Reported directly (third pass): "recomendação, referências e o bloco... devem estar do mesmo
+   tamanho do conjunto título, descrição técnica e resumo executivo" -- the two columns have to end
+   at the same height, not one running past the other. references_note is the right column's own
+   equivalent of .peart-primary-techdesc above: title/executive_summary/recommendation and the fixed
+   methodology/metadata block below references_note never change size, so references_note alone
+   absorbs whatever .peart-primary-fields-flex's own align-items: stretch leaves once the two columns
+   are forced to match the taller one's height (see _renderContentTextarea's own fillRemaining
+   parameter). */
+.peart-primary-fields-flex .peart-primary-fill-remaining {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.peart-primary-fields-flex .peart-primary-fill-remaining textarea {
+  flex: 1 1 auto;
+  min-height: 0;
+  resize: vertical;
+  overflow-y: auto;
+}
+
+/* Reported directly: "reduza a caixa de texto Recomendação" -- shorter than every other field's own
+   compact default now that three more blocks (Referências, Passo da metodologia, Ativo/Classe/CVSS/
+   Severidade/Prazo) stack below it in the same column. Only the compact tier itself: a pentester who
+   drags it taller keeps that choice like any other remembered field. */
 .peart-finding-form textarea[name="recommendation"].peart-textarea-size-compact {
-  /* Reported directly: "reduza a caixa de texto Recomendação" -- shorter than every other field's
-     own compact default now that three more blocks (Referências, Passo da metodologia, Ativo/
-     Classe/CVSS/Severidade/Prazo) stack below it in the same column. Only the compact tier itself:
-     a pentester who drags it taller keeps that choice like any other remembered field. */
   height: 1.75rem;
 }
 
@@ -504,7 +519,8 @@
    which is now half of an already-half-page column, is what gives the 25%-of-the-form result asked
    for. .peart-finding-meta-row's own flex-wrap: wrap still applies here, so Ativo/Classe/CVSS/
    Severidade/Prazo wrap across more than one line once the column itself is narrower than the old
-   full-width row was. */
+   full-width row was. Fixed size (flex: 0 0 auto), same as .peart-finding-methodology-row below:
+   neither one is the field that absorbs the column's own slack, references_note is. */
 .peart-primary-meta1 {
   flex: 0 0 auto;
 }

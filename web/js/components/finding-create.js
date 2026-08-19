@@ -690,10 +690,16 @@ export class PeartFindingCreate extends BaseElement {
     `;
   }
 
-  /** @param {string} key @param {string} label */
-  _renderContentTextarea(key, label) {
+  /** fillRemaining is for the one field per column meant to absorb whatever height
+   * .peart-primary-fields-flex's own align-items: stretch leaves once the two columns are forced to
+   * match the taller one's height: technical_description on the left, references_note on the right
+   * (see _renderFindingForm) -- title/executive_summary/recommendation and the methodology/metadata
+   * block below references_note all stay their own fixed, compact size regardless of which column
+   * ends up taller, so growth never lands past the fixed block at the bottom of the right column.
+   * @param {string} key @param {string} label @param {boolean} [fillRemaining] */
+  _renderContentTextarea(key, label, fillRemaining = false) {
     return html`
-      <label class="peart-field">
+      <label class="peart-field ${fillRemaining ? "peart-primary-fill-remaining" : ""}">
         <span>${label}</span>
         <textarea
           class=${rememberedTextareaSizeClass(key)}
@@ -904,12 +910,12 @@ export class PeartFindingCreate extends BaseElement {
                 @blur=${this._onTitleBlur}
               >
             </div>
-            ${this._renderContentTextarea("technical_description", fields.technical_description)}
+            ${this._renderContentTextarea("technical_description", fields.technical_description, true)}
             ${this._renderContentTextarea("executive_summary", fields.executive_summary)}
           </div>
           <div class="peart-primary-col">
             ${this._renderContentTextarea("recommendation", fields.recommendation)}
-            ${this._renderContentTextarea("references_note", fields.references_note)}
+            ${this._renderContentTextarea("references_note", fields.references_note, true)}
             <div class="peart-finding-meta-row peart-finding-methodology-row">
               ${this._testCases.length > 0
                 ? html`
