@@ -828,16 +828,6 @@ export class PeartFindingEditor extends BaseElement {
                 @input=${(/** @type {Event} */ e) => this._setField("title", /** @type {HTMLInputElement} */ (e.target).value)}
               />
             </label>
-            <label class="peart-field ${this._highlightFields.has("executive_summary") ? "peart-field--highlight" : ""}">
-              <span>${fields.executive_summary}</span>
-              ${this._renderTextareaControl("executive_summary")}
-            </label>
-            <label class="peart-field ${this._highlightFields.has("recommendation") ? "peart-field--highlight" : ""}">
-              <span>${fields.recommendation}</span>
-              ${this._renderTextareaControl("recommendation")}
-            </label>
-          </div>
-          <div class="peart-primary-col">
             <label class="peart-field peart-primary-techdesc ${this._highlightFields.has("technical_description") ? "peart-field--highlight" : ""}">
               <span>${fields.technical_description}</span>
               <textarea
@@ -847,7 +837,17 @@ export class PeartFindingEditor extends BaseElement {
                   this._setField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
               ></textarea>
             </label>
-            ${this._renderTextarea("references_note", fields.references_note)}
+            <label class="peart-field ${this._highlightFields.has("executive_summary") ? "peart-field--highlight" : ""}">
+              <span>${fields.executive_summary}</span>
+              ${this._renderTextareaControl("executive_summary")}
+            </label>
+          </div>
+          <div class="peart-primary-col">
+            <label class="peart-field ${this._highlightFields.has("recommendation") ? "peart-field--highlight" : ""}">
+              <span>${fields.recommendation}</span>
+              ${this._renderTextareaControl("recommendation")}
+            </label>
+            ${this._renderTextarea("references_note", fields.references_note, true)}
             <div class="peart-finding-meta-row peart-primary-meta1">
               ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
               ${this._form.class === "vulnerability" ? this._renderCvssField(fields) : ""}
@@ -1002,10 +1002,14 @@ export class PeartFindingEditor extends BaseElement {
     `;
   }
 
-  /** @param {string} key @param {string} label */
-  _renderTextarea(key, label) {
+  /** fillRemaining mirrors finding-create.js's own _renderContentTextarea parameter of the same
+   * name: references_note is this form's own equivalent of .peart-primary-techdesc, the one field in
+   * the right column that absorbs whatever .peart-primary-fields-flex's own align-items: stretch
+   * leaves once the two columns are forced to match the taller one's height.
+   * @param {string} key @param {string} label @param {boolean} [fillRemaining] */
+  _renderTextarea(key, label, fillRemaining = false) {
     return html`
-      <label class="peart-field">
+      <label class="peart-field ${fillRemaining ? "peart-primary-fill-remaining" : ""}">
         <span>${label}</span>
         ${this._renderTextareaControl(key)}
       </label>

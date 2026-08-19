@@ -362,14 +362,17 @@ func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 }
 
 // TestFindingEditorTechnicalDescriptionLayout is the required proof for two things reported
-// together: references_note now renders always-visible directly below Technical description (not
-// behind either extra-fields tier, unlike finding-create.js and finding-content-preview.js, which
-// still group it behind tier 1 -- CONTENT_FIELD_KEYS itself is unchanged, only finding-editor.js's
-// own tier1Keys filters it out), and Technical description's own textarea is resizable like every
-// other one in this form, which it previously was not (a plain CSS resize: none, needed at the time
-// only to stop a manual drag from fighting its flex: 1 1 auto auto-fill sizing -- resize: vertical
-// coexists with that sizing fine, a manual drag simply overrides the flex-computed height the same
-// way it would outside a flex column).
+// together: references_note now renders always-visible directly below Recommendation, in the right
+// column (not behind either extra-fields tier, unlike finding-create.js and
+// finding-content-preview.js, which still group it behind tier 1 -- CONTENT_FIELD_KEYS itself is
+// unchanged, only finding-editor.js's own tier1Keys filters it out), and Technical description's own
+// textarea is resizable like every other one in this form, which it previously was not (a plain CSS
+// resize: none, needed at the time only to stop a manual drag from fighting its flex: 1 1 auto
+// auto-fill sizing -- resize: vertical coexists with that sizing fine, a manual drag simply overrides
+// the flex-computed height the same way it would outside a flex column). Technical description moved
+// into the left column, alongside Title and Executive summary, in a later pass (reported directly:
+// the edit screen has to mirror the New Finding screen's own column order) -- references_note's own
+// sibling is Recommendation now, not Technical description.
 func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -383,7 +386,7 @@ func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 
 	var referencesVisible bool
 	var techdescResize string
-	var referencesFollowsTechdesc bool
+	var referencesFollowsRecommendation bool
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
@@ -395,10 +398,11 @@ func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 		chromedp.Evaluate(`document.querySelector('textarea[name="references_note"]') !== null`, &referencesVisible),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="technical_description"]')).resize`, &techdescResize),
 		// The DOM order this component actually renders in, not just "both present somewhere":
-		// references_note's own <label> has to be technical_description's very next sibling.
-		chromedp.Evaluate(`document.querySelector('textarea[name="technical_description"]')
+		// references_note's own <label> has to be recommendation's very next sibling, in the right
+		// column.
+		chromedp.Evaluate(`document.querySelector('textarea[name="recommendation"]')
 			.closest("label").nextElementSibling
-			?.querySelector('textarea[name="references_note"]') !== null`, &referencesFollowsTechdesc),
+			?.querySelector('textarea[name="references_note"]') !== null`, &referencesFollowsRecommendation),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -409,8 +413,8 @@ func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 	if techdescResize != "vertical" {
 		t.Errorf("technical_description's own computed resize = %q, want %q", techdescResize, "vertical")
 	}
-	if !referencesFollowsTechdesc {
-		t.Error("references_note does not immediately follow technical_description in the DOM, want it directly below")
+	if !referencesFollowsRecommendation {
+		t.Error("references_note does not immediately follow recommendation in the DOM, want it directly below")
 	}
 	watcher.Assert(t)
 }

@@ -33,11 +33,19 @@ export const PENTESTER_ONLY_FIELD_KEYS = ["exploitation_steps", "reproduction_ch
  */
 export function renderFindingContentSections(f) {
   const fields = fieldLabels();
-  // Same order internal/report/html.go's own template renders these in: the always-visible three,
-  // then severity adjustment and CVSS, then the rest of the report's own content fields, then the
-  // remediation window -- Mappings and Disposition are left out (see this function's own doc
-  // comment).
-  const primaryKeys = CONTENT_FIELD_KEYS.slice(0, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT);
+  // Past the first two, same order internal/report/html.go's own template renders these in: the
+  // always-visible three, then severity adjustment and CVSS, then the rest of the report's own
+  // content fields, then the remediation window -- Mappings and Disposition are left out (see this
+  // function's own doc comment). The first two are swapped relative to that template on purpose
+  // (reported directly): technical_description before executive_summary here matches the New/Edit
+  // Finding screens' own column order now, while the generated report itself still leads with
+  // Executive summary -- CONTENT_FIELD_KEYS stays untouched (finding-create.js and finding-editor.js
+  // both still read technical_description/executive_summary out of it directly, not by position, so
+  // this local swap has no effect there), a plain .sort() on a copy rather than a second, hand-edited
+  // copy of the whole array that could drift from it.
+  const primaryKeys = [...CONTENT_FIELD_KEYS.slice(0, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT)];
+  const [execSummaryIndex, techDescIndex] = [primaryKeys.indexOf("executive_summary"), primaryKeys.indexOf("technical_description")];
+  [primaryKeys[execSummaryIndex], primaryKeys[techDescIndex]] = [primaryKeys[techDescIndex], primaryKeys[execSummaryIndex]];
   const secondaryReportKeys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).filter(
     (key) => !PENTESTER_ONLY_FIELD_KEYS.includes(key),
   );

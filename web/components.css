@@ -472,6 +472,10 @@
 .peart-primary-fields-flex .peart-primary-techdesc textarea {
   flex: 1 1 auto;
   min-height: 0;
+  /* height here is only the flex-basis floor (reported directly, fourth pass: "reduza 1 linha da
+     caixa de texto Descrição técnica"), one line under the shared 3rem compact default -- the actual
+     rendered size still grows past it via flex-grow to match the other column, same as before. */
+  height: 2rem;
   /* Reported directly: this was the one textarea in the whole form that could not be dragged
      taller or shorter, unlike every other field here (which remember their own manually-picked
      size, see rememberedTextareaSizeClass in finding-editor.js). resize: vertical still coexists
@@ -504,12 +508,33 @@
   overflow-y: auto;
 }
 
-/* Reported directly: "reduza a caixa de texto Recomendação" -- shorter than every other field's own
-   compact default now that three more blocks (Referências, Passo da metodologia, Ativo/Classe/CVSS/
-   Severidade/Prazo) stack below it in the same column. Only the compact tier itself: a pentester who
-   drags it taller keeps that choice like any other remembered field. */
+/* Reported directly (fourth pass): "menos 2 e mais 2 no tamanho da caixa de texto" between
+   Recomendação/Referências, "menos 1 e mais 1" between Descrição técnica/Resumo executivo -- four
+   explicit box heights, each one line (1rem) off the shared compact default (3rem) in the direction
+   asked. Only the compact tier itself: a pentester who drags any of these taller keeps that choice
+   like any other remembered field. Recommendation and Executive summary are plain fixed fields in
+   both forms, so one rule each covers finding-create.js and finding-editor.js alike; Technical
+   description and References are each the field that absorbs their own column's slack (see
+   .peart-primary-techdesc and .peart-primary-fill-remaining above) -- this only sets their own
+   floor, the size before flex-grow adds whatever the column still needs on top of it. */
 .peart-finding-form textarea[name="recommendation"].peart-textarea-size-compact {
-  height: 1.75rem;
+  height: 1rem;
+}
+
+.peart-finding-form textarea[name="executive_summary"].peart-textarea-size-compact {
+  height: 4rem;
+}
+
+/* finding-create.js's own technical_description carries a remembered-size tier class like every
+   other field here (see _renderContentTextarea), so the same selector shape as recommendation/
+   executive_summary above reaches it; finding-editor.js's own copy does not (see
+   .peart-primary-techdesc textarea below instead, the one place this floor is set for it). */
+.peart-finding-form textarea[name="technical_description"].peart-textarea-size-compact {
+  height: 2rem;
+}
+
+.peart-finding-form textarea[name="references_note"].peart-textarea-size-compact {
+  height: 5rem;
 }
 
 /* Ativo/Severidade/etc nests inside the right .peart-primary-col now (reported directly, second
