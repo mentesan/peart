@@ -266,6 +266,11 @@ export class PeartReportsList extends BaseElement {
     }
     return html`
       <h2>${this.t("common.reports")}</h2>
+      <p>
+        <a href="/kit.html?engagement=${encodeURIComponent(this._engagementId)}">
+          ${this.t("kitView.entryLink")}
+        </a>
+      </p>
       ${this._actionError ? html`<p class="peart-setup-error">${this._actionError}</p>` : ""}
       ${this._renderGenerateForm()}
       ${this._renderReportsTable()}
@@ -315,9 +320,15 @@ export class PeartReportsList extends BaseElement {
                     );
                   }}
                 >
-                  ${Object.entries(formats).map(
-                    ([value, label]) => html`<option value=${value} ?selected=${value === this._selectedFormat}>${label}</option>`,
-                  )}
+                  ${Object.entries(formats)
+                    // "kit" is not generated as a report artefact any more: peart-kit-view (kit.html)
+                    // replaced it with a live, always-current page, reported directly as a better fit
+                    // for a drafting aid than a downloaded file that never included evidence images and
+                    // came out named "report.kit" (nothing opens that extension). Pre-existing
+                    // generated_report rows with format = kit, if any, still show and download fine in
+                    // the table below -- only new generation through this form is what stops.
+                    .filter(([value]) => value !== "kit")
+                    .map(([value, label]) => html`<option value=${value} ?selected=${value === this._selectedFormat}>${label}</option>`)}
                 </select>
               </div>
               <div class="peart-field">

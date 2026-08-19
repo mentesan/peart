@@ -413,6 +413,29 @@
   color: var(--color-text-muted);
 }
 
+/* peart-kit-view.js's own per-finding block: reuses .peart-finding-preview above unchanged for the
+   text (same escaping, same rhythm as every other read-only finding view), a border between findings
+   is the only new visual need -- a page of several of these back to back with nothing marking where
+   one ends and the next begins reads as one long, confusing block. */
+.peart-kit-finding {
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.peart-kit-finding:last-child {
+  border-bottom: none;
+}
+
+/* Plain wrap, not a grid: evidence screenshots come in whatever size the pentester captured, and
+   forcing them into equal-width grid cells would crop or letterbox some of them for no reason --
+   .peart-evidence-thumb already caps each one's own display size. */
+.peart-kit-evidence-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .peart-finding-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));

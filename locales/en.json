@@ -317,6 +317,15 @@
   "findingsList.showRecentOnlyLink": "Recent",
   "findingsList.stateLabel": "State",
 
+  "kitView.empty": "No findings yet.",
+  "kitView.entryLink": "View manual assembly kit",
+  "kitView.evidenceHeading": "Evidence",
+  "kitView.heading": "Manual assembly kit",
+  "kitView.intro": "Every finding, published or still a draft, with its own image evidence. Select and copy text, or right-click an image to copy it, straight into whatever you are assembling the report in.",
+  "kitView.loadError": "Could not load the findings.",
+  "kitView.loading": "Loading...",
+  "kitView.noEngagementSelected": "No engagement selected.",
+
   "library.addFromFindingButton": "Add to library",
   "library.addFromFindingHeading": "New library item (from this finding)",
   "library.addFromFindingSuccess": "Added to the library.",

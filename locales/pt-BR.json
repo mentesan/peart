@@ -317,6 +317,15 @@
   "findingsList.showRecentOnlyLink": "Recentes",
   "findingsList.stateLabel": "Estado",
 
+  "kitView.empty": "Nenhum achado ainda.",
+  "kitView.entryLink": "Ver kit de montagem",
+  "kitView.evidenceHeading": "Evidência",
+  "kitView.heading": "Kit de montagem",
+  "kitView.intro": "Todo achado, publicado ou ainda rascunho, com sua própria evidência de imagem. Selecione e copie o texto, ou clique com o botão direito numa imagem pra copiá-la, direto pra onde você estiver montando o relatório.",
+  "kitView.loadError": "Não foi possível carregar os achados.",
+  "kitView.loading": "Carregando...",
+  "kitView.noEngagementSelected": "Nenhum engajamento selecionado.",
+
   "library.addFromFindingButton": "Adicionar à biblioteca",
   "library.addFromFindingHeading": "Novo item de biblioteca (a partir deste achado)",
   "library.addFromFindingSuccess": "Adicionado à biblioteca.",
