@@ -482,39 +482,29 @@
   overflow-y: auto;
 }
 
-/* finding-create.js's own equivalent of .peart-primary-techdesc above, generalised: reported
-   directly, reorganizing that screen's own primary columns into Title/Descrição técnica/Resumo
-   executivo and Recomendação/Referências left the two columns different natural heights (three
-   stacked fields against two) -- applied to each column's own last field, this is what absorbs
-   .peart-primary-fields-flex's own align-items: stretch difference instead of leaving dead space at
-   the bottom of the shorter column. Not named after any one field, unlike .peart-primary-techdesc:
-   finding-create.js's own _renderContentTextarea applies it via an optional parameter, whichever
-   field happens to render last in its own column. */
-.peart-primary-fill-remaining {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+/* Reported directly (second pass): "Recomendação, Referências... até o Prazo" all live inside the
+   right .peart-primary-col now, stacked below Título/Descrição técnica/Resumo executivo's own
+   shorter left column -- .peart-primary-fields-flex's own align-items: stretch (the flex row
+   default) no longer needs to match the two columns' heights, since the right column is deliberately
+   taller by design now. Nothing below Resumo executivo on the left is meant to fill that gap; it
+   just stays empty beside the taller right column, ordinary flex-column behaviour once neither
+   column forces a child to grow into the leftover space. */
+.peart-finding-form textarea[name="recommendation"].peart-textarea-size-compact {
+  /* Reported directly: "reduza a caixa de texto Recomendação" -- shorter than every other field's
+     own compact default now that three more blocks (Referências, Passo da metodologia, Ativo/
+     Classe/CVSS/Severidade/Prazo) stack below it in the same column. Only the compact tier itself:
+     a pentester who drags it taller keeps that choice like any other remembered field. */
+  height: 1.75rem;
 }
 
-.peart-primary-fill-remaining textarea {
-  flex: 1 1 auto;
-  min-height: 0;
-  resize: vertical;
-  overflow-y: auto;
-}
-
-/* Ativo/Severidade/etc is just one more child of .peart-finding-form's own grid now (see
-   .peart-field--wide on the element itself in both finding-create.js and finding-editor.js), not a
-   shared grid row with Summary/Recommendation on the other side, so .peart-finding-meta-row's own
-   align-items: flex-end (there to line up each row's own input controls when fields within it have
-   slightly different label heights) never has a taller sibling forcing empty space above it the way
-   the old shared-row layout did. finding-editor.js's own copy still nests inside .peart-primary-col;
-   finding-create.js's own moved out to sit directly below .peart-primary-fields-flex instead
-   (reported directly, "depois vem a linha... como já estão"), which .peart-primary-meta1 alone
-   already covers either way -- .peart-primary-meta2 named the library-item/methodology-step row this
-   selector used to also cover, replaced by .peart-finding-methodology-row below now that row no
-   longer shares its own former sibling's flex-column context. */
+/* Ativo/Severidade/etc nests inside the right .peart-primary-col now (reported directly, second
+   pass: "abaixo da caixa de texto Referências... o bloco do Passo da metodologia até o Prazo...
+   ocupando a segunda metade"), not a full-width row below the two-column block. Passo da
+   metodologia's own flex: 0 0 50% below is unchanged from before -- half of this row's own width,
+   which is now half of an already-half-page column, is what gives the 25%-of-the-form result asked
+   for. .peart-finding-meta-row's own flex-wrap: wrap still applies here, so Ativo/Classe/CVSS/
+   Severidade/Prazo wrap across more than one line once the column itself is narrower than the old
+   full-width row was. */
 .peart-primary-meta1 {
   flex: 0 0 auto;
 }
