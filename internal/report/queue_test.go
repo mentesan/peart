@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -248,6 +249,46 @@ func TestQueueSubmitAndRunGeneratesReadyReport(t *testing.T) {
 	}
 	if len(onDisk) == 0 {
 		t.Error("report file on disk is empty")
+	}
+}
+
+// TestQueueSubmitLocaleOverridesProfileAndEngagement is job.Locale's own required proof: reported
+// directly, a report generated with an explicitly chosen locale rendered in the engagement's own
+// default language instead, because the request-level locale reached generated_report.locale but
+// never reached the render job (queue.go's own job had no field for it, before this fix). The
+// fixture's own profile has no locale of its own and its engagement defaults to "en"
+// (newQueueTestFixture, mustInsertReportProfile) -- an explicit "pt-BR" here has to win over both,
+// visible in the generated Markdown's own section heading ("Achados", not "Findings").
+func TestQueueSubmitLocaleOverridesProfileAndEngagement(t *testing.T) {
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	reportRoot := t.TempDir()
+	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, reportRoot, 2, 4)
+
+	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatMarkdown, "pt-BR", nil)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	q.Close() // waits for the worker to finish the one job just submitted
+
+	got, err := st.GetGeneratedReport(context.Background(), fx.engagementID, report.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport: %v", err)
+	}
+	if got.Status != domain.ReportStatusReady {
+		t.Fatalf("Status after Close = %q (error %q), want %q", got.Status, got.Error, domain.ReportStatusReady)
+	}
+
+	onDisk, err := os.ReadFile(filepath.Join(reportRoot, *got.StoragePath))
+	if err != nil {
+		t.Fatalf("read report file: %v", err)
+	}
+	if !strings.Contains(string(onDisk), "Achados") {
+		t.Errorf("generated markdown does not contain the pt-BR heading \"Achados\", want the explicit\n"+
+			"request locale to win over the profile/engagement default (\"en\"): %s", onDisk)
+	}
+	if strings.Contains(string(onDisk), "## Findings") {
+		t.Errorf("generated markdown still carries the English heading, request locale was ignored: %s", onDisk)
 	}
 }
 

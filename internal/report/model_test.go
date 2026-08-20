@@ -300,6 +300,37 @@ func TestResolveNeverExposesInternalOnlyContent(t *testing.T) {
 	}
 }
 
+// TestResolveLocalePrecedence is resolveLocale's own required proof: reported directly, a report
+// generated with an explicitly chosen locale rendered in English anyway, because the request-level
+// locale never reached the render job at all (queue.go's own job had no field for it) -- Resolve
+// fell through straight to Profile.Locale, then Engagement.ReportLocale, as if nobody had asked for
+// anything. RequestLocale now outranks both.
+func TestResolveLocalePrecedence(t *testing.T) {
+	profileLocale := "en"
+	cases := []struct {
+		name          string
+		requestLocale string
+		profileLocale *string
+		want          string
+	}{
+		{"request wins over profile and engagement", "pt-BR", &profileLocale, "pt-BR"},
+		{"no request: falls back to profile", "", &profileLocale, "en"},
+		{"no request, no profile locale: falls back to engagement", "", nil, "fr"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in := Input{
+				RequestLocale: c.requestLocale,
+				Profile:       store.ReportProfile{Name: "x", Locale: c.profileLocale},
+				Engagement:    store.Engagement{ReportLocale: "fr"},
+			}
+			if got := Resolve(in).Locale; got != c.want {
+				t.Errorf("Resolve(in).Locale = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestResolveIsDeterministic(t *testing.T) {
 	st := newTestStore(t)
 	client := mustCreateClient(t, st)

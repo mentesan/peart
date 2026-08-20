@@ -17,6 +17,13 @@ type job struct {
 	ReportID     string
 	ProfileID    string
 	Format       domain.ReportFormat
+	// Locale is whatever Submit's own caller requested, already resolved against the engagement's
+	// own ReportLocale fallback by the time CreateGeneratedReport stored it -- reported directly:
+	// this field did not exist before, so the request-chosen locale reached generated_report.locale
+	// (visible in the API/UI) but never reached the render job itself, which resolved a language
+	// from Profile.Locale/Engagement.ReportLocale alone (resolveLocale, model.go) as if nobody had
+	// asked for anything in particular.
+	Locale string
 }
 
 // Queue runs report generation asynchronously, bounded to a fixed number of concurrent renders:
@@ -91,7 +98,9 @@ func (q *Queue) Submit(
 	}
 
 	select {
-	case q.jobs <- job{EngagementID: engagementID, ReportID: report.ID, ProfileID: profileID, Format: format}:
+	case q.jobs <- job{
+		EngagementID: engagementID, ReportID: report.ID, ProfileID: profileID, Format: format, Locale: report.Locale,
+	}:
 	default:
 		const reason = "fila de geração cheia, tente novamente em alguns minutos"
 		if err := q.store.MarkReportFailed(ctx, engagementID, report.ID, reason); err != nil {
@@ -122,6 +131,7 @@ func (q *Queue) run(ctx context.Context, j job) {
 		fail("não foi possível carregar os dados do engajamento", err)
 		return
 	}
+	in.RequestLocale = j.Locale
 
 	doc := Resolve(in)
 

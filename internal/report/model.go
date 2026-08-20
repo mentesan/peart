@@ -235,6 +235,13 @@ type Input struct {
 	Sections      []store.ReportProfileSection
 	FieldDefaults map[string]bool
 
+	// RequestLocale is whatever the caller of POST /engagements/{id}/reports chose explicitly, set
+	// by run() (queue.go) from job.Locale after LoadInput returns -- LoadInput itself has no
+	// knowledge of any one request, only of the profile and engagement, so it cannot fill this in.
+	// Empty when nobody chose one, in which case resolveLocale falls through to Profile.Locale, then
+	// Engagement.ReportLocale, same as before this field existed.
+	RequestLocale string
+
 	Client     store.Client
 	Contacts   []store.ClientContact
 	Engagement store.Engagement
@@ -251,7 +258,7 @@ type Input struct {
 func Resolve(in Input) Document {
 	doc := Document{
 		ProfileName:          in.Profile.Name,
-		Locale:               resolveLocale(in.Profile.Locale, in.Engagement.ReportLocale),
+		Locale:               resolveLocale(in.RequestLocale, in.Profile.Locale, in.Engagement.ReportLocale),
 		WatermarkText:        in.Profile.WatermarkText,
 		ConfidentialityLabel: in.Profile.ConfidentialityLabel,
 		Sections:             activeSections(in.Sections),
@@ -289,7 +296,14 @@ func sectionActive(sections []SectionKey, key SectionKey) bool {
 // resolveLocale is docs/prd.md section 10's "idioma do relatório, herdado do Engajamento e
 // sobrescrevível": the profile's own Locale wins when set, the engagement's ReportLocale
 // otherwise.
-func resolveLocale(profileLocale *string, engagementLocale string) string {
+// resolveLocale picks a report's own language, in order: requestLocale (what the pentester chose
+// explicitly when generating this specific report, if anything), then profileLocale (the Report
+// Profile's own fixed language, if it has one), then engagementLocale (the engagement's own
+// default). Each falls through only when the one before it is empty/nil.
+func resolveLocale(requestLocale string, profileLocale *string, engagementLocale string) string {
+	if requestLocale != "" {
+		return requestLocale
+	}
 	if profileLocale != nil && *profileLocale != "" {
 		return *profileLocale
 	}
