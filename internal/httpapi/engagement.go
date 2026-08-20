@@ -66,7 +66,8 @@ func decodeJSON(r *http.Request, v any) error {
 func storeErrorProblem(ctx context.Context, err error) Problem {
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoClientLogo), errors.Is(err, store.ErrNoAccountAvatar),
-		errors.Is(err, store.ErrNoCoverImage), errors.Is(err, store.ErrNoHeaderImage):
+		errors.Is(err, store.ErrNoCoverImage), errors.Is(err, store.ErrNoHeaderImage),
+		errors.Is(err, store.ErrNoEngagementCoverImage), errors.Is(err, store.ErrNoEngagementHeaderImage):
 		return NotFound("no such resource")
 	case errors.Is(err, store.ErrClientHasEngagements):
 		return Conflict("client still has engagements")
@@ -465,6 +466,15 @@ type engagementResponse struct {
 	LegalNotesText       string `json:"legal_notes_text"`
 	ContactInfoText      string `json:"contact_info_text"`
 
+	// HasCoverImage/HasHeaderImage report only whether this engagement has its own override, the
+	// same reasoning installationSettingsResponse's own fields already establish; the bytes
+	// themselves are served by GET .../cover-image and .../header-image. HeaderImagePosition is
+	// nullable here (unlike InstallationSettings' own, always-set field): null means this
+	// engagement inherits the installation's own side.
+	HasCoverImage       bool    `json:"has_cover_image"`
+	HasHeaderImage      bool    `json:"has_header_image"`
+	HeaderImagePosition *string `json:"header_image_position"`
+
 	CreatedAt string `json:"created_at"`
 }
 
@@ -488,6 +498,9 @@ func newEngagementResponse(e store.Engagement) engagementResponse {
 		ObjectiveText:        e.ObjectiveText,
 		LegalNotesText:       e.LegalNotesText,
 		ContactInfoText:      e.ContactInfoText,
+		HasCoverImage:        e.CoverImagePath != nil,
+		HasHeaderImage:       e.HeaderImagePath != nil,
+		HeaderImagePosition:  e.HeaderImagePosition,
 		CreatedAt:            e.CreatedAt,
 	}
 }

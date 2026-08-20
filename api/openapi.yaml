@@ -1022,6 +1022,120 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /engagements/{engagementId}/cover-image:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    put:
+      tags: [engagements]
+      summary: Upload this engagement's own cover-image override
+      description: |
+        Overrides the installation's own cover image (PUT /installation-settings/cover-image) for
+        this engagement's report only. Same ingest pipeline as the installation's own image.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Engagement" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMedia" }
+    get:
+      tags: [engagements]
+      summary: Download this engagement's own cover-image override
+      responses:
+        "200":
+          description: Image
+          headers:
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [engagements]
+      summary: Remove this engagement's own cover-image override
+      description: Reverts to the installation's own default.
+      responses:
+        "204": { description: Removed }
+
+  /engagements/{engagementId}/header-image:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    put:
+      tags: [engagements]
+      summary: Upload this engagement's own header-image override
+      description: Same ingest pipeline as the cover image, tracked completely independently of it.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Engagement" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMedia" }
+    get:
+      tags: [engagements]
+      summary: Download this engagement's own header-image override
+      responses:
+        "200":
+          description: Image
+          headers:
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [engagements]
+      summary: Remove this engagement's own header-image override
+      description: Reverts to the installation's own default.
+      responses:
+        "204": { description: Removed }
+
+  /engagements/{engagementId}/header-image-position:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    patch:
+      tags: [engagements]
+      summary: Set or clear this engagement's own header-image side override
+      description: A null value reverts to the installation's own side.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [header_image_position]
+              properties:
+                header_image_position: { type: [string, "null"], enum: [left, right, null] }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Engagement" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /engagements/{engagementId}/assets:
     parameters:
       - $ref: "#/components/parameters/EngagementId"
@@ -2830,6 +2944,13 @@ components:
         objective_text: { $ref: "#/components/schemas/Markdown" }
         legal_notes_text: { $ref: "#/components/schemas/Markdown" }
         contact_info_text: { $ref: "#/components/schemas/Markdown" }
+        has_cover_image: { type: boolean, readOnly: true }
+        has_header_image: { type: boolean, readOnly: true }
+        header_image_position:
+          type: [string, "null"]
+          enum: [left, right, null]
+          readOnly: true
+          description: Null means this engagement inherits the installation's own side.
         created_at: { type: string, format: date-time }
 
     EngagementInput:

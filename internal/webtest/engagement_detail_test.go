@@ -95,7 +95,9 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 // TestEngagementDetailAssetsTableFollowsHeadingDirectly is the required proof for a reported
 // layout fix: the "New asset" form used to sit between the "Ativos" heading and the assets table
 // itself, pushing the table below it; the table now comes directly after the heading, with the
-// create form moved to after it instead.
+// create form moved to after it instead. Checked from the table's own side (its previous sibling is
+// an h3) rather than "the first h3 on the page", which Part C2's own new "Report branding" section
+// (its own, legitimate h3, earlier on the page) would otherwise make this pick up instead.
 func TestEngagementDetailAssetsTableFollowsHeadingDirectly(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -107,21 +109,20 @@ func TestEngagementDetailAssetsTableFollowsHeadingDirectly(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var headingNextIsTable bool
+	var tablePreviousIsHeading bool
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(`peart-engagement-detail table.peart-table`, chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
-			const heading = Array.from(document.querySelectorAll("peart-engagement-detail h3"))
-				.find((h) => h.textContent.trim() !== "");
-			return heading?.nextElementSibling?.tagName === "TABLE";
-		})()`, &headingNextIsTable),
+			const table = document.querySelector("peart-engagement-detail table.peart-table");
+			return table?.previousElementSibling?.tagName === "H3";
+		})()`, &tablePreviousIsHeading),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
-	if !headingNextIsTable {
-		t.Error("the assets heading's own next sibling is not the table, want the table directly below it")
+	if !tablePreviousIsHeading {
+		t.Error("the assets table's own previous sibling is not an h3, want the heading directly above it")
 	}
 	watcher.Assert(t)
 }

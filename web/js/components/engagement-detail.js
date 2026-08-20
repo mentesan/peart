@@ -46,6 +46,12 @@ export class PeartEngagementDetail extends BaseElement {
     _editingAssetId: { state: true },
     _assetEditSaving: { state: true },
     _assetEditError: { state: true },
+    _coverBust: { state: true },
+    _coverError: { state: true },
+    _headerBust: { state: true },
+    _headerError: { state: true },
+    _positionSaving: { state: true },
+    _positionError: { state: true },
   };
 
   constructor() {
@@ -70,6 +76,12 @@ export class PeartEngagementDetail extends BaseElement {
     this._editingAssetId = "";
     this._assetEditSaving = false;
     this._assetEditError = "";
+    this._coverBust = 0;
+    this._coverError = "";
+    this._headerBust = 0;
+    this._headerError = "";
+    this._positionSaving = false;
+    this._positionError = "";
     this._engagementId = new URLSearchParams(window.location.search).get("id") ?? "";
   }
 
@@ -90,6 +102,75 @@ export class PeartEngagementDetail extends BaseElement {
       this._status = "ready";
     } catch {
       this._status = "error";
+    }
+  }
+
+  /** @param {Event} event */
+  async _uploadCoverImage(event) {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+
+    this._coverError = "";
+    try {
+      this._engagement = await api.uploadEngagementCoverImage(this._engagementId, file);
+      this._coverBust += 1;
+    } catch (err) {
+      this._coverError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    }
+  }
+
+  async _removeCoverImage() {
+    this._coverError = "";
+    try {
+      await api.deleteEngagementCoverImage(this._engagementId);
+      this._coverBust += 1;
+      await this._load();
+    } catch (err) {
+      this._coverError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    }
+  }
+
+  /** @param {Event} event */
+  async _uploadHeaderImage(event) {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+
+    this._headerError = "";
+    try {
+      this._engagement = await api.uploadEngagementHeaderImage(this._engagementId, file);
+      this._headerBust += 1;
+    } catch (err) {
+      this._headerError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    }
+  }
+
+  async _removeHeaderImage() {
+    this._headerError = "";
+    try {
+      await api.deleteEngagementHeaderImage(this._engagementId);
+      this._headerBust += 1;
+      await this._load();
+    } catch (err) {
+      this._headerError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    }
+  }
+
+  /** @param {Event} event */
+  async _changeHeaderPosition(event) {
+    const value = /** @type {HTMLSelectElement} */ (event.target).value;
+    const position = /** @type {("left"|"right")|null} */ (value === "" ? null : value);
+    this._positionError = "";
+    this._positionSaving = true;
+    try {
+      this._engagement = await api.setEngagementHeaderImagePosition(this._engagementId, position);
+    } catch (err) {
+      this._positionError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._positionSaving = false;
     }
   }
 
@@ -259,6 +340,8 @@ export class PeartEngagementDetail extends BaseElement {
     return html`
       <h2>${this._engagement.title}</h2>
       ${this._editing ? this._renderEditForm() : this._renderSummary()}
+      <h3>${this.t("engagementEdit.reportImagesHeading")}</h3>
+      ${this._renderReportImages()}
       <h3>${this.t("engagementEdit.assetsHeading")}</h3>
       ${this._assetsStatus === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("engagementEdit.assetsLoading")}></peart-list-state>`
@@ -400,6 +483,71 @@ export class PeartEngagementDetail extends BaseElement {
           ${this.t("common.dismiss")}
         </button>
       </form>
+    `;
+  }
+
+  /**
+   * Part C2's own per-engagement override of the installation's own cover/header image
+   * (web/js/components/installation-settings.js): each control here acts immediately, the same
+   * upload-then-refresh shape that element already established, not part of the toggled edit form
+   * above. No override uploaded means the engagement's report uses the installation's own default,
+   * made explicit in each hint's own copy rather than left to be discovered at generation time.
+   */
+  _renderReportImages() {
+    const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
+    return html`
+      <p>${this.t("engagementEdit.reportImagesHint")}</p>
+
+      <h4>${this.t("installationSettings.coverImageHeading")}</h4>
+      ${this._coverError ? html`<p class="peart-setup-error">${this._coverError}</p>` : ""}
+      <div class="installation-settings-image">
+        ${e.has_cover_image
+          ? html`<img class="installation-settings-preview" src="${api.engagementCoverImageURL(this._engagementId)}?v=${this._coverBust}" alt="">`
+          : ""}
+        <input id="engagement-cover-image-upload" type="file" accept="image/*" hidden @change=${this._uploadCoverImage}>
+        <label class="peart-button peart-button--secondary" for="engagement-cover-image-upload">
+          ${this.t("installationSettings.uploadButton")}
+        </label>
+        ${e.has_cover_image
+          ? html`
+              <button class="peart-button peart-button--secondary" type="button" @click=${this._removeCoverImage}>
+                ${this.t("installationSettings.removeButton")}
+              </button>
+            `
+          : ""}
+      </div>
+
+      <h4>${this.t("installationSettings.headerImageHeading")}</h4>
+      ${this._headerError ? html`<p class="peart-setup-error">${this._headerError}</p>` : ""}
+      <div class="installation-settings-image">
+        ${e.has_header_image
+          ? html`<img class="installation-settings-preview" src="${api.engagementHeaderImageURL(this._engagementId)}?v=${this._headerBust}" alt="">`
+          : ""}
+        <input id="engagement-header-image-upload" type="file" accept="image/*" hidden @change=${this._uploadHeaderImage}>
+        <label class="peart-button peart-button--secondary" for="engagement-header-image-upload">
+          ${this.t("installationSettings.uploadButton")}
+        </label>
+        ${e.has_header_image
+          ? html`
+              <button class="peart-button peart-button--secondary" type="button" @click=${this._removeHeaderImage}>
+                ${this.t("installationSettings.removeButton")}
+              </button>
+            `
+          : ""}
+      </div>
+
+      ${this._positionError ? html`<p class="peart-setup-error">${this._positionError}</p>` : ""}
+      <div class="peart-field">
+        <label for="engagement-header-image-position">${this.t("installationSettings.headerPositionLabel")}</label>
+        <select
+          id="engagement-header-image-position" ?disabled=${this._positionSaving}
+          @change=${this._changeHeaderPosition}
+        >
+          <option value="" ?selected=${e.header_image_position === null}>${this.t("engagementEdit.headerPositionInherit")}</option>
+          <option value="left" ?selected=${e.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
+          <option value="right" ?selected=${e.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
+        </select>
+      </div>
     `;
   }
 

@@ -165,7 +165,10 @@
   "engagementEdit.deleteAssetConfirmWithDrafts": "This asset has draft findings, which will be deleted together with it. Continue?",
   "engagementEdit.loadError": "Could not load the engagement.",
   "engagementEdit.loading": "Loading engagement...",
+  "engagementEdit.headerPositionInherit": "Inherit from installation",
   "engagementEdit.reportContentHeading": "Report content",
+  "engagementEdit.reportImagesHeading": "Report branding",
+  "engagementEdit.reportImagesHint": "Overrides the installation's own cover/header image for this engagement's report only. Nothing uploaded here means the installation's own default is used.",
 
   "engagementList.dateRangeSeparator": "to",
   "engagementList.empty": "No engagement found.",

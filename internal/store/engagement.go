@@ -431,6 +431,16 @@ type Engagement struct {
 	LegalNotesText       string
 	ContactInfoText      string
 
+	// Per-engagement override of the installation's own cover/header image
+	// (migrations/0014_engagement_report_images.sql). Nil means inherit the installation's own
+	// default; CoverImagePath/CoverImageMime are set together and cleared together, independently of
+	// HeaderImagePath/HeaderImageMime, the same either/or discipline Client.LogoPath/LogoMime already
+	// establishes. HeaderImagePosition is nullable independently of HeaderImagePath: nil means "use
+	// the installation's own side."
+	CoverImagePath, CoverImageMime   *string
+	HeaderImagePath, HeaderImageMime *string
+	HeaderImagePosition              *string
+
 	CreatedAt string
 	UpdatedAt string
 }
@@ -784,6 +794,7 @@ func scanEngagement(ctx context.Context, q querier, id string) (Engagement, erro
 		       scope_text, methodology_text, retention_until, retention_owner,
 		       report_opening_title, report_opening_text, confidentiality_text, scope_limitations_text,
 		       test_type_notes, objective_text, legal_notes_text, contact_info_text,
+		       cover_image_path, cover_image_mime, header_image_path, header_image_mime, header_image_position,
 		       created_at, updated_at
 		FROM engagement WHERE id = ?`, id,
 	).Scan(
@@ -792,6 +803,7 @@ func scanEngagement(ctx context.Context, q querier, id string) (Engagement, erro
 		&e.ScopeText, &e.MethodologyText, &e.RetentionUntil, &e.RetentionOwner,
 		&e.ReportOpeningTitle, &e.ReportOpeningText, &e.ConfidentialityText, &e.ScopeLimitationsText,
 		&e.TestTypeNotes, &e.ObjectiveText, &e.LegalNotesText, &e.ContactInfoText,
+		&e.CoverImagePath, &e.CoverImageMime, &e.HeaderImagePath, &e.HeaderImageMime, &e.HeaderImagePosition,
 		&e.CreatedAt, &e.UpdatedAt,
 	)
 	if err != nil {
@@ -922,6 +934,200 @@ func (s *Store) UpdateEngagement(ctx context.Context, id string, in EngagementIn
 		return Engagement{}, fmt.Errorf("store: update engagement %s: %w", id, err)
 	}
 	return e, nil
+}
+
+// engagementImageFilePath joins root and the storage path Set{Engagement}{Cover,Header}Image
+// assigns: a bare ULID, no extension -- the same discipline installationImageFilePath and
+// clientLogoFilePath already follow (docs/security.md section 5 step 7).
+func engagementImageFilePath(root, storagePath string) string {
+	return filepath.Join(root, storagePath)
+}
+
+// SetEngagementCoverImage replaces engagementID's own cover-image override with ingested's bytes --
+// already run through evidence.Ingest by the caller -- stored unencrypted under root, the same
+// "not confidential pentest material" reasoning SetCoverImage's own doc comment gives for the
+// installation-wide image this one overrides. Any previous override file is removed only after the
+// new one is safely written and the row updated, so a failed upload never leaves the engagement
+// without the override it had before.
+func (s *Store) SetEngagementCoverImage(ctx context.Context, engagementID string, ingested *evidence.Result, root string) (Engagement, error) {
+	previous, err := s.GetEngagement(ctx, engagementID)
+	if err != nil {
+		return Engagement{}, fmt.Errorf("store: set cover image of engagement %s: %w", engagementID, err)
+	}
+
+	id := s.ids.NewULID(time.Now().UTC())
+	fullPath := engagementImageFilePath(root, id)
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return Engagement{}, fmt.Errorf("store: set cover image of engagement %s: create image directory: %w", engagementID, err)
+	}
+	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+		return Engagement{}, fmt.Errorf("store: set cover image of engagement %s: write image file: %w", engagementID, err)
+	}
+
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE engagement SET cover_image_path = ?, cover_image_mime = ?, updated_at = ? WHERE id = ?`,
+		id, ingested.MIME, now, engagementID,
+	); err != nil {
+		_ = os.Remove(fullPath)
+		return Engagement{}, fmt.Errorf("store: set cover image of engagement %s: %w", engagementID, err)
+	}
+
+	if previous.CoverImagePath != nil {
+		_ = os.Remove(engagementImageFilePath(root, *previous.CoverImagePath))
+	}
+	return s.GetEngagement(ctx, engagementID)
+}
+
+// DeleteEngagementCoverImage removes engagementID's own cover-image override file and clears
+// cover_image_path and cover_image_mime, reverting the engagement to the installation's own default.
+// Not an error when there is no override; there is simply nothing to do.
+func (s *Store) DeleteEngagementCoverImage(ctx context.Context, engagementID, root string) (Engagement, error) {
+	e, err := s.GetEngagement(ctx, engagementID)
+	if err != nil {
+		return Engagement{}, fmt.Errorf("store: delete cover image of engagement %s: %w", engagementID, err)
+	}
+	if e.CoverImagePath == nil {
+		return e, nil
+	}
+
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE engagement SET cover_image_path = NULL, cover_image_mime = NULL, updated_at = ? WHERE id = ?`,
+		now, engagementID,
+	); err != nil {
+		return Engagement{}, fmt.Errorf("store: delete cover image of engagement %s: %w", engagementID, err)
+	}
+
+	if err := os.Remove(engagementImageFilePath(root, *e.CoverImagePath)); err != nil && !os.IsNotExist(err) {
+		return Engagement{}, fmt.Errorf("store: delete cover image of engagement %s: remove file: %w", engagementID, err)
+	}
+	return s.GetEngagement(ctx, engagementID)
+}
+
+// ErrNoEngagementCoverImage means engagementID has no cover-image override stored: CoverImagePath
+// is nil. Distinct from "the installation itself has no cover image either" -- ReadEngagementCoverImage
+// does not resolve the fallback, internal/report's own loader does (Part C3).
+var ErrNoEngagementCoverImage = errors.New("store: engagement has no cover image override")
+
+// ReadEngagementCoverImage returns the raw bytes and detected MIME type of engagementID's own
+// stored cover-image override, or ErrNoEngagementCoverImage if there is none.
+func (s *Store) ReadEngagementCoverImage(ctx context.Context, engagementID, root string) (data []byte, mime string, err error) {
+	e, err := s.GetEngagement(ctx, engagementID)
+	if err != nil {
+		return nil, "", fmt.Errorf("store: read cover image of engagement %s: %w", engagementID, err)
+	}
+	if e.CoverImagePath == nil {
+		return nil, "", fmt.Errorf("store: read cover image of engagement %s: %w", engagementID, ErrNoEngagementCoverImage)
+	}
+
+	data, err = os.ReadFile(engagementImageFilePath(root, *e.CoverImagePath))
+	if err != nil {
+		return nil, "", fmt.Errorf("store: read cover image of engagement %s: %w", engagementID, err)
+	}
+	return data, *e.CoverImageMime, nil
+}
+
+// SetEngagementHeaderImage replaces engagementID's own header-image override with ingested's
+// bytes, independently of the cover-image override: the two share no column.
+func (s *Store) SetEngagementHeaderImage(ctx context.Context, engagementID string, ingested *evidence.Result, root string) (Engagement, error) {
+	previous, err := s.GetEngagement(ctx, engagementID)
+	if err != nil {
+		return Engagement{}, fmt.Errorf("store: set header image of engagement %s: %w", engagementID, err)
+	}
+
+	id := s.ids.NewULID(time.Now().UTC())
+	fullPath := engagementImageFilePath(root, id)
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return Engagement{}, fmt.Errorf("store: set header image of engagement %s: create image directory: %w", engagementID, err)
+	}
+	if err := os.WriteFile(fullPath, ingested.Data, 0o600); err != nil {
+		return Engagement{}, fmt.Errorf("store: set header image of engagement %s: write image file: %w", engagementID, err)
+	}
+
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE engagement SET header_image_path = ?, header_image_mime = ?, updated_at = ? WHERE id = ?`,
+		id, ingested.MIME, now, engagementID,
+	); err != nil {
+		_ = os.Remove(fullPath)
+		return Engagement{}, fmt.Errorf("store: set header image of engagement %s: %w", engagementID, err)
+	}
+
+	if previous.HeaderImagePath != nil {
+		_ = os.Remove(engagementImageFilePath(root, *previous.HeaderImagePath))
+	}
+	return s.GetEngagement(ctx, engagementID)
+}
+
+// DeleteEngagementHeaderImage removes engagementID's own header-image override file and clears
+// header_image_path and header_image_mime, reverting to the installation's own default. Not an
+// error when there is no override.
+func (s *Store) DeleteEngagementHeaderImage(ctx context.Context, engagementID, root string) (Engagement, error) {
+	e, err := s.GetEngagement(ctx, engagementID)
+	if err != nil {
+		return Engagement{}, fmt.Errorf("store: delete header image of engagement %s: %w", engagementID, err)
+	}
+	if e.HeaderImagePath == nil {
+		return e, nil
+	}
+
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE engagement SET header_image_path = NULL, header_image_mime = NULL, updated_at = ? WHERE id = ?`,
+		now, engagementID,
+	); err != nil {
+		return Engagement{}, fmt.Errorf("store: delete header image of engagement %s: %w", engagementID, err)
+	}
+
+	if err := os.Remove(engagementImageFilePath(root, *e.HeaderImagePath)); err != nil && !os.IsNotExist(err) {
+		return Engagement{}, fmt.Errorf("store: delete header image of engagement %s: remove file: %w", engagementID, err)
+	}
+	return s.GetEngagement(ctx, engagementID)
+}
+
+// ErrNoEngagementHeaderImage means engagementID has no header-image override stored:
+// HeaderImagePath is nil.
+var ErrNoEngagementHeaderImage = errors.New("store: engagement has no header image override")
+
+// ReadEngagementHeaderImage returns the raw bytes and detected MIME type of engagementID's own
+// stored header-image override, or ErrNoEngagementHeaderImage if there is none.
+func (s *Store) ReadEngagementHeaderImage(ctx context.Context, engagementID, root string) (data []byte, mime string, err error) {
+	e, err := s.GetEngagement(ctx, engagementID)
+	if err != nil {
+		return nil, "", fmt.Errorf("store: read header image of engagement %s: %w", engagementID, err)
+	}
+	if e.HeaderImagePath == nil {
+		return nil, "", fmt.Errorf("store: read header image of engagement %s: %w", engagementID, ErrNoEngagementHeaderImage)
+	}
+
+	data, err = os.ReadFile(engagementImageFilePath(root, *e.HeaderImagePath))
+	if err != nil {
+		return nil, "", fmt.Errorf("store: read header image of engagement %s: %w", engagementID, err)
+	}
+	return data, *e.HeaderImageMime, nil
+}
+
+// SetEngagementHeaderImagePosition updates engagementID's own header-image side override. position
+// nil clears the override back to "inherit the installation's own side"; a non-nil value must be
+// "left" or "right", refused otherwise before it ever reaches the database as an opaque
+// constraint-violation error.
+func (s *Store) SetEngagementHeaderImagePosition(ctx context.Context, engagementID string, position *string) (Engagement, error) {
+	if position != nil && *position != "left" && *position != "right" {
+		return Engagement{}, fmt.Errorf("store: set header image position of engagement %s: %w", engagementID, ErrInvalidHeaderImagePosition)
+	}
+	now := formatTime(time.Now().UTC())
+	result, err := s.db.ExecContext(ctx,
+		`UPDATE engagement SET header_image_position = ?, updated_at = ? WHERE id = ?`,
+		position, now, engagementID,
+	)
+	if err != nil {
+		return Engagement{}, fmt.Errorf("store: set header image position of engagement %s: %w", engagementID, err)
+	}
+	if err := requireRowsAffected(result); err != nil {
+		return Engagement{}, fmt.Errorf("store: set header image position of engagement %s: %w", engagementID, err)
+	}
+	return s.GetEngagement(ctx, engagementID)
 }
 
 // DeleteEngagement removes the Engagement identified by id. Every table that hangs off an

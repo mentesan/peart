@@ -165,7 +165,10 @@
   "engagementEdit.deleteAssetConfirmWithDrafts": "Este ativo tem achados em rascunho, que serão excluídos junto com ele. Continuar?",
   "engagementEdit.loadError": "Não foi possível carregar o engajamento.",
   "engagementEdit.loading": "Carregando engajamento...",
+  "engagementEdit.headerPositionInherit": "Herdar da instalação",
   "engagementEdit.reportContentHeading": "Conteúdo do relatório",
+  "engagementEdit.reportImagesHeading": "Identidade visual do relatório",
+  "engagementEdit.reportImagesHint": "Substitui a imagem de capa/cabeçalho da instalação só para o relatório deste engajamento. Sem envio aqui, usa o padrão da instalação.",
 
   "engagementList.dateRangeSeparator": "a",
   "engagementList.empty": "Nenhum engajamento encontrado.",

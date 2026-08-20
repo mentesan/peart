@@ -422,6 +422,9 @@ export async function collectAllPages(pager) {
  * @property {string} objective_text Restricted Markdown.
  * @property {string} legal_notes_text Restricted Markdown.
  * @property {string} contact_info_text Restricted Markdown.
+ * @property {boolean} has_cover_image
+ * @property {boolean} has_header_image
+ * @property {?("left"|"right")} header_image_position Null means inherit the installation's own side.
  * @property {string} created_at
  */
 
@@ -1234,6 +1237,56 @@ export function updateEngagement(engagementId, input) {
  */
 export function purgeEngagement(engagementId, confirmCode) {
   return request("POST", `/engagements/${seg(engagementId)}/purge`, { body: { confirm_code: confirmCode } });
+}
+
+/**
+ * Overrides the installation's own cover image (uploadCoverImage) for this engagement's report
+ * only. Same ingest pipeline.
+ * @param {string} engagementId @param {File|Blob} file @returns {Promise<Engagement>}
+ */
+export function uploadEngagementCoverImage(engagementId, file) {
+  const form = new FormData();
+  form.append("file", file);
+  return request("PUT", `/engagements/${seg(engagementId)}/cover-image`, { formData: form });
+}
+
+/** @param {string} engagementId @returns {Promise<void>} */
+export function deleteEngagementCoverImage(engagementId) {
+  return request("DELETE", `/engagements/${seg(engagementId)}/cover-image`);
+}
+
+/** coverImageURL's own reasoning, scoped to one engagement. @param {string} engagementId @returns {string} */
+export function engagementCoverImageURL(engagementId) {
+  return BASE_PATH + `/engagements/${seg(engagementId)}/cover-image`;
+}
+
+/**
+ * Same ingest pipeline as the engagement's own cover image, tracked completely independently of it.
+ * @param {string} engagementId @param {File|Blob} file @returns {Promise<Engagement>}
+ */
+export function uploadEngagementHeaderImage(engagementId, file) {
+  const form = new FormData();
+  form.append("file", file);
+  return request("PUT", `/engagements/${seg(engagementId)}/header-image`, { formData: form });
+}
+
+/** @param {string} engagementId @returns {Promise<void>} */
+export function deleteEngagementHeaderImage(engagementId) {
+  return request("DELETE", `/engagements/${seg(engagementId)}/header-image`);
+}
+
+/** @param {string} engagementId @returns {string} */
+export function engagementHeaderImageURL(engagementId) {
+  return BASE_PATH + `/engagements/${seg(engagementId)}/header-image`;
+}
+
+/**
+ * Sets or clears this engagement's own header-image side override; null reverts to the
+ * installation's own side.
+ * @param {string} engagementId @param {("left"|"right")|null} position @returns {Promise<Engagement>}
+ */
+export function setEngagementHeaderImagePosition(engagementId, position) {
+  return request("PATCH", `/engagements/${seg(engagementId)}/header-image-position`, { body: { header_image_position: position } });
 }
 
 /** @param {string} engagementId @returns {Promise<Asset[]>} */
