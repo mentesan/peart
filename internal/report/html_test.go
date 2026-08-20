@@ -450,6 +450,66 @@ func TestGenerateHTMLSkipsSectionsWithoutPayload(t *testing.T) {
 	}
 }
 
+// TestGenerateHTMLRendersNarrativeFieldsWhenPresent proves every new report narrative field
+// (migrations/0011_engagement_report_narrative.sql, model.go's Document) reaches the page when
+// set, each under its own heading, and that the two auto-composed sentences accompany scope and
+// the findings matrix respectively.
+func TestGenerateHTMLRendersNarrativeFieldsWhenPresent(t *testing.T) {
+	doc := Document{
+		Sections:                []SectionKey{SectionScopeMethodology, SectionFindingsMatrix},
+		ReportOpeningTitle:      "Web Application Penetration Test Report",
+		ReportOpeningText:       "This report presents the results.",
+		ConfidentialityText:     "This document is confidential.",
+		ScopeText:               "In scope: app.example.com.",
+		ScopeWindowSentence:     "Between July 1, 2026 and July 29, 2026, testing was carried out.",
+		ScopeLimitationsText:    "Payment gateway excluded.",
+		TestTypeNotes:           "Grey-box testing.",
+		ObjectiveText:           "Identify exploitable vulnerabilities.",
+		LegalNotesText:          "Testing was authorized in writing.",
+		MethodologyText:         "OWASP Testing Guide.",
+		ContactInfoText:         "Jane Doe, jane@example.com",
+		FindingsSummarySentence: "1 findings were identified, distributed across severities: Critical 1.",
+		AssetGroups: []AssetGroup{{
+			Matrix: []MatrixRow{{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "critical"}},
+		}},
+	}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	for _, want := range []string{
+		"Web Application Penetration Test Report", "This report presents the results.",
+		"This document is confidential.",
+		"Between July 1, 2026 and July 29, 2026, testing was carried out.",
+		"Payment gateway excluded.", "Grey-box testing.", "Identify exploitable vulnerabilities.",
+		"Testing was authorized in writing.", "Jane Doe, jane@example.com",
+		"1 findings were identified, distributed across severities: Critical 1.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q\n---\n%s", want, out)
+		}
+	}
+}
+
+// TestGenerateHTMLOmitsNarrativeFieldsWhenEmpty is the required proof that an unset optional
+// narrative field never leaves an empty heading behind: the same "never appears empty" rule
+// ScopeText/MethodologyText already followed, extended to every field this task added.
+func TestGenerateHTMLOmitsNarrativeFieldsWhenEmpty(t *testing.T) {
+	doc := Document{
+		Sections:  []SectionKey{SectionScopeMethodology},
+		ScopeText: "In scope: app.example.com.", MethodologyText: "OWASP Testing Guide.",
+	}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	for _, id := range []string{"report-opening", "confidentiality", "scope-limitations", "test-type", "objective", "legal-aspects", "contact-info"} {
+		if strings.Contains(out, `id="`+id+`"`) {
+			t.Errorf("section %s was rendered despite its field being empty", id)
+		}
+	}
+}
+
 // documentWithFinding is the minimal single-finding fixture the more targeted tests in this file
 // build on, where documentWithPayload's broader multi-field fixture would obscure which field is
 // under test.

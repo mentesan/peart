@@ -81,6 +81,22 @@ type pageView struct {
 
 	ScopeText, MethodologyText template.HTML
 
+	ReportOpeningTitle   string
+	ReportOpeningText    template.HTML
+	ConfidentialityText  template.HTML
+	ScopeLimitationsText template.HTML
+	TestTypeNotes        template.HTML
+	ObjectiveText        template.HTML
+	LegalNotesText       template.HTML
+	ContactInfoText      template.HTML
+
+	// ScopeWindowSentence and FindingsSummarySentence are already fully composed by model.go's own
+	// Resolve, from fixed labels and formatted numbers/dates only -- no user-controlled content --
+	// so a plain string is enough; html/template's own contextual escaping still applies to them
+	// like any other plain field.
+	ScopeWindowSentence     string
+	FindingsSummarySentence string
+
 	GroupByAsset bool
 	AssetGroups  []assetGroupView
 
@@ -168,6 +184,34 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 	if err != nil {
 		return pageView{}, err
 	}
+	reportOpeningHTML, err := renderMarkdown(renderer, doc.ReportOpeningText, evidence)
+	if err != nil {
+		return pageView{}, err
+	}
+	confidentialityHTML, err := renderMarkdown(renderer, doc.ConfidentialityText, evidence)
+	if err != nil {
+		return pageView{}, err
+	}
+	scopeLimitationsHTML, err := renderMarkdown(renderer, doc.ScopeLimitationsText, evidence)
+	if err != nil {
+		return pageView{}, err
+	}
+	testTypeNotesHTML, err := renderMarkdown(renderer, doc.TestTypeNotes, evidence)
+	if err != nil {
+		return pageView{}, err
+	}
+	objectiveHTML, err := renderMarkdown(renderer, doc.ObjectiveText, evidence)
+	if err != nil {
+		return pageView{}, err
+	}
+	legalNotesHTML, err := renderMarkdown(renderer, doc.LegalNotesText, evidence)
+	if err != nil {
+		return pageView{}, err
+	}
+	contactInfoHTML, err := renderMarkdown(renderer, doc.ContactInfoText, evidence)
+	if err != nil {
+		return pageView{}, err
+	}
 
 	groups := make([]assetGroupView, 0, len(doc.AssetGroups))
 	for _, g := range doc.AssetGroups {
@@ -200,6 +244,11 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 		ActiveSections: active, Labels: ResolveLabels(doc.Locale), CSS: themeCSS,
 		Cover:     buildCoverView(doc.Cover),
 		ScopeText: scopeHTML, MethodologyText: methodologyHTML,
+		ReportOpeningTitle: doc.ReportOpeningTitle, ReportOpeningText: reportOpeningHTML,
+		ConfidentialityText: confidentialityHTML, ScopeLimitationsText: scopeLimitationsHTML,
+		TestTypeNotes: testTypeNotesHTML, ObjectiveText: objectiveHTML,
+		LegalNotesText: legalNotesHTML, ContactInfoText: contactInfoHTML,
+		ScopeWindowSentence: doc.ScopeWindowSentence, FindingsSummarySentence: doc.FindingsSummarySentence,
 		GroupByAsset: doc.GroupByAsset, AssetGroups: groups,
 		Conclusion:                doc.Conclusion,
 		CoverageRows:              coverageRows,
@@ -513,16 +562,71 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{end}}
 
 {{if .Active "scope_methodology"}}
-<section id="scope-methodology">
-<h2>{{.Labels.SectionScopeMethodology}}</h2>
-<div class="scope">{{.ScopeText}}</div>
-<div class="methodology">{{.MethodologyText}}</div>
+{{if .ReportOpeningTitle}}
+<section id="report-opening">
+<h1>{{.ReportOpeningTitle}}</h1>
+{{.ReportOpeningText}}
 </section>
+{{end}}
+
+{{if .ConfidentialityText}}
+<section id="confidentiality">
+<h2>{{.Labels.SectionConfidentiality}}</h2>
+{{.ConfidentialityText}}
+</section>
+{{end}}
+
+<section id="scope">
+<h2>{{.Labels.SectionScope}}</h2>
+{{if .ScopeWindowSentence}}<p>{{.ScopeWindowSentence}}</p>{{end}}
+{{.ScopeText}}
+</section>
+
+{{if .ScopeLimitationsText}}
+<section id="scope-limitations">
+<h2>{{.Labels.SectionScopeLimitations}}</h2>
+{{.ScopeLimitationsText}}
+</section>
+{{end}}
+
+{{if .TestTypeNotes}}
+<section id="test-type">
+<h2>{{.Labels.SectionTestType}}</h2>
+{{.TestTypeNotes}}
+</section>
+{{end}}
+
+{{if .ObjectiveText}}
+<section id="objective">
+<h2>{{.Labels.SectionObjective}}</h2>
+{{.ObjectiveText}}
+</section>
+{{end}}
+
+{{if .LegalNotesText}}
+<section id="legal-aspects">
+<h2>{{.Labels.SectionLegalAspects}}</h2>
+{{.LegalNotesText}}
+</section>
+{{end}}
+
+<section id="methodology">
+<h2>{{.Labels.SectionMethodology}}</h2>
+{{.MethodologyText}}
+</section>
+
+{{if .ContactInfoText}}
+<section id="contact-info">
+<h2>{{.Labels.SectionContactInfo}}</h2>
+{{.ContactInfoText}}
+</section>
+{{end}}
 {{end}}
 
 {{if .Active "findings_matrix"}}
 <section id="findings-matrix">
 <h2>{{.Labels.SectionFindingsMatrix}}</h2>
+{{if .FindingsSummarySentence}}<p>{{.FindingsSummarySentence}}</p>{{end}}
 {{range .AssetGroups}}
 {{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
 {{if .Matrix}}

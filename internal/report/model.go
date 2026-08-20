@@ -3,7 +3,10 @@
 package report
 
 import (
+	"fmt"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
@@ -189,6 +192,29 @@ type Document struct {
 
 	ScopeText, MethodologyText string
 
+	// Optional report narrative content (migrations/0011_engagement_report_narrative.sql), copied
+	// verbatim from the engagement. Each is the zero value when unset, so a writer gates its own
+	// section on plain truthiness and a report never shows one of these empty -- the same rule
+	// ScopeText/MethodologyText already follow.
+	ReportOpeningTitle, ReportOpeningText string
+	ConfidentialityText                   string
+	ScopeLimitationsText                  string
+	TestTypeNotes                         string
+	ObjectiveText                         string
+	LegalNotesText                        string
+	ContactInfoText                       string
+
+	// ScopeWindowSentence is the auto-composed "Between day X and day Y, ..." sentence Resolve
+	// builds from Cover.TestWindowStart/TestWindowEnd, in Locale's own wording -- empty whenever
+	// either date is missing or does not parse. A writer prepends it before ScopeText; nothing
+	// invents one on its own past this point.
+	ScopeWindowSentence string
+
+	// FindingsSummarySentence is the auto-composed "N findings were identified, distributed across
+	// severities: ..." sentence Resolve builds from AssetGroups' own matrix rows once they exist,
+	// in Locale's own wording -- empty whenever there are no findings at all.
+	FindingsSummarySentence string
+
 	// GroupByAsset is false whenever there is at most one asset: docs/prd.md section 11, "com
 	// Ativo único, o agrupamento é suprimido para não criar hierarquia visual desnecessária." A
 	// writer must not render an asset heading for any group in AssetGroups when this is false,
@@ -271,21 +297,34 @@ type Input struct {
 // mesmas revisões produz conteúdo idêntico" -- because nothing here reads a clock, a random source
 // or anything but in's own fields.
 func Resolve(in Input) Document {
+	locale := resolveLocale(in.RequestLocale, in.Profile.Locale, in.Engagement.ReportLocale)
+	labels := ResolveLabels(locale)
+
 	doc := Document{
 		ProfileName:          in.Profile.Name,
-		Locale:               resolveLocale(in.RequestLocale, in.Profile.Locale, in.Engagement.ReportLocale),
+		Locale:               locale,
 		WatermarkText:        in.Profile.WatermarkText,
 		ConfidentialityLabel: in.Profile.ConfidentialityLabel,
 		Sections:             activeSections(in.Sections),
 		Cover:                buildCover(in.Client, in.Contacts, in.Engagement, in.Assets),
 		ScopeText:            in.Engagement.ScopeText,
 		MethodologyText:      in.Engagement.MethodologyText,
+		ReportOpeningTitle:   in.Engagement.ReportOpeningTitle,
+		ReportOpeningText:    in.Engagement.ReportOpeningText,
+		ConfidentialityText:  in.Engagement.ConfidentialityText,
+		ScopeLimitationsText: in.Engagement.ScopeLimitationsText,
+		TestTypeNotes:        in.Engagement.TestTypeNotes,
+		ObjectiveText:        in.Engagement.ObjectiveText,
+		LegalNotesText:       in.Engagement.LegalNotesText,
+		ContactInfoText:      in.Engagement.ContactInfoText,
 		GroupByAsset:         len(in.Assets) > 1,
 		AttackChainMode:      in.Profile.ChainMode,
 		CoverageDetail:       in.Profile.CoverageDetail,
 	}
 
 	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults)
+	doc.ScopeWindowSentence = buildScopeWindowSentence(doc.Cover.TestWindowStart, doc.Cover.TestWindowEnd, labels)
+	doc.FindingsSummarySentence = buildFindingsSummarySentence(doc.AssetGroups, labels)
 
 	if sectionActive(doc.Sections, SectionCoverageAnnex) {
 		switch in.Profile.CoverageDetail {
@@ -503,4 +542,80 @@ func buildCoverageCategorySummaries(coverage []store.Coverage) []CoverageCategor
 		result = append(result, *byCategory[id])
 	}
 	return result
+}
+
+// windowDateLayouts are the formats test_window_start/test_window_end actually arrive in: a full
+// RFC3339 timestamp from the API, or the bare "YYYY-MM-DDTHH:mm" a <input type="datetime-local">
+// submits (no seconds, no offset), or a plain date. Tried in order; the first that parses wins.
+var windowDateLayouts = []string{time.RFC3339, "2006-01-02T15:04", "2006-01-02"}
+
+func parseWindowDate(v string) (time.Time, bool) {
+	for _, layout := range windowDateLayouts {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// buildScopeWindowSentence composes the "Between day X and day Y, ..." sentence the scope section
+// opens with, in labels' own wording. Empty whenever start or end is missing or does not parse as
+// one of windowDateLayouts: a sentence built from a date it could not really parse would be worse
+// than no sentence at all, and the engagement's own raw dates still render elsewhere regardless.
+func buildScopeWindowSentence(start, end *string, labels Labels) string {
+	if start == nil || end == nil || *start == "" || *end == "" {
+		return ""
+	}
+	s, ok := parseWindowDate(*start)
+	if !ok {
+		return ""
+	}
+	e, ok := parseWindowDate(*end)
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf(labels.ScopeWindowSentence, labels.FormatDate(s), labels.FormatDate(e))
+}
+
+// severitySummaryOrder is the findings-summary sentence's own fixed severity order, matching every
+// other severity-ordered listing in this package (markdown.go's coverageStatusOrder is the same
+// idea for coverage): critical to info, never a map's own nondeterministic order.
+var severitySummaryOrder = []domain.Severity{
+	domain.SeverityCritical, domain.SeverityHigh, domain.SeverityMedium, domain.SeverityLow, domain.SeverityInfo,
+}
+
+// buildFindingsSummarySentence composes the "N findings were identified, distributed across
+// severities: ..." sentence that opens the findings matrix, counting every finding across every
+// asset group by its own effective severity -- SeverityAdjusted when the row has one, Severity
+// otherwise, the same precedence the matrix's own row colouring already applies. Empty when there
+// are no findings at all: announcing zero findings in a report that also shows Labels.NoFindings
+// under the matrix itself would say the same thing twice, worse the second time.
+func buildFindingsSummarySentence(groups []AssetGroup, labels Labels) string {
+	counts := make(map[domain.Severity]int, len(severitySummaryOrder))
+	total := 0
+	for _, g := range groups {
+		for _, row := range g.Matrix {
+			sev := domain.Severity(row.Severity)
+			if row.SeverityAdjusted != nil {
+				sev = domain.Severity(*row.SeverityAdjusted)
+			}
+			counts[sev]++
+			total++
+		}
+	}
+	if total == 0 {
+		return ""
+	}
+
+	parts := make([]string, 0, len(severitySummaryOrder))
+	for _, sev := range severitySummaryOrder {
+		if n := counts[sev]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %d", labels.SeverityLabel(string(sev)), n))
+		}
+	}
+	sentence := labels.FindingsSummarySentence
+	if total == 1 {
+		sentence = labels.FindingsSummarySentenceOne
+	}
+	return fmt.Sprintf(sentence, total, strings.Join(parts, ", "))
 }

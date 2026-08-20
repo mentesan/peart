@@ -1,6 +1,11 @@
 package report
 
-import "github.com/mentesan/peart/internal/domain"
+import (
+	"fmt"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
+)
 
 // Labels is the report's own translation catalogue: section titles, table headers and the
 // severity/class/verification/disposition/coverage captions every writer (html.go, markdown.go,
@@ -18,11 +23,36 @@ import "github.com/mentesan/peart/internal/domain"
 type Labels struct {
 	SectionEngagement       string
 	SubsectionAssets        string
-	SectionScopeMethodology string
+	SectionScope            string
+	SectionMethodology      string
+	SectionConfidentiality  string
+	SectionScopeLimitations string
+	SectionTestType         string
+	SectionObjective        string
+	SectionLegalAspects     string
+	SectionContactInfo      string
 	SectionFindingsMatrix   string
 	SectionFindingsDetail   string
 	SectionCoverage         string
 	SectionConclusion       string
+
+	// ScopeWindowSentence and the two FindingsSummarySentence variants are fmt.Sprintf templates for
+	// model.go's two auto-composed sentences (buildScopeWindowSentence, buildFindingsSummarySentence):
+	// ScopeWindowSentence takes two already-formatted dates (%s, %s); FindingsSummarySentenceOne (a
+	// single finding) and FindingsSummarySentence (more than one) each take a finding count and a
+	// joined severity/count breakdown (%d, %s) -- two templates, not one pluralized at the number's
+	// own call site, because en and pt-BR do not agree on which word in the sentence changes with
+	// the count (verb and noun both, in pt-BR; only the noun in en).
+	ScopeWindowSentence        string
+	FindingsSummarySentenceOne string
+	FindingsSummarySentence    string
+
+	// MonthNames and DateSentenceFormat are FormatDate's own locale data: MonthNames is this
+	// locale's own casing, index 0 = January; DateSentenceFormat is an fmt template with explicit
+	// argument indices (1=day, 2=month name, 3=year), since en and pt-BR disagree on which comes
+	// first, not just on punctuation.
+	MonthNames         [12]string
+	DateSentenceFormat string
 
 	ColumnStart, ColumnEnd, ColumnTestWindow, ColumnSourceIPs string
 
@@ -75,11 +105,28 @@ func ResolveLabels(locale string) Labels {
 var enLabels = Labels{
 	SectionEngagement:       "Engagement",
 	SubsectionAssets:        "Assets",
-	SectionScopeMethodology: "Scope and methodology",
+	SectionScope:            "Scope",
+	SectionMethodology:      "Methodology",
+	SectionConfidentiality:  "Confidentiality",
+	SectionScopeLimitations: "Scope limitations",
+	SectionTestType:         "Test type",
+	SectionObjective:        "Objective",
+	SectionLegalAspects:     "Legal aspects",
+	SectionContactInfo:      "Contact information",
 	SectionFindingsMatrix:   "Findings matrix",
 	SectionFindingsDetail:   "Findings",
 	SectionCoverage:         "Coverage",
 	SectionConclusion:       "Conclusion",
+
+	ScopeWindowSentence:        "Between %s and %s, security testing procedures were carried out under the scope described below.",
+	FindingsSummarySentenceOne: "%d finding was identified, distributed across severities: %s.",
+	FindingsSummarySentence:    "%d findings were identified, distributed across severities: %s.",
+
+	MonthNames: [12]string{
+		"January", "February", "March", "April", "May", "June",
+		"July", "August", "September", "October", "November", "December",
+	},
+	DateSentenceFormat: "%[2]s %[1]d, %[3]d",
 
 	ColumnStart: "Start", ColumnEnd: "End", ColumnTestWindow: "Test window", ColumnSourceIPs: "Source IPs",
 
@@ -124,11 +171,28 @@ var enLabels = Labels{
 var ptBRLabels = Labels{
 	SectionEngagement:       "Engajamento",
 	SubsectionAssets:        "Ativos",
-	SectionScopeMethodology: "Escopo e metodologia",
+	SectionScope:            "Escopo",
+	SectionMethodology:      "Metodologia",
+	SectionConfidentiality:  "Confidencialidade",
+	SectionScopeLimitations: "Limitações do escopo",
+	SectionTestType:         "Tipo de teste",
+	SectionObjective:        "Objetivo",
+	SectionLegalAspects:     "Aspectos legais",
+	SectionContactInfo:      "Informações de contato",
 	SectionFindingsMatrix:   "Matriz de achados",
 	SectionFindingsDetail:   "Achados",
 	SectionCoverage:         "Cobertura",
 	SectionConclusion:       "Conclusão",
+
+	ScopeWindowSentence:        "Entre os dias %s e %s, foram executados os procedimentos de teste de segurança descritos no escopo abaixo.",
+	FindingsSummarySentenceOne: "Foi identificado %d achado, distribuído entre as severidades: %s.",
+	FindingsSummarySentence:    "Foram identificados %d achados, distribuídos entre as severidades: %s.",
+
+	MonthNames: [12]string{
+		"janeiro", "fevereiro", "março", "abril", "maio", "junho",
+		"julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+	},
+	DateSentenceFormat: "%02[1]d de %[2]s de %[3]d",
 
 	ColumnStart: "Início", ColumnEnd: "Fim", ColumnTestWindow: "Janela de teste", ColumnSourceIPs: "IPs de origem",
 
@@ -169,6 +233,12 @@ var ptBRLabels = Labels{
 		domain.CoverageTestedNoFinding: "Testado, sem achado", domain.CoverageTestedWithFinding: "Testado, com achado",
 		domain.CoverageNotTested: "Não testado", domain.CoverageNotApplicable: "Não aplicável",
 	},
+}
+
+// FormatDate renders t the way this locale's report prose expects a bare calendar date to read
+// inside a sentence, e.g. "01 de julho de 2026" (pt-BR) or "July 1, 2026" (en).
+func (l Labels) FormatDate(t time.Time) string {
+	return fmt.Sprintf(l.DateSentenceFormat, t.Day(), l.MonthNames[t.Month()-1], t.Year())
 }
 
 // ClassLabel returns c's caption in l, or c itself when l.Class has no entry for it -- the same

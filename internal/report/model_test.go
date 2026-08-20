@@ -508,3 +508,151 @@ func TestResolveCoverageAnnexNotPopulatedWhenSectionInactive(t *testing.T) {
 		t.Fatalf("CoverageRows = %+v, want nil: coverage_annex section is not active", doc.CoverageRows)
 	}
 }
+
+func strPtr(s string) *string { return &s }
+
+func TestResolveCopiesReportNarrativeFields(t *testing.T) {
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"},
+		Client:  store.Client{},
+		Engagement: store.Engagement{
+			ReportOpeningTitle:   "Web Application Penetration Test Report",
+			ReportOpeningText:    "This report presents the results of...",
+			ConfidentialityText:  "This document is confidential.",
+			ScopeLimitationsText: "Testing excluded the payment gateway.",
+			TestTypeNotes:        "Grey-box testing with valid credentials.",
+			ObjectiveText:        "Identify exploitable vulnerabilities.",
+			LegalNotesText:       "Testing was authorized in writing.",
+			ContactInfoText:      "Jane Doe <jane@example.com>",
+		},
+	})
+
+	got := map[string]string{
+		"ReportOpeningTitle":   doc.ReportOpeningTitle,
+		"ReportOpeningText":    doc.ReportOpeningText,
+		"ConfidentialityText":  doc.ConfidentialityText,
+		"ScopeLimitationsText": doc.ScopeLimitationsText,
+		"TestTypeNotes":        doc.TestTypeNotes,
+		"ObjectiveText":        doc.ObjectiveText,
+		"LegalNotesText":       doc.LegalNotesText,
+		"ContactInfoText":      doc.ContactInfoText,
+	}
+	want := map[string]string{
+		"ReportOpeningTitle":   "Web Application Penetration Test Report",
+		"ReportOpeningText":    "This report presents the results of...",
+		"ConfidentialityText":  "This document is confidential.",
+		"ScopeLimitationsText": "Testing excluded the payment gateway.",
+		"TestTypeNotes":        "Grey-box testing with valid credentials.",
+		"ObjectiveText":        "Identify exploitable vulnerabilities.",
+		"LegalNotesText":       "Testing was authorized in writing.",
+		"ContactInfoText":      "Jane Doe <jane@example.com>",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("narrative fields = %+v, want %+v", got, want)
+	}
+}
+
+func TestResolveReportNarrativeFieldsEmptyByDefault(t *testing.T) {
+	doc := Resolve(Input{Profile: store.ReportProfile{Name: "x"}, Client: store.Client{}, Engagement: store.Engagement{}})
+
+	fields := map[string]string{
+		"ReportOpeningTitle":   doc.ReportOpeningTitle,
+		"ReportOpeningText":    doc.ReportOpeningText,
+		"ConfidentialityText":  doc.ConfidentialityText,
+		"ScopeLimitationsText": doc.ScopeLimitationsText,
+		"TestTypeNotes":        doc.TestTypeNotes,
+		"ObjectiveText":        doc.ObjectiveText,
+		"LegalNotesText":       doc.LegalNotesText,
+		"ContactInfoText":      doc.ContactInfoText,
+	}
+	for name, v := range fields {
+		if v != "" {
+			t.Errorf("%s = %q, want empty when the engagement never set it", name, v)
+		}
+	}
+}
+
+func TestBuildScopeWindowSentence(t *testing.T) {
+	cases := []struct {
+		name        string
+		start, end  *string
+		wantEmpty   bool
+		wantEnglish string
+	}{
+		{"both dates, RFC3339", strPtr("2026-07-01T09:00:00Z"), strPtr("2026-07-29T18:00:00Z"), false,
+			"Between July 1, 2026 and July 29, 2026, security testing procedures were carried out under the scope described below."},
+		{"both dates, datetime-local", strPtr("2026-07-01T09:00"), strPtr("2026-07-29T18:00"), false,
+			"Between July 1, 2026 and July 29, 2026, security testing procedures were carried out under the scope described below."},
+		{"start missing", nil, strPtr("2026-07-29T18:00:00Z"), true, ""},
+		{"end missing", strPtr("2026-07-01T09:00:00Z"), nil, true, ""},
+		{"both empty strings", strPtr(""), strPtr(""), true, ""},
+		{"start unparseable", strPtr("not-a-date"), strPtr("2026-07-29T18:00:00Z"), true, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := buildScopeWindowSentence(c.start, c.end, enLabels)
+			if c.wantEmpty {
+				if got != "" {
+					t.Errorf("buildScopeWindowSentence(...) = %q, want empty", got)
+				}
+				return
+			}
+			if got != c.wantEnglish {
+				t.Errorf("buildScopeWindowSentence(...) = %q, want %q", got, c.wantEnglish)
+			}
+		})
+	}
+}
+
+func TestBuildScopeWindowSentencePortuguese(t *testing.T) {
+	got := buildScopeWindowSentence(strPtr("2026-07-01T09:00:00Z"), strPtr("2026-07-29T18:00:00Z"), ptBRLabels)
+	want := "Entre os dias 01 de julho de 2026 e 29 de julho de 2026, foram executados os procedimentos de teste de segurança descritos no escopo abaixo."
+	if got != want {
+		t.Errorf("buildScopeWindowSentence(...) = %q, want %q", got, want)
+	}
+}
+
+func TestBuildFindingsSummarySentence(t *testing.T) {
+	adjusted := "critical"
+	groups := []AssetGroup{
+		{Matrix: []MatrixRow{
+			{Severity: "critical"},
+			{Severity: "high", SeverityAdjusted: &adjusted},
+			{Severity: "high"},
+			{Severity: "medium"},
+		}},
+	}
+
+	got := buildFindingsSummarySentence(groups, enLabels)
+	want := "4 findings were identified, distributed across severities: Critical 2, High 1, Medium 1."
+	if got != want {
+		t.Errorf("buildFindingsSummarySentence(...) = %q, want %q", got, want)
+	}
+}
+
+func TestBuildFindingsSummarySentenceSingular(t *testing.T) {
+	groups := []AssetGroup{{Matrix: []MatrixRow{{Severity: "critical"}}}}
+
+	got := buildFindingsSummarySentence(groups, enLabels)
+	want := "1 finding was identified, distributed across severities: Critical 1."
+	if got != want {
+		t.Errorf("buildFindingsSummarySentence(...) = %q, want %q", got, want)
+	}
+
+	gotPT := buildFindingsSummarySentence(groups, ptBRLabels)
+	wantPT := "Foi identificado 1 achado, distribuído entre as severidades: Crítica 1."
+	if gotPT != wantPT {
+		t.Errorf("buildFindingsSummarySentence(...) = %q, want %q", gotPT, wantPT)
+	}
+}
+
+func TestBuildFindingsSummarySentenceEmptyWhenNoFindings(t *testing.T) {
+	got := buildFindingsSummarySentence(nil, enLabels)
+	if got != "" {
+		t.Errorf("buildFindingsSummarySentence(nil, ...) = %q, want empty", got)
+	}
+	got = buildFindingsSummarySentence([]AssetGroup{{}}, enLabels)
+	if got != "" {
+		t.Errorf("buildFindingsSummarySentence(empty group, ...) = %q, want empty", got)
+	}
+}

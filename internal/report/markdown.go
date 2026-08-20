@@ -74,12 +74,53 @@ func writeMarkdownEngagementInfo(b *strings.Builder, c Cover, labels Labels) {
 	b.WriteString("\n")
 }
 
+// writeMarkdownScopeMethodology mirrors html.go's pageTemplate own restructured scope_methodology
+// block exactly, in the order the user described: opening wording, confidentiality, scope (with
+// the auto-composed window sentence), scope limitations, test type, objective, legal aspects,
+// methodology, contact information. Each optional field is written only when non-empty; ScopeText
+// and MethodologyText, mandatory, always print even when empty, the same as before this task.
 func writeMarkdownScopeMethodology(b *strings.Builder, doc Document, labels Labels) {
-	fmt.Fprintf(b, "## %s\n\n%s\n\n%s\n\n", labels.SectionScopeMethodology, doc.ScopeText, doc.MethodologyText)
+	if doc.ReportOpeningTitle != "" {
+		fmt.Fprintf(b, "# %s\n\n", doc.ReportOpeningTitle)
+		if doc.ReportOpeningText != "" {
+			fmt.Fprintf(b, "%s\n\n", doc.ReportOpeningText)
+		}
+	}
+	if doc.ConfidentialityText != "" {
+		fmt.Fprintf(b, "## %s\n\n%s\n\n", labels.SectionConfidentiality, doc.ConfidentialityText)
+	}
+
+	fmt.Fprintf(b, "## %s\n\n", labels.SectionScope)
+	if doc.ScopeWindowSentence != "" {
+		fmt.Fprintf(b, "%s\n\n", doc.ScopeWindowSentence)
+	}
+	fmt.Fprintf(b, "%s\n\n", doc.ScopeText)
+
+	if doc.ScopeLimitationsText != "" {
+		fmt.Fprintf(b, "## %s\n\n%s\n\n", labels.SectionScopeLimitations, doc.ScopeLimitationsText)
+	}
+	if doc.TestTypeNotes != "" {
+		fmt.Fprintf(b, "## %s\n\n%s\n\n", labels.SectionTestType, doc.TestTypeNotes)
+	}
+	if doc.ObjectiveText != "" {
+		fmt.Fprintf(b, "## %s\n\n%s\n\n", labels.SectionObjective, doc.ObjectiveText)
+	}
+	if doc.LegalNotesText != "" {
+		fmt.Fprintf(b, "## %s\n\n%s\n\n", labels.SectionLegalAspects, doc.LegalNotesText)
+	}
+
+	fmt.Fprintf(b, "## %s\n\n%s\n\n", labels.SectionMethodology, doc.MethodologyText)
+
+	if doc.ContactInfoText != "" {
+		fmt.Fprintf(b, "## %s\n\n%s\n\n", labels.SectionContactInfo, doc.ContactInfoText)
+	}
 }
 
 func writeMarkdownFindingsMatrix(b *strings.Builder, doc Document, labels Labels) {
 	fmt.Fprintf(b, "## %s\n\n", labels.SectionFindingsMatrix)
+	if doc.FindingsSummarySentence != "" {
+		fmt.Fprintf(b, "%s\n\n", doc.FindingsSummarySentence)
+	}
 	for _, group := range doc.AssetGroups {
 		if doc.GroupByAsset {
 			fmt.Fprintf(b, "### %s\n\n", group.Asset.Name)

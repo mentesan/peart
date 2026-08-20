@@ -51,7 +51,8 @@ func TestGenerateMarkdownStructure(t *testing.T) {
 		"# Acme Corp",
 		"Web app pentest (2026-001)",
 		"## Engagement",
-		"## Scope and methodology",
+		"## Scope",
+		"## Methodology",
 		"In scope: app.example.com.",
 		"## Findings matrix",
 		"| ID | Title | Class | Severity | Verification |",
@@ -69,6 +70,61 @@ func TestGenerateMarkdownStructure(t *testing.T) {
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output does not contain %q\n---\n%s", want, out)
+		}
+	}
+}
+
+// TestGenerateMarkdownRendersNarrativeFieldsWhenPresent mirrors html_test.go's own proof for the
+// PDF path: Structure and section order mirror html.go's pageTemplate exactly, per this file's own
+// doc comment, so the Kit/Markdown output must carry the same narrative fields the PDF does.
+func TestGenerateMarkdownRendersNarrativeFieldsWhenPresent(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.ReportOpeningTitle = "Web Application Penetration Test Report"
+	doc.ReportOpeningText = "This report presents the results."
+	doc.ConfidentialityText = "This document is confidential."
+	doc.ScopeWindowSentence = "Between July 1, 2026 and July 29, 2026, testing was carried out."
+	doc.ScopeLimitationsText = "Payment gateway excluded."
+	doc.TestTypeNotes = "Grey-box testing."
+	doc.ObjectiveText = "Identify exploitable vulnerabilities."
+	doc.LegalNotesText = "Testing was authorized in writing."
+	doc.ContactInfoText = "Jane Doe, jane@example.com"
+	doc.FindingsSummarySentence = "1 findings were identified, distributed across severities: Critical 1."
+
+	out, err := GenerateMarkdown(doc)
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	for _, want := range []string{
+		"# Web Application Penetration Test Report", "This report presents the results.",
+		"## Confidentiality", "This document is confidential.",
+		"Between July 1, 2026 and July 29, 2026, testing was carried out.",
+		"## Scope limitations", "Payment gateway excluded.",
+		"## Test type", "Grey-box testing.",
+		"## Objective", "Identify exploitable vulnerabilities.",
+		"## Legal aspects", "Testing was authorized in writing.",
+		"## Contact information", "Jane Doe, jane@example.com",
+		"1 findings were identified, distributed across severities: Critical 1.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q\n---\n%s", want, out)
+		}
+	}
+}
+
+// TestGenerateMarkdownOmitsNarrativeFieldsWhenEmpty is the Markdown/Kit counterpart of
+// html_test.go's own TestGenerateHTMLOmitsNarrativeFieldsWhenEmpty: an unset optional narrative
+// field must never leave an empty heading behind here either.
+func TestGenerateMarkdownOmitsNarrativeFieldsWhenEmpty(t *testing.T) {
+	out, err := GenerateMarkdown(markdownTestDocument())
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	for _, heading := range []string{
+		"## Confidentiality", "## Scope limitations", "## Test type",
+		"## Objective", "## Legal aspects", "## Contact information",
+	} {
+		if strings.Contains(out, heading) {
+			t.Errorf("output contains %q, want it absent: the field behind it was never set", heading)
 		}
 	}
 }
