@@ -371,8 +371,8 @@ export class PeartEngagementDetail extends BaseElement {
     const kinds = assetKindLabels();
     const testTypes = testTypeLabels();
     return html`
-      <form @submit=${this._submitCreateAsset}>
-        ${this._createAssetError ? html`<p class="peart-setup-error">${this._createAssetError}</p>` : ""}
+      <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitCreateAsset}>
+        ${this._createAssetError ? html`<p class="peart-setup-error peart-field--wide">${this._createAssetError}</p>` : ""}
         <div class="peart-field">
           <label for="new-asset-name">${this.t("findingCreate.assetNameLabel")}</label>
           <input
@@ -430,9 +430,12 @@ export class PeartEngagementDetail extends BaseElement {
             }}
           ></textarea>
         </div>
-        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creatingAsset}>
-          ${this.t("engagementEdit.createAssetButton")}
-        </button>
+        <div class="peart-field peart-field--auto">
+          <label>&nbsp;</label>
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creatingAsset}>
+            ${this.t("engagementEdit.createAssetButton")}
+          </button>
+        </div>
       </form>
     `;
   }
