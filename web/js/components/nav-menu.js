@@ -122,6 +122,7 @@ export class PeartNav extends BaseElement {
       ...(this._isAdmin ? [{ href: "/users.html", label: this.t("nav.users") }] : []),
       { href: "/methodologies.html", label: this.t("nav.methodologies") },
       { href: "/library.html", label: this.t("nav.library") },
+      ...(this._isAdmin ? [{ href: "/settings.html", label: this.t("nav.settings") }] : []),
     ];
     return html`
       <button

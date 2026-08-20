@@ -16,6 +16,7 @@ rendition_root: /var/lib/peart/renditions
 report_root: /var/lib/peart/reports
 logo_root: /var/lib/peart/logos
 avatar_root: /var/lib/peart/avatars
+installation_root: /var/lib/peart/installation
 internal:
   listen_addr: ":8080"
 portal:

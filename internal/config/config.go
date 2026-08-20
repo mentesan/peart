@@ -66,6 +66,11 @@ type Config struct {
 	// to a client, and the two must never share retention or access rules by accident of sharing a
 	// directory, the same reasoning LogoRoot's own doc comment gives against evidence_root.
 	AvatarRoot string `yaml:"avatar_root"`
+	// InstallationRoot is where the installation's own report-branding images (cover and header,
+	// internal/store's installation_settings) are written -- its own root, never LogoRoot or
+	// AvatarRoot: this branding belongs to the consultancy running PEART itself, not to any one
+	// client or person, the same "never share a directory by accident" reasoning as both of those.
+	InstallationRoot string `yaml:"installation_root"`
 
 	Internal SurfaceConfig `yaml:"internal"`
 	Portal   SurfaceConfig `yaml:"portal"`
@@ -142,6 +147,7 @@ func (cfg Config) validateCommon() error {
 		{"report_root", cfg.ReportRoot},
 		{"logo_root", cfg.LogoRoot},
 		{"avatar_root", cfg.AvatarRoot},
+		{"installation_root", cfg.InstallationRoot},
 		{"internal.listen_addr", cfg.Internal.ListenAddr},
 		{"portal.listen_addr", cfg.Portal.ListenAddr},
 	} {

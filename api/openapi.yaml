@@ -804,6 +804,122 @@ paths:
       responses:
         "204": { description: Removed }
 
+  # ------------------------------------------------------------------ installation settings
+
+  /installation-settings:
+    get:
+      tags: [admin]
+      summary: Get the installation's own report branding
+      description: |
+        The consultancy's own cover and header image, installation-wide: shown on every
+        engagement's report unless that engagement overrides it. Any authenticated role may read
+        this; only an admin may change it.
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstallationSettings" }
+    patch:
+      tags: [admin]
+      summary: Change which side the header image renders on
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InstallationSettingsPatch" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstallationSettings" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /installation-settings/cover-image:
+    put:
+      tags: [admin]
+      summary: Upload the installation's own cover image
+      description: |
+        Goes through the same ingest pipeline as evidence and a client logo: magic byte detection,
+        dimension check, re-encode and metadata stripping.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstallationSettings" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMedia" }
+    get:
+      tags: [admin]
+      summary: Download the installation's own cover image
+      responses:
+        "200":
+          description: Image
+          headers:
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [admin]
+      summary: Remove the installation's own cover image
+      responses:
+        "204": { description: Removed }
+
+  /installation-settings/header-image:
+    put:
+      tags: [admin]
+      summary: Upload the installation's own header image
+      description: Same ingest pipeline as the cover image, tracked completely independently of it.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstallationSettings" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMedia" }
+    get:
+      tags: [admin]
+      summary: Download the installation's own header image
+      responses:
+        "200":
+          description: Image
+          headers:
+            X-Content-Type-Options:
+              schema: { type: string, examples: ["nosniff"] }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [admin]
+      summary: Remove the installation's own header image
+      responses:
+        "204": { description: Removed }
+
   # ------------------------------------------------------------------ engagements
 
   /engagements:
@@ -2631,6 +2747,20 @@ components:
         has_logo: { type: boolean, readOnly: true }
         is_active: { type: boolean }
         created_at: { type: string, format: date-time }
+
+    InstallationSettings:
+      type: object
+      properties:
+        has_cover_image: { type: boolean, readOnly: true }
+        has_header_image: { type: boolean, readOnly: true }
+        header_image_position: { type: string, enum: [left, right] }
+        updated_at: { type: string, format: date-time, readOnly: true }
+
+    InstallationSettingsPatch:
+      type: object
+      required: [header_image_position]
+      properties:
+        header_image_position: { type: string, enum: [left, right] }
 
     ClientInput:
       type: object

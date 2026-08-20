@@ -326,6 +326,19 @@
   "findingsList.showRecentOnlyLink": "Recent",
   "findingsList.stateLabel": "State",
 
+  "installationSettings.coverImageHeading": "Cover image",
+  "installationSettings.coverImageHint": "Shown on every report's cover page, unless an engagement overrides it.",
+  "installationSettings.headerImageHeading": "Header image",
+  "installationSettings.headerImageHint": "Shown on every following page of the report.",
+  "installationSettings.headerPositionLabel": "Header image side",
+  "installationSettings.heading": "Report branding",
+  "installationSettings.loadError": "Could not load the installation's own report branding.",
+  "installationSettings.loading": "Loading...",
+  "installationSettings.positionLeft": "Left",
+  "installationSettings.positionRight": "Right",
+  "installationSettings.removeButton": "Remove",
+  "installationSettings.uploadButton": "Upload",
+
   "kitView.empty": "No findings yet.",
   "kitView.entryLink": "View manual assembly kit",
   "kitView.evidenceHeading": "Evidence",
@@ -400,6 +413,7 @@
   "nav.library": "Library",
   "nav.methodologies": "Methodologies",
   "nav.panel": "Panel",
+  "nav.settings": "Settings",
   "nav.toggleLabel": "Menu",
   "nav.users": "Users",
 
@@ -409,6 +423,7 @@
   "pageTitle.library": "Library",
   "pageTitle.methodologies": "Methodologies",
   "pageTitle.profile": "Your profile",
+  "pageTitle.settings": "Settings",
   "pageTitle.users": "Users",
 
   "panel.clientLabel": "Client",

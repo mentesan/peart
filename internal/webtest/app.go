@@ -77,6 +77,7 @@ func New(t *testing.T) *App {
 	reportRoot := t.TempDir()
 	logoRoot := t.TempDir()
 	avatarRoot := t.TempDir()
+	installationRoot := t.TempDir()
 
 	// AuthService is built the same way newLoginTestServer's own real-login harness builds one
 	// (login_test.go), but here it exists only so RegisterAuthRoutes can wire GET /auth/session:
@@ -114,6 +115,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, avatarRoot, evidence.DefaultLimits)
 	httpapi.RegisterClientLogoRoutes(apiRouter, st, logoRoot, evidence.DefaultLimits)
+	httpapi.RegisterInstallationSettingsRoutes(apiRouter, st, installationRoot, evidence.DefaultLimits)
 	httpapi.RegisterLibraryRoutes(apiRouter, st)
 	// The render sidecar is faked (fakeReportSidecar, report.go): no browser test needs a real
 	// WeasyPrint process, only something that answers /healthz and /render the same shape. Close is

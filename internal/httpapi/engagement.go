@@ -65,7 +65,8 @@ func decodeJSON(r *http.Request, v any) error {
 // database failure -- goes through InternalError so its text never reaches the response body.
 func storeErrorProblem(ctx context.Context, err error) Problem {
 	switch {
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoClientLogo), errors.Is(err, store.ErrNoAccountAvatar):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoClientLogo), errors.Is(err, store.ErrNoAccountAvatar),
+		errors.Is(err, store.ErrNoCoverImage), errors.Is(err, store.ErrNoHeaderImage):
 		return NotFound("no such resource")
 	case errors.Is(err, store.ErrClientHasEngagements):
 		return Conflict("client still has engagements")
@@ -110,6 +111,10 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 	case errors.Is(err, store.ErrFindingPublished):
 		return ValidationFailed("validation failed", []FieldError{
 			{Field: "findingId", Code: "published", Message: "finding has been published and cannot be deleted"},
+		})
+	case errors.Is(err, store.ErrInvalidHeaderImagePosition):
+		return ValidationFailed("validation failed", []FieldError{
+			{Field: "position", Code: "invalid", Message: "position must be left or right"},
 		})
 	default:
 		return InternalError(ctx, err)

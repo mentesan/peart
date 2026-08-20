@@ -1571,3 +1571,21 @@
   width: 3rem;
   height: 3rem;
 }
+
+/* PeartInstallationSettings' own cover/header image preview: unlike an avatar, a report branding
+   image is not necessarily square and must never be cropped to fit a fixed box (object-fit: cover
+   would silently hide part of a wide logo), so this bounds size without cropping instead. */
+.installation-settings-image {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.installation-settings-preview {
+  max-width: 12rem;
+  max-height: 6rem;
+  object-fit: contain;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}

@@ -1073,6 +1073,69 @@ export function userAvatarURL(userId) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// installation settings
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @typedef {Object} InstallationSettings
+ * @property {boolean} has_cover_image
+ * @property {boolean} has_header_image
+ * @property {("left"|"right")} header_image_position
+ * @property {string} updated_at
+ */
+
+/** @returns {Promise<InstallationSettings>} */
+export function getInstallationSettings() {
+  return request("GET", "/installation-settings");
+}
+
+/** @param {("left"|"right")} position @returns {Promise<InstallationSettings>} */
+export function setHeaderImagePosition(position) {
+  return request("PATCH", "/installation-settings", { body: { header_image_position: position } });
+}
+
+/**
+ * Goes through the same ingest pipeline as a client logo (uploadClientLogo).
+ * @param {File|Blob} file @returns {Promise<InstallationSettings>}
+ */
+export function uploadCoverImage(file) {
+  const form = new FormData();
+  form.append("file", file);
+  return request("PUT", "/installation-settings/cover-image", { formData: form });
+}
+
+/** @returns {Promise<void>} */
+export function deleteCoverImage() {
+  return request("DELETE", "/installation-settings/cover-image");
+}
+
+/** userAvatarURL's own reasoning: a same-origin URL an `<img src>` can point at directly, CSP's
+ * `img-src 'self'` included. @returns {string} */
+export function coverImageURL() {
+  return BASE_PATH + "/installation-settings/cover-image";
+}
+
+/**
+ * Same ingest pipeline as the cover image, tracked completely independently of it.
+ * @param {File|Blob} file @returns {Promise<InstallationSettings>}
+ */
+export function uploadHeaderImage(file) {
+  const form = new FormData();
+  form.append("file", file);
+  return request("PUT", "/installation-settings/header-image", { formData: form });
+}
+
+/** @returns {Promise<void>} */
+export function deleteHeaderImage() {
+  return request("DELETE", "/installation-settings/header-image");
+}
+
+/** @returns {string} */
+export function headerImageURL() {
+  return BASE_PATH + "/installation-settings/header-image";
+}
+
+// ---------------------------------------------------------------------------------------------
 // clients
 // ---------------------------------------------------------------------------------------------
 

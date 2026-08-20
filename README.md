@@ -117,7 +117,7 @@ Todo caminho em `config.yaml` precisa já existir antes do primeiro boot, exceto
 `master_key_path`:
 
 ```
-mkdir -p data/db data/evidence data/renditions data/reports data/logos data/avatars data/work
+mkdir -p data/db data/evidence data/renditions data/reports data/logos data/avatars data/installation data/work
 ```
 
 Sidecar de renderização (`render/app.py`), num terminal à parte — no macOS o WeasyPrint precisa do

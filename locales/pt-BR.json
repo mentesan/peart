@@ -326,6 +326,19 @@
   "findingsList.showRecentOnlyLink": "Recentes",
   "findingsList.stateLabel": "Estado",
 
+  "installationSettings.coverImageHeading": "Imagem de capa",
+  "installationSettings.coverImageHint": "Aparece na capa de todo relatório, a menos que o engajamento tenha uma própria.",
+  "installationSettings.headerImageHeading": "Imagem de cabeçalho",
+  "installationSettings.headerImageHint": "Aparece nas demais páginas do relatório.",
+  "installationSettings.headerPositionLabel": "Lado da imagem de cabeçalho",
+  "installationSettings.heading": "Identidade visual do relatório",
+  "installationSettings.loadError": "Não foi possível carregar a identidade visual da instalação.",
+  "installationSettings.loading": "Carregando...",
+  "installationSettings.positionLeft": "Esquerda",
+  "installationSettings.positionRight": "Direita",
+  "installationSettings.removeButton": "Remover",
+  "installationSettings.uploadButton": "Enviar",
+
   "kitView.empty": "Nenhum achado ainda.",
   "kitView.entryLink": "Ver kit de montagem",
   "kitView.evidenceHeading": "Evidência",
@@ -400,6 +413,7 @@
   "nav.library": "Biblioteca",
   "nav.methodologies": "Metodologias",
   "nav.panel": "Painel",
+  "nav.settings": "Configurações",
   "nav.toggleLabel": "Menu",
   "nav.users": "Usuários",
 
@@ -409,6 +423,7 @@
   "pageTitle.library": "Biblioteca",
   "pageTitle.methodologies": "Metodologias",
   "pageTitle.profile": "Seu perfil",
+  "pageTitle.settings": "Configurações",
   "pageTitle.users": "Usuários",
 
   "panel.clientLabel": "Cliente",

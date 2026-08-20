@@ -34,7 +34,8 @@ RUN go build -trimpath -ldflags "-X main.version=${VERSION}" -o /out/peart-porta
 # has no chown of its own to fix that after the fact -- the very first os.MkdirAll this codebase
 # makes at runtime (Store.Open under db_path, or evidence/rendition/report writes under their own
 # roots) fails "permission denied" on a completely fresh install, Docker or Kubernetes alike.
-RUN mkdir -p /var/lib/peart/evidence /var/lib/peart/renditions /var/lib/peart/reports /var/lib/peart/logos /work \
+RUN mkdir -p /var/lib/peart/evidence /var/lib/peart/renditions /var/lib/peart/reports /var/lib/peart/logos \
+    /var/lib/peart/avatars /var/lib/peart/installation /work \
     && chown -R 65532:65532 /var/lib/peart /work
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:f5b485ea962d9bd1186b2f6b3a061191539b905b82ec395de78cbfae51f20e35
