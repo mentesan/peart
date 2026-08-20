@@ -93,6 +93,61 @@ fator. Não existe credencial padrão.
 Instalação em máquina sem Docker é suportada com as units de systemd em `deploy/systemd/`, que
 carregam o isolamento de rede do renderizador. Esse isolamento não é opcional.
 
+### Desenvolvimento local sem Docker
+
+Para trabalhar no código e testar mudanças interativamente, sem subir o stack completo. Não é um
+caminho de produção — falta o isolamento de rede do renderizador que as units de systemd carregam;
+use `deploy/systemd/` para isso.
+
+```
+cp config.example.yaml config.yaml
+```
+
+Em `config.yaml`, ajuste:
+
+- `tls: false` e `accept_insecure_http: true` — sem TLS local, e a alternativa é recusada por padrão
+  (`docs/security.md` seção 11).
+- `render.base_url: "http://127.0.0.1:8090"` (o valor padrão, `http://peart-render:8090`, só
+  resolve dentro da rede do Compose) e `render.work_root` para um diretório real, por exemplo
+  `./data/work`.
+- `render.token` para um valor gerado (`openssl rand -hex 32`) — o mesmo valor vai para
+  `PEART_RENDER_TOKEN` do sidecar, abaixo.
+
+Todo caminho em `config.yaml` precisa já existir antes do primeiro boot, exceto o diretório pai de
+`master_key_path`:
+
+```
+mkdir -p data/db data/evidence data/renditions data/reports data/logos data/avatars data/work
+```
+
+Sidecar de renderização (`render/app.py`), num terminal à parte — no macOS o WeasyPrint precisa do
+Pango primeiro (`brew install pango`; em Linux, o pacote equivalente é algo como
+`libpango-1.0-0 libpangocairo-1.0-0`, não verificado nesta sessão):
+
+```
+cd render
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --require-hashes -r requirements.txt
+
+PEART_RENDER_TOKEN="<o mesmo valor de render.token acima>" \
+PEART_RENDER_WORK="$(cd ../data/work && pwd)" \
+python3 app.py
+```
+
+Banco e binários, cada um no seu próprio terminal:
+
+```
+make migrate
+make seed        # opcional: popula um engajamento fictício completo
+make run         # superfície interna, :8080 por padrão
+make run-portal  # superfície do portal, :8081 por padrão — opcional
+```
+
+O primeiro acesso a `make run` exige a criação do administrador com TOTP, igual à instalação via
+Docker. Reiniciar `make run` depois de um `git pull` que trouxe uma migration nova exige rodar
+`make migrate` de novo antes: o processo recusa subir contra um banco desatualizado.
+
 A chave mestra de cifragem fica fora do volume de dados de propósito, para nunca cair no mesmo
 backup: em instalação Docker é o arquivo `secrets/master.key` já no host, criado pelo `touch` acima
 (bind mount, não um volume só do container); em instalação systemd é o caminho de `master_key_path`
