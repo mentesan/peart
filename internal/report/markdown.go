@@ -111,6 +111,18 @@ func writeMarkdownScopeMethodology(b *strings.Builder, doc Document, labels Labe
 
 	fmt.Fprintf(b, "## %s\n\n%s\n\n", labels.SectionMethodology, doc.MethodologyText)
 
+	if len(doc.VersionHistory) > 0 {
+		fmt.Fprintf(b, "## %s\n\n", labels.SectionVersionHistory)
+		fmt.Fprintf(b, "| %s | %s | %s | %s |\n",
+			labels.ColumnVersionDate, labels.ColumnVersionNumber, labels.ColumnVersionAuthor, labels.ColumnVersionNotes)
+		b.WriteString("| --- | --- | --- | --- |\n")
+		for _, v := range doc.VersionHistory {
+			fmt.Fprintf(b, "| %s | %s | %s | %s |\n",
+				markdownTableCell(v.Date), markdownTableCell(v.Version), markdownTableCell(v.Author), markdownTableCell(v.Notes))
+		}
+		b.WriteString("\n")
+	}
+
 	if doc.ContactInfoText != "" {
 		fmt.Fprintf(b, "## %s\n\n%s\n\n", labels.SectionContactInfo, doc.ContactInfoText)
 	}

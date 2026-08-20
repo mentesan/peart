@@ -199,6 +199,52 @@ func (s *Store) ListGeneratedReports(ctx context.Context, engagementID string) (
 	return reports, nil
 }
 
+// ReleasedReportVersion is one row of the report's own automatic version-control table
+// (docs/prd.md's "controle de versões do documento"): a single past release of the document, in any
+// profile or format -- the version history is a property of the engagement's own delivery, not of
+// one particular report profile. AuthorDisplayName is resolved here, not left as a bare user id, so
+// internal/report never needs its own account lookup just to render a name in the table.
+type ReleasedReportVersion struct {
+	ReleasedAt        string
+	AuthorDisplayName string
+	ReleaseNotes      string
+}
+
+// ListReleasedReportVersions returns every release of any report ever generated for engagementID,
+// oldest first -- the order a version-control table reads top to bottom, first release as v1. Only
+// released_at IS NOT NULL rows qualify: a pending, failed, or generated-but-never-released report is
+// not a version of the document that ever reached the client, so it has no row here.
+// released_by is guaranteed non-null on every row this returns (migrations/0004's own
+// CHECK ((released_at IS NULL) = (released_by IS NULL))), so the join to user_account is inner, not
+// left: a released row with no resolvable author would be a data integrity bug worth surfacing as an
+// error, not silently rendering an empty name.
+func (s *Store) ListReleasedReportVersions(ctx context.Context, engagementID string) ([]ReleasedReportVersion, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT gr.released_at, ua.display_name, gr.release_notes
+		FROM generated_report gr
+		JOIN user_account ua ON ua.id = gr.released_by
+		WHERE gr.engagement_id = ? AND gr.released_at IS NOT NULL
+		ORDER BY gr.released_at ASC, gr.id ASC`, engagementID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: list released report versions of engagement %s: %w", engagementID, err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	versions := []ReleasedReportVersion{}
+	for rows.Next() {
+		var v ReleasedReportVersion
+		if err := rows.Scan(&v.ReleasedAt, &v.AuthorDisplayName, &v.ReleaseNotes); err != nil {
+			return nil, fmt.Errorf("store: list released report versions of engagement %s: %w", engagementID, err)
+		}
+		versions = append(versions, v)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: list released report versions of engagement %s: %w", engagementID, err)
+	}
+	return versions, nil
+}
+
 func scanGeneratedReport(ctx context.Context, q querier, engagementID, reportID string) (GeneratedReport, error) {
 	var r GeneratedReport
 	var format, status string

@@ -510,6 +510,42 @@ func TestGenerateHTMLOmitsNarrativeFieldsWhenEmpty(t *testing.T) {
 	}
 }
 
+// TestGenerateHTMLRendersVersionHistoryWhenPresent and the "empty" counterpart below are the
+// version-control table's own required proof: it renders as a table, using the already-styled
+// table.matrix class, only when at least one release exists.
+func TestGenerateHTMLRendersVersionHistoryWhenPresent(t *testing.T) {
+	doc := Document{
+		Sections: []SectionKey{SectionScopeMethodology},
+		VersionHistory: []VersionEntry{
+			{Date: "2026-07-01T10:00:00Z", Version: "v1", Author: "Alice", Notes: "First release."},
+			{Date: "2026-07-15T10:00:00Z", Version: "v2", Author: "Bob", Notes: ""},
+		},
+	}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(out, `id="version-history"`) {
+		t.Fatalf("output does not contain the version-history section: %s", out)
+	}
+	for _, want := range []string{"2026-07-01T10:00:00Z", "v1", "Alice", "First release.", "2026-07-15T10:00:00Z", "v2", "Bob"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q\n---\n%s", want, out)
+		}
+	}
+}
+
+func TestGenerateHTMLOmitsVersionHistoryWhenNeverReleased(t *testing.T) {
+	doc := Document{Sections: []SectionKey{SectionScopeMethodology}}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if strings.Contains(out, `id="version-history"`) {
+		t.Errorf("output contains the version-history section despite VersionHistory being empty: %s", out)
+	}
+}
+
 // documentWithFinding is the minimal single-finding fixture the more targeted tests in this file
 // build on, where documentWithPayload's broader multi-field fixture would obscure which field is
 // under test.

@@ -438,6 +438,65 @@ func TestReleaseGeneratedReportStoresReleaseNotes(t *testing.T) {
 	}
 }
 
+// TestListReleasedReportVersionsOrdersOldestFirstAndExcludesUnreleased is the version-control
+// table's own required proof: only released_at IS NOT NULL rows appear, in the order the table
+// reads top to bottom (first release first), any profile or format mixed together, and the author
+// name is already resolved rather than a bare user id.
+func TestListReleasedReportVersionsOrdersOldestFirstAndExcludesUnreleased(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	alice, bob := "alice", "bob"
+	insertRawUser(t, s, alice)
+	insertRawUser(t, s, bob)
+
+	r1, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r1.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r1.ID, &alice, "First release."); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	// Generated but never released: must not appear at all.
+	r2, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatXLSX, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r2.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	r3, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatMarkdown, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r3.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r3.ID, &bob, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	versions, err := s.ListReleasedReportVersions(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("ListReleasedReportVersions: %v", err)
+	}
+	if len(versions) != 2 {
+		t.Fatalf("len(versions) = %d, want 2 (unreleased r2 excluded)", len(versions))
+	}
+	if versions[0].AuthorDisplayName != alice || versions[0].ReleaseNotes != "First release." {
+		t.Errorf("versions[0] = %+v, want alice's first release", versions[0])
+	}
+	if versions[1].AuthorDisplayName != bob || versions[1].ReleaseNotes != "" {
+		t.Errorf("versions[1] = %+v, want bob's second release with no notes", versions[1])
+	}
+}
+
 func TestWithdrawGeneratedReportClearsReleaseAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

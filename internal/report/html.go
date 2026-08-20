@@ -97,6 +97,11 @@ type pageView struct {
 	ScopeWindowSentence     string
 	FindingsSummarySentence string
 
+	// VersionHistory carries no restricted-Markdown field (Notes is the pentester's own plain
+	// release-time text, not content the restricted subset applies to), so Document's own
+	// []VersionEntry is used directly here -- no separate view type, no renderMarkdown pass.
+	VersionHistory []VersionEntry
+
 	GroupByAsset bool
 	AssetGroups  []assetGroupView
 
@@ -249,7 +254,8 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 		TestTypeNotes: testTypeNotesHTML, ObjectiveText: objectiveHTML,
 		LegalNotesText: legalNotesHTML, ContactInfoText: contactInfoHTML,
 		ScopeWindowSentence: doc.ScopeWindowSentence, FindingsSummarySentence: doc.FindingsSummarySentence,
-		GroupByAsset: doc.GroupByAsset, AssetGroups: groups,
+		VersionHistory: doc.VersionHistory,
+		GroupByAsset:   doc.GroupByAsset, AssetGroups: groups,
 		Conclusion:                doc.Conclusion,
 		CoverageRows:              coverageRows,
 		CoverageCategorySummaries: doc.CoverageCategorySummaries,
@@ -614,6 +620,18 @@ const pageTemplateSource = `<!DOCTYPE html>
 <h2>{{.Labels.SectionMethodology}}</h2>
 {{.MethodologyText}}
 </section>
+
+{{if .VersionHistory}}
+<section id="version-history">
+<h2>{{.Labels.SectionVersionHistory}}</h2>
+<table class="matrix">
+<thead><tr><th>{{.Labels.ColumnVersionDate}}</th><th>{{.Labels.ColumnVersionNumber}}</th><th>{{.Labels.ColumnVersionAuthor}}</th><th>{{.Labels.ColumnVersionNotes}}</th></tr></thead>
+<tbody>
+{{range .VersionHistory}}<tr><td>{{.Date}}</td><td>{{.Version}}</td><td>{{.Author}}</td><td>{{.Notes}}</td></tr>
+{{end}}</tbody>
+</table>
+</section>
+{{end}}
 
 {{if .ContactInfoText}}
 <section id="contact-info">

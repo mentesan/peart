@@ -84,6 +84,10 @@ func LoadInput(
 	if err != nil {
 		return Input{}, nil, nil, fmt.Errorf("report: load coverage of engagement %s: %w", engagementID, err)
 	}
+	releasedVersions, err := st.ListReleasedReportVersions(ctx, engagementID)
+	if err != nil {
+		return Input{}, nil, nil, fmt.Errorf("report: load released versions of engagement %s: %w", engagementID, err)
+	}
 
 	all, err := listAllFindings(ctx, st, engagementID)
 	if err != nil {
@@ -131,7 +135,7 @@ func LoadInput(
 	in := Input{
 		Profile: profile, Sections: sections, FieldDefaults: fieldDefaults,
 		Client: client, Contacts: contacts, Engagement: engagement, Assets: assets,
-		Findings: findings, Coverage: coverage,
+		Findings: findings, Coverage: coverage, ReleasedVersions: releasedVersions,
 	}
 	return in, reportAssets, revisionIDs, nil
 }

@@ -31,10 +31,13 @@ type Labels struct {
 	SectionObjective        string
 	SectionLegalAspects     string
 	SectionContactInfo      string
+	SectionVersionHistory   string
 	SectionFindingsMatrix   string
 	SectionFindingsDetail   string
 	SectionCoverage         string
 	SectionConclusion       string
+
+	ColumnVersionDate, ColumnVersionNumber, ColumnVersionAuthor, ColumnVersionNotes string
 
 	// ScopeWindowSentence and the two FindingsSummarySentence variants are fmt.Sprintf templates for
 	// model.go's two auto-composed sentences (buildScopeWindowSentence, buildFindingsSummarySentence):
@@ -113,10 +116,13 @@ var enLabels = Labels{
 	SectionObjective:        "Objective",
 	SectionLegalAspects:     "Legal aspects",
 	SectionContactInfo:      "Contact information",
+	SectionVersionHistory:   "Version history",
 	SectionFindingsMatrix:   "Findings matrix",
 	SectionFindingsDetail:   "Findings",
 	SectionCoverage:         "Coverage",
 	SectionConclusion:       "Conclusion",
+
+	ColumnVersionDate: "Date", ColumnVersionNumber: "Version", ColumnVersionAuthor: "Author", ColumnVersionNotes: "Changes",
 
 	ScopeWindowSentence:        "Between %s and %s, security testing procedures were carried out under the scope described below.",
 	FindingsSummarySentenceOne: "%d finding was identified, distributed across severities: %s.",
@@ -179,10 +185,13 @@ var ptBRLabels = Labels{
 	SectionObjective:        "Objetivo",
 	SectionLegalAspects:     "Aspectos legais",
 	SectionContactInfo:      "Informações de contato",
+	SectionVersionHistory:   "Controle de versões",
 	SectionFindingsMatrix:   "Matriz de achados",
 	SectionFindingsDetail:   "Achados",
 	SectionCoverage:         "Cobertura",
 	SectionConclusion:       "Conclusão",
+
+	ColumnVersionDate: "Data", ColumnVersionNumber: "Versão", ColumnVersionAuthor: "Autor", ColumnVersionNotes: "Alterações",
 
 	ScopeWindowSentence:        "Entre os dias %s e %s, foram executados os procedimentos de teste de segurança descritos no escopo abaixo.",
 	FindingsSummarySentenceOne: "Foi identificado %d achado, distribuído entre as severidades: %s.",

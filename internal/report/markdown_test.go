@@ -129,6 +129,34 @@ func TestGenerateMarkdownOmitsNarrativeFieldsWhenEmpty(t *testing.T) {
 	}
 }
 
+// TestGenerateMarkdownRendersVersionHistoryWhenPresent is the Markdown/Kit counterpart of
+// html_test.go's own TestGenerateHTMLRendersVersionHistoryWhenPresent.
+func TestGenerateMarkdownRendersVersionHistoryWhenPresent(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.VersionHistory = []VersionEntry{
+		{Date: "2026-07-01T10:00:00Z", Version: "v1", Author: "Alice", Notes: "First release."},
+	}
+	out, err := GenerateMarkdown(doc)
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	for _, want := range []string{"## Version history", "2026-07-01T10:00:00Z", "v1", "Alice", "First release."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output does not contain %q\n---\n%s", want, out)
+		}
+	}
+}
+
+func TestGenerateMarkdownOmitsVersionHistoryWhenNeverReleased(t *testing.T) {
+	out, err := GenerateMarkdown(markdownTestDocument())
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if strings.Contains(out, "## Version history") {
+		t.Errorf("output contains a version-history heading despite VersionHistory being empty: %s", out)
+	}
+}
+
 func TestGenerateMarkdownSkipsInactiveSections(t *testing.T) {
 	doc := markdownTestDocument()
 	doc.Sections = []SectionKey{SectionCover}

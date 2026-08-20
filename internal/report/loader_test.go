@@ -194,3 +194,58 @@ func TestLoadInputReadsRemediationDueOnLive(t *testing.T) {
 		t.Fatal("RemediationDueOn after release = nil, want it fixed: LoadInput must read it live, not off the frozen snapshot")
 	}
 }
+
+// TestLoadInputPopulatesReleasedVersions is the version-control table's own end-to-end proof: a
+// prior release of any report (any profile or format) must reach Document.VersionHistory through
+// LoadInput and Resolve together, not just at the isolated store layer report_test.go already
+// covers.
+func TestLoadInputPopulatesReleasedVersions(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+
+	before, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir())
+	if err != nil {
+		t.Fatalf("LoadInput (before release): %v", err)
+	}
+	if len(before.ReleasedVersions) != 0 {
+		t.Fatalf("ReleasedVersions before any release = %d, want 0", len(before.ReleasedVersions))
+	}
+	if got := Resolve(before).VersionHistory; got != nil {
+		t.Fatalf("Resolve(...).VersionHistory before any release = %+v, want nil", got)
+	}
+
+	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := st.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := mustInsertRawReleaser(t, db)
+	if _, err := st.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, "Initial delivery."); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	after, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir())
+	if err != nil {
+		t.Fatalf("LoadInput (after release): %v", err)
+	}
+	history := Resolve(after).VersionHistory
+	if len(history) != 1 {
+		t.Fatalf("VersionHistory = %+v, want exactly 1 entry", history)
+	}
+	if history[0].Version != "v1" || history[0].Author != releaser || history[0].Notes != "Initial delivery." {
+		t.Errorf("VersionHistory[0] = %+v, want v1 by %q with the release note", history[0], releaser)
+	}
+}

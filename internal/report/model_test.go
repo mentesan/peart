@@ -511,6 +511,26 @@ func TestResolveCoverageAnnexNotPopulatedWhenSectionInactive(t *testing.T) {
 
 func strPtr(s string) *string { return &s }
 
+func TestBuildVersionHistoryNumbersByPosition(t *testing.T) {
+	got := buildVersionHistory([]store.ReleasedReportVersion{
+		{ReleasedAt: "2026-07-01T10:00:00Z", AuthorDisplayName: "Alice", ReleaseNotes: "First release."},
+		{ReleasedAt: "2026-07-15T10:00:00Z", AuthorDisplayName: "Bob", ReleaseNotes: ""},
+	})
+	want := []VersionEntry{
+		{Date: "2026-07-01T10:00:00Z", Version: "v1", Author: "Alice", Notes: "First release."},
+		{Date: "2026-07-15T10:00:00Z", Version: "v2", Author: "Bob", Notes: ""},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("buildVersionHistory(...) = %+v, want %+v", got, want)
+	}
+}
+
+func TestBuildVersionHistoryNilWhenNeverReleased(t *testing.T) {
+	if got := buildVersionHistory(nil); got != nil {
+		t.Errorf("buildVersionHistory(nil) = %+v, want nil", got)
+	}
+}
+
 func TestResolveCopiesReportNarrativeFields(t *testing.T) {
 	doc := Resolve(Input{
 		Profile: store.ReportProfile{Name: "x"},

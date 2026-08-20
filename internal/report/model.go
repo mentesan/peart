@@ -215,6 +215,12 @@ type Document struct {
 	// in Locale's own wording -- empty whenever there are no findings at all.
 	FindingsSummarySentence string
 
+	// VersionHistory is the report's own automatic version-control table (docs/prd.md's "controle de
+	// versões do documento"), one row per past release of any format or profile, oldest first. Empty
+	// for a document's first-ever generation, before any release has happened -- there is nothing to
+	// tabulate yet, and a writer must never render an empty version-history table for that reason.
+	VersionHistory []VersionEntry
+
 	// GroupByAsset is false whenever there is at most one asset: docs/prd.md section 11, "com
 	// Ativo único, o agrupamento é suprimido para não criar hierarquia visual desnecessária." A
 	// writer must not render an asset heading for any group in AssetGroups when this is false,
@@ -262,6 +268,15 @@ type ResolvedFinding struct {
 	Images []FindingImage
 }
 
+// VersionEntry is one row of Document.VersionHistory: Date and Author are read straight off the
+// release (store.ReleasedReportVersion's own ReleasedAt and already-resolved AuthorDisplayName),
+// Notes is the pentester's own free text (store.ReleasedReportVersion.ReleaseNotes, possibly empty),
+// and Version is computed here as this release's position in the list ("v1", "v2", ...) -- the only
+// field of the four that is not simply copied from a store row.
+type VersionEntry struct {
+	Date, Version, Author, Notes string
+}
+
 // FindingImage is one piece of image evidence attached to a finding, referenced by id for an
 // evidence:<id> image (the same scheme a manually typed Markdown reference already uses) -- the
 // actual bytes live wherever the caller staged them (Render's own EvidencePaths), never here.
@@ -289,6 +304,11 @@ type Input struct {
 	Assets     []store.Asset
 	Findings   []ResolvedFinding
 	Coverage   []store.Coverage
+
+	// ReleasedVersions is the engagement's own release history (store.ListReleasedReportVersions),
+	// oldest first -- the source Resolve turns into Document.VersionHistory, computing each entry's
+	// Version number from its position in this slice.
+	ReleasedVersions []store.ReleasedReportVersion
 }
 
 // Resolve turns in into the canonical Document every output writer renders from. It is a pure
@@ -325,6 +345,7 @@ func Resolve(in Input) Document {
 	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults)
 	doc.ScopeWindowSentence = buildScopeWindowSentence(doc.Cover.TestWindowStart, doc.Cover.TestWindowEnd, labels)
 	doc.FindingsSummarySentence = buildFindingsSummarySentence(doc.AssetGroups, labels)
+	doc.VersionHistory = buildVersionHistory(in.ReleasedVersions)
 
 	if sectionActive(doc.Sections, SectionCoverageAnnex) {
 		switch in.Profile.CoverageDetail {
@@ -388,6 +409,23 @@ func buildCover(
 		SourceIPs:       engagement.SourceIPs,
 		Assets:          assetRefs(assets),
 	}
+}
+
+// buildVersionHistory turns released, oldest-first store rows into Document.VersionHistory,
+// numbering each entry by its own position: the first release is v1, matching the plan's own
+// "Version é a posição na lista (v1, v2...)."
+func buildVersionHistory(released []store.ReleasedReportVersion) []VersionEntry {
+	if len(released) == 0 {
+		return nil
+	}
+	entries := make([]VersionEntry, 0, len(released))
+	for i, r := range released {
+		entries = append(entries, VersionEntry{
+			Date: r.ReleasedAt, Version: fmt.Sprintf("v%d", i+1),
+			Author: r.AuthorDisplayName, Notes: r.ReleaseNotes,
+		})
+	}
+	return entries
 }
 
 func assetRefs(assets []store.Asset) []AssetRef {
