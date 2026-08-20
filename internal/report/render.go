@@ -104,12 +104,15 @@ type healthResponse struct {
 }
 
 // CheckVersion queries the sidecar's health endpoint and records whether its reported WeasyPrint
-// version meets ADR 0005's minimum. Call it once at process startup and treat a returned error as
-// fatal: an installation whose sidecar cannot be confirmed safe must not start serving report
-// generation at all, the same fail-closed posture docs/security.md asks of every other control in
-// this codebase. Render itself also checks the result of the most recent call, so a Client that
-// skipped this step, or whose sidecar was downgraded after it succeeded, still refuses to render
-// instead of quietly trusting an unverified build.
+// version meets ADR 0005's minimum -- the fail-closed check docs/security.md asks of every control
+// in this codebase, applied here: an unverified sidecar never renders anything, quietly or
+// otherwise. cmd/peart's own serve command calls this once at startup (best effort there, not
+// fatal: a sidecar not yet reachable must not refuse every other route this process serves); Render
+// calls it again itself, lazily, the first time a real generation is attempted while unverified, so
+// a sidecar that came up after the process did still recovers on its own rather than needing a
+// restart. Either caller's own result is what Render checks -- a Client no caller ever verified, or
+// whose sidecar was downgraded after it last succeeded, still refuses to render instead of quietly
+// trusting a build nobody confirmed.
 func (c *Client) CheckVersion(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
@@ -215,10 +218,20 @@ func parseVersion(raw string) []int {
 // normalizeMetadata.
 //
 // Render refuses to run at all until CheckVersion has confirmed the sidecar's WeasyPrint build
-// meets ADR 0005's minimum.
+// meets ADR 0005's minimum. If the Client was never verified -- cmdServe's own startup check is
+// best effort, not fatal (serve.go's own doc comment: refusing every other route because the
+// sidecar happened to still be starting would be a worse availability tradeoff than report
+// generation itself failing until it succeeds), so a sidecar that was not yet reachable at process
+// start previously left every later Render permanently refusing, for the rest of that process's
+// life, with no way to recover short of restarting it -- Render retries CheckVersion once here,
+// lazily, the moment a real generation is actually attempted. Reported directly: "deu falha ao
+// gerar o PDF, o serviço está no ar" is exactly this -- the sidecar came up after cmd/peart, or
+// after cmd/peart's own single startup attempt happened to run.
 func (c *Client) Render(ctx context.Context, doc Document, assets []Asset) (pdf []byte, err error) {
 	if !c.verified.Load() {
-		return nil, errors.New("report: sidecar version not verified, call CheckVersion first")
+		if checkErr := c.CheckVersion(ctx); checkErr != nil {
+			return nil, fmt.Errorf("report: sidecar version not verified: %w", checkErr)
+		}
 	}
 
 	jobID := c.ids.NewULID(time.Now().UTC())

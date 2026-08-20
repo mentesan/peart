@@ -441,6 +441,41 @@ func TestClient_Render_RequiresVersionCheck(t *testing.T) {
 	}
 }
 
+// TestClient_Render_RecoversFromNeverVerified is Render's own required proof for the reported
+// startup-order gap: "deu falha ao gerar o PDF, o serviço está no ar." cmdServe's own CheckVersion
+// call at process start is best effort, not fatal (serve.go's own doc comment) -- a sidecar not yet
+// reachable at that exact moment previously left every later Render permanently refusing for the
+// rest of that process's life, since nothing ever called CheckVersion again. This Client never calls
+// CheckVersion at all before Render, the same as a process whose one startup attempt happened to run
+// before the sidecar was actually listening; Render must still succeed, by retrying it lazily.
+func TestClient_Render_RecoversFromNeverVerified(t *testing.T) {
+	workRoot := t.TempDir()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
+		var req renderRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Fatalf("decode render request: %v", err)
+		}
+		jobDir := filepath.Join(workRoot, req.JobID)
+		if err := os.WriteFile(filepath.Join(jobDir, "out.pdf"), minimalPDF(), 0o600); err != nil {
+			t.Fatalf("write fake rendered pdf: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"job_id": req.JobID, "size_bytes": len(minimalPDF())})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, workRoot)
+	// No CheckVersion call here -- that is the whole point of this test.
+
+	if _, err := c.Render(context.Background(), minimalDocument("x"), nil); err != nil {
+		t.Fatalf("Render on a never-verified Client with a healthy sidecar = %v, want it to self-heal", err)
+	}
+}
+
 func TestClient_Render_Success(t *testing.T) {
 	workRoot := t.TempDir()
 	var renderCalled bool
