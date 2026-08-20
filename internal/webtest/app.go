@@ -123,7 +123,7 @@ func New(t *testing.T) *App {
 	// clock time, so the queue must outlive this function, unlike internal/httpapi/reports_test.go's
 	// own per-test queues, which call Close() deliberately, synchronously, the moment a test wants
 	// its one submitted job to have finished.
-	reportQueue := report.NewQueue(st, fakeReportSidecar(t), renditionRoot, reportRoot, 2, 8)
+	reportQueue := report.NewQueue(st, fakeReportSidecar(t), renditionRoot, reportRoot, installationRoot, 2, 8)
 	t.Cleanup(reportQueue.Close)
 	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue, reportRoot)
 	httpapi.RegisterReportProfileRoutes(apiRouter, st)

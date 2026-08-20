@@ -175,7 +175,7 @@ func TestListGeneratedReportsHandler(t *testing.T) {
 	// workers=0, queueDepth=0: Submit's own job never runs, so it comes back already failed
 	// (backlog full) -- the one non-ready status this test can construct deterministically, no
 	// timing race against a worker goroutine required.
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 0, 0)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 0, 0)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -208,7 +208,7 @@ func TestListGeneratedReportsHandler(t *testing.T) {
 func TestSubmitReportFullCycleViaHTTP(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 2, 4)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -263,7 +263,7 @@ func TestSubmitReportFullCycleViaHTTP(t *testing.T) {
 func TestDownloadReportRequiresReady(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 0, 0)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 0, 0)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -280,7 +280,7 @@ func TestDownloadReportRequiresReady(t *testing.T) {
 func TestDownloadReportNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 2, 4)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -299,7 +299,7 @@ func TestDownloadReportNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 func TestSubmitReportValidatesBody(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 1, 1)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 1, 1)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -325,7 +325,7 @@ func TestSubmitReportValidatesBody(t *testing.T) {
 func TestReportRoutesNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 1, 1)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 1, 1)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -349,7 +349,7 @@ func TestReleaseReportRequiresReady(t *testing.T) {
 	fx := newReportsTestFixture(t, st, db)
 	// workers=0, queueDepth=0: Submit's own job never runs, so the report stays pending forever,
 	// exactly the state this test needs.
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 0, 0)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 0, 0)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -369,7 +369,7 @@ func TestReleaseReportRequiresReady(t *testing.T) {
 func TestReleaseAndWithdrawReportFullCycle(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 2, 4)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -412,7 +412,7 @@ func TestReleaseAndWithdrawReportFullCycle(t *testing.T) {
 func TestReleaseReportAcceptsOptionalReleaseNotes(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 2, 4)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
@@ -440,7 +440,7 @@ func TestReleaseReportAcceptsOptionalReleaseNotes(t *testing.T) {
 func TestReleaseWithdrawNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)
-	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 2, 4)
 	mux := newReportsTestMux(t, st, q, fx.root)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 

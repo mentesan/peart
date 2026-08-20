@@ -510,6 +510,89 @@ func TestGenerateHTMLOmitsNarrativeFieldsWhenEmpty(t *testing.T) {
 	}
 }
 
+// TestGenerateHTMLRendersCoverImageWhenPresent is Part C3's own required proof: a resolved cover
+// image reaches the page as a real <img>, inside the cover section's own "big image" class, and is
+// dropped (not left as a dangling reference) when its id has no staged path -- the same
+// "resolveDocImage mirrors resolveFindingImages' own rule" this function's doc comment already says.
+func TestGenerateHTMLRendersCoverImageWhenPresent(t *testing.T) {
+	doc := Document{
+		Sections:     []SectionKey{SectionCover},
+		CoverImageID: "cover-1",
+	}
+	out, err := GenerateHTML(doc, EvidencePaths{"cover-1": "assets/0000.png"})
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(out, `<section id="cover" class="cover-with-image">`) {
+		t.Errorf("cover section does not carry the cover-with-image class: %s", out)
+	}
+	if !strings.Contains(out, `<img class="cover-image" src="assets/0000.png" alt="">`) {
+		t.Errorf("cover image not embedded: %s", out)
+	}
+}
+
+func TestGenerateHTMLDropsCoverImageNotInEvidence(t *testing.T) {
+	doc := Document{
+		Sections:     []SectionKey{SectionCover},
+		CoverImageID: "cover-1",
+	}
+	out, err := GenerateHTML(doc, EvidencePaths{})
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	// theme.css's own #cover .cover-image rule is always embedded regardless of whether a cover
+	// image is configured, so the check is for the actual <img> tag, not the class name appearing
+	// anywhere in the output at all.
+	if strings.Contains(out, "<img") {
+		t.Errorf("cover image with an id not in the allowlist survived: %s", out)
+	}
+}
+
+// TestGenerateHTMLRendersHeaderImageAndSuppressesOnCoverPage is Part C3's own required proof for the
+// running header image: a real, out-of-flow <img> reaches the page, and the wrapper around
+// everything after the cover section carries the class that resolves it into the correct corner --
+// see theme.css's own doc comments for why the cover section itself is never given that class
+// (naming the very first box in the document was found, empirically, to force a spurious blank
+// leading page).
+func TestGenerateHTMLRendersHeaderImageAndSuppressesOnCoverPage(t *testing.T) {
+	doc := Document{
+		Sections:            []SectionKey{SectionCover, SectionFindingsMatrix},
+		HeaderImageID:       "header-1",
+		HeaderImagePosition: "right",
+		AssetGroups:         []AssetGroup{{Matrix: []MatrixRow{{DisplayID: "x", Title: "x", Class: "vulnerability", Severity: "high"}}}},
+	}
+	out, err := GenerateHTML(doc, EvidencePaths{"header-1": "assets/0000.png"})
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(out, `<img class="running-header-image" src="assets/0000.png" alt="">`) {
+		t.Errorf("running header image not embedded: %s", out)
+	}
+	if !strings.Contains(out, `<div class="header-image-right">`) {
+		t.Errorf("wrapper div does not carry the header-image-right page class: %s", out)
+	}
+	if strings.Contains(out, `<section id="cover" class="`) {
+		t.Errorf("cover section carries a class attribute, want none: naming it would force a blank leading page: %s", out)
+	}
+}
+
+func TestGenerateHTMLOmitsHeaderImageWhenNeverConfigured(t *testing.T) {
+	doc := Document{Sections: []SectionKey{SectionCover}}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	// theme.css's own .running-header-image rule is always embedded regardless of whether a header
+	// image is configured, so the check is for the actual <img> tag, not the class name appearing
+	// anywhere in the output at all.
+	if strings.Contains(out, "<img") {
+		t.Errorf("running header image markup present despite no header image being configured: %s", out)
+	}
+	if !strings.Contains(out, `<div class="">`) {
+		t.Errorf("wrapper div does not default to an empty page class: %s", out)
+	}
+}
+
 // TestGenerateHTMLRendersVersionHistoryWhenPresent and the "empty" counterpart below are the
 // version-control table's own required proof: it renders as a table, using the already-styled
 // table.matrix class, only when at least one release exists.
@@ -543,6 +626,30 @@ func TestGenerateHTMLOmitsVersionHistoryWhenNeverReleased(t *testing.T) {
 	}
 	if strings.Contains(out, `id="version-history"`) {
 		t.Errorf("output contains the version-history section despite VersionHistory being empty: %s", out)
+	}
+}
+
+// TestRestPageClass is the table test for the small pure function behind
+// TestGenerateHTMLRendersHeaderImageAndSuppressesOnCoverPage's own real-render proof: no header
+// image at all is always empty, regardless of position; a header image picks the class matching its
+// own side, defaulting to left for anything other than the literal "right".
+func TestRestPageClass(t *testing.T) {
+	cases := []struct {
+		name                           string
+		headerImageSrc, headerPosition string
+		want                           string
+	}{
+		{"no header image, position ignored", "", "right", ""},
+		{"header image, left", "assets/0000.png", "left", "header-image-left"},
+		{"header image, right", "assets/0000.png", "right", "header-image-right"},
+		{"header image, unset position defaults left", "assets/0000.png", "", "header-image-left"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := restPageClass(c.headerImageSrc, c.headerPosition); got != c.want {
+				t.Errorf("restPageClass(%q, %q) = %q, want %q", c.headerImageSrc, c.headerPosition, got, c.want)
+			}
+		})
 	}
 }
 

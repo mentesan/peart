@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"testing"
@@ -90,7 +91,7 @@ func TestLoadInputPopulatesFindingImages(t *testing.T) {
 	profileID := "profile-" + e.ID
 	mustInsertReportProfile(t, db, profileID)
 
-	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot)
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot, t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput: %v", err)
 	}
@@ -153,7 +154,7 @@ func TestLoadInputReadsRemediationDueOnLive(t *testing.T) {
 	mustInsertReportProfile(t, db, profileID)
 	renditionRoot := t.TempDir()
 
-	beforeRelease, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot)
+	beforeRelease, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot, t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput (before release): %v", err)
 	}
@@ -183,7 +184,7 @@ func TestLoadInputReadsRemediationDueOnLive(t *testing.T) {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 
-	afterRelease, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot)
+	afterRelease, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot, t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput (after release): %v", err)
 	}
@@ -214,7 +215,7 @@ func TestLoadInputPopulatesReleasedVersions(t *testing.T) {
 	profileID := "profile-" + e.ID
 	mustInsertReportProfile(t, db, profileID)
 
-	before, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir())
+	before, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput (before release): %v", err)
 	}
@@ -237,7 +238,7 @@ func TestLoadInputPopulatesReleasedVersions(t *testing.T) {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 
-	after, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir())
+	after, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput (after release): %v", err)
 	}
@@ -248,4 +249,111 @@ func TestLoadInputPopulatesReleasedVersions(t *testing.T) {
 	if history[0].Version != "v1" || history[0].Author != releaser || history[0].Notes != "Initial delivery." {
 		t.Errorf("VersionHistory[0] = %+v, want v1 by %q with the release note", history[0], releaser)
 	}
+}
+
+// TestLoadInputResolvesCoverAndHeaderImages is Part C3's own required proof for loadCoverAndHeaderImages:
+// neither configured resolves to nothing; the installation's own default applies when the engagement
+// has no override of its own; an engagement override takes precedence over that default,
+// independently for the cover and the header image; and header position follows the same
+// engagement-then-installation-then-"left" precedence, independently of whether a header image is
+// actually configured.
+func TestLoadInputResolvesCoverAndHeaderImages(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+	installationRoot := t.TempDir()
+
+	// Neither installation nor engagement has anything: both empty, position defaults to "left".
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), installationRoot)
+	if err != nil {
+		t.Fatalf("LoadInput (neither): %v", err)
+	}
+	if in.CoverImageID != "" || in.HeaderImageID != "" {
+		t.Errorf("CoverImageID/HeaderImageID = %q/%q, want both empty", in.CoverImageID, in.HeaderImageID)
+	}
+	if in.HeaderImagePosition != "left" {
+		t.Errorf("HeaderImagePosition = %q, want left (the migration's own default)", in.HeaderImagePosition)
+	}
+
+	// Installation has both images and a "right" position; the engagement still has no override.
+	installationCover := mustIngestPNGResult(t, 8, 6)
+	installationHeader := mustIngestPNGResult(t, 7, 5)
+	if _, err := st.SetCoverImage(ctx, installationCover, installationRoot); err != nil {
+		t.Fatalf("SetCoverImage: %v", err)
+	}
+	if _, err := st.SetHeaderImage(ctx, installationHeader, installationRoot); err != nil {
+		t.Fatalf("SetHeaderImage: %v", err)
+	}
+	if _, err := st.SetHeaderImagePosition(ctx, "right"); err != nil {
+		t.Fatalf("SetHeaderImagePosition: %v", err)
+	}
+
+	in, assets, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), installationRoot)
+	if err != nil {
+		t.Fatalf("LoadInput (installation default): %v", err)
+	}
+	if in.CoverImageID != coverImageAssetID || in.HeaderImageID != headerImageAssetID {
+		t.Errorf("CoverImageID/HeaderImageID = %q/%q, want the installation's own default to apply", in.CoverImageID, in.HeaderImageID)
+	}
+	if in.HeaderImagePosition != "right" {
+		t.Errorf("HeaderImagePosition = %q, want right (the installation's own default)", in.HeaderImagePosition)
+	}
+	if !assetDataEquals(assets, coverImageAssetID, installationCover.Data) {
+		t.Error("staged cover asset does not carry the installation's own bytes")
+	}
+	if !assetDataEquals(assets, headerImageAssetID, installationHeader.Data) {
+		t.Error("staged header asset does not carry the installation's own bytes")
+	}
+
+	// The engagement now overrides the cover image and the position, but not the header image:
+	// each resolves independently, and the STAGED BYTES prove which source actually won, not just
+	// which fixed sentinel id was used (both sources always resolve to the same id).
+	engagementCover := mustIngestPNGResult(t, 4, 4)
+	e, err = st.SetEngagementCoverImage(ctx, e.ID, engagementCover, installationRoot)
+	if err != nil {
+		t.Fatalf("SetEngagementCoverImage: %v", err)
+	}
+	left := "left"
+	if _, err := st.SetEngagementHeaderImagePosition(ctx, e.ID, &left); err != nil {
+		t.Fatalf("SetEngagementHeaderImagePosition: %v", err)
+	}
+
+	in, assets, _, err = LoadInput(ctx, st, e.ID, profileID, t.TempDir(), installationRoot)
+	if err != nil {
+		t.Fatalf("LoadInput (engagement override): %v", err)
+	}
+	if in.CoverImageID != coverImageAssetID {
+		t.Errorf("CoverImageID = %q, want the (still fixed) sentinel id even for the engagement's own override", in.CoverImageID)
+	}
+	if in.HeaderImageID != headerImageAssetID {
+		t.Errorf("HeaderImageID = %q, want the installation's own default to still apply (engagement never overrode it)", in.HeaderImageID)
+	}
+	if in.HeaderImagePosition != "left" {
+		t.Errorf("HeaderImagePosition = %q, want left (the engagement's own override)", in.HeaderImagePosition)
+	}
+	if !assetDataEquals(assets, coverImageAssetID, engagementCover.Data) {
+		t.Error("staged cover asset does not carry the engagement's own override bytes")
+	}
+	if !assetDataEquals(assets, headerImageAssetID, installationHeader.Data) {
+		t.Error("staged header asset does not still carry the installation's own bytes")
+	}
+}
+
+func assetDataEquals(assets []Asset, id string, want []byte) bool {
+	for _, a := range assets {
+		if a.ID == id {
+			return bytes.Equal(a.Data, want)
+		}
+	}
+	return false
 }

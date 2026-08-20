@@ -60,13 +60,88 @@
   }
 }
 
-/* The cover page carries its own layout; the running header would collide with it. */
+/* The cover page carries its own layout; the running header (text or image) would collide with it.
+ * Reported directly, and confirmed against the real WeasyPrint pipeline before this was considered
+ * done: naming the very first box in the whole document (the `page` property, further below) forces
+ * an unwanted blank leading page, even when that name matches whatever comes right after it -- so
+ * the cover itself must never carry a page name, only this plain, unconditional `:first`
+ * pseudo-class, exactly as it always has. This does mean a header image never appears on page 1 even
+ * when there is no cover image to compete with it there; simplified to "page 1 never shows a running
+ * header, cover image or not" once this limit was found empirically, the same trade this whole
+ * file's own spike-and-confirm discipline exists to catch before it ships instead of after.
+ */
 @page :first {
   margin-top: 2cm;
 
   @top-left { content: none; }
   @top-right { content: none; }
 }
+
+/* .running-header-image is a real image element (html.go's own template, right after the body tag
+ * opens), not a CSS url() built from a per-document path: the codebase's own established rule,
+ * already applied to --brand-logo above, is that a content-derived path must never reach this file,
+ * only the HTML body content.Renderer and html.go build per request. `position: running()` pulls it
+ * out of normal flow entirely (CSS GCPM's own running-elements feature, WeasyPrint's supported
+ * subset of it) so it never occupies space where it sits in the DOM; `content: element(header-image)`
+ * in the page margin box below is what actually places it, once per page, resized to this rule.
+ */
+.running-header-image {
+  position: running(header-image);
+  max-height: 1cm;
+}
+
+/* Named pages (the `page` property, a plain classable CSS property -- not the @page at-rule itself,
+ * which cannot be scoped by class or DOM ancestry at all) are how the running header can show a
+ * header image starting from page 2 onward, without a second copy of this file per document: which
+ * of these two fixed page types applies is chosen by html.go attaching one of exactly two fixed
+ * classes to the wrapper div around everything after the cover section (never to the cover section
+ * itself -- see @page :first's own doc comment above), and never a document's own CSS (ADR 0011's
+ * own "the only parametrisable surface is three custom properties, never arbitrary CSS").
+ */
+@page with-header-image-left {
+  size: A4;
+  margin: 3.2cm 2cm 2.6cm 2cm;
+  @top-left { content: element(header-image); }
+  @top-right {
+    content: "Relatório de Pentest";
+    font-size: 8pt;
+    color: #64748b;
+  }
+  @bottom-left {
+    content: var(--footer-text);
+    font-size: 7.5pt;
+    color: #94a3b8;
+  }
+  @bottom-right {
+    content: "Página " counter(page) " de " counter(pages);
+    font-size: 7.5pt;
+    color: #94a3b8;
+  }
+}
+
+@page with-header-image-right {
+  size: A4;
+  margin: 3.2cm 2cm 2.6cm 2cm;
+  @top-left {
+    content: "PEART";
+    font-size: 8pt;
+    color: #64748b;
+  }
+  @top-right { content: element(header-image); }
+  @bottom-left {
+    content: var(--footer-text);
+    font-size: 7.5pt;
+    color: #94a3b8;
+  }
+  @bottom-right {
+    content: "Página " counter(page) " de " counter(pages);
+    font-size: 7.5pt;
+    color: #94a3b8;
+  }
+}
+
+.header-image-left { page: with-header-image-left; }
+.header-image-right { page: with-header-image-right; }
 
 /* ------------------------------------------------------------------------------------ base type */
 
@@ -98,6 +173,21 @@ h5 { font-size: 9.5pt; margin-top: 8pt; color: #334155; }
   break-after: page;
   padding-top: 6cm;
   text-align: center;
+}
+
+/* A cover image (installation-wide or engagement-specific override, Part C2) takes over the top of
+ * the page instead of the fixed padding above: reported directly, "capa grande ocupa ~50% da
+ * primeira página". 14cm is roughly half an A4 page's own 29.7cm height, measured against the real
+ * WeasyPrint pipeline before this file was considered done, not a guess. */
+#cover.cover-with-image {
+  padding-top: 0;
+}
+
+#cover .cover-image {
+  display: block;
+  max-width: 100%;
+  max-height: 14cm;
+  margin: 0 auto 1cm;
 }
 
 #cover .brand-logo {

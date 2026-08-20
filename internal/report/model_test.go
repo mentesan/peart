@@ -531,6 +531,34 @@ func TestBuildVersionHistoryNilWhenNeverReleased(t *testing.T) {
 	}
 }
 
+// TestResolveCopiesImageResolutionThrough proves Resolve's own part of Part C3's contract: it
+// copies CoverImageID/HeaderImageID/HeaderImagePosition straight from Input, doing no resolution of
+// its own -- LoadInput's loadCoverAndHeaderImages already did that, the only layer that can actually
+// read the files these ids name.
+func TestResolveCopiesImageResolutionThrough(t *testing.T) {
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: store.Client{}, Engagement: store.Engagement{},
+		CoverImageID: "report-cover-image", HeaderImageID: "report-header-image", HeaderImagePosition: "right",
+	})
+	if doc.CoverImageID != "report-cover-image" {
+		t.Errorf("CoverImageID = %q, want report-cover-image", doc.CoverImageID)
+	}
+	if doc.HeaderImageID != "report-header-image" {
+		t.Errorf("HeaderImageID = %q, want report-header-image", doc.HeaderImageID)
+	}
+	if doc.HeaderImagePosition != "right" {
+		t.Errorf("HeaderImagePosition = %q, want right", doc.HeaderImagePosition)
+	}
+}
+
+func TestResolveImageFieldsEmptyByDefault(t *testing.T) {
+	doc := Resolve(Input{Profile: store.ReportProfile{Name: "x"}, Client: store.Client{}, Engagement: store.Engagement{}})
+	if doc.CoverImageID != "" || doc.HeaderImageID != "" || doc.HeaderImagePosition != "" {
+		t.Errorf("image fields = %+v, want all empty when the engagement never set an override and none was loaded",
+			[]string{doc.CoverImageID, doc.HeaderImageID, doc.HeaderImagePosition})
+	}
+}
+
 func TestResolveCopiesReportNarrativeFields(t *testing.T) {
 	doc := Resolve(Input{
 		Profile: store.ReportProfile{Name: "x"},

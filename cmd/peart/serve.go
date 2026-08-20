@@ -182,7 +182,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 			"error", err)
 	}
 	reportQueue := report.NewQueue(
-		st, renderClient, cfg.RenditionRoot, cfg.ReportRoot, reportQueueWorkers, reportQueueDepth,
+		st, renderClient, cfg.RenditionRoot, cfg.ReportRoot, cfg.InstallationRoot, reportQueueWorkers, reportQueueDepth,
 	)
 	defer reportQueue.Close()
 

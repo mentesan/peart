@@ -185,7 +185,7 @@ func fakeSidecar(t *testing.T) *Client {
 
 func TestQueueSubmitUnknownProfile(t *testing.T) {
 	st, _ := newQueueTestStore(t)
-	q := NewQueue(st, fakeSidecar(t), t.TempDir(), t.TempDir(), 1, 1)
+	q := NewQueue(st, fakeSidecar(t), t.TempDir(), t.TempDir(), t.TempDir(), 1, 1)
 	defer q.Close()
 
 	e, err := st.CreateEngagement(context.Background(), store.EngagementInput{
@@ -214,7 +214,7 @@ func TestQueueSubmitAndRunGeneratesReadyReport(t *testing.T) {
 	st, db := newQueueTestStore(t)
 	fx := newQueueTestFixture(t, st, db)
 	reportRoot := t.TempDir()
-	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, reportRoot, 2, 4)
+	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, reportRoot, t.TempDir(), 2, 4)
 
 	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatPDF, "pt-BR", nil)
 	if err != nil {
@@ -263,7 +263,7 @@ func TestQueueSubmitLocaleOverridesProfileAndEngagement(t *testing.T) {
 	st, db := newQueueTestStore(t)
 	fx := newQueueTestFixture(t, st, db)
 	reportRoot := t.TempDir()
-	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, reportRoot, 2, 4)
+	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, reportRoot, t.TempDir(), 2, 4)
 
 	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatMarkdown, "pt-BR", nil)
 	if err != nil {
@@ -299,7 +299,7 @@ func TestQueueRunGeneratesEachFormat(t *testing.T) {
 		t.Run(string(format), func(t *testing.T) {
 			st, db := newQueueTestStore(t)
 			fx := newQueueTestFixture(t, st, db)
-			q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), 1, 1)
+			q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), t.TempDir(), 1, 1)
 
 			report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, format, "en", nil)
 			if err != nil {
@@ -324,7 +324,7 @@ func TestQueueRunGeneratesEachFormat(t *testing.T) {
 func TestQueueSubmitRejectsUnknownFormat(t *testing.T) {
 	st, db := newQueueTestStore(t)
 	fx := newQueueTestFixture(t, st, db)
-	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), 1, 1)
+	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), t.TempDir(), 1, 1)
 
 	// Not one of the four values domain.ParseReportFormat accepts. Submit itself does not validate
 	// format -- that is the HTTP layer's job, submitReportHandler parsing the request body -- but
@@ -344,7 +344,7 @@ func TestQueueSubmitFailsClosedWhenBacklogIsFull(t *testing.T) {
 	// Zero workers: nothing ever drains the channel, so the very first Submit already finds it full
 	// (queueDepth 0 means an unbuffered channel, whose non-blocking send always fails with no
 	// receiver ready).
-	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), 0, 0)
+	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), t.TempDir(), 0, 0)
 
 	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatPDF, "en", nil)
 	if err != nil {

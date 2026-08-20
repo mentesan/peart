@@ -79,6 +79,22 @@ type pageView struct {
 
 	Cover coverView
 
+	// CoverImageSrc/HeaderImageSrc are already-resolved local paths (resolveDocImage), the same
+	// EvidencePaths lookup every other image reference in this file goes through -- empty means no
+	// image applies. HeaderImagePosition is "left" or "right", meaningless when HeaderImageSrc is
+	// empty; the template picks a fixed, page-property CSS class from it (theme.css's own
+	// header-image-left/header-image-right), never per-document CSS of its own (ADR 0011).
+	CoverImageSrc, HeaderImageSrc string
+	HeaderImagePosition           string
+
+	// RestPageClass selects one of theme.css's own two fixed named pages (header-image-left,
+	// header-image-right) via one of its own fixed classes -- never per-document CSS (ADR 0011) --
+	// for the wrapper div around everything that follows the cover section. Empty is today's
+	// original, unchanged behaviour: no header image configured, nothing named, the plain default
+	// @page rule throughout. Never applied to the cover section itself: see theme.css's own
+	// @page :first doc comment for why naming the very first box in the document is off limits.
+	RestPageClass string
+
 	ScopeText, MethodologyText template.HTML
 
 	ReportOpeningTitle   string
@@ -180,6 +196,34 @@ func resolveFindingImages(images []FindingImage, evidence EvidencePaths) []findi
 	return out
 }
 
+// restPageClass picks which of theme.css's own two fixed named pages (the "page" property, not the
+// @page at-rule -- see that file's own doc comment) the wrapper div around everything after the
+// cover section should carry: empty when there is no header image at all, else whichever of the two
+// corners headerImagePosition names. Never applied to the cover section itself -- reported directly
+// against the real WeasyPrint pipeline before this was considered done, naming the very first box in
+// the whole document forces an unwanted blank leading page, so the cover always uses the plain,
+// unconditional @page :first suppression instead, regardless of whether a header image exists.
+func restPageClass(headerImageSrc, headerImagePosition string) string {
+	if headerImageSrc == "" {
+		return ""
+	}
+	if headerImagePosition == "right" {
+		return "header-image-right"
+	}
+	return "header-image-left"
+}
+
+// resolveDocImage looks up id against evidence, the same "drop what cannot be vouched for" rule
+// resolveFindingImages already applies, singular here since a document has at most one cover and
+// one header image rather than a list. Empty id (no image resolved for this document at all) is not
+// an error, simply nothing to look up.
+func resolveDocImage(id string, evidence EvidencePaths) string {
+	if id == "" {
+		return ""
+	}
+	return evidence[id]
+}
+
 func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePaths) (pageView, error) {
 	scopeHTML, err := renderMarkdown(renderer, doc.ScopeText, evidence)
 	if err != nil {
@@ -243,12 +287,19 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 		active[string(s)] = true
 	}
 
+	coverImageSrc := resolveDocImage(doc.CoverImageID, evidence)
+	headerImageSrc := resolveDocImage(doc.HeaderImageID, evidence)
+
 	return pageView{
 		ProfileName: doc.ProfileName, Locale: doc.Locale,
 		WatermarkText: doc.WatermarkText, ConfidentialityLabel: doc.ConfidentialityLabel,
 		ActiveSections: active, Labels: ResolveLabels(doc.Locale), CSS: themeCSS,
-		Cover:     buildCoverView(doc.Cover),
-		ScopeText: scopeHTML, MethodologyText: methodologyHTML,
+		Cover:               buildCoverView(doc.Cover),
+		CoverImageSrc:       coverImageSrc,
+		HeaderImageSrc:      headerImageSrc,
+		HeaderImagePosition: doc.HeaderImagePosition,
+		RestPageClass:       restPageClass(headerImageSrc, doc.HeaderImagePosition),
+		ScopeText:           scopeHTML, MethodologyText: methodologyHTML,
 		ReportOpeningTitle: doc.ReportOpeningTitle, ReportOpeningText: reportOpeningHTML,
 		ConfidentialityText: confidentialityHTML, ScopeLimitationsText: scopeLimitationsHTML,
 		TestTypeNotes: testTypeNotesHTML, ObjectiveText: objectiveHTML,
@@ -538,11 +589,13 @@ const pageTemplateSource = `<!DOCTYPE html>
 <style>{{.CSS}}</style>
 </head>
 <body>
+{{if .HeaderImageSrc}}<img class="running-header-image" src="{{.HeaderImageSrc}}" alt="">{{end}}
 {{if .WatermarkText}}<div class="watermark">{{.WatermarkText}}</div>{{end}}
 {{if .ConfidentialityLabel}}<p class="confidentiality">{{.ConfidentialityLabel}}</p>{{end}}
 
 {{if .Active "cover"}}
-<section id="cover">
+<section id="cover"{{if .CoverImageSrc}} class="cover-with-image"{{end}}>
+{{if .CoverImageSrc}}<img class="cover-image" src="{{.CoverImageSrc}}" alt="">{{end}}
 <h1>{{.Cover.ClientName}}</h1>
 <p>{{.Cover.EngagementTitle}} ({{.Cover.EngagementCode}})</p>
 <ul class="authorizers">
@@ -551,6 +604,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 </section>
 {{end}}
 
+<div class="{{.RestPageClass}}">
 {{if .Active "engagement_info"}}
 <section id="engagement-info">
 <h2>{{.Labels.SectionEngagement}}</h2>
@@ -726,6 +780,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 <p>{{.Conclusion}}</p>
 </section>
 {{end}}
+</div>
 </body>
 </html>
 `

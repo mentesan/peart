@@ -35,23 +35,27 @@ type job struct {
 // work: workers (passed to NewQueue) bounds how many renders run at once, the expensive part;
 // queueDepth bounds how many accepted-but-not-yet-started jobs may wait behind them.
 type Queue struct {
-	store         *store.Store
-	render        *Client
-	renditionRoot string
-	reportRoot    string
-	jobs          chan job
-	wg            sync.WaitGroup
+	store            *store.Store
+	render           *Client
+	renditionRoot    string
+	reportRoot       string
+	installationRoot string
+	jobs             chan job
+	wg               sync.WaitGroup
 }
 
 // NewQueue starts workers goroutines, each pulling from a channel of depth queueDepth until Close is
-// called. st persists state, render drives the sidecar (task 7.3's Client), the two root paths are
-// what LoadInput reads evidence renditions from and FinalizeGeneratedReport writes the finished
-// artefact to -- both plaintext, both under a root the portal process can eventually read from too;
-// see FinalizeGeneratedReport's own doc comment for why the report itself is never encrypted.
-func NewQueue(st *store.Store, render *Client, renditionRoot, reportRoot string, workers, queueDepth int) *Queue {
+// called. st persists state, render drives the sidecar (task 7.3's Client), renditionRoot and
+// reportRoot are what LoadInput reads evidence renditions from and FinalizeGeneratedReport writes
+// the finished artefact to -- both plaintext, both under a root the portal process can eventually
+// read from too; see FinalizeGeneratedReport's own doc comment for why the report itself is never
+// encrypted. installationRoot is the same root RegisterInstallationSettingsRoutes and
+// RegisterEngagementImageRoutes write cover/header images under -- LoadInput's own Part C3 addition,
+// reading whichever one this document resolves to.
+func NewQueue(st *store.Store, render *Client, renditionRoot, reportRoot, installationRoot string, workers, queueDepth int) *Queue {
 	q := &Queue{
 		store: st, render: render,
-		renditionRoot: renditionRoot, reportRoot: reportRoot,
+		renditionRoot: renditionRoot, reportRoot: reportRoot, installationRoot: installationRoot,
 		jobs: make(chan job, queueDepth),
 	}
 	for i := 0; i < workers; i++ {
@@ -126,7 +130,7 @@ func (q *Queue) run(ctx context.Context, j job) {
 		}
 	}
 
-	in, assets, revisionIDs, err := LoadInput(ctx, q.store, j.EngagementID, j.ProfileID, q.renditionRoot)
+	in, assets, revisionIDs, err := LoadInput(ctx, q.store, j.EngagementID, j.ProfileID, q.renditionRoot, q.installationRoot)
 	if err != nil {
 		fail("não foi possível carregar os dados do engajamento", err)
 		return

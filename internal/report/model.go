@@ -190,6 +190,18 @@ type Document struct {
 
 	Cover Cover
 
+	// CoverImageID/HeaderImageID name this document's own resolved cover/header image, exactly the
+	// way FindingImage.ID does: a writer looks them up against the same EvidencePaths render.go's
+	// Render already stages every other image reference against (resolveFindingImages), never a
+	// second staging mechanism. Empty means no image applies -- neither the engagement nor the
+	// installation has one uploaded. Resolution itself (engagement's own override, else the
+	// installation's own default, else neither) happens once, in loader.go's LoadInput, the only
+	// layer that can actually read the files these ids name; Resolve only copies the result through,
+	// the same "no I/O of its own" contract every other field on this type already has.
+	CoverImageID, HeaderImageID string
+	// HeaderImagePosition is "left" or "right", meaningless when HeaderImageID is empty.
+	HeaderImagePosition string
+
 	ScopeText, MethodologyText string
 
 	// Optional report narrative content (migrations/0011_engagement_report_narrative.sql), copied
@@ -309,6 +321,14 @@ type Input struct {
 	// oldest first -- the source Resolve turns into Document.VersionHistory, computing each entry's
 	// Version number from its position in this slice.
 	ReleasedVersions []store.ReleasedReportVersion
+
+	// CoverImageID/HeaderImageID/HeaderImagePosition are already the final, resolved values
+	// (engagement's own override applied ahead of the installation's own default, or empty/"left"
+	// when neither exists) -- LoadInput's own job, since only it can read the files these ids name.
+	// Resolve copies them to Document verbatim, the same "no I/O, no further resolution" contract
+	// every other field on this type already has.
+	CoverImageID, HeaderImageID string
+	HeaderImagePosition         string
 }
 
 // Resolve turns in into the canonical Document every output writer renders from. It is a pure
@@ -337,6 +357,9 @@ func Resolve(in Input) Document {
 		ObjectiveText:        in.Engagement.ObjectiveText,
 		LegalNotesText:       in.Engagement.LegalNotesText,
 		ContactInfoText:      in.Engagement.ContactInfoText,
+		CoverImageID:         in.CoverImageID,
+		HeaderImageID:        in.HeaderImageID,
+		HeaderImagePosition:  in.HeaderImagePosition,
 		GroupByAsset:         len(in.Assets) > 1,
 		AttackChainMode:      in.Profile.ChainMode,
 		CoverageDetail:       in.Profile.CoverageDetail,

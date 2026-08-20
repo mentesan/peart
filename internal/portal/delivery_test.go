@@ -144,7 +144,7 @@ func TestGeneratedButUnreleasedReportIsInvisibleToPortal(t *testing.T) {
 	mustInsertDeliveryReportProfile(t, db, profileID)
 
 	reportRoot := t.TempDir()
-	q := report.NewQueue(st, fakeDeliverySidecar(t), t.TempDir(), reportRoot, 2, 4)
+	q := report.NewQueue(st, fakeDeliverySidecar(t), t.TempDir(), reportRoot, t.TempDir(), 2, 4)
 	generated, err := q.Submit(ctx, engagement.ID, profileID, domain.ReportFormatPDF, "en", nil)
 	if err != nil {
 		t.Fatalf("Submit: %v", err)

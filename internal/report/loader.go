@@ -49,7 +49,7 @@ const loadPageSize = 200
 // Input or ResolvedFinding -- Resolve has no use for a revision's own id, only its content -- so
 // LoadInput hands it back separately, for FinalizeGeneratedReport to record once rendering succeeds.
 func LoadInput(
-	ctx context.Context, st *store.Store, engagementID, profileID, renditionRoot string,
+	ctx context.Context, st *store.Store, engagementID, profileID, renditionRoot, installationRoot string,
 ) (Input, []Asset, []string, error) {
 	profile, err := st.GetReportProfile(ctx, profileID)
 	if err != nil {
@@ -88,6 +88,10 @@ func LoadInput(
 	if err != nil {
 		return Input{}, nil, nil, fmt.Errorf("report: load released versions of engagement %s: %w", engagementID, err)
 	}
+	coverImage, headerImage, headerPosition, err := loadCoverAndHeaderImages(ctx, st, engagement, installationRoot)
+	if err != nil {
+		return Input{}, nil, nil, fmt.Errorf("report: load cover/header images of engagement %s: %w", engagementID, err)
+	}
 
 	all, err := listAllFindings(ctx, st, engagementID)
 	if err != nil {
@@ -97,6 +101,12 @@ func LoadInput(
 	var findings []ResolvedFinding
 	var reportAssets []Asset
 	var revisionIDs []string
+	if coverImage != nil {
+		reportAssets = append(reportAssets, *coverImage)
+	}
+	if headerImage != nil {
+		reportAssets = append(reportAssets, *headerImage)
+	}
 	for _, f := range all {
 		if f.PublishedRevisionID == nil {
 			continue
@@ -136,8 +146,81 @@ func LoadInput(
 		Profile: profile, Sections: sections, FieldDefaults: fieldDefaults,
 		Client: client, Contacts: contacts, Engagement: engagement, Assets: assets,
 		Findings: findings, Coverage: coverage, ReleasedVersions: releasedVersions,
+		HeaderImagePosition: headerPosition,
+	}
+	if coverImage != nil {
+		in.CoverImageID = coverImage.ID
+	}
+	if headerImage != nil {
+		in.HeaderImageID = headerImage.ID
 	}
 	return in, reportAssets, revisionIDs, nil
+}
+
+// coverImageAssetID and headerImageAssetID are this document's own reserved evidence:<id> keys for
+// its resolved cover/header image, in the same id space loadFindingAssets' own evidence ULIDs live
+// in -- never colliding with one, since a real evidence id is always a 26-character Crockford-base32
+// ULID and neither of these has that shape.
+const (
+	coverImageAssetID  = "report-cover-image"
+	headerImageAssetID = "report-header-image"
+)
+
+// loadCoverAndHeaderImages resolves and stages this document's own effective cover and header
+// image: engagement's own override (store.Engagement.CoverImagePath/HeaderImagePath) when present,
+// else the installation's own default (store.InstallationSettings), else neither. headerPosition
+// resolves the same way, independently of whether a header image actually exists -- the same
+// "position and image tracked separately" shape store.Engagement itself already keeps. Either
+// returned *Asset is nil when no image applies at either level; a caller appends only the non-nil
+// ones to its own []Asset slice, the same "no dangling reference" discipline loadFindingAssets
+// already follows for evidence with no rendition yet.
+func loadCoverAndHeaderImages(
+	ctx context.Context, st *store.Store, engagement store.Engagement, installationRoot string,
+) (cover, header *Asset, headerPosition string, err error) {
+	installation, err := st.GetInstallationSettings(ctx)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("load installation settings: %w", err)
+	}
+
+	switch {
+	case engagement.CoverImagePath != nil:
+		data, mime, readErr := st.ReadEngagementCoverImage(ctx, engagement.ID, installationRoot)
+		if readErr != nil {
+			return nil, nil, "", fmt.Errorf("read engagement cover image: %w", readErr)
+		}
+		cover = &Asset{ID: coverImageAssetID, MIME: mime, Data: data}
+	case installation.CoverImagePath != nil:
+		data, mime, readErr := st.ReadCoverImage(ctx, installationRoot)
+		if readErr != nil {
+			return nil, nil, "", fmt.Errorf("read installation cover image: %w", readErr)
+		}
+		cover = &Asset{ID: coverImageAssetID, MIME: mime, Data: data}
+	}
+
+	switch {
+	case engagement.HeaderImagePath != nil:
+		data, mime, readErr := st.ReadEngagementHeaderImage(ctx, engagement.ID, installationRoot)
+		if readErr != nil {
+			return nil, nil, "", fmt.Errorf("read engagement header image: %w", readErr)
+		}
+		header = &Asset{ID: headerImageAssetID, MIME: mime, Data: data}
+	case installation.HeaderImagePath != nil:
+		data, mime, readErr := st.ReadHeaderImage(ctx, installationRoot)
+		if readErr != nil {
+			return nil, nil, "", fmt.Errorf("read installation header image: %w", readErr)
+		}
+		header = &Asset{ID: headerImageAssetID, MIME: mime, Data: data}
+	}
+
+	headerPosition = "left"
+	switch {
+	case engagement.HeaderImagePosition != nil:
+		headerPosition = *engagement.HeaderImagePosition
+	case installation.HeaderImagePosition != "":
+		headerPosition = installation.HeaderImagePosition
+	}
+
+	return cover, header, headerPosition, nil
 }
 
 // loadFindingAssets returns one report.Asset per image evidence item findingID has a rendition for.
