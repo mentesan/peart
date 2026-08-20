@@ -414,6 +414,14 @@ export async function collectAllPages(pager) {
  * @property {string} methodology_text Restricted Markdown.
  * @property {?string} retention_until
  * @property {string} retention_owner
+ * @property {string} report_opening_title Report cover/opening heading. Empty omits the section.
+ * @property {string} report_opening_text Restricted Markdown.
+ * @property {string} confidentiality_text Restricted Markdown. Distinct from ReportProfile's own confidentiality_label.
+ * @property {string} scope_limitations_text Restricted Markdown.
+ * @property {string} test_type_notes Restricted Markdown.
+ * @property {string} objective_text Restricted Markdown.
+ * @property {string} legal_notes_text Restricted Markdown.
+ * @property {string} contact_info_text Restricted Markdown.
  * @property {string} created_at
  */
 
@@ -435,6 +443,14 @@ export async function collectAllPages(pager) {
  * @property {string} [methodology_text]
  * @property {string} [retention_until]
  * @property {string} [retention_owner]
+ * @property {string} [report_opening_title]
+ * @property {string} [report_opening_text]
+ * @property {string} [confidentiality_text]
+ * @property {string} [scope_limitations_text]
+ * @property {string} [test_type_notes]
+ * @property {string} [objective_text]
+ * @property {string} [legal_notes_text]
+ * @property {string} [contact_info_text]
  */
 
 /**

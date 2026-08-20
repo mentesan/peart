@@ -450,7 +450,17 @@ type engagementResponse struct {
 	MethodologyText string   `json:"methodology_text"`
 	RetentionUntil  *string  `json:"retention_until"`
 	RetentionOwner  string   `json:"retention_owner"`
-	CreatedAt       string   `json:"created_at"`
+
+	ReportOpeningTitle   string `json:"report_opening_title"`
+	ReportOpeningText    string `json:"report_opening_text"`
+	ConfidentialityText  string `json:"confidentiality_text"`
+	ScopeLimitationsText string `json:"scope_limitations_text"`
+	TestTypeNotes        string `json:"test_type_notes"`
+	ObjectiveText        string `json:"objective_text"`
+	LegalNotesText       string `json:"legal_notes_text"`
+	ContactInfoText      string `json:"contact_info_text"`
+
+	CreatedAt string `json:"created_at"`
 }
 
 func newEngagementResponse(e store.Engagement) engagementResponse {
@@ -464,7 +474,16 @@ func newEngagementResponse(e store.Engagement) engagementResponse {
 		TestWindowStart: e.TestWindowStart, TestWindowEnd: e.TestWindowEnd, SourceIPs: sourceIPs,
 		Timezone: e.Timezone, ReportLocale: e.ReportLocale, PortalProfileID: e.PortalProfileID,
 		ScopeText: e.ScopeText, MethodologyText: e.MethodologyText, RetentionUntil: e.RetentionUntil,
-		RetentionOwner: e.RetentionOwner, CreatedAt: e.CreatedAt,
+		RetentionOwner:       e.RetentionOwner,
+		ReportOpeningTitle:   e.ReportOpeningTitle,
+		ReportOpeningText:    e.ReportOpeningText,
+		ConfidentialityText:  e.ConfidentialityText,
+		ScopeLimitationsText: e.ScopeLimitationsText,
+		TestTypeNotes:        e.TestTypeNotes,
+		ObjectiveText:        e.ObjectiveText,
+		LegalNotesText:       e.LegalNotesText,
+		ContactInfoText:      e.ContactInfoText,
+		CreatedAt:            e.CreatedAt,
 	}
 }
 
@@ -486,6 +505,15 @@ type engagementBody struct {
 	MethodologyText string   `json:"methodology_text"`
 	RetentionUntil  *string  `json:"retention_until"`
 	RetentionOwner  string   `json:"retention_owner"`
+
+	ReportOpeningTitle   string `json:"report_opening_title"`
+	ReportOpeningText    string `json:"report_opening_text"`
+	ConfidentialityText  string `json:"confidentiality_text"`
+	ScopeLimitationsText string `json:"scope_limitations_text"`
+	TestTypeNotes        string `json:"test_type_notes"`
+	ObjectiveText        string `json:"objective_text"`
+	LegalNotesText       string `json:"legal_notes_text"`
+	ContactInfoText      string `json:"contact_info_text"`
 }
 
 func (b engagementBody) toInput() store.EngagementInput {
@@ -495,7 +523,15 @@ func (b engagementBody) toInput() store.EngagementInput {
 		TestWindowStart: b.TestWindowStart, TestWindowEnd: b.TestWindowEnd, SourceIPs: b.SourceIPs,
 		Timezone: b.Timezone, ReportLocale: b.ReportLocale, PortalProfileID: b.PortalProfileID,
 		ScopeText: b.ScopeText, MethodologyText: b.MethodologyText, RetentionUntil: b.RetentionUntil,
-		RetentionOwner: b.RetentionOwner,
+		RetentionOwner:       b.RetentionOwner,
+		ReportOpeningTitle:   b.ReportOpeningTitle,
+		ReportOpeningText:    b.ReportOpeningText,
+		ConfidentialityText:  b.ConfidentialityText,
+		ScopeLimitationsText: b.ScopeLimitationsText,
+		TestTypeNotes:        b.TestTypeNotes,
+		ObjectiveText:        b.ObjectiveText,
+		LegalNotesText:       b.LegalNotesText,
+		ContactInfoText:      b.ContactInfoText,
 	}
 }
 
@@ -538,6 +574,15 @@ type engagementPatch struct {
 	MethodologyText *string  `json:"methodology_text"`
 	RetentionUntil  *string  `json:"retention_until"`
 	RetentionOwner  *string  `json:"retention_owner"`
+
+	ReportOpeningTitle   *string `json:"report_opening_title"`
+	ReportOpeningText    *string `json:"report_opening_text"`
+	ConfidentialityText  *string `json:"confidentiality_text"`
+	ScopeLimitationsText *string `json:"scope_limitations_text"`
+	TestTypeNotes        *string `json:"test_type_notes"`
+	ObjectiveText        *string `json:"objective_text"`
+	LegalNotesText       *string `json:"legal_notes_text"`
+	ContactInfoText      *string `json:"contact_info_text"`
 }
 
 // UnmarshalJSON tracks whether source_ips was present in the body at all, distinct from present-
@@ -565,7 +610,15 @@ func (p engagementPatch) applyTo(e store.Engagement) store.EngagementInput {
 		TestWindowEnd: e.TestWindowEnd, SourceIPs: e.SourceIPs, Timezone: e.Timezone,
 		ReportLocale: e.ReportLocale, PortalProfileID: e.PortalProfileID, ScopeText: e.ScopeText,
 		MethodologyText: e.MethodologyText, RetentionUntil: e.RetentionUntil,
-		RetentionOwner: e.RetentionOwner,
+		RetentionOwner:       e.RetentionOwner,
+		ReportOpeningTitle:   e.ReportOpeningTitle,
+		ReportOpeningText:    e.ReportOpeningText,
+		ConfidentialityText:  e.ConfidentialityText,
+		ScopeLimitationsText: e.ScopeLimitationsText,
+		TestTypeNotes:        e.TestTypeNotes,
+		ObjectiveText:        e.ObjectiveText,
+		LegalNotesText:       e.LegalNotesText,
+		ContactInfoText:      e.ContactInfoText,
 	}
 	if p.ClientID != nil {
 		in.ClientID = *p.ClientID
@@ -614,6 +667,30 @@ func (p engagementPatch) applyTo(e store.Engagement) store.EngagementInput {
 	}
 	if p.RetentionOwner != nil {
 		in.RetentionOwner = *p.RetentionOwner
+	}
+	if p.ReportOpeningTitle != nil {
+		in.ReportOpeningTitle = *p.ReportOpeningTitle
+	}
+	if p.ReportOpeningText != nil {
+		in.ReportOpeningText = *p.ReportOpeningText
+	}
+	if p.ConfidentialityText != nil {
+		in.ConfidentialityText = *p.ConfidentialityText
+	}
+	if p.ScopeLimitationsText != nil {
+		in.ScopeLimitationsText = *p.ScopeLimitationsText
+	}
+	if p.TestTypeNotes != nil {
+		in.TestTypeNotes = *p.TestTypeNotes
+	}
+	if p.ObjectiveText != nil {
+		in.ObjectiveText = *p.ObjectiveText
+	}
+	if p.LegalNotesText != nil {
+		in.LegalNotesText = *p.LegalNotesText
+	}
+	if p.ContactInfoText != nil {
+		in.ContactInfoText = *p.ContactInfoText
 	}
 	return in
 }

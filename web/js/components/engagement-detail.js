@@ -128,6 +128,14 @@ export class PeartEngagementDetail extends BaseElement {
         report_locale: optional("report_locale"),
         scope_text: /** @type {string} */ (data.get("scope_text") ?? ""),
         methodology_text: /** @type {string} */ (data.get("methodology_text") ?? ""),
+        report_opening_title: /** @type {string} */ (data.get("report_opening_title") ?? ""),
+        report_opening_text: /** @type {string} */ (data.get("report_opening_text") ?? ""),
+        confidentiality_text: /** @type {string} */ (data.get("confidentiality_text") ?? ""),
+        scope_limitations_text: /** @type {string} */ (data.get("scope_limitations_text") ?? ""),
+        test_type_notes: /** @type {string} */ (data.get("test_type_notes") ?? ""),
+        objective_text: /** @type {string} */ (data.get("objective_text") ?? ""),
+        legal_notes_text: /** @type {string} */ (data.get("legal_notes_text") ?? ""),
+        contact_info_text: /** @type {string} */ (data.get("contact_info_text") ?? ""),
       });
       this._editing = false;
     } catch (err) {
@@ -348,6 +356,39 @@ export class PeartEngagementDetail extends BaseElement {
         <div class="peart-field peart-field--wide">
           <label>${this.t("field.methodologyText")}</label>
           <textarea name="methodology_text" .value=${e.methodology_text}></textarea>
+        </div>
+        <h4>${this.t("engagementEdit.reportContentHeading")}</h4>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.reportOpeningTitle")}</label>
+          <input name="report_opening_title" type="text" .value=${e.report_opening_title ?? ""}>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.reportOpeningText")}</label>
+          <textarea name="report_opening_text" .value=${e.report_opening_text ?? ""}></textarea>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.confidentialityText")}</label>
+          <textarea name="confidentiality_text" .value=${e.confidentiality_text ?? ""}></textarea>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.scopeLimitationsText")}</label>
+          <textarea name="scope_limitations_text" .value=${e.scope_limitations_text ?? ""}></textarea>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.testTypeNotes")}</label>
+          <textarea name="test_type_notes" .value=${e.test_type_notes ?? ""}></textarea>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.objectiveText")}</label>
+          <textarea name="objective_text" .value=${e.objective_text ?? ""}></textarea>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.legalNotesText")}</label>
+          <textarea name="legal_notes_text" .value=${e.legal_notes_text ?? ""}></textarea>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label>${this.t("field.contactInfoText")}</label>
+          <textarea name="contact_info_text" .value=${e.contact_info_text ?? ""}></textarea>
         </div>
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
           ${this.t("common.save")}

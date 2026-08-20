@@ -418,8 +418,21 @@ type Engagement struct {
 	MethodologyText string
 	RetentionUntil  *string
 	RetentionOwner  string
-	CreatedAt       string
-	UpdatedAt       string
+
+	// Optional report narrative content (migrations/0011_engagement_report_narrative.sql). Each is
+	// TEXT NOT NULL DEFAULT '' at the schema level, so a writer in internal/report gates a section
+	// on plain truthiness and a report never shows one of these empty.
+	ReportOpeningTitle   string
+	ReportOpeningText    string
+	ConfidentialityText  string
+	ScopeLimitationsText string
+	TestTypeNotes        string
+	ObjectiveText        string
+	LegalNotesText       string
+	ContactInfoText      string
+
+	CreatedAt string
+	UpdatedAt string
 }
 
 // EngagementInput is the subset of Engagement a caller supplies on create or update. It has no
@@ -448,6 +461,15 @@ type EngagementInput struct {
 	MethodologyText string
 	RetentionUntil  *string
 	RetentionOwner  string
+
+	ReportOpeningTitle   string
+	ReportOpeningText    string
+	ConfidentialityText  string
+	ScopeLimitationsText string
+	TestTypeNotes        string
+	ObjectiveText        string
+	LegalNotesText       string
+	ContactInfoText      string
 }
 
 // CreateEngagement inserts a new Engagement, assigning its immutable code server-side in the
@@ -498,19 +520,35 @@ func (s *Store) CreateEngagement(ctx context.Context, in EngagementInput) (Engag
 			MethodologyText: in.MethodologyText,
 			RetentionUntil:  in.RetentionUntil,
 			RetentionOwner:  in.RetentionOwner,
-			CreatedAt:       formatTime(now),
-			UpdatedAt:       formatTime(now),
+
+			ReportOpeningTitle:   in.ReportOpeningTitle,
+			ReportOpeningText:    in.ReportOpeningText,
+			ConfidentialityText:  in.ConfidentialityText,
+			ScopeLimitationsText: in.ScopeLimitationsText,
+			TestTypeNotes:        in.TestTypeNotes,
+			ObjectiveText:        in.ObjectiveText,
+			LegalNotesText:       in.LegalNotesText,
+			ContactInfoText:      in.ContactInfoText,
+
+			CreatedAt: formatTime(now),
+			UpdatedAt: formatTime(now),
 		}
 
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO engagement (
 				id, client_id, code, title, status, lead_user_id, starts_on, ends_on,
 				test_window_start, test_window_end, timezone, report_locale, portal_profile_id,
-				scope_text, methodology_text, retention_until, retention_owner, created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				scope_text, methodology_text, retention_until, retention_owner,
+				report_opening_title, report_opening_text, confidentiality_text, scope_limitations_text,
+				test_type_notes, objective_text, legal_notes_text, contact_info_text,
+				created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			e.ID, e.ClientID, e.Code, e.Title, string(e.Status), e.LeadUserID, e.StartsOn, e.EndsOn,
 			e.TestWindowStart, e.TestWindowEnd, e.Timezone, e.ReportLocale, e.PortalProfileID,
-			e.ScopeText, e.MethodologyText, e.RetentionUntil, e.RetentionOwner, e.CreatedAt, e.UpdatedAt,
+			e.ScopeText, e.MethodologyText, e.RetentionUntil, e.RetentionOwner,
+			e.ReportOpeningTitle, e.ReportOpeningText, e.ConfidentialityText, e.ScopeLimitationsText,
+			e.TestTypeNotes, e.ObjectiveText, e.LegalNotesText, e.ContactInfoText,
+			e.CreatedAt, e.UpdatedAt,
 		)
 		if err != nil {
 			return fmt.Errorf("insert engagement: %w", err)
@@ -743,12 +781,18 @@ func scanEngagement(ctx context.Context, q querier, id string) (Engagement, erro
 	err := q.QueryRowContext(ctx, `
 		SELECT id, client_id, code, title, status, lead_user_id, starts_on, ends_on,
 		       test_window_start, test_window_end, timezone, report_locale, portal_profile_id,
-		       scope_text, methodology_text, retention_until, retention_owner, created_at, updated_at
+		       scope_text, methodology_text, retention_until, retention_owner,
+		       report_opening_title, report_opening_text, confidentiality_text, scope_limitations_text,
+		       test_type_notes, objective_text, legal_notes_text, contact_info_text,
+		       created_at, updated_at
 		FROM engagement WHERE id = ?`, id,
 	).Scan(
 		&e.ID, &e.ClientID, &e.Code, &e.Title, &status, &e.LeadUserID, &e.StartsOn, &e.EndsOn,
 		&e.TestWindowStart, &e.TestWindowEnd, &e.Timezone, &e.ReportLocale, &e.PortalProfileID,
-		&e.ScopeText, &e.MethodologyText, &e.RetentionUntil, &e.RetentionOwner, &e.CreatedAt, &e.UpdatedAt,
+		&e.ScopeText, &e.MethodologyText, &e.RetentionUntil, &e.RetentionOwner,
+		&e.ReportOpeningTitle, &e.ReportOpeningText, &e.ConfidentialityText, &e.ScopeLimitationsText,
+		&e.TestTypeNotes, &e.ObjectiveText, &e.LegalNotesText, &e.ContactInfoText,
+		&e.CreatedAt, &e.UpdatedAt,
 	)
 	if err != nil {
 		return Engagement{}, wrapNotFound(err)
@@ -847,11 +891,17 @@ func (s *Store) UpdateEngagement(ctx context.Context, id string, in EngagementIn
 				client_id = ?, title = ?, status = ?, lead_user_id = ?, starts_on = ?, ends_on = ?,
 				test_window_start = ?, test_window_end = ?, timezone = ?, report_locale = ?,
 				portal_profile_id = ?, scope_text = ?, methodology_text = ?, retention_until = ?,
-				retention_owner = ?, updated_at = ?
+				retention_owner = ?,
+				report_opening_title = ?, report_opening_text = ?, confidentiality_text = ?,
+				scope_limitations_text = ?, test_type_notes = ?, objective_text = ?,
+				legal_notes_text = ?, contact_info_text = ?,
+				updated_at = ?
 			WHERE id = ?`,
 			in.ClientID, in.Title, string(in.Status), in.LeadUserID, in.StartsOn, in.EndsOn,
 			in.TestWindowStart, in.TestWindowEnd, in.Timezone, in.ReportLocale, in.PortalProfileID,
 			in.ScopeText, in.MethodologyText, in.RetentionUntil, in.RetentionOwner,
+			in.ReportOpeningTitle, in.ReportOpeningText, in.ConfidentialityText, in.ScopeLimitationsText,
+			in.TestTypeNotes, in.ObjectiveText, in.LegalNotesText, in.ContactInfoText,
 			formatTime(time.Now().UTC()), id,
 		)
 		if err != nil {

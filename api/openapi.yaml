@@ -2685,6 +2685,16 @@ components:
         methodology_text: { $ref: "#/components/schemas/Markdown" }
         retention_until: { type: [string, "null"], format: date }
         retention_owner: { type: string }
+        report_opening_title:
+          type: string
+          description: Report cover/opening heading, e.g. "Relatório de Pentest em aplicação Web". Empty omits the section.
+        report_opening_text: { $ref: "#/components/schemas/Markdown" }
+        confidentiality_text: { $ref: "#/components/schemas/Markdown" }
+        scope_limitations_text: { $ref: "#/components/schemas/Markdown" }
+        test_type_notes: { $ref: "#/components/schemas/Markdown" }
+        objective_text: { $ref: "#/components/schemas/Markdown" }
+        legal_notes_text: { $ref: "#/components/schemas/Markdown" }
+        contact_info_text: { $ref: "#/components/schemas/Markdown" }
         created_at: { type: string, format: date-time }
 
     EngagementInput:
@@ -2709,6 +2719,14 @@ components:
         methodology_text: { $ref: "#/components/schemas/Markdown" }
         retention_until: { type: string, format: date }
         retention_owner: { type: string }
+        report_opening_title: { type: string }
+        report_opening_text: { $ref: "#/components/schemas/Markdown" }
+        confidentiality_text: { $ref: "#/components/schemas/Markdown" }
+        scope_limitations_text: { $ref: "#/components/schemas/Markdown" }
+        test_type_notes: { $ref: "#/components/schemas/Markdown" }
+        objective_text: { $ref: "#/components/schemas/Markdown" }
+        legal_notes_text: { $ref: "#/components/schemas/Markdown" }
+        contact_info_text: { $ref: "#/components/schemas/Markdown" }
 
     Asset:
       type: object
