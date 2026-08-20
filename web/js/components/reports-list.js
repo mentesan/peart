@@ -66,6 +66,7 @@ export class PeartReportsList extends BaseElement {
     _reports: { state: true },
     _reportsStatus: { state: true },
     _releaseReportId: { state: true },
+    _releaseNotes: { state: true },
     _releaseBusy: { state: true },
     _releaseError: { state: true },
     _actionError: { state: true },
@@ -89,6 +90,7 @@ export class PeartReportsList extends BaseElement {
     this._reports = [];
     this._reportsStatus = "loading";
     this._releaseReportId = "";
+    this._releaseNotes = "";
     this._releaseBusy = false;
     this._releaseError = "";
     this._actionError = "";
@@ -214,6 +216,7 @@ export class PeartReportsList extends BaseElement {
   /** @param {string} reportId */
   async _openReleaseDialog(reportId) {
     this._releaseError = "";
+    this._releaseNotes = "";
     this._releaseReportId = reportId;
     await this.updateComplete;
     /** @type {HTMLDialogElement | null} */
@@ -238,7 +241,7 @@ export class PeartReportsList extends BaseElement {
     this._releaseBusy = true;
     this._releaseError = "";
     try {
-      const released = await api.releaseReport(this._releaseReportId);
+      const released = await api.releaseReport(this._releaseReportId, this._releaseNotes);
       this._reports = this._reports.map((r) => (r.id === released.id ? released : r));
       this._closeReleaseDialog();
     } catch (err) {
@@ -479,6 +482,16 @@ export class PeartReportsList extends BaseElement {
       >
         <h3>${this.t("reportGenerate.releaseButton")}</h3>
         <p class="peart-finding-publish-warning">${this.t("reportGenerate.releaseWarning")}</p>
+        <div class="peart-field peart-field--wide">
+          <label for="release-notes">${this.t("reportGenerate.releaseNotesLabel")}</label>
+          <textarea
+            id="release-notes"
+            .value=${this._releaseNotes}
+            @input=${(/** @type {Event} */ e) => {
+              this._releaseNotes = /** @type {HTMLTextAreaElement} */ (e.target).value;
+            }}
+          ></textarea>
+        </div>
         ${this._releaseError ? html`<p class="peart-finding-lock-conflict">${this._releaseError}</p>` : ""}
         <div class="peart-finding-publish-dialog-actions">
           <button

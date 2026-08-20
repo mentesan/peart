@@ -2310,6 +2310,11 @@ paths:
         Generating is cheap and repeatable; releasing is a decision. Until this route is called the
         artefact does not exist for the client, which is the same principle as finding publication
         in ADR 0006: nothing reaches the client without an explicit act.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReleaseReportInput" }
       responses:
         "200":
           description: Released
@@ -3267,12 +3272,26 @@ components:
           readOnly: true
           description: Null means the client cannot see this artefact. Set by /release.
         released_by: { type: [string, "null"], readOnly: true }
+        release_notes:
+          type: string
+          readOnly: true
+          description: >
+            What the pentester typed at release time, into the version-control table's own row for
+            this version. Empty unless released with a note, never null; mirrors `NOT NULL DEFAULT
+            ''` in the column.
         error:
           type: string
           description: |
             Empty unless status is failed, never null. Optional text in this system is an empty
             string rather than null, so that "empty" and "not informed" are not two different
             things. Mirrors `NOT NULL DEFAULT ''` in the column.
+
+    ReleaseReportInput:
+      type: object
+      properties:
+        release_notes:
+          type: string
+          description: What changed in this version. Optional; the whole request body is optional.
 
     AuditEvent:
       type: object

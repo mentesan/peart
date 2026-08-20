@@ -187,7 +187,7 @@ func TestGeneratedButUnreleasedReportIsInvisibleToPortal(t *testing.T) {
 	); err != nil {
 		t.Fatalf("insert releaser account: %v", err)
 	}
-	if _, err := st.ReleaseGeneratedReport(ctx, engagement.ID, generated.ID, &releasedBy); err != nil {
+	if _, err := st.ReleaseGeneratedReport(ctx, engagement.ID, generated.ID, &releasedBy, ""); err != nil {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 

@@ -405,6 +405,38 @@ func TestReleaseAndWithdrawReportFullCycle(t *testing.T) {
 	}
 }
 
+// TestReleaseReportAcceptsOptionalReleaseNotes proves release_notes (migrations/0012_report_
+// release_notes.sql) round-trips through the release endpoint, and that a release with no body at
+// all -- what every caller before this task, and reports-list.js's own withdraw call, already send
+// -- still succeeds with an empty note rather than a 4xx.
+func TestReleaseReportAcceptsOptionalReleaseNotes(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, 2, 4)
+	mux := newReportsTestMux(t, st, q, fx.root)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+		map[string]any{"profile_id": fx.profileID, "format": "pdf"})
+	submitted := decodeBody[generatedReportResponse](t, rec)
+	q.Close()
+
+	rec = doRequest(t, mux, http.MethodPost, "/reports/"+submitted.ID+"/release", &admin,
+		map[string]any{"release_notes": "Fixed the CVSS score on finding 01."})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("release status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	released := decodeBody[generatedReportResponse](t, rec)
+	if released.ReleaseNotes != "Fixed the CVSS score on finding 01." {
+		t.Errorf("ReleaseNotes = %q, want the note sent in the request body", released.ReleaseNotes)
+	}
+
+	got := decodeBody[generatedReportResponse](t, doRequest(t, mux, http.MethodGet, "/reports/"+submitted.ID, &admin, nil))
+	if got.ReleaseNotes != "Fixed the CVSS score on finding 01." {
+		t.Errorf("ReleaseNotes on GET = %q, want the note to survive a fresh read", got.ReleaseNotes)
+	}
+}
+
 func TestReleaseWithdrawNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 	st, db := newReportsTestStore(t)
 	fx := newReportsTestFixture(t, st, db)

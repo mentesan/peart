@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 
@@ -55,6 +56,7 @@ type generatedReportResponse struct {
 	GeneratedAt  string   `json:"generated_at"`
 	ReleasedAt   *string  `json:"released_at"`
 	ReleasedBy   *string  `json:"released_by"`
+	ReleaseNotes string   `json:"release_notes"`
 	Error        string   `json:"error"`
 }
 
@@ -71,7 +73,7 @@ func newGeneratedReportResponse(ctx context.Context, st *store.Store, r store.Ge
 		Format: string(r.Format), Locale: r.Locale, Status: string(r.Status),
 		SizeBytes: r.SizeBytes, SHA256: r.SHA256, RevisionIDs: revisionIDs,
 		GeneratedBy: r.GeneratedBy, GeneratedAt: r.GeneratedAt,
-		ReleasedAt: r.ReleasedAt, ReleasedBy: r.ReleasedBy, Error: r.Error,
+		ReleasedAt: r.ReleasedAt, ReleasedBy: r.ReleasedBy, ReleaseNotes: r.ReleaseNotes, Error: r.Error,
 	}
 }
 
@@ -233,6 +235,13 @@ func downloadReportHandler(st *store.Store, reportRoot string) http.HandlerFunc 
 	}
 }
 
+// releaseReportBody is api/openapi.yaml's ReleaseReportInput, decoded for release. The whole body is
+// optional -- release_notes is the only field it could ever carry, and a caller with nothing to say
+// about this version skips the body entirely rather than send an empty JSON object.
+type releaseReportBody struct {
+	ReleaseNotes string `json:"release_notes"`
+}
+
 // releaseReportHandler backs POST /reports/{reportId}/release: docs/prd.md section 12.1, "gerar não
 // é entregar." A report not yet ready gets the 409 api/openapi.yaml declares for this route.
 func releaseReportHandler(st *store.Store) http.HandlerFunc {
@@ -250,8 +259,14 @@ func releaseReportHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
+		var body releaseReportBody
+		if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
 		userID := actor.UserID
-		result, err := st.ReleaseGeneratedReport(r.Context(), engagementID, reportID, &userID)
+		result, err := st.ReleaseGeneratedReport(r.Context(), engagementID, reportID, &userID, body.ReleaseNotes)
 		if err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return

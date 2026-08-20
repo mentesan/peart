@@ -179,7 +179,7 @@ func TestLoadInputReadsRemediationDueOnLive(t *testing.T) {
 		t.Fatalf("FinalizeGeneratedReport: %v", err)
 	}
 	releaser := mustInsertRawReleaser(t, db)
-	if _, err := st.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser); err != nil {
+	if _, err := st.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 

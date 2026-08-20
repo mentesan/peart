@@ -36,6 +36,11 @@ type GeneratedReport struct {
 	GeneratedAt  string
 	ReleasedAt   *string
 	ReleasedBy   *string
+	// ReleaseNotes is the only free-text part of the automatic version-control table
+	// (migrations/0012_report_release_notes.sql): what the pentester typed when releasing this
+	// version, everything else in a version-history row (date, version number, author) derived from
+	// other columns. Empty for a report never released, or released before this column existed.
+	ReleaseNotes string
 }
 
 // CreateGeneratedReport inserts a new pending row, scoped to engagementID: the moment a generation
@@ -164,7 +169,8 @@ func (s *Store) GetGeneratedReportContent(
 func (s *Store) ListGeneratedReports(ctx context.Context, engagementID string) ([]GeneratedReport, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, engagement_id, profile_id, profile_name, format, locale, status, error,
-		       storage_path, size_bytes, sha256, enc_scheme, generated_by, generated_at, released_at, released_by
+		       storage_path, size_bytes, sha256, enc_scheme, generated_by, generated_at, released_at, released_by,
+		       release_notes
 		FROM generated_report WHERE engagement_id = ?
 		ORDER BY generated_at DESC, id DESC`, engagementID,
 	)
@@ -180,6 +186,7 @@ func (s *Store) ListGeneratedReports(ctx context.Context, engagementID string) (
 		if err := rows.Scan(
 			&r.ID, &r.EngagementID, &r.ProfileID, &r.ProfileName, &format, &r.Locale, &status, &r.Error,
 			&r.StoragePath, &r.SizeBytes, &r.SHA256, &r.EncScheme, &r.GeneratedBy, &r.GeneratedAt, &r.ReleasedAt, &r.ReleasedBy,
+			&r.ReleaseNotes,
 		); err != nil {
 			return nil, fmt.Errorf("store: list generated reports of engagement %s: %w", engagementID, err)
 		}
@@ -197,11 +204,13 @@ func scanGeneratedReport(ctx context.Context, q querier, engagementID, reportID 
 	var format, status string
 	err := q.QueryRowContext(ctx, `
 		SELECT id, engagement_id, profile_id, profile_name, format, locale, status, error,
-		       storage_path, size_bytes, sha256, enc_scheme, generated_by, generated_at, released_at, released_by
+		       storage_path, size_bytes, sha256, enc_scheme, generated_by, generated_at, released_at, released_by,
+		       release_notes
 		FROM generated_report WHERE id = ? AND engagement_id = ?`, reportID, engagementID,
 	).Scan(
 		&r.ID, &r.EngagementID, &r.ProfileID, &r.ProfileName, &format, &r.Locale, &status, &r.Error,
 		&r.StoragePath, &r.SizeBytes, &r.SHA256, &r.EncScheme, &r.GeneratedBy, &r.GeneratedAt, &r.ReleasedAt, &r.ReleasedBy,
+		&r.ReleaseNotes,
 	)
 	if err != nil {
 		return GeneratedReport{}, wrapNotFound(err)
@@ -357,7 +366,9 @@ var ErrReportFormatNotReleasable = errors.New("store: report format is not relea
 // column existed): computing a date from nothing would invent a number nobody chose, and the finding
 // stays reachable to fix later, the same "known, accepted gap" CLAUDE.md already asks
 // FindingInput.CVSSVector and .CVSSScore's own doc comment to name rather than paper over.
-func (s *Store) ReleaseGeneratedReport(ctx context.Context, engagementID, reportID string, releasedBy *string) (GeneratedReport, error) {
+func (s *Store) ReleaseGeneratedReport(
+	ctx context.Context, engagementID, reportID string, releasedBy *string, releaseNotes string,
+) (GeneratedReport, error) {
 	var result GeneratedReport
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		r, err := scanGeneratedReport(ctx, tx, engagementID, reportID)
@@ -373,7 +384,8 @@ func (s *Store) ReleaseGeneratedReport(ctx context.Context, engagementID, report
 
 		now := formatTime(time.Now().UTC())
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE generated_report SET released_at = ?, released_by = ? WHERE id = ?`, now, releasedBy, reportID,
+			`UPDATE generated_report SET released_at = ?, released_by = ?, release_notes = ? WHERE id = ?`,
+			now, releasedBy, releaseNotes, reportID,
 		); err != nil {
 			return fmt.Errorf("release generated_report %s: %w", reportID, err)
 		}

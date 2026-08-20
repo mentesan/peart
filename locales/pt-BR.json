@@ -477,6 +477,7 @@
   "reportGenerate.releaseButton": "Liberar",
   "reportGenerate.releaseConfirm": "Liberar",
   "reportGenerate.releaseError": "Não foi possível liberar o relatório.",
+  "reportGenerate.releaseNotesLabel": "O que mudou nesta versão? (opcional)",
   "reportGenerate.releaseWarning": "Depois de liberado, o cliente passa a ver e baixar este relatório no portal.",
   "reportGenerate.releasing": "Liberando...",
   "reportGenerate.reportsEmpty": "Nenhum relatório gerado ainda.",

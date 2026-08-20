@@ -507,7 +507,7 @@ func TestGetFindingAndListFindingsReadRemediationDueOnLive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
-	if _, err := st.ReleaseGeneratedReport(context.Background(), e.ID, report.ID, &releaser); err != nil {
+	if _, err := st.ReleaseGeneratedReport(context.Background(), e.ID, report.ID, &releaser, ""); err != nil {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 

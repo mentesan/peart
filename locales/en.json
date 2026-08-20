@@ -477,6 +477,7 @@
   "reportGenerate.releaseButton": "Release",
   "reportGenerate.releaseConfirm": "Release",
   "reportGenerate.releaseError": "Could not release the report.",
+  "reportGenerate.releaseNotesLabel": "What changed in this version? (optional)",
   "reportGenerate.releaseWarning": "Once released, the client can see and download this report from the portal.",
   "reportGenerate.releasing": "Releasing...",
   "reportGenerate.reportsEmpty": "No report generated yet.",

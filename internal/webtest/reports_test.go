@@ -122,6 +122,7 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 		chromedp.Click(".peart-reports-table .peart-button--secondary", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-report-release-dialog[open]", chromedp.ByQuery),
 		chromedp.Text(".peart-report-release-dialog .peart-finding-publish-warning", &warningText, chromedp.ByQuery),
+		chromedp.SendKeys("#release-notes", "Fixed the CVSS score on finding 01.", chromedp.ByQuery),
 		chromedp.Click(".peart-report-release-dialog .peart-finding-publish-dialog-actions .peart-button--primary", chromedp.ByQuery),
 		chromedp.WaitNotPresent(".peart-report-release-dialog[open]", chromedp.ByQuery),
 		chromedp.Poll(
@@ -140,6 +141,9 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 	}
 	if released.ReleasedAt == nil {
 		t.Error("ReleasedAt = nil after releasing through the dialog, want it set")
+	}
+	if released.ReleaseNotes != "Fixed the CVSS score on finding 01." {
+		t.Errorf("ReleaseNotes = %q, want the text typed into the dialog's own textarea", released.ReleaseNotes)
 	}
 
 	if err := chromedp.Run(browserCtx,

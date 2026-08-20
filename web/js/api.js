@@ -815,6 +815,7 @@ export async function collectAllPages(pager) {
  * @property {string} generated_at
  * @property {?string} released_at Null means the client cannot see this artefact. Set by releaseReport.
  * @property {?string} released_by
+ * @property {string} release_notes What the pentester typed at release time. Empty unless set, never null.
  * @property {string} error Empty unless status is failed, never null.
  */
 
@@ -1736,10 +1737,11 @@ export function getGeneratedReport(reportId) {
 /**
  * Generating is cheap and repeatable; releasing is a decision. Until this succeeds the artefact
  * does not exist for the client (the same principle as finding publication, ADR 0006).
- * @param {string} reportId @returns {Promise<GeneratedReport>}
+ * @param {string} reportId @param {string} [releaseNotes] What changed in this version, optional.
+ * @returns {Promise<GeneratedReport>}
  */
-export function releaseReport(reportId) {
-  return request("POST", `/reports/${seg(reportId)}/release`);
+export function releaseReport(reportId, releaseNotes) {
+  return request("POST", `/reports/${seg(reportId)}/release`, { body: { release_notes: releaseNotes ?? "" } });
 }
 
 /**

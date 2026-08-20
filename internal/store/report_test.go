@@ -343,7 +343,7 @@ func TestReleaseGeneratedReportRequiresReady(t *testing.T) {
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
 
-	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser); !errors.Is(err, ErrReportNotReady) {
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); !errors.Is(err, ErrReportNotReady) {
 		t.Errorf("ReleaseGeneratedReport on a pending report = %v, want ErrReportNotReady", err)
 	}
 
@@ -351,7 +351,7 @@ func TestReleaseGeneratedReportRequiresReady(t *testing.T) {
 		t.Fatalf("FinalizeGeneratedReport: %v", err)
 	}
 
-	got, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser)
+	got, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, "")
 	if err != nil {
 		t.Fatalf("ReleaseGeneratedReport on a ready report: %v", err)
 	}
@@ -383,8 +383,58 @@ func TestReleaseGeneratedReportRefusesKitFormat(t *testing.T) {
 
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
-	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser); !errors.Is(err, ErrReportFormatNotReleasable) {
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); !errors.Is(err, ErrReportFormatNotReleasable) {
 		t.Errorf("ReleaseGeneratedReport on a ready kit report = %v, want ErrReportFormatNotReleasable", err)
+	}
+}
+
+// TestReleaseGeneratedReportStoresReleaseNotes is the version-control table's own required proof
+// (migrations/0012_report_release_notes.sql): the free-text note a pentester types when releasing a
+// version round-trips through GetGeneratedReport, and an empty note (the common case, nothing to
+// say) stores and reads back as empty rather than some placeholder.
+func TestReleaseGeneratedReportStoresReleaseNotes(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+
+	r1, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r1.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	got, err := s.ReleaseGeneratedReport(ctx, e.ID, r1.ID, &releaser, "Fixed the CVSS score on finding 01.")
+	if err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+	if got.ReleaseNotes != "Fixed the CVSS score on finding 01." {
+		t.Errorf("ReleaseNotes = %q, want the note passed in", got.ReleaseNotes)
+	}
+	reread, err := s.GetGeneratedReport(ctx, e.ID, r1.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport: %v", err)
+	}
+	if reread.ReleaseNotes != "Fixed the CVSS score on finding 01." {
+		t.Errorf("GetGeneratedReport ReleaseNotes = %q, want the note to survive a fresh read", reread.ReleaseNotes)
+	}
+
+	r2, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r2.ID, []byte("x"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	got2, err := s.ReleaseGeneratedReport(ctx, e.ID, r2.ID, &releaser, "")
+	if err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+	if got2.ReleaseNotes != "" {
+		t.Errorf("ReleaseNotes = %q, want empty when nothing was typed", got2.ReleaseNotes)
 	}
 }
 
@@ -402,7 +452,7 @@ func TestWithdrawGeneratedReportClearsReleaseAndIsIdempotent(t *testing.T) {
 	}
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
-	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser); err != nil {
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 
@@ -439,7 +489,7 @@ func TestReleaseOrWithdrawScopedToEngagement(t *testing.T) {
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
 
-	if _, err := s.ReleaseGeneratedReport(ctx, e2.ID, r.ID, &releaser); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ReleaseGeneratedReport(ctx, e2.ID, r.ID, &releaser, ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("ReleaseGeneratedReport from a different engagement = %v, want ErrNotFound", err)
 	}
 	if _, err := s.WithdrawGeneratedReport(ctx, e2.ID, r.ID); !errors.Is(err, ErrNotFound) {
@@ -477,7 +527,7 @@ func TestReleaseGeneratedReportFixesRemediationDueOnAtFirstRelease(t *testing.T)
 
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
-	released, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser)
+	released, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, "")
 	if err != nil {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
@@ -529,7 +579,7 @@ func TestReleaseGeneratedReportNeverMovesAnAlreadyFixedDate(t *testing.T) {
 	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r1.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
 		t.Fatalf("FinalizeGeneratedReport (first): %v", err)
 	}
-	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r1.ID, &releaser); err != nil {
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r1.ID, &releaser, ""); err != nil {
 		t.Fatalf("ReleaseGeneratedReport (first): %v", err)
 	}
 	firstFixed, err := s.GetFinding(ctx, e.ID, f.ID)
@@ -547,7 +597,7 @@ func TestReleaseGeneratedReportNeverMovesAnAlreadyFixedDate(t *testing.T) {
 	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r2.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
 		t.Fatalf("FinalizeGeneratedReport (second): %v", err)
 	}
-	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r2.ID, &releaser); err != nil {
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r2.ID, &releaser, ""); err != nil {
 		t.Fatalf("ReleaseGeneratedReport (second): %v", err)
 	}
 
@@ -584,7 +634,7 @@ func TestWithdrawGeneratedReportDoesNotRevertRemediationDueOn(t *testing.T) {
 	}
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
-	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser); err != nil {
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 	fixed, err := s.GetFinding(ctx, e.ID, f.ID)
