@@ -485,6 +485,28 @@
   min-width: 0;
 }
 
+/* engagement-detail.js's own "Report content" section: the same two-independent-columns shape as
+   .peart-primary-fields-flex/.peart-primary-col above (reported directly, elsewhere: a shared-row
+   grid hides dead space when the two columns' own content heights differ, which several
+   independent narrative textareas of unrelated lengths absolutely do), but not that same class pair
+   -- .peart-primary-col's own gap: var(--space-1) is tuned for a single title-plus-textarea pair,
+   not five independently labelled fields stacked in one column, which reads as cramped at that
+   spacing. A second, identically-shaped pair with .peart-field's own usual --space-4 rhythm between
+   fields instead, rather than repurposing a class whose existing caller (finding-create.js,
+   finding-editor.js) still needs its own tighter value unchanged. */
+.peart-narrative-fields-flex {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.peart-narrative-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .peart-primary-fields-flex .peart-primary-techdesc {
   flex: 1 1 auto;
   display: flex;
@@ -848,6 +870,18 @@
 }
 
 .peart-admin-create-form .peart-field--wide {
+  flex-basis: 100%;
+}
+
+/* engagement-detail.js's own edit form mixes short fields (Title through Report locale, meant to
+   pack several per row like any other .peart-admin-create-form) with a heading and a two-column
+   section of textareas (.peart-primary-fields-flex below) that must each claim their own row
+   instead of becoming a flex item sized to their own content -- the same job .peart-field--wide
+   does for a single field, generalised to any heading and to .peart-form-section, a plain marker
+   class with no layout of its own besides this. */
+.peart-admin-create-form h3,
+.peart-admin-create-form h4,
+.peart-admin-create-form .peart-form-section {
   flex-basis: 100%;
 }
 
@@ -1588,4 +1622,33 @@
   object-fit: contain;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
+}
+
+/* Reported directly: the cover image block, the header image block and the header-side picker each
+   sat on their own full-width row, one below the other, three times the vertical space the same
+   information needs side by side. Shared by PeartInstallationSettings and engagement-detail.js's
+   own per-engagement override section (Parts C1/C2) -- one class, not a copy hand-tuned per screen,
+   since both show exactly the same three things in the same order. Flex, not grid: the two image
+   blocks and the position field have no reason to share a row height, and .peart-field's own
+   flex: 0 0 auto keeps the position picker at its own natural width on the right rather than
+   stretching to match the image blocks' own share of the row. */
+.peart-report-images-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+.peart-report-images-row .peart-report-image-block {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.peart-report-images-row .peart-report-image-block h3,
+.peart-report-images-row .peart-report-image-block h4 {
+  margin-top: 0;
+}
+
+.peart-report-images-row .peart-field {
+  flex: 0 0 auto;
 }

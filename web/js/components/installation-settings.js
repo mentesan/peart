@@ -144,53 +144,59 @@ export class PeartInstallationSettings extends BaseElement {
     return html`
       <h2>${this.t("installationSettings.heading")}</h2>
 
-      <h3>${this.t("installationSettings.coverImageHeading")}</h3>
-      <p>${this.t("installationSettings.coverImageHint")}</p>
-      ${this._coverError ? html`<p class="peart-setup-error">${this._coverError}</p>` : ""}
-      <div class="installation-settings-image">
-        ${s.has_cover_image
-          ? html`<img class="installation-settings-preview" src="${api.coverImageURL()}?v=${this._coverBust}" alt="">`
-          : ""}
-        <input id="cover-image-upload" type="file" accept="image/*" hidden @change=${this._uploadCover}>
-        <label class="peart-button peart-button--secondary" for="cover-image-upload">
-          ${this.t("installationSettings.uploadButton")}
-        </label>
-        ${s.has_cover_image
-          ? html`
-              <button class="peart-button peart-button--secondary" type="button" @click=${this._removeCover}>
-                ${this.t("installationSettings.removeButton")}
-              </button>
-            `
-          : ""}
-      </div>
+      <div class="peart-report-images-row">
+        <div class="peart-report-image-block">
+          <h3>${this.t("installationSettings.coverImageHeading")}</h3>
+          <p>${this.t("installationSettings.coverImageHint")}</p>
+          ${this._coverError ? html`<p class="peart-setup-error">${this._coverError}</p>` : ""}
+          <div class="installation-settings-image">
+            ${s.has_cover_image
+              ? html`<img class="installation-settings-preview" src="${api.coverImageURL()}?v=${this._coverBust}" alt="">`
+              : ""}
+            <input id="cover-image-upload" type="file" accept="image/*" hidden @change=${this._uploadCover}>
+            <label class="peart-button peart-button--secondary" for="cover-image-upload">
+              ${this.t("installationSettings.uploadButton")}
+            </label>
+            ${s.has_cover_image
+              ? html`
+                  <button class="peart-button peart-button--secondary" type="button" @click=${this._removeCover}>
+                    ${this.t("installationSettings.removeButton")}
+                  </button>
+                `
+              : ""}
+          </div>
+        </div>
 
-      <h3>${this.t("installationSettings.headerImageHeading")}</h3>
-      <p>${this.t("installationSettings.headerImageHint")}</p>
-      ${this._headerError ? html`<p class="peart-setup-error">${this._headerError}</p>` : ""}
-      <div class="installation-settings-image">
-        ${s.has_header_image
-          ? html`<img class="installation-settings-preview" src="${api.headerImageURL()}?v=${this._headerBust}" alt="">`
-          : ""}
-        <input id="header-image-upload" type="file" accept="image/*" hidden @change=${this._uploadHeader}>
-        <label class="peart-button peart-button--secondary" for="header-image-upload">
-          ${this.t("installationSettings.uploadButton")}
-        </label>
-        ${s.has_header_image
-          ? html`
-              <button class="peart-button peart-button--secondary" type="button" @click=${this._removeHeader}>
-                ${this.t("installationSettings.removeButton")}
-              </button>
-            `
-          : ""}
-      </div>
+        <div class="peart-report-image-block">
+          <h3>${this.t("installationSettings.headerImageHeading")}</h3>
+          <p>${this.t("installationSettings.headerImageHint")}</p>
+          ${this._headerError ? html`<p class="peart-setup-error">${this._headerError}</p>` : ""}
+          <div class="installation-settings-image">
+            ${s.has_header_image
+              ? html`<img class="installation-settings-preview" src="${api.headerImageURL()}?v=${this._headerBust}" alt="">`
+              : ""}
+            <input id="header-image-upload" type="file" accept="image/*" hidden @change=${this._uploadHeader}>
+            <label class="peart-button peart-button--secondary" for="header-image-upload">
+              ${this.t("installationSettings.uploadButton")}
+            </label>
+            ${s.has_header_image
+              ? html`
+                  <button class="peart-button peart-button--secondary" type="button" @click=${this._removeHeader}>
+                    ${this.t("installationSettings.removeButton")}
+                  </button>
+                `
+              : ""}
+          </div>
+        </div>
 
-      ${this._positionError ? html`<p class="peart-setup-error">${this._positionError}</p>` : ""}
-      <div class="peart-field">
-        <label for="header-image-position">${this.t("installationSettings.headerPositionLabel")}</label>
-        <select id="header-image-position" ?disabled=${this._positionSaving} @change=${this._changePosition}>
-          <option value="left" ?selected=${s.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
-          <option value="right" ?selected=${s.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
-        </select>
+        <div class="peart-field">
+          <label for="header-image-position">${this.t("installationSettings.headerPositionLabel")}</label>
+          <select id="header-image-position" ?disabled=${this._positionSaving} @change=${this._changePosition}>
+            <option value="left" ?selected=${s.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
+            <option value="right" ?selected=${s.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
+          </select>
+          ${this._positionError ? html`<p class="peart-setup-error">${this._positionError}</p>` : ""}
+        </div>
       </div>
     `;
   }

@@ -394,8 +394,8 @@ export class PeartEngagementDetail extends BaseElement {
     const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
     const statuses = engagementStatusLabels();
     return html`
-      <form @submit=${this._submitEdit}>
-        ${this._saveError ? html`<p class="peart-setup-error">${this._saveError}</p>` : ""}
+      <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitEdit}>
+        ${this._saveError ? html`<p class="peart-setup-error peart-field--wide">${this._saveError}</p>` : ""}
         <div class="peart-field">
           <label>${this.t("field.title")}</label>
           <input name="title" type="text" required .value=${e.title}>
@@ -432,56 +432,70 @@ export class PeartEngagementDetail extends BaseElement {
           <label>${this.t("field.reportLocale")}</label>
           <input name="report_locale" type="text" .value=${e.report_locale}>
         </div>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.scopeText")}</label>
-          <textarea name="scope_text" .value=${e.scope_text}></textarea>
-        </div>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.methodologyText")}</label>
-          <textarea name="methodology_text" .value=${e.methodology_text}></textarea>
-        </div>
+
         <h4>${this.t("engagementEdit.reportContentHeading")}</h4>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.reportOpeningTitle")}</label>
-          <input name="report_opening_title" type="text" .value=${e.report_opening_title ?? ""}>
+        <div class="peart-form-section peart-narrative-fields-flex">
+          <div class="peart-narrative-col">
+            <div class="peart-field">
+              <label>${this.t("field.scopeText")}</label>
+              <textarea name="scope_text" .value=${e.scope_text}></textarea>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.methodologyText")}</label>
+              <textarea name="methodology_text" .value=${e.methodology_text}></textarea>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.reportOpeningTitle")}</label>
+              <input name="report_opening_title" type="text" .value=${e.report_opening_title ?? ""}>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.reportOpeningText")}</label>
+              <textarea name="report_opening_text" .value=${e.report_opening_text ?? ""}></textarea>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.confidentialityText")}</label>
+              <textarea name="confidentiality_text" .value=${e.confidentiality_text ?? ""}></textarea>
+            </div>
+          </div>
+          <div class="peart-narrative-col">
+            <div class="peart-field">
+              <label>${this.t("field.scopeLimitationsText")}</label>
+              <textarea name="scope_limitations_text" .value=${e.scope_limitations_text ?? ""}></textarea>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.testTypeNotes")}</label>
+              <textarea name="test_type_notes" .value=${e.test_type_notes ?? ""}></textarea>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.objectiveText")}</label>
+              <textarea name="objective_text" .value=${e.objective_text ?? ""}></textarea>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.legalNotesText")}</label>
+              <textarea name="legal_notes_text" .value=${e.legal_notes_text ?? ""}></textarea>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.contactInfoText")}</label>
+              <textarea name="contact_info_text" .value=${e.contact_info_text ?? ""}></textarea>
+            </div>
+          </div>
         </div>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.reportOpeningText")}</label>
-          <textarea name="report_opening_text" .value=${e.report_opening_text ?? ""}></textarea>
+
+        <div class="peart-field peart-field--auto">
+          <label>&nbsp;</label>
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
+            ${this.t("common.save")}
+          </button>
         </div>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.confidentialityText")}</label>
-          <textarea name="confidentiality_text" .value=${e.confidentiality_text ?? ""}></textarea>
+        <div class="peart-field peart-field--auto">
+          <label>&nbsp;</label>
+          <button
+            class="peart-button peart-button--secondary" type="button"
+            @click=${() => { this._editing = false; }}
+          >
+            ${this.t("common.dismiss")}
+          </button>
         </div>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.scopeLimitationsText")}</label>
-          <textarea name="scope_limitations_text" .value=${e.scope_limitations_text ?? ""}></textarea>
-        </div>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.testTypeNotes")}</label>
-          <textarea name="test_type_notes" .value=${e.test_type_notes ?? ""}></textarea>
-        </div>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.objectiveText")}</label>
-          <textarea name="objective_text" .value=${e.objective_text ?? ""}></textarea>
-        </div>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.legalNotesText")}</label>
-          <textarea name="legal_notes_text" .value=${e.legal_notes_text ?? ""}></textarea>
-        </div>
-        <div class="peart-field peart-field--wide">
-          <label>${this.t("field.contactInfoText")}</label>
-          <textarea name="contact_info_text" .value=${e.contact_info_text ?? ""}></textarea>
-        </div>
-        <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
-          ${this.t("common.save")}
-        </button>
-        <button
-          class="peart-button peart-button--secondary" type="button"
-          @click=${() => { this._editing = false; }}
-        >
-          ${this.t("common.dismiss")}
-        </button>
       </form>
     `;
   }
@@ -498,55 +512,61 @@ export class PeartEngagementDetail extends BaseElement {
     return html`
       <p>${this.t("engagementEdit.reportImagesHint")}</p>
 
-      <h4>${this.t("installationSettings.coverImageHeading")}</h4>
-      ${this._coverError ? html`<p class="peart-setup-error">${this._coverError}</p>` : ""}
-      <div class="installation-settings-image">
-        ${e.has_cover_image
-          ? html`<img class="installation-settings-preview" src="${api.engagementCoverImageURL(this._engagementId)}?v=${this._coverBust}" alt="">`
-          : ""}
-        <input id="engagement-cover-image-upload" type="file" accept="image/*" hidden @change=${this._uploadCoverImage}>
-        <label class="peart-button peart-button--secondary" for="engagement-cover-image-upload">
-          ${this.t("installationSettings.uploadButton")}
-        </label>
-        ${e.has_cover_image
-          ? html`
-              <button class="peart-button peart-button--secondary" type="button" @click=${this._removeCoverImage}>
-                ${this.t("installationSettings.removeButton")}
-              </button>
-            `
-          : ""}
-      </div>
+      <div class="peart-report-images-row">
+        <div class="peart-report-image-block">
+          <h4>${this.t("installationSettings.coverImageHeading")}</h4>
+          ${this._coverError ? html`<p class="peart-setup-error">${this._coverError}</p>` : ""}
+          <div class="installation-settings-image">
+            ${e.has_cover_image
+              ? html`<img class="installation-settings-preview" src="${api.engagementCoverImageURL(this._engagementId)}?v=${this._coverBust}" alt="">`
+              : ""}
+            <input id="engagement-cover-image-upload" type="file" accept="image/*" hidden @change=${this._uploadCoverImage}>
+            <label class="peart-button peart-button--secondary" for="engagement-cover-image-upload">
+              ${this.t("installationSettings.uploadButton")}
+            </label>
+            ${e.has_cover_image
+              ? html`
+                  <button class="peart-button peart-button--secondary" type="button" @click=${this._removeCoverImage}>
+                    ${this.t("installationSettings.removeButton")}
+                  </button>
+                `
+              : ""}
+          </div>
+        </div>
 
-      <h4>${this.t("installationSettings.headerImageHeading")}</h4>
-      ${this._headerError ? html`<p class="peart-setup-error">${this._headerError}</p>` : ""}
-      <div class="installation-settings-image">
-        ${e.has_header_image
-          ? html`<img class="installation-settings-preview" src="${api.engagementHeaderImageURL(this._engagementId)}?v=${this._headerBust}" alt="">`
-          : ""}
-        <input id="engagement-header-image-upload" type="file" accept="image/*" hidden @change=${this._uploadHeaderImage}>
-        <label class="peart-button peart-button--secondary" for="engagement-header-image-upload">
-          ${this.t("installationSettings.uploadButton")}
-        </label>
-        ${e.has_header_image
-          ? html`
-              <button class="peart-button peart-button--secondary" type="button" @click=${this._removeHeaderImage}>
-                ${this.t("installationSettings.removeButton")}
-              </button>
-            `
-          : ""}
-      </div>
+        <div class="peart-report-image-block">
+          <h4>${this.t("installationSettings.headerImageHeading")}</h4>
+          ${this._headerError ? html`<p class="peart-setup-error">${this._headerError}</p>` : ""}
+          <div class="installation-settings-image">
+            ${e.has_header_image
+              ? html`<img class="installation-settings-preview" src="${api.engagementHeaderImageURL(this._engagementId)}?v=${this._headerBust}" alt="">`
+              : ""}
+            <input id="engagement-header-image-upload" type="file" accept="image/*" hidden @change=${this._uploadHeaderImage}>
+            <label class="peart-button peart-button--secondary" for="engagement-header-image-upload">
+              ${this.t("installationSettings.uploadButton")}
+            </label>
+            ${e.has_header_image
+              ? html`
+                  <button class="peart-button peart-button--secondary" type="button" @click=${this._removeHeaderImage}>
+                    ${this.t("installationSettings.removeButton")}
+                  </button>
+                `
+              : ""}
+          </div>
+        </div>
 
-      ${this._positionError ? html`<p class="peart-setup-error">${this._positionError}</p>` : ""}
-      <div class="peart-field">
-        <label for="engagement-header-image-position">${this.t("installationSettings.headerPositionLabel")}</label>
-        <select
-          id="engagement-header-image-position" ?disabled=${this._positionSaving}
-          @change=${this._changeHeaderPosition}
-        >
-          <option value="" ?selected=${e.header_image_position === null}>${this.t("engagementEdit.headerPositionInherit")}</option>
-          <option value="left" ?selected=${e.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
-          <option value="right" ?selected=${e.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
-        </select>
+        <div class="peart-field">
+          <label for="engagement-header-image-position">${this.t("installationSettings.headerPositionLabel")}</label>
+          <select
+            id="engagement-header-image-position" ?disabled=${this._positionSaving}
+            @change=${this._changeHeaderPosition}
+          >
+            <option value="" ?selected=${e.header_image_position === null}>${this.t("engagementEdit.headerPositionInherit")}</option>
+            <option value="left" ?selected=${e.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
+            <option value="right" ?selected=${e.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
+          </select>
+          ${this._positionError ? html`<p class="peart-setup-error">${this._positionError}</p>` : ""}
+        </div>
       </div>
     `;
   }
