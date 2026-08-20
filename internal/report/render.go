@@ -30,11 +30,15 @@ const sidecarMinVersion = "68.0"
 // sidecar. ID is the id an "evidence:<id>" Markdown image reference names, exactly as
 // EvidencePaths documents. MIME must be image/png or image/jpeg, the only two formats
 // evidence.Ingest and evidence.Render (rendition flattening) ever produce; Render refuses anything
-// else rather than guess a file extension for it.
+// else rather than guess a file extension for it. Caption is the evidence item's own caption
+// (store.Evidence.Caption); stageAssets never reads it, but loader.go's own loadFindingAssets
+// carries it through here rather than a second query, on its way into the lighter FindingImage
+// (model.go) a finding's own automatic evidence gallery actually renders from.
 type Asset struct {
-	ID   string
-	MIME string
-	Data []byte
+	ID      string
+	MIME    string
+	Data    []byte
+	Caption string
 }
 
 // Client renders a Document into a PDF by driving the peart-render sidecar described in ADR 0005

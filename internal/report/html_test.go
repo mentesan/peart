@@ -276,6 +276,54 @@ func TestGenerateHTMLCVSSShowsOnlyTheScore(t *testing.T) {
 	}
 }
 
+// TestGenerateHTMLEmbedsFindingImagesAutomatically is FindingDetail.Images's own required proof:
+// reported directly, evidence attached to a finding never appeared in a generated report by itself
+// -- only a manually typed evidence:<id> reference inside a content field did. A finding's own
+// Images list now renders automatically, no reference typed anywhere in its text fields. Also
+// proves the "no reference typed" half explicitly: ExecutiveSummary here carries no evidence: text
+// at all, only Images does the work.
+func TestGenerateHTMLEmbedsFindingImagesAutomatically(t *testing.T) {
+	doc := documentWithFinding(FindingDetail{
+		MatrixRow:        MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+		ExecutiveSummary: "No evidence reference typed here at all.",
+		Images: []FindingImage{
+			{ID: "evid-1", Caption: "Login form before the payload"},
+			{ID: "evid-2"},
+		},
+	})
+	out, err := GenerateHTML(doc, EvidencePaths{"evid-1": "assets/evid-1.png", "evid-2": "assets/evid-2.png"})
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(out, `<img src="assets/evid-1.png">`) {
+		t.Errorf("first image not embedded: %s", out)
+	}
+	if !strings.Contains(out, "<figcaption>Login form before the payload</figcaption>") {
+		t.Errorf("caption not embedded: %s", out)
+	}
+	if !strings.Contains(out, `<img src="assets/evid-2.png">`) {
+		t.Errorf("second (caption-less) image not embedded: %s", out)
+	}
+}
+
+// TestGenerateHTMLDropsFindingImageNotInEvidence mirrors resolveImg's own drop rule for a manually
+// typed reference, applied to the automatic gallery: an image id with no rendition ever staged
+// (loader.go's own "silently absent from the report rather than blocking generation on it") must
+// not survive as a dangling reference either.
+func TestGenerateHTMLDropsFindingImageNotInEvidence(t *testing.T) {
+	doc := documentWithFinding(FindingDetail{
+		MatrixRow: MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+		Images:    []FindingImage{{ID: "missing", Caption: "never staged"}},
+	})
+	out, err := GenerateHTML(doc, EvidencePaths{})
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if strings.Contains(out, "<img") || strings.Contains(out, "never staged") {
+		t.Errorf("image with no staged rendition survived: %s", out)
+	}
+}
+
 // TestGenerateHTMLDropsImageNotInEvidence proves an evidence reference this render job never
 // staged does not fall back to leaving the evidence: URL in the output -- see resolveImg's own doc
 // comment for why that would be worse than dropping the image.

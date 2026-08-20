@@ -106,6 +106,16 @@ func LoadInput(
 		if err != nil {
 			return Input{}, nil, nil, fmt.Errorf("report: load field overrides of finding %s: %w", f.ID, err)
 		}
+		assetsForFinding, err := loadFindingAssets(ctx, st, engagementID, f.ID, renditionRoot)
+		if err != nil {
+			return Input{}, nil, nil, err
+		}
+		reportAssets = append(reportAssets, assetsForFinding...)
+
+		images := make([]FindingImage, 0, len(assetsForFinding))
+		for _, a := range assetsForFinding {
+			images = append(images, FindingImage{ID: a.ID, Caption: a.Caption})
+		}
 		findings = append(findings, ResolvedFinding{
 			Snapshot:           snapshot,
 			VerificationStatus: f.VerificationStatus,
@@ -113,14 +123,9 @@ func LoadInput(
 			DispositionReason:  f.DispositionReason,
 			RemediationDueOn:   f.RemediationDueOn,
 			FieldOverrides:     overrides,
+			Images:             images,
 		})
 		revisionIDs = append(revisionIDs, *f.PublishedRevisionID)
-
-		assetsForFinding, err := loadFindingAssets(ctx, st, engagementID, f.ID, renditionRoot)
-		if err != nil {
-			return Input{}, nil, nil, err
-		}
-		reportAssets = append(reportAssets, assetsForFinding...)
 	}
 
 	in := Input{
@@ -157,7 +162,7 @@ func loadFindingAssets(ctx context.Context, st *store.Store, engagementID, findi
 		if err != nil {
 			return nil, fmt.Errorf("report: read rendition of evidence %s: %w", item.ID, err)
 		}
-		out = append(out, Asset{ID: item.ID, MIME: item.MIME, Data: data})
+		out = append(out, Asset{ID: item.ID, MIME: item.MIME, Data: data, Caption: item.Caption})
 	}
 	return out, nil
 }

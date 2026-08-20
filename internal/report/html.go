@@ -119,6 +119,7 @@ type assetGroupView struct {
 type findingDetailView struct {
 	matrixRowView
 	AssetID string
+	Images  []findingImageView
 
 	ExecutiveSummary, TechnicalDescription, Recommendation template.HTML
 	SeverityAdjustReason                                   template.HTML
@@ -134,6 +135,28 @@ type findingDetailView struct {
 type coverageRowView struct {
 	CategoryID, TestCaseCode, Status string
 	Reason                           template.HTML
+}
+
+// findingImageView is one already-resolved image evidence reference: Src is the local, staged path
+// evidence[image.ID] names, never the id itself, so the template never has to repeat resolveImg's
+// own allowlist lookup (or its own "drop what cannot be vouched for" rule) a second time.
+type findingImageView struct {
+	Src, Caption string
+}
+
+// resolveFindingImages mirrors resolveImg's own rule for a manually typed evidence:<id> reference:
+// an image whose id is not in evidence is dropped outright, never left as a dangling reference for
+// something downstream to misinterpret.
+func resolveFindingImages(images []FindingImage, evidence EvidencePaths) []findingImageView {
+	var out []findingImageView
+	for _, img := range images {
+		path, ok := evidence[img.ID]
+		if !ok {
+			continue
+		}
+		out = append(out, findingImageView{Src: path, Caption: img.Caption})
+	}
+	return out
 }
 
 func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePaths) (pageView, error) {
@@ -268,6 +291,7 @@ func buildFindingDetailView(
 	return findingDetailView{
 		matrixRowView: buildMatrixRowView(d.MatrixRow),
 		AssetID:       d.AssetID,
+		Images:        resolveFindingImages(d.Images, evidence),
 
 		ExecutiveSummary: executive, TechnicalDescription: technical, Recommendation: recommendation,
 		SeverityAdjustReason: severityReason,
@@ -542,6 +566,9 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{end}}</ul>{{end}}
 {{if .Disposition}}<p>{{$.Labels.DispositionPrefix}}: {{$.Labels.DispositionLabel .Disposition}}
 {{if .DispositionReason}} — {{.DispositionReason}}{{end}}</p>{{end}}
+{{if .Images}}<h5>{{$.Labels.HeadingEvidence}}</h5>
+{{range .Images}}<figure class="finding-evidence"><img src="{{.Src}}">{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>
+{{end}}{{end}}
 </article>
 {{end}}
 {{end}}

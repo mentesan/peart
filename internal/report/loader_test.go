@@ -29,6 +29,86 @@ func mustInsertRawReleaser(t *testing.T, db *sql.DB) string {
 	return id
 }
 
+// TestLoadInputPopulatesFindingImages is loadFindingAssets' own required proof at the LoadInput
+// layer: a finding's own published, image-kind evidence with a rendition already on disk must
+// surface as ResolvedFinding.Images -- reported directly, attaching evidence never made it into a
+// report by itself before this; GenerateHTML's own automatic gallery (html.go) depends entirely on
+// this list actually being populated. Also proves loader.go's own documented drop rule still holds
+// for this same list: evidence with no rendition yet (added after the finding's last publish) is
+// silently absent, not an error.
+func TestLoadInputPopulatesFindingImages(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a, err := st.CreateAsset(ctx, e.ID, store.AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "SQL injection in login", Severity: domain.SeverityCritical,
+		ExecutiveSummary:     "The login endpoint is vulnerable to SQL injection.",
+		TechnicalDescription: "The password parameter is concatenated directly into the query.",
+		Recommendation:       "Use parameterized queries throughout.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	master := mustGenerateQueueMaster(t)
+	evidenceRoot, renditionRoot := t.TempDir(), t.TempDir()
+	withRendition, err := st.CreateEvidence(
+		ctx, e.ID, f.ID, mustIngestPNGResult(t, 12, 9), "screenshot.png", "found this", nil, master, evidenceRoot,
+	)
+	if err != nil {
+		t.Fatalf("CreateEvidence (with rendition): %v", err)
+	}
+
+	pub, err := st.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if err := st.GenerateRenditions(ctx, e.ID, f.ID, pub.Revision.ID, master, evidenceRoot, renditionRoot); err != nil {
+		t.Fatalf("GenerateRenditions: %v", err)
+	}
+
+	// Added after the publish GenerateRenditions above ran for: no rendition on disk for this one,
+	// so it must be silently absent from Images, not an error and not included anyway.
+	if _, err := st.CreateEvidence(
+		ctx, e.ID, f.ID, mustIngestPNGResult(t, 12, 9), "too-late.png", "added after publish", nil, master, evidenceRoot,
+	); err != nil {
+		t.Fatalf("CreateEvidence (no rendition): %v", err)
+	}
+
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot)
+	if err != nil {
+		t.Fatalf("LoadInput: %v", err)
+	}
+	if len(in.Findings) != 1 {
+		t.Fatalf("Findings = %d, want 1", len(in.Findings))
+	}
+	images := in.Findings[0].Images
+	if len(images) != 1 {
+		t.Fatalf("Images = %d, want 1 (only the one with a rendition on disk): %+v", len(images), images)
+	}
+	if images[0].ID != withRendition.ID {
+		t.Errorf("Images[0].ID = %q, want %q", images[0].ID, withRendition.ID)
+	}
+	if images[0].Caption != "found this" {
+		t.Errorf("Images[0].Caption = %q, want %q", images[0].Caption, "found this")
+	}
+}
+
 // TestLoadInputReadsRemediationDueOnLive is task 16.7's own required proof for the cross-cutting
 // bug this task's own investigation found: remediation_due_on must be read live off the working-copy
 // finding row LoadInput already has, the same way VerificationStatus, Disposition and

@@ -140,6 +140,7 @@ type FindingDetail struct {
 	Mappings             []domain.FindingMapping
 	Disposition          string
 	DispositionReason    string
+	Images               []FindingImage
 }
 
 // AssetGroup is one asset's own slice of the findings matrix and the detailed findings block. When
@@ -226,6 +227,20 @@ type ResolvedFinding struct {
 	DispositionReason  string
 	RemediationDueOn   *string
 	FieldOverrides     map[string]bool
+	// Images is every image evidence item this finding has a rendition for -- loader.go's own
+	// loadFindingAssets, mapped down from []Asset to drop the raw file bytes a template never
+	// needs. Reported directly: attaching evidence never made it appear in a report by itself, only
+	// a manually typed evidence:<id> reference inside a content field did; FindingDetail.Images
+	// (buildFindingDetail below) is what GenerateHTML now renders automatically instead, one finding
+	// at a time, no manual reference required.
+	Images []FindingImage
+}
+
+// FindingImage is one piece of image evidence attached to a finding, referenced by id for an
+// evidence:<id> image (the same scheme a manually typed Markdown reference already uses) -- the
+// actual bytes live wherever the caller staged them (Render's own EvidencePaths), never here.
+type FindingImage struct {
+	ID, Caption string
 }
 
 // Input is everything Resolve needs, already loaded by the caller. Every field is exactly what
@@ -414,6 +429,7 @@ func buildFindingDetail(f ResolvedFinding, profileDefaults map[string]bool) Find
 	d := FindingDetail{
 		MatrixRow:            buildMatrixRow(f, profileDefaults),
 		AssetID:              f.Snapshot.AssetID,
+		Images:               f.Images,
 		ExecutiveSummary:     f.Snapshot.ExecutiveSummary,
 		TechnicalDescription: f.Snapshot.TechnicalDescription,
 		Recommendation:       f.Snapshot.Recommendation,
