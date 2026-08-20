@@ -75,6 +75,7 @@ type pageView struct {
 	ProfileName, Locale, WatermarkText, ConfidentialityLabel string
 	ActiveSections                                           map[string]bool
 	Labels                                                   Labels
+	CSS                                                      template.CSS
 
 	Cover coverView
 
@@ -173,7 +174,7 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 	return pageView{
 		ProfileName: doc.ProfileName, Locale: doc.Locale,
 		WatermarkText: doc.WatermarkText, ConfidentialityLabel: doc.ConfidentialityLabel,
-		ActiveSections: active, Labels: ResolveLabels(doc.Locale),
+		ActiveSections: active, Labels: ResolveLabels(doc.Locale), CSS: themeCSS,
 		Cover:     buildCoverView(doc.Cover),
 		ScopeText: scopeHTML, MethodologyText: methodologyHTML,
 		GroupByAsset: doc.GroupByAsset, AssetGroups: groups,
@@ -455,6 +456,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <title>{{.Cover.EngagementTitle}}</title>
+<style>{{.CSS}}</style>
 </head>
 <body>
 {{if .WatermarkText}}<div class="watermark">{{.WatermarkText}}</div>{{end}}
@@ -499,14 +501,16 @@ const pageTemplateSource = `<!DOCTYPE html>
 <h2>{{.Labels.SectionFindingsMatrix}}</h2>
 {{range .AssetGroups}}
 {{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
-<table>
-<tr><th>{{$.Labels.ColumnID}}</th><th>{{$.Labels.ColumnTitle}}</th><th>{{$.Labels.ColumnClass}}</th><th>{{$.Labels.ColumnSeverity}}</th><th>{{$.Labels.ColumnVerification}}</th></tr>
+<table class="matrix">
+<thead><tr><th>{{$.Labels.ColumnID}}</th><th>{{$.Labels.ColumnTitle}}</th><th>{{$.Labels.ColumnClass}}</th><th>{{$.Labels.ColumnSeverity}}</th><th>{{$.Labels.ColumnVerification}}</th></tr></thead>
+<tbody>
 {{range .Matrix}}<tr>
 <td>{{.DisplayID}}</td><td>{{.Title}}</td><td>{{$.Labels.ClassLabel .Class}}</td>
 <td>{{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}}</td>
 <td>{{$.Labels.VerificationLabel .VerificationStatus}}</td>
 </tr>
-{{end}}</table>
+{{end}}</tbody>
+</table>
 {{end}}
 </section>
 {{end}}
@@ -517,7 +521,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{range .AssetGroups}}
 {{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
 {{range .Details}}
-<article id="finding-{{.DisplayID}}">
+<article id="finding-{{.DisplayID}}" class="finding">
 <h4>{{.DisplayID}} — {{.Title}}</h4>
 <p>{{$.Labels.ClassLabel .Class}} · {{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}} · {{$.Labels.VerificationLabel .VerificationStatus}}</p>
 <h5>{{$.Labels.HeadingExecutiveSummary}}</h5>

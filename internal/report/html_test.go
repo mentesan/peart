@@ -253,6 +253,30 @@ func TestGenerateHTMLEscapesPlainFields(t *testing.T) {
 	}
 }
 
+// TestGenerateHTMLEmbedsTheme is the required proof that the page's own <style> block is populated
+// with the real theme.css content, not empty: reported directly, every PDF rendered with zero CSS
+// at all before this, WeasyPrint's own UA stylesheet standing in for it (a much bigger font, no
+// colour, no table styling). A few distinctive, load-bearing selectors from theme.css are enough to
+// prove the whole file made it into the output; this is not meant to re-verify theme.css's own
+// content, only that it is actually there.
+func TestGenerateHTMLEmbedsTheme(t *testing.T) {
+	doc := documentWithFinding(FindingDetail{
+		MatrixRow: MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+	})
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(out, "<style>") {
+		t.Fatalf("no <style> block in the output at all: %s", out)
+	}
+	for _, want := range []string{"table.matrix", "#cover", ".finding-evidence img", "@page"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("theme.css selector %q missing from the embedded <style> block", want)
+		}
+	}
+}
+
 // TestGenerateHTMLSkipsSectionsWithoutPayload asserts task 7.1's own scope cut holds all the way
 // through HTML generation: a section with no data source anywhere in the codebase yet must not
 // produce even an empty placeholder, which would invent presentation for content that does not

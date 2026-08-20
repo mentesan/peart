@@ -1,0 +1,216 @@
+/* PEART report theme, live copy. Fixed by design (ADR 0011): the only parametrisable surface is
+ * the three custom properties below (logo, brand colour, footer text), never arbitrary CSS or
+ * markup. No selector here ever interpolates content-field text; text content only ever appears
+ * inside the body, rendered from the restricted Markdown AST by internal/content, never from this
+ * file.
+ *
+ * Originally a spike fixture for task 0.4 (web/theme/report.css, answers written up in
+ * web/theme/NOTES.md against the real WeasyPrint pipeline: table pagination, running header/footer
+ * counters, and the max-width safety rule against silent evidence cropping all measured and
+ * confirmed there). That copy was never actually wired into GenerateHTML -- reported directly,
+ * every PDF rendered with zero CSS at all, the browser's own UA stylesheet, which is what "font
+ * too big, no colour" turned out to mean. This file is the one GenerateHTML actually embeds
+ * (embed.go's own //go:embed, injected inline as <style> in the page's own <head> -- never a
+ * <link>, so the sidecar's own url_fetcher allowlist never needs to know about it, CLAUDE.md's own
+ * "nada de referência externa no HTML entregue ao renderizador"). web/theme/report.css and its own
+ * NOTES.md stay where they are, unedited: the spike's own historical record of what was measured
+ * and why, not a second copy of this file to keep in sync by hand.
+ *
+ * Severity colours below match web/tokens.css's own --color-severity-* custom properties exactly
+ * (the interface's own palette, not the spike's own original guesses, which used slightly
+ * different values) -- one severity palette for the whole product, not two that could drift.
+ * #cover, not .cover: every section in the page template is addressed by id
+ * (#engagement-info, #scope-methodology, ...), so the cover keeps that same convention rather than
+ * being the one section styled by class.
+ */
+
+:root {
+  /* The only three parameters a Report Profile may set. Everything else in this file is fixed. */
+  --brand-accent: #1d4ed8;
+  --footer-text: "PEART — confidencial, uso restrito ao destinatário";
+  /* --brand-logo is referenced by the brand-logo image element itself, not by CSS, since
+   * WeasyPrint resolves url() at parse time and content-derived paths must never reach this file. */
+}
+
+/* ------------------------------------------------------------------------- page and running boxes */
+
+@page {
+  size: A4;
+  margin: 3.2cm 2cm 2.6cm 2cm;
+
+  @top-left {
+    content: "PEART";
+    font-size: 8pt;
+    color: #64748b;
+  }
+  @top-right {
+    content: "Relatório de Pentest";
+    font-size: 8pt;
+    color: #64748b;
+  }
+  @bottom-left {
+    content: var(--footer-text);
+    font-size: 7.5pt;
+    color: #94a3b8;
+  }
+  @bottom-right {
+    content: "Página " counter(page) " de " counter(pages);
+    font-size: 7.5pt;
+    color: #94a3b8;
+  }
+}
+
+/* The cover page carries its own layout; the running header would collide with it. */
+@page :first {
+  margin-top: 2cm;
+
+  @top-left { content: none; }
+  @top-right { content: none; }
+}
+
+/* ------------------------------------------------------------------------------------ base type */
+
+html {
+  font-family: "DejaVu Sans", sans-serif;
+  font-size: 10.5pt;
+  color: #0f172a;
+  line-height: 1.45;
+}
+
+h1, h2, h3 {
+  color: #0f172a;
+  break-after: avoid;
+}
+
+h1 { font-size: 20pt; border-bottom: 2pt solid var(--brand-accent); padding-bottom: 4pt; }
+h2 { font-size: 14pt; margin-top: 20pt; }
+h3 { font-size: 11.5pt; margin-top: 14pt; }
+h4 { font-size: 10.5pt; margin-top: 12pt; }
+h5 { font-size: 9.5pt; margin-top: 8pt; color: #334155; }
+
+/* --------------------------------------------------------------------------------------- cover */
+
+#cover {
+  break-after: page;
+  padding-top: 6cm;
+  text-align: center;
+}
+
+#cover .brand-logo {
+  max-width: 6cm;
+  max-height: 3cm;
+}
+
+#cover h1 { border: none; font-size: 26pt; margin-top: 1cm; }
+
+/* ------------------------------------------------------------------------------- severity badges */
+
+.badge {
+  display: inline-block;
+  padding: 1.5pt 7pt;
+  border-radius: 3pt;
+  font-size: 8.5pt;
+  font-weight: bold;
+  color: #ffffff;
+  /* Colour is never the only carrier of meaning: the label text is the severity name itself
+   * (matrix, finding heading) or the CVSS score itself, which is what survives when the PDF is
+   * printed in grayscale. */
+}
+
+.badge-critical { background: #7f1d1d; }
+.badge-high      { background: #b91c1c; }
+.badge-medium    { background: #b45309; }
+.badge-low       { background: #15803d; }
+.badge-info      { background: #475569; }
+
+/* Finding heading accent (reported directly: "cores das severidades... título da falha"). Text
+ * colour, not a background: a whole h4 painted solid would fight the page's own white background
+ * and read as an error state, not an accent. */
+h4.sev-critical { color: #7f1d1d; }
+h4.sev-high     { color: #b91c1c; }
+h4.sev-medium   { color: #b45309; }
+h4.sev-low      { color: #15803d; }
+h4.sev-info     { color: #475569; }
+
+/* ---------------------------------------------------------------------------------- master matrix */
+
+table.matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 9pt;
+  margin-top: 10pt;
+}
+
+table.matrix thead {
+  display: table-header-group; /* repeats the header row on every page the table spans */
+}
+
+table.matrix th {
+  background: #0f172a;
+  color: #ffffff;
+  text-align: left;
+  padding: 5pt 6pt;
+}
+
+table.matrix td {
+  padding: 4pt 6pt;
+  border-bottom: 0.5pt solid #e2e8f0;
+}
+
+table.matrix tr {
+  break-inside: avoid; /* keep a single row from splitting across a page boundary */
+}
+
+table.matrix tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+table.matrix tr.sev-critical td:first-child { border-left: 3pt solid #7f1d1d; }
+table.matrix tr.sev-high td:first-child      { border-left: 3pt solid #b91c1c; }
+table.matrix tr.sev-medium td:first-child    { border-left: 3pt solid #b45309; }
+table.matrix tr.sev-low td:first-child       { border-left: 3pt solid #15803d; }
+table.matrix tr.sev-info td:first-child      { border-left: 3pt solid #475569; }
+
+/* ------------------------------------------------------------------------------------ findings */
+
+.finding {
+  break-before: page;
+}
+
+.finding-evidence {
+  margin: 8pt 0;
+  text-align: center;
+}
+
+.finding-evidence img {
+  /* The property task 0.4's own spike measured directly. Without it a wide screenshot overflows
+   * the content box into the page margin instead of scaling down; see web/theme/NOTES.md. */
+  max-width: 100%;
+  height: auto;
+  border: 0.5pt solid #cbd5e1;
+}
+
+.finding-evidence figcaption {
+  font-size: 8pt;
+  color: #64748b;
+  margin-top: 3pt;
+}
+
+/* ---------------------------------------------------------------------------------- code blocks */
+
+/* Bare pre, not pre.code: content.Renderer (goldmark, internal/content) emits a plain <pre><code>
+ * for a fenced block, no class of its own -- the spike's own fixture apparently hand-authored one,
+ * which never matched the real renderer's output. */
+pre {
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 8pt;
+  line-height: 1.4;
+  background: #0f172a;
+  color: #e2e8f0;
+  padding: 8pt;
+  border-radius: 3pt;
+  white-space: pre-wrap;
+  word-break: break-word;
+  /* Deliberately not break-inside: avoid. A single finding's exploitation steps can run to a page
+   * and a half; forcing it onto one page would starve the layout instead of just paginating it. */
+}
