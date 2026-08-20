@@ -122,7 +122,7 @@ type findingDetailView struct {
 
 	ExecutiveSummary, TechnicalDescription, Recommendation template.HTML
 	SeverityAdjustReason                                   template.HTML
-	CVSSVector, CVSSScore                                  string
+	CVSSScore                                              string
 	ReferencesNote                                         template.HTML
 	DefenseNote, DeepeningImpact, ChainNote                template.HTML
 	RemediationDueOn                                       string
@@ -271,9 +271,9 @@ func buildFindingDetailView(
 
 		ExecutiveSummary: executive, TechnicalDescription: technical, Recommendation: recommendation,
 		SeverityAdjustReason: severityReason,
-		CVSSVector:           derefString(d.CVSSVector), CVSSScore: formatScore(d.CVSSScore),
-		ReferencesNote: referencesNote,
-		DefenseNote:    defenseNote, DeepeningImpact: deepeningImpact, ChainNote: chainNote,
+		CVSSScore:            formatScore(d.CVSSScore),
+		ReferencesNote:       referencesNote,
+		DefenseNote:          defenseNote, DeepeningImpact: deepeningImpact, ChainNote: chainNote,
 		RemediationDueOn: derefString(d.RemediationDueOn), Mappings: d.Mappings,
 		Disposition: d.Disposition, DispositionReason: dispositionReason,
 	}, nil
@@ -504,7 +504,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 <table class="matrix">
 <thead><tr><th>{{$.Labels.ColumnID}}</th><th>{{$.Labels.ColumnTitle}}</th><th>{{$.Labels.ColumnClass}}</th><th>{{$.Labels.ColumnSeverity}}</th><th>{{$.Labels.ColumnVerification}}</th></tr></thead>
 <tbody>
-{{range .Matrix}}<tr>
+{{range .Matrix}}<tr class="sev-{{if .SeverityAdjusted}}{{.SeverityAdjusted}}{{else}}{{.Severity}}{{end}}">
 <td>{{.DisplayID}}</td><td>{{.Title}}</td><td>{{$.Labels.ClassLabel .Class}}</td>
 <td>{{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}}</td>
 <td>{{$.Labels.VerificationLabel .VerificationStatus}}</td>
@@ -522,7 +522,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
 {{range .Details}}
 <article id="finding-{{.DisplayID}}" class="finding">
-<h4>{{.DisplayID}} — {{.Title}}</h4>
+<h4 class="sev-{{if .SeverityAdjusted}}{{.SeverityAdjusted}}{{else}}{{.Severity}}{{end}}">{{.DisplayID}} — {{.Title}}</h4>
 <p>{{$.Labels.ClassLabel .Class}} · {{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}} · {{$.Labels.VerificationLabel .VerificationStatus}}</p>
 <h5>{{$.Labels.HeadingExecutiveSummary}}</h5>
 {{.ExecutiveSummary}}
@@ -531,7 +531,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 <h5>{{$.Labels.HeadingRecommendation}}</h5>
 {{.Recommendation}}
 {{if .SeverityAdjustReason}}<h5>{{$.Labels.HeadingSeverityAdjustment}}</h5>{{.SeverityAdjustReason}}{{end}}
-{{if .CVSSVector}}<p>CVSS: {{.CVSSVector}}{{if .CVSSScore}} ({{.CVSSScore}}){{end}}</p>{{end}}
+{{if .CVSSScore}}<p>CVSS <span class="badge badge-{{if .SeverityAdjusted}}{{.SeverityAdjusted}}{{else}}{{.Severity}}{{end}}">{{.CVSSScore}}</span></p>{{end}}
 {{if .ReferencesNote}}<h5>{{$.Labels.HeadingReferencesNote}}</h5>{{.ReferencesNote}}{{end}}
 {{if .DefenseNote}}<h5>{{$.Labels.HeadingDefenseNote}}</h5>{{.DefenseNote}}{{end}}
 {{if .DeepeningImpact}}<h5>{{$.Labels.HeadingImpactDeepening}}</h5>{{.DeepeningImpact}}{{end}}

@@ -194,6 +194,88 @@ func TestGenerateHTMLResolvesAllowlistedEvidenceImage(t *testing.T) {
 	}
 }
 
+// TestGenerateHTMLSeverityAccentsUseAdjustedWhenPresent is the required proof for the matrix row's
+// own sev-<severity> class (report.css's tr.sev-* left-border accent) and the finding heading's own
+// sev-<severity> class (theme.css's h4.sev-* colour): both must use SeverityAdjusted when a finding
+// has one, never the original Severity underneath it -- the adjusted value is the one that actually
+// matters to a reader, the same precedence severity-badge.js's own severity_adjusted ?? severity
+// already uses in the interface.
+func TestGenerateHTMLSeverityAccentsUseAdjustedWhenPresent(t *testing.T) {
+	adjusted := "critical"
+	cases := []struct {
+		name             string
+		severityAdjusted *string
+		wantClass        string
+	}{
+		{"no adjustment, uses Severity", nil, "sev-high"},
+		{"adjusted, uses SeverityAdjusted, not Severity", &adjusted, "sev-critical"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			row := MatrixRow{
+				DisplayID: "2026-001-01", Title: "x", Class: "vulnerability",
+				Severity: "high", SeverityAdjusted: c.severityAdjusted,
+			}
+			doc := Document{
+				Sections:     []SectionKey{SectionFindingsMatrix, SectionFindingsDetail},
+				GroupByAsset: false,
+				AssetGroups: []AssetGroup{{
+					Matrix:  []MatrixRow{row},
+					Details: []FindingDetail{{MatrixRow: row}},
+				}},
+			}
+			out, err := GenerateHTML(doc, nil)
+			if err != nil {
+				t.Fatalf("GenerateHTML: %v", err)
+			}
+			if !strings.Contains(out, `<tr class="`+c.wantClass+`">`) {
+				t.Errorf("matrix row class = missing %q in: %s", c.wantClass, out)
+			}
+			if !strings.Contains(out, `<h4 class="`+c.wantClass+`">`) {
+				t.Errorf("finding heading class = missing %q in: %s", c.wantClass, out)
+			}
+		})
+	}
+}
+
+// TestGenerateHTMLCVSSShowsOnlyTheScore is the required proof that the finding detail block shows
+// CVSS as a bare, severity-coloured score (reported directly: "só o número"), never the full vector
+// string, and that it is gated on CVSSScore being present, not CVSSVector.
+func TestGenerateHTMLCVSSShowsOnlyTheScore(t *testing.T) {
+	vector := "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+	score := 9.2
+	cases := []struct {
+		name      string
+		vector    *string
+		score     *float64
+		wantScore bool
+	}{
+		{"vector and score", &vector, &score, true},
+		{"score only", nil, &score, true},
+		{"vector only, no score: nothing shown", &vector, nil, false},
+		{"neither: nothing shown", nil, nil, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			doc := documentWithFinding(FindingDetail{
+				MatrixRow:  MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+				CVSSVector: c.vector, CVSSScore: c.score,
+			})
+			out, err := GenerateHTML(doc, nil)
+			if err != nil {
+				t.Fatalf("GenerateHTML: %v", err)
+			}
+			if strings.Contains(out, vector) {
+				t.Errorf("full CVSS vector leaked into the output, want only the score: %s", out)
+			}
+			gotScore := strings.Contains(out, `class="badge badge-high">9.2<`)
+			if gotScore != c.wantScore {
+				t.Errorf("CVSS score badge present = %v, want %v: %s", gotScore, c.wantScore, out)
+			}
+		})
+	}
+}
+
 // TestGenerateHTMLDropsImageNotInEvidence proves an evidence reference this render job never
 // staged does not fall back to leaving the evidence: URL in the output -- see resolveImg's own doc
 // comment for why that would be worse than dropping the image.
