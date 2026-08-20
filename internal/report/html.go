@@ -525,6 +525,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 <h2>{{.Labels.SectionFindingsMatrix}}</h2>
 {{range .AssetGroups}}
 {{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
+{{if .Matrix}}
 <table class="matrix">
 <thead><tr><th>{{$.Labels.ColumnID}}</th><th>{{$.Labels.ColumnTitle}}</th><th>{{$.Labels.ColumnClass}}</th><th>{{$.Labels.ColumnSeverity}}</th><th>{{$.Labels.ColumnVerification}}</th></tr></thead>
 <tbody>
@@ -535,6 +536,9 @@ const pageTemplateSource = `<!DOCTYPE html>
 </tr>
 {{end}}</tbody>
 </table>
+{{else}}
+<p>{{$.Labels.NoFindings}}</p>
+{{end}}
 {{end}}
 </section>
 {{end}}

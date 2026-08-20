@@ -324,6 +324,30 @@ func TestGenerateHTMLDropsFindingImageNotInEvidence(t *testing.T) {
 	}
 }
 
+// TestGenerateHTMLShowsNoFindingsMessageForEmptyMatrix is the required proof that an asset with zero
+// findings gets Labels.NoFindings instead of a table with only its own header row and no data rows
+// -- reported directly.
+func TestGenerateHTMLShowsNoFindingsMessageForEmptyMatrix(t *testing.T) {
+	doc := Document{
+		Sections:     []SectionKey{SectionFindingsMatrix},
+		GroupByAsset: true,
+		AssetGroups: []AssetGroup{{
+			Asset:  AssetRef{ID: "a1", Name: "app.example.com"},
+			Matrix: nil,
+		}},
+	}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if strings.Contains(out, "<table") {
+		t.Errorf("empty matrix still produced a <table>: %s", out)
+	}
+	if !strings.Contains(out, "No relevant findings.") {
+		t.Errorf("no-findings message missing: %s", out)
+	}
+}
+
 // TestGenerateHTMLDropsImageNotInEvidence proves an evidence reference this render job never
 // staged does not fall back to leaving the evidence: URL in the output -- see resolveImg's own doc
 // comment for why that would be worse than dropping the image.

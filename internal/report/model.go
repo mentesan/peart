@@ -461,7 +461,12 @@ func buildFindingDetail(f ResolvedFinding, profileDefaults map[string]bool) Find
 	if visible("mappings") {
 		d.Mappings = f.Snapshot.Mappings
 	}
-	if visible("disposition") {
+	// f.Disposition defaults to domain.DispositionNone ("none"), a non-empty string, for every
+	// finding nobody has ever set a real disposition on -- reported directly, "Disposição: Nenhuma"
+	// printed on every finding a profile makes this field visible for, which is not a disposition
+	// worth reporting at all. Left at the zero value here (same as any other field this finding's
+	// profile does not make visible), so writers checking `if .Disposition` never render it.
+	if visible("disposition") && f.Disposition != domain.DispositionNone {
 		d.Disposition = string(f.Disposition)
 	}
 	if visible("disposition_reason") {

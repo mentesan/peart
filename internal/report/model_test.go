@@ -243,6 +243,40 @@ func TestResolveFieldVisibilityReferencesNote(t *testing.T) {
 	}
 }
 
+// TestResolveDispositionNoneIsTreatedAsAbsent is buildFindingDetail's own required proof: reported
+// directly, every finding printed "Disposição: Nenhuma" whenever a profile made the disposition
+// field visible, even for a finding nobody ever set a real disposition on. domain.DispositionNone
+// is the default a finding is created with, a non-empty string ("none"), so the old `if
+// visible("disposition")` alone treated it the same as any real disposition -- writers checking
+// `if .Disposition` (html.go, markdown.go) never saw the difference. A real disposition still has
+// to survive.
+func TestResolveDispositionNoneIsTreatedAsAbsent(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	asset := mustCreateAsset(t, st, e.ID, "app.example.com")
+
+	none := mustCreateResolvedFinding(t, st, e.ID, asset.ID, nil)
+	riskAccepted := mustCreateResolvedFinding(t, st, e.ID, asset.ID, func(in *store.FindingInput) {
+		in.Disposition = domain.DispositionRiskAccepted
+		in.DispositionReason = "Client accepted the residual risk in writing."
+	})
+
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: client, Engagement: e,
+		Assets:        []store.Asset{asset},
+		Findings:      []ResolvedFinding{none, riskAccepted},
+		FieldDefaults: map[string]bool{"disposition": true},
+	})
+
+	if got := doc.AssetGroups[0].Details[0].Disposition; got != "" {
+		t.Errorf("Disposition (never set, defaults to domain.DispositionNone) = %q, want empty", got)
+	}
+	if got := doc.AssetGroups[0].Details[1].Disposition; got != string(domain.DispositionRiskAccepted) {
+		t.Errorf("Disposition (explicitly risk_accepted) = %q, want %q", got, domain.DispositionRiskAccepted)
+	}
+}
+
 func TestResolveFieldVisibilityFindingOverride(t *testing.T) {
 	st := newTestStore(t)
 	client := mustCreateClient(t, st)

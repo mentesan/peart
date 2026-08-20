@@ -72,7 +72,11 @@
 
 html {
   font-family: "DejaVu Sans", sans-serif;
-  font-size: 10.5pt;
+  /* Reported directly, twice: general body text still read too large after the first pass. h1-h5
+     below all set their own absolute pt size independent of this one (10.5pt was h4's own size
+     too, coincidentally) -- reported directly again, those headings read fine and are meant to
+     stay this size, only the inherited body/table text was ever too big. */
+  font-size: 9pt;
   color: #0f172a;
   line-height: 1.45;
 }
@@ -137,7 +141,7 @@ h4.sev-info     { color: #475569; }
 table.matrix {
   width: 100%;
   border-collapse: collapse;
-  font-size: 9pt;
+  font-size: 8pt;
   margin-top: 10pt;
 }
 

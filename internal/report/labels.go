@@ -37,6 +37,7 @@ type Labels struct {
 	HeadingChainNote, HeadingReferencesNote, HeadingEvidence                    string
 
 	RemediationDuePrefix, DispositionPrefix string
+	NoFindings                              string
 
 	Class              map[domain.FindingClass]string
 	Severity           map[domain.Severity]string
@@ -95,6 +96,7 @@ var enLabels = Labels{
 	HeadingDefenseNote: "Defense note", HeadingImpactDeepening: "Impact deepening", HeadingChainNote: "Chain note",
 
 	RemediationDuePrefix: "Remediation due", DispositionPrefix: "Disposition",
+	NoFindings: "No relevant findings.",
 
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerability",
@@ -144,6 +146,7 @@ var ptBRLabels = Labels{
 	HeadingChainNote: "Nota de encadeamento",
 
 	RemediationDuePrefix: "Prazo de remediação", DispositionPrefix: "Disposição",
+	NoFindings: "Nenhum achado relevante.",
 
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerabilidade",

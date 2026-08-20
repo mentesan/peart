@@ -84,6 +84,12 @@ func writeMarkdownFindingsMatrix(b *strings.Builder, doc Document, labels Labels
 		if doc.GroupByAsset {
 			fmt.Fprintf(b, "### %s\n\n", group.Asset.Name)
 		}
+		// Reported directly (about the PDF path, html.go, but the same gap applies here): an asset
+		// with zero findings must not get a table with only its own header row.
+		if len(group.Matrix) == 0 {
+			fmt.Fprintf(b, "%s\n\n", labels.NoFindings)
+			continue
+		}
 		fmt.Fprintf(b, "| %s | %s | %s | %s | %s |\n",
 			labels.ColumnID, labels.ColumnTitle, labels.ColumnClass, labels.ColumnSeverity, labels.ColumnVerification)
 		b.WriteString("| --- | --- | --- | --- | --- |\n")
