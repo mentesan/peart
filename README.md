@@ -117,8 +117,12 @@ Todo caminho em `config.yaml` precisa já existir antes do primeiro boot, exceto
 `master_key_path`:
 
 ```
-mkdir -p data/db data/evidence data/renditions data/reports data/logos data/avatars data/installation data/work
+mkdir -p secrets data/db data/evidence data/renditions data/reports data/logos data/avatars data/installation data/work
 ```
+
+A chave local vive em `./secrets/master.key`, nunca dentro de `./data`: aponte `master_key_path`
+para lá. `./data/db/master.key` (ou qualquer outro caminho dentro de `data/`) é recusado no boot —
+docs/security.md seção 7.3, a chave mestra não pode estar no mesmo backup que os dados.
 
 Sidecar de renderização (`render/app.py`), num terminal à parte — no macOS o WeasyPrint precisa do
 Pango primeiro (`brew install pango`; em Linux, o pacote equivalente é algo como

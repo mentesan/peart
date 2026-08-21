@@ -165,6 +165,13 @@ estabelecerem no Safari contra um `make run` local (`tls: false`), sem nenhum er
 403 seguinte. O flag precisa vir de `secureTransport`, o mesmo parâmetro que já existe para o HSTS
 em `SecurityHeaders`, propagado até `auth.NewSessionCookie` e `CSRF`.
 
+**A exclusão de `master_key_path` no backup só protege o artefato do próprio comando.**
+`store.excludeMasterKey` filtra o que `peart backup` empacota; não filtra um `tar` do diretório de
+dados, um snapshot de volume Docker ou um `rsync`, que carregam a chave junto com tudo que ela
+deveria proteger. O vetor real é o backup em nível de sistema de arquivos, não o comando. A defesa é
+recusar no boot um `master_key_path` igual a, ou contido em, qualquer diretório de dados
+configurado — verificado uma vez na inicialização, não em tempo de uso.
+
 ## Protocolo de tarefa
 
 O desenvolvimento segue `docs/implementation-plan.md`, uma tarefa por vez. Estas regras valem para

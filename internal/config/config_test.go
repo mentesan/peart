@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,6 +164,159 @@ func TestValidateRequiredFields(t *testing.T) {
 				t.Fatalf("Validate: want an error for %s, got nil", tt.name)
 			}
 		})
+	}
+}
+
+// TestValidateRefusesMasterKeyInsideAnyDataRoot is docs/security.md section 7.3's "a chave mestra
+// não pode estar no mesmo backup que os dados," enforced at boot: internal/store/backup.go's own
+// excludeMasterKey only ever protects the artefact `peart backup` itself produces, never a
+// filesystem-level backup (tar, a volume snapshot, rsync) of the configured data directories
+// themselves. Each case below asserts the error names the field it conflicts with, not merely that
+// Validate returned non-nil -- a check that only tested for "some error" would still pass against an
+// empty implementation of validateMasterKeyLocation, since every case here also fails
+// TestValidateRequiredFields' own required-field loop for unrelated reasons if that loop runs first.
+func TestValidateRefusesMasterKeyInsideAnyDataRoot(t *testing.T) {
+	tests := []struct {
+		name        string
+		mutate      func(*Config)
+		wantErr     bool
+		wantContain string // required whenever wantErr is true
+	}{
+		{
+			name:    "key outside every root",
+			mutate:  func(c *Config) { c.MasterKeyPath = "/etc/peart/master.key" },
+			wantErr: false,
+		},
+		{
+			name: "key equals db_path's own directory",
+			mutate: func(c *Config) {
+				c.DBPath = "/var/lib/peart/db/peart.db"
+				c.MasterKeyPath = "/var/lib/peart/db"
+			},
+			wantErr:     true,
+			wantContain: "db_path",
+		},
+		{
+			name: "key inside evidence_root",
+			mutate: func(c *Config) {
+				c.EvidenceRoot = "/var/lib/peart/evidence"
+				c.MasterKeyPath = "/var/lib/peart/evidence/master.key"
+			},
+			wantErr:     true,
+			wantContain: "evidence_root",
+		},
+		{
+			name: "key in a deep subdirectory of report_root",
+			mutate: func(c *Config) {
+				c.ReportRoot = "/var/lib/peart/reports"
+				c.MasterKeyPath = "/var/lib/peart/reports/a/b/c/master.key"
+			},
+			wantErr:     true,
+			wantContain: "report_root",
+		},
+		{
+			name: "sibling directory sharing a name prefix with a root is not contained",
+			mutate: func(c *Config) {
+				c.DBPath = "/var/lib/peart/db/peart.db"
+				c.MasterKeyPath = "/var/lib/peart/db-backup/master.key"
+			},
+			wantErr: false,
+		},
+		{
+			name: "key inside render.work_root",
+			mutate: func(c *Config) {
+				c.Render.WorkRoot = "/var/lib/peart/work"
+				c.MasterKeyPath = "/var/lib/peart/work/master.key"
+			},
+			wantErr:     true,
+			wantContain: "render.work_root",
+		},
+		{
+			name: "relative root, absolute key, still contained",
+			mutate: func(c *Config) {
+				c.LogoRoot = "testdata-logos"
+				abs, err := filepath.Abs("testdata-logos/master.key")
+				if err != nil {
+					t.Fatalf("filepath.Abs: %v", err)
+				}
+				c.MasterKeyPath = abs
+			},
+			wantErr:     true,
+			wantContain: "logo_root",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(writeConfig(t, validYAML))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			tt.mutate(&cfg)
+
+			err = cfg.Validate()
+			if !tt.wantErr {
+				if err != nil {
+					t.Errorf("Validate: %v, want nil", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("Validate: want an error, got nil")
+			}
+			if !strings.Contains(err.Error(), tt.wantContain) {
+				t.Errorf("Validate error %q does not name the conflicting field %q", err.Error(), tt.wantContain)
+			}
+		})
+	}
+}
+
+// TestValidateMasterKeyEmptyStillReportsRequired is the ordering guarantee validateMasterKeyLocation's
+// own call site depends on: it runs after the required-field loop in validateCommon specifically so
+// an empty master_key_path keeps producing "master_key_path is required" instead of the new,
+// unrelated location error (an empty string resolves to the working directory via filepath.Abs,
+// which would otherwise be a false containment match against nearly anything).
+func TestValidateMasterKeyEmptyStillReportsRequired(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.MasterKeyPath = ""
+
+	err = cfg.Validate()
+	if err == nil {
+		t.Fatal("Validate: want an error for empty master_key_path, got nil")
+	}
+	if !strings.Contains(err.Error(), "master_key_path is required") {
+		t.Errorf("Validate error = %q, want it to still read \"master_key_path is required\"", err.Error())
+	}
+}
+
+// TestValidatePortalAppliesSameMasterKeyRule proves ValidatePortal shares validateCommon's own
+// master-key-location check, including the render.work_root exception validateMasterKeyLocation's
+// own doc comment calls out: ValidatePortal never reads the rest of cfg.Render, but the work_root
+// value is still loaded and still checked, because the sidecar work directory is a risk for both
+// surfaces regardless of which one actually renders through it.
+func TestValidatePortalAppliesSameMasterKeyRule(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.EvidenceRoot = "/var/lib/peart/evidence"
+	cfg.MasterKeyPath = "/var/lib/peart/evidence/master.key"
+
+	if err := cfg.ValidatePortal(); err == nil {
+		t.Fatal("ValidatePortal: want an error for a master_key_path inside evidence_root, got nil")
+	} else if !strings.Contains(err.Error(), "evidence_root") {
+		t.Errorf("ValidatePortal error %q does not name evidence_root", err.Error())
+	}
+
+	cfg.Render.WorkRoot = "/var/lib/peart/work"
+	cfg.MasterKeyPath = "/var/lib/peart/work/master.key"
+	if err := cfg.ValidatePortal(); err == nil {
+		t.Fatal("ValidatePortal: want an error for a master_key_path inside render.work_root, got nil")
+	} else if !strings.Contains(err.Error(), "render.work_root") {
+		t.Errorf("ValidatePortal error %q does not name render.work_root", err.Error())
 	}
 }
 

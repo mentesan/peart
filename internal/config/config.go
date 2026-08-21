@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
@@ -156,6 +158,10 @@ func (cfg Config) validateCommon() error {
 		}
 	}
 
+	if err := cfg.validateMasterKeyLocation(); err != nil {
+		return err
+	}
+
 	if !cfg.TLS && !cfg.AcceptInsecureHTTP {
 		return errors.New("config: tls is false; set accept_insecure_http: true to acknowledge running " +
 			"without TLS termination, or terminate TLS in front of this service")
@@ -163,6 +169,87 @@ func (cfg Config) validateCommon() error {
 
 	_, err := cfg.SessionTimeouts()
 	return err
+}
+
+// validateMasterKeyLocation refuses a master_key_path that is equal to, or nested inside, any
+// directory PEART otherwise treats as data -- docs/security.md section 7.3's own "a chave mestra
+// não pode estar no mesmo backup que os dados. Se estiver, a cifragem é teatro."
+// internal/store/backup.go's own excludeMasterKey only protects the artefact `peart backup` itself
+// produces; a filesystem-level backup (tar of the data directory, a Docker volume snapshot, rsync)
+// has no such filter and would carry the key alongside everything it exists to protect. This is the
+// same "negação por padrão verificada na inicialização, não em tempo de uso" policy every other rule
+// in this function already follows, applied to key placement.
+//
+// render.work_root is checked here, in validateCommon, even though ValidatePortal's own doc comment
+// is explicit that cmd/peart-portal never reads cfg.Render at all: the sidecar's work directory is a
+// real risk regardless of which surface renders through it, and the field is already loaded by the
+// time this runs. Do not move this check into validateRender to line it up with that division --
+// doing so would silently stop protecting a portal-only boot. An empty work_root (unset, e.g. when a
+// portal deployment's own config omits render entirely) is skipped rather than treated as a root: an
+// empty string names no directory to be contained in, and validateRender is still what requires it
+// be set for cmd/peart specifically.
+//
+// Symlinks are not resolved. docs/security.md section 2.2 already trusts the host operator by
+// design, and resolving one here would require the key file to already exist -- false on a first
+// boot, where internal/crypto.EnsureMasterIdentity is what creates it. This compares configured
+// paths, not resolved ones, on purpose.
+func (cfg Config) validateMasterKeyLocation() error {
+	roots := []struct{ name, path string }{
+		{"db_path", filepath.Dir(cfg.DBPath)},
+		{"evidence_root", cfg.EvidenceRoot},
+		{"rendition_root", cfg.RenditionRoot},
+		{"report_root", cfg.ReportRoot},
+		{"logo_root", cfg.LogoRoot},
+		{"avatar_root", cfg.AvatarRoot},
+		{"installation_root", cfg.InstallationRoot},
+	}
+	if cfg.Render.WorkRoot != "" {
+		roots = append(roots, struct{ name, path string }{"render.work_root", cfg.Render.WorkRoot})
+	}
+
+	key, err := absClean(cfg.MasterKeyPath)
+	if err != nil {
+		return fmt.Errorf("config: master_key_path %q: %w", cfg.MasterKeyPath, err)
+	}
+
+	for _, root := range roots {
+		rootAbs, err := absClean(root.path)
+		if err != nil {
+			return fmt.Errorf("config: %s %q: %w", root.name, root.path, err)
+		}
+		if key == rootAbs || isWithinDir(key, rootAbs) {
+			return fmt.Errorf(
+				"config: master_key_path %q must not be inside %s %q (resolves to %s)",
+				cfg.MasterKeyPath, root.name, root.path, key,
+			)
+		}
+	}
+	return nil
+}
+
+// absClean resolves path to an absolute, cleaned form, so two configured paths -- one relative, one
+// absolute, or either spelled with a trailing slash or a "." segment -- compare correctly instead of
+// by coincidence of how the operator happened to write them.
+func absClean(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Clean(abs), nil
+}
+
+// isWithinDir reports whether child names a path strictly inside parent (not parent itself; the
+// caller already checks equality separately). filepath.Rel(parent, child) is what makes this
+// correct: it returns the actual path from parent to child, climbing back out with a leading ".."
+// whenever child is not really underneath parent, which is exactly what a plain
+// strings.HasPrefix(child, parent) gets wrong -- "/var/lib/peart/db-backup" is not inside
+// "/var/lib/peart/db", but a bare string prefix comparison would call it contained.
+func isWithinDir(child, parent string) bool {
+	rel, err := filepath.Rel(parent, child)
+	if err != nil {
+		return false
+	}
+	return rel != "." && !strings.HasPrefix(rel, "..")
 }
 
 // SessionTimeouts resolves cfg.Session into the auth.Timeouts both cmd/peart/serve.go and
