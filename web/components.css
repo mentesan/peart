@@ -219,7 +219,7 @@
    distinct from an ordinary hovered one -- set on the cells, not the row, so it wins over
    .peart-table tbody tr:hover's own background instead of being painted under it. */
 .peart-row--expanded > td {
-  background: #eff6ff;
+  background: var(--color-info-bg);
 }
 
 /* The findings table's own fixed-width columns (task 17.7, widened again in task 18.2): every

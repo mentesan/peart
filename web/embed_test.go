@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -63,6 +65,13 @@ var u04Tokens = []string{
 	"--color-brand-text",
 }
 
+// u05Tokens is task U-05's own single addition: --color-info-bg, promoted from components.css's own
+// #eff6ff literal so the dark theme block has a token to redefine instead of a value baked into a
+// component's own stylesheet.
+var u05Tokens = []string{
+	"--color-info-bg",
+}
+
 // TestTokensCSSDeclaresRequiredTokens is task U-02's own required proof, extended by U-04, covering
 // both directions: every token that already existed is still declared by its exact name (stability,
 // so a later task cannot silently rename or drop one out from under every consumer that already
@@ -82,6 +91,7 @@ func TestTokensCSSDeclaresRequiredTokens(t *testing.T) {
 		{"pre-existing", preU02Tokens},
 		{"new in U-02", u02Tokens},
 		{"new in U-04", u04Tokens},
+		{"new in U-05", u05Tokens},
 	}
 
 	tests := make([]struct{ group, name string }, 0)
@@ -139,5 +149,115 @@ func TestNoTextColorUsesBrandFill(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// darkThemeTokenNames returns the sorted set of custom property names declared inside the CSS block
+// that opens right after startMarker, up to that block's own closing "}". This is safe without a
+// real CSS parser only because every declaration in a dark-theme block here is a plain custom
+// property with no braces of its own -- the first "}" after startMarker really is the block's own
+// close, never a nested rule's.
+func darkThemeTokenNames(t *testing.T, css, startMarker string) []string {
+	t.Helper()
+	i := strings.Index(css, startMarker)
+	if i == -1 {
+		t.Fatalf("tokens.css does not contain %q", startMarker)
+	}
+	rest := css[i+len(startMarker):]
+	end := strings.Index(rest, "}")
+	if end == -1 {
+		t.Fatalf("no closing brace found for the block opened by %q", startMarker)
+	}
+	block := rest[:end]
+
+	var names []string
+	for _, line := range strings.Split(block, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "--") {
+			continue
+		}
+		colon := strings.Index(line, ":")
+		if colon == -1 {
+			continue
+		}
+		names = append(names, strings.TrimSpace(line[:colon]))
+	}
+	sort.Strings(names)
+	return names
+}
+
+// TestDarkThemeBlocksDeclareIdenticalTokens is task U-05's own required coherence proof: the
+// automatic block (@media (prefers-color-scheme: dark)'s own :root:not([data-theme="light"])) and
+// the selector-ready block (:root[data-theme="dark"]) must declare exactly the same set of token
+// names, or a future explicit theme switch would disagree with what the OS preference already shows
+// -- the most likely way for the two to drift apart is a later edit that touches one block and
+// forgets the other, which is exactly what this test exists to catch.
+func TestDarkThemeBlocksDeclareIdenticalTokens(t *testing.T) {
+	css := string(TokensCSS())
+	media := darkThemeTokenNames(t, css, `:root:not([data-theme="light"]) {`)
+	attribute := darkThemeTokenNames(t, css, `:root[data-theme="dark"] {`)
+
+	if len(media) == 0 {
+		t.Fatal("no tokens found in the prefers-color-scheme dark block")
+	}
+	if !reflect.DeepEqual(media, attribute) {
+		t.Errorf("dark theme blocks declare different tokens:\n  prefers-color-scheme: %v\n  data-theme=\"dark\":    %v",
+			media, attribute)
+	}
+}
+
+// eff6ffCheckFiles is every stylesheet task U-05 requires to no longer carry the raw #eff6ff
+// literal: the dark theme depends on that background being a token (--color-info-bg) it can
+// redefine, not a value baked into a component's own CSS. Read through each file's own real embed
+// mechanism, the same reasoning interfaceCSSFiles above already follows. tokens.css is the one
+// exception, handled separately below: it is where --color-info-bg's own value has to live.
+var eff6ffCheckFiles = map[string]func() ([]byte, error){
+	"shell.css":             func() ([]byte, error) { return FS.ReadFile("shell.css") },
+	"components.css":        func() ([]byte, error) { return FS.ReadFile("components.css") },
+	"portal/components.css": func() ([]byte, error) { return portal.FS.ReadFile("components.css") },
+	"portal/shell.css":      func() ([]byte, error) { return portal.FS.ReadFile("shell.css") },
+}
+
+// TestNoEff6ffLiteralRemains is task U-05's other required proof: the raw hex literal must not
+// survive anywhere in the interface CSS once --color-info-bg exists to name it.
+func TestNoEff6ffLiteralRemains(t *testing.T) {
+	for name, read := range eff6ffCheckFiles {
+		t.Run(name, func(t *testing.T) {
+			data, err := read()
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			if strings.Contains(strings.ToLower(string(data)), "#eff6ff") {
+				t.Errorf("%s still contains the #eff6ff literal; it must use var(--color-info-bg) instead", name)
+			}
+		})
+	}
+}
+
+// TestEff6ffOnlyOnTokenDefinition is tokens.css's own version of the same proof, adjusted for the
+// one place the literal is supposed to exist: --color-info-bg's own declaration. The task's file
+// list for "no #eff6ff anywhere" names tokens.css alongside the others, which taken literally would
+// contradict the very first step of this task (declaring --color-info-bg: #eff6ff there) -- this
+// keeps the spirit of that check (nothing hardcodes the color a second time, e.g. inside the dark
+// block by mistake) without asserting something the task's own first step makes impossible.
+func TestEff6ffOnlyOnTokenDefinition(t *testing.T) {
+	data, err := FS.ReadFile("tokens.css")
+	if err != nil {
+		t.Fatalf("read tokens.css: %v", err)
+	}
+
+	var offenders []string
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.Contains(strings.ToLower(trimmed), "#eff6ff") {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "--color-info-bg:") {
+			continue
+		}
+		offenders = append(offenders, trimmed)
+	}
+	if len(offenders) > 0 {
+		t.Errorf("tokens.css contains #eff6ff outside --color-info-bg's own declaration: %v", offenders)
 	}
 }

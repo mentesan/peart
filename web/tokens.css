@@ -42,6 +42,10 @@
   --color-selected: #dbeafe;
   --color-disabled-text: #94a3b8;
   --color-disabled-bg: #f1f5f9;
+  /* Informational background tint, brand-derived rather than a made-up gray (an expanded table row
+     today; a future notice/callout is the same shape). Promoted from a literal so the dark theme
+     below has a token to redefine instead of a value baked into components.css. */
+  --color-info-bg: #eff6ff;
 
   /* domain.Severity's five values, fixed in this order everywhere the system names them. */
   --color-severity-critical: #7f1d1d;
@@ -87,4 +91,82 @@
   --radius: 0.375rem;
   --radius-sm: 0.25rem;
   --radius-pill: 9999px;
+}
+
+/* Dark theme, automatic (prefers-color-scheme) for now, ready for an explicit selector later.
+ *
+ * ADR 0011 is not contradicted: it fixes the REPORT theme (web/theme/report.css) specifically,
+ * because that HTML is served to the PDF renderer from content a pentester's client ultimately
+ * supplies -- docs/security.md section 6.2's own three-layer defence exists for exactly that hostile
+ * input. This stylesheet has no such input; it is the application's own UI, and a dark palette here
+ * is nothing more than a set of token values, the same as the light ones above.
+ *
+ * The identical token list appears under two selectors on purpose. `@media (prefers-color-scheme:
+ * dark)` is what makes the theme automatic today; `:root[data-theme="dark"]` does nothing yet --
+ * no page sets that attribute -- but it means a future explicit theme switcher only has to add the
+ * selector, the toggle control and persistence, never touch a color value here. `:not([data-theme=
+ * "light"])` on the media-query block is what lets that future "force light" choice, once it exists,
+ * win over the OS's own dark preference; there is deliberately no `:root[data-theme="light"]` block
+ * here, because nothing in this task writes a light override that differs from :root's own default
+ * above -- an empty light-forcing block would only be meaningful once the selector itself exists,
+ * which is that later, still-hypothetical task's own job, not this one's.
+ *
+ * domain.Severity's five colors are not redefined here: white text on each already passes AA in
+ * both themes (see --color-severity-low's own comment above for why none of the five is
+ * --color-brand's own blue), and severity is never carried by color alone -- every badge also
+ * carries its label text. --color-text-on-brand also stays #ffffff: white on this theme's own
+ * --color-brand (#2563eb) is 5.17:1, still AA.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg: #0f172a;
+    --color-surface: #1e293b;
+    --color-surface-raised: #273449;
+    --color-border: #334155;
+
+    --color-text: #e2e8f0;
+    --color-text-muted: #94a3b8;
+
+    --color-brand: #2563eb;
+    --color-brand-text: #60a5fa;
+
+    --color-focus-ring: #60a5fa;
+
+    --color-hover: #334155;
+    --color-active: #475569;
+    --color-selected: #1e3a8a;
+    --color-disabled-text: #64748b;
+    --color-disabled-bg: #1e293b;
+    --color-info-bg: #172554;
+
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
+    --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.55);
+  }
+}
+
+:root[data-theme="dark"] {
+  --color-bg: #0f172a;
+  --color-surface: #1e293b;
+  --color-surface-raised: #273449;
+  --color-border: #334155;
+
+  --color-text: #e2e8f0;
+  --color-text-muted: #94a3b8;
+
+  --color-brand: #2563eb;
+  --color-brand-text: #60a5fa;
+
+  --color-focus-ring: #60a5fa;
+
+  --color-hover: #334155;
+  --color-active: #475569;
+  --color-selected: #1e3a8a;
+  --color-disabled-text: #64748b;
+  --color-disabled-bg: #1e293b;
+  --color-info-bg: #172554;
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.55);
 }
