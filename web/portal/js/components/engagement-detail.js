@@ -208,6 +208,7 @@ export class PeartEngagementDetail extends BaseElement {
           : this._findings.length === 0
             ? html`<div class="peart-list-state">${this.t("engagementDetail.findingsEmpty")}</div>`
             : html`
+              <div class="peart-table-scroll">
               <table class="peart-table">
                 <thead>
                   <tr>
@@ -237,6 +238,7 @@ export class PeartEngagementDetail extends BaseElement {
                   `)}
                 </tbody>
               </table>
+              </div>
             `}
     `;
   }
@@ -253,6 +255,7 @@ export class PeartEngagementDetail extends BaseElement {
     }
     const formats = reportFormatLabels();
     return html`
+      <div class="peart-table-scroll">
       <table class="peart-table">
         <thead>
           <tr>
@@ -272,6 +275,7 @@ export class PeartEngagementDetail extends BaseElement {
           `)}
         </tbody>
       </table>
+      </div>
     `;
   }
 }

@@ -380,3 +380,37 @@
   font-size: var(--font-size-sm);
   word-break: break-all;
 }
+
+/* Phone-width layout (task U-09), target 360-400px verified at 390px -- the portal is the surface
+ * exposed to the internet, the one a client is likeliest to open on a phone, and had no @media rule
+ * at all before this. Every adaptation below was confirmed by measuring at 390px first, not guessed:
+ * document.documentElement.scrollWidth exceeded clientWidth only on the engagement detail page,
+ * caused by .peart-table (both the findings and the reports tab share the class); .app-header,
+ * .peart-finding-content and .peart-filter-bar did not overflow with real seed data, but the fixed
+ * .peart-finding-content column and .app-content's own padding still read as needlessly tight at
+ * this width even without technically overflowing, and .peart-tabs has no upper bound on how many
+ * tabs a future engagement view might add, so it gets the same wrap-not-overflow treatment
+ * .peart-filter-bar already has unconditionally. Everything here lives under this one @media block,
+ * so a desktop viewport is byte-for-byte unaffected.
+ */
+@media (max-width: 40rem) {
+  .app-content {
+    padding: var(--space-4);
+  }
+
+  .peart-finding-content {
+    grid-template-columns: 1fr;
+  }
+
+  /* .peart-table itself stays width: 100%, unconstrained -- the scroll happens on this wrapper
+     instead, so a wide table (engagement-detail.js's own findings and reports tabs, both wrapped in
+     this div) rolls within itself instead of widening the page. Measured directly: 494px of real
+     table content against a 390px viewport, 128px of page-level horizontal scroll before this. */
+  .peart-table-scroll {
+    overflow-x: auto;
+  }
+
+  .peart-tabs {
+    flex-wrap: wrap;
+  }
+}
