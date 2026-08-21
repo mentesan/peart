@@ -517,7 +517,7 @@ export class PeartFrameworkList extends BaseElement {
     return html`
       <h3>${this.t("methodologies.bundledHeading")}</h3>
       <p>${this.t("methodologies.bundledIntro")}</p>
-      ${this._bundledError ? html`<p class="peart-setup-error">${this._bundledError}</p>` : ""}
+      ${this.formError(this._bundledError)}
       <table class="peart-table">
         <thead>
           <tr>
@@ -555,7 +555,7 @@ export class PeartFrameworkList extends BaseElement {
     return html`
       <form @submit=${this._submitImport}>
         <h3>${this.t("methodologies.importHeading")}</h3>
-        ${this._importError ? html`<p class="peart-setup-error">${this._importError}</p>` : ""}
+        ${this.formError(this._importError)}
         <div class="peart-field">
           <label for="framework-file">${this.t("methodologies.fileLabel")}</label>
           <input id="framework-file" name="catalogue" type="file" accept=".yaml,.yml" required>
@@ -640,7 +640,7 @@ export class PeartFrameworkList extends BaseElement {
       <tr class="peart-framework-edit-row">
         <td colspan=${colspan}>
           <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitEdit(e, f.id)}>
-            ${this._editError ? html`<p class="peart-setup-error">${this._editError}</p>` : ""}
+            ${this.formError(this._editError)}
             <div class="peart-field">
               <label for="framework-edit-name">${this.t("methodologies.nameLabel")}</label>
               <input
@@ -681,7 +681,7 @@ export class PeartFrameworkList extends BaseElement {
         <td colspan=${colspan}>
           <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitDerive(e, f.id)}>
             <p>${this.t("methodologies.deriveIntro")}</p>
-            ${this._deriveError ? html`<p class="peart-setup-error">${this._deriveError}</p>` : ""}
+            ${this.formError(this._deriveError)}
             <div class="peart-field">
               <label for="framework-derive-name">${this.t("methodologies.nameLabel")}</label>
               <input
@@ -781,7 +781,7 @@ export class PeartFrameworkList extends BaseElement {
               ? html`
                   <li>
                     <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitEditCategory(e, frameworkId, cat.id)}>
-                      ${this._editCategoryError ? html`<p class="peart-setup-error">${this._editCategoryError}</p>` : ""}
+                      ${this.formError(this._editCategoryError)}
                       <input
                         type="text" required
                         .value=${this._editCategoryName}
@@ -884,7 +884,7 @@ export class PeartFrameworkList extends BaseElement {
       <tr class="peart-framework-edit-test-case-row">
         <td colspan=${colspan}>
           <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitEditTestCase(e, frameworkId, tc.id)}>
-            ${this._editTestCaseError ? html`<p class="peart-setup-error">${this._editTestCaseError}</p>` : ""}
+            ${this.formError(this._editTestCaseError)}
             <div class="peart-field">
               <label for="test-case-edit-title">${this.t("field.title")}</label>
               <input
@@ -922,7 +922,7 @@ export class PeartFrameworkList extends BaseElement {
     return html`
       <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitNewCategory(e, frameworkId)}>
         <h4>${this.t("methodologies.newCategoryHeading")}</h4>
-        ${this._newCategoryError ? html`<p class="peart-setup-error">${this._newCategoryError}</p>` : ""}
+        ${this.formError(this._newCategoryError)}
         <div class="peart-field">
           <label for="new-category-code">${this.t("methodologies.categoryCodeLabel")}</label>
           <input
@@ -957,7 +957,7 @@ export class PeartFrameworkList extends BaseElement {
             ? html`<span class="peart-field-hint-icon peart-field-hint-icon--warning" title=${this.t("methodologies.newTestCaseNoCategoryHint")}>?</span>`
             : ""}
         </h4>
-        ${this._newTestCaseError ? html`<p class="peart-setup-error">${this._newTestCaseError}</p>` : ""}
+        ${this.formError(this._newTestCaseError)}
         ${categories.length === 0
           ? ""
           : html`

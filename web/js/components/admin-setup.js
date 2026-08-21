@@ -96,7 +96,7 @@ export class PeartAdminSetup extends BaseElement {
   render() {
     return html`
       <div class="peart-setup-card">
-        ${this._error ? html`<p class="peart-setup-error">${this._error}</p>` : ""}
+        ${this.formError(this._error)}
         ${this._step === "credentials" ? this._renderCredentialsStep() : ""}
         ${this._step === "totp" ? this._renderTotpStep() : ""}
         ${this._step === "recovery" ? this._renderRecoveryStep() : ""}

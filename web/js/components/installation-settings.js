@@ -148,7 +148,7 @@ export class PeartInstallationSettings extends BaseElement {
         <div class="peart-report-image-block">
           <h3>${this.t("installationSettings.coverImageHeading")}</h3>
           <p>${this.t("installationSettings.coverImageHint")}</p>
-          ${this._coverError ? html`<p class="peart-setup-error">${this._coverError}</p>` : ""}
+          ${this.formError(this._coverError)}
           <div class="installation-settings-image">
             ${s.has_cover_image
               ? html`<img class="installation-settings-preview" src="${api.coverImageURL()}?v=${this._coverBust}" alt="">`
@@ -170,7 +170,7 @@ export class PeartInstallationSettings extends BaseElement {
         <div class="peart-report-image-block">
           <h3>${this.t("installationSettings.headerImageHeading")}</h3>
           <p>${this.t("installationSettings.headerImageHint")}</p>
-          ${this._headerError ? html`<p class="peart-setup-error">${this._headerError}</p>` : ""}
+          ${this.formError(this._headerError)}
           <div class="installation-settings-image">
             ${s.has_header_image
               ? html`<img class="installation-settings-preview" src="${api.headerImageURL()}?v=${this._headerBust}" alt="">`
@@ -195,7 +195,7 @@ export class PeartInstallationSettings extends BaseElement {
             <option value="left" ?selected=${s.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
             <option value="right" ?selected=${s.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
           </select>
-          ${this._positionError ? html`<p class="peart-setup-error">${this._positionError}</p>` : ""}
+          ${this.formError(this._positionError)}
         </div>
       </div>
     `;

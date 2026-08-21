@@ -183,7 +183,7 @@ export class PeartLibraryList extends BaseElement {
     return html`
       <form class="peart-finding-form peart-form-2col" @submit=${this._submitCreate}>
         <h3 class="peart-field--wide">${this.t("library.createHeading")}</h3>
-        ${this._createError ? html`<p class="peart-setup-error peart-field--wide">${this._createError}</p>` : ""}
+        ${this.formError(this._createError, "peart-field--wide")}
         <div class="peart-field">
           <label for="library-title">${this.t("field.title")}</label>
           <input
@@ -340,7 +340,7 @@ export class PeartLibraryList extends BaseElement {
       <tr>
         <td colspan="5">
           <form class="peart-finding-form" @submit=${(/** @type {SubmitEvent} */ ev) => this._submitEdit(ev, item)}>
-            ${this._editError ? html`<p class="peart-setup-error peart-field--wide">${this._editError}</p>` : ""}
+            ${this.formError(this._editError, "peart-field--wide")}
             <div class="peart-field peart-field--wide">
               <label>${this.t("field.title")}</label>
               <input name="title" type="text" required .value=${item.title}>

@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"io/fs"
 	"reflect"
 	"sort"
 	"strings"
@@ -369,4 +370,53 @@ func TestContentLinksUseThemedColors(t *testing.T) {
 			t.Errorf(".app-content a:visited does not set color: var(--color-link-visited):\n%s", rule)
 		}
 	})
+}
+
+// TestFormErrorParagraphOnlyDefinedInBase is task U-10's own required proof: BaseElement.formError
+// (web/js/base.js) is the single place that may write `class="peart-setup-error"` into a template,
+// so role="alert" is guaranteed wherever that class appears. Every .js file under js/ is read
+// through FS itself, not off disk directly, for the same reason every other test in this file
+// does -- what a running server actually serves is what gets checked. A component that reintroduces
+// the literal directly (instead of calling this.formError(...)) fails this test immediately, with no
+// need to remember to check by hand the next time a form is added.
+func TestFormErrorParagraphOnlyDefinedInBase(t *testing.T) {
+	const literal = `class="peart-setup-error`
+	const definingFile = "js/base.js"
+
+	var offenders []string
+	err := fs.WalkDir(FS, "js", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".js") {
+			return nil
+		}
+		data, err := FS.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), literal) && path != definingFile {
+			offenders = append(offenders, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk js/: %v", err)
+	}
+
+	if len(offenders) > 0 {
+		t.Errorf("%s appears outside %s, in: %v -- route the error paragraph through this.formError(...) instead",
+			literal, definingFile, offenders)
+	}
+
+	// The helper itself must still actually be there -- an empty implementation of this task (the
+	// literal removed everywhere and never reintroduced in base.js either) would otherwise pass the
+	// check above vacuously.
+	baseData, err := FS.ReadFile(definingFile)
+	if err != nil {
+		t.Fatalf("read %s: %v", definingFile, err)
+	}
+	if !strings.Contains(string(baseData), literal) {
+		t.Errorf("%s does not define %s at all", definingFile, literal)
+	}
 }

@@ -234,7 +234,7 @@ export class PeartEngagementPanel extends BaseElement {
     return html`
       <form @submit=${this._submitCreate}>
         <h3>${this.t("panel.createEngagementHeading")}</h3>
-        ${this._createError ? html`<p class="peart-setup-error">${this._createError}</p>` : ""}
+        ${this.formError(this._createError)}
         <div class="peart-field">
           <label for="engagement-client">${this.t("panel.clientLabel")}</label>
           <select
@@ -280,7 +280,7 @@ export class PeartEngagementPanel extends BaseElement {
 
   _renderTable() {
     return html`
-      ${this._leadUpdateError ? html`<p class="peart-setup-error">${this._leadUpdateError}</p>` : ""}
+      ${this.formError(this._leadUpdateError)}
       <table class="peart-table">
         <thead>
           <tr>
@@ -345,7 +345,7 @@ export class PeartEngagementPanel extends BaseElement {
     return html`
       <tr>
         <td colspan="6">
-          ${this._frameworksError ? html`<p class="peart-setup-error">${this._frameworksError}</p>` : ""}
+          ${this.formError(this._frameworksError)}
           ${this._frameworksLoading
             ? html`<p>${this.t("panel.frameworksLoading")}</p>`
             : this._allFrameworks.length === 0

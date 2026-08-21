@@ -274,7 +274,7 @@ export class PeartReportsList extends BaseElement {
           ${this.t("kitView.entryLink")}
         </a>
       </p>
-      ${this._actionError ? html`<p class="peart-setup-error">${this._actionError}</p>` : ""}
+      ${this.formError(this._actionError)}
       ${this._renderGenerateForm()}
       ${this._renderReportsTable()}
       ${this._releaseReportId ? this._renderReleaseDialog() : ""}
@@ -286,7 +286,7 @@ export class PeartReportsList extends BaseElement {
     const selectedProfile = this._profiles.find((p) => p.id === this._selectedProfileId);
     return html`
       <form class="peart-finding-form peart-admin-create-form" @submit=${(/** @type {SubmitEvent} */ e) => this._submitGenerate(e)}>
-        ${this._submitError ? html`<p class="peart-setup-error peart-field--wide">${this._submitError}</p>` : ""}
+        ${this.formError(this._submitError, "peart-field--wide")}
         ${this._hasUnpublishedChanges
           ? html`
               <p class="peart-finding-publish-warning peart-field--wide">

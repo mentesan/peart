@@ -279,3 +279,39 @@ func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
 
 	watcher.Assert(t)
 }
+
+// TestLoginInvalidCredentialsAnnounceErrorViaAlert is task U-10's own required proof, end to end
+// under a real browser: a failed submission's error paragraph must carry role="alert"
+// (BaseElement.formError, web/js/base.js) so a screen reader announces it, not merely appear
+// silently on screen for a sighted user to notice. Submitting a wrong password is enough to prove
+// this -- api.apiErrorMessage's own fallback text always resolves to something non-empty, so the
+// specific server-side wording is not what this test is about.
+func TestLoginInvalidCredentialsAnnounceErrorViaAlert(t *testing.T) {
+	RequireChrome(t)
+	baseURL, account := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var alertText string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, account.Email),
+		setInputValue(`input[name="password"]`, "not the real password"),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`[role="alert"]`, chromedp.ByQuery),
+		chromedp.Text(`[role="alert"]`, &alertText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (invalid password): %v", err)
+	}
+	if strings.TrimSpace(alertText) == "" {
+		t.Error(`[role="alert"] is present but empty; want the login error message inside it`)
+	}
+
+	watcher.Assert(t)
+}

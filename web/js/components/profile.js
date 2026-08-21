@@ -162,7 +162,7 @@ export class PeartProfile extends BaseElement {
       <p>${this._session.display_name} — ${this._session.role}</p>
 
       <h3>${this.t("profile.avatarHeading")}</h3>
-      ${this._avatarError ? html`<p class="peart-setup-error">${this._avatarError}</p>` : ""}
+      ${this.formError(this._avatarError)}
       <div class="profile-avatar">
         ${this._hasAvatar
           ? html`<img
@@ -185,7 +185,7 @@ export class PeartProfile extends BaseElement {
       </div>
 
       <h3>${this.t("profile.languageHeading")}</h3>
-      ${this._localeError ? html`<p class="peart-setup-error">${this._localeError}</p>` : ""}
+      ${this.formError(this._localeError)}
       <div class="peart-field">
         <label for="profile-locale">${this.t("profile.languageLabel")}</label>
         <select id="profile-locale" ?disabled=${this._localeSaving} @change=${this._changeLocale}>
@@ -196,7 +196,7 @@ export class PeartProfile extends BaseElement {
       </div>
 
       <h3>${this.t("profile.changePasswordHeading")}</h3>
-      ${this._error ? html`<p class="peart-setup-error">${this._error}</p>` : ""}
+      ${this.formError(this._error)}
       ${this._success ? html`<p class="profile-password-success">${this.t("profile.passwordChanged")}</p>` : ""}
       <form @submit=${this._submit}>
         <div class="peart-field">

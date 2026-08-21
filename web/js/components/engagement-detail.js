@@ -395,7 +395,7 @@ export class PeartEngagementDetail extends BaseElement {
     const statuses = engagementStatusLabels();
     return html`
       <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitEdit}>
-        ${this._saveError ? html`<p class="peart-setup-error peart-field--wide">${this._saveError}</p>` : ""}
+        ${this.formError(this._saveError, "peart-field--wide")}
         <div class="peart-field">
           <label>${this.t("field.title")}</label>
           <input name="title" type="text" required .value=${e.title}>
@@ -514,7 +514,7 @@ export class PeartEngagementDetail extends BaseElement {
       <div class="peart-report-images-row">
         <div class="peart-report-image-block">
           <h4>${this.t("installationSettings.coverImageHeading")}</h4>
-          ${this._coverError ? html`<p class="peart-setup-error">${this._coverError}</p>` : ""}
+          ${this.formError(this._coverError)}
           <div class="installation-settings-image">
             ${e.has_cover_image
               ? html`<img class="installation-settings-preview" src="${api.engagementCoverImageURL(this._engagementId)}?v=${this._coverBust}" alt="">`
@@ -535,7 +535,7 @@ export class PeartEngagementDetail extends BaseElement {
 
         <div class="peart-report-image-block">
           <h4>${this.t("installationSettings.headerImageHeading")}</h4>
-          ${this._headerError ? html`<p class="peart-setup-error">${this._headerError}</p>` : ""}
+          ${this.formError(this._headerError)}
           <div class="installation-settings-image">
             ${e.has_header_image
               ? html`<img class="installation-settings-preview" src="${api.engagementHeaderImageURL(this._engagementId)}?v=${this._headerBust}" alt="">`
@@ -564,7 +564,7 @@ export class PeartEngagementDetail extends BaseElement {
             <option value="left" ?selected=${e.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
             <option value="right" ?selected=${e.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
           </select>
-          ${this._positionError ? html`<p class="peart-setup-error">${this._positionError}</p>` : ""}
+          ${this.formError(this._positionError)}
         </div>
       </div>
     `;
@@ -586,7 +586,7 @@ export class PeartEngagementDetail extends BaseElement {
             ${this.t("engagementEdit.createAssetButton")}
           </button>
         </div>
-        ${this._createAssetError ? html`<p class="peart-setup-error peart-field--wide">${this._createAssetError}</p>` : ""}
+        ${this.formError(this._createAssetError, "peart-field--wide")}
         <div class="peart-field">
           <label for="new-asset-name">${this.t("findingCreate.assetNameLabel")}</label>
           <input
@@ -702,7 +702,7 @@ export class PeartEngagementDetail extends BaseElement {
       <tr>
         <td colspan="4">
           <form @submit=${(/** @type {SubmitEvent} */ ev) => this._submitEditAsset(ev, asset)}>
-            ${this._assetEditError ? html`<p class="peart-setup-error">${this._assetEditError}</p>` : ""}
+            ${this.formError(this._assetEditError)}
             <div class="peart-field">
               <label>${this.t("findingCreate.assetNameLabel")}</label>
               <input name="name" type="text" required .value=${asset.name}>

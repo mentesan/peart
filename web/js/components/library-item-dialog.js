@@ -155,7 +155,7 @@ export class PeartLibraryItemDialog extends BaseElement {
             `
           : html`
               <form class="peart-finding-form peart-form-2col" @submit=${this._submit}>
-                ${this._error ? html`<p class="peart-setup-error peart-field--wide">${this._error}</p>` : ""}
+                ${this.formError(this._error, "peart-field--wide")}
                 <div class="peart-field">
                   <label for="library-dialog-title">${fields.title}</label>
                   <input

@@ -499,7 +499,7 @@ export class PeartFindingsList extends BaseElement {
     const publications = publicationLabels();
     const verifications = verificationLabels();
     return html`
-      ${this._rowActionError ? html`<p class="peart-setup-error">${this._rowActionError}</p>` : ""}
+      ${this.formError(this._rowActionError)}
       <table class="peart-table peart-findings-table">
         <colgroup>
           <col class="peart-findings-col-actions">

@@ -306,7 +306,14 @@ export class PeartCoverageMatrix extends BaseElement {
     `;
   }
 
-  /** @param {CategoryGroup} category */
+  /**
+   * @param {CategoryGroup} category
+   *
+   * The bulk-action error below (bulk.error) is not routed through BaseElement.formError: that
+   * helper's own class is fixed to peart-setup-error, while this error carries peart-field-error,
+   * the same class this component's own per-row error already uses. role="alert" is added directly
+   * instead of forcing this one error into a shape it does not have.
+   */
   _renderCategory(category) {
     const counts = this._countsFor(category.rows);
     const bulk = this._bulkStateFor(category.key);
@@ -346,7 +353,7 @@ export class PeartCoverageMatrix extends BaseElement {
               ${bulk.applying ? this.t("coverageMatrix.applying") : this.t("common.apply")}
             </button>
           </div>
-          ${bulk.error ? html`<p class="peart-field-error peart-coverage-bulk-error">${bulk.error}</p>` : ""}
+          ${bulk.error ? html`<p class="peart-field-error peart-coverage-bulk-error" role="alert">${bulk.error}</p>` : ""}
           ${bulk.message ? html`<p class="peart-coverage-bulk-message">${bulk.message}</p>` : ""}
         </header>
         <table class="peart-table">

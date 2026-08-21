@@ -157,7 +157,7 @@ export class PeartClientList extends BaseElement {
   render() {
     return html`
       ${this._isAdmin ? this._renderCreateForm() : ""}
-      ${this._rowActionError ? html`<p class="peart-setup-error">${this._rowActionError}</p>` : ""}
+      ${this.formError(this._rowActionError)}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("clientList.loading")}></peart-list-state>`
         : ""}
@@ -179,7 +179,7 @@ export class PeartClientList extends BaseElement {
     return html`
       <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitCreate}>
         <h3 class="peart-field--wide">${this.t("clientList.createHeading")}</h3>
-        ${this._createError ? html`<p class="peart-setup-error peart-field--wide">${this._createError}</p>` : ""}
+        ${this.formError(this._createError, "peart-field--wide")}
         <div class="peart-field">
           <label for="client-display-name">${this.t("clientList.displayNameLabel")}</label>
           <input
@@ -268,7 +268,7 @@ export class PeartClientList extends BaseElement {
       <tr>
         <td colspan="4">
           <form class="peart-finding-form" @submit=${(/** @type {SubmitEvent} */ e) => this._submitEdit(e, c.id)}>
-            ${this._editError ? html`<p class="peart-setup-error peart-field--wide">${this._editError}</p>` : ""}
+            ${this.formError(this._editError, "peart-field--wide")}
             <div class="peart-field">
               <label for="client-edit-display-name">${this.t("clientList.displayNameLabel")}</label>
               <input

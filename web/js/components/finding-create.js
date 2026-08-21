@@ -555,7 +555,7 @@ export class PeartFindingCreate extends BaseElement {
     return html`
       <div>
         <h3>${this.t("findingCreate.heading")}</h3>
-        ${this._error ? html`<p class="peart-setup-error">${this._error}</p>` : ""}
+        ${this.formError(this._error)}
         ${this._showAssetForm && this._assets.length === 0 ? this._renderAssetForm() : this._renderFindingForm()}
         <!-- Not nested inside _renderFindingForm's own <form>: peart-library-item-dialog.js carries
              its own <form>, and HTML forbids a <form> descendant of another <form> -- the browser's
@@ -1024,7 +1024,7 @@ export class PeartFindingCreate extends BaseElement {
         ${this._renderExtraFieldsContent()}
         <div class="peart-field--wide peart-finding-create-actions">
           <div class="peart-finding-create-actions-left">
-            ${this._deleteError ? html`<p class="peart-setup-error">${this._deleteError}</p>` : ""}
+            ${this.formError(this._deleteError)}
             <div class="peart-finding-create-actions-buttons">
               ${this._renderExtraFieldsToggleButtons()}
               <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>

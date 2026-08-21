@@ -308,7 +308,7 @@ export class PeartUserList extends BaseElement {
     return html`
       <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitInvite}>
         <h3 class="peart-field--wide">${this.t("userList.inviteHeading")}</h3>
-        ${this._inviteError ? html`<p class="peart-setup-error peart-field--wide">${this._inviteError}</p>` : ""}
+        ${this.formError(this._inviteError, "peart-field--wide")}
         <div class="peart-field peart-field--auto">
           <label for="user-kind">${this.t("userList.kindLabel")}</label>
           <select
@@ -383,8 +383,8 @@ export class PeartUserList extends BaseElement {
 
   _renderTable() {
     return html`
-      ${this._avatarError ? html`<p class="peart-setup-error">${this._avatarError}</p>` : ""}
-      ${this._rowActionError ? html`<p class="peart-setup-error">${this._rowActionError}</p>` : ""}
+      ${this.formError(this._avatarError)}
+      ${this.formError(this._rowActionError)}
       <table class="peart-table">
         <thead>
           <tr>
