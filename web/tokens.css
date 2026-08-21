@@ -22,6 +22,20 @@
   --color-text-muted: #64748b;
 
   --color-focus-ring: #2563eb;
+  /* Paired with --color-focus-ring for the future :focus-visible standardization task (today 16
+     separate uses): width and offset are not colors, but they only ever appear alongside the ring
+     colour itself, so they live here rather than in a section of their own. */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+
+  /* Interaction states for an ordinary list item or row -- not the focus ring above, which is
+     keyboard-navigation specific and always a visible outline, not a fill. */
+  --color-hover: #f1f5f9;
+  --color-active: #e2e8f0;
+  /* Derived from --color-brand, for the selected state of an item that is not also focused. */
+  --color-selected: #dbeafe;
+  --color-disabled-text: #94a3b8;
+  --color-disabled-bg: #f1f5f9;
 
   /* domain.Severity's five values, fixed in this order everywhere the system names them. */
   --color-severity-critical: #7f1d1d;
@@ -32,17 +46,28 @@
   --color-severity-low: #15803d;
   --color-severity-info: #475569;
 
+  /* ---------------------------------------------------------------------------------- elevation */
+  --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
+  --shadow-md: 0 4px 12px rgb(15 23 42 / 0.10);
+  --shadow-lg: 0 12px 32px rgb(15 23 42 / 0.16);
+
   /* ---------------------------------------------------------------------------------- type */
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
 
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
   --font-size-base: 1rem;
   --font-size-lg: 1.125rem;
   --font-size-xl: 1.5rem;
+  --font-size-2xl: 1.875rem;
 
   --line-height-base: 1.5;
+  --line-height-tight: 1.25;
 
   /* ---------------------------------------------------------------------------------- space */
   --space-1: 0.25rem;
@@ -52,5 +77,8 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
 
+  /* ---------------------------------------------------------------------------------- radius */
   --radius: 0.375rem;
+  --radius-sm: 0.25rem;
+  --radius-pill: 9999px;
 }
