@@ -279,6 +279,7 @@
   "findingDetail.dispositionLabel": "Disposition",
   "findingDetail.evidenceAlt": "Evidence",
   "findingDetail.evidenceHeading": "Evidence",
+  "findingDetail.evidenceZoomTrigger": "Zoom evidence",
   "findingDetail.loadError": "Could not load the finding.",
   "findingDetail.loading": "Loading finding...",
   "findingDetail.navNext": "Next",

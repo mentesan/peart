@@ -340,6 +340,20 @@
   display: block;
 }
 
+/* Task U-11: each thumbnail is wrapped in a button (finding-detail.js's own _renderEvidence) so it
+   can be opened with the keyboard, not only a pointer -- a bare <img> has no way to receive focus or
+   an activation event on its own. Reset to a plain, unstyled wrapper around the image it contains
+   (.peart-evidence-list img above still styles the image itself unchanged, through this wrapper, the
+   same descendant selector it already was); only the pointer affordance changes, a zoom-in cursor
+   that says this thumbnail does something a plain image would not. */
+.peart-evidence-zoom-trigger {
+  display: block;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+}
+
 /* The analogue of U-07's own content-link fix, for the portal: a non-image evidence item
    (finding-detail.js's own _renderEvidence) renders as a plain <a> with no color rule of its own,
    falling through to the browser default -- poor contrast on the dark theme this stylesheet already
@@ -356,6 +370,75 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   margin-top: var(--space-1);
+}
+
+/* Task U-11's own read-only evidence viewer (evidence-lightbox.js), replicating -- never importing,
+   ADR 0007 -- web/js/components/evidence-annotator.js's own zoom for the portal. A rendition is
+   already the client-facing version with any redaction flattened destructively into the pixels, so
+   there is nothing new to reveal by zooming in, and this reads the exact same api.renditionURL(id)
+   the thumbnail's own <img src> already uses. */
+.peart-evidence-lightbox {
+  box-sizing: border-box;
+  width: min(90vw, 60rem);
+  max-height: 90vh;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.peart-evidence-lightbox::backdrop {
+  background: rgb(15 23 42 / 0.6);
+}
+
+.peart-evidence-lightbox-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+/* Fase 19's own annotator comment (.peart-evidence-canvas-viewport) explains this shape: an image
+   scaled up by one of the --zoom-N classes below paints outside its own pre-transform layout box,
+   which pushes nothing else out of the way on its own -- a bounded, scrollable viewport around the
+   image alone is what keeps a zoomed-in view scrollable to the actual detail instead of just
+   clipped or overlapping the toolbar above it. */
+.peart-evidence-lightbox-viewport {
+  max-height: 75vh;
+  overflow: auto;
+}
+
+.peart-evidence-lightbox-image {
+  display: block;
+  max-width: 100%;
+  transform-origin: top left;
+}
+
+/* Fixed steps, not a free-form slider: see evidence-lightbox.js's own ZOOM_LEVELS doc comment for
+   why this is 5 static classes and not one animated inline style -- CLAUDE.md invariant 14, no style
+   built from data. transform, not width/height, is what lets the browser's own image decoder keep
+   sampling from the rendition's full native resolution as it scales up, the same reasoning the
+   annotator's own zoom classes already establish for its <canvas>. */
+.peart-evidence-lightbox-image--zoom-50 {
+  transform: scale(0.5);
+}
+
+.peart-evidence-lightbox-image--zoom-75 {
+  transform: scale(0.75);
+}
+
+.peart-evidence-lightbox-image--zoom-100 {
+  transform: scale(1);
+}
+
+.peart-evidence-lightbox-image--zoom-150 {
+  transform: scale(1.5);
+}
+
+.peart-evidence-lightbox-image--zoom-200 {
+  transform: scale(2);
 }
 
 .peart-retest-list {
@@ -412,5 +495,22 @@
 
   .peart-tabs {
     flex-wrap: wrap;
+  }
+
+  /* Task U-11: at phone width the lightbox occupies the whole viewport instead of a centered card,
+     the same "target 360-400px" this block's own doc comment already sets for the rest of the
+     portal. Native pinch-to-zoom is never disabled anywhere here (no touch-action, no viewport
+     user-scalable=no) -- the +/- controls are one way to zoom, not the only one. */
+  .peart-evidence-lightbox {
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .peart-evidence-lightbox-viewport {
+    max-height: calc(100vh - 6rem);
   }
 }

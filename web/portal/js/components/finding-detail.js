@@ -3,6 +3,7 @@ import { html } from "lit";
 import { BaseElement } from "/js/base.js";
 import * as api from "/js/api.js";
 import { severityLabels, classLabels, verificationLabels, dispositionLabels, retestResultLabels } from "/js/labels.js";
+import "./evidence-lightbox.js";
 
 /**
  * PeartFindingDetail is docs/ux-flows.md section 9 step 4: the fields destined for the client,
@@ -170,6 +171,7 @@ export class PeartFindingDetail extends BaseElement {
 
       ${f.evidence.length > 0 ? this._renderEvidence(f.evidence) : ""}
       ${f.retests.length > 0 ? this._renderRetests(f.retests) : ""}
+      <peart-evidence-lightbox></peart-evidence-lightbox>
     `;
   }
 
@@ -178,16 +180,38 @@ export class PeartFindingDetail extends BaseElement {
     return html`
       <h3>${this.t("findingDetail.evidenceHeading")}</h3>
       <ul class="peart-evidence-list">
-        ${evidence.map((e) => html`
-          <li>
-            ${e.kind === "image"
-              ? html`<img src=${api.renditionURL(e.rendition_id)} alt=${e.caption || this.t("findingDetail.evidenceAlt")}>`
-              : html`<a href=${api.renditionURL(e.rendition_id)}>${e.caption || e.kind}</a>`}
-            ${e.caption ? html`<div class="peart-evidence-caption">${e.caption}</div>` : ""}
-          </li>
-        `)}
+        ${evidence.map((e) => {
+          const label = e.caption || this.t("findingDetail.evidenceAlt");
+          return html`
+            <li>
+              ${e.kind === "image"
+                ? html`
+                    <button
+                      type="button"
+                      class="peart-evidence-zoom-trigger"
+                      aria-label="${this.t("findingDetail.evidenceZoomTrigger")}: ${label}"
+                      @click=${() => this._openLightbox(e, label)}
+                    >
+                      <img src=${api.renditionURL(e.rendition_id)} alt=${label}>
+                    </button>
+                  `
+                : html`<a href=${api.renditionURL(e.rendition_id)}>${e.caption || e.kind}</a>`}
+              ${e.caption ? html`<div class="peart-evidence-caption">${e.caption}</div>` : ""}
+            </li>
+          `;
+        })}
       </ul>
     `;
+  }
+
+  /**
+   * @param {import("/js/api.js").PortalEvidenceRef} evidence
+   * @param {string} label
+   */
+  _openLightbox(evidence, label) {
+    /** @type {import("./evidence-lightbox.js").PeartEvidenceLightbox | null} */
+    const lightbox = this.querySelector("peart-evidence-lightbox");
+    lightbox?.open({ src: api.renditionURL(evidence.rendition_id), alt: label, label });
   }
 
   /** @param {import("/js/api.js").PortalRetest[]} retests */

@@ -279,6 +279,7 @@
   "findingDetail.dispositionLabel": "Disposição",
   "findingDetail.evidenceAlt": "Evidência",
   "findingDetail.evidenceHeading": "Evidências",
+  "findingDetail.evidenceZoomTrigger": "Ampliar evidência",
   "findingDetail.loadError": "Falha ao carregar o achado.",
   "findingDetail.loading": "Carregando achado...",
   "findingDetail.navNext": "Próximo",
