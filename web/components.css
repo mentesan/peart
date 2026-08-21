@@ -823,7 +823,7 @@
 }
 
 .peart-library-item-dialog-success {
-  color: var(--color-brand);
+  color: var(--color-brand-text);
   font-weight: 600;
 }
 
@@ -836,7 +836,7 @@
   border: none;
   padding: 0;
   margin-left: var(--space-1);
-  color: var(--color-brand);
+  color: var(--color-brand-text);
   font-size: inherit;
   font-family: inherit;
   text-decoration: underline;

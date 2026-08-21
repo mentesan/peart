@@ -237,7 +237,7 @@
 }
 
 .peart-table a {
-  color: var(--color-brand);
+  color: var(--color-brand-text);
 }
 
 .peart-under-revision-badge {
@@ -270,7 +270,7 @@
 .peart-finding-nav button {
   background: none;
   border: none;
-  color: var(--color-brand);
+  color: var(--color-brand-text);
   font: inherit;
   cursor: pointer;
   padding: 0;

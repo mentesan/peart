@@ -12,6 +12,12 @@
   /* ---------------------------------------------------------------------------------- color */
   --color-brand: #1d4ed8;
   --color-text-on-brand: #ffffff;
+  /* --color-brand-text is the same brand blue used AS TEXT (links, highlights), distinct from
+     --color-brand, which is a solid fill under white text. The two diverge under a dark theme --
+     the fill has to stay dark enough for white text on top to keep AA contrast, while the same blue
+     as text on a dark background would need to lighten to stay legible -- so they are separate
+     tokens now, even though today's light theme gives them the same value. */
+  --color-brand-text: #1d4ed8;
 
   --color-bg: #ffffff;
   --color-surface: #f8fafc;
