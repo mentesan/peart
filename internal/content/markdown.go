@@ -10,6 +10,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
+	goldmarkhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 )
@@ -55,6 +56,15 @@ func NewRenderer() *Renderer {
 		),
 		// Unsafe mode stays off, which is what makes the renderer escape the text nodes the
 		// transformer produced out of the raw HTML. Turning it on would defeat the whole package.
+		//
+		// WithHardWraps: reported directly, a plain <textarea> invites one item per line, no blank
+		// line between them -- CommonMark's own default treats a single line break inside a paragraph
+		// as a soft break (a space), so that content rendered as one run-on paragraph instead of the
+		// separate lines the pentester actually typed. This is a purely cosmetic rendering choice
+		// (single \n becomes <br> instead of a space); it changes nothing about which nodes restrict's
+		// own Transform sees or how raw HTML is escaped, so it does not touch this package's security
+		// contract.
+		goldmark.WithRendererOptions(goldmarkhtml.WithHardWraps()),
 	)
 	return &Renderer{md: md}
 }

@@ -40,12 +40,15 @@ type Labels struct {
 	ColumnVersionDate, ColumnVersionNumber, ColumnVersionAuthor, ColumnVersionNotes string
 
 	// ScopeWindowSentence and the two FindingsSummarySentence variants are fmt.Sprintf templates for
-	// model.go's two auto-composed sentences (buildScopeWindowSentence, buildFindingsSummarySentence):
+	// model.go's two auto-composed sentences (buildScopeWindowSentence, buildFindingsSummary):
 	// ScopeWindowSentence takes two already-formatted dates (%s, %s); FindingsSummarySentenceOne (a
-	// single finding) and FindingsSummarySentence (more than one) each take a finding count and a
-	// joined severity/count breakdown (%d, %s) -- two templates, not one pluralized at the number's
-	// own call site, because en and pt-BR do not agree on which word in the sentence changes with
-	// the count (verb and noun both, in pt-BR; only the noun in en).
+	// single finding) and FindingsSummarySentence (more than one) each take only the finding count
+	// (%d) -- the severity/count breakdown that used to fill a second %s here now renders as its own
+	// list, one line per severity, right under this lead sentence (reported directly: a
+	// comma-separated inline list read as one dense line next to a matrix table and a version-history
+	// table that are both already rows). Two templates, not one pluralized at the number's own call
+	// site, because en and pt-BR do not agree on which word in the sentence changes with the count
+	// (verb and noun both, in pt-BR; only the noun in en).
 	ScopeWindowSentence        string
 	FindingsSummarySentenceOne string
 	FindingsSummarySentence    string
@@ -72,7 +75,13 @@ type Labels struct {
 	RemediationDuePrefix, DispositionPrefix string
 	NoFindings                              string
 
-	Class              map[domain.FindingClass]string
+	Class map[domain.FindingClass]string
+	// ClassAbbr is the findings-matrix table's own Class column caption -- OBS/Vuln/BUG, reported
+	// directly: the table's column is tight enough that the full word (Class, below) crowded the
+	// row, but the finding-detail block right below it keeps the full word, so this is a second,
+	// narrower catalogue rather than a mode the shared one switches on. Not locale-varying on
+	// purpose: three short, already-terse codes read the same regardless of report language.
+	ClassAbbr          map[domain.FindingClass]string
 	Severity           map[domain.Severity]string
 	VerificationStatus map[domain.VerificationStatus]string
 	Disposition        map[domain.Disposition]string
@@ -125,8 +134,8 @@ var enLabels = Labels{
 	ColumnVersionDate: "Date", ColumnVersionNumber: "Version", ColumnVersionAuthor: "Author", ColumnVersionNotes: "Changes",
 
 	ScopeWindowSentence:        "Between %s and %s, security testing procedures were carried out under the scope described below.",
-	FindingsSummarySentenceOne: "%d finding was identified, distributed across severities: %s.",
-	FindingsSummarySentence:    "%d findings were identified, distributed across severities: %s.",
+	FindingsSummarySentenceOne: "%d finding was identified, distributed across severities:",
+	FindingsSummarySentence:    "%d findings were identified, distributed across severities:",
 
 	MonthNames: [12]string{
 		"January", "February", "March", "April", "May", "June",
@@ -155,6 +164,11 @@ var enLabels = Labels{
 		domain.FindingClassVulnerability: "Vulnerability",
 		domain.FindingClassObservation:   "Observation",
 		domain.FindingClassDefect:        "Defect",
+	},
+	ClassAbbr: map[domain.FindingClass]string{
+		domain.FindingClassVulnerability: "Vuln",
+		domain.FindingClassObservation:   "OBS",
+		domain.FindingClassDefect:        "BUG",
 	},
 	Severity: map[domain.Severity]string{
 		domain.SeverityCritical: "Critical", domain.SeverityHigh: "High", domain.SeverityMedium: "Medium",
@@ -194,8 +208,8 @@ var ptBRLabels = Labels{
 	ColumnVersionDate: "Data", ColumnVersionNumber: "Versão", ColumnVersionAuthor: "Autor", ColumnVersionNotes: "Alterações",
 
 	ScopeWindowSentence:        "Entre os dias %s e %s, foram executados os procedimentos de teste de segurança descritos no escopo abaixo.",
-	FindingsSummarySentenceOne: "Foi identificado %d achado, distribuído entre as severidades: %s.",
-	FindingsSummarySentence:    "Foram identificados %d achados, distribuídos entre as severidades: %s.",
+	FindingsSummarySentenceOne: "Foi identificado %d achado, distribuído entre as severidades:",
+	FindingsSummarySentence:    "Foram identificados %d achados, distribuídos entre as severidades:",
 
 	MonthNames: [12]string{
 		"janeiro", "fevereiro", "março", "abril", "maio", "junho",
@@ -225,6 +239,11 @@ var ptBRLabels = Labels{
 		domain.FindingClassVulnerability: "Vulnerabilidade",
 		domain.FindingClassObservation:   "Observação",
 		domain.FindingClassDefect:        "Defeito",
+	},
+	ClassAbbr: map[domain.FindingClass]string{
+		domain.FindingClassVulnerability: "Vuln",
+		domain.FindingClassObservation:   "OBS",
+		domain.FindingClassDefect:        "BUG",
 	},
 	Severity: map[domain.Severity]string{
 		domain.SeverityCritical: "Crítica", domain.SeverityHigh: "Alta", domain.SeverityMedium: "Média",
@@ -258,6 +277,17 @@ func (l Labels) ClassLabel(c string) string {
 		return v
 	}
 	return c
+}
+
+// ClassAbbrLabel is ClassLabel's own short form, for the findings-matrix table's Class column
+// specifically -- every other place a finding's class appears (the detail block) still uses
+// ClassLabel's full word. Falls back to ClassLabel itself for an enum value ClassAbbr has not
+// caught up with, the same "never a blank cell" reasoning ClassLabel's own fallback follows.
+func (l Labels) ClassAbbrLabel(c string) string {
+	if v, ok := l.ClassAbbr[domain.FindingClass(c)]; ok {
+		return v
+	}
+	return l.ClassLabel(c)
 }
 
 // SeverityLabel returns s's caption in l, or s itself when unmapped.

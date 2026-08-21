@@ -2944,6 +2944,7 @@ components:
         objective_text: { $ref: "#/components/schemas/Markdown" }
         legal_notes_text: { $ref: "#/components/schemas/Markdown" }
         contact_info_text: { $ref: "#/components/schemas/Markdown" }
+        conclusion_text: { $ref: "#/components/schemas/Markdown" }
         has_cover_image: { type: boolean, readOnly: true }
         has_header_image: { type: boolean, readOnly: true }
         header_image_position:
@@ -2983,6 +2984,7 @@ components:
         objective_text: { $ref: "#/components/schemas/Markdown" }
         legal_notes_text: { $ref: "#/components/schemas/Markdown" }
         contact_info_text: { $ref: "#/components/schemas/Markdown" }
+        conclusion_text: { $ref: "#/components/schemas/Markdown" }
 
     Asset:
       type: object

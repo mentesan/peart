@@ -422,6 +422,7 @@ export async function collectAllPages(pager) {
  * @property {string} objective_text Restricted Markdown.
  * @property {string} legal_notes_text Restricted Markdown.
  * @property {string} contact_info_text Restricted Markdown.
+ * @property {string} conclusion_text Restricted Markdown.
  * @property {boolean} has_cover_image
  * @property {boolean} has_header_image
  * @property {?("left"|"right")} header_image_position Null means inherit the installation's own side.
@@ -454,6 +455,7 @@ export async function collectAllPages(pager) {
  * @property {string} [objective_text]
  * @property {string} [legal_notes_text]
  * @property {string} [contact_info_text]
+ * @property {string} [conclusion_text]
  */
 
 /**

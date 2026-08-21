@@ -660,7 +660,7 @@ func TestBuildScopeWindowSentencePortuguese(t *testing.T) {
 	}
 }
 
-func TestBuildFindingsSummarySentence(t *testing.T) {
+func TestBuildFindingsSummary(t *testing.T) {
 	adjusted := "critical"
 	groups := []AssetGroup{
 		{Matrix: []MatrixRow{
@@ -671,36 +671,48 @@ func TestBuildFindingsSummarySentence(t *testing.T) {
 		}},
 	}
 
-	got := buildFindingsSummarySentence(groups, enLabels)
-	want := "4 findings were identified, distributed across severities: Critical 2, High 1, Medium 1."
-	if got != want {
-		t.Errorf("buildFindingsSummarySentence(...) = %q, want %q", got, want)
+	intro, counts := buildFindingsSummary(groups, enLabels)
+	wantIntro := "4 findings were identified, distributed across severities:"
+	if intro != wantIntro {
+		t.Errorf("buildFindingsSummary(...) intro = %q, want %q", intro, wantIntro)
+	}
+	wantCounts := []SeverityCount{{Label: "Critical", Count: 2}, {Label: "High", Count: 1}, {Label: "Medium", Count: 1}}
+	if !reflect.DeepEqual(counts, wantCounts) {
+		t.Errorf("buildFindingsSummary(...) counts = %+v, want %+v", counts, wantCounts)
 	}
 }
 
-func TestBuildFindingsSummarySentenceSingular(t *testing.T) {
+func TestBuildFindingsSummarySingular(t *testing.T) {
 	groups := []AssetGroup{{Matrix: []MatrixRow{{Severity: "critical"}}}}
 
-	got := buildFindingsSummarySentence(groups, enLabels)
-	want := "1 finding was identified, distributed across severities: Critical 1."
-	if got != want {
-		t.Errorf("buildFindingsSummarySentence(...) = %q, want %q", got, want)
+	intro, counts := buildFindingsSummary(groups, enLabels)
+	wantIntro := "1 finding was identified, distributed across severities:"
+	if intro != wantIntro {
+		t.Errorf("buildFindingsSummary(...) intro = %q, want %q", intro, wantIntro)
+	}
+	wantCounts := []SeverityCount{{Label: "Critical", Count: 1}}
+	if !reflect.DeepEqual(counts, wantCounts) {
+		t.Errorf("buildFindingsSummary(...) counts = %+v, want %+v", counts, wantCounts)
 	}
 
-	gotPT := buildFindingsSummarySentence(groups, ptBRLabels)
-	wantPT := "Foi identificado 1 achado, distribuído entre as severidades: Crítica 1."
-	if gotPT != wantPT {
-		t.Errorf("buildFindingsSummarySentence(...) = %q, want %q", gotPT, wantPT)
+	introPT, countsPT := buildFindingsSummary(groups, ptBRLabels)
+	wantIntroPT := "Foi identificado 1 achado, distribuído entre as severidades:"
+	if introPT != wantIntroPT {
+		t.Errorf("buildFindingsSummary(...) intro = %q, want %q", introPT, wantIntroPT)
+	}
+	wantCountsPT := []SeverityCount{{Label: "Crítica", Count: 1}}
+	if !reflect.DeepEqual(countsPT, wantCountsPT) {
+		t.Errorf("buildFindingsSummary(...) counts = %+v, want %+v", countsPT, wantCountsPT)
 	}
 }
 
-func TestBuildFindingsSummarySentenceEmptyWhenNoFindings(t *testing.T) {
-	got := buildFindingsSummarySentence(nil, enLabels)
-	if got != "" {
-		t.Errorf("buildFindingsSummarySentence(nil, ...) = %q, want empty", got)
+func TestBuildFindingsSummaryEmptyWhenNoFindings(t *testing.T) {
+	intro, counts := buildFindingsSummary(nil, enLabels)
+	if intro != "" || counts != nil {
+		t.Errorf("buildFindingsSummary(nil, ...) = %q, %+v, want empty", intro, counts)
 	}
-	got = buildFindingsSummarySentence([]AssetGroup{{}}, enLabels)
-	if got != "" {
-		t.Errorf("buildFindingsSummarySentence(empty group, ...) = %q, want empty", got)
+	intro, counts = buildFindingsSummary([]AssetGroup{{}}, enLabels)
+	if intro != "" || counts != nil {
+		t.Errorf("buildFindingsSummary(empty group, ...) = %q, %+v, want empty", intro, counts)
 	}
 }

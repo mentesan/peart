@@ -431,6 +431,12 @@ type Engagement struct {
 	LegalNotesText       string
 	ContactInfoText      string
 
+	// ConclusionText backs the report's own mandatory "Conclusão" section (migrations/
+	// 0015_engagement_conclusion.sql), unlike the eight fields above which each gate an optional
+	// section. Still TEXT NOT NULL DEFAULT '': the section is mandatory, its content is not, and an
+	// empty value still means "say nothing" the same way it does for every other field here.
+	ConclusionText string
+
 	// Per-engagement override of the installation's own cover/header image
 	// (migrations/0014_engagement_report_images.sql). Nil means inherit the installation's own
 	// default; CoverImagePath/CoverImageMime are set together and cleared together, independently of
@@ -480,6 +486,7 @@ type EngagementInput struct {
 	ObjectiveText        string
 	LegalNotesText       string
 	ContactInfoText      string
+	ConclusionText       string
 }
 
 // CreateEngagement inserts a new Engagement, assigning its immutable code server-side in the
@@ -539,6 +546,7 @@ func (s *Store) CreateEngagement(ctx context.Context, in EngagementInput) (Engag
 			ObjectiveText:        in.ObjectiveText,
 			LegalNotesText:       in.LegalNotesText,
 			ContactInfoText:      in.ContactInfoText,
+			ConclusionText:       in.ConclusionText,
 
 			CreatedAt: formatTime(now),
 			UpdatedAt: formatTime(now),
@@ -550,14 +558,14 @@ func (s *Store) CreateEngagement(ctx context.Context, in EngagementInput) (Engag
 				test_window_start, test_window_end, timezone, report_locale, portal_profile_id,
 				scope_text, methodology_text, retention_until, retention_owner,
 				report_opening_title, report_opening_text, confidentiality_text, scope_limitations_text,
-				test_type_notes, objective_text, legal_notes_text, contact_info_text,
+				test_type_notes, objective_text, legal_notes_text, contact_info_text, conclusion_text,
 				created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			e.ID, e.ClientID, e.Code, e.Title, string(e.Status), e.LeadUserID, e.StartsOn, e.EndsOn,
 			e.TestWindowStart, e.TestWindowEnd, e.Timezone, e.ReportLocale, e.PortalProfileID,
 			e.ScopeText, e.MethodologyText, e.RetentionUntil, e.RetentionOwner,
 			e.ReportOpeningTitle, e.ReportOpeningText, e.ConfidentialityText, e.ScopeLimitationsText,
-			e.TestTypeNotes, e.ObjectiveText, e.LegalNotesText, e.ContactInfoText,
+			e.TestTypeNotes, e.ObjectiveText, e.LegalNotesText, e.ContactInfoText, e.ConclusionText,
 			e.CreatedAt, e.UpdatedAt,
 		)
 		if err != nil {
@@ -793,7 +801,7 @@ func scanEngagement(ctx context.Context, q querier, id string) (Engagement, erro
 		       test_window_start, test_window_end, timezone, report_locale, portal_profile_id,
 		       scope_text, methodology_text, retention_until, retention_owner,
 		       report_opening_title, report_opening_text, confidentiality_text, scope_limitations_text,
-		       test_type_notes, objective_text, legal_notes_text, contact_info_text,
+		       test_type_notes, objective_text, legal_notes_text, contact_info_text, conclusion_text,
 		       cover_image_path, cover_image_mime, header_image_path, header_image_mime, header_image_position,
 		       created_at, updated_at
 		FROM engagement WHERE id = ?`, id,
@@ -802,7 +810,7 @@ func scanEngagement(ctx context.Context, q querier, id string) (Engagement, erro
 		&e.TestWindowStart, &e.TestWindowEnd, &e.Timezone, &e.ReportLocale, &e.PortalProfileID,
 		&e.ScopeText, &e.MethodologyText, &e.RetentionUntil, &e.RetentionOwner,
 		&e.ReportOpeningTitle, &e.ReportOpeningText, &e.ConfidentialityText, &e.ScopeLimitationsText,
-		&e.TestTypeNotes, &e.ObjectiveText, &e.LegalNotesText, &e.ContactInfoText,
+		&e.TestTypeNotes, &e.ObjectiveText, &e.LegalNotesText, &e.ContactInfoText, &e.ConclusionText,
 		&e.CoverImagePath, &e.CoverImageMime, &e.HeaderImagePath, &e.HeaderImageMime, &e.HeaderImagePosition,
 		&e.CreatedAt, &e.UpdatedAt,
 	)
@@ -906,14 +914,14 @@ func (s *Store) UpdateEngagement(ctx context.Context, id string, in EngagementIn
 				retention_owner = ?,
 				report_opening_title = ?, report_opening_text = ?, confidentiality_text = ?,
 				scope_limitations_text = ?, test_type_notes = ?, objective_text = ?,
-				legal_notes_text = ?, contact_info_text = ?,
+				legal_notes_text = ?, contact_info_text = ?, conclusion_text = ?,
 				updated_at = ?
 			WHERE id = ?`,
 			in.ClientID, in.Title, string(in.Status), in.LeadUserID, in.StartsOn, in.EndsOn,
 			in.TestWindowStart, in.TestWindowEnd, in.Timezone, in.ReportLocale, in.PortalProfileID,
 			in.ScopeText, in.MethodologyText, in.RetentionUntil, in.RetentionOwner,
 			in.ReportOpeningTitle, in.ReportOpeningText, in.ConfidentialityText, in.ScopeLimitationsText,
-			in.TestTypeNotes, in.ObjectiveText, in.LegalNotesText, in.ContactInfoText,
+			in.TestTypeNotes, in.ObjectiveText, in.LegalNotesText, in.ContactInfoText, in.ConclusionText,
 			formatTime(time.Now().UTC()), id,
 		)
 		if err != nil {

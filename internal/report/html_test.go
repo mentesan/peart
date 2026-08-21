@@ -456,19 +456,20 @@ func TestGenerateHTMLSkipsSectionsWithoutPayload(t *testing.T) {
 // the findings matrix respectively.
 func TestGenerateHTMLRendersNarrativeFieldsWhenPresent(t *testing.T) {
 	doc := Document{
-		Sections:                []SectionKey{SectionScopeMethodology, SectionFindingsMatrix},
-		ReportOpeningTitle:      "Web Application Penetration Test Report",
-		ReportOpeningText:       "This report presents the results.",
-		ConfidentialityText:     "This document is confidential.",
-		ScopeText:               "In scope: app.example.com.",
-		ScopeWindowSentence:     "Between July 1, 2026 and July 29, 2026, testing was carried out.",
-		ScopeLimitationsText:    "Payment gateway excluded.",
-		TestTypeNotes:           "Grey-box testing.",
-		ObjectiveText:           "Identify exploitable vulnerabilities.",
-		LegalNotesText:          "Testing was authorized in writing.",
-		MethodologyText:         "OWASP Testing Guide.",
-		ContactInfoText:         "Jane Doe, jane@example.com",
-		FindingsSummarySentence: "1 findings were identified, distributed across severities: Critical 1.",
+		Sections:              []SectionKey{SectionScopeMethodology, SectionFindingsMatrix},
+		ReportOpeningTitle:    "Web Application Penetration Test Report",
+		ReportOpeningText:     "This report presents the results.",
+		ConfidentialityText:   "This document is confidential.",
+		ScopeText:             "In scope: app.example.com.",
+		ScopeWindowSentence:   "Between July 1, 2026 and July 29, 2026, testing was carried out.",
+		ScopeLimitationsText:  "Payment gateway excluded.",
+		TestTypeNotes:         "Grey-box testing.",
+		ObjectiveText:         "Identify exploitable vulnerabilities.",
+		LegalNotesText:        "Testing was authorized in writing.",
+		MethodologyText:       "OWASP Testing Guide.",
+		ContactInfoText:       "Jane Doe, jane@example.com",
+		FindingsSummaryIntro:  "1 findings were identified, distributed across severities:",
+		FindingsSummaryCounts: []SeverityCount{{Label: "Critical", Count: 1}},
 		AssetGroups: []AssetGroup{{
 			Matrix: []MatrixRow{{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "critical"}},
 		}},
@@ -483,7 +484,7 @@ func TestGenerateHTMLRendersNarrativeFieldsWhenPresent(t *testing.T) {
 		"Between July 1, 2026 and July 29, 2026, testing was carried out.",
 		"Payment gateway excluded.", "Grey-box testing.", "Identify exploitable vulnerabilities.",
 		"Testing was authorized in writing.", "Jane Doe, jane@example.com",
-		"1 findings were identified, distributed across severities: Critical 1.",
+		"1 findings were identified, distributed across severities:", "Critical 1",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output does not contain %q\n---\n%s", want, out)

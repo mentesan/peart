@@ -213,6 +213,7 @@
   "field.assetId": "Ativo",
   "field.chainNote": "Nota de encadeamento",
   "field.class": "Classe",
+  "field.conclusionText": "Conclusão",
   "field.confidentialityText": "Confidencialidade",
   "field.contactInfoText": "Informações de contato",
   "field.cvssScore": "Pontuação CVSS",

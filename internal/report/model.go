@@ -5,7 +5,6 @@ package report
 import (
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -222,10 +221,14 @@ type Document struct {
 	// invents one on its own past this point.
 	ScopeWindowSentence string
 
-	// FindingsSummarySentence is the auto-composed "N findings were identified, distributed across
-	// severities: ..." sentence Resolve builds from AssetGroups' own matrix rows once they exist,
-	// in Locale's own wording -- empty whenever there are no findings at all.
-	FindingsSummarySentence string
+	// FindingsSummaryIntro is the auto-composed "N findings were identified, distributed across
+	// severities:" lead sentence Resolve builds from AssetGroups' own matrix rows once they exist,
+	// in Locale's own wording -- empty whenever there are no findings at all. FindingsSummaryCounts
+	// is the breakdown that follows it, one entry per severity actually present, critical to info --
+	// reported directly: a comma-separated list read poorly next to the same breakdown VersionHistory
+	// and the matrix table itself already present as rows, so a writer renders this one as a list too.
+	FindingsSummaryIntro  string
+	FindingsSummaryCounts []SeverityCount
 
 	// VersionHistory is the report's own automatic version-control table (docs/prd.md's "controle de
 	// versões do documento"), one row per past release of any format or profile, oldest first. Empty
@@ -241,10 +244,12 @@ type Document struct {
 	GroupByAsset bool
 	AssetGroups  []AssetGroup
 
-	// Conclusion has no source yet: no column, table or domain type anywhere in this codebase
-	// holds a report's "conclusão e próximos passos" text. It stays the zero value until a later
-	// task adds one; SectionConclusion is still always present in Sections, because docs/prd.md
-	// section 11 marks the section itself mandatory regardless of whether its content exists yet.
+	// Conclusion is the engagement's own optional "conclusão e próximos passos" text
+	// (migrations/0015_engagement_conclusion.sql), copied verbatim, same rule as ScopeText and every
+	// other narrative field. Empty is a legitimate value: SectionConclusion is still always present
+	// in Sections, because docs/prd.md section 11 marks the section itself mandatory regardless of
+	// whether its content exists, but a writer must still gate the section's body on plain
+	// truthiness rather than render an empty one.
 	Conclusion string
 
 	AttackChainMode domain.ChainMode // meaningless unless SectionAttackChains is in Sections
@@ -278,6 +283,14 @@ type ResolvedFinding struct {
 	// (buildFindingDetail below) is what GenerateHTML now renders automatically instead, one finding
 	// at a time, no manual reference required.
 	Images []FindingImage
+}
+
+// SeverityCount is one line of the findings summary's severity breakdown: Label is already resolved
+// through Labels.SeverityLabel, and Count is how many findings landed at that effective severity
+// (SeverityAdjusted when the row has one, Severity otherwise).
+type SeverityCount struct {
+	Label string
+	Count int
 }
 
 // VersionEntry is one row of Document.VersionHistory: Date and Author are read straight off the
@@ -357,6 +370,7 @@ func Resolve(in Input) Document {
 		ObjectiveText:        in.Engagement.ObjectiveText,
 		LegalNotesText:       in.Engagement.LegalNotesText,
 		ContactInfoText:      in.Engagement.ContactInfoText,
+		Conclusion:           in.Engagement.ConclusionText,
 		CoverImageID:         in.CoverImageID,
 		HeaderImageID:        in.HeaderImageID,
 		HeaderImagePosition:  in.HeaderImagePosition,
@@ -367,7 +381,7 @@ func Resolve(in Input) Document {
 
 	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults)
 	doc.ScopeWindowSentence = buildScopeWindowSentence(doc.Cover.TestWindowStart, doc.Cover.TestWindowEnd, labels)
-	doc.FindingsSummarySentence = buildFindingsSummarySentence(doc.AssetGroups, labels)
+	doc.FindingsSummaryIntro, doc.FindingsSummaryCounts = buildFindingsSummary(doc.AssetGroups, labels)
 	doc.VersionHistory = buildVersionHistory(in.ReleasedVersions)
 
 	if sectionActive(doc.Sections, SectionCoverageAnnex) {
@@ -645,13 +659,14 @@ var severitySummaryOrder = []domain.Severity{
 	domain.SeverityCritical, domain.SeverityHigh, domain.SeverityMedium, domain.SeverityLow, domain.SeverityInfo,
 }
 
-// buildFindingsSummarySentence composes the "N findings were identified, distributed across
-// severities: ..." sentence that opens the findings matrix, counting every finding across every
-// asset group by its own effective severity -- SeverityAdjusted when the row has one, Severity
-// otherwise, the same precedence the matrix's own row colouring already applies. Empty when there
-// are no findings at all: announcing zero findings in a report that also shows Labels.NoFindings
-// under the matrix itself would say the same thing twice, worse the second time.
-func buildFindingsSummarySentence(groups []AssetGroup, labels Labels) string {
+// buildFindingsSummary composes the "N findings were identified, distributed across severities:"
+// lead sentence that opens the findings matrix, plus the severity breakdown that follows it as a
+// list, counting every finding across every asset group by its own effective severity --
+// SeverityAdjusted when the row has one, Severity otherwise, the same precedence the matrix's own
+// row colouring already applies. Both are empty when there are no findings at all: announcing zero
+// findings in a report that also shows Labels.NoFindings under the matrix itself would say the same
+// thing twice, worse the second time.
+func buildFindingsSummary(groups []AssetGroup, labels Labels) (string, []SeverityCount) {
 	counts := make(map[domain.Severity]int, len(severitySummaryOrder))
 	total := 0
 	for _, g := range groups {
@@ -665,18 +680,18 @@ func buildFindingsSummarySentence(groups []AssetGroup, labels Labels) string {
 		}
 	}
 	if total == 0 {
-		return ""
+		return "", nil
 	}
 
-	parts := make([]string, 0, len(severitySummaryOrder))
+	breakdown := make([]SeverityCount, 0, len(severitySummaryOrder))
 	for _, sev := range severitySummaryOrder {
 		if n := counts[sev]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%s %d", labels.SeverityLabel(string(sev)), n))
+			breakdown = append(breakdown, SeverityCount{Label: labels.SeverityLabel(string(sev)), Count: n})
 		}
 	}
-	sentence := labels.FindingsSummarySentence
+	intro := labels.FindingsSummarySentence
 	if total == 1 {
-		sentence = labels.FindingsSummarySentenceOne
+		intro = labels.FindingsSummarySentenceOne
 	}
-	return fmt.Sprintf(sentence, total, strings.Join(parts, ", "))
+	return fmt.Sprintf(intro, total), breakdown
 }

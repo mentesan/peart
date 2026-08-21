@@ -213,6 +213,7 @@
   "field.assetId": "Asset",
   "field.chainNote": "Chain note",
   "field.class": "Class",
+  "field.conclusionText": "Conclusion",
   "field.confidentialityText": "Confidentiality",
   "field.contactInfoText": "Contact information",
   "field.cvssScore": "CVSS score",

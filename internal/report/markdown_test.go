@@ -56,7 +56,7 @@ func TestGenerateMarkdownStructure(t *testing.T) {
 		"In scope: app.example.com.",
 		"## Findings matrix",
 		"| ID | Title | Class | Severity | Verification |",
-		"| 2026-001-01 | SQLi | Vulnerability | Critical → High | Open |",
+		"| 2026-001-01 | SQLi | Vuln | Critical → High | Open |",
 		"## Findings",
 		"#### 2026-001-01 — SQLi",
 		"##### Executive summary",
@@ -88,7 +88,8 @@ func TestGenerateMarkdownRendersNarrativeFieldsWhenPresent(t *testing.T) {
 	doc.ObjectiveText = "Identify exploitable vulnerabilities."
 	doc.LegalNotesText = "Testing was authorized in writing."
 	doc.ContactInfoText = "Jane Doe, jane@example.com"
-	doc.FindingsSummarySentence = "1 findings were identified, distributed across severities: Critical 1."
+	doc.FindingsSummaryIntro = "1 findings were identified, distributed across severities:"
+	doc.FindingsSummaryCounts = []SeverityCount{{Label: "Critical", Count: 1}}
 
 	out, err := GenerateMarkdown(doc)
 	if err != nil {
@@ -103,7 +104,7 @@ func TestGenerateMarkdownRendersNarrativeFieldsWhenPresent(t *testing.T) {
 		"## Objective", "Identify exploitable vulnerabilities.",
 		"## Legal aspects", "Testing was authorized in writing.",
 		"## Contact information", "Jane Doe, jane@example.com",
-		"1 findings were identified, distributed across severities: Critical 1.",
+		"1 findings were identified, distributed across severities:", "* Critical 1",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output does not contain %q\n---\n%s", want, out)

@@ -106,12 +106,15 @@ type pageView struct {
 	LegalNotesText       template.HTML
 	ContactInfoText      template.HTML
 
-	// ScopeWindowSentence and FindingsSummarySentence are already fully composed by model.go's own
+	// ScopeWindowSentence and FindingsSummaryIntro are already fully composed by model.go's own
 	// Resolve, from fixed labels and formatted numbers/dates only -- no user-controlled content --
 	// so a plain string is enough; html/template's own contextual escaping still applies to them
-	// like any other plain field.
-	ScopeWindowSentence     string
-	FindingsSummarySentence string
+	// like any other plain field. FindingsSummaryCounts is Document's own []SeverityCount, used
+	// directly here for the same reason VersionHistory is: no restricted-Markdown field, no
+	// separate view type needed.
+	ScopeWindowSentence   string
+	FindingsSummaryIntro  string
+	FindingsSummaryCounts []SeverityCount
 
 	// VersionHistory carries no restricted-Markdown field (Notes is the pentester's own plain
 	// release-time text, not content the restricted subset applies to), so Document's own
@@ -304,9 +307,10 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 		ConfidentialityText: confidentialityHTML, ScopeLimitationsText: scopeLimitationsHTML,
 		TestTypeNotes: testTypeNotesHTML, ObjectiveText: objectiveHTML,
 		LegalNotesText: legalNotesHTML, ContactInfoText: contactInfoHTML,
-		ScopeWindowSentence: doc.ScopeWindowSentence, FindingsSummarySentence: doc.FindingsSummarySentence,
-		VersionHistory: doc.VersionHistory,
-		GroupByAsset:   doc.GroupByAsset, AssetGroups: groups,
+		ScopeWindowSentence: doc.ScopeWindowSentence, FindingsSummaryIntro: doc.FindingsSummaryIntro,
+		FindingsSummaryCounts: doc.FindingsSummaryCounts,
+		VersionHistory:        doc.VersionHistory,
+		GroupByAsset:          doc.GroupByAsset, AssetGroups: groups,
 		Conclusion:                doc.Conclusion,
 		CoverageRows:              coverageRows,
 		CoverageCategorySummaries: doc.CoverageCategorySummaries,
@@ -608,12 +612,11 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{if .Active "engagement_info"}}
 <section id="engagement-info">
 <h2>{{.Labels.SectionEngagement}}</h2>
-<table>
-<tr><th>{{.Labels.ColumnStart}}</th><td>{{.Cover.StartsOn}}</td></tr>
-<tr><th>{{.Labels.ColumnEnd}}</th><td>{{.Cover.EndsOn}}</td></tr>
-<tr><th>{{.Labels.ColumnTestWindow}}</th><td>{{.Cover.TestWindowStart}} – {{.Cover.TestWindowEnd}} ({{.Cover.Timezone}})</td></tr>
-<tr><th>{{.Labels.ColumnSourceIPs}}</th><td>{{range .Cover.SourceIPs}}{{.}} {{end}}</td></tr>
-</table>
+{{if or .Cover.StartsOn .Cover.EndsOn .Cover.TestWindowStart .Cover.TestWindowEnd}}<table>
+{{if .Cover.StartsOn}}<tr><th>{{.Labels.ColumnStart}}</th><td>{{.Cover.StartsOn}}</td></tr>{{end}}
+{{if .Cover.EndsOn}}<tr><th>{{.Labels.ColumnEnd}}</th><td>{{.Cover.EndsOn}}</td></tr>{{end}}
+{{if or .Cover.TestWindowStart .Cover.TestWindowEnd}}<tr><th>{{.Labels.ColumnTestWindow}}</th><td>{{.Cover.TestWindowStart}} – {{.Cover.TestWindowEnd}} ({{.Cover.Timezone}})</td></tr>{{end}}
+</table>{{end}}
 <h3>{{.Labels.SubsectionAssets}}</h3>
 <ul>
 {{range .Cover.Assets}}<li>{{.Name}} ({{.Kind}})</li>
@@ -698,7 +701,8 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{if .Active "findings_matrix"}}
 <section id="findings-matrix">
 <h2>{{.Labels.SectionFindingsMatrix}}</h2>
-{{if .FindingsSummarySentence}}<p>{{.FindingsSummarySentence}}</p>{{end}}
+{{if .FindingsSummaryIntro}}<p>{{.FindingsSummaryIntro}}</p>
+<ul class="findings-summary">{{range .FindingsSummaryCounts}}<li>{{.Label}} {{.Count}}</li>{{end}}</ul>{{end}}
 {{range .AssetGroups}}
 {{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
 {{if .Matrix}}
@@ -706,7 +710,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 <thead><tr><th>{{$.Labels.ColumnID}}</th><th>{{$.Labels.ColumnTitle}}</th><th>{{$.Labels.ColumnClass}}</th><th>{{$.Labels.ColumnSeverity}}</th><th>{{$.Labels.ColumnVerification}}</th></tr></thead>
 <tbody>
 {{range .Matrix}}<tr class="sev-{{if .SeverityAdjusted}}{{.SeverityAdjusted}}{{else}}{{.Severity}}{{end}}">
-<td>{{.DisplayID}}</td><td>{{.Title}}</td><td>{{$.Labels.ClassLabel .Class}}</td>
+<td>{{.DisplayID}}</td><td>{{.Title}}</td><td>{{$.Labels.ClassAbbrLabel .Class}}</td>
 <td>{{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}}</td>
 <td>{{$.Labels.VerificationLabel .VerificationStatus}}</td>
 </tr>
@@ -755,7 +759,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 </section>
 {{end}}
 
-{{if .Active "coverage_annex"}}
+{{if and (.Active "coverage_annex") (or .CoverageRows .CoverageCategorySummaries)}}
 <section id="coverage-annex">
 <h2>{{.Labels.SectionCoverage}}</h2>
 {{if .CoverageRows}}<table>
@@ -774,7 +778,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 </section>
 {{end}}
 
-{{if .Active "conclusion"}}
+{{if and (.Active "conclusion") .Conclusion}}
 <section id="conclusion">
 <h2>{{.Labels.SectionConclusion}}</h2>
 <p>{{.Conclusion}}</p>

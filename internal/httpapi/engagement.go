@@ -465,6 +465,7 @@ type engagementResponse struct {
 	ObjectiveText        string `json:"objective_text"`
 	LegalNotesText       string `json:"legal_notes_text"`
 	ContactInfoText      string `json:"contact_info_text"`
+	ConclusionText       string `json:"conclusion_text"`
 
 	// HasCoverImage/HasHeaderImage report only whether this engagement has its own override, the
 	// same reasoning installationSettingsResponse's own fields already establish; the bytes
@@ -498,6 +499,7 @@ func newEngagementResponse(e store.Engagement) engagementResponse {
 		ObjectiveText:        e.ObjectiveText,
 		LegalNotesText:       e.LegalNotesText,
 		ContactInfoText:      e.ContactInfoText,
+		ConclusionText:       e.ConclusionText,
 		HasCoverImage:        e.CoverImagePath != nil,
 		HasHeaderImage:       e.HeaderImagePath != nil,
 		HeaderImagePosition:  e.HeaderImagePosition,
@@ -532,6 +534,7 @@ type engagementBody struct {
 	ObjectiveText        string `json:"objective_text"`
 	LegalNotesText       string `json:"legal_notes_text"`
 	ContactInfoText      string `json:"contact_info_text"`
+	ConclusionText       string `json:"conclusion_text"`
 }
 
 func (b engagementBody) toInput() store.EngagementInput {
@@ -550,6 +553,7 @@ func (b engagementBody) toInput() store.EngagementInput {
 		ObjectiveText:        b.ObjectiveText,
 		LegalNotesText:       b.LegalNotesText,
 		ContactInfoText:      b.ContactInfoText,
+		ConclusionText:       b.ConclusionText,
 	}
 }
 
@@ -601,6 +605,7 @@ type engagementPatch struct {
 	ObjectiveText        *string `json:"objective_text"`
 	LegalNotesText       *string `json:"legal_notes_text"`
 	ContactInfoText      *string `json:"contact_info_text"`
+	ConclusionText       *string `json:"conclusion_text"`
 }
 
 // UnmarshalJSON tracks whether source_ips was present in the body at all, distinct from present-
@@ -637,6 +642,7 @@ func (p engagementPatch) applyTo(e store.Engagement) store.EngagementInput {
 		ObjectiveText:        e.ObjectiveText,
 		LegalNotesText:       e.LegalNotesText,
 		ContactInfoText:      e.ContactInfoText,
+		ConclusionText:       e.ConclusionText,
 	}
 	if p.ClientID != nil {
 		in.ClientID = *p.ClientID
@@ -709,6 +715,9 @@ func (p engagementPatch) applyTo(e store.Engagement) store.EngagementInput {
 	}
 	if p.ContactInfoText != nil {
 		in.ContactInfoText = *p.ContactInfoText
+	}
+	if p.ConclusionText != nil {
+		in.ConclusionText = *p.ConclusionText
 	}
 	return in
 }

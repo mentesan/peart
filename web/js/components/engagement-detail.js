@@ -217,6 +217,7 @@ export class PeartEngagementDetail extends BaseElement {
         objective_text: /** @type {string} */ (data.get("objective_text") ?? ""),
         legal_notes_text: /** @type {string} */ (data.get("legal_notes_text") ?? ""),
         contact_info_text: /** @type {string} */ (data.get("contact_info_text") ?? ""),
+        conclusion_text: /** @type {string} */ (data.get("conclusion_text") ?? ""),
       });
       this._editing = false;
     } catch (err) {
@@ -447,14 +448,6 @@ export class PeartEngagementDetail extends BaseElement {
         <div class="peart-form-section peart-narrative-fields-flex">
           <div class="peart-narrative-col">
             <div class="peart-field">
-              <label>${this.t("field.scopeText")}</label>
-              <textarea name="scope_text" .value=${e.scope_text}></textarea>
-            </div>
-            <div class="peart-field">
-              <label>${this.t("field.methodologyText")}</label>
-              <textarea name="methodology_text" .value=${e.methodology_text}></textarea>
-            </div>
-            <div class="peart-field">
               <label>${this.t("field.reportOpeningTitle")}</label>
               <input name="report_opening_title" type="text" .value=${e.report_opening_title ?? ""}>
             </div>
@@ -466,8 +459,10 @@ export class PeartEngagementDetail extends BaseElement {
               <label>${this.t("field.confidentialityText")}</label>
               <textarea name="confidentiality_text" .value=${e.confidentiality_text ?? ""}></textarea>
             </div>
-          </div>
-          <div class="peart-narrative-col">
+            <div class="peart-field">
+              <label>${this.t("field.scopeText")}</label>
+              <textarea name="scope_text" .value=${e.scope_text}></textarea>
+            </div>
             <div class="peart-field">
               <label>${this.t("field.scopeLimitationsText")}</label>
               <textarea name="scope_limitations_text" .value=${e.scope_limitations_text ?? ""}></textarea>
@@ -476,6 +471,8 @@ export class PeartEngagementDetail extends BaseElement {
               <label>${this.t("field.testTypeNotes")}</label>
               <textarea name="test_type_notes" .value=${e.test_type_notes ?? ""}></textarea>
             </div>
+          </div>
+          <div class="peart-narrative-col">
             <div class="peart-field">
               <label>${this.t("field.objectiveText")}</label>
               <textarea name="objective_text" .value=${e.objective_text ?? ""}></textarea>
@@ -485,8 +482,16 @@ export class PeartEngagementDetail extends BaseElement {
               <textarea name="legal_notes_text" .value=${e.legal_notes_text ?? ""}></textarea>
             </div>
             <div class="peart-field">
+              <label>${this.t("field.methodologyText")}</label>
+              <textarea name="methodology_text" .value=${e.methodology_text}></textarea>
+            </div>
+            <div class="peart-field">
               <label>${this.t("field.contactInfoText")}</label>
               <textarea name="contact_info_text" .value=${e.contact_info_text ?? ""}></textarea>
+            </div>
+            <div class="peart-field">
+              <label>${this.t("field.conclusionText")}</label>
+              <textarea name="conclusion_text" .value=${e.conclusion_text ?? ""}></textarea>
             </div>
           </div>
         </div>

@@ -62,10 +62,16 @@ func writeMarkdownCover(b *strings.Builder, c Cover) {
 
 func writeMarkdownEngagementInfo(b *strings.Builder, c Cover, labels Labels) {
 	fmt.Fprintf(b, "## %s\n\n", labels.SectionEngagement)
-	fmt.Fprintf(b, "- %s: %s\n", labels.ColumnStart, derefString(c.StartsOn))
-	fmt.Fprintf(b, "- %s: %s\n", labels.ColumnEnd, derefString(c.EndsOn))
-	fmt.Fprintf(b, "- %s: %s – %s (%s)\n", labels.ColumnTestWindow, derefString(c.TestWindowStart), derefString(c.TestWindowEnd), c.Timezone)
-	fmt.Fprintf(b, "- %s: %s\n\n", labels.ColumnSourceIPs, strings.Join(c.SourceIPs, " "))
+	if c.StartsOn != nil {
+		fmt.Fprintf(b, "- %s: %s\n", labels.ColumnStart, derefString(c.StartsOn))
+	}
+	if c.EndsOn != nil {
+		fmt.Fprintf(b, "- %s: %s\n", labels.ColumnEnd, derefString(c.EndsOn))
+	}
+	if c.TestWindowStart != nil || c.TestWindowEnd != nil {
+		fmt.Fprintf(b, "- %s: %s – %s (%s)\n", labels.ColumnTestWindow, derefString(c.TestWindowStart), derefString(c.TestWindowEnd), c.Timezone)
+	}
+	b.WriteString("\n")
 
 	fmt.Fprintf(b, "### %s\n\n", labels.SubsectionAssets)
 	for _, a := range c.Assets {
@@ -130,8 +136,12 @@ func writeMarkdownScopeMethodology(b *strings.Builder, doc Document, labels Labe
 
 func writeMarkdownFindingsMatrix(b *strings.Builder, doc Document, labels Labels) {
 	fmt.Fprintf(b, "## %s\n\n", labels.SectionFindingsMatrix)
-	if doc.FindingsSummarySentence != "" {
-		fmt.Fprintf(b, "%s\n\n", doc.FindingsSummarySentence)
+	if doc.FindingsSummaryIntro != "" {
+		fmt.Fprintf(b, "%s\n\n", doc.FindingsSummaryIntro)
+		for _, c := range doc.FindingsSummaryCounts {
+			fmt.Fprintf(b, "* %s %d\n", c.Label, c.Count)
+		}
+		b.WriteString("\n")
 	}
 	for _, group := range doc.AssetGroups {
 		if doc.GroupByAsset {
@@ -152,7 +162,7 @@ func writeMarkdownFindingsMatrix(b *strings.Builder, doc Document, labels Labels
 				severity = fmt.Sprintf("%s → %s", severity, labels.SeverityLabel(*m.SeverityAdjusted))
 			}
 			fmt.Fprintf(b, "| %s | %s | %s | %s | %s |\n",
-				markdownTableCell(m.DisplayID), markdownTableCell(m.Title), markdownTableCell(labels.ClassLabel(m.Class)),
+				markdownTableCell(m.DisplayID), markdownTableCell(m.Title), markdownTableCell(labels.ClassAbbrLabel(m.Class)),
 				markdownTableCell(severity), markdownTableCell(labels.VerificationLabel(m.VerificationStatus)))
 		}
 		b.WriteString("\n")
@@ -225,6 +235,9 @@ func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail, labels Labe
 }
 
 func writeMarkdownCoverageAnnex(b *strings.Builder, doc Document, labels Labels) {
+	if len(doc.CoverageRows) == 0 && len(doc.CoverageCategorySummaries) == 0 {
+		return
+	}
 	fmt.Fprintf(b, "## %s\n\n", labels.SectionCoverage)
 	if len(doc.CoverageRows) > 0 {
 		fmt.Fprintf(b, "| %s | %s | %s | %s |\n", labels.ColumnCategory, labels.ColumnTestCase, labels.ColumnStatus, labels.ColumnReason)
