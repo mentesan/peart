@@ -79,7 +79,7 @@
   border-radius: var(--radius);
 }
 
-.peart-login-error {
+.peart-setup-error {
   color: var(--color-severity-high);
   font-weight: 600;
   margin-bottom: var(--space-4);

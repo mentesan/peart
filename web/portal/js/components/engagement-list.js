@@ -50,7 +50,7 @@ export class PeartEngagementList extends BaseElement {
       return html`<div class="peart-list-state">${this.t("engagementList.loading")}</div>`;
     }
     if (this._state === "error") {
-      return html`<div class="peart-list-state peart-list-state--error">${this._error}</div>`;
+      return html`<div class="peart-list-state peart-list-state--error" role="alert">${this._error}</div>`;
     }
     if (this._engagements.length === 0) {
       return html`<div class="peart-list-state">${this.t("engagementList.empty")}</div>`;

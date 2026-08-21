@@ -379,6 +379,11 @@ func TestContentLinksUseThemedColors(t *testing.T) {
 // does -- what a running server actually serves is what gets checked. A component that reintroduces
 // the literal directly (instead of calling this.formError(...)) fails this test immediately, with no
 // need to remember to check by hand the next time a form is added.
+//
+// U-12 rider: this test couples to the literal form `class="peart-setup-error` of the helper in
+// base.js. Renaming the class, or changing how the attribute is written, requires updating this
+// test in the same commit -- and, since U-12, the portal's own mirror in web/portal/embed_test.go
+// (TestFormErrorParagraphOnlyDefinedInBase), which asserts the identical thing for its own surface.
 func TestFormErrorParagraphOnlyDefinedInBase(t *testing.T) {
 	const literal = `class="peart-setup-error`
 	const definingFile = "js/base.js"

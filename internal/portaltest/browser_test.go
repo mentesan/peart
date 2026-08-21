@@ -99,6 +99,11 @@ func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestLoginWrongPasswordShowsErrorAndDoesNotRedirect is also task U-12's own required proof: the
+// error paragraph a failed login renders (BaseElement.formError, web/portal/js/base.js) must carry
+// role="alert" so a screen reader announces it, not merely appear silently on screen. Querying by
+// [role="alert"] rather than by class proves the attribute is actually present, not just assumed
+// from the class name.
 func TestLoginWrongPasswordShowsErrorAndDoesNotRedirect(t *testing.T) {
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
@@ -110,8 +115,8 @@ func TestLoginWrongPasswordShowsErrorAndDoesNotRedirect(t *testing.T) {
 		chromedp.SendKeys(`input[name="email"]`, app.Demo.TenantA.Email, chromedp.ByQuery),
 		chromedp.SendKeys(`input[name="password"]`, "wrong password entirely", chromedp.ByQuery),
 		chromedp.Click(`button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`.peart-login-error`, chromedp.ByQuery),
-		chromedp.Text(`.peart-login-error`, &errorText, chromedp.ByQuery),
+		chromedp.WaitVisible(`[role="alert"]`, chromedp.ByQuery),
+		chromedp.Text(`[role="alert"]`, &errorText, chromedp.ByQuery),
 		chromedp.Location(&url),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

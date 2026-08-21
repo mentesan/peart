@@ -66,8 +66,8 @@ export class PeartPortalEnrollForm extends BaseElement {
   render() {
     return html`
       <div class="peart-setup-card">
-        ${this._error ? html`<p class="peart-setup-error">${this._error}</p>` : ""}
-        ${this._step === "error" ? html`<p class="peart-setup-error">${this.t("portalEnroll.invalidLinkError")}</p>` : ""}
+        ${this.formError(this._error)}
+        ${this._step === "error" ? this.formError(this.t("portalEnroll.invalidLinkError")) : ""}
         ${this._step === "form" ? this._renderFormStep() : ""}
       </div>
     `;

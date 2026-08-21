@@ -70,7 +70,7 @@ export class PeartLoginForm extends BaseElement {
   render() {
     return html`
       <div class="peart-login-card">
-        ${this._error ? html`<p class="peart-login-error">${this._error}</p>` : ""}
+        ${this.formError(this._error)}
         ${this._step === "credentials" ? this._renderCredentialsStep() : this._renderTotpStep()}
       </div>
     `;

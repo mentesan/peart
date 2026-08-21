@@ -1,5 +1,5 @@
 // @ts-check
-import { LitElement } from "lit";
+import { html, LitElement } from "lit";
 import { ensureCatalogLoaded, t } from "./i18n.js";
 
 /**
@@ -49,5 +49,19 @@ export class BaseElement extends LitElement {
    */
   t(key) {
     return t(key);
+  }
+
+  /**
+   * formError renders a form's own submit-error paragraph, or nothing when message is empty: the
+   * single place role="alert" is applied, so a screen reader announces a failed submission instead
+   * of a message that only ever appeared silently on screen, and a future form cannot render this
+   * paragraph without it by simply forgetting to type the attribute.
+   * @param {string} message
+   * @param {string} [extraClass]
+   * @returns {unknown}
+   */
+  formError(message, extraClass = "") {
+    if (!message) return "";
+    return html`<p class="peart-setup-error ${extraClass}" role="alert">${message}</p>`;
   }
 }

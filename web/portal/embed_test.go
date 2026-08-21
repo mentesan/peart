@@ -1,6 +1,7 @@
 package portal
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 )
@@ -116,5 +117,53 @@ func TestEvidenceLinkUsesThemedColor(t *testing.T) {
 	rule := extractBracedBlock(t, string(data), ".peart-evidence-list a")
 	if !strings.Contains(rule, "color: var(--color-brand-text)") {
 		t.Errorf(".peart-evidence-list a does not set color: var(--color-brand-text):\n%s", rule)
+	}
+}
+
+// TestFormErrorParagraphOnlyDefinedInBase mirrors the internal surface's own test of the same name
+// (web/embed_test.go): task U-12's portal twin of U-10, BaseElement.formError (js/base.js) is the
+// single place that may write `class="peart-setup-error"` into a template, so role="alert" is
+// guaranteed wherever that class appears -- login-form.js and enroll-form.js's own two error
+// paragraphs included. See web/embed_test.go's own rider comment on its twin: renaming the class,
+// or changing how the attribute is written, requires updating both surfaces' copies together.
+func TestFormErrorParagraphOnlyDefinedInBase(t *testing.T) {
+	const literal = `class="peart-setup-error`
+	const definingFile = "js/base.js"
+
+	var offenders []string
+	err := fs.WalkDir(FS, "js", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".js") {
+			return nil
+		}
+		data, err := FS.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(data), literal) && path != definingFile {
+			offenders = append(offenders, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk js/: %v", err)
+	}
+
+	if len(offenders) > 0 {
+		t.Errorf("%s appears outside %s, in: %v -- route the error paragraph through this.formError(...) instead",
+			literal, definingFile, offenders)
+	}
+
+	// The helper itself must still actually be there -- an empty implementation of this task (the
+	// literal removed everywhere and never reintroduced in base.js either) would otherwise pass the
+	// check above vacuously.
+	baseData, err := FS.ReadFile(definingFile)
+	if err != nil {
+		t.Fatalf("read %s: %v", definingFile, err)
+	}
+	if !strings.Contains(string(baseData), literal) {
+		t.Errorf("%s does not define %s at all", definingFile, literal)
 	}
 }
