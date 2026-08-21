@@ -18,6 +18,12 @@
      as text on a dark background would need to lighten to stay legible -- so they are separate
      tokens now, even though today's light theme gives them the same value. */
   --color-brand-text: #1d4ed8;
+  /* A visited content link (.app-content a:visited, shell.css) needs its own token: the browser
+     default visited purple (#551A8B) has poor contrast on a dark background, and --color-brand-text
+     itself is already the unvisited color, so it cannot double as both. An unvisited content link
+     reuses --color-brand-text directly rather than getting a token of its own here -- it is already
+     themed and legible in both themes, so a separate --color-link token would just duplicate it. */
+  --color-link-visited: #7c3aed;
 
   --color-bg: #ffffff;
   --color-surface: #f8fafc;
@@ -129,6 +135,7 @@
 
     --color-brand: #2563eb;
     --color-brand-text: #60a5fa;
+    --color-link-visited: #c4b5fd;
 
     --color-focus-ring: #60a5fa;
 
@@ -156,6 +163,7 @@
 
   --color-brand: #2563eb;
   --color-brand-text: #60a5fa;
+  --color-link-visited: #c4b5fd;
 
   --color-focus-ring: #60a5fa;
 

@@ -72,6 +72,15 @@ var u05Tokens = []string{
 	"--color-info-bg",
 }
 
+// u07Tokens is task U-07's own single addition: --color-link-visited, since --color-brand-text
+// already covers an unvisited content link's own color in both themes and does not need a token of
+// its own here. The dark-theme coherence test (TestDarkThemeBlocksDeclareIdenticalTokens) is what
+// enforces this token appearing in both dark blocks, not this list -- it derives its own expected
+// set from the CSS itself rather than a second hardcoded list that could drift from this one.
+var u07Tokens = []string{
+	"--color-link-visited",
+}
+
 // TestTokensCSSDeclaresRequiredTokens is task U-02's own required proof, extended by U-04, covering
 // both directions: every token that already existed is still declared by its exact name (stability,
 // so a later task cannot silently rename or drop one out from under every consumer that already
@@ -92,6 +101,7 @@ func TestTokensCSSDeclaresRequiredTokens(t *testing.T) {
 		{"new in U-02", u02Tokens},
 		{"new in U-04", u04Tokens},
 		{"new in U-05", u05Tokens},
+		{"new in U-07", u07Tokens},
 	}
 
 	tests := make([]struct{ group, name string }, 0)
@@ -324,6 +334,39 @@ func TestReducedMotionBlockNeutralizesAnimations(t *testing.T) {
 		}
 		if !strings.Contains(rule, "box-shadow:") || strings.Contains(rule, "box-shadow: none") {
 			t.Errorf(".peart-field--highlight's own reduced-motion rule does not apply a static highlight box-shadow:\n%s", rule)
+		}
+	})
+}
+
+// TestContentLinksUseThemedColors is task U-07's own required proof: a content link (inside
+// .app-content, e.g. the engagement panel's "Detalhes · Achados · Cobertura" or a link inside a
+// finding's own Markdown) must use the themed tokens, not fall through to the browser's own
+// unvisited/visited defaults, which read poorly against a dark background. Checked as full rule
+// prefixes ("<selector> {" and the exact declaration line trimmed), not a loose substring search,
+// so this cannot be satisfied by, say, a `.app-content a` rule that exists but sets the wrong
+// property, or a coincidental appearance of the var() call somewhere unrelated.
+func TestContentLinksUseThemedColors(t *testing.T) {
+	data, err := FS.ReadFile("shell.css")
+	if err != nil {
+		t.Fatalf("read shell.css: %v", err)
+	}
+	css := string(data)
+
+	t.Run("unvisited", func(t *testing.T) {
+		// ".app-content a" is deliberately the marker, not ".app-content a:visited" -- Index finds
+		// the leftmost occurrence, which is the unvisited rule as long as it precedes the visited
+		// one in source order (it does), even though ".app-content a" is itself also a prefix of
+		// ".app-content a:visited" further down the file.
+		rule := extractBracedBlock(t, css, ".app-content a")
+		if !strings.Contains(rule, "color: var(--color-brand-text)") {
+			t.Errorf(".app-content a does not set color: var(--color-brand-text):\n%s", rule)
+		}
+	})
+
+	t.Run("visited", func(t *testing.T) {
+		rule := extractBracedBlock(t, css, ".app-content a:visited")
+		if !strings.Contains(rule, "color: var(--color-link-visited)") {
+			t.Errorf(".app-content a:visited does not set color: var(--color-link-visited):\n%s", rule)
 		}
 	})
 }
