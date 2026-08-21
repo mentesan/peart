@@ -861,28 +861,83 @@
   border-bottom: 1px solid var(--color-border);
 }
 
-.peart-admin-create-form .peart-field {
+/* Direct child (>), not a plain descendant selector: reported directly, this rule used to reach
+   past .peart-form-section into .peart-narrative-col's own nested .peart-field children too, since
+   a descendant selector does not care how deep. .peart-narrative-col is a column-direction flex
+   container, so the very same flex: 1 1 12rem meant for packing short fields side by side became a
+   forced 12rem MIN-HEIGHT for every narrative field instead -- label and textarea took a fraction of
+   that box, the rest sat there as a "espaço desproporcional e desnecessário" nobody asked for. A
+   direct-child combinator confines this rule to the form's own top-level fields, so any future
+   nested section is safe by construction rather than by remembering to re-scope it by hand. */
+.peart-admin-create-form > .peart-field {
   flex: 1 1 12rem;
 }
 
-.peart-admin-create-form .peart-field--auto {
+.peart-admin-create-form > .peart-field--auto {
   flex: 0 0 auto;
 }
 
-.peart-admin-create-form .peart-field--wide {
+.peart-admin-create-form > .peart-field--wide {
   flex-basis: 100%;
+}
+
+/* Title through Report locale: four date/time fields and Timezone don't need the same 12rem floor
+   as a name or a select, and shrinking them is what lets Report locale (below) join their row
+   instead of wrapping onto one of its own. "diminuir um pouco", not to the point of clipping the
+   native date/datetime-local widget's own rendered text. */
+/* min-width: 0 on both the flex item and the native input inside it: date/datetime-local controls
+   carry their own intrinsic minimum content width (Chrome reserves room for every segment plus the
+   picker icon), which otherwise wins over a smaller flex-basis and is exactly what kept eating the
+   room this rule is trying to free up for Report locale to share the row. */
+.peart-admin-create-form > .peart-field--compact {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.peart-admin-create-form > .peart-field--compact input {
+  min-width: 0;
+}
+
+/* Report locale is a 2-5 character code (en, pt-BR, es...) that used to share the same flex: 1 1
+   12rem as every other field, so it grew to claim half of whatever line it wrapped onto for a
+   handful of characters. A fixed, narrow width instead, small enough that Title through Timezone's
+   own shrunken bases (above) leave it just enough room to close out that same line; margin-left:
+   auto is what holds it at the right edge -- "colocar o idioma do lado direito na mesma linha",
+   reported directly -- rather than left-aligned right after Timezone with an arbitrary gap, and
+   still does its job if a narrower viewport ever pushes it onto a row of its own instead. */
+.peart-admin-create-form > .peart-field--narrow {
+  flex: 0 0 5rem;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.peart-admin-create-form > .peart-field--narrow input {
+  min-width: 0;
 }
 
 /* engagement-detail.js's own edit form mixes short fields (Title through Report locale, meant to
    pack several per row like any other .peart-admin-create-form) with a heading and a two-column
    section of textareas (.peart-primary-fields-flex below) that must each claim their own row
    instead of becoming a flex item sized to their own content -- the same job .peart-field--wide
-   does for a single field, generalised to any heading and to .peart-form-section, a plain marker
-   class with no layout of its own besides this. */
-.peart-admin-create-form h3,
-.peart-admin-create-form h4,
-.peart-admin-create-form .peart-form-section {
+   does for a single field, generalised to .peart-form-section and to .peart-form-heading-row (a
+   heading paired with its own action buttons -- Save/Dismiss, Create asset -- reported directly: a
+   lone submit button left to sit by itself at the bottom of a long form is easy to lose track of,
+   next to the section heading it belongs to reads as one unit instead). Direct child (>) matters
+   here specifically because .peart-form-heading-row's own <h4> would otherwise still match a bare
+   ".peart-admin-create-form h4" descendant selector and claim the row's full width for itself,
+   pushing the buttons beside it onto a line of their own -- the exact same nested-descendant trap
+   .peart-field's own fix above exists to avoid, so headings get no bare selector of their own here
+   any more; only .peart-form-heading-row itself, one level up, is the direct child that matters. */
+.peart-admin-create-form > .peart-form-section,
+.peart-admin-create-form > .peart-form-heading-row {
   flex-basis: 100%;
+}
+
+.peart-form-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .peart-field {

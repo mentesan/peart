@@ -357,7 +357,6 @@ export class PeartEngagementDetail extends BaseElement {
         ? html`<peart-list-state state="empty" message=${this.t("engagementEdit.assetsEmpty")}></peart-list-state>`
         : ""}
       ${this._assetsStatus === "ready" ? this._renderAssetsTable() : ""}
-      <h4>${this.t("findingCreate.newAssetHeading")}</h4>
       ${this._renderCreateAssetForm()}
     `;
   }
@@ -408,32 +407,43 @@ export class PeartEngagementDetail extends BaseElement {
             )}
           </select>
         </div>
-        <div class="peart-field">
+        <div class="peart-field peart-field--compact">
           <label>${this.t("field.startsOn")}</label>
           <input name="starts_on" type="date" .value=${e.starts_on ?? ""}>
         </div>
-        <div class="peart-field">
+        <div class="peart-field peart-field--compact">
           <label>${this.t("field.endsOn")}</label>
           <input name="ends_on" type="date" .value=${e.ends_on ?? ""}>
         </div>
-        <div class="peart-field">
+        <div class="peart-field peart-field--compact">
           <label>${this.t("field.testWindowStart")}</label>
           <input name="test_window_start" type="datetime-local" .value=${e.test_window_start ?? ""}>
         </div>
-        <div class="peart-field">
+        <div class="peart-field peart-field--compact">
           <label>${this.t("field.testWindowEnd")}</label>
           <input name="test_window_end" type="datetime-local" .value=${e.test_window_end ?? ""}>
         </div>
-        <div class="peart-field">
+        <div class="peart-field peart-field--compact">
           <label>${this.t("field.timezone")}</label>
           <input name="timezone" type="text" .value=${e.timezone}>
         </div>
-        <div class="peart-field">
+        <div class="peart-field peart-field--narrow">
           <label>${this.t("field.reportLocale")}</label>
           <input name="report_locale" type="text" .value=${e.report_locale}>
         </div>
 
-        <h4>${this.t("engagementEdit.reportContentHeading")}</h4>
+        <div class="peart-form-heading-row">
+          <h4>${this.t("engagementEdit.reportContentHeading")}</h4>
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
+            ${this.t("common.save")}
+          </button>
+          <button
+            class="peart-button peart-button--secondary" type="button"
+            @click=${() => { this._editing = false; }}
+          >
+            ${this.t("common.dismiss")}
+          </button>
+        </div>
         <div class="peart-form-section peart-narrative-fields-flex">
           <div class="peart-narrative-col">
             <div class="peart-field">
@@ -479,22 +489,6 @@ export class PeartEngagementDetail extends BaseElement {
               <textarea name="contact_info_text" .value=${e.contact_info_text ?? ""}></textarea>
             </div>
           </div>
-        </div>
-
-        <div class="peart-field peart-field--auto">
-          <label>&nbsp;</label>
-          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
-            ${this.t("common.save")}
-          </button>
-        </div>
-        <div class="peart-field peart-field--auto">
-          <label>&nbsp;</label>
-          <button
-            class="peart-button peart-button--secondary" type="button"
-            @click=${() => { this._editing = false; }}
-          >
-            ${this.t("common.dismiss")}
-          </button>
         </div>
       </form>
     `;
@@ -581,6 +575,12 @@ export class PeartEngagementDetail extends BaseElement {
     const testTypes = testTypeLabels();
     return html`
       <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitCreateAsset}>
+        <div class="peart-form-heading-row">
+          <h4>${this.t("findingCreate.newAssetHeading")}</h4>
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creatingAsset}>
+            ${this.t("engagementEdit.createAssetButton")}
+          </button>
+        </div>
         ${this._createAssetError ? html`<p class="peart-setup-error peart-field--wide">${this._createAssetError}</p>` : ""}
         <div class="peart-field">
           <label for="new-asset-name">${this.t("findingCreate.assetNameLabel")}</label>
@@ -629,7 +629,7 @@ export class PeartEngagementDetail extends BaseElement {
             )}
           </select>
         </div>
-        <div class="peart-field peart-field--wide">
+        <div class="peart-field">
           <label for="new-asset-scope">${this.t("field.scopeText")}</label>
           <textarea
             id="new-asset-scope" name="scope_text"
@@ -638,12 +638,6 @@ export class PeartEngagementDetail extends BaseElement {
               this._assetScopeText = /** @type {HTMLTextAreaElement} */ (ev.target).value;
             }}
           ></textarea>
-        </div>
-        <div class="peart-field peart-field--auto">
-          <label>&nbsp;</label>
-          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creatingAsset}>
-            ${this.t("engagementEdit.createAssetButton")}
-          </button>
         </div>
       </form>
     `;
