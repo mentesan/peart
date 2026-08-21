@@ -1375,6 +1375,22 @@
   box-shadow: 0 0.5rem 1.5rem rgba(15, 23, 42, 0.35);
 }
 
+/* Reported directly: the hover zoom above exists so clicking a thumbnail (which opens the full
+   annotate canvas) has a preview to click from -- kit-view.js's own gallery has no click handler on
+   its own thumbnail at all, so the same zoom there grew a screenshot to 2.6x for a click that goes
+   nowhere. Scoped to the kit's own gallery wrapper rather than changing the base rule above, which
+   evidence-annotator.js still needs for real. cursor: pointer is reset alongside it for the same
+   reason -- nothing to click here either. */
+.peart-kit-evidence-gallery .peart-evidence-thumb {
+  cursor: default;
+}
+
+.peart-kit-evidence-gallery .peart-evidence-thumb:hover {
+  transform: none;
+  z-index: auto;
+  box-shadow: none;
+}
+
 .peart-evidence-list--row .peart-evidence-thumb {
   width: 100%;
   max-height: 10rem;
