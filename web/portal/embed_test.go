@@ -71,3 +71,50 @@ func TestNoPageHasInlineScriptsOrHandlers(t *testing.T) {
 		})
 	}
 }
+
+// extractBracedBlock mirrors web/embed_test.go's own helper of the same name: the content between
+// the first "{" after startMarker and its own matching "}", counting nested braces so this stays
+// correct even if a future rule here nests one. Not shared across packages as a common helper --
+// ADR 0007's own "nenhum código compartilhado entre as duas superfícies" already rules that out for
+// this front-end pair, and a ~20-line helper does not earn a shared package for two call sites.
+func extractBracedBlock(t *testing.T, css, startMarker string) string {
+	t.Helper()
+	i := strings.Index(css, startMarker)
+	if i == -1 {
+		t.Fatalf("components.css does not contain %q", startMarker)
+	}
+	rest := css[i+len(startMarker):]
+	open := strings.Index(rest, "{")
+	if open == -1 {
+		t.Fatalf("no opening brace found after %q", startMarker)
+	}
+	depth := 1
+	for j, c := range rest[open+1:] {
+		switch c {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return rest[open+1 : open+1+j]
+			}
+		}
+	}
+	t.Fatalf("no matching closing brace found for the block opened by %q", startMarker)
+	return ""
+}
+
+// TestEvidenceLinkUsesThemedColor is task U-08's own required proof: the portal's own non-image
+// evidence link (.peart-evidence-list a, finding-detail.js's own _renderEvidence) must use the
+// themed brand color, not the browser's own unvisited-link default, which reads poorly against the
+// dark theme this stylesheet already inherits from tokens.css.
+func TestEvidenceLinkUsesThemedColor(t *testing.T) {
+	data, err := FS.ReadFile("components.css")
+	if err != nil {
+		t.Fatalf("read components.css: %v", err)
+	}
+	rule := extractBracedBlock(t, string(data), ".peart-evidence-list a")
+	if !strings.Contains(rule, "color: var(--color-brand-text)") {
+		t.Errorf(".peart-evidence-list a does not set color: var(--color-brand-text):\n%s", rule)
+	}
+}

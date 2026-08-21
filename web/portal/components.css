@@ -340,6 +340,18 @@
   display: block;
 }
 
+/* The analogue of U-07's own content-link fix, for the portal: a non-image evidence item
+   (finding-detail.js's own _renderEvidence) renders as a plain <a> with no color rule of its own,
+   falling through to the browser default -- poor contrast on the dark theme this stylesheet already
+   inherits from tokens.css. No visited color here, unlike U-07: the portal renders finding content
+   as plain text, never Markdown, so there is no prose to link from, and its other functional links
+   (.peart-table a) do not distinguish visited either -- this stays consistent with those rather than
+   introducing the only visited-aware link in the portal. Only color changes; underline and hover
+   keep the browser default. */
+.peart-evidence-list a {
+  color: var(--color-brand-text);
+}
+
 .peart-evidence-caption {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
