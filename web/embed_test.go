@@ -261,3 +261,69 @@ func TestEff6ffOnlyOnTokenDefinition(t *testing.T) {
 		t.Errorf("tokens.css contains #eff6ff outside --color-info-bg's own declaration: %v", offenders)
 	}
 }
+
+// extractBracedBlock returns the content between the first "{" after startMarker and its own
+// matching "}", counting nested braces as it goes. This is what darkThemeTokenNames' own simpler
+// "stop at the first }" trick cannot do for prefers-reduced-motion's own @media block: that block
+// holds nested selector rules, each with braces of its own, so the outer block's real close is not
+// the first "}" encountered.
+func extractBracedBlock(t *testing.T, css, startMarker string) string {
+	t.Helper()
+	i := strings.Index(css, startMarker)
+	if i == -1 {
+		t.Fatalf("components.css does not contain %q", startMarker)
+	}
+	rest := css[i+len(startMarker):]
+	open := strings.Index(rest, "{")
+	if open == -1 {
+		t.Fatalf("no opening brace found after %q", startMarker)
+	}
+	depth := 1
+	for j, c := range rest[open+1:] {
+		switch c {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return rest[open+1 : open+1+j]
+			}
+		}
+	}
+	t.Fatalf("no matching closing brace found for the block opened by %q", startMarker)
+	return ""
+}
+
+// TestReducedMotionBlockNeutralizesAnimations is task U-06's own required proof. extractBracedBlock
+// itself already fails clearly if the @media (prefers-reduced-motion: reduce) block is missing
+// entirely; the two subtests below check that, inside it, the two animations this task targets get
+// the specific treatment the task calls for -- not a blanket "* { animation: none }" that would
+// pass this test while doing the wrong thing for .peart-field--highlight, whose pulse needs a
+// static replacement, not simply no replacement. The spinner (peart-spin) is deliberately not
+// checked here: components.css's own comment on the block documents why it keeps animating.
+func TestReducedMotionBlockNeutralizesAnimations(t *testing.T) {
+	data, err := FS.ReadFile("components.css")
+	if err != nil {
+		t.Fatalf("read components.css: %v", err)
+	}
+	css := string(data)
+
+	block := extractBracedBlock(t, css, "@media (prefers-reduced-motion: reduce)")
+
+	t.Run("elevation transition neutralized", func(t *testing.T) {
+		rule := extractBracedBlock(t, block, ".peart-evidence-thumb")
+		if !strings.Contains(rule, "transition: none") {
+			t.Errorf(".peart-evidence-thumb's own reduced-motion rule does not set transition: none:\n%s", rule)
+		}
+	})
+
+	t.Run("field highlight pulse gets a static replacement", func(t *testing.T) {
+		rule := extractBracedBlock(t, block, ".peart-field--highlight input")
+		if !strings.Contains(rule, "animation: none") {
+			t.Errorf(".peart-field--highlight's own reduced-motion rule does not disable the pulse animation:\n%s", rule)
+		}
+		if !strings.Contains(rule, "box-shadow:") || strings.Contains(rule, "box-shadow: none") {
+			t.Errorf(".peart-field--highlight's own reduced-motion rule does not apply a static highlight box-shadow:\n%s", rule)
+		}
+	})
+}

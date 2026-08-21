@@ -1723,3 +1723,38 @@
 .peart-report-images-row .peart-field {
   flex: 0 0 auto;
 }
+
+/* prefers-reduced-motion: reduce, task U-06. The same "read from a media query, same default either
+ * way" reasoning web/tokens.css's own dark theme (task U-05) already applies to
+ * prefers-color-scheme: nothing changes for anyone whose system has no preference set, or has it set
+ * to no-preference; only these two specific animations are touched, each with the rule that
+ * preserves its actual purpose without the motion, not a blanket `* { animation: none !important }`
+ * that would flatten every future animation this file gains, deserved or not, along with these two.
+ *
+ * .peart-list-state__spinner's peart-spin animation is deliberately NOT stopped here. It is
+ * essential loading feedback, not decoration: small, localized, and already paired with status text
+ * a screen reader announces (list-state.js's own role="status" on the element around it) --
+ * freezing it would read as the load having stalled, which is a worse outcome for exactly the
+ * person this media query exists to help. Its absence from this block is that choice, not an
+ * oversight.
+ */
+@media (prefers-reduced-motion: reduce) {
+  /* The pulse's own job is to draw the eye to a field domain.IncompleteSnapshotError named --
+     under reduced motion, the highlighted state still needs to read at a glance, just without
+     animating there. Freezing at the pulse's own apex (the box-shadow peart-field-highlight-pulse's
+     50% keyframe reaches) keeps that same visual weight, static instead of animated; border-color
+     already applies outside the animation (see .peart-field--highlight's own rule above) and needs
+     no change here. */
+  .peart-field--highlight textarea,
+  .peart-field--highlight input {
+    animation: none;
+    box-shadow: 0 0 0 0.2rem rgba(180, 83, 9, 0.35);
+  }
+
+  /* The hover-zoom transform and the shadow that grows with it (.peart-evidence-thumb, above) become
+     an instant swap instead of a 0.15s slide -- still the same before/after state on hover, just no
+     motion in between. */
+  .peart-evidence-thumb {
+    transition: none;
+  }
+}
