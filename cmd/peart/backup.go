@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/mentesan/peart/internal/config"
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -92,10 +94,32 @@ func cmdBackup(args []string) int {
 	return runBackup(*f, *out, os.Stdout, os.Stderr)
 }
 
+// loadBackupMasterIdentity loads the installation's master identity from path for Backup or restore
+// to encrypt or decrypt an artifact against: docs/security.md section 8 and docs/adr/0008 require
+// every backup encrypted, task C-01. It never generates one -- an operator who has not yet run
+// through first-boot bootstrap, or who mistyped -key, gets a clear refusal here rather than a
+// command that silently mints a new identity nothing else in the installation would ever recognise.
+func loadBackupMasterIdentity(path string) (*crypto.MasterIdentity, error) {
+	if path == "" {
+		return nil, fmt.Errorf("master key path is required to encrypt or decrypt a backup artifact (-key, or master_key_path in -config)")
+	}
+	identity, err := crypto.LoadMasterIdentity(path)
+	if err != nil {
+		return nil, fmt.Errorf("load master identity from %s: %w", path, err)
+	}
+	return identity, nil
+}
+
 // runBackup opens dbPath and writes one timestamped artifact into outDir, which must already
 // exist: creating it silently would hide a typo'd path in exactly the command an operator runs
 // when they most need the result to be trustworthy.
 func runBackup(f backupFlags, outDir string, out, errOut io.Writer) int {
+	master, err := loadBackupMasterIdentity(f.masterKeyPath)
+	if err != nil {
+		writef(errOut, "backup: %v\n", err)
+		return 1
+	}
+
 	db, err := store.Open(f.dbPath)
 	if err != nil {
 		writef(errOut, "backup: %v\n", err)
@@ -110,7 +134,8 @@ func runBackup(f backupFlags, outDir string, out, errOut io.Writer) int {
 
 	artifactPath := filepath.Join(outDir, "peart-backup-"+time.Now().UTC().Format("20060102T150405Z")+".tar.gz")
 	manifest, err := st.Backup(context.Background(), store.BackupOptions{
-		EvidenceRoot: f.evidenceRoot, RenditionRoot: f.renditionRoot, MasterKeyPath: f.masterKeyPath, PeartVersion: version,
+		EvidenceRoot: f.evidenceRoot, RenditionRoot: f.renditionRoot, MasterKeyPath: f.masterKeyPath,
+		MasterIdentity: master, PeartVersion: version,
 	}, artifactPath)
 	if err != nil {
 		writef(errOut, "backup: %v\n", err)
@@ -148,6 +173,12 @@ func cmdBackupRoundtrip(args []string) int {
 func runBackupRoundtrip(f backupFlags, out, errOut io.Writer) int {
 	ctx := context.Background()
 
+	master, err := loadBackupMasterIdentity(f.masterKeyPath)
+	if err != nil {
+		writef(errOut, "backup-roundtrip: %v\n", err)
+		return 1
+	}
+
 	db, err := store.Open(f.dbPath)
 	if err != nil {
 		writef(errOut, "backup-roundtrip: %v\n", err)
@@ -169,7 +200,8 @@ func runBackupRoundtrip(f backupFlags, out, errOut io.Writer) int {
 
 	artifactPath := filepath.Join(workDir, "backup.tar.gz")
 	manifest, err := st.Backup(ctx, store.BackupOptions{
-		EvidenceRoot: f.evidenceRoot, RenditionRoot: f.renditionRoot, MasterKeyPath: f.masterKeyPath, PeartVersion: version,
+		EvidenceRoot: f.evidenceRoot, RenditionRoot: f.renditionRoot, MasterKeyPath: f.masterKeyPath,
+		MasterIdentity: master, PeartVersion: version,
 	}, artifactPath)
 	if err != nil {
 		writef(errOut, "backup-roundtrip: backup: %v\n", err)
@@ -177,7 +209,7 @@ func runBackupRoundtrip(f backupFlags, out, errOut io.Writer) int {
 	}
 
 	restoredDBPath := filepath.Join(workDir, "restored.db")
-	if _, err := store.RestoreDatabase(ctx, artifactPath, restoredDBPath); err != nil {
+	if _, err := store.RestoreDatabase(ctx, artifactPath, restoredDBPath, master); err != nil {
 		writef(errOut, "backup-roundtrip: restore database: %v\n", err)
 		return 1
 	}
@@ -202,7 +234,7 @@ func runBackupRoundtrip(f backupFlags, out, errOut io.Writer) int {
 		if f.renditionRoot != "" {
 			restoredRenditionRoot = filepath.Join(workDir, "renditions")
 		}
-		if _, err := store.RestoreFiles(ctx, artifactPath, restoredEvidenceRoot, restoredRenditionRoot); err != nil {
+		if _, err := store.RestoreFiles(ctx, artifactPath, restoredEvidenceRoot, restoredRenditionRoot, master); err != nil {
 			writef(errOut, "backup-roundtrip: restore files: %v\n", err)
 			return 1
 		}

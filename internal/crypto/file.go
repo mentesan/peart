@@ -46,3 +46,36 @@ func DecryptFile(dst io.Writer, identity *EngagementIdentity, src io.Reader) err
 	}
 	return nil
 }
+
+// EncryptWriter returns an io.WriteCloser that age-encrypts everything written to it for recipient,
+// writing ciphertext to dst as it goes. It exists alongside EncryptFile for a caller composing
+// encryption into a larger writer chain -- internal/store/backup.go's tar → gzip → age → file
+// pipeline -- where the caller, not this function, owns when the chain finishes and controls the
+// order the outer writers close in. Closing the returned writer finalizes the STREAM construction's
+// own MAC, exactly as EncryptFile's own Close call does internally.
+func EncryptWriter(dst io.Writer, recipient age.Recipient) (io.WriteCloser, error) {
+	w, err := age.Encrypt(dst, recipient)
+	if err != nil {
+		return nil, fmt.Errorf("crypto: encrypt writer: %w", err)
+	}
+	return w, nil
+}
+
+// DecryptReader wraps src -- ciphertext produced by EncryptFile or EncryptWriter, encrypted to m's
+// recipient -- returning a reader that yields the recovered plaintext as it is read. It takes the
+// installation's own MasterIdentity rather than an EngagementIdentity because a backup artifact
+// (internal/store/backup.go) spans every engagement plus the database itself: only the identity that
+// covers the whole installation can be the one it is encrypted to. Unlike DecryptFile, this does not
+// take ownership of a destination writer, so a caller composing it into a larger reader chain --
+// backup.go's file → age → gzip → tar pipeline -- can read incrementally instead of buffering the
+// whole plaintext first. age's STREAM construction authenticates as it goes, the same guarantee
+// DecryptFile's own doc comment describes: a caller that never finishes reading never learns whether
+// the tail of the ciphertext was tampered with, which is why extractVerified's own SHA-256 check over
+// the fully-read plaintext is still the property callers here rely on, not this reader alone.
+func DecryptReader(m *MasterIdentity, src io.Reader) (io.Reader, error) {
+	r, err := age.Decrypt(src, m.identity)
+	if err != nil {
+		return nil, fmt.Errorf("crypto: decrypt reader: %w", err)
+	}
+	return r, nil
+}

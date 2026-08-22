@@ -167,7 +167,7 @@ Rode você mesmo: `go test ./... -run '<NomeDoTeste>' -v`.
 | Propriedade | Teste(s) | O que o teste afirma |
 |---|---|---|
 | `VACUUM INTO`, nunca cópia do arquivo em uso | `TestBackupRestoreFullCycle` (internal/store/backup_test.go) | O backup usa o mecanismo de retrato consistente do SQLite; o ciclo completo de backup e restore preserva os dados. |
-| Backup cifrado por padrão | **Verificação: pendente — lacuna conhecida.** `internal/store/backup.go:58-62` documenta explicitamente que a cifragem não está implementada (ADR 0016), apesar de o pacote `internal/crypto` — que faltava quando o ADR foi escrito — já existir e estar totalmente testado hoje (seção 7 acima). Ver "Lacunas conhecidas". |
+| Backup cifrado por padrão, sem opção de desligar (task C-01) | `TestBackupRequiresMasterIdentity`, `TestBackupArtifactIsEncryptedNotPlainGzip`, `TestRestoreDatabaseRejectsWrongMasterIdentity` (internal/store/backup_test.go) | `Backup` recusa rodar sem uma identidade mestra; o artefato produzido não é um gzip legível em claro (falha `gzip.NewReader`, começa com o cabeçalho STREAM do `age`); restaurar com a identidade errada falha em vez de devolver lixo. Fecha a lacuna que `docs/adr/0016` registrava — ver o próprio ADR, atualizado. |
 | Restore separado para banco e para arquivos | `TestRestoreDatabaseAloneDoesNotRequireFiles`, `TestRestoreFilesSkipsRootsThatWerentRequested` (internal/store/backup_test.go) | Restaurar só o banco não exige os diretórios de arquivos; restaurar arquivos não toca raízes não solicitadas. |
 | Restore recusa artefato corrompido ou com hash divergente | `TestRestoreDatabaseRejectsCorruptArtifact`, `TestRestoreDatabaseRejectsHashMismatch`, `TestRestoreDatabaseRejectsArtifactWithoutDatabaseEntry` (internal/store/backup_test.go) | Um artefato corrompido, sem a entrada do banco, ou cujo hash não confere com o manifesto é recusado em vez de restaurado silenciosamente. |
 | Evidência com arquivo ausente aparece como marcador visual, nunca como erro | Verificação: pendente de teste dedicado — não foi localizado teste que force um arquivo de evidência ausente e afirme a apresentação de um marcador em vez de um erro, na interface ou no relatório gerado. |
@@ -241,29 +241,30 @@ Sem tabela: a seção 13 é uma lista de limitações declaradas, não de propri
 
 ## Lacunas conhecidas
 
-Estas quatro são as divergências mais materiais encontradas ao ler `docs/security.md` linha a linha
-contra o código real. Nenhuma delas é nova neste documento — as três primeiras já estão sinalizadas
-no próprio código-fonte ou em ADR — mas estavam invisíveis para quem só lê a política.
+Estas três são as divergências mais materiais encontradas ao ler `docs/security.md` linha a linha
+contra o código real. Nenhuma delas é nova neste documento — todas já estão sinalizadas no próprio
+código-fonte ou em ADR — mas estavam invisíveis para quem só lê a política.
+
+Uma quarta lacuna que este documento listava aqui, backup nunca cifrado, foi fechada pela tarefa
+C-01 (2026-08-22): `Backup` agora recusa rodar sem uma identidade mestra e cifra o artefato inteiro
+com `age`, provado por `TestBackupRequiresMasterIdentity` e
+`TestBackupArtifactIsEncryptedNotPlainGzip` (seção 8 acima). `docs/adr/0016` registra o fechamento.
 
 1. **Segredo TOTP gravado em claro**, não cifrado com a chave mestra como o ADR 0009 e a seção 3.2
    exigem. Sinalizado explicitamente em `internal/store/account.go:39-48`. `internal/crypto` já
    existe e está testado (seção 7); falta ligar um `*crypto.MasterIdentity` ao construtor de
    `Store` para fechar esta lacuna.
-2. **Backup nunca cifrado**, apesar de `docs/security.md` seções 7.1 e 8 declararem "tudo cifrado"
-   por padrão. Registrado em `docs/adr/0016`, escrito quando `internal/crypto` ainda não existia.
-   O pacote existe e está testado hoje; o ADR e o código de `internal/store/backup.go` não foram
-   atualizados para refletir isso.
-3. **Renditions client-facing armazenadas sem cifragem, por desenho**, não "cifradas em repouso,
+2. **Renditions client-facing armazenadas sem cifragem, por desenho**, não "cifradas em repouso,
    decifradas no handler do portal" como a tabela da seção 7.1 e o `docs/adr/0008` descrevem. O
    portal nunca teve — e, pela arquitetura de duas superfícies (seção 3.1), não deveria ter — a
    chave mestra; ele lê a rendition diretamente do disco. Isso é consistente com a fronteira
    portal-interna, mas diverge do texto literal da política, que precisa de uma frase própria (ou
    um ADR) reconhecendo essa é a decisão real, em vez de continuar prometendo uma cifragem que o
    próprio desenho do portal torna impossível de decifrar.
-4. **Nenhuma barreira automatizada impede `internal/portal` de importar `internal/httpapi`.** É
+3. **Nenhuma barreira automatizada impede `internal/portal` de importar `internal/httpapi`.** É
    verdade hoje (`go list -deps ./internal/portal/...` não retorna o pacote), mas nada no CI trava
    essa propriedade caso uma dependência futura a viole por engano.
 
-Estas quatro lacunas não tornam a política falsa — tornam-na, nestes quatro pontos, uma aspiração
+Estas três lacunas não tornam a política falsa — tornam-na, nestes três pontos, uma aspiração
 ainda não fechada pelo código. É exatamente o tipo de coisa que este documento existe para deixar
 visível em vez de escondida atrás de "o comentário do código já disse isso em algum lugar".

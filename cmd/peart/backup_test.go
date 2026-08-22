@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/store"
 )
 
@@ -21,6 +22,23 @@ func writeTestFile(t *testing.T, path string, content []byte) {
 	}
 }
 
+// writeTestMasterKey generates a real master identity and saves it to a fresh path under t.TempDir,
+// returning that path: task C-01's backup and backup-roundtrip commands now require one to encrypt
+// or decrypt an artifact, loaded from disk exactly the way loadBackupMasterIdentity does against a
+// real installation, never generated implicitly by the backup path itself.
+func writeTestMasterKey(t *testing.T) string {
+	t.Helper()
+	identity, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("GenerateMasterIdentity: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "master.key")
+	if err := identity.Save(path); err != nil {
+		t.Fatalf("Save master identity: %v", err)
+	}
+	return path
+}
+
 func TestRunBackupWritesATimestampedArtifact(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "peart.db")
 	if code := runMigrate(dbPath, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
@@ -29,7 +47,7 @@ func TestRunBackupWritesATimestampedArtifact(t *testing.T) {
 	outDir := t.TempDir()
 
 	var out, errOut bytes.Buffer
-	code := runBackup(backupFlags{dbPath: dbPath}, outDir, &out, &errOut)
+	code := runBackup(backupFlags{dbPath: dbPath, masterKeyPath: writeTestMasterKey(t)}, outDir, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("runBackup: exit code %d, stderr: %s", code, errOut.String())
 	}
@@ -48,12 +66,52 @@ func TestRunBackupWritesATimestampedArtifact(t *testing.T) {
 
 func TestRunBackupFailsOnAnUnopenableDatabase(t *testing.T) {
 	var out, errOut bytes.Buffer
-	code := runBackup(backupFlags{dbPath: t.TempDir()}, t.TempDir(), &out, &errOut)
+	code := runBackup(backupFlags{dbPath: t.TempDir(), masterKeyPath: writeTestMasterKey(t)}, t.TempDir(), &out, &errOut)
 	if code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}
 	if errOut.Len() == 0 {
 		t.Error("stderr is empty, want the failure reported")
+	}
+}
+
+// TestRunBackupFailsWithoutMasterKeyPath is task C-01's own required proof, half of it: a missing or
+// unset master key path is refused with a clear error, not a nil-identity panic and not a backup
+// that silently proceeds unencrypted.
+func TestRunBackupFailsWithoutMasterKeyPath(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "peart.db")
+	if code := runMigrate(dbPath, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("runMigrate: exit code %d", code)
+	}
+
+	var out, errOut bytes.Buffer
+	code := runBackup(backupFlags{dbPath: dbPath}, t.TempDir(), &out, &errOut)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if errOut.Len() == 0 {
+		t.Error("stderr is empty, want the missing master key path reported")
+	}
+}
+
+// TestRunBackupFailsOnMissingMasterKeyFile proves the other half: a masterKeyPath that names a file
+// which does not exist is refused, not silently used to generate a brand new identity nothing else
+// in the installation would recognise.
+func TestRunBackupFailsOnMissingMasterKeyFile(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "peart.db")
+	if code := runMigrate(dbPath, &bytes.Buffer{}, &bytes.Buffer{}); code != 0 {
+		t.Fatalf("runMigrate: exit code %d", code)
+	}
+
+	var out, errOut bytes.Buffer
+	code := runBackup(backupFlags{
+		dbPath: dbPath, masterKeyPath: filepath.Join(t.TempDir(), "does-not-exist.key"),
+	}, t.TempDir(), &out, &errOut)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if errOut.Len() == 0 {
+		t.Error("stderr is empty, want the missing key file reported")
 	}
 }
 
@@ -120,9 +178,11 @@ func TestCmdBackupReadsPathsFromConfig(t *testing.T) {
 	renditionRoot := filepath.Join(dir, "renditions")
 	writeTestFile(t, filepath.Join(evidenceRoot, "some-engagement", "ev1"), []byte("evidence bytes"))
 	writeTestFile(t, filepath.Join(renditionRoot, "some-engagement", "rd1"), []byte("rendition bytes"))
+	masterKeyPath := writeTestMasterKey(t)
 
 	configPath := filepath.Join(dir, "config.yaml")
-	content := "db_path: " + dbPath + "\nevidence_root: " + evidenceRoot + "\nrendition_root: " + renditionRoot + "\n"
+	content := "db_path: " + dbPath + "\nevidence_root: " + evidenceRoot + "\nrendition_root: " + renditionRoot +
+		"\nmaster_key_path: " + masterKeyPath + "\n"
 	if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -180,7 +240,7 @@ func TestBackupRoundTrip(t *testing.T) {
 
 	var out, errOut bytes.Buffer
 	code := runBackupRoundtrip(backupFlags{
-		dbPath: dbPath, evidenceRoot: evidenceRoot, renditionRoot: renditionRoot,
+		dbPath: dbPath, evidenceRoot: evidenceRoot, renditionRoot: renditionRoot, masterKeyPath: writeTestMasterKey(t),
 	}, &out, &errOut)
 	if code != 0 {
 		t.Fatalf("runBackupRoundtrip: exit code %d, stderr: %s", code, errOut.String())
@@ -206,7 +266,7 @@ func TestBackupRoundTrip(t *testing.T) {
 
 func TestRunBackupRoundtripFailsOnAnUnopenableDatabase(t *testing.T) {
 	var out, errOut bytes.Buffer
-	code := runBackupRoundtrip(backupFlags{dbPath: t.TempDir()}, &out, &errOut)
+	code := runBackupRoundtrip(backupFlags{dbPath: t.TempDir(), masterKeyPath: writeTestMasterKey(t)}, &out, &errOut)
 	if code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
 	}

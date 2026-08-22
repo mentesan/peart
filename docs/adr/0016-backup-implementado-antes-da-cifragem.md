@@ -1,6 +1,9 @@
 # ADR 0016: Mecânica de backup implementada antes da cifragem existir
 
-Status: Aceito
+Status: Aceito. **Resolvido em 2026-08-22** — o artefato de backup passou a ser cifrado com a
+identidade mestra da instalação, via `age`; ver a tarefa C-01. A lacuna que este ADR registrava está
+fechada: `docs/security.md` seção 8 ("tudo cifrado") agora é verdade para backups. O histórico abaixo
+permanece como registro do porquê a mecânica foi implementada antes da cifragem, não apagado.
 Data: 2026-08-05
 
 ## Contexto
@@ -35,6 +38,15 @@ Quando `internal/crypto` existir, a cifragem entra como uma etapa adicional dent
 cifrar o artefato já montado, ou cada arquivo antes de entrar no `tar`, à identidade mestra da
 instalação — sem mudar o formato do artefato, o manifesto ou a API de restore que esta tarefa fixa.
 
+**Atualização (C-01, 2026-08-22):** foi exatamente isso que aconteceu. `internal/crypto` já existia
+e já estava testado (Fase 3 havia fechado havia tempo); faltava apenas ligar o artefato de backup a
+ele. `Backup` agora exige `BackupOptions.MasterIdentity` e cifra o artefato inteiro para o recipient
+da identidade mestra, na cadeia `arquivo ← age ← gzip ← tar`; `RestoreDatabase` e `RestoreFiles`
+decifram com a mesma identidade, recebida como parâmetro, nunca carregada por eles próprios. O
+formato interno do artefato (manifesto primeiro, depois cada arquivo, com hash SHA-256 por entrada)
+não mudou — a camada `age` envolve o `tar.gz` inteiro, autenticando o artefato como um todo, sem
+tocar no que já estava dentro dele.
+
 ## Alternativas descartadas
 
 **Implementar cifragem própria com uma biblioteca de fluxo (age), gerando uma identidade mestra
@@ -58,3 +70,9 @@ qualquer instalação real depender deste comando para proteger evidência em ba
 
 Nenhuma instalação de produção deve rodar este comando esperando confidencialidade do artefato
 até a Fase 3 fechar esta lacuna e este ADR ser atualizado ou substituído.
+
+**Isso não vale mais a partir de C-01 (2026-08-22).** Um backup gerado pelo código atual está
+cifrado por padrão, sem opção de desligar; `Backup` recusa rodar sem uma identidade mestra
+(`TestBackupRequiresMasterIdentity`), e `TestBackupArtifactIsEncryptedNotPlainGzip` prova que o
+artefato produzido não é mais legível como gzip em claro. `docs/security-verification.md` cita os
+testes que impõem isso e removeu esta lacuna da própria lista de lacunas conhecidas.

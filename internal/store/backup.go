@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/mentesan/peart/internal/crypto"
 )
 
 // backupDatabaseEntryName is the fixed path, inside every backup artifact, of the database dump.
@@ -42,27 +44,35 @@ type BackupManifest struct {
 
 // BackupOptions configures Backup. EvidenceRoot and RenditionRoot may be left empty, if there is
 // nothing to back up there yet; MasterKeyPath, if set, names the one file Backup will never write
-// into the artifact even if it is found under one of the roots above.
+// into the artifact even if it is found under one of the roots above. MasterIdentity is required: it
+// is the recipient the artifact is encrypted to, loaded by the caller from MasterKeyPath (Backup
+// itself never reads a key file, the same division of responsibility CreateEvidence and the rest of
+// this package already use for every other encrypted-at-rest artifact).
 type BackupOptions struct {
-	EvidenceRoot  string
-	RenditionRoot string
-	MasterKeyPath string
-	PeartVersion  string
+	EvidenceRoot   string
+	RenditionRoot  string
+	MasterKeyPath  string
+	MasterIdentity *crypto.MasterIdentity
+	PeartVersion   string
 }
 
-// Backup produces a single artifact at artifactPath: a gzip-compressed tar containing a consistent
-// snapshot of the database, every file under EvidenceRoot and RenditionRoot, and a manifest naming
-// them all with a SHA-256 each. The database snapshot uses VACUUM INTO -- never a plain copy of the
-// live file, which docs/security.md section 8 documents as producing silent corruption under WAL.
+// Backup produces a single artifact at artifactPath: an age-encrypted, gzip-compressed tar
+// containing a consistent snapshot of the database, every file under EvidenceRoot and
+// RenditionRoot, and a manifest naming them all with a SHA-256 each. The database snapshot uses
+// VACUUM INTO -- never a plain copy of the live file, which docs/security.md section 8 documents as
+// producing silent corruption under WAL.
 //
-// Encryption is not implemented here. docs/adr/0008 requires every backup to be encrypted by
-// default, to an installation master identity that does not exist yet: internal/crypto, the
-// package that would generate, load and use it, is still an empty stub (Fase 3 of the
-// implementation plan). ADR 0016 records this gap and what Fase 3 must wire in before this command
-// is safe to run against a real engagement. What this function does guarantee now, and what its
-// own tests prove: a correct, verified backup/restore cycle, and that the master key file is never
-// part of the artifact regardless.
+// The artifact is encrypted to opts.MasterIdentity's own recipient, unconditionally: this closes
+// the gap docs/adr/0016 recorded and fulfils docs/adr/0008 and docs/security.md section 8's "tudo
+// cifrado" for backups, task C-01. Only the installation's master identity can decrypt it back
+// (RestoreDatabase, RestoreFiles) -- the same identity every other encrypted-at-rest artifact in
+// this system is ultimately protected by, since a backup spans every engagement plus the database
+// itself, and no narrower identity covers that. The master key file is still never part of the
+// artifact regardless of encryption: see excludeMasterKey and TestBackupNeverIncludesMasterKey.
 func (s *Store) Backup(ctx context.Context, opts BackupOptions, artifactPath string) (BackupManifest, error) {
+	if opts.MasterIdentity == nil {
+		return BackupManifest{}, errors.New("store: backup: opts.MasterIdentity is required")
+	}
 	tmpDBPath, cleanupTmpDB, err := vacuumIntoTempFile(ctx, s.db)
 	if err != nil {
 		return BackupManifest{}, fmt.Errorf("store: backup: %w", err)
@@ -104,7 +114,7 @@ func (s *Store) Backup(ctx context.Context, opts BackupOptions, artifactPath str
 		manifest.Files = append(manifest.Files, BackupFileEntry{Path: src.archivePath, SHA256: sum, Size: size})
 	}
 
-	if err := writeArtifact(artifactPath, manifest, sources); err != nil {
+	if err := writeArtifact(artifactPath, manifest, sources, opts.MasterIdentity); err != nil {
 		return BackupManifest{}, fmt.Errorf("store: backup: %w", err)
 	}
 	return manifest, nil
@@ -218,10 +228,14 @@ func sha256File(path string) (sum string, size int64, err error) {
 }
 
 // writeArtifact writes manifest as the tar entry "manifest.json", first, followed by every source
-// in order. Manifest first, rather than last, is what lets RestoreDatabase and RestoreFiles verify
-// each file's hash as it streams past in a single forward pass instead of buffering the whole
-// artifact in memory or reading it twice.
-func writeArtifact(artifactPath string, manifest BackupManifest, sources []backupSource) (err error) {
+// in order, through the chain file ← age(master.Recipient()) ← gzip ← tar. Manifest first, rather
+// than last, is what lets RestoreDatabase and RestoreFiles verify each file's hash as it streams
+// past in a single forward pass instead of buffering the whole artifact in memory or reading it
+// twice. The age writer sits directly on out, and its own defer is registered directly after out's,
+// so the close order at return time is exactly tar, then gzip, then age (writing the STREAM
+// construction's own MAC), then the file -- age.Writer.Close must run after tar and gzip have
+// finished writing everything they will ever write, and before the underlying file is closed.
+func writeArtifact(artifactPath string, manifest BackupManifest, sources []backupSource, master *crypto.MasterIdentity) (err error) {
 	out, err := os.Create(artifactPath)
 	if err != nil {
 		return fmt.Errorf("create artifact: %w", err)
@@ -230,7 +244,15 @@ func writeArtifact(artifactPath string, manifest BackupManifest, sources []backu
 		err = errors.Join(err, out.Close())
 	}()
 
-	gz := gzip.NewWriter(out)
+	enc, err := crypto.EncryptWriter(out, master.Recipient())
+	if err != nil {
+		return fmt.Errorf("encrypt artifact: %w", err)
+	}
+	defer func() {
+		err = errors.Join(err, enc.Close())
+	}()
+
+	gz := gzip.NewWriter(enc)
 	defer func() {
 		err = errors.Join(err, gz.Close())
 	}()
@@ -285,8 +307,12 @@ func addFileToTar(tw *tar.Writer, src backupSource) (err error) {
 // "restaurar apenas o banco não pode quebrar o sistema" -- and a Finding whose evidence file the
 // files backup never restored, or restored to a different path, is exactly the "arquivo ausente"
 // condition Task 2.11's fsck already reports as a finding, not a crash.
-func RestoreDatabase(ctx context.Context, artifactPath, destDBPath string) (BackupManifest, error) {
-	manifest, tr, closeArtifact, err := openArtifactAfterManifest(artifactPath)
+//
+// master must be the same installation identity the artifact was encrypted to (Backup's own
+// opts.MasterIdentity); any other identity is refused by age's own authentication rather than
+// producing garbage output, the same guarantee DecryptReader's doc comment describes.
+func RestoreDatabase(ctx context.Context, artifactPath, destDBPath string, master *crypto.MasterIdentity) (BackupManifest, error) {
+	manifest, tr, closeArtifact, err := openArtifactAfterManifest(artifactPath, master)
 	if err != nil {
 		return BackupManifest{}, fmt.Errorf("store: restore database: %w", err)
 	}
@@ -322,8 +348,11 @@ func RestoreDatabase(ctx context.Context, artifactPath, destDBPath string) (Back
 // be empty to skip that half; the database entry is always skipped here regardless, since
 // restoring it is RestoreDatabase's job, run separately, matching docs/security.md section 8's
 // "restore é separado para banco e para arquivos, conforme requisito."
-func RestoreFiles(ctx context.Context, artifactPath, evidenceRoot, renditionRoot string) (BackupManifest, error) {
-	manifest, tr, closeArtifact, err := openArtifactAfterManifest(artifactPath)
+//
+// master must be the same installation identity the artifact was encrypted to; see RestoreDatabase's
+// own doc comment.
+func RestoreFiles(ctx context.Context, artifactPath, evidenceRoot, renditionRoot string, master *crypto.MasterIdentity) (BackupManifest, error) {
+	manifest, tr, closeArtifact, err := openArtifactAfterManifest(artifactPath, master)
 	if err != nil {
 		return BackupManifest{}, fmt.Errorf("store: restore files: %w", err)
 	}
@@ -386,16 +415,23 @@ func manifestEntry(manifest BackupManifest, path string) (BackupFileEntry, bool)
 	return BackupFileEntry{}, false
 }
 
-// openArtifactAfterManifest opens artifactPath and reads exactly its first tar entry, which Backup
-// always writes as manifest.json. The returned *tar.Reader is positioned right after it, ready for
-// a single forward pass over the remaining entries; the returned close function releases the
-// gzip and file handles once the caller is done with that pass.
-func openArtifactAfterManifest(artifactPath string) (BackupManifest, *tar.Reader, func() error, error) {
+// openArtifactAfterManifest opens artifactPath, decrypts it against master (the file → age → gzip →
+// tar chain Backup's own writeArtifact produces, in reverse), and reads exactly its first tar entry,
+// which Backup always writes as manifest.json. The returned *tar.Reader is positioned right after
+// it, ready for a single forward pass over the remaining entries; the returned close function
+// releases the gzip and file handles once the caller is done with that pass. A wrong master fails
+// here, at age.Decrypt, before a single manifest byte is trusted -- see DecryptReader's own doc
+// comment for the authentication guarantee that makes that true rather than merely likely.
+func openArtifactAfterManifest(artifactPath string, master *crypto.MasterIdentity) (BackupManifest, *tar.Reader, func() error, error) {
 	f, err := os.Open(artifactPath)
 	if err != nil {
 		return BackupManifest{}, nil, nil, err
 	}
-	gz, err := gzip.NewReader(f)
+	plaintext, err := crypto.DecryptReader(master, f)
+	if err != nil {
+		return BackupManifest{}, nil, nil, errors.Join(fmt.Errorf("decrypt artifact: %w", err), f.Close())
+	}
+	gz, err := gzip.NewReader(plaintext)
 	if err != nil {
 		return BackupManifest{}, nil, nil, errors.Join(fmt.Errorf("open artifact: %w", err), f.Close())
 	}
