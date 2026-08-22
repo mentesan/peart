@@ -1,0 +1,269 @@
+# PEART — Verificação de segurança
+
+Rastreabilidade de cada propriedade normativa de `docs/security.md` ao teste que a impõe.
+
+## Como ler este documento
+
+`docs/security.md` é o modelo normativo: todo "deve" ali é requisito. Este documento não repete
+essa política — ele responde a uma pergunta diferente: **para cada requisito, qual teste, executável
+hoje neste repositório, prova que ele está implementado?**
+
+Cada linha cita o nome exato de uma função de teste e o arquivo onde ela vive. Nenhum nome é
+inventado: um teste de guarda (`TestSecurityVerificationCitesOnlyRealTests`,
+`internal/securitydoc/verification_test.go`) lê este arquivo, extrai todo identificador de teste
+(prefixo "Test") citado entre crases e falha o build se algum deles não existir de fato como função
+de teste no repositório — o mesmo espírito de `spec-diff` e `i18n-check`: o documento não pode divergir do
+código em silêncio.
+
+Onde não há teste, a linha diz **"Verificação: pendente"**, com o motivo. Onde a prova só pode vir
+de um teste vivo contra um ambiente real (pentest, infraestrutura), a linha diz **"Verificação:
+teste vivo (pentest), ainda pendente"**. Onde o controle é aplicado por configuração de CI/build em
+vez de por uma função de teste Go, a linha cita o workflow e a linha exatos, sem fingir que é um
+`go test`.
+
+Este documento não afirma que o PEART é seguro, nem que foi auditado. Ele afirma exatamente o que
+cada teste citado prova, nada além disso — e, onde a leitura de `docs/security.md` linha a linha
+encontrou uma lacuna real entre a política e o código, ela está listada, não escondida. A seção
+final, "Lacunas conhecidas", reúne as mais materiais.
+
+Rode você mesmo: `go test ./... -run '<NomeDoTeste>' -v`.
+
+---
+
+## 2. Modelo de ameaça
+
+| Propriedade (seção) | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Fronteira portal × interna: `peart-portal` abre o SQLite em modo somente leitura (2.3, 3.1) | `TestOpenReadOnlyRejectsWrites` (internal/store/db_test.go) | Uma conexão aberta pelo caminho do portal recusa qualquer escrita, mesmo que o binário tenha um bug que tente uma. |
+| Sidecar de renderização sem estado, um diretório de trabalho por job | `TestClient_Render_RequiresVersionCheck` (internal/report/render_test.go) | O cliente Go recusa enviar um job de renderização antes de confirmar a versão do sidecar; não prova isolamento de rede do processo (ver "Lacunas conhecidas"). |
+
+---
+
+## 3. Autenticação, sessão e autorização
+
+### 3.1 Separação das superfícies
+
+| Propriedade | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Cookie de sessão com nome e `Path` distintos por superfície | `TestCookieNameAndPathDifferPerSurface` (internal/auth/session_test.go) | O cookie da superfície interna e o do portal têm nome e caminho diferentes, construídos a partir do mesmo helper. |
+| Cookie do portal nunca é enviado à aplicação interna | `TestPortalCookieNotSentToInternalPathThroughRealCookieJar` (internal/auth/session_test.go) | Usando um `http.CookieJar` real (não uma leitura manual de atributo), o cookie do portal não é anexado a uma requisição contra o caminho da superfície interna. |
+| Cookie de CSRF também tem nome e caminho distintos por superfície | `TestCSRFCookieNameDiffersFromInternalSurface`, `TestCSRFCookiePathIsRootNotPortal` (internal/portal/middleware_test.go) | O cookie de CSRF do portal usa um nome próprio e `Path=/`, nunca o caminho da superfície interna. |
+| `peart-portal` não importa `internal/httpapi` | Verificação: pendente (comando, não teste) | `go list -deps ./internal/portal/...` não retorna `internal/httpapi` hoje (conferido ao escrever este documento), mas nenhum teste ou regra de lint trava essa propriedade automaticamente — uma dependência nova introduzida por engano não seria pega pelo CI. |
+| Nenhuma rota registrada nos dois roteadores | `TestRouterBuildFailsOnRouteWithoutAuthorization` (internal/httpapi/router_test.go e internal/portal/router_test.go) | Prova a negação por padrão (linha abaixo), não a disjunção de rotas entre os dois roteadores diretamente; não há teste dedicado a "nenhum padrão de rota aparece nos dois". |
+
+### 3.2 Autenticação
+
+| Propriedade | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Senha com Argon2id, hash distinto a cada chamada (sal não reaproveitado) | `TestHashPasswordTwiceProducesDifferentHashes` (internal/auth/password_test.go) | Duas chamadas de `HashPassword` para a mesma senha produzem hashes diferentes. |
+| Parâmetros de Argon2id vêm de configuração | `TestHashPasswordUsesRequestedParameters` (internal/auth/password_test.go) | O hash produzido reflete os parâmetros de custo passados, não uma constante fixa no código. |
+| Comparação de hash em tempo constante | Verificação: código citado, não teste dedicado — `internal/auth/password.go:105` usa `subtle.ConstantTimeCompare`; `internal/auth/totp.go:122,165` e `internal/auth/session.go:60` fazem o mesmo para código TOTP e hash de sessão. Nenhum teste mede tempo de execução (o que seria estatisticamente frágil); a garantia vem de revisão de código nesse ponto específico. |
+| TOTP RFC 6238, passo de 30 segundos | `TestGenerateTOTPUsesRFC6238TimeStep` (internal/auth/totp_test.go) | O código gerado usa o passo de tempo de 30s definido pela RFC. |
+| Tolerância de uma janela, código não reutilizável | `TestVerifyTOTPRejectsReusedCodeAndAcceptsPreviousWindowExactlyOnce`, `TestVerifyTOTPRejectsFutureWindowCode` (internal/auth/totp_test.go) | Um código da janela anterior é aceito uma única vez; o mesmo código não é aceito de novo; um código da janela seguinte (futura) é rejeitado. |
+| Segredo TOTP cifrado em repouso com a chave mestra (ADR 0009) | **Verificação: pendente — lacuna conhecida.** `internal/store/account.go:39-48` documenta, no próprio comentário de `CreateInternalAccount`, que `totp_secret_enc` é gravado em claro, não cifrado contra a identidade mestra como o ADR 0009 exige. Ver "Lacunas conhecidas". |
+| Códigos de recuperação guardados como hash, invalidados no uso | `TestConsumeRecoveryCodeMarksUsedAndRejectsSecondUse`, `TestRecoveryCodeMatchesAcceptsCorrectAndRejectsWrong`, `TestGenerateRecoveryCodeProducesDistinctCodes` (internal/auth/totp_test.go) | Um código de recuperação usado uma vez é recusado na segunda tentativa; a verificação nunca compara o código em claro armazenado (é hash). |
+| Verificação de TOTP limitada em taxa por conta | `TestRateLimiterAllowsUpToLimitThenRejects`, `TestRateLimiterTracksKeysIndependently`, `TestRateLimiterMiddlewareReturns429` (internal/httpapi/middleware_test.go) | Provam o limitador genérico em si. A fiação de um `totpLimiter` de 10 requisições por minuto na rota `POST /auth/totp` (`internal/httpapi/auth.go:674,679`) é conferida por leitura de código; não há teste de integração que bata na rota repetidamente e espere 429 especificamente para TOTP. |
+| Tentativas de login limitadas por conta e por origem, com atraso progressivo | `TestLoginLockoutIsPerAccountAndPerOrigin` (internal/portal/auth_test.go), `TestProgressiveDelayDoublesAndCaps` (internal/auth/ratelimit_test.go) | O bloqueio é chaveado por conta e por origem separadamente; o atraso dobra a cada tentativa falha até um teto. |
+| Mensagem de erro idêntica para conta inexistente e senha incorreta | `TestLoginWrongPasswordReturnsGenericError`, `TestLoginNoSuchAccountReturnsSameGenericError`, `TestLoginDeactivatedAccountReturnsSameGenericError` (internal/portal/auth_test.go) | As três situações (senha errada, conta inexistente, conta desativada) retornam a mesma mensagem genérica ao cliente. |
+| Tempo de resposta não permite enumeração de conta | Verificação: teste vivo (pentest), ainda pendente — nenhum teste mede diferença de tempo entre os três casos acima; seria um teste estatisticamente frágil em CI. |
+| Sem credencial padrão; primeiro boot exige criação do administrador | `TestAuthServiceStartBootstrapRefusesOnceAnAdminExists`, `TestStartBootstrapConflictOnceAnAdminExists` (internal/httpapi/auth_test.go), `TestAdminSetupFullFlowOverBrowser` (internal/webtest/bootstrap_test.go) | O fluxo de bootstrap só pode ser iniciado uma vez; depois de existir um administrador, ele é recusado. O teste de navegador prova o fluxo completo de primeiro acesso, ponta a ponta. |
+
+### 3.3 Sessão
+
+| Propriedade | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Token de sessão de `crypto/rand`, distinto a cada geração | `TestGenerateSessionTokenProducesDistinctTokens` (internal/auth/session_test.go) | Duas chamadas produzem tokens diferentes. |
+| Token armazenado apenas como hash | `TestCreateSessionThenGetByTokenHashRoundTrips`, `TestGetSessionByTokenHashScopesToSurface` (internal/store/session_test.go) | A sessão é recuperada pelo hash do token, nunca pelo valor em claro — o esquema de armazenamento não guarda o token original. |
+| Cookie `Secure` reflete o transporte real (HTTP local × HTTPS) | `TestNewSessionCookieSecureFlagMatchesTransport` (internal/auth/session_test.go) | O atributo `Secure` do cookie de sessão segue o parâmetro de transporte, não um valor fixo — evita o problema documentado em `CLAUDE.md` de o Safari descartar cookie `Secure` em `http://localhost`. |
+| Sessão invalidada em troca de senha | `TestSetPasswordUpdatesHashAndRevokesSessions` (internal/store/account_test.go) | Trocar a senha de uma conta revoga toda sessão existente dela na mesma escrita. |
+| Sessão invalidada em reset de segundo fator | `TestResetSecondFactorDeactivatesClearsAndIssuesNewToken` (internal/store/account_test.go) | Resetar o TOTP de uma conta desativa a conta e revoga sua sessão, junto da emissão de um novo token de inscrição. |
+| Sessão invalidada em desativação de conta | Comportamento de `DeactivateAccount` (internal/store/account.go:577) — não há teste de tabela dedicado listado aqui; ver `TestSetPasswordUpdatesHashAndRevokesSessions` para o padrão equivalente de revogação em transação. Verificação: pendente de um teste próprio para este caminho específico. |
+| Rotação do identificador de sessão na autenticação | Verificação: pendente — não há teste dedicado. `CreateSession` (internal/store/session_test.go) sempre gera um identificador novo por chamada, e não existe, na arquitetura atual, uma sessão pré-autenticação que seria "promovida" (o que tornaria fixação estruturalmente improvável), mas isso não está provado por teste. |
+| CSRF: método seguro dispensa token; método que altera estado exige token sincronizado | `TestCSRFAllowsSafeMethodWithoutToken`, `TestCSRFRejectsStateChangingRequestWithoutToken`, `TestCSRFRejectsMismatchedHeaderAndCookie`, `TestCSRFAcceptsStateChangingRequestWithMatchingTokenIssuedByAnEarlierRequest` (internal/httpapi/middleware_test.go e internal/portal/middleware_test.go, mesmos nomes nas duas superfícies) | GET/HEAD/OPTIONS passam sem token; POST/PUT/PATCH/DELETE sem token, ou com header e cookie divergentes, são recusados; um token emitido por uma requisição anterior é aceito na seguinte. |
+| Autenticação de API por token, nunca cookie | `TestCSRFAllowsBearerAuthenticatedRequestsWithoutAToken` (internal/httpapi/middleware_test.go) | Uma requisição autenticada por `Authorization: Bearer` passa pelo middleware de CSRF sem token sincronizado, porque não é alcançável por CSRF. |
+
+### 3.4 Autorização
+
+| Propriedade (invariante) | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Negação por padrão no boot (invariante 2) | `TestRouterBuildFailsOnRouteWithoutAuthorization` (internal/httpapi/router_test.go **e** internal/portal/router_test.go) | Registrar uma rota sem declarar sua autorização impede a inicialização do roteador, nas duas superfícies. |
+| Escopo obrigatório / sem referência direta a objeto (invariante 1) | `TestGetFindingByIdentifierFromAnotherEngagementIsNotFound` (internal/httpapi/finding_test.go), `TestGetEvidenceRenditionNonMemberGetsNotFoundNotForbidden` (internal/httpapi/evidence_test.go), `TestUpdateAttackChainNonMemberGetsNotFound` (internal/httpapi/attackchain_test.go), `TestListCoverageNonMemberGetsNotFoundNotForbidden` (internal/httpapi/coverage_test.go), `TestGetEngagementNonMemberGetsNotFoundNotForbidden` (internal/httpapi/engagement_test.go) | Acessar um recurso de um engajamento ao qual o ator não pertence retorna 404, nunca 403 — a existência do recurso não vaza, e o escopo é aplicado na consulta, não depois dela. O mesmo padrão (`...NonMemberGetsNotFoundNotForbidden` ou `...FromAnotherEngagement...`) se repete em mais de vinte testes por `internal/httpapi/*_test.go` (retest, report, asset, publish, framework, mapeamento de severidade); os cinco acima são a amostra citada pela tarefa que originou este documento. |
+| Portal: só revisão publicada é visível, nunca rascunho | `TestPortalIsolationDraftFindingInvisibleToOwner`, `TestPortalIsolationDraftFindingAlsoUnreachableCrossTenant`, `TestPortalIsolationGetFindingPublished` (internal/portal/isolation_test.go) | Um achado ainda em rascunho é invisível mesmo para o dono do engajamento, e a mesma regra vale entre tenants diferentes. |
+| Portal: campo `internal_only` nunca é carregado do banco (não é filtrado depois) | `TestGetFindingNeverTouchesInternalOnlyColumns` (internal/portal/read_test.go), `TestFieldVisibilityNeverExposesInternalOnlyEvenIfConfigured` (internal/portal/read_test.go), `TestFindingDetailNeverExposesInternalOnlyContent` (internal/portaltest/browser_test.go, teste de navegador ponta a ponta) | A consulta do portal para um achado nunca inclui as colunas `*_internal_only` na projeção SQL — não é uma questão de o template esconder o campo depois. |
+| Portal: só engajamentos do cliente vinculado à conta | `TestPortalIsolationGetEngagement`, `TestPortalIsolationListFindings`, `TestPortalIsolationOwnDataStillReachable` (internal/portal/isolation_test.go), `TestGetEngagementNotFoundForOtherClient` (internal/portal/read_test.go), `TestGetRenditionNotFoundForOtherClient` (internal/portal/handlers_evidence_test.go) | Uma conta de cliente nunca alcança engajamento, achado ou rendition de outro cliente; os próprios dados continuam alcançáveis (não é um bloqueio geral por engano). |
+
+---
+
+## 4. Conteúdo hostil
+
+| Propriedade (seção) | Teste(s) | O que o teste afirma |
+|---|---|---|
+| HTML bruto tokenizado como texto, não interpretado nem omitido (4.1, 4.3 — a armadilha do goldmark) | `TestPayloadHTML` (internal/content/corpus_test.go) | Para cada payload do corpus marcado `preserve` nos contextos `html`/`pdf_html`, o texto sobrevive íntegro no HTML de saída **e** nenhuma tag interpretável aparece na árvore resultante — as duas metades da regra da seção 4.1, verificadas juntas, o que pega exatamente o modo em que uma biblioteca de Markdown com "unsafe" desligado silenciosamente descarta o HTML bruto em vez de escapá-lo. |
+| Validação recusa por codificação, nunca por conteúdo parecer hostil | `TestPayloadValidation` (internal/content/corpus_test.go) | Entradas marcadas como `reject` no corpus (bytes inválidos em UTF-8, por exemplo) são recusadas; nenhuma entrada é recusada por "parecer" um ataque. |
+| Injeção de fórmula em XLSX neutralizada | `TestPayloadSpreadsheet` (internal/content/corpus_test.go) | Um valor iniciado por `=`, `+`, `-`, `@`, tab ou CR recebe o prefixo de neutralização e é escrito como texto. |
+| Nome de arquivo sem travessia de caminho, sem CR/LF | `TestPayloadFileName` (internal/content/corpus_test.go), `TestFileNameBoundaries` (internal/content/boundary_test.go), `TestEvidenceDownloadEscapesFilenameInHeader` (internal/httpapi/evidence_test.go) | Um nome de arquivo com `../`, `/` ou quebra de linha não produz um `Content-Disposition` malformado nem escapa do diretório de destino. |
+| Sequências ANSI removidas antes de qualquer saída de terminal | `TestPayloadTerminal` (internal/content/corpus_test.go) | Uma sequência de escape ANSI presente no valor de um campo não chega íntegra à saída destinada a terminal. |
+| Log estruturado nunca grava valor de campo de conteúdo; CR/LF escapados | `TestPayloadLogValue` (internal/content/corpus_test.go) | Um valor com quebra de linha, gravado como campo de log estruturado, não injeta uma linha de log falsa. |
+| Cerca de bloco de código do Markdown exportado mais longa que a maior sequência de crases do conteúdo | `TestPayloadMarkdownFence` (internal/content/corpus_test.go), `TestMarkdownFenceEmpty` (internal/content/boundary_test.go) | Um payload contendo várias crases seguidas não escapa do bloco de código no Markdown exportado pelo kit. |
+| Link fora do allowlist de esquema (`javascript:`, etc.) vira texto, nunca `href` | `TestPayloadHTML` (internal/content/corpus_test.go), corpus `testdata/payloads/payloads.yaml` id `url-javascript-scheme` | O mesmo teste de contexto HTML cobre o vetor: o texto do link sobrevive, mas nenhum atributo `href="javascript:..."` interpretável aparece na saída. |
+| Imagem restrita a `evidence:<id>`, URL arbitrária vira texto | `TestEvidenceImageSurvives` (internal/content/corpus_test.go), `TestGenerateHTMLResolvesAllowlistedEvidenceImage` (internal/report/html_test.go) | Uma referência `evidence:<id>` válida é resolvida para o asset local correspondente; uma URL de imagem fora do allowlist não produz uma tag `<img>` com origem externa. |
+| CSS do tema nunca recebe conteúdo de usuário | Verificação: pendente de teste dedicado — o tema é fixo em `render/` e não expõe nenhum parâmetro que aceite CSS ou seletor vindo de dado de usuário; a garantia hoje é estrutural (não existe esse ponto de entrada no código), não uma asserção testada. |
+
+---
+
+## 5. Pipeline de upload de evidência
+
+| Propriedade (passo) | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Limite de tamanho por arquivo/requisição | `TestEvidenceUploadTooLarge` (internal/httpapi/evidence_test.go) | Um upload acima do limite configurado é recusado. |
+| Tipo detectado por magic bytes, não por extensão ou `Content-Type` do cliente | `TestEvidenceUploadFollowsMagicBytesNotClientClaims` (internal/httpapi/evidence_test.go) | Um arquivo com `Content-Type` ou extensão falsos é classificado pelos bytes reais, não pela alegação do cliente. |
+| Allowlist de tipos | `TestIngestRejectsUnsupportedType` (internal/evidence/ingest_test.go), `TestEvidenceUploadRejectsUnsupportedType` (internal/httpapi/evidence_test.go) | Um tipo fora da allowlist (PNG, JPEG, WebP, MP4, WebM, texto puro) é recusado no ingest e na rota HTTP. |
+| Dimensão verificada antes da decodificação completa (bomba de descompressão) | `TestIngestRejectsAbsurdImageDimensionsBeforeDecoding` (internal/evidence/ingest_test.go) | Uma imagem cujo cabeçalho declara dimensões absurdas é recusada sem decodificar o arquivo inteiro. |
+| Reencode obrigatório destrói payload embutido | `TestIngestAcceptsPNGAndReencodesToPNG`, `TestIngestAcceptsJPEGAndReencodesToJPEG`, `TestIngestAcceptsWebPAndReencodesToPNG`, `TestIngestReencodePNGStripsPayloadAfterEndMarker` (internal/evidence/ingest_test.go) | Toda imagem aceita é decodificada e recodificada; um payload anexado depois do marcador de fim de um PNG não sobrevive ao reencode. |
+| Nome em disco aleatório (ULID), sem parte do nome original | Verificação: pendente de teste dedicado ao nome de arquivo em si — `internal/store/evidence.go` usa o gerador de ULID da store para o caminho em disco (mesmo padrão usado e testado para outros identificadores no pacote), mas não há um teste que afirme especificamente "o nome em disco não contém o nome original". |
+| Hash SHA-256 e tamanho registrados | `TestCreateEvidenceEncryptsAndPersists` (internal/store/evidence_test.go) | O registro persistido inclui o SHA-256 e o tamanho do conteúdo ingerido. |
+| Cifragem antes da gravação | `TestCreateEvidenceEncryptsAndPersists`, `TestWriteEvidenceContentDecryptsToOriginalBytes` (internal/store/evidence_test.go), `TestEncryptFileThenDecryptFileRoundTrips` (internal/crypto/file_test.go) | O arquivo de evidência é gravado cifrado e só volta ao conteúdo original passando pela decifragem com a identidade correta. |
+| Armazenamento em diretório 0700, sem bit de execução | Verificação: pendente — `internal/store/evidence.go:163` cria o diretório com `os.MkdirAll(..., 0o700)`, mas nenhum teste confere `os.Stat(...).Mode()` sobre o diretório ou arquivo resultante. |
+| Entrega por handler autenticado com `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, tipo MIME fixo | `TestEvidenceListDownloadDeleteRoundTrip` (internal/httpapi/evidence_test.go) | O download de um arquivo de evidência recém-criado retorna `nosniff`, `Content-Type` derivado da detecção do ingest (não `application/octet-stream`) e `Content-Disposition: attachment` nomeando o arquivo original. |
+| `Content-Security-Policy: sandbox` na entrega | `TestGetRenditionServesBytesWithAttachmentHeaders` (internal/portal/handlers_evidence_test.go) | Prova o cabeçalho na entrega de rendition pelo portal. O código equivalente do lado interno (`internal/httpapi/evidence.go:255`) não tem uma asserção de teste dedicada a este cabeçalho especificamente. |
+
+---
+
+## 6. Renderização de PDF
+
+| Propriedade (camada) | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Camada 1 — HTML gerado não emite referência externa | `TestGenerateHTMLNeverEmitsNetworkOrFileReference` (internal/report/html_test.go) | O HTML produzido pelo gerador de relatório não contém nenhuma referência de rede ou de arquivo fora dos assets locais resolvidos. |
+| Camada 2 — `url_fetcher` do sidecar rejeita esquema de rede e `file://` fora do diretório do job | Verificação: pendente — `render/app.py:77-90` implementa a rejeição (`make_url_fetcher`), mas o sidecar Python não tem suíte de teste própria no repositório; nenhum teste automatizado exercita esse fetcher contra uma URL maliciosa. |
+| Camada 3 — processo de renderização sem saída de rede | Verificação: teste vivo (pentest) / configuração de infraestrutura, ainda pendente — é uma propriedade do Compose (`internal: true`) ou da unit do systemd (`PrivateNetwork=yes`), não algo que um teste de unidade Go ou Python confirme. |
+| Versão mínima do WeasyPrint (68.0) verificada antes de renderizar | `TestMeetsMinVersion`, `TestClient_CheckVersion`, `TestClient_Render_RequiresVersionCheck` (internal/report/render_test.go) | O cliente Go recusa prosseguir com a renderização se o sidecar reportar versão abaixo de 68.0. |
+| Metadados do PDF definidos explicitamente, não herdados | `TestNormalizeMetadata` (internal/report/render_test.go) | O PDF final tem `Title` e `Creator` definidos pelo código a partir do engajamento, não herdados do processo de geração. |
+| Tema fixo, sem CSS de usuário | Verificação: pendente de teste dedicado — mesma observação da seção 4: não há ponto de entrada no código para CSS de usuário, então não há o que testar além da ausência do parâmetro, que não é hoje uma asserção verificada. |
+| SHA-256 do PDF registrado no manifesto de entrega | `TestFinalizeGeneratedReportWritesPlaintextAndManifest` (internal/store/report_test.go) | O relatório finalizado grava, na mesma transação, o SHA-256, o tamanho, quem gerou e quando. |
+
+---
+
+## 7. Criptografia e gestão de chaves
+
+| Propriedade (seção) | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Evidências cifradas por padrão (7.1) | `TestCreateEvidenceEncryptsAndPersists`, `TestWriteEvidenceContentDecryptsToOriginalBytes` (internal/store/evidence_test.go) | Já citado na seção 5: todo arquivo de evidência é gravado cifrado. |
+| Renditions client-facing cifradas em repouso, decifradas no handler do portal (7.1) | **Verificação: pendente — divergência conhecida.** `TestGenerateRenditionsCreatesFileAndRow` (internal/store/rendition_test.go) afirma o oposto do texto desta linha: `r.EncScheme` é `"none"` por design, "porque o portal não tem chave mestra e precisa ler o arquivo diretamente" (comentário do próprio teste). `TestGetRenditionContentRefusesEncryptedArtifact` (internal/portal/download_test.go) confirma que, se uma rendition estivesse cifrada, o portal a recusaria em vez de decifrá-la — o portal nunca teve capacidade de decifrar nada. Ver "Lacunas conhecidas". |
+| Identidade mestra em arquivo 0600 | `TestSaveWritesMode0600` (internal/crypto/keys_test.go) | O arquivo da identidade mestra é gravado com permissão 0600. |
+| Identidade mestra nunca gerada por cima de uma real | `TestEnsureMasterIdentityNeverOverwritesARealKey` (internal/crypto/keys_test.go) | Chamar o mecanismo de "garanta que existe" sobre um arquivo que já contém uma identidade real não a substitui. |
+| Identidade por engajamento, chave privada cifrada pela mestra | `TestGenerateEngagementIdentityProducesDistinctIdentities`, `TestWrapThenUnwrapRoundTrips`, `TestUnwrapEngagementIdentityRejectsWrongMaster` (internal/crypto/engagement_test.go) | Cada engajamento tem identidade própria; a versão guardada no banco só é recuperável com a identidade mestra correta. |
+| Destruição criptográfica como mecanismo de expurgo | `TestDestroyingWrappedEngagementIdentityMakesPriorCiphertextUnreadable` (internal/crypto/engagement_test.go) | Destruir a identidade cifrada de um engajamento torna o ciphertext anterior permanentemente ilegível, mesmo com a identidade mestra intacta. |
+| Cifragem de arquivo por construção de fluxo revisada (age), autenticada | `TestEncryptFileThenDecryptFileRoundTrips`, `TestEncryptFileThenDecryptFileRoundTripsLargerThanReadBuffer`, `TestDecryptFileRejectsTamperedCiphertext`, `TestDecryptFileRejectsWrongIdentity` (internal/crypto/file_test.go) | Ida e volta preserva o conteúdo, inclusive maior que o buffer de leitura; um ciphertext adulterado ou decifrado com a identidade errada é recusado — a autenticação da construção `age` está ativa, não é só cifragem sem integridade. |
+| Chave mestra nunca sai no backup | `TestBackupNeverIncludesMasterKey` (internal/store/backup_test.go) | O artefato de backup, mesmo apontando `MasterKeyPath` para dentro de uma das raízes copiadas, nunca inclui esse arquivo. |
+| `master_key_path` recusado dentro de qualquer diretório de dados configurado | `TestValidateRefusesMasterKeyInsideAnyDataRoot`, `TestValidatePortalAppliesSameMasterKeyRule` (internal/config/config_test.go) | A configuração recusa subir se o caminho da chave mestra estiver dentro de (ou igual a) qualquer diretório de dados, nas duas superfícies. |
+| Segredos nunca aparecem em despejo de configuração | `TestMasterIdentityNeverLeaksThroughConfigDump`, `TestEngagementIdentityNeverLeaksThroughConfigDump` (internal/crypto/keys_test.go, internal/crypto/engagement_test.go) | Formatar a identidade mestra ou de engajamento para exibição (`%v`, `%+v`, JSON) não inclui o material de chave. |
+| Comando de exportação de chave, com aviso | Verificação: pendente — `cmd/peart/export_key.go` implementa o comando; não existe `cmd/peart/export_key_test.go` nem qualquer teste que o exercite. |
+| Rotação de chave documentada como ausente da v1 | Não é uma propriedade testável; é uma limitação documentada em `README.md` (seção 7.2 aponta para lá). Nenhuma linha de verificação aplicável. |
+
+---
+
+## 8. Backup e restore
+
+| Propriedade | Teste(s) | O que o teste afirma |
+|---|---|---|
+| `VACUUM INTO`, nunca cópia do arquivo em uso | `TestBackupRestoreFullCycle` (internal/store/backup_test.go) | O backup usa o mecanismo de retrato consistente do SQLite; o ciclo completo de backup e restore preserva os dados. |
+| Backup cifrado por padrão | **Verificação: pendente — lacuna conhecida.** `internal/store/backup.go:58-62` documenta explicitamente que a cifragem não está implementada (ADR 0016), apesar de o pacote `internal/crypto` — que faltava quando o ADR foi escrito — já existir e estar totalmente testado hoje (seção 7 acima). Ver "Lacunas conhecidas". |
+| Restore separado para banco e para arquivos | `TestRestoreDatabaseAloneDoesNotRequireFiles`, `TestRestoreFilesSkipsRootsThatWerentRequested` (internal/store/backup_test.go) | Restaurar só o banco não exige os diretórios de arquivos; restaurar arquivos não toca raízes não solicitadas. |
+| Restore recusa artefato corrompido ou com hash divergente | `TestRestoreDatabaseRejectsCorruptArtifact`, `TestRestoreDatabaseRejectsHashMismatch`, `TestRestoreDatabaseRejectsArtifactWithoutDatabaseEntry` (internal/store/backup_test.go) | Um artefato corrompido, sem a entrada do banco, ou cujo hash não confere com o manifesto é recusado em vez de restaurado silenciosamente. |
+| Evidência com arquivo ausente aparece como marcador visual, nunca como erro | Verificação: pendente de teste dedicado — não foi localizado teste que force um arquivo de evidência ausente e afirme a apresentação de um marcador em vez de um erro, na interface ou no relatório gerado. |
+| Comando de verificação de integridade lista hash/arquivo divergente | `TestRunFsckReportsHashMismatch`, `TestRunFsckReportsVerificationStatusDivergence` (cmd/peart/fsck_test.go) | O comando `fsck` reporta divergência de hash de arquivo e divergência de `verification_status` calculado. |
+| CI executa um ciclo completo de backup e restore | `TestBackupRoundTrip` (cmd/peart/backup_test.go), invocado por `.github/workflows/ci.yml:75-77` ("Backup and restore round trip" / "An untested backup is not a backup.") | O CI roda especificamente este teste a cada execução, não apenas como parte de `go test ./...`. |
+
+---
+
+## 9. Integridade e trilha de auditoria
+
+| Propriedade | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Revisão de achado imutável; publicar cria revisão nova | `TestPublishNeverMutatesAnExistingRevision`, `TestPublishCreatesFirstRevision`, `TestPublishRevisionNumbersAreSequentialWithoutGaps` (internal/store/publish_test.go) | Publicar de novo nunca altera uma revisão existente; os números de revisão são sequenciais sem lacuna. |
+| Lista de campos alterados entre revisões é calculada | `TestPublishFirstRevisionDiffHasNoPredecessor` (internal/httpapi/publish_test.go), `TestFindingPublishAfterEditShowsChangedFieldsList` (internal/webtest/finding_publish_test.go) | O diff entre a revisão nova e a anterior é produzido pelo próprio sistema, não digitado pelo pentester. |
+| Manifesto de entrega: perfil, revisões, data, responsável, SHA-256 | `TestFinalizeGeneratedReportWritesPlaintextAndManifest` (internal/store/report_test.go) | Já citado na seção 6: o manifesto grava todos esses campos na mesma transação que finaliza o relatório. |
+| Auditoria é tabela apenas de inserção | `TestAuditEventNeverUpdatedOrDeleted` (internal/store/audit_test.go) | Não existe caminho de código, testado diretamente, que faça `UPDATE` ou `DELETE` sobre um evento de auditoria já gravado. |
+| Auditoria sobrevive a expurgo de engajamento e de cliente | `TestAuditEventSurvivesEngagementAndClientPurge`, `TestPurgeEngagementRemovesAllDataDeletesFilesAndKeepsAuditRecord` (internal/store/audit_test.go, internal/store/purge_test.go) | O expurgo remove todo o resto, mas o próprio registro de auditoria do expurgo permanece. |
+| Auditoria nunca grava valor de campo de conteúdo | `TestListAuditEventsRouteOmitsInternalOnlyFields` (internal/httpapi/audit_test.go) | A rota de listagem de auditoria não expõe campo de conteúdo interno; a asserção é sobre o que a rota devolve, refletindo o que a tabela guarda (identificadores, não texto de achado). |
+| Regra generativa do que se audita, aplicada aos eventos concretos listados na política | `TestGetEngagementRecordsAuditOnSuccess`, `TestGetEngagementRecordsAuditOnDenial`, `TestGetFindingRecordsAuditOnSuccess`, `TestGetFindingRecordsAuditOnDenial`, `TestGetReportContentRecordsAuditOnSuccessAndDenial` (internal/portal/read_test.go, internal/portal/download_test.go) | Acesso do cliente a engajamento, a achado e a relatório é auditado tanto no sucesso quanto na negação — a categoria 2 da regra ("muda o que o cliente enxerga") aplicada ao acesso de leitura em si. |
+
+---
+
+## 10. Retenção e expurgo
+
+| Propriedade | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Expurgo remove achados, revisões, coberturas, retestes, evidências, renditions, manifestos | `TestPurgeEngagementRemovesAllDataDeletesFilesAndKeepsAuditRecord` (internal/store/purge_test.go) | Depois do expurgo, nenhuma dessas tabelas ou arquivos permanece para o engajamento, exceto o próprio registro de auditoria do expurgo. |
+| Expurgo destrói a chave do engajamento | `TestPurgeEngagementRemovesAllDataDeletesFilesAndKeepsAuditRecord` (internal/store/purge_test.go) | O mesmo teste cobre a destruição da identidade cifrada do engajamento como parte do expurgo. |
+| Expurgo exige confirmação explícita, recusa código errado | `TestPurgeEngagementRefusesWrongConfirmationCode` (internal/store/purge_test.go), `TestPurgeEngagementWrongConfirmCode` (internal/httpapi/purge_test.go) | Um código de confirmação incorreto não executa o expurgo, nas duas camadas (store e rota HTTP). |
+| Política de retenção (prazo, responsável) registrada como dado do engajamento | Verificação: pendente de teste dedicado — `retention_until` e `retention_owner` existem no schema e no código de leitura/escrita de `internal/store/engagement.go`, mas não foi localizado um teste que afirme especificamente o round-trip desses dois campos. |
+
+---
+
+## 11. Padrões de instalação segura
+
+| Propriedade | Teste(s) | O que o teste afirma |
+|---|---|---|
+| Serviço recusa subir em HTTP sem aceite explícito de risco | `TestValidateRefusesInsecureHTTPWithoutExplicitAcceptance` (internal/config/config_test.go) | `tls: false` sozinho é recusado na validação da configuração; `tls: false` com `accept_insecure_http: true` passa. |
+| HSTS enviado apenas sobre transporte seguro | `TestSecurityHeadersSendsHSTSOnlyOverSecureTransport` (internal/httpapi/middleware_test.go, internal/portal/middleware_test.go) | O cabeçalho HSTS só é enviado quando o transporte é marcado como seguro, nas duas superfícies. |
+| CSP sem `unsafe-inline`/`unsafe-eval`, com `object-src`, `base-uri`, `frame-ancestors`, `form-action` restritivos | `TestSecurityHeadersSetsExpectedHeaders`, `TestCSPHasNoUnsafeInlineOrUnsafeEval` (internal/httpapi/middleware_test.go), `TestWebUISecurityHeaders` (internal/httpapi/webui_test.go) | O CSP emitido contém as quatro diretivas restritivas e não contém `unsafe-inline` nem `unsafe-eval`. |
+| `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Permissions-Policy` não vazio | `TestSecurityHeadersSetsExpectedHeaders` (internal/httpapi/middleware_test.go, internal/portal/middleware_test.go) | Os três cabeçalhos estão presentes com o valor esperado em toda resposta. |
+| Sem `<script>` inline, sem manipulador de evento inline (arquitetura, não configuração) | O `Watcher` de `internal/webtest` e `internal/portaltest` (internal/webtest/watch.go) falha qualquer teste de navegador que observe uma violação real de CSP no console do Chrome — é a verificação viva, contra o navegador real, não uma varredura estática isolada. Complementado por `TestShellHTMLHasNoInlineScriptsOrHandlers` (internal/httpapi) e `TestNoPageHasInlineScriptsOrHandlers` (web/portal/embed_test.go), que varrem o HTML embutido por fonte. | Nenhuma página servida contém `<script>` inline (além do bloco de importmap, isento por desenho) nem atributo `onXxx=`; e nenhum teste de navegador, ao longo de toda a suíte, jamais observou uma violação de CSP real. |
+| Limitação de taxa nas rotas de autenticação | `TestLoginLockoutIsPerAccountAndPerOrigin` (internal/portal/auth_test.go), mais os testes genéricos de `RateLimiter` já citados na seção 3.2 | As rotas de login e TOTP têm limitador aplicado; ver a nuança já registrada na seção 3.2 sobre a rota `/auth/totp` especificamente. |
+| Limitação de taxa na geração de relatório (rota mais cara do sistema) | Verificação: pendente de teste dedicado — não foi localizado um limitador aplicado especificamente à rota de geração de relatório, nem um teste que prove sua presença. |
+
+---
+
+## 12. Cadeia de suprimentos e build
+
+Esta seção é majoritariamente imposta por configuração de CI/release, não por função de teste Go —
+citada aqui pelo arquivo e linha exatos, não pelo nome de uma função de teste, para não fingir uma
+cobertura que não é desse tipo.
+
+| Propriedade | Verificação | O que garante |
+|---|---|---|
+| `govulncheck` bloqueia merge | `.github/workflows/ci.yml`, job `vuln` (`govulncheck ./...`) | Toda alteração passa por `govulncheck` antes de poder ser mesclada; falha do job bloqueia o PR. |
+| SBOM gerado e publicado no release | `.github/workflows/release.yml:55-59` (`make sbom`) | Todo release publica um SBOM junto dos binários. |
+| Binários com `-trimpath`, releases assinados (cosign, keyless) | `.github/workflows/release.yml:41-51` (`-trimpath`), `:65-82` (`cosign sign-blob`) | O build de release remove caminho de máquina do binário e assina o manifesto de checksums e o SBOM. |
+| Versão mínima do WeasyPrint verificada em runtime, não só declarada | `TestMeetsMinVersion`, `TestClient_CheckVersion` (internal/report/render_test.go) — já citados na seção 6 | A verificação acontece a cada renderização, não uma vez na documentação. |
+| Dependência nova exige justificativa no PR | Não é uma propriedade testável automaticamente; é processo de revisão humana, declarado em `CONTRIBUTING.md`. Nenhuma linha de verificação aplicável. |
+
+---
+
+## 13-14. O que o PEART não protege / Divulgação de vulnerabilidades
+
+Sem tabela: a seção 13 é uma lista de limitações declaradas, não de propriedades a impor por teste
+— o objetivo dela é justamente dizer onde não há controle técnico. A seção 14 descreve processo
+(`SECURITY.md`), não código. Nenhuma linha de verificação se aplica a nenhuma das duas.
+
+---
+
+## Lacunas conhecidas
+
+Estas quatro são as divergências mais materiais encontradas ao ler `docs/security.md` linha a linha
+contra o código real. Nenhuma delas é nova neste documento — as três primeiras já estão sinalizadas
+no próprio código-fonte ou em ADR — mas estavam invisíveis para quem só lê a política.
+
+1. **Segredo TOTP gravado em claro**, não cifrado com a chave mestra como o ADR 0009 e a seção 3.2
+   exigem. Sinalizado explicitamente em `internal/store/account.go:39-48`. `internal/crypto` já
+   existe e está testado (seção 7); falta ligar um `*crypto.MasterIdentity` ao construtor de
+   `Store` para fechar esta lacuna.
+2. **Backup nunca cifrado**, apesar de `docs/security.md` seções 7.1 e 8 declararem "tudo cifrado"
+   por padrão. Registrado em `docs/adr/0016`, escrito quando `internal/crypto` ainda não existia.
+   O pacote existe e está testado hoje; o ADR e o código de `internal/store/backup.go` não foram
+   atualizados para refletir isso.
+3. **Renditions client-facing armazenadas sem cifragem, por desenho**, não "cifradas em repouso,
+   decifradas no handler do portal" como a tabela da seção 7.1 e o `docs/adr/0008` descrevem. O
+   portal nunca teve — e, pela arquitetura de duas superfícies (seção 3.1), não deveria ter — a
+   chave mestra; ele lê a rendition diretamente do disco. Isso é consistente com a fronteira
+   portal-interna, mas diverge do texto literal da política, que precisa de uma frase própria (ou
+   um ADR) reconhecendo essa é a decisão real, em vez de continuar prometendo uma cifragem que o
+   próprio desenho do portal torna impossível de decifrar.
+4. **Nenhuma barreira automatizada impede `internal/portal` de importar `internal/httpapi`.** É
+   verdade hoje (`go list -deps ./internal/portal/...` não retorna o pacote), mas nada no CI trava
+   essa propriedade caso uma dependência futura a viole por engano.
+
+Estas quatro lacunas não tornam a política falsa — tornam-na, nestes quatro pontos, uma aspiração
+ainda não fechada pelo código. É exatamente o tipo de coisa que este documento existe para deixar
+visível em vez de escondida atrás de "o comentário do código já disse isso em algum lugar".

@@ -185,6 +185,7 @@ antes da correção.
 |---|---|
 | `docs/prd.md` | O que o produto faz, para quem, com critérios de aceite |
 | `docs/security.md` | Normativo. Modelo de ameaça e requisitos de segurança |
+| `docs/security-verification.md` | Rastreabilidade: cada requisito de segurança ao teste que o impõe, ou à lacuna declarada |
 | `docs/data-model.md` | Invariantes, máquinas de estado e semântica de exclusão |
 | `docs/ux-flows.md` | Fluxos críticos das duas superfícies |
 | `docs/adr/` | Por que cada decisão de arquitetura foi tomada |

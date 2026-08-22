@@ -599,6 +599,10 @@ Aplicável a todo PR e a toda alteração feita por agente de codificação.
 - [ ] Dependência nova justificada no PR e verificada por `govulncheck`
 - [ ] Comportamento novo que contrarie este documento acompanhado do ADR que o altera
 
+`docs/security-verification.md` rastreia cada propriedade normativa deste documento ao teste que a
+impõe, ou declara honestamente onde não há um. Ao adicionar um requisito aqui com um "deve" novo,
+adicione a linha correspondente lá — com o teste real ou com "pendente".
+
 ---
 
 ## Referências
