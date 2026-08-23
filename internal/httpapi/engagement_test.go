@@ -365,6 +365,64 @@ func TestListEngagementsScopesToRealMembershipForPentester(t *testing.T) {
 	}
 }
 
+// TestListEngagementsIncludesFindingCounters is task UI-05a's own required proof at the HTTP layer:
+// GET /engagements carries finding_count, severity_counts and last_activity_at for an engagement
+// with findings, and an engagement with none gets zeros rather than an absent or null block.
+// internal/store/engagement_test.go's TestListEngagementsFindingCounters already proves the
+// aggregation itself is correct; this only proves the handler actually serializes it.
+func TestListEngagementsIncludesFindingCounters(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	withFindings := mustCreateTestEngagement(t, st)
+	asset := mustCreateTestAsset(t, st, withFindings.ID)
+	mustCreateTestFinding(t, st, withFindings.ID, asset.ID)
+	empty := mustCreateTestEngagement(t, st)
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+	page := decodeBody[Page[engagementListItemResponse]](t, rec)
+
+	var withCounters, emptyCounters *engagementListItemResponse
+	for i := range page.Items {
+		switch page.Items[i].ID {
+		case withFindings.ID:
+			withCounters = &page.Items[i]
+		case empty.ID:
+			emptyCounters = &page.Items[i]
+		}
+	}
+	if withCounters == nil || emptyCounters == nil {
+		t.Fatalf("items = %+v, want both %s and %s", page.Items, withFindings.ID, empty.ID)
+	}
+
+	if withCounters.FindingCount != 1 {
+		t.Errorf("withFindings.finding_count = %d, want 1", withCounters.FindingCount)
+	}
+	if withCounters.SeverityCounts[string(domain.SeverityHigh)] != 1 {
+		t.Errorf("withFindings.severity_counts[high] = %d, want 1: got %+v",
+			withCounters.SeverityCounts["high"], withCounters.SeverityCounts)
+	}
+	if withCounters.LastActivityAt == "" {
+		t.Error("withFindings.last_activity_at is empty, want the finding's own updated_at")
+	}
+
+	if emptyCounters.FindingCount != 0 {
+		t.Errorf("empty.finding_count = %d, want 0", emptyCounters.FindingCount)
+	}
+	for _, sev := range []string{"critical", "high", "medium", "low", "info"} {
+		if got := emptyCounters.SeverityCounts[sev]; got != 0 {
+			t.Errorf("empty.severity_counts[%s] = %d, want 0: got %+v", sev, got, emptyCounters.SeverityCounts)
+		}
+	}
+	if emptyCounters.LastActivityAt == "" {
+		t.Error("empty.last_activity_at is empty, want the engagement's own updated_at")
+	}
+}
+
 func TestUpdateEngagementPreservesFieldsNotInThePatch(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)

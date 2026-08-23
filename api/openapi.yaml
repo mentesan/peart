@@ -947,7 +947,7 @@ paths:
                     properties:
                       items:
                         type: array
-                        items: { $ref: "#/components/schemas/Engagement" }
+                        items: { $ref: "#/components/schemas/EngagementListItem" }
     post:
       tags: [engagements]
       summary: Create an engagement
@@ -2767,6 +2767,16 @@ components:
     Severity:
       type: string
       enum: [critical, high, medium, low, info]
+    SeverityCounts:
+      type: object
+      description: Finding count by severity. All five keys are always present, zero where there is none.
+      properties:
+        critical: { type: integer }
+        high: { type: integer }
+        medium: { type: integer }
+        low: { type: integer }
+        info: { type: integer }
+      required: [critical, high, medium, low, info]
     FindingClass:
       type: string
       enum: [vulnerability, observation, defect]
@@ -2953,6 +2963,31 @@ components:
           readOnly: true
           description: Null means this engagement inherits the installation's own side.
         created_at: { type: string, format: date-time }
+
+    EngagementListItem:
+      description: |
+        Shape returned by GET /engagements: an Engagement plus finding counters computed for the
+        page only (task UI-05a). GET /engagements/{engagementId}, POST and PATCH all return the
+        plain Engagement -- these fields exist nowhere else.
+      allOf:
+        - $ref: "#/components/schemas/Engagement"
+        - type: object
+          required: [finding_count, severity_counts, last_activity_at]
+          properties:
+            finding_count:
+              type: integer
+              readOnly: true
+              description: Total finding count for the engagement.
+            severity_counts:
+              allOf: [{ $ref: "#/components/schemas/SeverityCounts" }]
+              readOnly: true
+            last_activity_at:
+              type: string
+              format: date-time
+              readOnly: true
+              description: |
+                Most recent finding activity, or the engagement's own updated_at when it has no
+                finding yet. Never null.
 
     EngagementInput:
       type: object

@@ -507,6 +507,32 @@ func newEngagementResponse(e store.Engagement) engagementResponse {
 	}
 }
 
+// engagementListItemResponse is api/openapi.yaml's EngagementListItem, GET /engagements' own item
+// shape: an Engagement plus finding counters computed for the page only (task UI-05a). GET
+// /engagements/{id}, POST and PATCH all keep using the plain engagementResponse -- the counters
+// exist nowhere else, matching store.EngagementListItem's own separation from store.Engagement.
+type engagementListItemResponse struct {
+	engagementResponse
+	FindingCount   int            `json:"finding_count"`
+	SeverityCounts map[string]int `json:"severity_counts"`
+	LastActivityAt string         `json:"last_activity_at"`
+}
+
+func newEngagementListItemResponse(item store.EngagementListItem) engagementListItemResponse {
+	// item.SeverityCounts already carries all five domain.Severity keys (store.zeroSeverityCounts),
+	// whether or not the engagement has any finding; this only converts the key type for JSON.
+	severityCounts := make(map[string]int, len(item.SeverityCounts))
+	for severity, count := range item.SeverityCounts {
+		severityCounts[string(severity)] = count
+	}
+	return engagementListItemResponse{
+		engagementResponse: newEngagementResponse(item.Engagement),
+		FindingCount:       item.FindingCount,
+		SeverityCounts:     severityCounts,
+		LastActivityAt:     item.LastActivityAt,
+	}
+}
+
 // engagementBody is api/openapi.yaml's EngagementInput, decoded for create.
 type engagementBody struct {
 	ClientID        string   `json:"client_id"`
@@ -760,12 +786,12 @@ func listEngagementsHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		page := NewPage(engagements, limit, func(e store.Engagement) string { return e.ID })
-		items := make([]engagementResponse, len(page.Items))
-		for i, e := range page.Items {
-			items[i] = newEngagementResponse(e)
+		page := NewPage(engagements, limit, func(item store.EngagementListItem) string { return item.ID })
+		items := make([]engagementListItemResponse, len(page.Items))
+		for i, item := range page.Items {
+			items[i] = newEngagementListItemResponse(item)
 		}
-		writeJSON(w, http.StatusOK, Page[engagementResponse]{Items: items, NextCursor: page.NextCursor})
+		writeJSON(w, http.StatusOK, Page[engagementListItemResponse]{Items: items, NextCursor: page.NextCursor})
 	}
 }
 

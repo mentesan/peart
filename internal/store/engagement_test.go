@@ -386,6 +386,88 @@ func TestListEngagementsFilterByMember(t *testing.T) {
 	}
 }
 
+// TestListEngagementsFindingCounters is task UI-05a's own required proof: one engagement with
+// findings across several severities gets the right tally and the right last_activity_at, one
+// engagement with none gets all zeros and last_activity_at equal to its own updated_at, and neither
+// engagement's counters leak into the other's -- all from the one aggregated query
+// findingTalliesByEngagement runs for the whole page, never one query per engagement.
+func TestListEngagementsFindingCounters(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+
+	withFindings := mustCreateEngagement(t, s, c.ID)
+	asset := mustCreateAsset(t, s, withFindings.ID)
+	empty := mustCreateEngagement(t, s, c.ID)
+
+	var lastFinding Finding
+	severities := []domain.Severity{
+		domain.SeverityCritical, domain.SeverityCritical, domain.SeverityHigh, domain.SeverityLow,
+	}
+	for _, sev := range severities {
+		f, err := s.CreateFinding(ctx, withFindings.ID, FindingInput{
+			AssetID: asset.ID, Title: "Test finding", Severity: sev,
+		}, nil)
+		if err != nil {
+			t.Fatalf("CreateFinding: %v", err)
+		}
+		lastFinding = f
+	}
+
+	items, err := s.ListEngagements(ctx, EngagementFilter{ClientID: c.ID}, "", 50)
+	if err != nil {
+		t.Fatalf("ListEngagements: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("ListEngagements = %d items, want 2", len(items))
+	}
+
+	var withCounters, emptyCounters EngagementListItem
+	for _, item := range items {
+		switch item.ID {
+		case withFindings.ID:
+			withCounters = item
+		case empty.ID:
+			emptyCounters = item
+		default:
+			t.Fatalf("unexpected engagement id %s in result", item.ID)
+		}
+	}
+
+	if withCounters.FindingCount != 4 {
+		t.Errorf("withFindings.FindingCount = %d, want 4", withCounters.FindingCount)
+	}
+	wantSeverity := map[domain.Severity]int{
+		domain.SeverityCritical: 2, domain.SeverityHigh: 1, domain.SeverityMedium: 0,
+		domain.SeverityLow: 1, domain.SeverityInfo: 0,
+	}
+	if len(withCounters.SeverityCounts) != 5 {
+		t.Fatalf("withFindings.SeverityCounts = %+v, want all five keys present", withCounters.SeverityCounts)
+	}
+	for sev, want := range wantSeverity {
+		if got := withCounters.SeverityCounts[sev]; got != want {
+			t.Errorf("withFindings.SeverityCounts[%s] = %d, want %d", sev, got, want)
+		}
+	}
+	if withCounters.LastActivityAt != lastFinding.UpdatedAt {
+		t.Errorf("withFindings.LastActivityAt = %q, want the last finding's own updated_at %q",
+			withCounters.LastActivityAt, lastFinding.UpdatedAt)
+	}
+
+	if emptyCounters.FindingCount != 0 {
+		t.Errorf("empty.FindingCount = %d, want 0", emptyCounters.FindingCount)
+	}
+	for sev := range wantSeverity {
+		if got := emptyCounters.SeverityCounts[sev]; got != 0 {
+			t.Errorf("empty.SeverityCounts[%s] = %d, want 0", sev, got)
+		}
+	}
+	if emptyCounters.LastActivityAt != empty.UpdatedAt {
+		t.Errorf("empty.LastActivityAt = %q, want the engagement's own updated_at %q",
+			emptyCounters.LastActivityAt, empty.UpdatedAt)
+	}
+}
+
 func TestGetEngagementNotFound(t *testing.T) {
 	_, err := newTestStoreWithSchema(t).GetEngagement(context.Background(), "does-not-exist")
 	if !errors.Is(err, ErrNotFound) {

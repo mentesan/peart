@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -837,26 +838,134 @@ type EngagementFilter struct {
 	MemberUserID string
 }
 
+// EngagementListItem is one row of ListEngagements: the Engagement plus finding counters computed
+// for the current page only (task UI-05a). GetEngagement and the canonical Engagement type are
+// untouched by this -- a listing-only concept of "how many findings" has no business polluting the
+// type every other engagement-reading path uses.
+type EngagementListItem struct {
+	Engagement
+	// FindingCount is the engagement's total finding count, zero when it has none.
+	FindingCount int
+	// SeverityCounts always carries all five domain.Severity keys, zero where the engagement has no
+	// finding of that severity.
+	SeverityCounts map[domain.Severity]int
+	// LastActivityAt is COALESCE(MAX(finding.updated_at), engagement.updated_at): the most recent
+	// finding activity, or the engagement's own updated_at when it has no finding yet. Never empty.
+	LastActivityAt string
+}
+
 // ListEngagements returns Engagements matching filter, ordered by id -- a ULID, so this is also
 // creation order -- starting strictly after the id named by after, up to limit rows. after empty
 // means "from the start"; this is the keyset shape internal/httpapi/page.go's Paginate expects,
 // including that a caller wanting page detection passes limit one larger than the page size it
 // actually wants to show.
-func (s *Store) ListEngagements(ctx context.Context, filter EngagementFilter, after string, limit int) ([]Engagement, error) {
+//
+// Finding counters are read in one aggregated query restricted to the ids this page already
+// selected -- never a query against the finding table at large -- so a pentester's counters can
+// only ever reflect engagements docs/security.md section 3.4 already lets them see.
+func (s *Store) ListEngagements(
+	ctx context.Context, filter EngagementFilter, after string, limit int,
+) ([]EngagementListItem, error) {
 	ids, err := listEngagementIDs(ctx, s.db, filter, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: list engagements: %w", err)
 	}
 
-	engagements := make([]Engagement, 0, len(ids))
+	items := make([]EngagementListItem, 0, len(ids))
 	for _, id := range ids {
 		e, err := scanEngagement(ctx, s.db, id)
 		if err != nil {
 			return nil, fmt.Errorf("store: list engagements: %w", err)
 		}
-		engagements = append(engagements, e)
+		items = append(items, EngagementListItem{Engagement: e})
 	}
-	return engagements, nil
+
+	tallies, err := findingTalliesByEngagement(ctx, s.db, ids)
+	if err != nil {
+		return nil, fmt.Errorf("store: list engagements: %w", err)
+	}
+	for i := range items {
+		if t, ok := tallies[items[i].ID]; ok {
+			items[i].FindingCount = t.total
+			items[i].SeverityCounts = t.bySeverity
+			items[i].LastActivityAt = t.lastActivityAt
+			continue
+		}
+		items[i].SeverityCounts = zeroSeverityCounts()
+		items[i].LastActivityAt = items[i].UpdatedAt
+	}
+	return items, nil
+}
+
+// engagementTally is one engagement's worth of findingTalliesByEngagement's result.
+type engagementTally struct {
+	total          int
+	bySeverity     map[domain.Severity]int
+	lastActivityAt string
+}
+
+// zeroSeverityCounts returns a map with all five domain.Severity keys set to zero, the shape
+// api/openapi.yaml's SeverityCounts commits every item of GET /engagements to regardless of
+// whether the engagement has any finding at all.
+func zeroSeverityCounts() map[domain.Severity]int {
+	return map[domain.Severity]int{
+		domain.SeverityCritical: 0, domain.SeverityHigh: 0, domain.SeverityMedium: 0,
+		domain.SeverityLow: 0, domain.SeverityInfo: 0,
+	}
+}
+
+// findingTalliesByEngagement runs the one aggregated query ListEngagements needs for a whole page:
+// grouped by (engagement_id, severity), the index idx_finding_engagement_sev (engagement_id,
+// severity) already supports, so this is never an N+1 against finding regardless of page size. An
+// engagement absent from the result has no finding at all; ListEngagements fills its zeros in
+// separately, since a GROUP BY produces no row for that case.
+func findingTalliesByEngagement(
+	ctx context.Context, q querier, engagementIDs []string,
+) (tallies map[string]engagementTally, err error) {
+	tallies = make(map[string]engagementTally, len(engagementIDs))
+	if len(engagementIDs) == 0 {
+		return tallies, nil
+	}
+
+	placeholders := make([]string, len(engagementIDs))
+	args := make([]any, len(engagementIDs))
+	for i, id := range engagementIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	query := fmt.Sprintf(`
+		SELECT engagement_id, severity, COUNT(*), MAX(updated_at)
+		FROM finding
+		WHERE engagement_id IN (%s)
+		GROUP BY engagement_id, severity`, strings.Join(placeholders, ","))
+
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+
+	for rows.Next() {
+		var engagementID, severity, lastUpdated string
+		var count int
+		if err := rows.Scan(&engagementID, &severity, &count, &lastUpdated); err != nil {
+			return nil, err
+		}
+		t, ok := tallies[engagementID]
+		if !ok {
+			t = engagementTally{bySeverity: zeroSeverityCounts()}
+		}
+		t.total += count
+		t.bySeverity[domain.Severity(severity)] = count
+		if lastUpdated > t.lastActivityAt {
+			t.lastActivityAt = lastUpdated
+		}
+		tallies[engagementID] = t
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return tallies, nil
 }
 
 // listEngagementIDs returns the ids of every Engagement matching filter, in the same order
