@@ -1774,9 +1774,6 @@
 }
 
 .peart-login-art {
-  background: var(--color-surface);
-  border-radius: var(--radius);
-  padding: var(--space-6);
   display: flex;
   justify-content: center;
 }
