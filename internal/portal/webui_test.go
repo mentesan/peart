@@ -129,6 +129,31 @@ func TestEveryPageHeaderShowsWordmark(t *testing.T) {
 	}
 }
 
+// TestLoginIllustrationNotServedOrReferenced is task UI-03's own scope guard for this surface: the
+// login illustration is internal-surface-only (a calmer client-facing portal is the point), so
+// web/portal's own embedded FS never carries the file at all, and no portal page references it.
+func TestLoginIllustrationNotServedOrReferenced(t *testing.T) {
+	mux := newWebUITestMux(t, webportal.FS, []byte(":root{}"), fstest.MapFS{})
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/peart-login-illustration.png", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404: the portal must never embed the internal-only illustration", rec.Code)
+	}
+
+	for _, name := range []string{"login.html", "enroll.html", "index.html", "engagement.html", "finding.html"} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := webportal.FS.ReadFile(name)
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			if strings.Contains(string(raw), "peart-login-illustration.png") {
+				t.Errorf("%s references the internal-only login illustration", name)
+			}
+		})
+	}
+}
+
 // TestLocaleCatalogsServedFromInjectedFS is task 9.5's own proof for this surface: /locales/*.json
 // answers from whatever fs.FS the caller injected -- locales.FS in production -- the same
 // dependency-injection shape tokensCSS and pages already use.

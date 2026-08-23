@@ -1758,3 +1758,41 @@
     transition: none;
   }
 }
+
+/* Task UI-03's own two-column login layout, internal surface only (web/login.html). The illustration
+ * is decorative (aria-hidden, alt=""), so hiding it below 48rem loses nothing a screen reader would
+ * have announced; it only ever competes with the form for width on a phone-sized viewport, which is
+ * the one place the form has to stay primary.
+ */
+.peart-login-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-8);
+  align-items: center;
+  max-width: 64rem;
+  margin: 0 auto;
+}
+
+.peart-login-art {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  padding: var(--space-6);
+  display: flex;
+  justify-content: center;
+}
+
+.peart-login-art img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+@media (max-width: 48rem) {
+  .peart-login-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .peart-login-art {
+    display: none;
+  }
+}

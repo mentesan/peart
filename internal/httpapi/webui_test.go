@@ -154,6 +154,52 @@ func TestEveryShellPageHeaderShowsWordmark(t *testing.T) {
 	}
 }
 
+// TestLoginIllustrationServedWithCorrectContentType is task UI-03's own required proof: the login
+// illustration web.FS embeds under assets/ (copied from brand/web/illustration/) answers 200 with
+// Content-Type image/png.
+func TestLoginIllustrationServedWithCorrectContentType(t *testing.T) {
+	srv := newWebUITestServer(t)
+
+	resp, err := http.Get(srv.URL + "/assets/peart-login-illustration.png")
+	if err != nil {
+		t.Fatalf("GET /assets/peart-login-illustration.png: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "image/png") {
+		t.Errorf("Content-Type = %q, want prefix %q", ct, "image/png")
+	}
+}
+
+// TestOnlyLoginPageHasIllustration is task UI-03's own scope guard: the illustration is login.html's
+// alone, decorative (alt=""), never the wordmark's stand-in on any other page -- iterating shellPages
+// keeps this from silently drifting the way TestEveryShellPageHeaderShowsWordmark already guards the
+// wordmark itself.
+func TestOnlyLoginPageHasIllustration(t *testing.T) {
+	const wantImg = `<img src="/assets/peart-login-illustration.png" alt="">`
+	for _, name := range shellPages {
+		t.Run(name, func(t *testing.T) {
+			raw, err := web.FS.ReadFile(name)
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			html := string(raw)
+			switch name {
+			case "login.html":
+				if !strings.Contains(html, wantImg) {
+					t.Errorf("login.html does not contain %s", wantImg)
+				}
+			default:
+				if strings.Contains(html, "peart-login-illustration.png") {
+					t.Errorf("%s references the login illustration, want it login.html-only", name)
+				}
+			}
+		})
+	}
+}
+
 // TestLocaleCatalogsServedFromRealFS is task 9.5's own proof for this surface: /locales/en.json
 // answers with the real, embedded locales.FS content, not a placeholder.
 func TestLocaleCatalogsServedFromRealFS(t *testing.T) {
