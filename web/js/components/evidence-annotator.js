@@ -512,7 +512,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
                                       : ""}
                                     <button
                                       type="button"
-                                      class="peart-button peart-button--secondary peart-evidence-delete"
+                                      class="peart-button peart-button--danger peart-evidence-delete"
                                       @click=${() => this._deleteEvidence(item)}
                                     >
                                       ${this.t("evidenceAnnotator.deleteButton")}

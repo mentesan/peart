@@ -250,7 +250,7 @@ export class PeartClientList extends BaseElement {
                   ${this.t("common.edit")}
                 </button>
                 <button
-                  class="peart-button peart-button--secondary peart-client-delete" type="button"
+                  class="peart-button peart-button--danger peart-client-delete" type="button"
                   @click=${() => this._delete(c.id)}
                 >
                   ${this.t("clientList.deleteButton")}

@@ -429,7 +429,7 @@ export class PeartUserList extends BaseElement {
                       `
                     : ""}
                   <button
-                    class="peart-button peart-button--secondary" type="button"
+                    class="peart-button peart-button--danger" type="button"
                     @click=${() => this._delete(u.id)}
                   >
                     ${this.t("userList.deleteButton")}

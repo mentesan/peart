@@ -808,7 +808,7 @@ export class PeartFrameworkList extends BaseElement {
                       ${this.t("common.edit")}
                     </button>
                     <button
-                      class="peart-button peart-button--secondary" type="button"
+                      class="peart-button peart-button--danger" type="button"
                       @click=${() => this._deleteCategory(cat, frameworkId)}
                     >
                       ${this.t("methodologies.deleteCategoryButton")}
