@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/mentesan/peart/internal/crypto"
 )
 
 // bootstrapIssuer is the otpauth:// issuer name for the very first administrator's TOTP enrolment.
@@ -35,12 +37,16 @@ type AdminAccountStore interface {
 	// Returns the new account's id.
 	CreateInactiveAdmin(ctx context.Context, email, displayName, passwordHash string) (id string, err error)
 
-	// ActivateAdminWithTOTP is the single write that finishes enrollment: it sets
-	// totp_secret_enc (encrypting secret against the installation master identity is this method's
-	// own job, the same division of responsibility every other file in this package uses for
-	// encryption), totp_enabled = 1, is_active = 1, and every recovery_code row from
+	// ActivateAdminWithTOTP is the single write that finishes enrollment: it sets totp_secret_enc to
+	// secret exactly as given, totp_enabled = 1, is_active = 1, and every recovery_code row from
 	// recoveryCodeHashes, together. Nothing about the account is queryable as active before this
 	// call returns successfully, and nothing after it needs a second write to be fully enrolled.
+	//
+	// secret arrives already encrypted against the installation master identity (ConfirmAdminEnrollment,
+	// task C-02): the encryption happens in this package, on the internal-only enrollment path, never
+	// in internal/store, which is shared with the portal and must stay agnostic to bytes it cannot
+	// itself decrypt (the portal never holds the master identity, ADR 0007). An implementation of
+	// this interface writes secret exactly as given, with no crypto awareness of its own.
 	ActivateAdminWithTOTP(ctx context.Context, id string, secret []byte, recoveryCodeHashes []string) error
 }
 
@@ -102,20 +108,28 @@ func StartAdminEnrollment(ctx context.Context, store AdminAccountStore, params P
 
 // ConfirmAdminEnrollment verifies code against secret at now and, only if it matches, finishes
 // enrollment: it generates a fresh batch of recovery codes -- docs/ux-flows.md section 3 step 4's
-// one-time display -- and calls AdminAccountStore.ActivateAdminWithTOTP with everything needed to
-// write totp_secret_enc, totp_enabled, is_active and every recovery_code row together, in whatever
-// single transaction the real implementation uses. A wrong code returns ErrTOTPConfirmationFailed
-// without calling ActivateAdminWithTOTP at all, leaving the account exactly as inactive as
-// StartAdminEnrollment left it.
+// one-time display -- encrypts secret against master (task C-02, docs/security.md section 3.2's
+// "segredo cifrado em repouso com a chave mestra"), and calls AdminAccountStore.ActivateAdminWithTOTP
+// with everything needed to write totp_secret_enc, totp_enabled, is_active and every recovery_code
+// row together, in whatever single transaction the real implementation uses. A wrong code returns
+// ErrTOTPConfirmationFailed without calling ActivateAdminWithTOTP at all, leaving the account exactly
+// as inactive as StartAdminEnrollment left it.
 //
 // This ordering -- generate and verify first, write once, activation as the very last operation --
 // is what TestReloadMidFlowNeverLeavesActiveAccountWithoutSecondFactor exists to check: whatever
 // happens between StartAdminEnrollment and a successful call here (the operator closing the tab,
 // the process restarting), there is no intermediate persisted state where the account is active but
 // lacks TOTP, because activating and enabling TOTP are the same write.
-func ConfirmAdminEnrollment(ctx context.Context, store AdminAccountStore, accountID string, secret []byte, code string, now time.Time) ([]string, error) {
+func ConfirmAdminEnrollment(
+	ctx context.Context, store AdminAccountStore, master *crypto.MasterIdentity, accountID string, secret []byte, code string, now time.Time,
+) ([]string, error) {
 	if _, ok := VerifyTOTP(secret, code, now, 0); !ok {
 		return nil, ErrTOTPConfirmationFailed
+	}
+
+	encSecret, err := crypto.EncryptForMaster(secret, master)
+	if err != nil {
+		return nil, fmt.Errorf("auth: confirm admin enrollment: %w", err)
 	}
 
 	recoveryCodes := make([]string, defaultRecoveryCodeCount)
@@ -129,7 +143,7 @@ func ConfirmAdminEnrollment(ctx context.Context, store AdminAccountStore, accoun
 		hashes[i] = HashRecoveryCode(rc)
 	}
 
-	if err := store.ActivateAdminWithTOTP(ctx, accountID, secret, hashes); err != nil {
+	if err := store.ActivateAdminWithTOTP(ctx, accountID, encSecret, hashes); err != nil {
 		return nil, fmt.Errorf("auth: confirm admin enrollment: %w", err)
 	}
 	return recoveryCodes, nil

@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/catalogs"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/httpapi"
@@ -81,7 +82,15 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	if err != nil {
 		t.Fatalf("webtest: generate totp secret: %v", err)
 	}
-	err = st.CompleteEnrollment(ctx, userID, auth.HashEnrollmentToken(enrollmentToken), passwordHash, secret, nil)
+	master, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("webtest: generate master identity: %v", err)
+	}
+	encSecret, err := crypto.EncryptForMaster(secret, master)
+	if err != nil {
+		t.Fatalf("webtest: encrypt totp secret: %v", err)
+	}
+	err = st.CompleteEnrollment(ctx, userID, auth.HashEnrollmentToken(enrollmentToken), passwordHash, encSecret, nil)
 	if err != nil {
 		t.Fatalf("webtest: complete enrollment: %v", err)
 	}
@@ -105,7 +114,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 		t.Fatalf("webtest: new challenge signer: %v", err)
 	}
 	authSvc := httpapi.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 
 	evidenceRoot := t.TempDir()

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/i18n"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -164,6 +165,7 @@ func (c *ChallengeSigner) Verify(challengeID string, now time.Time) (subject str
 // or validated against, the portal's own cookie name and path.
 type AuthService struct {
 	store           InternalSessionStore
+	master          *crypto.MasterIdentity
 	checker         *auth.CredentialChecker
 	attempts        *auth.InMemoryAttemptTracker
 	signer          *ChallengeSigner
@@ -179,12 +181,19 @@ type AuthService struct {
 // itself only ever verifies a password against an existing hash (Check), never produces a new one.
 // secureTransport is threaded straight through to every auth.NewSessionCookie call this service
 // makes -- see that function's own doc comment for why it can never be hardcoded true.
+//
+// master is the installation's own master identity, task C-02: CompleteTOTP decrypts an internal
+// account's totp_secret_enc against it, and every enrollment path that writes one
+// (ConfirmBootstrap, ConfirmEnrollment) encrypts against it before the write. This is the internal
+// surface's own service, the one that actually holds the master identity (cmd/peart/serve.go); the
+// portal's own AuthService (internal/portal/auth.go) has no equivalent field, by design -- ADR 0007.
 func NewAuthService(
-	sessionStore InternalSessionStore, checker *auth.CredentialChecker, attempts *auth.InMemoryAttemptTracker,
-	signer *ChallengeSigner, timeouts auth.Timeouts, hashParams auth.PasswordParams, secureTransport bool,
+	sessionStore InternalSessionStore, master *crypto.MasterIdentity, checker *auth.CredentialChecker,
+	attempts *auth.InMemoryAttemptTracker, signer *ChallengeSigner, timeouts auth.Timeouts,
+	hashParams auth.PasswordParams, secureTransport bool,
 ) *AuthService {
 	return &AuthService{
-		store: sessionStore, checker: checker, attempts: attempts, signer: signer,
+		store: sessionStore, master: master, checker: checker, attempts: attempts, signer: signer,
 		timeouts: timeouts, hashParams: hashParams, secureTransport: secureTransport,
 	}
 }
@@ -278,9 +287,19 @@ func (a *AuthService) CompleteTOTP(
 		return LoginResult{}, ErrInvalidChallenge
 	}
 
-	// TOTPSecretEnc is read as stored, per internal/store/account.go's own already-flagged gap: not
-	// actually encrypted yet (CreateInternalAccount's own doc comment).
-	if _, ok := auth.VerifyTOTP(cred.TOTPSecretEnc, code, now, 0); !ok {
+	// TOTPSecretEnc is ciphertext, encrypted against the installation master identity when this
+	// account's TOTP was enrolled or last reset (ConfirmBootstrap, ConfirmEnrollment, task C-02). A
+	// decryption failure -- the wrong identity, corrupted bytes, or a plaintext secret left over from
+	// an account enrolled before this task -- folds into the same "wrong code" outcome as a genuinely
+	// wrong code below: a caller probing this endpoint learns nothing about which part failed, and an
+	// account in that state needs ResetSecondFactor (docs/adr/0009's lost-device flow) regardless of
+	// why verification failed.
+	secret, decErr := crypto.DecryptForMaster(cred.TOTPSecretEnc, a.master)
+	ok := false
+	if decErr == nil {
+		_, ok = auth.VerifyTOTP(secret, code, now, 0)
+	}
+	if !ok {
 		a.audit(ctx, store.AuditEventInput{
 			Surface: store.AuditSurfaceInternal, ActorKind: store.AuditActorInternal,
 			Action: "internal.login_totp", SubjectType: "user_account", SubjectID: cred.UserID,
@@ -396,7 +415,7 @@ func (a *AuthService) ConfirmBootstrap(
 		return BootstrapResult{}, ErrInvalidChallenge
 	}
 
-	recoveryCodes, err := auth.ConfirmAdminEnrollment(ctx, a.store, accountID, secret, code, now)
+	recoveryCodes, err := auth.ConfirmAdminEnrollment(ctx, a.store, a.master, accountID, secret, code, now)
 	if err != nil {
 		if errors.Is(err, auth.ErrTOTPConfirmationFailed) {
 			return BootstrapResult{}, ErrInvalidChallenge
@@ -456,7 +475,7 @@ func (a *AuthService) ConfirmEnrollment(
 	var recoveryCodes []string
 	if len(secret) > 0 {
 		recoveryCodes, err = auth.ConfirmAccountEnrollment(
-			ctx, a.store, a.hashParams, token, userID, secret, code, password, now,
+			ctx, a.store, a.master, a.hashParams, token, userID, secret, code, password, now,
 		)
 		if err != nil {
 			if errors.Is(err, auth.ErrTOTPConfirmationFailed) || errors.Is(err, auth.ErrIncompleteAccountInput) {

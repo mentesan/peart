@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -114,6 +115,11 @@ type AccountStore interface {
 	// and is_active = 1 on userID, and inserts every recovery_code row from recoveryCodeHashes --
 	// all together, the same "activation is the last, single write" property
 	// bootstrap.go's ActivateAdminWithTOTP already establishes for the very first admin.
+	//
+	// totpSecret arrives already encrypted against the installation master identity
+	// (ConfirmAccountEnrollment, task C-02): the same boundary ActivateAdminWithTOTP's own doc
+	// comment describes applies here -- this store-facing interface never sees a plaintext secret
+	// or a *crypto.MasterIdentity of its own, and writes totpSecret exactly as given.
 	CompleteEnrollment(ctx context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error
 
 	// CompletePasswordReset marks tokenHash used and overwrites userID's password_hash, together,
@@ -229,12 +235,16 @@ func BeginAccountEnrollment(
 }
 
 // ConfirmAccountEnrollment finishes redeeming token: verifies code against secret and, only if it
-// matches, hashes password, generates a fresh batch of recovery codes, and calls
-// AccountStore.CompleteEnrollment with everything needed to activate the account in one write. A
-// wrong code returns ErrTOTPConfirmationFailed without writing anything, leaving both the account
-// and the token exactly as BeginAccountEnrollment left them, redeemable for another attempt until
-// it expires.
-func ConfirmAccountEnrollment(ctx context.Context, store AccountStore, params PasswordParams, token, userID string, secret []byte, code, password string, now time.Time) ([]string, error) {
+// matches, hashes password, generates a fresh batch of recovery codes, encrypts secret against
+// master (task C-02, docs/security.md section 3.2's "segredo cifrado em repouso com a chave
+// mestra"), and calls AccountStore.CompleteEnrollment with everything needed to activate the
+// account in one write. A wrong code returns ErrTOTPConfirmationFailed without writing anything,
+// leaving both the account and the token exactly as BeginAccountEnrollment left them, redeemable
+// for another attempt until it expires.
+func ConfirmAccountEnrollment(
+	ctx context.Context, store AccountStore, master *crypto.MasterIdentity, params PasswordParams,
+	token, userID string, secret []byte, code, password string, now time.Time,
+) ([]string, error) {
 	if password == "" {
 		return nil, ErrIncompleteAccountInput
 	}
@@ -243,6 +253,10 @@ func ConfirmAccountEnrollment(ctx context.Context, store AccountStore, params Pa
 	}
 
 	passwordHash, err := HashPassword(password, params)
+	if err != nil {
+		return nil, fmt.Errorf("auth: confirm account enrollment: %w", err)
+	}
+	encSecret, err := crypto.EncryptForMaster(secret, master)
 	if err != nil {
 		return nil, fmt.Errorf("auth: confirm account enrollment: %w", err)
 	}
@@ -258,7 +272,7 @@ func ConfirmAccountEnrollment(ctx context.Context, store AccountStore, params Pa
 		hashes[i] = HashRecoveryCode(rc)
 	}
 
-	if err := store.CompleteEnrollment(ctx, userID, HashEnrollmentToken(token), passwordHash, secret, hashes); err != nil {
+	if err := store.CompleteEnrollment(ctx, userID, HashEnrollmentToken(token), passwordHash, encSecret, hashes); err != nil {
 		return nil, fmt.Errorf("auth: confirm account enrollment: %w", err)
 	}
 	return recoveryCodes, nil

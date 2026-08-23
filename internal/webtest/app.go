@@ -98,7 +98,7 @@ func New(t *testing.T) *App {
 		t.Fatalf("webtest: new challenge signer: %v", err)
 	}
 	authSvc := httpapi.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 
 	apiRouter := httpapi.NewRouter()

@@ -11,6 +11,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/httpapi"
 	"github.com/mentesan/peart/internal/store"
@@ -42,8 +43,12 @@ func newEnrollTestServer(t *testing.T) (baseURL string, st *store.Store) {
 	if err != nil {
 		t.Fatalf("webtest: new challenge signer: %v", err)
 	}
+	master, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("webtest: generate master identity: %v", err)
+	}
 	authSvc := httpapi.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 
 	apiRouter := httpapi.NewRouter()

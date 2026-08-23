@@ -159,8 +159,10 @@ func (a *AuthService) CompleteTOTP(
 		return LoginResult{}, ErrInvalidChallenge
 	}
 
-	// TOTPSecretEnc is read as stored, per PortalCredential's own doc comment on the pre-existing,
-	// already-flagged gap in internal/store/account.go: not actually encrypted yet.
+	// TOTPSecretEnc is read as stored, in claro: unlike an internal account's own secret (encrypted
+	// against the installation master identity, task C-02), a portal account's secret is never
+	// encrypted, because this surface never holds that identity by design (ADR 0007). Documented as
+	// a deliberate asymmetry in docs/adr/0009, not a gap.
 	if _, ok := auth.VerifyTOTP(cred.TOTPSecretEnc, code, now, 0); !ok {
 		a.audit(ctx, store.AuditEventInput{
 			Surface: store.AuditSurfacePortal, ActorKind: store.AuditActorClient,

@@ -28,11 +28,13 @@ const totpDigits = 6
 // totpStep is RFC 6238's time step, docs/security.md section 3.2's explicit "passo de 30 segundos."
 const totpStep = 30 * time.Second
 
-// GenerateTOTPSecret returns a new random 160-bit TOTP secret from crypto/rand. Encrypting it for
-// storage in user_account.totp_secret_enc, with the installation master identity per ADR 0009, is
-// the caller's job (internal/crypto.EncryptFile against MasterIdentity.Recipient(), once
-// internal/store implements account persistence): this function only ever produces plaintext bytes,
-// the same division of responsibility internal/evidence.Ingest already uses for evidence files.
+// GenerateTOTPSecret returns a new random 160-bit TOTP secret from crypto/rand. This function only
+// ever produces plaintext bytes; encrypting it for storage in user_account.totp_secret_enc is the
+// caller's job, and only for an internal account (ConfirmAdminEnrollment, ConfirmAccountEnrollment,
+// task C-02, docs/security.md section 3.2 and ADR 0009): the installation master identity encrypts
+// it via crypto.EncryptForMaster. A portal (client) account's own secret is never encrypted this
+// way -- the portal does not hold the master identity by design, ADR 0007 -- and stays in claro, an
+// asymmetry ADR 0009 now documents rather than a gap.
 func GenerateTOTPSecret() ([]byte, error) {
 	secret := make([]byte, totpSecretBytes)
 	if _, err := rand.Read(secret); err != nil {

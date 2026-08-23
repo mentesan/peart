@@ -827,11 +827,11 @@ func insertRawPortalAccountWithCredential(
 	}
 }
 
-// TestGetPortalCredentialReturnsSecretAsStored is the compile-time proof to go with
-// PortalCredential's own doc comment: totp_secret_enc round trips byte for byte, neither encrypted
-// on write nor decrypted on read, because CreateInternalAccount's already-flagged gap means it
-// never was encrypted in the first place. Whoever closes that gap should find this test still
-// passing unchanged -- it asserts what is actually stored, not that it is plaintext by name.
+// TestGetPortalCredentialReturnsSecretAsStored is the proof to go with PortalCredential's own doc
+// comment: totp_secret_enc round trips byte for byte, neither encrypted on write nor decrypted on
+// read. For a portal account this is permanent, by design (docs/adr/0009, task C-02), not a gap
+// awaiting closure -- the portal never holds the installation master identity (ADR 0007) an internal
+// account's own equivalent secret is encrypted against.
 func TestGetPortalCredentialReturnsSecretAsStored(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

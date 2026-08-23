@@ -34,18 +34,8 @@ var ErrLastActiveAdmin = errors.New("store: cannot remove the last active admini
 var ErrAccountHasHistory = errors.New("store: account still has history and cannot be deleted")
 
 // CreateInternalAccount implements auth.AccountStore. It inserts a new internal account, inactive,
-// and its first enrollment token, in one transaction, and records an audit event.
-//
-// SECURITY GAP, DELIBERATE AND FLAGGED: totp_secret_enc is written as the plaintext bytes
-// CompleteEnrollment (below) receives, not encrypted against the installation master identity as
-// ADR 0009 requires and as this method's own interface doc comment in internal/auth/account.go
-// promises. internal/crypto has everything needed (MasterIdentity, EncryptFile), but Store's
-// constructor does not hold a *crypto.MasterIdentity, and giving it one would mean changing New's
-// signature at every call site in this package's own tests, main.go and every future caller --
-// out of scope for this task, whose job is account lifecycle and the CLI, not that wiring. This
-// matches ADR 0016's own precedent for backup encryption: full mechanics now, encryption as an
-// explicit, documented gap, not a silent one. See this task's report for the follow-up this leaves
-// for whoever wires internal/crypto into internal/store's constructor.
+// and its first enrollment token, in one transaction, and records an audit event. It never touches
+// totp_secret_enc itself -- there is no secret yet at this stage; see CompleteEnrollment.
 func (s *Store) CreateInternalAccount(ctx context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error) {
 	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
@@ -272,8 +262,11 @@ func (s *Store) CompletePortalEnrollment(ctx context.Context, userID, tokenHash,
 	return nil
 }
 
-// CompleteEnrollment implements auth.AccountStore. See CreateInternalAccount's comment for the
-// flagged gap: totpSecret is stored as-is, not encrypted.
+// CompleteEnrollment implements auth.AccountStore. totpSecret is stored exactly as given, never
+// encrypted or decrypted here: the caller (auth.ConfirmAccountEnrollment, task C-02) already
+// encrypted it against the installation master identity before this method ever sees it, and this
+// package stays agnostic on purpose -- it is shared with the portal, which must never gain the
+// ability to decrypt an internal account's own secret.
 func (s *Store) CompleteEnrollment(ctx context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error {
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		now := time.Now().UTC()
@@ -836,8 +829,9 @@ func (s *Store) CreateInactiveAdmin(
 
 // ActivateAdminWithTOTP implements auth.AdminAccountStore: the single write that finishes
 // bootstrap enrollment, mirroring CompleteEnrollment's own "activation is the last, single write"
-// shape. See CreateInternalAccount's comment for the already-flagged gap this method shares: secret
-// is stored as given, not encrypted against the installation master identity ADR 0009 requires.
+// shape. secret arrives already encrypted against the installation master identity
+// (auth.ConfirmAdminEnrollment, task C-02) and is stored exactly as given -- the same agnostic
+// boundary CompleteEnrollment's own doc comment describes.
 func (s *Store) ActivateAdminWithTOTP(
 	ctx context.Context, id string, secret []byte, recoveryCodeHashes []string,
 ) error {
@@ -947,10 +941,10 @@ func (s *Store) GetInternalCredentialByID(ctx context.Context, userID string) (I
 // last_login_at. ClientID is what every subsequent portal query scopes by, per docs/security.md
 // section 3.4's "escopo vem da sessão."
 //
-// TOTPSecretEnc carries the raw bytes of totp_secret_enc as stored: CreateInternalAccount's own
-// comment already flags that this column is written unencrypted today, not against the installation
-// master identity ADR 0009 requires; internal/portal's login reads it back the same way it was
-// written, so this struct is not introducing a new gap, only reading the existing one honestly. See
+// TOTPSecretEnc carries the raw bytes of totp_secret_enc as stored, unencrypted for a portal
+// account by design (docs/adr/0009, task C-02): the portal never holds the installation master
+// identity (ADR 0007), so it could never decrypt anything encrypted against it, unlike an internal
+// account's own secret. internal/portal's login reads this column back exactly as written. See
 // TestGetPortalCredentialReturnsSecretAsStored.
 //
 // DisplayName and Locale were left out of task 6.2's original scope ("nothing display-oriented")

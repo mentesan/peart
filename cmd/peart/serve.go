@@ -154,7 +154,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		return 1
 	}
 	authSvc := httpapi.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, sessionTimeouts, auth.DefaultPasswordParams, cfg.TLS,
+		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, sessionTimeouts, auth.DefaultPasswordParams, cfg.TLS,
 	)
 
 	renderTimeout, err := time.ParseDuration(cfg.Render.Timeout)

@@ -117,7 +117,7 @@ func TestConfirmAdminEnrollmentActivatesAccountAndReturnsRecoveryCodes(t *testin
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	code := GenerateTOTP(secret, now)
 
-	recoveryCodes, err := ConfirmAdminEnrollment(context.Background(), store, id, secret, code, now)
+	recoveryCodes, err := ConfirmAdminEnrollment(context.Background(), store, testMasterIdentity(), id, secret, code, now)
 	if err != nil {
 		t.Fatalf("ConfirmAdminEnrollment: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestConfirmAdminEnrollmentRejectsWrongCodeAndLeavesAccountInactive(t *testi
 	}
 
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	_, err = ConfirmAdminEnrollment(context.Background(), store, id, secret, "000000", now)
+	_, err = ConfirmAdminEnrollment(context.Background(), store, testMasterIdentity(), id, secret, "000000", now)
 	if !errors.Is(err, ErrTOTPConfirmationFailed) {
 		t.Fatalf("err = %v, want ErrTOTPConfirmationFailed", err)
 	}

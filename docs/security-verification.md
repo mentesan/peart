@@ -60,7 +60,9 @@ Rode você mesmo: `go test ./... -run '<NomeDoTeste>' -v`.
 | Comparação de hash em tempo constante | Verificação: código citado, não teste dedicado — `internal/auth/password.go:105` usa `subtle.ConstantTimeCompare`; `internal/auth/totp.go:122,165` e `internal/auth/session.go:60` fazem o mesmo para código TOTP e hash de sessão. Nenhum teste mede tempo de execução (o que seria estatisticamente frágil); a garantia vem de revisão de código nesse ponto específico. |
 | TOTP RFC 6238, passo de 30 segundos | `TestGenerateTOTPUsesRFC6238TimeStep` (internal/auth/totp_test.go) | O código gerado usa o passo de tempo de 30s definido pela RFC. |
 | Tolerância de uma janela, código não reutilizável | `TestVerifyTOTPRejectsReusedCodeAndAcceptsPreviousWindowExactlyOnce`, `TestVerifyTOTPRejectsFutureWindowCode` (internal/auth/totp_test.go) | Um código da janela anterior é aceito uma única vez; o mesmo código não é aceito de novo; um código da janela seguinte (futura) é rejeitado. |
-| Segredo TOTP cifrado em repouso com a chave mestra (ADR 0009) | **Verificação: pendente — lacuna conhecida.** `internal/store/account.go:39-48` documenta, no próprio comentário de `CreateInternalAccount`, que `totp_secret_enc` é gravado em claro, não cifrado contra a identidade mestra como o ADR 0009 exige. Ver "Lacunas conhecidas". |
+| Segredo TOTP de conta interna cifrado em repouso com a identidade mestra (ADR 0009, task C-02) | `TestConfirmAccountEnrollmentEncryptsTOTPSecretForMaster` (internal/auth/account_test.go), `TestInternalAccountTOTPSecretIsEncryptedAtRestAndLoginStillWorks` (internal/httpapi/auth_test.go) | `totp_secret_enc` de uma conta interna nunca é o segredo em claro, é ciphertext `age`; decifrar com a mesma identidade mestra recupera o segredo original, e o login TOTP interno completo (gerar, cifrar, gravar, ler, decifrar, verificar) funciona ponta a ponta. |
+| Decifrar segredo interno com identidade mestra errada é recusado | `TestConfirmAccountEnrollmentRejectsWrongMasterIdentity` (internal/auth/account_test.go), `TestCompleteTOTPRejectsSecretEncryptedForADifferentMasterIdentity` (internal/httpapi/auth_test.go) | A autenticação do `age` recusa a identidade errada em vez de devolver lixo; `CompleteTOTP` dobra essa falha na mesma resposta genérica de código inválido. |
+| Segredo TOTP de conta de portal permanece em claro, por desenho (ADR 0009, ADR 0007) | `TestGetPortalCredentialReturnsSecretAsStored` (internal/store/account_test.go), `TestPortalTOTPSecretStaysPlaintextAndLoginStillWorks` (internal/portal/handlers_test.go) | O portal nunca detém a identidade mestra; cifrar para uma identidade que o próprio verificador não possui tornaria o segundo fator do portal irrecuperável. `totp_secret_enc` de uma conta de portal é devolvido exatamente como gravado, e o login TOTP do portal continua funcionando — não é uma lacuna, é a assimetria que o ADR agora documenta explicitamente. |
 | Códigos de recuperação guardados como hash, invalidados no uso | `TestConsumeRecoveryCodeMarksUsedAndRejectsSecondUse`, `TestRecoveryCodeMatchesAcceptsCorrectAndRejectsWrong`, `TestGenerateRecoveryCodeProducesDistinctCodes` (internal/auth/totp_test.go) | Um código de recuperação usado uma vez é recusado na segunda tentativa; a verificação nunca compara o código em claro armazenado (é hash). |
 | Verificação de TOTP limitada em taxa por conta | `TestRateLimiterAllowsUpToLimitThenRejects`, `TestRateLimiterTracksKeysIndependently`, `TestRateLimiterMiddlewareReturns429` (internal/httpapi/middleware_test.go) | Provam o limitador genérico em si. A fiação de um `totpLimiter` de 10 requisições por minuto na rota `POST /auth/totp` (`internal/httpapi/auth.go:674,679`) é conferida por leitura de código; não há teste de integração que bata na rota repetidamente e espere 429 especificamente para TOTP. |
 | Tentativas de login limitadas por conta e por origem, com atraso progressivo | `TestLoginLockoutIsPerAccountAndPerOrigin` (internal/portal/auth_test.go), `TestProgressiveDelayDoublesAndCaps` (internal/auth/ratelimit_test.go) | O bloqueio é chaveado por conta e por origem separadamente; o atraso dobra a cada tentativa falha até um teto. |
@@ -241,30 +243,30 @@ Sem tabela: a seção 13 é uma lista de limitações declaradas, não de propri
 
 ## Lacunas conhecidas
 
-Estas três são as divergências mais materiais encontradas ao ler `docs/security.md` linha a linha
-contra o código real. Nenhuma delas é nova neste documento — todas já estão sinalizadas no próprio
+Estas duas são as divergências mais materiais encontradas ao ler `docs/security.md` linha a linha
+contra o código real. Nenhuma delas é nova neste documento — ambas já estão sinalizadas no próprio
 código-fonte ou em ADR — mas estavam invisíveis para quem só lê a política.
 
-Uma quarta lacuna que este documento listava aqui, backup nunca cifrado, foi fechada pela tarefa
-C-01 (2026-08-22): `Backup` agora recusa rodar sem uma identidade mestra e cifra o artefato inteiro
-com `age`, provado por `TestBackupRequiresMasterIdentity` e
-`TestBackupArtifactIsEncryptedNotPlainGzip` (seção 8 acima). `docs/adr/0016` registra o fechamento.
+Duas lacunas que este documento listava aqui foram fechadas desde a última revisão. Backup nunca
+cifrado (task C-01, 2026-08-22): `Backup` agora recusa rodar sem uma identidade mestra e cifra o
+artefato inteiro com `age`, provado por `TestBackupRequiresMasterIdentity` e
+`TestBackupArtifactIsEncryptedNotPlainGzip` (seção 8 acima); `docs/adr/0016` registra o fechamento.
+Segredo TOTP de conta interna gravado em claro (task C-02, 2026-08-22): agora cifrado com a
+identidade mestra, provado pelos testes já citados na seção 3.2 acima; `docs/adr/0009` registra a
+assimetria (interna cifrada, portal em claro por desenho) como decisão consciente, não pendência.
 
-1. **Segredo TOTP gravado em claro**, não cifrado com a chave mestra como o ADR 0009 e a seção 3.2
-   exigem. Sinalizado explicitamente em `internal/store/account.go:39-48`. `internal/crypto` já
-   existe e está testado (seção 7); falta ligar um `*crypto.MasterIdentity` ao construtor de
-   `Store` para fechar esta lacuna.
-2. **Renditions client-facing armazenadas sem cifragem, por desenho**, não "cifradas em repouso,
+1. **Renditions client-facing armazenadas sem cifragem, por desenho**, não "cifradas em repouso,
    decifradas no handler do portal" como a tabela da seção 7.1 e o `docs/adr/0008` descrevem. O
    portal nunca teve — e, pela arquitetura de duas superfícies (seção 3.1), não deveria ter — a
    chave mestra; ele lê a rendition diretamente do disco. Isso é consistente com a fronteira
    portal-interna, mas diverge do texto literal da política, que precisa de uma frase própria (ou
    um ADR) reconhecendo essa é a decisão real, em vez de continuar prometendo uma cifragem que o
-   próprio desenho do portal torna impossível de decifrar.
-3. **Nenhuma barreira automatizada impede `internal/portal` de importar `internal/httpapi`.** É
+   próprio desenho do portal torna impossível de decifrar. A mesma assimetria que o ADR 0009 agora
+   documenta para o TOTP se aplica aqui, ainda sem o ADR correspondente para renditions.
+2. **Nenhuma barreira automatizada impede `internal/portal` de importar `internal/httpapi`.** É
    verdade hoje (`go list -deps ./internal/portal/...` não retorna o pacote), mas nada no CI trava
    essa propriedade caso uma dependência futura a viole por engano.
 
-Estas três lacunas não tornam a política falsa — tornam-na, nestes três pontos, uma aspiração
+Estas duas lacunas não tornam a política falsa — tornam-na, nestes dois pontos, uma aspiração
 ainda não fechada pelo código. É exatamente o tipo de coisa que este documento existe para deixar
 visível em vez de escondida atrás de "o comentário do código já disse isso em algum lugar".

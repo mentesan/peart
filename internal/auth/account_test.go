@@ -4,11 +4,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 )
+
+// testMasterIdentity is the one installation master identity every test in this package shares, the
+// same reasoning internal/httpapi/auth_test.go's own copy of this var documents: task C-02 encrypts
+// a TOTP secret against it in ConfirmAccountEnrollment/ConfirmAdminEnrollment, and a test asserting
+// on the stored ciphertext, or round-tripping login, needs the same identity both functions saw.
+var testMasterIdentity = sync.OnceValue(func() *crypto.MasterIdentity {
+	m, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		panic(err)
+	}
+	return m
+})
 
 type fakeAccount struct {
 	Kind, Email, DisplayName, PasswordHash, ClientID string
@@ -230,7 +244,7 @@ func TestBeginThenConfirmAccountEnrollmentActivatesAccount(t *testing.T) {
 	}
 
 	code := GenerateTOTP(secret, now)
-	recoveryCodes, err := ConfirmAccountEnrollment(context.Background(), store, fastTestParams, token, gotID, secret, code, "the invitee's own chosen password", now)
+	recoveryCodes, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, token, gotID, secret, code, "the invitee's own chosen password", now)
 	if err != nil {
 		t.Fatalf("ConfirmAccountEnrollment: %v", err)
 	}
@@ -248,6 +262,76 @@ func TestBeginThenConfirmAccountEnrollmentActivatesAccount(t *testing.T) {
 	}
 	if !ok {
 		t.Fatal("the account's password hash does not verify against the password the invitee chose")
+	}
+}
+
+// TestConfirmAccountEnrollmentEncryptsTOTPSecretForMaster is task C-02's own required proof #1,
+// half of it: what ConfirmAccountEnrollment hands AccountStore.CompleteEnrollment for
+// totp_secret_enc is age ciphertext, never the plaintext secret the invitee just scanned, and
+// decrypting it against the same master identity recovers exactly that secret back.
+func TestConfirmAccountEnrollmentEncryptsTOTPSecretForMaster(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, token, now)
+	if err != nil {
+		t.Fatalf("BeginAccountEnrollment: %v", err)
+	}
+
+	code := GenerateTOTP(secret, now)
+	if _, err := ConfirmAccountEnrollment(
+		context.Background(), store, testMasterIdentity(), fastTestParams, token, id, secret, code, "a password", now,
+	); err != nil {
+		t.Fatalf("ConfirmAccountEnrollment: %v", err)
+	}
+
+	stored := store.accounts[id].TOTPSecret
+	if string(stored) == string(secret) {
+		t.Fatal("totp_secret_enc is the plaintext secret, want age ciphertext")
+	}
+	decrypted, err := crypto.DecryptForMaster(stored, testMasterIdentity())
+	if err != nil {
+		t.Fatalf("DecryptForMaster: %v", err)
+	}
+	if string(decrypted) != string(secret) {
+		t.Error("decrypting the stored ciphertext does not recover the original secret")
+	}
+}
+
+// TestConfirmAccountEnrollmentRejectsWrongMasterIdentity is task C-02's own required proof #2:
+// decrypting totp_secret_enc with an identity other than the one it was encrypted to fails outright
+// -- age's own authentication -- rather than returning garbage bytes VerifyTOTP might, by
+// coincidence, accept.
+func TestConfirmAccountEnrollmentRejectsWrongMasterIdentity(t *testing.T) {
+	store := newFakeAccountStore()
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	_, _, secret, _, err := BeginAccountEnrollment(context.Background(), store, token, now)
+	if err != nil {
+		t.Fatalf("BeginAccountEnrollment: %v", err)
+	}
+
+	code := GenerateTOTP(secret, now)
+	if _, err := ConfirmAccountEnrollment(
+		context.Background(), store, testMasterIdentity(), fastTestParams, token, id, secret, code, "a password", now,
+	); err != nil {
+		t.Fatalf("ConfirmAccountEnrollment: %v", err)
+	}
+
+	wrongMaster, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("GenerateMasterIdentity: %v", err)
+	}
+	if _, err := crypto.DecryptForMaster(store.accounts[id].TOTPSecret, wrongMaster); err == nil {
+		t.Fatal("DecryptForMaster with the wrong master identity succeeded, want an error")
 	}
 }
 
@@ -289,7 +373,7 @@ func TestEnrollmentTokenCannotBeRedeemedTwice(t *testing.T) {
 		t.Fatalf("BeginAccountEnrollment: %v", err)
 	}
 	code := GenerateTOTP(secret, now)
-	if _, err := ConfirmAccountEnrollment(context.Background(), store, fastTestParams, token, id, secret, code, "first password", now); err != nil {
+	if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, token, id, secret, code, "first password", now); err != nil {
 		t.Fatalf("first ConfirmAccountEnrollment: %v", err)
 	}
 
@@ -314,7 +398,7 @@ func TestConfirmAccountEnrollmentRejectsEmptyPassword(t *testing.T) {
 	}
 	code := GenerateTOTP(secret, now)
 
-	if _, err := ConfirmAccountEnrollment(context.Background(), store, fastTestParams, token, id, secret, code, "", now); !errors.Is(err, ErrIncompleteAccountInput) {
+	if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, token, id, secret, code, "", now); !errors.Is(err, ErrIncompleteAccountInput) {
 		t.Fatalf("err = %v, want ErrIncompleteAccountInput", err)
 	}
 	if store.accounts[id].IsActive {
@@ -334,7 +418,7 @@ func TestConfirmAccountEnrollmentRejectsWrongCode(t *testing.T) {
 		t.Fatalf("BeginAccountEnrollment: %v", err)
 	}
 
-	if _, err := ConfirmAccountEnrollment(context.Background(), store, fastTestParams, token, id, secret, "000000", "a password", now); !errors.Is(err, ErrTOTPConfirmationFailed) {
+	if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, token, id, secret, "000000", "a password", now); !errors.Is(err, ErrTOTPConfirmationFailed) {
 		t.Fatalf("err = %v, want ErrTOTPConfirmationFailed", err)
 	}
 	if store.accounts[id].IsActive {
@@ -377,7 +461,7 @@ func TestResetSecondFactorDeactivatesAndIssuesNewToken(t *testing.T) {
 		t.Fatalf("BeginAccountEnrollment: %v", err)
 	}
 	code := GenerateTOTP(secret, now)
-	if _, err := ConfirmAccountEnrollment(context.Background(), store, fastTestParams, firstToken, id, secret, code, "original password", now); err != nil {
+	if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, firstToken, id, secret, code, "original password", now); err != nil {
 		t.Fatalf("ConfirmAccountEnrollment: %v", err)
 	}
 	if !store.accounts[id].IsActive {
@@ -409,7 +493,7 @@ func TestResetSecondFactorDeactivatesAndIssuesNewToken(t *testing.T) {
 		t.Fatalf("reset token resolved to account %q, want %q", newID, id)
 	}
 	newCode := GenerateTOTP(newSecret, now)
-	if _, err := ConfirmAccountEnrollment(context.Background(), store, fastTestParams, newToken, id, newSecret, newCode, "new password after reset", now); err != nil {
+	if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, newToken, id, newSecret, newCode, "new password after reset", now); err != nil {
 		t.Fatalf("ConfirmAccountEnrollment after reset: %v", err)
 	}
 	if !store.accounts[id].IsActive {
@@ -436,7 +520,7 @@ func TestResetPasswordRevokesSessionsWithoutDeactivating(t *testing.T) {
 	}
 	code := GenerateTOTP(secret, now)
 	_, err = ConfirmAccountEnrollment(
-		context.Background(), store, fastTestParams, firstToken, id, secret, code, "original password", now)
+		context.Background(), store, testMasterIdentity(), fastTestParams, firstToken, id, secret, code, "original password", now)
 	if err != nil {
 		t.Fatalf("ConfirmAccountEnrollment: %v", err)
 	}
@@ -481,7 +565,7 @@ func TestBeginAccountEnrollmentReportsNoTOTPNeededForAResetPasswordToken(t *test
 	}
 	code := GenerateTOTP(secret, now)
 	if _, err := ConfirmAccountEnrollment(
-		context.Background(), store, fastTestParams, firstToken, id, secret, code, "original password", now,
+		context.Background(), store, testMasterIdentity(), fastTestParams, firstToken, id, secret, code, "original password", now,
 	); err != nil {
 		t.Fatalf("ConfirmAccountEnrollment: %v", err)
 	}
@@ -521,7 +605,7 @@ func TestConfirmPasswordResetUpdatesPassword(t *testing.T) {
 	}
 	code := GenerateTOTP(secret, now)
 	if _, err := ConfirmAccountEnrollment(
-		context.Background(), store, fastTestParams, firstToken, id, secret, code, "original password", now,
+		context.Background(), store, testMasterIdentity(), fastTestParams, firstToken, id, secret, code, "original password", now,
 	); err != nil {
 		t.Fatalf("ConfirmAccountEnrollment: %v", err)
 	}
@@ -568,7 +652,7 @@ func TestConfirmPasswordResetRejectsEmptyPassword(t *testing.T) {
 	}
 	code := GenerateTOTP(secret, now)
 	if _, err := ConfirmAccountEnrollment(
-		context.Background(), store, fastTestParams, firstToken, id, secret, code, "original password", now,
+		context.Background(), store, testMasterIdentity(), fastTestParams, firstToken, id, secret, code, "original password", now,
 	); err != nil {
 		t.Fatalf("ConfirmAccountEnrollment: %v", err)
 	}

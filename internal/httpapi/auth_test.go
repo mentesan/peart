@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/locales"
@@ -90,11 +92,31 @@ func TestChallengeSignerRejectsTamperedOrForeignSignature(t *testing.T) {
 // AuthService
 // ---------------------------------------------------------------------------------------------
 
+// testMasterIdentity is the one installation master identity every test in this file shares: task
+// C-02 encrypts an internal account's TOTP secret against it on enrollment and decrypts against it
+// on login, so mustCreateActiveInternalAccount (the write side, below) and newTestAuthService (the
+// read side) must agree on the same identity or every TOTP login in this file would fail with the
+// same "wrong identity" refusal TestCompleteTOTPRejectsSecretEncryptedForADifferentMasterIdentity
+// deliberately provokes. Generated once, lazily, the same reason DefaultPasswordParams and
+// DefaultTimeouts are package-level constants rather than re-derived per test: this is fixture
+// setup, not the mutable global state CLAUDE.md's own rule against it is aimed at in production
+// code.
+var testMasterIdentity = sync.OnceValue(func() *crypto.MasterIdentity {
+	m, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		panic(err)
+	}
+	return m
+})
+
 // mustCreateActiveInternalAccount creates and fully enrolls an internal account -- active,
 // TOTP-enabled, a real Argon2id password hash -- the same two-step CreateInternalAccount then
 // CompleteEnrollment sequence internal/store/account_test.go's own enrollment tests use, since
 // there is no shortcut store method for "just make me a logged-in-able account" and there should
-// not be one: task 4.5's whole point is that this is the only path.
+// not be one: task 4.5's whole point is that this is the only path. The returned totpSecret is
+// always plaintext, for a caller to compute a valid code from (auth.GenerateTOTP); what actually
+// lands in totp_secret_enc is encrypted against testMasterIdentity, task C-02, the same way a real
+// enrollment through auth.ConfirmAccountEnrollment would leave it.
 func mustCreateActiveInternalAccount(
 	t *testing.T, st *store.Store, email, displayName string, role domain.UserRole, password string,
 ) (userID string, totpSecret []byte) {
@@ -116,7 +138,11 @@ func mustCreateActiveInternalAccount(
 	if err != nil {
 		t.Fatalf("GenerateTOTPSecret: %v", err)
 	}
-	if err := st.CompleteEnrollment(ctx, id, "enroll-"+email, passwordHash, secret, nil); err != nil {
+	encSecret, err := crypto.EncryptForMaster(secret, testMasterIdentity())
+	if err != nil {
+		t.Fatalf("EncryptForMaster: %v", err)
+	}
+	if err := st.CompleteEnrollment(ctx, id, "enroll-"+email, passwordHash, encSecret, nil); err != nil {
 		t.Fatalf("CompleteEnrollment: %v", err)
 	}
 	return id, secret
@@ -132,7 +158,7 @@ func newTestAuthService(st *store.Store) *AuthService {
 		panic(err)
 	}
 	return NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, testMasterIdentity(), checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
 	)
 }
 
@@ -228,6 +254,78 @@ func TestAuthServiceCompleteTOTPEstablishesSession(t *testing.T) {
 	wantRole, wantName := domain.UserRolePentester, "Alice"
 	if result.Actor.UserID != userID || result.Actor.Role != wantRole || result.Actor.DisplayName != wantName {
 		t.Errorf("Actor = %+v", result.Actor)
+	}
+}
+
+// TestInternalAccountTOTPSecretIsEncryptedAtRestAndLoginStillWorks is task C-02's own required
+// proof #1 at this layer: what actually lands in totp_secret_enc for an internal account is age
+// ciphertext, not the plaintext secret -- and the full pipeline still works end to end through this
+// package's own CompleteTOTP, exactly the "gera, cifra, grava, lê, decifra, verifica" chain the task
+// describes, not merely that the crypto primitive round-trips in isolation
+// (TestConfirmAccountEnrollmentEncryptsTOTPSecretForMaster, internal/auth, already proves that half).
+func TestInternalAccountTOTPSecretIsEncryptedAtRestAndLoginStillWorks(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(t, st, "dana@example.com", "Dana", domain.UserRoleAdmin, testPassword)
+
+	cred, err := st.GetInternalCredential(context.Background(), "dana@example.com")
+	if err != nil {
+		t.Fatalf("GetInternalCredential: %v", err)
+	}
+	if string(cred.TOTPSecretEnc) == string(secret) {
+		t.Fatal("totp_secret_enc is the plaintext secret, want age ciphertext")
+	}
+
+	svc := newTestAuthService(st)
+	now := time.Now()
+	login, err := svc.Login(context.Background(), "dana@example.com", testPassword, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	code := auth.GenerateTOTP(secret, now)
+	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("CompleteTOTP: %v", err)
+	}
+	if result.Cookie == nil {
+		t.Fatal("CompleteTOTP: no cookie set")
+	}
+}
+
+// TestCompleteTOTPRejectsSecretEncryptedForADifferentMasterIdentity is task C-02's own required
+// proof #2 at this layer: an AuthService constructed with the wrong master identity -- a
+// misconfiguration, or a stale ciphertext from a different installation -- refuses the code rather
+// than crashing or, worse, accepting it. CompleteTOTP folds a decryption failure into the same
+// ErrInvalidChallenge a wrong code gives, so this also confirms that fold does not panic or bypass
+// the check.
+func TestCompleteTOTPRejectsSecretEncryptedForADifferentMasterIdentity(t *testing.T) {
+	st := newTestStore(t)
+	_, secret := mustCreateActiveInternalAccount(t, st, "erin@example.com", "Erin", domain.UserRoleAdmin, testPassword)
+
+	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	if err != nil {
+		t.Fatalf("NewCredentialChecker: %v", err)
+	}
+	signer, err := NewChallengeSigner()
+	if err != nil {
+		t.Fatalf("NewChallengeSigner: %v", err)
+	}
+	wrongMaster, err := crypto.GenerateMasterIdentity()
+	if err != nil {
+		t.Fatalf("GenerateMasterIdentity: %v", err)
+	}
+	svc := NewAuthService(
+		st, wrongMaster, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+	)
+	now := time.Now()
+
+	login, err := svc.Login(context.Background(), "erin@example.com", testPassword, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	code := auth.GenerateTOTP(secret, now)
+	_, err = svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "127.0.0.1", "test", now)
+	if !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("CompleteTOTP with a mismatched master identity: err = %v, want ErrInvalidChallenge", err)
 	}
 }
 
@@ -1226,9 +1324,14 @@ func TestFullInviteEnrollmentFlowOverHTTP(t *testing.T) {
 
 func TestFullPasswordResetEnrollmentFlowOverHTTP(t *testing.T) {
 	st := newTestStore(t)
-	userID, originalSecret := mustCreateActiveInternalAccount(
+	userID, _ := mustCreateActiveInternalAccount(
 		t, st, "carol@example.com", "Carol", domain.UserRolePentester, testPassword,
 	)
+	credBefore, err := st.GetInternalCredentialByID(context.Background(), userID)
+	if err != nil {
+		t.Fatalf("GetInternalCredentialByID (before reset): %v", err)
+	}
+	originalEncSecret := credBefore.TOTPSecretEnc
 	rawToken := mustIssuePasswordResetToken(t, st, userID)
 	authSvc := newTestAuthService(st)
 	mux := newAuthTestMux(t, st, authSvc)
@@ -1275,7 +1378,7 @@ func TestFullPasswordResetEnrollmentFlowOverHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetInternalCredentialByID: %v", err)
 	}
-	if string(cred.TOTPSecretEnc) != string(originalSecret) {
+	if string(cred.TOTPSecretEnc) != string(originalEncSecret) {
 		t.Error("totp_secret_enc changed by a password-only reset, want it left untouched")
 	}
 

@@ -20,8 +20,23 @@ schema: uma conta interna ativa sem TOTP habilitado é recusada pelo banco.
 
 Para contas de portal o segundo fator é opcional e habilitável pelo próprio usuário.
 
-Segredos TOTP são cifrados em repouso com a chave mestra. Códigos de recuperação são guardados
-apenas como hash e invalidados no uso. A verificação é limitada em taxa por conta.
+**Cifragem do segredo é assimétrica, por necessidade arquitetural, não por escolha (task C-02,
+2026-08-22).** Segredos TOTP de conta INTERNA são cifrados em repouso com a identidade mestra da
+instalação: a superfície interna (`internal/httpapi`) já detém essa identidade para servir evidência
+e gerar relatório, então cifrar e decifrar o segredo ali custa nada de arquitetura nova. Segredos
+TOTP de conta de PORTAL (cliente) permanecem em claro: o portal nunca detém, por desenho, a
+identidade mestra (ADR 0007 — comprometer o `peart-portal` não pode dar acesso a chave de cifragem
+nenhuma), e cifrar para uma identidade que o próprio verificador não possui tornaria o segundo fator
+do portal irrecuperável, não mais seguro. A mitigação para o segredo de portal em claro é a mesma já
+aceita para o banco inteiro (seção 7.1, 13): texto claro em repouso, LUKS no host cobre esse
+cenário, e a conta de cliente é, por definição, de menor valor que uma conta interna — leitura, sem
+acesso a `internal_only`, sem passo a passo de exploração. A cifragem em si acontece na camada de
+cada superfície (`internal/auth.ConfirmAdminEnrollment`/`ConfirmAccountEnrollment` para a interna),
+nunca em `internal/store`, que é compartilhado entre as duas e precisa continuar agnóstico a bytes
+que só uma delas pode decifrar. Ver `docs/security-verification.md` para os testes que impõem isso.
+
+Códigos de recuperação são guardados apenas como hash e invalidados no uso. A verificação é limitada
+em taxa por conta.
 
 ## Alternativas descartadas
 
@@ -44,3 +59,13 @@ que existir desde a v1, senão a obrigatoriedade vira armadilha.
 
 A regra vive no schema e não apenas no código, então nenhum script administrativo, CLI ou migração
 consegue criar uma conta interna ativa sem segundo fator.
+
+**Consequência operacional da task C-02:** uma conta interna inscrita antes desta tarefa tem
+`totp_secret_enc` em claro. O caminho de verificação passou a decifrar antes de checar o código, e
+um segredo em claro não é um ciphertext `age` válido — o login TOTP dessa conta passa a falhar. Não
+há migração que cifre o segredo existente (exigiria a identidade mestra em tempo de migração, frágil
+e fora de escopo). A conta precisa de `ResetSecondFactor` (o fluxo de dispositivo perdido, já
+existente) ou reinscrição. Em ambiente de desenvolvimento, o caminho mais simples é apagar o banco
+local e refazer o bootstrap do zero (`peart serve` sobe sem administrador, o primeiro acesso cria um
+novo já pela via cifrada); `make seed` não toca em conta interna nem em TOTP, então não é afetado por
+esta lacuna.

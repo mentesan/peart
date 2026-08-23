@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 
@@ -78,4 +79,33 @@ func DecryptReader(m *MasterIdentity, src io.Reader) (io.Reader, error) {
 		return nil, fmt.Errorf("crypto: decrypt reader: %w", err)
 	}
 	return r, nil
+}
+
+// EncryptForMaster age-encrypts a small secret -- task C-02's own TOTP secret for an internal
+// account, 20 bytes -- for m's own recipient, returning the ciphertext as a single blob rather than
+// through a file or a writer chain. Built directly on EncryptFile: a secret this small gains only
+// age's own STREAM header and MAC, small enough to hold in memory without a second thought, unlike
+// the backup artifact that motivated EncryptWriter's own streaming shape.
+func EncryptForMaster(secret []byte, m *MasterIdentity) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := EncryptFile(&buf, m.Recipient(), bytes.NewReader(secret)); err != nil {
+		return nil, fmt.Errorf("crypto: encrypt for master: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// DecryptForMaster reverses EncryptForMaster. m must be the same master identity the secret was
+// encrypted to; any other input, including plaintext that was never encrypted at all -- an internal
+// account enrolled before task C-02 -- is refused rather than misread, the same authentication
+// guarantee DecryptReader's own doc comment describes.
+func DecryptForMaster(ciphertext []byte, m *MasterIdentity) ([]byte, error) {
+	r, err := DecryptReader(m, bytes.NewReader(ciphertext))
+	if err != nil {
+		return nil, fmt.Errorf("crypto: decrypt for master: %w", err)
+	}
+	plaintext, err := io.ReadAll(r)
+	if err != nil {
+		return nil, fmt.Errorf("crypto: decrypt for master: %w", err)
+	}
+	return plaintext, nil
 }

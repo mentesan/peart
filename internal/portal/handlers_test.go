@@ -248,6 +248,44 @@ func TestLoginTOTPFlowReturnsFullSession(t *testing.T) {
 	}
 }
 
+// TestPortalTOTPSecretStaysPlaintextAndLoginStillWorks is task C-02's own required proof #3: the
+// asymmetry is deliberate, not a leftover gap. A portal account's totp_secret_enc is never encrypted
+// -- this surface never holds the installation master identity, ADR 0007 -- and the full login/TOTP
+// flow over real HTTP routes still authenticates against it exactly as before task C-02, which
+// touched internal/httpapi and internal/auth only, never this package.
+func TestPortalTOTPSecretStaysPlaintextAndLoginStillWorks(t *testing.T) {
+	h := newPortalTestHarness(t)
+	client := h.createClient(t, "Acme")
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		t.Fatalf("GenerateTOTPSecret: %v", err)
+	}
+	h.createPortalAccount(t, client.ID, "frank@example.com", "correct horse battery staple", secret)
+
+	cred, err := h.st.GetPortalCredential(context.Background(), "frank@example.com")
+	if err != nil {
+		t.Fatalf("GetPortalCredential: %v", err)
+	}
+	if !bytes.Equal(cred.TOTPSecretEnc, secret) {
+		t.Fatalf("TOTPSecretEnc = %v, want it to equal the plaintext secret %v unchanged", cred.TOTPSecretEnc, secret)
+	}
+
+	loginRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/login",
+		jsonBody(t, loginRequest{Email: "frank@example.com", Password: "correct horse battery staple"})))
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login status = %d, body = %s", loginRec.Code, loginRec.Body.String())
+	}
+	var loginBody loginResponse
+	decodeBody(t, loginRec, &loginBody)
+
+	code := auth.GenerateTOTP(secret, time.Now())
+	totpRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/totp",
+		jsonBody(t, totpRequest{ChallengeID: loginBody.ChallengeID, Code: code})))
+	if totpRec.Code != http.StatusOK {
+		t.Fatalf("totp status = %d, body = %s", totpRec.Code, totpRec.Body.String())
+	}
+}
+
 func TestTOTPInvalidChallengeReturns401(t *testing.T) {
 	h := newPortalTestHarness(t)
 	rec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/totp",
