@@ -150,7 +150,8 @@ Rode você mesmo: `go test ./... -run '<NomeDoTeste>' -v`.
 | Propriedade (seção) | Teste(s) | O que o teste afirma |
 |---|---|---|
 | Evidências cifradas por padrão (7.1) | `TestCreateEvidenceEncryptsAndPersists`, `TestWriteEvidenceContentDecryptsToOriginalBytes` (internal/store/evidence_test.go) | Já citado na seção 5: todo arquivo de evidência é gravado cifrado. |
-| Renditions client-facing cifradas em repouso, decifradas no handler do portal (7.1) | **Verificação: pendente — divergência conhecida.** `TestGenerateRenditionsCreatesFileAndRow` (internal/store/rendition_test.go) afirma o oposto do texto desta linha: `r.EncScheme` é `"none"` por design, "porque o portal não tem chave mestra e precisa ler o arquivo diretamente" (comentário do próprio teste). `TestGetRenditionContentRefusesEncryptedArtifact` (internal/portal/download_test.go) confirma que, se uma rendition estivesse cifrada, o portal a recusaria em vez de decifrá-la — o portal nunca teve capacidade de decifrar nada. Ver "Lacunas conhecidas". |
+| Renditions client-facing guardadas em texto claro, por desenho (7.1, 13, task C-03) | `TestGenerateRenditionsCreatesFileAndRow` (internal/store/rendition_test.go), `TestGetRenditionContentRefusesEncryptedArtifact` (internal/portal/download_test.go) | `r.EncScheme` é `"none"`, nunca cifrado: o portal não tem identidade mestra e precisa ler o arquivo diretamente (comentário do próprio teste). O segundo teste confirma o reverso: se uma rendition estivesse cifrada, o portal a recusaria em vez de decifrá-la — nunca teve essa capacidade. Não é mais tratado como divergência: `docs/adr/0008` e `docs/security.md` seções 7.1/13 foram corrigidos para descrever isto como o design real. |
+| Relatórios gerados guardados em texto claro, por desenho (7.1, 13, task C-03) | `TestCreateGeneratedReportStartsPending`, `TestFinalizeGeneratedReportWritesPlaintextAndManifest` (internal/store/report_test.go) | `EncScheme` é `"none"` desde a criação da linha pendente e permanece assim ao finalizar; o segundo teste também confere os bytes em disco contra o conteúdo em claro que entrou. Mesma razão das renditions: um relatório liberado precisa ser lido pelo portal, e um relatório interno apenas duplica conteúdo que o banco já guarda em claro. |
 | Identidade mestra em arquivo 0600 | `TestSaveWritesMode0600` (internal/crypto/keys_test.go) | O arquivo da identidade mestra é gravado com permissão 0600. |
 | Identidade mestra nunca gerada por cima de uma real | `TestEnsureMasterIdentityNeverOverwritesARealKey` (internal/crypto/keys_test.go) | Chamar o mecanismo de "garanta que existe" sobre um arquivo que já contém uma identidade real não a substitui. |
 | Identidade por engajamento, chave privada cifrada pela mestra | `TestGenerateEngagementIdentityProducesDistinctIdentities`, `TestWrapThenUnwrapRoundTrips`, `TestUnwrapEngagementIdentityRejectsWrongMaster` (internal/crypto/engagement_test.go) | Cada engajamento tem identidade própria; a versão guardada no banco só é recuperável com a identidade mestra correta. |
@@ -243,30 +244,26 @@ Sem tabela: a seção 13 é uma lista de limitações declaradas, não de propri
 
 ## Lacunas conhecidas
 
-Estas duas são as divergências mais materiais encontradas ao ler `docs/security.md` linha a linha
-contra o código real. Nenhuma delas é nova neste documento — ambas já estão sinalizadas no próprio
-código-fonte ou em ADR — mas estavam invisíveis para quem só lê a política.
+Esta é a divergência mais material que resta ao ler `docs/security.md` linha a linha contra o
+código real. Não é nova neste documento — já está sinalizada no próprio código-fonte — mas estava
+invisível para quem só lê a política.
 
-Duas lacunas que este documento listava aqui foram fechadas desde a última revisão. Backup nunca
+Três lacunas que este documento listava aqui foram fechadas desde a última revisão. Backup nunca
 cifrado (task C-01, 2026-08-22): `Backup` agora recusa rodar sem uma identidade mestra e cifra o
 artefato inteiro com `age`, provado por `TestBackupRequiresMasterIdentity` e
 `TestBackupArtifactIsEncryptedNotPlainGzip` (seção 8 acima); `docs/adr/0016` registra o fechamento.
 Segredo TOTP de conta interna gravado em claro (task C-02, 2026-08-22): agora cifrado com a
 identidade mestra, provado pelos testes já citados na seção 3.2 acima; `docs/adr/0009` registra a
 assimetria (interna cifrada, portal em claro por desenho) como decisão consciente, não pendência.
+Renditions e relatórios gerados descritos como cifrados quando não são (task C-03, 2026-08-22):
+`docs/security.md` seções 7.1 e 13 e `docs/adr/0008` foram corrigidos para descrever o texto claro
+como o design real, pela mesma razão arquitetural do TOTP — o portal os serve diretamente e nunca
+detém a identidade mestra — provado pelos testes já citados na seção 7 acima.
 
-1. **Renditions client-facing armazenadas sem cifragem, por desenho**, não "cifradas em repouso,
-   decifradas no handler do portal" como a tabela da seção 7.1 e o `docs/adr/0008` descrevem. O
-   portal nunca teve — e, pela arquitetura de duas superfícies (seção 3.1), não deveria ter — a
-   chave mestra; ele lê a rendition diretamente do disco. Isso é consistente com a fronteira
-   portal-interna, mas diverge do texto literal da política, que precisa de uma frase própria (ou
-   um ADR) reconhecendo essa é a decisão real, em vez de continuar prometendo uma cifragem que o
-   próprio desenho do portal torna impossível de decifrar. A mesma assimetria que o ADR 0009 agora
-   documenta para o TOTP se aplica aqui, ainda sem o ADR correspondente para renditions.
-2. **Nenhuma barreira automatizada impede `internal/portal` de importar `internal/httpapi`.** É
+1. **Nenhuma barreira automatizada impede `internal/portal` de importar `internal/httpapi`.** É
    verdade hoje (`go list -deps ./internal/portal/...` não retorna o pacote), mas nada no CI trava
    essa propriedade caso uma dependência futura a viole por engano.
 
-Estas duas lacunas não tornam a política falsa — tornam-na, nestes dois pontos, uma aspiração
-ainda não fechada pelo código. É exatamente o tipo de coisa que este documento existe para deixar
-visível em vez de escondida atrás de "o comentário do código já disse isso em algum lugar".
+Esta lacuna não torna a política falsa — torna-a, neste ponto, uma aspiração ainda não fechada pelo
+código. É exatamente o tipo de coisa que este documento existe para deixar visível em vez de
+escondida atrás de "o comentário do código já disse isso em algum lugar".

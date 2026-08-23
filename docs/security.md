@@ -373,10 +373,17 @@ registrado no manifesto de entrega.
 | Dado | Estado |
 |---|---|
 | Arquivos de evidência | Cifrados por padrão, sempre |
-| Renditions client_facing | Cifradas em repouso, decifradas no handler do portal |
+| Renditions client_facing | **Texto claro** |
+| Relatórios gerados | **Texto claro** |
 | Backups | Cifrados por padrão |
 | Segredos TOTP | Cifrados com a chave mestra |
 | Banco de dados | **Texto claro** |
+
+Renditions e relatórios gerados em texto claro é decisão consciente, não lacuna: o portal os serve
+diretamente e nunca detém a identidade mestra (seção 3.1, ADR 0007), então cifrá-los contra ela os
+tornaria irrecuperáveis pela própria superfície que precisa entregá-los. A redação de uma rendition
+já é destrutiva antes de chegar a esse ponto (seção 5), e um relatório interno apenas duplica
+conteúdo que o banco já guarda em claro. Ver a seção 13 e `docs/adr/0008`.
 
 O banco em texto claro é uma decisão consciente e está declarada na seção 13. A cifragem de banco
 com as soluções maduras exige CGO, o que elimina a compilação estática e a compilação cruzada que
@@ -548,6 +555,13 @@ declarada, e porque a comunidade de um projeto de segurança open source verific
 **O banco de dados fica em texto claro.** Títulos, descrições técnicas, passo a passo de exploração
 e notas internas são legíveis para quem tiver acesso ao arquivo `peart.db`. Cifrar isso exige LUKS
 no host, que é recomendado e opcional.
+
+**Renditions client-facing e relatórios gerados também ficam em texto claro em repouso**, pela mesma
+razão e com a mesma mitigação do banco: o portal os serve diretamente e nunca detém a identidade
+mestra (ADR 0007), então cifrá-los contra ela os tornaria irrecuperáveis pela própria superfície que
+precisa entregá-los, não mais seguros. LUKS no host é o controle, o mesmo já recomendado para o
+banco. A rendition já chega redigida de forma destrutiva antes disso (seção 5); o relatório gerado
+apenas duplica em disco conteúdo que o banco já guarda em claro.
 
 **O PEART não se defende do operador do host.** Quem tem root na máquina lê a chave mestra, lê a
 memória do processo e derrota todos os controles de cifragem.

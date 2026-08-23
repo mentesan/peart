@@ -1,6 +1,15 @@
 # ADR 0008: Cifragem de arquivos com banco em texto claro
 
-Status: Aceito
+Status: Aceito. **Correção em 2026-08-22 (task C-03):** a decisão abaixo lista "arquivos de
+evidência, renditions, relatórios gerados e backups" como cifrados por padrão. Das quatro,
+evidências (task 3.3) e backups (task C-01) de fato são. Renditions e relatórios gerados **não são
+e não podem ser**: os dois são artefatos client-facing, servidos diretamente pelo portal
+(`internal/portal`), que nunca detém a identidade mestra por desenho (ADR 0007) — cifrá-los contra
+ela os tornaria irrecuperáveis pela própria superfície que precisa entregá-los, o oposto de mais
+seguro. Isso não é uma lacuna a fechar: é uma restrição arquitetural que esta decisão original não
+tinha reconhecido. `docs/security.md` seções 7.1 e 13 e `docs/security-verification.md` foram
+corrigidos para dizer isso explicitamente; o texto original abaixo permanece, sem reescrita, como
+registro do que foi decidido e por quê.
 Data: 2026-07-31
 
 ## Contexto

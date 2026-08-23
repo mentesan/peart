@@ -60,6 +60,11 @@ func (s *Store) CreateGeneratedReport(
 		}
 
 		now := time.Now().UTC()
+		// EncScheme is always "none", the same design internal/store/rendition.go's own
+		// GenerateRenditions doc comment explains: a released report is served to the portal, which
+		// has no master key to decrypt against (ADR 0007), and an internal-only copy just duplicates
+		// content the database already holds in claro. See docs/adr/0008's own correction note,
+		// TestCreateGeneratedReportStartsPending and TestFinalizeGeneratedReportWritesPlaintextAndManifest.
 		r := GeneratedReport{
 			ID: s.ids.NewULID(now), EngagementID: engagementID, ProfileID: profileID, ProfileName: profileName,
 			Format: format, Locale: locale, Status: domain.ReportStatusPending, EncScheme: "none",
