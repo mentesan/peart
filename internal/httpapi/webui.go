@@ -2,8 +2,23 @@ package httpapi
 
 import (
 	"io/fs"
+	"mime"
 	"net/http"
 )
+
+// init registers .svg explicitly rather than trusting the host's own MIME table: http.FileServerFS
+// resolves Content-Type from mime.TypeByExtension, which on Linux normally reads /etc/mime.types,
+// something a minimal container image (this project's own Dockerfile included) may not ship at all.
+// The Go standard library's own built-in fallback table (mime/type.go's builtinTypesLower) already
+// carries ".svg" as of the toolchain this module currently builds with, confirmed by reading its
+// source -- so this call is redundant against today's compiler in the ordinary case. Kept anyway,
+// explicit rather than assumed: "the browser refuses a favicon served as text/plain" should not
+// depend on an undocumented standard-library detail this codebase pins to no particular Go release.
+func init() {
+	if err := mime.AddExtensionType(".svg", "image/svg+xml"); err != nil {
+		panic("httpapi: register .svg mime type: " + err.Error())
+	}
+}
 
 // RegisterWebUIRoutes registers the internal surface's static page shell (task 8.1,
 // docs/adr/0014-frontend-lit-sem-build.md): one HTML file per route, embedded with go:embed and

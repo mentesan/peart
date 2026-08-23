@@ -1,7 +1,8 @@
 // Package portal embeds the client portal's own static front-end: one HTML shell per route, the
-// portal's own vendored Lit runtime and component base class, and its own API client -- a complete
-// copy independent of the top-level web package, per ADR 0007 and task 8.14's own acceptance line
-// ("nada compartilhado além dos tokens CSS"). It holds no handler logic of its own; internal/portal
+// portal's own vendored Lit runtime and component base class, its own API client, and the assets/
+// subset of brand/web/ (favicon and app-icon) every page links to -- a complete copy independent
+// of the top-level web package, per ADR 0007 and task 8.14's own acceptance line ("nada
+// compartilhado além dos tokens CSS"). It holds no handler logic of its own; internal/portal
 // mounts FS onto routes and applies its own security headers.
 package portal
 

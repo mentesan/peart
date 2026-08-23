@@ -41,6 +41,26 @@ func TestPageImportMapsMatchCanonical(t *testing.T) {
 	}
 }
 
+// TestEveryPageLinksFavicon is task UI-01's own required guard: every embedded page must declare the
+// favicon in its own <head>, the same "a document that cannot silently drift" spirit
+// TestSecurityVerificationCitesOnlyRealTests already gives docs/security-verification.md, applied
+// here to a future page that forgets the four <link> tags every page under web/portal/ carries
+// today. Mirrors internal/httpapi's own TestEveryShellPageLinksFavicon.
+func TestEveryPageLinksFavicon(t *testing.T) {
+	const wantLink = `<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">`
+	for _, name := range []string{"login.html", "enroll.html", "index.html", "engagement.html", "finding.html"} {
+		t.Run(name, func(t *testing.T) {
+			raw, err := FS.ReadFile(name)
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			if !strings.Contains(string(raw), wantLink) {
+				t.Errorf("%s does not contain %s", name, wantLink)
+			}
+		})
+	}
+}
+
 // TestNoPageHasInlineScriptsOrHandlers mirrors TestShellHTMLHasNoInlineScriptsOrHandlers
 // (internal/httpapi): no <script> tag beyond the one exempted importmap block, and no inline event
 // handler attribute anywhere in any embedded page -- what CLAUDE.md invariant 14 and this surface's

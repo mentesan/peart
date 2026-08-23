@@ -59,6 +59,62 @@ func TestWebUISecurityHeaders(t *testing.T) {
 	}
 }
 
+// TestFaviconAssetsServedWithCorrectContentType is task UI-01's own required proof: the favicon and
+// app-icon files web.FS embeds under assets/ (copied from brand/web/, never generated at build time)
+// answer 200 with the right Content-Type. This does not, on its own, prove internal/httpapi's own
+// init() (webui.go) is what makes favicon.svg's Content-Type correct here -- the current Go
+// toolchain's own built-in MIME table already covers ".svg" -- only that the served type is right;
+// see that init's own doc comment for why the explicit registration stays regardless.
+func TestFaviconAssetsServedWithCorrectContentType(t *testing.T) {
+	srv := newWebUITestServer(t)
+
+	tests := []struct {
+		path        string
+		wantType    string
+		wantMinSize int
+	}{
+		{"/assets/favicon.svg", "image/svg+xml", 1},
+		{"/assets/favicon-32.png", "image/png", 1},
+		{"/assets/favicon-16.png", "image/png", 1},
+		{"/assets/apple-touch-icon.png", "image/png", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			resp, err := http.Get(srv.URL + tt.path)
+			if err != nil {
+				t.Fatalf("GET %s: %v", tt.path, err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, tt.wantType) {
+				t.Errorf("Content-Type = %q, want prefix %q", ct, tt.wantType)
+			}
+		})
+	}
+}
+
+// TestEveryShellPageLinksFavicon is the guard task UI-01 asks for: every embedded page must declare
+// the favicon in its own <head>, the same "a document that cannot silently drift" spirit
+// TestSecurityVerificationCitesOnlyRealTests already gives docs/security-verification.md, applied
+// here to a future page that forgets the four <link> tags web/*.html and web/portal/*.html both
+// carry today.
+func TestEveryShellPageLinksFavicon(t *testing.T) {
+	const wantLink = `<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">`
+	for _, name := range shellPages {
+		t.Run(name, func(t *testing.T) {
+			raw, err := web.FS.ReadFile(name)
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			if !strings.Contains(string(raw), wantLink) {
+				t.Errorf("%s does not contain %s", name, wantLink)
+			}
+		})
+	}
+}
+
 // TestLocaleCatalogsServedFromRealFS is task 9.5's own proof for this surface: /locales/en.json
 // answers with the real, embedded locales.FS content, not a placeholder.
 func TestLocaleCatalogsServedFromRealFS(t *testing.T) {

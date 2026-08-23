@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="PEART">
+  <title>PEART</title>
+  <rect x="0" y="0" width="256" height="256" rx="56.32" ry="56.32" fill="#0f172a"/>
+  <path d="M76.8,76.8 L128.0,117.8 L76.8,158.7" fill="none" stroke="#ffffff" stroke-width="21.76" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="102.4" y1="169.0" x2="179.2" y2="169.0" stroke="#b91c1c" stroke-width="21.76" stroke-linecap="round"/>
+</svg>

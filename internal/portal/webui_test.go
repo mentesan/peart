@@ -4,8 +4,11 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
+
+	webportal "github.com/mentesan/peart/web/portal"
 )
 
 func newWebUITestMux(t *testing.T, pages fs.FS, tokensCSS []byte, localeCatalogs fs.FS) http.Handler {
@@ -54,6 +57,40 @@ func TestTokensCSSServedFromInjectedBytes(t *testing.T) {
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "text/css; charset=utf-8" {
 		t.Errorf("Content-Type = %q, want text/css; charset=utf-8", ct)
+	}
+}
+
+// TestFaviconAssetsServedWithCorrectContentType is task UI-01's own required proof for this surface:
+// the favicon and app-icon files web/portal's own FS embeds under assets/ (copied from brand/web/)
+// answer 200 with the right Content-Type, served through this package's real router against the real
+// embedded FS -- not a fstest.MapFS fixture, since the property under test is what go:embed actually
+// packed in and what mime.TypeByExtension actually resolves for it. This does not, on its own, prove
+// this package's own init() (webui.go) is what makes favicon.svg's Content-Type correct here -- the
+// current Go toolchain's own built-in MIME table already covers ".svg" -- only that the served type
+// is right; see that init's own doc comment for why the explicit registration stays regardless.
+func TestFaviconAssetsServedWithCorrectContentType(t *testing.T) {
+	mux := newWebUITestMux(t, webportal.FS, []byte(":root{}"), fstest.MapFS{})
+
+	tests := []struct {
+		path     string
+		wantType string
+	}{
+		{"/assets/favicon.svg", "image/svg+xml"},
+		{"/assets/favicon-32.png", "image/png"},
+		{"/assets/favicon-16.png", "image/png"},
+		{"/assets/apple-touch-icon.png", "image/png"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tt.path, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, tt.wantType) {
+				t.Errorf("Content-Type = %q, want prefix %q", ct, tt.wantType)
+			}
+		})
 	}
 }
 
