@@ -41,7 +41,7 @@ func TestHeaderShowsPeartAndScreenTitleOverBrowser(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
-			var headerText, mainHTML string
+			var headerText, wordmarkAlt, mainHTML string
 			if err := chromedp.Run(ctx,
 				LoginAs(app.BaseURL(), app.Demo.Admin),
 				chromedp.Navigate(app.BaseURL()+tt.path),
@@ -53,12 +53,20 @@ func TestHeaderShowsPeartAndScreenTitleOverBrowser(t *testing.T) {
 				// non-empty, non-whitespace content before reading the header's full text.
 				chromedp.Poll(`document.querySelector(".app-header-title")?.textContent.trim().length > 0`, nil),
 				chromedp.Text(".app-header", &headerText, chromedp.ByQuery),
+				// Task UI-02 replaced the header's own literal "PEART" text node with the white wordmark
+				// <img>; its accessible name lives in alt, which chromedp.Text's rendered-text read above
+				// never surfaces (an <img>'s alt is not part of .innerText once the image has loaded), so
+				// "PEART" is checked directly against the image's own attribute instead.
+				chromedp.AttributeValue(".app-header h1 img", "alt", &wordmarkAlt, nil, chromedp.ByQuery),
 				chromedp.OuterHTML("main.app-content", &mainHTML, chromedp.ByQuery),
 			); err != nil {
 				t.Fatalf("chromedp.Run: %v", err)
 			}
-			if !strings.Contains(headerText, "PEART") || !strings.Contains(headerText, tt.title) {
-				t.Errorf("header text = %q, want it to contain both %q and %q", headerText, "PEART", tt.title)
+			if wordmarkAlt != "PEART" {
+				t.Errorf("header wordmark alt = %q, want %q", wordmarkAlt, "PEART")
+			}
+			if !strings.Contains(headerText, tt.title) {
+				t.Errorf("header text = %q, want it to contain %q", headerText, tt.title)
 			}
 			if strings.Contains(mainHTML, "<h2>"+tt.title+"</h2>") {
 				t.Errorf("<main> still has its own <h2>%s</h2>, the header condensation must remove the duplicate:\n%s", tt.title, mainHTML)

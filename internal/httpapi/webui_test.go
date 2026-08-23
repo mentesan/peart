@@ -115,6 +115,45 @@ func TestEveryShellPageLinksFavicon(t *testing.T) {
 	}
 }
 
+// TestWordmarkServedWithCorrectContentType is task UI-02's own required proof: the white wordmark
+// web.FS embeds under assets/ (copied from brand/web/, never generated at build time) answers 200
+// with Content-Type image/png -- what every page's own header <img> (shellPages) now points to
+// instead of the literal text "PEART".
+func TestWordmarkServedWithCorrectContentType(t *testing.T) {
+	srv := newWebUITestServer(t)
+
+	resp, err := http.Get(srv.URL + "/assets/peart-wordmark-white.png")
+	if err != nil {
+		t.Fatalf("GET /assets/peart-wordmark-white.png: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "image/png") {
+		t.Errorf("Content-Type = %q, want prefix %q", ct, "image/png")
+	}
+}
+
+// TestEveryShellPageHeaderShowsWordmark is the guard task UI-02 asks for: every embedded page's own
+// header must show the white wordmark image, alt="PEART" for the accessible name the <h1> used to
+// carry as plain text, the same "cannot silently drift" spirit TestEveryShellPageLinksFavicon
+// already gives the favicon <link> tags.
+func TestEveryShellPageHeaderShowsWordmark(t *testing.T) {
+	const wantImg = `<img src="/assets/peart-wordmark-white.png" alt="PEART">`
+	for _, name := range shellPages {
+		t.Run(name, func(t *testing.T) {
+			raw, err := web.FS.ReadFile(name)
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			if !strings.Contains(string(raw), wantImg) {
+				t.Errorf("%s does not contain %s", name, wantImg)
+			}
+		})
+	}
+}
+
 // TestLocaleCatalogsServedFromRealFS is task 9.5's own proof for this surface: /locales/en.json
 // answers with the real, embedded locales.FS content, not a placeholder.
 func TestLocaleCatalogsServedFromRealFS(t *testing.T) {

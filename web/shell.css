@@ -33,6 +33,19 @@ body {
   font-weight: 600;
 }
 
+/* The header's own h1 (task UI-02) wraps the white wordmark image, not "PEART" as text, but stays
+ * an <h1> for the same reason it always did: the accessible name comes from the image's own
+ * alt="PEART", never a visual difference of opinion with the DOM. height is fixed and less than
+ * the header's own line-height at --font-size-lg (1.125rem * 1.5 = 1.6875rem) so replacing the
+ * text with an image never grows .app-header's own height, the exact regression task 14.6/17.6's
+ * condensed header exists to keep from happening again.
+ */
+.app-header h1 img {
+  display: block;
+  height: 1.5rem;
+  width: auto;
+}
+
 /* The current screen's own title (task 14.6), read together with h1 as "PEART -- Findings", the
  * same pairing every page's own <title> tag already uses. Condensed onto the header's one row
  * instead of a second <h2> inside <main>, which used to cost a full line of vertical space before
