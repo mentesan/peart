@@ -323,6 +323,93 @@ func (s *Store) CompleteEnrollment(ctx context.Context, userID, tokenHash, passw
 	return nil
 }
 
+// ConsumeRecoveryCode looks up userID's own recovery codes and marks the first unused one that
+// matches presented as used -- docs/security.md section 3.2's own "invalidados no uso," task C-05.
+// The matching itself is auth.ConsumeRecoveryCode's own job (constant-time comparison against every
+// unused code, never skipped early once a match is found): this method only loads the rows, calls
+// it, and performs the single write the match decided on. It needs no master identity -- a recovery
+// code is hashed, independent of the TOTP secret's own encryption (task C-02).
+//
+// The write is a conditional UPDATE, `WHERE id = ? AND used_at IS NULL`, checked for exactly one row
+// affected, not a blind write of what auth.ConsumeRecoveryCode already decided in memory: two
+// concurrent requests presenting the identical code both pass that in-memory match, but only the
+// UPDATE that actually runs first still finds used_at NULL at execution time -- internal/store/db.go's
+// own _txlock=immediate plus busy_timeout serialises the two writers, so the second one's UPDATE sees
+// the row the first already claimed and affects zero rows. This method reports that the same way it
+// reports a wrong code: false, no error, nothing written. That is what makes a recovery code
+// single-use under real concurrency, not merely under the ordinary case of one request at a time.
+//
+// A false return means no code was consumed -- wrong code, already-used code, or lost the race above
+// -- and the caller (internal/httpapi's own CompleteTOTP) folds all three into the same generic
+// "invalid code" outcome a wrong TOTP code already produces, so a caller probing this path learns
+// nothing about which of the three happened.
+func (s *Store) ConsumeRecoveryCode(ctx context.Context, userID, presented string, now time.Time) (consumed bool, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT id, code_hash, used_at FROM recovery_code WHERE user_id = ?`, userID)
+		if err != nil {
+			return fmt.Errorf("list recovery_code: %w", err)
+		}
+		var codes []auth.RecoveryCode
+		for rows.Next() {
+			var c auth.RecoveryCode
+			var usedAt sql.NullString
+			if err := rows.Scan(&c.ID, &c.CodeHash, &usedAt); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("scan recovery_code: %w", err)
+			}
+			if usedAt.Valid {
+				t, err := time.Parse(time.RFC3339, usedAt.String)
+				if err != nil {
+					_ = rows.Close()
+					return fmt.Errorf("parse recovery_code.used_at: %w", err)
+				}
+				c.UsedAt = &t
+			}
+			codes = append(codes, c)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("list recovery_code: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return fmt.Errorf("list recovery_code: %w", err)
+		}
+
+		updated, ok := auth.ConsumeRecoveryCode(codes, presented, now)
+		if !ok {
+			return nil
+		}
+
+		// The matched entry is whichever index flipped from unused to used just now -- not simply
+		// "the first entry with UsedAt set" in updated, which would find an already-used code from a
+		// previous login instead of the one auth.ConsumeRecoveryCode just matched, the moment more
+		// than one code in the batch has ever been redeemed.
+		var matchedID string
+		for i := range codes {
+			if codes[i].UsedAt == nil && updated[i].UsedAt != nil {
+				matchedID = codes[i].ID
+				break
+			}
+		}
+
+		res, err := tx.ExecContext(ctx, `UPDATE recovery_code SET used_at = ? WHERE id = ? AND used_at IS NULL`,
+			formatTime(now), matchedID,
+		)
+		if err != nil {
+			return fmt.Errorf("mark recovery_code used: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("mark recovery_code used: %w", err)
+		}
+		consumed = n == 1
+		return nil
+	})
+	if err != nil {
+		return false, fmt.Errorf("store: consume recovery code for account %s: %w", userID, err)
+	}
+	return consumed, nil
+}
+
 // ListAccounts implements auth.AccountStore.
 func (s *Store) ListAccounts(ctx context.Context) (accounts []auth.Account, err error) {
 	// created_at has only second precision (formatTime uses time.RFC3339), so two accounts created

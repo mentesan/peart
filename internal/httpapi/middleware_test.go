@@ -417,7 +417,7 @@ func TestSessionActorAttachesActorForAValidSessionCookie(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 	code := auth.GenerateTOTP(secret, now)
-	result, err := authSvc.CompleteTOTP(t.Context(), login.ChallengeID, code, "127.0.0.1", "test", now)
+	result, err := authSvc.CompleteTOTP(t.Context(), login.ChallengeID, code, "", "127.0.0.1", "test", now)
 	if err != nil {
 		t.Fatalf("CompleteTOTP: %v", err)
 	}

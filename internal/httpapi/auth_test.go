@@ -148,6 +148,48 @@ func mustCreateActiveInternalAccount(
 	return id, secret
 }
 
+// mustCreateActiveInternalAccountWithRecoveryCode is mustCreateActiveInternalAccount's own sibling
+// for task C-05's recovery-code tests: the same fully enrolled account, plus exactly one real
+// recovery code -- generated and hashed through the same auth package functions the real enrollment
+// path uses, not a literal placeholder, so a test can present the plaintext code back and have it
+// genuinely match.
+func mustCreateActiveInternalAccountWithRecoveryCode(
+	t *testing.T, st *store.Store, email, displayName string, role domain.UserRole, password string,
+) (userID string, totpSecret []byte, recoveryCode string) {
+	t.Helper()
+	ctx := context.Background()
+
+	id, err := st.CreateInternalAccount(
+		ctx, email, displayName, role, "placeholder-hash", "enroll-"+email, time.Now().Add(time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("CreateInternalAccount: %v", err)
+	}
+
+	passwordHash, err := auth.HashPassword(password, auth.DefaultPasswordParams)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		t.Fatalf("GenerateTOTPSecret: %v", err)
+	}
+	encSecret, err := crypto.EncryptForMaster(secret, testMasterIdentity())
+	if err != nil {
+		t.Fatalf("EncryptForMaster: %v", err)
+	}
+	rc, err := auth.GenerateRecoveryCode()
+	if err != nil {
+		t.Fatalf("GenerateRecoveryCode: %v", err)
+	}
+	if err := st.CompleteEnrollment(
+		ctx, id, "enroll-"+email, passwordHash, encSecret, []string{auth.HashRecoveryCode(rc)},
+	); err != nil {
+		t.Fatalf("CompleteEnrollment: %v", err)
+	}
+	return id, secret, rc
+}
+
 func newTestAuthService(st *store.Store) *AuthService {
 	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
 	if err != nil {
@@ -244,7 +286,7 @@ func TestAuthServiceCompleteTOTPEstablishesSession(t *testing.T) {
 	}
 
 	code := auth.GenerateTOTP(secret, now)
-	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "127.0.0.1", "test", now)
+	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "", "127.0.0.1", "test", now)
 	if err != nil {
 		t.Fatalf("CompleteTOTP: %v", err)
 	}
@@ -282,7 +324,7 @@ func TestInternalAccountTOTPSecretIsEncryptedAtRestAndLoginStillWorks(t *testing
 		t.Fatalf("Login: %v", err)
 	}
 	code := auth.GenerateTOTP(secret, now)
-	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "127.0.0.1", "test", now)
+	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "", "127.0.0.1", "test", now)
 	if err != nil {
 		t.Fatalf("CompleteTOTP: %v", err)
 	}
@@ -323,7 +365,7 @@ func TestCompleteTOTPRejectsSecretEncryptedForADifferentMasterIdentity(t *testin
 		t.Fatalf("Login: %v", err)
 	}
 	code := auth.GenerateTOTP(secret, now)
-	_, err = svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "127.0.0.1", "test", now)
+	_, err = svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "", "127.0.0.1", "test", now)
 	if !errors.Is(err, ErrInvalidChallenge) {
 		t.Fatalf("CompleteTOTP with a mismatched master identity: err = %v, want ErrInvalidChallenge", err)
 	}
@@ -339,9 +381,89 @@ func TestAuthServiceCompleteTOTPWrongCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	_, totpErr := svc.CompleteTOTP(context.Background(), login.ChallengeID, "000000", "127.0.0.1", "test", now)
+	_, totpErr := svc.CompleteTOTP(context.Background(), login.ChallengeID, "000000", "", "127.0.0.1", "test", now)
 	if !errors.Is(totpErr, ErrInvalidChallenge) {
 		t.Fatalf("err = %v, want ErrInvalidChallenge", totpErr)
+	}
+}
+
+// TestCompleteTOTPWithValidRecoveryCodeEstablishesSession is task C-05's own required proof #1:
+// presenting a real, unused recovery code at POST /auth/totp -- recoveryCode instead of code --
+// establishes a session exactly the way a correct TOTP code does. api/openapi.yaml declared this
+// field since task 9.9; this is the first test that ever exercised it actually working.
+func TestCompleteTOTPWithValidRecoveryCodeEstablishesSession(t *testing.T) {
+	st := newTestStore(t)
+	userID, _, recoveryCode := mustCreateActiveInternalAccountWithRecoveryCode(
+		t, st, "grace@example.com", "Grace", domain.UserRolePentester, testPassword,
+	)
+	svc := newTestAuthService(st)
+	now := time.Now()
+
+	login, err := svc.Login(context.Background(), "grace@example.com", testPassword, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, "", recoveryCode, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("CompleteTOTP with a valid recovery code: %v", err)
+	}
+	if result.Cookie == nil {
+		t.Fatal("CompleteTOTP with a valid recovery code: no cookie set")
+	}
+	if result.Actor.UserID != userID {
+		t.Errorf("Actor.UserID = %q, want %q", result.Actor.UserID, userID)
+	}
+}
+
+// TestCompleteTOTPWithRecoveryCodeIsSingleUse is task C-05's own required proof: the code that just
+// established a session cannot establish a second one. A second /auth/totp attempt with the
+// identical recovery code -- a fresh challenge, since the first one was already redeemed by
+// establishSession -- must fail with the same generic ErrInvalidChallenge a wrong code gives.
+func TestCompleteTOTPWithRecoveryCodeIsSingleUse(t *testing.T) {
+	st := newTestStore(t)
+	_, _, recoveryCode := mustCreateActiveInternalAccountWithRecoveryCode(
+		t, st, "heidi@example.com", "Heidi", domain.UserRolePentester, testPassword,
+	)
+	svc := newTestAuthService(st)
+	now := time.Now()
+
+	login1, err := svc.Login(context.Background(), "heidi@example.com", testPassword, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("first Login: %v", err)
+	}
+	if _, err := svc.CompleteTOTP(context.Background(), login1.ChallengeID, "", recoveryCode, "127.0.0.1", "test", now); err != nil {
+		t.Fatalf("first CompleteTOTP with the recovery code: %v", err)
+	}
+
+	login2, err := svc.Login(context.Background(), "heidi@example.com", testPassword, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("second Login: %v", err)
+	}
+	_, err = svc.CompleteTOTP(context.Background(), login2.ChallengeID, "", recoveryCode, "127.0.0.1", "test", now)
+	if !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("second CompleteTOTP with the already-used recovery code: err = %v, want ErrInvalidChallenge", err)
+	}
+}
+
+// TestCompleteTOTPWithWrongRecoveryCodeFailsGeneric is task C-05's own required proof: a recovery
+// code that was never issued fails with the same ErrInvalidChallenge a wrong TOTP code or an
+// already-used recovery code gives -- no third, more specific outcome that would tell a caller
+// probing this endpoint which of the three happened.
+func TestCompleteTOTPWithWrongRecoveryCodeFailsGeneric(t *testing.T) {
+	st := newTestStore(t)
+	mustCreateActiveInternalAccountWithRecoveryCode(
+		t, st, "ivan@example.com", "Ivan", domain.UserRolePentester, testPassword,
+	)
+	svc := newTestAuthService(st)
+	now := time.Now()
+
+	login, err := svc.Login(context.Background(), "ivan@example.com", testPassword, "127.0.0.1", "test", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	_, err = svc.CompleteTOTP(context.Background(), login.ChallengeID, "", "NOTAREALCODE-NEVERISSUED", "127.0.0.1", "test", now)
+	if !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("err = %v, want ErrInvalidChallenge", err)
 	}
 }
 
@@ -359,7 +481,7 @@ func TestAuthServiceCompleteTOTPExpiredChallenge(t *testing.T) {
 	}
 	later := now.Add(ChallengeTTL + time.Second)
 	code := auth.GenerateTOTP(secret, later)
-	_, totpErr := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "127.0.0.1", "test", later)
+	_, totpErr := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "", "127.0.0.1", "test", later)
 	if !errors.Is(totpErr, ErrInvalidChallenge) {
 		t.Fatalf("err = %v, want ErrInvalidChallenge", totpErr)
 	}
@@ -378,7 +500,7 @@ func TestAuthServiceAuthenticateResolvesActorFromARealSession(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 	code := auth.GenerateTOTP(secret, now)
-	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "127.0.0.1", "test", now)
+	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "", "127.0.0.1", "test", now)
 	if err != nil {
 		t.Fatalf("CompleteTOTP: %v", err)
 	}
@@ -421,7 +543,7 @@ func TestAuthServiceLogoutIsIdempotent(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 	code := auth.GenerateTOTP(secret, now)
-	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "127.0.0.1", "test", now)
+	result, err := svc.CompleteTOTP(context.Background(), login.ChallengeID, code, "", "127.0.0.1", "test", now)
 	if err != nil {
 		t.Fatalf("CompleteTOTP: %v", err)
 	}
@@ -1319,6 +1441,80 @@ func TestFullInviteEnrollmentFlowOverHTTP(t *testing.T) {
 	}
 	if !cred.IsActive || !cred.TOTPEnabled {
 		t.Errorf("IsActive = %v, TOTPEnabled = %v, want both true after enrollment", cred.IsActive, cred.TOTPEnabled)
+	}
+}
+
+// TestEnrollThenLoginWithRecoveryCodeOverHTTP is task C-05's own end-to-end proof, the shape the
+// task itself names: enroll for real over HTTP (the same steps
+// TestFullInviteEnrollmentFlowOverHTTP already takes), take one of the real recovery codes that
+// enrollment actually returns, log out, and log back in presenting that code at POST /auth/totp
+// instead of a TOTP code -- the full real path, no shortcut through AuthService directly.
+func TestEnrollThenLoginWithRecoveryCodeOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	_, rawToken := mustCreateInactiveInternalAccount(t, st, "judy@example.com", "Judy", domain.UserRolePentester)
+	authSvc := newTestAuthService(st)
+	mux := newAuthTestMux(t, st, authSvc)
+
+	beginBody, _ := json.Marshal(beginEnrollmentRequest{Token: rawToken})
+	req := httptest.NewRequest(http.MethodPost, "/auth/enroll", bytes.NewReader(beginBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /auth/enroll status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var begin beginEnrollmentResponse
+	if err := json.NewDecoder(rec.Body).Decode(&begin); err != nil {
+		t.Fatalf("decode begin response: %v", err)
+	}
+
+	secret := mustParseTOTPSecret(t, begin.ProvisioningURI)
+	code := auth.GenerateTOTP(secret, time.Now())
+	confirmBody, _ := json.Marshal(confirmEnrollmentRequest{
+		Token: rawToken, PendingToken: begin.PendingToken, Code: code, Password: testPassword,
+	})
+	req = httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", bytes.NewReader(confirmBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /auth/enroll/confirm status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var confirm confirmEnrollmentResponse
+	if err := json.NewDecoder(rec.Body).Decode(&confirm); err != nil {
+		t.Fatalf("decode confirm response: %v", err)
+	}
+	if len(confirm.RecoveryCodes) == 0 {
+		t.Fatal("enrollment returned no recovery codes to test against")
+	}
+	recoveryCode := confirm.RecoveryCodes[0]
+
+	loginBody, _ := json.Marshal(loginRequest{Email: "judy@example.com", Password: testPassword})
+	req = httptest.NewRequest(http.MethodPost, "/auth/login", bytes.NewReader(loginBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /auth/login status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	var login loginResponse
+	if err := json.NewDecoder(rec.Body).Decode(&login); err != nil {
+		t.Fatalf("decode login response: %v", err)
+	}
+	if !login.TOTPRequired || login.ChallengeID == "" {
+		t.Fatalf("login = %+v, want totp_required=true with a challenge_id", login)
+	}
+
+	totpBody, _ := json.Marshal(totpRequest{ChallengeID: login.ChallengeID, RecoveryCode: recoveryCode})
+	req = httptest.NewRequest(http.MethodPost, "/auth/totp", bytes.NewReader(totpBody))
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /auth/totp with recovery_code status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if len(rec.Result().Cookies()) == 0 {
+		t.Error("POST /auth/totp with recovery_code did not set a session cookie")
 	}
 }
 

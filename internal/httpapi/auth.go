@@ -42,6 +42,7 @@ type InternalSessionStore interface {
 	RecordAuditEvent(ctx context.Context, in store.AuditEventInput) (store.AuditEvent, error)
 	SetPassword(ctx context.Context, userID, passwordHash, actorUserID string) error
 	SetAccountLocale(ctx context.Context, userID, locale string) error
+	ConsumeRecoveryCode(ctx context.Context, userID, presented string, now time.Time) (bool, error)
 
 	// HasAdminAccount, CreateInactiveAdmin and ActivateAdminWithTOTP are auth.AdminAccountStore's
 	// exact method set, declared again here rather than embedded so a value of type
@@ -263,19 +264,22 @@ func (a *AuthService) Login(
 	return a.establishSession(ctx, cred, ip, userAgent, now)
 }
 
-// CompleteTOTP verifies challengeID and code -- POST /auth/totp -- and returns a session Cookie.
-// Every failure -- an expired or forged challenge, an account that stopped being usable between the
-// two steps, a wrong code -- returns the same ErrInvalidChallenge: a caller probing this endpoint
-// against a stolen challenge_id learns nothing about which part was wrong, the same reasoning
-// ChallengeSigner's own doc comment gives for challenge_id itself.
+// CompleteTOTP verifies challengeID and either code or recoveryCode -- POST /auth/totp -- and
+// returns a session Cookie. Every failure -- an expired or forged challenge, an account that stopped
+// being usable between the two steps, a wrong TOTP code, a wrong or already-used recovery code --
+// returns the same ErrInvalidChallenge: a caller probing this endpoint, whether against a stolen
+// challenge_id or by guessing recovery codes, learns nothing about which part was wrong or which of
+// the two paths it took, the same reasoning ChallengeSigner's own doc comment gives for
+// challenge_id itself. The rate limiter RegisterAuthRoutes already wires onto this route covers both
+// paths equally, since neither has a route of its own.
 //
-// Recovery codes are deliberately not accepted here: api/openapi.yaml's own schema allows one, but
-// consuming one requires reading and rewriting recovery_code rows this package has no store method
-// for yet (only the enrollment-time insert exists, internal/store/account.go's own
-// CompleteEnrollment). Left as a known gap for whoever adds that store support, not silently
-// dropped: task 9.9's own scope is login, TOTP and session.
+// recoveryCode, when non-empty, is checked instead of code: api/openapi.yaml's own recovery_code
+// field, declared on this route since task 9.9 first wrote the contract but never wired in until
+// task C-05. internal/store's own ConsumeRecoveryCode is what actually marks the code used --
+// single-use even under concurrent presentation of the identical code -- this method only decides
+// which of the two paths a request takes and folds either one's failure into the same outcome.
 func (a *AuthService) CompleteTOTP(
-	ctx context.Context, challengeID, code, ip, userAgent string, now time.Time,
+	ctx context.Context, challengeID, code, recoveryCode, ip, userAgent string, now time.Time,
 ) (LoginResult, error) {
 	email, err := a.signer.Verify(challengeID, now)
 	if err != nil {
@@ -285,6 +289,22 @@ func (a *AuthService) CompleteTOTP(
 	cred, err := a.store.GetInternalCredential(ctx, email)
 	if err != nil || !cred.IsActive || !cred.TOTPEnabled {
 		return LoginResult{}, ErrInvalidChallenge
+	}
+
+	if recoveryCode != "" {
+		consumed, err := a.store.ConsumeRecoveryCode(ctx, cred.UserID, recoveryCode, now)
+		if err != nil {
+			return LoginResult{}, fmt.Errorf("httpapi: complete totp: %w", err)
+		}
+		if !consumed {
+			a.audit(ctx, store.AuditEventInput{
+				Surface: store.AuditSurfaceInternal, ActorKind: store.AuditActorInternal,
+				Action: "internal.login_recovery_code", SubjectType: "user_account", SubjectID: cred.UserID,
+				Result: store.AuditResultDenied, IP: ip, UserAgent: userAgent,
+			})
+			return LoginResult{}, ErrInvalidChallenge
+		}
+		return a.establishSession(ctx, cred, ip, userAgent, now)
 	}
 
 	// TOTPSecretEnc is ciphertext, encrypted against the installation master identity when this
@@ -754,12 +774,15 @@ func loginHandler(authSvc *AuthService) http.HandlerFunc {
 }
 
 type totpRequest struct {
-	ChallengeID string `json:"challenge_id"`
-	Code        string `json:"code"`
+	ChallengeID  string `json:"challenge_id"`
+	Code         string `json:"code"`
+	RecoveryCode string `json:"recovery_code"`
 }
 
 // totpHandler is POST /auth/totp: on success it answers with the full Session, unlike /auth/login,
 // since this is the step that actually establishes the session for a mandatory-TOTP account.
+// recovery_code, api/openapi.yaml's own field, is accepted here alongside code -- AuthService.
+// CompleteTOTP is what actually decides which of the two the request took (task C-05).
 func totpHandler(authSvc *AuthService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body totpRequest
@@ -768,7 +791,9 @@ func totpHandler(authSvc *AuthService) http.HandlerFunc {
 			return
 		}
 
-		result, err := authSvc.CompleteTOTP(r.Context(), body.ChallengeID, body.Code, clientIP(r), r.UserAgent(), time.Now())
+		result, err := authSvc.CompleteTOTP(
+			r.Context(), body.ChallengeID, body.Code, body.RecoveryCode, clientIP(r), r.UserAgent(), time.Now(),
+		)
 		if err != nil {
 			if errors.Is(err, ErrInvalidChallenge) {
 				WriteProblem(w, Unauthorized("invalid or expired challenge"))
