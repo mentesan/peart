@@ -48,7 +48,7 @@ Rode você mesmo: `go test ./... -run '<NomeDoTeste>' -v`.
 | Cookie de sessão com nome e `Path` distintos por superfície | `TestCookieNameAndPathDifferPerSurface` (internal/auth/session_test.go) | O cookie da superfície interna e o do portal têm nome e caminho diferentes, construídos a partir do mesmo helper. |
 | Cookie do portal nunca é enviado à aplicação interna | `TestPortalCookieNotSentToInternalPathThroughRealCookieJar` (internal/auth/session_test.go) | Usando um `http.CookieJar` real (não uma leitura manual de atributo), o cookie do portal não é anexado a uma requisição contra o caminho da superfície interna. |
 | Cookie de CSRF também tem nome e caminho distintos por superfície | `TestCSRFCookieNameDiffersFromInternalSurface`, `TestCSRFCookiePathIsRootNotPortal` (internal/portal/middleware_test.go) | O cookie de CSRF do portal usa um nome próprio e `Path=/`, nunca o caminho da superfície interna. |
-| `peart-portal` não importa `internal/httpapi` | Verificação: pendente (comando, não teste) | `go list -deps ./internal/portal/...` não retorna `internal/httpapi` hoje (conferido ao escrever este documento), mas nenhum teste ou regra de lint trava essa propriedade automaticamente — uma dependência nova introduzida por engano não seria pega pelo CI. |
+| `peart-portal` não importa `internal/httpapi`, nem transitivamente (task C-04) | `TestPortalBinaryNeverLinksInternalHTTPAPI` (internal/portal/import_isolation_test.go) | O fecho transitivo de dependências de `cmd/peart-portal` (`go list -deps`, chamado pelo próprio teste) nunca inclui `internal/httpapi`; uma edição futura que introduza o import, direto ou indireto, quebra o CI em vez de só violar a política em silêncio. Comprovado ao escrever este teste: um import temporário de `internal/httpapi` em `internal/portal/auth.go` fez o teste falhar, revertido depois. |
 | Nenhuma rota registrada nos dois roteadores | `TestRouterBuildFailsOnRouteWithoutAuthorization` (internal/httpapi/router_test.go e internal/portal/router_test.go) | Prova a negação por padrão (linha abaixo), não a disjunção de rotas entre os dois roteadores diretamente; não há teste dedicado a "nenhum padrão de rota aparece nos dois". |
 
 ### 3.2 Autenticação
@@ -244,26 +244,26 @@ Sem tabela: a seção 13 é uma lista de limitações declaradas, não de propri
 
 ## Lacunas conhecidas
 
-Esta é a divergência mais material que resta ao ler `docs/security.md` linha a linha contra o
-código real. Não é nova neste documento — já está sinalizada no próprio código-fonte — mas estava
-invisível para quem só lê a política.
+**Nenhuma lacuna estrutural conhecida entre política e código nesta data (2026-08-23).**
 
-Três lacunas que este documento listava aqui foram fechadas desde a última revisão. Backup nunca
-cifrado (task C-01, 2026-08-22): `Backup` agora recusa rodar sem uma identidade mestra e cifra o
-artefato inteiro com `age`, provado por `TestBackupRequiresMasterIdentity` e
-`TestBackupArtifactIsEncryptedNotPlainGzip` (seção 8 acima); `docs/adr/0016` registra o fechamento.
-Segredo TOTP de conta interna gravado em claro (task C-02, 2026-08-22): agora cifrado com a
-identidade mestra, provado pelos testes já citados na seção 3.2 acima; `docs/adr/0009` registra a
-assimetria (interna cifrada, portal em claro por desenho) como decisão consciente, não pendência.
-Renditions e relatórios gerados descritos como cifrados quando não são (task C-03, 2026-08-22):
-`docs/security.md` seções 7.1 e 13 e `docs/adr/0008` foram corrigidos para descrever o texto claro
-como o design real, pela mesma razão arquitetural do TOTP — o portal os serve diretamente e nunca
-detém a identidade mestra — provado pelos testes já citados na seção 7 acima.
+As quatro lacunas que este documento chegou a listar aqui, em revisões anteriores, foram todas
+fechadas. Backup nunca cifrado (task C-01, 2026-08-22): `Backup` agora recusa rodar sem uma
+identidade mestra e cifra o artefato inteiro com `age`, provado por
+`TestBackupRequiresMasterIdentity` e `TestBackupArtifactIsEncryptedNotPlainGzip` (seção 8 acima);
+`docs/adr/0016` registra o fechamento. Segredo TOTP de conta interna gravado em claro (task C-02,
+2026-08-22): agora cifrado com a identidade mestra, provado pelos testes já citados na seção 3.2
+acima; `docs/adr/0009` registra a assimetria (interna cifrada, portal em claro por desenho) como
+decisão consciente, não pendência. Renditions e relatórios gerados descritos como cifrados quando
+não são (task C-03, 2026-08-22): `docs/security.md` seções 7.1 e 13 e `docs/adr/0008` foram
+corrigidos para descrever o texto claro como o design real, pela mesma razão arquitetural do
+TOTP — o portal os serve diretamente e nunca detém a identidade mestra — provado pelos testes já
+citados na seção 7 acima. Nenhuma barreira automatizada contra `internal/portal` importar
+`internal/httpapi` (task C-04, 2026-08-23): `TestPortalBinaryNeverLinksInternalHTTPAPI` agora
+verifica o fecho transitivo de dependências do binário do portal a cada `go test`, citada na
+seção 3.1 acima.
 
-1. **Nenhuma barreira automatizada impede `internal/portal` de importar `internal/httpapi`.** É
-   verdade hoje (`go list -deps ./internal/portal/...` não retorna o pacote), mas nada no CI trava
-   essa propriedade caso uma dependência futura a viole por engano.
-
-Esta lacuna não torna a política falsa — torna-a, neste ponto, uma aspiração ainda não fechada pelo
-código. É exatamente o tipo de coisa que este documento existe para deixar visível em vez de
-escondida atrás de "o comentário do código já disse isso em algum lugar".
+Isto não é uma alegação de que o sistema é seguro ou auditado — apenas de que, nesta data, toda
+divergência conhecida entre o texto de `docs/security.md` e o comportamento real do código foi
+reconciliada, de um lado ou de outro: ou o código foi corrigido para cumprir a política, ou a
+política foi corrigida para descrever o código honestamente. Uma leitura nova, seção por seção,
+pode sempre encontrar a próxima; é exatamente para isso que este documento existe.
