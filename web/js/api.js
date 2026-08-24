@@ -1265,6 +1265,17 @@ export function updateEngagement(engagementId, input) {
 }
 
 /**
+ * Copies engagementId's own shell -- config, narrative, source IPs, frameworks, assets, coverage
+ * plan and members -- into a brand new engagement (task CLONE-A1). No finding, evidence, report or
+ * other history comes along. body.title, when given, overrides the source's own title; omitted or
+ * absent keeps it unchanged.
+ * @param {string} engagementId @param {{title?: string}} [body] @returns {Promise<Engagement>}
+ */
+export function cloneEngagement(engagementId, body) {
+  return request("POST", `/engagements/${seg(engagementId)}/clone`, body ? { body } : {});
+}
+
+/**
  * Irreversible: removes the whole content tree, deletes files on disk and destroys the engagement
  * data key. Requires the admin role and confirmCode to match the engagement code exactly.
  * @param {string} engagementId @param {string} confirmCode @returns {Promise<void>}

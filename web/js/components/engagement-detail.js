@@ -115,6 +115,9 @@ export class PeartEngagementDetail extends BaseElement {
     _positionError: { state: true },
     _narrativeFieldValues: { state: true },
     _installationDefaults: { state: true },
+    _isAdmin: { state: true },
+    _cloning: { state: true },
+    _cloneError: { state: true },
   };
 
   constructor() {
@@ -149,6 +152,9 @@ export class PeartEngagementDetail extends BaseElement {
     this._narrativeFieldValues = {};
     /** @type {import("../api.js").InstallationSettings | null} */
     this._installationDefaults = null;
+    this._isAdmin = false;
+    this._cloning = false;
+    this._cloneError = "";
     this._engagementId = new URLSearchParams(window.location.search).get("id") ?? "";
   }
 
@@ -161,6 +167,21 @@ export class PeartEngagementDetail extends BaseElement {
     await this._load();
     this._loadAssets();
     this._loadInstallationDefaults();
+    this._loadSession();
+  }
+
+  // Editar and Duplicar are both admin-only (PATCH /engagements and POST .../clone are both
+  // AdminOnly() -- task CLONE-A2 closes the pre-existing gap where a pentester saw "Editar" and got
+  // a 403 on click). Mirrors PeartEngagementPanel's own connectedCallback: not fatal on failure, the
+  // same "no session at all just means the buttons stay hidden" reasoning that element already uses,
+  // since PeartHeaderIdentity's own guard is what actually redirects an unauthenticated request.
+  async _loadSession() {
+    try {
+      const session = await api.getSession();
+      this._isAdmin = session.role === "admin";
+    } catch {
+      this._isAdmin = false;
+    }
   }
 
   // Not fatal on failure: a pentester who cannot read installation-settings (there is no such
@@ -457,16 +478,43 @@ export class PeartEngagementDetail extends BaseElement {
         : ""}
       ${e.scope_text ? html`<p><strong>${this.t("field.scopeText")}:</strong> ${e.scope_text}</p>` : ""}
       ${e.methodology_text ? html`<p><strong>${this.t("field.methodologyText")}:</strong> ${e.methodology_text}</p>` : ""}
-      <button class="peart-button peart-button--primary" type="button" @click=${this._startEditing}>
-        ${this.t("common.edit")}
-      </button>
-      ·
+      ${this.formError(this._cloneError)}
+      ${this._isAdmin
+        ? html`
+            <button class="peart-button peart-button--primary" type="button" @click=${this._startEditing}>
+              ${this.t("common.edit")}
+            </button>
+            <button
+              class="peart-button peart-button--secondary" type="button"
+              ?disabled=${this._cloning}
+              @click=${this._cloneEngagement}
+            >
+              ${this._cloning ? this.t("engagementEdit.cloning") : this.t("engagementEdit.cloneButton")}
+            </button>
+            ·
+          `
+        : ""}
       <a href="/findings.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("common.findings")}</a>
       ·
       <a href="/coverage.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("panel.coverageLink")}</a>
       ·
       <a href="/reports.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("common.reports")}</a>
     `;
+  }
+
+  // No finally resetting _cloning on success: a successful clone navigates away immediately, the
+  // task's own required behavior ("no sucesso, navega para /engagement.html?id=<novo id>"), so there
+  // is no later render where a re-enabled button would ever matter.
+  async _cloneEngagement() {
+    this._cloneError = "";
+    this._cloning = true;
+    try {
+      const clone = await api.cloneEngagement(this._engagementId);
+      window.location.href = `/engagement.html?id=${encodeURIComponent(clone.id)}`;
+    } catch (err) {
+      this._cloneError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this._cloning = false;
+    }
   }
 
   // Seeds _narrativeFieldValues from the engagement's own last-saved narrative content every time

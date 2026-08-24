@@ -159,6 +159,8 @@
   "engagementEdit.assetsHeading": "Assets",
   "engagementEdit.assetsLoadError": "Could not load assets.",
   "engagementEdit.assetsLoading": "Loading assets...",
+  "engagementEdit.cloneButton": "Duplicate",
+  "engagementEdit.cloning": "Duplicating...",
   "engagementEdit.createAssetButton": "Create asset",
   "engagementEdit.deleteAssetBlockedByPublished": "This asset has published findings and cannot be deleted:",
   "engagementEdit.deleteAssetConfirm": "Remove this asset? This cannot be undone.",
