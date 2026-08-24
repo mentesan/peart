@@ -1,0 +1,153 @@
+package webtest
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// clickClosestFormSubmit clicks the submit button of the <form> that contains fieldSelector.
+// PeartEngagementDetail's own narrative-edit form and its create-asset form (engagement-detail.js)
+// share the exact same class list on both <form> and <button>, so nothing about either element's own
+// attributes can tell them apart -- only which fields live inside which form can, which
+// closest("form") reads directly instead of leaning on document order between two near-identical
+// forms.
+func clickClosestFormSubmit(fieldSelector string) chromedp.Action {
+	return chromedp.Evaluate(fmt.Sprintf(`(() => {
+		const form = document.querySelector(%q).closest("form");
+		const button = form.querySelector('button[type="submit"]');
+		button.click();
+	})()`, fieldSelector), nil)
+}
+
+// TestEngagementDetailNarrativeInheritOverrideOverBrowser is task 2c's own end-to-end proof: with an
+// installation default set and the engagement's own field empty, the "inheriting" indicator shows
+// (plus the default's own text in the collapsed preview); typing switches it to "overriding"; the
+// revert control empties the field client-side; and saving persists exactly what task 2a's own
+// two-state model expects either way -- ” inherits, real text overrides -- confirmed by a real page
+// reload after each save, not only the page's own in-memory state.
+func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	const defaultText = "This document is confidential and intended solely for the client."
+	if _, err := app.Store.SetReportNarrativeDefaults(context.Background(), store.ReportNarrativeDefaultsInput{
+		ConfidentialityText: defaultText,
+	}); err != nil {
+		t.Fatalf("SetReportNarrativeDefaults: %v", err)
+	}
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const fieldSel = `#narrative-confidentiality-text`
+	const hintSel = `#narrative-confidentiality-text-hint`
+	// The Edit button (task 2c's own _startEditing, PeartEngagementDetail's own summary view) is the
+	// first .peart-button--primary in document order -- "Create asset" further down is also one, but
+	// document order is what chromedp.Click's own querySelector-based ByQuery resolves to.
+	const editButtonSel = `button.peart-button--primary`
+
+	var hintAfterOpen string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
+		chromedp.Click(editButtonSel, chromedp.ByQuery),
+		chromedp.WaitVisible(fieldSel, chromedp.ByQuery),
+		chromedp.Text(hintSel, &hintAfterOpen, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open edit form): %v", err)
+	}
+	if !strings.Contains(hintAfterOpen, "Inheriting the installation's own default.") {
+		t.Fatalf("hint on open = %q, want it to mention inheriting the default", hintAfterOpen)
+	}
+
+	var previewText string
+	if err := chromedp.Run(ctx,
+		chromedp.Click(hintSel+" summary", chromedp.ByQuery),
+		chromedp.Text(hintSel+" details p", &previewText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open default preview): %v", err)
+	}
+	if previewText != defaultText {
+		t.Errorf("default preview text = %q, want %q", previewText, defaultText)
+	}
+
+	var hintAfterTyping string
+	if err := chromedp.Run(ctx,
+		setInputValue(fieldSel, "Distribution restricted to the named recipients only."),
+		chromedp.Text(hintSel, &hintAfterTyping, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (type override): %v", err)
+	}
+	if !strings.Contains(hintAfterTyping, "Overriding the installation's own default.") {
+		t.Fatalf("hint after typing = %q, want it to mention overriding the default", hintAfterTyping)
+	}
+
+	var fieldValueAfterRevert, hintAfterRevert string
+	if err := chromedp.Run(ctx,
+		chromedp.Click(hintSel+" button.peart-narrative-revert", chromedp.ByQuery),
+		chromedp.Value(fieldSel, &fieldValueAfterRevert, chromedp.ByQuery),
+		chromedp.Text(hintSel, &hintAfterRevert, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (revert to inherit): %v", err)
+	}
+	if fieldValueAfterRevert != "" {
+		t.Errorf("field value after revert = %q, want empty", fieldValueAfterRevert)
+	}
+	if !strings.Contains(hintAfterRevert, "Inheriting the installation's own default.") {
+		t.Fatalf("hint after revert = %q, want it to mention inheriting again", hintAfterRevert)
+	}
+
+	// Save with the field still empty (reverted): task 2a's own contract says this persists '',
+	// which means "inherit," never the installation default's own text baked in.
+	if err := chromedp.Run(ctx,
+		clickClosestFormSubmit(fieldSel),
+		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
+		chromedp.Reload(),
+		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
+		chromedp.Click(editButtonSel, chromedp.ByQuery),
+		chromedp.WaitVisible(fieldSel, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (save empty, reload, reopen): %v", err)
+	}
+	var fieldValueAfterEmptySave string
+	if err := chromedp.Run(ctx, chromedp.Value(fieldSel, &fieldValueAfterEmptySave, chromedp.ByQuery)); err != nil {
+		t.Fatalf("chromedp.Run (read field after empty save): %v", err)
+	}
+	if fieldValueAfterEmptySave != "" {
+		t.Errorf("field value after saving empty = %q, want empty (still inheriting)", fieldValueAfterEmptySave)
+	}
+
+	// Now save a real override and confirm it survives a reload too.
+	const overrideText = "Distribution restricted to the named recipients only."
+	if err := chromedp.Run(ctx,
+		setInputValue(fieldSel, overrideText),
+		clickClosestFormSubmit(fieldSel),
+		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
+		chromedp.Reload(),
+		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
+		chromedp.Click(editButtonSel, chromedp.ByQuery),
+		chromedp.WaitVisible(fieldSel, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (save override, reload, reopen): %v", err)
+	}
+	var fieldValueAfterOverrideSave string
+	if err := chromedp.Run(ctx, chromedp.Value(fieldSel, &fieldValueAfterOverrideSave, chromedp.ByQuery)); err != nil {
+		t.Fatalf("chromedp.Run (read field after override save): %v", err)
+	}
+	if fieldValueAfterOverrideSave != overrideText {
+		t.Errorf("field value after saving an override = %q, want %q", fieldValueAfterOverrideSave, overrideText)
+	}
+
+	watcher.Assert(t)
+}

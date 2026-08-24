@@ -1859,3 +1859,48 @@
   font-weight: 600;
   padding: var(--space-2) 0;
 }
+
+/* Task 2c's own inherit/override indicator, under each of the nine narrative fields
+ * engagement-detail.js's own edit form carries (task 2a/2b's two-state model made explicit). Muted
+ * and small on purpose -- this is metadata about the field above it, not content of its own, the
+ * same discreet treatment .peart-severity-counts-empty already gives an engagement with no finding.
+ */
+.peart-narrative-field-hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+/* Overriding is the one variant that pairs short text with a short button -- safe to lay out as a
+ * single wrapping row. Inheriting pairs the same short text with a <details>, block-level once
+ * open (its own <p> preview beneath the summary): a flex row with that same treatment put "View
+ * default" ahead of the sentence introducing it once the <details> content pushed the row to wrap,
+ * caught in this task's own screenshot check. Plain block flow -- text, then the details below it --
+ * has no such ordering hazard.
+ */
+.peart-narrative-field-hint--overriding {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.peart-narrative-field-hint--none {
+  font-style: italic;
+}
+
+.peart-narrative-revert {
+  font-size: var(--font-size-xs);
+  padding: var(--space-1) var(--space-2);
+}
+
+.peart-narrative-default-preview summary {
+  cursor: pointer;
+  display: inline;
+}
+
+.peart-narrative-default-preview p {
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  white-space: pre-wrap;
+}

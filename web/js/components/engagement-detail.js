@@ -5,6 +5,58 @@ import * as api from "../api.js";
 import { assetKindLabels, engagementStatusLabels, testTypeLabels } from "../labels.js";
 import "./list-state.js";
 
+// The nine report narrative fields task 2a/2b gave a two-state model (empty engagement value ->
+// installation default; non-empty -> overrides it). scope_text/methodology_text are deliberately
+// absent: those two are always per-engagement, with no installation-wide default to inherit from,
+// and stay exactly as they were before task 2c. defaultKey is the matching property
+// api.getInstallationSettings() returns (task 2b); labelKey reuses field.* as-is, per the task's own
+// instruction not to word the same field two different ways depending which screen edits it.
+const NARRATIVE_FIELDS = [
+  {
+    key: "report_opening_title", defaultKey: "default_report_opening_title",
+    labelKey: "field.reportOpeningTitle", id: "report-opening-title", multiline: false,
+  },
+  {
+    key: "report_opening_text", defaultKey: "default_report_opening_text",
+    labelKey: "field.reportOpeningText", id: "report-opening-text", multiline: true,
+  },
+  {
+    key: "confidentiality_text", defaultKey: "default_confidentiality_text",
+    labelKey: "field.confidentialityText", id: "confidentiality-text", multiline: true,
+  },
+  {
+    key: "scope_limitations_text", defaultKey: "default_scope_limitations_text",
+    labelKey: "field.scopeLimitationsText", id: "scope-limitations-text", multiline: true,
+  },
+  {
+    key: "test_type_notes", defaultKey: "default_test_type_notes",
+    labelKey: "field.testTypeNotes", id: "test-type-notes", multiline: true,
+  },
+  {
+    key: "objective_text", defaultKey: "default_objective_text",
+    labelKey: "field.objectiveText", id: "objective-text", multiline: true,
+  },
+  {
+    key: "legal_notes_text", defaultKey: "default_legal_notes_text",
+    labelKey: "field.legalNotesText", id: "legal-notes-text", multiline: true,
+  },
+  {
+    key: "contact_info_text", defaultKey: "default_contact_info_text",
+    labelKey: "field.contactInfoText", id: "contact-info-text", multiline: true,
+  },
+  {
+    key: "conclusion_text", defaultKey: "default_conclusion_text",
+    labelKey: "field.conclusionText", id: "conclusion-text", multiline: true,
+  },
+];
+
+/** @param {string} key */
+function narrativeField(key) {
+  const field = NARRATIVE_FIELDS.find((f) => f.key === key);
+  if (!field) throw new Error(`no narrative field named ${key}`);
+  return field;
+}
+
 /**
  * PeartEngagementDetail is task 12.1's own "o engagement precisa ser editável": GET/PATCH
  * /engagements/{id} and GET/POST/PATCH/DELETE /engagements/{id}/assets/{assetId} have existed,
@@ -26,6 +78,15 @@ import "./list-state.js";
  * (GET/PUT /engagements/{id}/members -- docs/security.md section 3.4's own "quem não é membro não
  * vê o engajamento" has no interface path to grant that membership at all), purge, attack chains,
  * and generating or listing a generated report.
+ *
+ * Task 2c makes the two-state model (task 2a/2b) explicit for the nine narrative fields:
+ * _narrativeFieldValues tracks each field's own current, possibly-unsaved content (seeded from the
+ * engagement when editing starts, in _startEditing), independently of the FormData-on-submit
+ * pattern _submitEdit still uses unchanged -- the save contract does not change, only the fields
+ * become controlled inputs so their own indicator (inheriting/overriding) reacts to typing, not just
+ * to what was last saved. _installationDefaults is the same GET /installation-settings response
+ * PeartInstallationSettings itself reads, loaded once here too, since only it can say what a field
+ * currently inherits when it is empty.
  */
 export class PeartEngagementDetail extends BaseElement {
   static properties = {
@@ -52,6 +113,8 @@ export class PeartEngagementDetail extends BaseElement {
     _headerError: { state: true },
     _positionSaving: { state: true },
     _positionError: { state: true },
+    _narrativeFieldValues: { state: true },
+    _installationDefaults: { state: true },
   };
 
   constructor() {
@@ -82,6 +145,10 @@ export class PeartEngagementDetail extends BaseElement {
     this._headerError = "";
     this._positionSaving = false;
     this._positionError = "";
+    /** @type {Record<string, string>} */
+    this._narrativeFieldValues = {};
+    /** @type {import("../api.js").InstallationSettings | null} */
+    this._installationDefaults = null;
     this._engagementId = new URLSearchParams(window.location.search).get("id") ?? "";
   }
 
@@ -93,6 +160,18 @@ export class PeartEngagementDetail extends BaseElement {
     }
     await this._load();
     this._loadAssets();
+    this._loadInstallationDefaults();
+  }
+
+  // Not fatal on failure: a pentester who cannot read installation-settings (there is no such
+  // restriction today, but nothing here assumes there never will be) simply sees no inheriting/
+  // overriding indicator at all, the same as an installation with every default still unset.
+  async _loadInstallationDefaults() {
+    try {
+      this._installationDefaults = await api.getInstallationSettings();
+    } catch {
+      this._installationDefaults = null;
+    }
   }
 
   async _load() {
@@ -378,7 +457,7 @@ export class PeartEngagementDetail extends BaseElement {
         : ""}
       ${e.scope_text ? html`<p><strong>${this.t("field.scopeText")}:</strong> ${e.scope_text}</p>` : ""}
       ${e.methodology_text ? html`<p><strong>${this.t("field.methodologyText")}:</strong> ${e.methodology_text}</p>` : ""}
-      <button class="peart-button peart-button--primary" type="button" @click=${() => { this._editing = true; }}>
+      <button class="peart-button peart-button--primary" type="button" @click=${this._startEditing}>
         ${this.t("common.edit")}
       </button>
       ·
@@ -387,6 +466,104 @@ export class PeartEngagementDetail extends BaseElement {
       <a href="/coverage.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("panel.coverageLink")}</a>
       ·
       <a href="/reports.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("common.reports")}</a>
+    `;
+  }
+
+  // Seeds _narrativeFieldValues from the engagement's own last-saved narrative content every time
+  // editing starts -- the only place _editing ever becomes true -- so a field's own indicator always
+  // begins in step with what is actually saved, then diverges only from what this session types.
+  _startEditing() {
+    const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
+    this._narrativeFieldValues = {
+      report_opening_title: e.report_opening_title ?? "",
+      report_opening_text: e.report_opening_text ?? "",
+      confidentiality_text: e.confidentiality_text ?? "",
+      scope_limitations_text: e.scope_limitations_text ?? "",
+      test_type_notes: e.test_type_notes ?? "",
+      objective_text: e.objective_text ?? "",
+      legal_notes_text: e.legal_notes_text ?? "",
+      contact_info_text: e.contact_info_text ?? "",
+      conclusion_text: e.conclusion_text ?? "",
+    };
+    this._editing = true;
+  }
+
+  /** @param {string} key @param {Event} event */
+  _onNarrativeFieldInput(key, event) {
+    const value = /** @type {HTMLInputElement|HTMLTextAreaElement} */ (event.target).value;
+    this._narrativeFieldValues = { ...this._narrativeFieldValues, [key]: value };
+  }
+
+  // Client-side only, per task 2c: clearing here does not itself save anything -- _submitEdit still
+  // sends whatever FormData reads off the now-empty controlled field, the same '' = inherit contract
+  // every other path through this form already has.
+  /** @param {string} key */
+  _revertNarrativeField(key) {
+    this._narrativeFieldValues = { ...this._narrativeFieldValues, [key]: "" };
+  }
+
+  /** @param {{key: string, defaultKey: string, labelKey: string, id: string, multiline: boolean}} field */
+  _renderNarrativeField(field) {
+    const value = this._narrativeFieldValues[field.key] ?? "";
+    const fieldId = `narrative-${field.id}`;
+    const hintId = `${fieldId}-hint`;
+    const onInput = (/** @type {Event} */ ev) => this._onNarrativeFieldInput(field.key, ev);
+    return html`
+      <div class="peart-field">
+        <label for=${fieldId}>${this.t(field.labelKey)}</label>
+        ${field.multiline
+          ? html`<textarea
+              id=${fieldId} name=${field.key} aria-describedby=${hintId}
+              .value=${value} @input=${onInput}
+            ></textarea>`
+          : html`<input
+              id=${fieldId} name=${field.key} type="text" aria-describedby=${hintId}
+              .value=${value} @input=${onInput}
+            >`}
+        ${this._renderNarrativeFieldHint(field, hintId, value)}
+      </div>
+    `;
+  }
+
+  /** @param {{key: string, defaultKey: string}} field @param {string} hintId @param {string} value */
+  _renderNarrativeFieldHint(field, hintId, value) {
+    // field.defaultKey is dynamic (one of nine InstallationSettings properties, picked at render
+    // time), which JSDoc has no clean typed way to index by.
+    const defaults = /** @type {any} */ (this._installationDefaults);
+    const defaultValue = defaults?.[field.defaultKey] ?? "";
+
+    // A <div>, not a <p>, wraps every variant below: the inheriting variant nests a <details>, and
+    // <details> is flow content, not phrasing content -- inside a real <p> a parser auto-closes the
+    // <p> right before it, silently detaching it from the id aria-describedby and this method's own
+    // caller both expect to contain it.
+    if (value) {
+      return html`
+        <div id=${hintId} class="peart-narrative-field-hint peart-narrative-field-hint--overriding">
+          ${this.t("engagementEdit.narrativeOverriding")}
+          <button
+            class="peart-button peart-button--secondary peart-narrative-revert" type="button"
+            @click=${() => this._revertNarrativeField(field.key)}
+          >
+            ${this.t("engagementEdit.narrativeRevertToInherit")}
+          </button>
+        </div>
+      `;
+    }
+    if (defaultValue) {
+      return html`
+        <div id=${hintId} class="peart-narrative-field-hint">
+          ${this.t("engagementEdit.narrativeInheriting")}
+          <details class="peart-narrative-default-preview">
+            <summary>${this.t("engagementEdit.narrativeViewDefault")}</summary>
+            <p>${defaultValue}</p>
+          </details>
+        </div>
+      `;
+    }
+    return html`
+      <div id=${hintId} class="peart-narrative-field-hint peart-narrative-field-hint--none">
+        ${this.t("engagementEdit.narrativeNoDefault")}
+      </div>
     `;
   }
 
@@ -447,52 +624,25 @@ export class PeartEngagementDetail extends BaseElement {
         </div>
         <div class="peart-form-section peart-narrative-fields-flex">
           <div class="peart-narrative-col">
-            <div class="peart-field">
-              <label>${this.t("field.reportOpeningTitle")}</label>
-              <input name="report_opening_title" type="text" .value=${e.report_opening_title ?? ""}>
-            </div>
-            <div class="peart-field">
-              <label>${this.t("field.reportOpeningText")}</label>
-              <textarea name="report_opening_text" .value=${e.report_opening_text ?? ""}></textarea>
-            </div>
-            <div class="peart-field">
-              <label>${this.t("field.confidentialityText")}</label>
-              <textarea name="confidentiality_text" .value=${e.confidentiality_text ?? ""}></textarea>
-            </div>
+            ${this._renderNarrativeField(narrativeField("report_opening_title"))}
+            ${this._renderNarrativeField(narrativeField("report_opening_text"))}
+            ${this._renderNarrativeField(narrativeField("confidentiality_text"))}
             <div class="peart-field">
               <label>${this.t("field.scopeText")}</label>
               <textarea name="scope_text" .value=${e.scope_text}></textarea>
             </div>
-            <div class="peart-field">
-              <label>${this.t("field.scopeLimitationsText")}</label>
-              <textarea name="scope_limitations_text" .value=${e.scope_limitations_text ?? ""}></textarea>
-            </div>
-            <div class="peart-field">
-              <label>${this.t("field.testTypeNotes")}</label>
-              <textarea name="test_type_notes" .value=${e.test_type_notes ?? ""}></textarea>
-            </div>
+            ${this._renderNarrativeField(narrativeField("scope_limitations_text"))}
+            ${this._renderNarrativeField(narrativeField("test_type_notes"))}
           </div>
           <div class="peart-narrative-col">
-            <div class="peart-field">
-              <label>${this.t("field.objectiveText")}</label>
-              <textarea name="objective_text" .value=${e.objective_text ?? ""}></textarea>
-            </div>
-            <div class="peart-field">
-              <label>${this.t("field.legalNotesText")}</label>
-              <textarea name="legal_notes_text" .value=${e.legal_notes_text ?? ""}></textarea>
-            </div>
+            ${this._renderNarrativeField(narrativeField("objective_text"))}
+            ${this._renderNarrativeField(narrativeField("legal_notes_text"))}
             <div class="peart-field">
               <label>${this.t("field.methodologyText")}</label>
               <textarea name="methodology_text" .value=${e.methodology_text}></textarea>
             </div>
-            <div class="peart-field">
-              <label>${this.t("field.contactInfoText")}</label>
-              <textarea name="contact_info_text" .value=${e.contact_info_text ?? ""}></textarea>
-            </div>
-            <div class="peart-field">
-              <label>${this.t("field.conclusionText")}</label>
-              <textarea name="conclusion_text" .value=${e.conclusion_text ?? ""}></textarea>
-            </div>
+            ${this._renderNarrativeField(narrativeField("contact_info_text"))}
+            ${this._renderNarrativeField(narrativeField("conclusion_text"))}
           </div>
         </div>
       </form>
