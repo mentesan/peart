@@ -9,6 +9,13 @@ import { severityLabels } from "/js/labels.js";
  * client, with period and a count of published findings per severity. GET /engagements already
  * scopes to the caller's own client from the session; there is no filter or parameter here that
  * could reach another client's data.
+ *
+ * Task TONAL-SEVERITY: the per-severity count pill ("High: 1") carries the extra
+ * peart-severity-badge--count modifier (web/portal/components.css), the one place across both
+ * surfaces this badge renders as a tonal pill (tinted background, colored border) rather than a
+ * solid fill -- a per-item severity display (finding-detail.js, engagement-detail.js's own findings
+ * table) stays solid, since color there is the scannable label a reader picks a whole row out by,
+ * not a summary count sitting beside several others.
  */
 export class PeartEngagementList extends BaseElement {
   static properties = {
@@ -70,7 +77,7 @@ export class PeartEngagementList extends BaseElement {
         <div class="peart-engagement-counts">
           ${Object.entries(e.finding_counts ?? {}).map(
             ([severity, count]) => html`
-              <span class="peart-severity-badge peart-severity-badge--${severity}">
+              <span class="peart-severity-badge peart-severity-badge--${severity} peart-severity-badge--count">
                 ${severities[severity] ?? severity}: ${count}
               </span>
             `

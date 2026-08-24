@@ -19,13 +19,20 @@
   font-weight: 600;
   color: var(--color-text-on-brand);
   white-space: nowrap;
+  /* Solid by default, from --peart-sev (task TONAL-SEVERITY): each severity modifier below only
+     ever sets that one custom property, never background directly, so a variant elsewhere (the
+     header filter chips' own outline state, shell.css; the portal's own tonal count pill,
+     web/portal/components.css) can reuse the same severity color without duplicating which of the
+     five it is. A table row's badge and the internal dashboard's own count square never set any
+     variant class, so both stay exactly this solid fill, unchanged. */
+  background: var(--peart-sev);
 }
 
-.peart-severity-badge--critical { background: var(--color-severity-critical); }
-.peart-severity-badge--high     { background: var(--color-severity-high); }
-.peart-severity-badge--medium   { background: var(--color-severity-medium); }
-.peart-severity-badge--low      { background: var(--color-severity-low); }
-.peart-severity-badge--info     { background: var(--color-severity-info); }
+.peart-severity-badge--critical { --peart-sev: var(--color-severity-critical); }
+.peart-severity-badge--high     { --peart-sev: var(--color-severity-high); }
+.peart-severity-badge--medium   { --peart-sev: var(--color-severity-medium); }
+.peart-severity-badge--low      { --peart-sev: var(--color-severity-low); }
+.peart-severity-badge--info     { --peart-sev: var(--color-severity-info); }
 
 .peart-list-state {
   display: flex;

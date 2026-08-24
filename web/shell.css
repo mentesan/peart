@@ -65,9 +65,9 @@ body {
  * class/state selects were a separate <form class="peart-filter-bar"> further below, moved in here
  * for task 16.3 so one filter (severity + class + state, all narrowing the same list) reads as one
  * row instead of two unrelated bars. aria-pressed carries the actual toggle state per chip; a chip
- * is drawn at full opacity whenever the filter is not narrowed at all (nothing excludes it yet) as
- * much as when it is explicitly selected -- see the component's own doc comment on updated() for
- * why the two count the same for display.
+ * is drawn active whenever the filter is not narrowed at all (nothing excludes it yet) as much as
+ * when it is explicitly selected -- see the component's own doc comment on updated() for why the
+ * two count the same for display.
  */
 .app-header-filters {
   display: flex;
@@ -83,17 +83,28 @@ body {
   padding: 0;
   line-height: 0;
   cursor: pointer;
-  opacity: 0.55;
-}
-
-.app-header-filters button[aria-pressed="true"] {
-  opacity: 1;
 }
 
 .app-header-filters button:hover,
 .app-header-filters button:focus-visible {
-  opacity: 1;
   border-color: var(--color-text-on-chrome);
+}
+
+/* Task TONAL-SEVERITY replaces the old five-solid-blocks-dimmed-by-opacity look with an outline
+   state: an inactive chip shows only its own severity color as a border, on a transparent
+   background, filled in solid (the badge's own unmodified default, see components.css) only once
+   aria-pressed is actually true. --peart-sev, set by whichever .peart-severity-badge--<severity>
+   class <peart-severity-badge> itself renders (components.css), is what lets this reuse the same
+   color as a border instead of hardcoding all five again. The border is reserved on every chip,
+   active or not, so toggling never changes the chip's own box size, only its fill and border color. */
+.app-header-filters .peart-severity-badge {
+  border: 1.5px solid transparent;
+}
+
+.app-header-filters button:not([aria-pressed="true"]) .peart-severity-badge {
+  background: transparent;
+  border-color: var(--peart-sev);
+  color: var(--color-text-on-chrome);
 }
 
 .app-header-filter-select {

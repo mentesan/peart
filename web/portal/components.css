@@ -96,13 +96,33 @@
   font-weight: 600;
   color: var(--color-text-on-brand);
   white-space: nowrap;
+  /* Solid by default, from --peart-sev (task TONAL-SEVERITY): each severity modifier below only
+     ever sets that one custom property, never background directly, so --count below can reuse the
+     same severity color as a tint and a border instead of duplicating which of the five it is. A
+     per-item severity display (finding-detail.js, engagement-detail.js's own findings table) never
+     carries --count and stays exactly this solid fill, unchanged. */
+  background: var(--peart-sev);
 }
 
-.peart-severity-badge--critical { background: var(--color-severity-critical); }
-.peart-severity-badge--high     { background: var(--color-severity-high); }
-.peart-severity-badge--medium   { background: var(--color-severity-medium); }
-.peart-severity-badge--low      { background: var(--color-severity-low); }
-.peart-severity-badge--info     { background: var(--color-severity-info); }
+.peart-severity-badge--critical { --peart-sev: var(--color-severity-critical); }
+.peart-severity-badge--high     { --peart-sev: var(--color-severity-high); }
+.peart-severity-badge--medium   { --peart-sev: var(--color-severity-medium); }
+.peart-severity-badge--low      { --peart-sev: var(--color-severity-low); }
+.peart-severity-badge--info     { --peart-sev: var(--color-severity-info); }
+
+/* The per-severity count pill on the engagement list ("High: 1", engagement-list.js), the one place
+   this badge summarizes several rows at once rather than labeling one -- a solid block repeated
+   five times per card read as more shouting than a summary needs. Tinted background plus a colored
+   border carries the same severity color at a calmer weight; the text itself goes neutral
+   (--color-text) rather than white-on-tint, which color-mix's own translucency cannot guarantee AA
+   against on its own -- --color-text against --color-surface-raised (the card's own background,
+   underneath the 15% tint) already is, in both themes, by construction, independent of which
+   severity's own hue sits behind it. */
+.peart-severity-badge--count {
+  background: color-mix(in srgb, var(--peart-sev) 15%, transparent);
+  border: 1px solid var(--peart-sev);
+  color: var(--color-text);
+}
 
 /* Engagement list (step 2). */
 
