@@ -2,6 +2,37 @@
 import { html, LitElement } from "lit";
 import { ensureCatalogLoaded, t } from "./i18n.js";
 
+// toasterMountPromise is notify()'s own module-level singleton guard (task TOAST-1): every
+// BaseElement subclass shares this one module, so a plain variable here -- not a class field -- is
+// what makes two notify() calls from two entirely different components, possibly before either's
+// own import of ./components/toaster.js has resolved, still only ever mount one <peart-toaster>.
+// Never reset back to null once set: ensureToaster's own document.querySelector check is what makes
+// every later call, from a page that already has the singleton, resolve instantly instead of
+// importing again -- this promise only ever needs to exist for the brief window before that.
+/** @type {Promise<void> | null} */
+let toasterMountPromise = null;
+
+/**
+ * ensureToaster resolves once a <peart-toaster> element exists in the document, importing
+ * ./components/toaster.js and appending one to <body> first if it does not yet. The dynamic import
+ * defines the custom element (customElements.define, toaster.js's own last line) before this ever
+ * appends one, so by the time the appended element is actually in the DOM it upgrades immediately --
+ * its own connectedCallback, and therefore its "peart-notify" listener, is already attached before
+ * notify() below ever dispatches that event, not sometime after.
+ * @returns {Promise<void>}
+ */
+function ensureToaster() {
+  if (document.querySelector("peart-toaster")) return Promise.resolve();
+  if (!toasterMountPromise) {
+    toasterMountPromise = import("./components/toaster.js").then(() => {
+      if (!document.querySelector("peart-toaster")) {
+        document.body.appendChild(document.createElement("peart-toaster"));
+      }
+    });
+  }
+  return toasterMountPromise;
+}
+
 /**
  * BaseElement is the base class every PEART component extends instead of LitElement directly. It
  * overrides createRenderRoot to render into light DOM -- the element itself -- instead of Lit's own
@@ -73,5 +104,23 @@ export class BaseElement extends LitElement {
   formError(message, extraClass = "") {
     if (!message) return "";
     return html`<p class="peart-setup-error ${extraClass}" role="alert">${message}</p>`;
+  }
+
+  /**
+   * notify shows message as a floating toast (web/js/components/toaster.js), "success" by default.
+   * Fires a window CustomEvent rather than calling any method on the singleton element directly:
+   * this MPA (docs/adr/0014-frontend-lit-sem-build.md) has no shared module registry two independent
+   * LitElement instances could otherwise reach each other through, only the DOM itself, and a
+   * bubbling/global event is this codebase's own established way of crossing that boundary already
+   * (PeartListState's own "peart-retry"). Fire-and-forget from the caller's own point of view --
+   * ensureToaster's own promise is awaited here, internally, so a caller never has to -- but the
+   * event itself only ever dispatches once the singleton is mounted and upgraded, never before.
+   * @param {string} message
+   * @param {"success"|"error"} [kind]
+   */
+  notify(message, kind = "success") {
+    ensureToaster().then(() => {
+      window.dispatchEvent(new CustomEvent("peart-notify", { detail: { message, kind } }));
+    });
   }
 }

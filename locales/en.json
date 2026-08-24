@@ -355,7 +355,7 @@
   "installationSettings.narrativeDefaultsHeading": "Report narrative defaults",
   "installationSettings.narrativeDefaultsHint": "Used only when an engagement leaves the matching field empty. An engagement's own text always overrides it.",
   "installationSettings.narrativeDefaultsSaveButton": "Save defaults",
-  "installationSettings.narrativeDefaultsSaved": "Saved.",
+  "installationSettings.narrativeDefaultsSavedToast": "Narrative defaults saved.",
   "installationSettings.positionLeft": "Left",
   "installationSettings.positionRight": "Right",
   "installationSettings.removeButton": "Remove",
@@ -588,6 +588,8 @@
   "userList.roleLabel": "Role",
   "userList.rolePentester": "Pentester",
   "userList.totpResetLinkLabel": "Second factor reset link",
+
+  "toaster.dismissLabel": "Dismiss notification",
 
   "verification.fixed": "Fixed",
   "verification.open": "Open",

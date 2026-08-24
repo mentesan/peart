@@ -1935,3 +1935,88 @@
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
 }
+
+/* Task TOAST-1's own shared feedback singleton (web/js/components/toaster.js). Fixed bottom-right,
+   above every other stacked element this codebase currently has (highest prior z-index is 60,
+   .app-nav-toggle, web/shell.css) -- a toast is meant to be seen over whatever the caller was doing,
+   including an open nav drawer. */
+.peart-toaster {
+  position: fixed;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 24rem;
+}
+
+/* A neutral card with a colored left border, not a solid colored fill the way .peart-button--danger
+   uses for a small pill: a toast's own message can run to a full sentence, and white text over a
+   solid severity color risks contrast trouble the short, fixed labels a badge or button carries
+   never do. --color-severity-low/-critical are not redefined under dark theme (web/tokens.css'
+   own comment on --color-severity-low explains why), so this border reads the same weight in both. */
+.peart-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  opacity: 1;
+}
+
+.peart-toast--success {
+  border-left-color: var(--color-severity-low);
+}
+
+/* The same danger red .peart-button--danger already uses, task TOAST-1's own instruction. */
+.peart-toast--error {
+  border-left-color: var(--color-severity-critical);
+}
+
+.peart-toast-message {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
+.peart-toast-dismiss {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-lg);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.peart-toast-dismiss:hover,
+.peart-toast-dismiss:focus-visible {
+  color: var(--color-text);
+}
+
+/* "Sem animação de deslize, só aparecer" (task TOAST-1): a plain opacity fade, no transform, and
+   gated entirely behind prefers-reduced-motion so a caller who asked for less motion gets the toast
+   simply present at full opacity instead of fading in at all -- .peart-toast's own opacity: 1 above
+   is the complete, motion-free baseline; everything below only ever adds to it. */
+@media (prefers-reduced-motion: no-preference) {
+  .peart-toast {
+    animation: peart-toast-fade-in 0.2s ease-out;
+  }
+
+  @keyframes peart-toast-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

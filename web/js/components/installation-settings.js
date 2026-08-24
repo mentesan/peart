@@ -28,6 +28,14 @@ import "./list-state.js";
  * siblings, the same keys engagement-detail.js's own narrative-fields form already uses for the
  * engagement-side counterpart of each field, so the same field is never worded two different ways
  * depending which screen edits it; only the section heading, hint and save button are new keys.
+ *
+ * Task TOAST-1's own end-to-end proof of the shared toast singleton (web/js/components/toaster.js):
+ * a successful narrative-defaults save now calls this.notify(...) instead of the inline "Saved."
+ * paragraph the form used to render next to its own submit button -- one shared, accessible signal
+ * in place of a page-local one, not a second copy of it. The narrative form's own error still uses
+ * formError (this._narrativeError): a submit failure is exactly the case docs/security.md's own
+ * error-recovery guidance already covers -- the caller is still looking at the form, mid-edit, and
+ * needs the message right there to fix it, not floating in a corner of the screen.
  */
 export class PeartInstallationSettings extends BaseElement {
   static properties = {
@@ -41,7 +49,6 @@ export class PeartInstallationSettings extends BaseElement {
     _positionError: { state: true },
     _narrativeSaving: { state: true },
     _narrativeError: { state: true },
-    _narrativeSaved: { state: true },
   };
 
   constructor() {
@@ -57,7 +64,6 @@ export class PeartInstallationSettings extends BaseElement {
     this._positionError = "";
     this._narrativeSaving = false;
     this._narrativeError = "";
-    this._narrativeSaved = false;
   }
 
   async connectedCallback() {
@@ -149,7 +155,6 @@ export class PeartInstallationSettings extends BaseElement {
     const form = /** @type {HTMLFormElement} */ (event.target);
     const data = new FormData(form);
     this._narrativeError = "";
-    this._narrativeSaved = false;
     this._narrativeSaving = true;
     try {
       this._settings = await api.setReportNarrativeDefaults({
@@ -163,7 +168,7 @@ export class PeartInstallationSettings extends BaseElement {
         default_contact_info_text: /** @type {string} */ (data.get("default_contact_info_text") ?? ""),
         default_conclusion_text: /** @type {string} */ (data.get("default_conclusion_text") ?? ""),
       });
-      this._narrativeSaved = true;
+      this.notify(this.t("installationSettings.narrativeDefaultsSavedToast"));
     } catch (err) {
       this._narrativeError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -246,7 +251,6 @@ export class PeartInstallationSettings extends BaseElement {
         <p>${this.t("installationSettings.narrativeDefaultsHint")}</p>
         <form @submit=${this._saveNarrativeDefaults}>
           ${this.formError(this._narrativeError)}
-          ${this._narrativeSaved ? html`<p>${this.t("installationSettings.narrativeDefaultsSaved")}</p>` : ""}
           <div class="peart-form-section peart-narrative-fields-flex">
             <div class="peart-narrative-col">
               <div class="peart-field">

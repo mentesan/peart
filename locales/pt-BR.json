@@ -355,7 +355,7 @@
   "installationSettings.narrativeDefaultsHeading": "Padrões de narrativa do relatório",
   "installationSettings.narrativeDefaultsHint": "Usado só quando o engajamento deixa o campo correspondente vazio. Texto próprio do engajamento sempre prevalece.",
   "installationSettings.narrativeDefaultsSaveButton": "Salvar padrões",
-  "installationSettings.narrativeDefaultsSaved": "Salvo.",
+  "installationSettings.narrativeDefaultsSavedToast": "Padrões de narrativa salvos.",
   "installationSettings.positionLeft": "Esquerda",
   "installationSettings.positionRight": "Direita",
   "installationSettings.removeButton": "Remover",
@@ -588,6 +588,8 @@
   "userList.roleLabel": "Papel",
   "userList.rolePentester": "Pentester",
   "userList.totpResetLinkLabel": "Link de redefinição do segundo fator",
+
+  "toaster.dismissLabel": "Fechar notificação",
 
   "verification.fixed": "Corrigido",
   "verification.open": "Aberto",
