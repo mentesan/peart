@@ -204,6 +204,14 @@
   background: var(--color-surface);
 }
 
+/* Task DATA-ORDER's own Date column: a fixed-width "YYYY-MM-DD" wrapping across three lines in a
+   table that gives most of its width to Title and the Lead <select> reads as broken layout, not a
+   date -- the same "say less, don't wrap smaller" reasoning .peart-field's own label rule elsewhere
+   in this file already applies to a different narrow-column wrapping problem. */
+.peart-panel-date-cell {
+  white-space: nowrap;
+}
+
 /* Row actions (expand/edit) at their own, smaller size: the ordinary .peart-button padding is sized
    for a standalone form action, not a control repeated once per condensed table row. */
 .peart-table td .peart-button {

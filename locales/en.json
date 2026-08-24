@@ -458,6 +458,7 @@
   "panel.createEngagementButton": "Create engagement",
   "panel.createEngagementHeading": "New engagement",
   "panel.createEngagementNoClients": "Create a client first before starting an engagement.",
+  "panel.dateColumn": "Date",
   "panel.detailLink": "Details",
   "panel.findingsColumn": "Findings",
   "panel.frameworksEmpty": "No methodology imported yet.",

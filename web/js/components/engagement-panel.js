@@ -9,17 +9,43 @@ import "./list-state.js";
 // shared export exists yet for the plain ordered list -- see that file's own const of the same name).
 const SEVERITIES = ["critical", "high", "medium", "low", "info"];
 
-// Task UI-05b's own ordering: most recent last_activity_at first, id ascending as the stable
-// tiebreak (an id is a ULID, so this also means "created first" for two engagements activity has
-// never distinguished, e.g. two brand new engagements with no finding yet). last_activity_at is
-// RFC3339 in UTC (internal/store's own formatTime), fixed-width and zero-padded, so plain string
-// comparison already sorts chronologically with no Date parsing needed.
+// Task UI-05b's own ordering, kept for the resume card alone (see _mostRecentActive): most recent
+// last_activity_at first, id ascending as the stable tiebreak (an id is a ULID, so this also means
+// "created first" for two engagements activity has never distinguished, e.g. two brand new
+// engagements with no finding yet). last_activity_at is RFC3339 in UTC (internal/store's own
+// formatTime), fixed-width and zero-padded, so plain string comparison already sorts chronologically
+// with no Date parsing needed.
 /** @param {import("../api.js").Engagement} a @param {import("../api.js").Engagement} b */
 function compareByRecency(a, b) {
   const aActivity = a.last_activity_at ?? "";
   const bActivity = b.last_activity_at ?? "";
   if (aActivity !== bActivity) return aActivity > bActivity ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+// effectiveDate is task DATA-ORDER's own answer to "which date orders this engagement": starts_on
+// when the engagement has a scheduled start (already the plain "YYYY-MM-DD" an HTML date input
+// produces, engagement-detail.js's own <input type="date">), otherwise created_at's own date
+// portion. Both list ordering and the table's own Date column read this one value, so the column
+// always shows exactly what it was sorted by.
+/** @param {import("../api.js").Engagement} e */
+function effectiveDate(e) {
+  return e.starts_on ?? e.created_at.slice(0, 10);
+}
+
+// compareByEffectiveDate replaces compareByRecency as every list's own ordering (task DATA-ORDER):
+// last_activity_at ties between engagements created in the same second -- two clones, most visibly
+// -- and id, ULID-ordered, breaks that tie by *creation instant*, not by anything a reader can see
+// on screen, which is what "014 antes de 015" looked like shuffling. code is visible, monotonic per
+// client (domain.EngagementCode), and already the column every table shows first, so tying on it
+// descending reads as the newest-numbered engagement winning, the same direction as the date sort
+// it is breaking a tie for.
+/** @param {import("../api.js").Engagement} a @param {import("../api.js").Engagement} b */
+function compareByEffectiveDate(a, b) {
+  const aDate = effectiveDate(a);
+  const bDate = effectiveDate(b);
+  if (aDate !== bDate) return aDate > bDate ? -1 : 1;
+  return a.code < b.code ? 1 : a.code > b.code ? -1 : 0;
 }
 
 /**
@@ -68,6 +94,15 @@ function compareByRecency(a, b) {
  * capability -- create form, lead picker, framework expansion, the three outbound links, loading/
  * empty/error states -- stays exactly where it was; only the table this element renders from, and
  * which of two tables a given engagement renders into, changed.
+ *
+ * Task DATA-ORDER replaces last_activity_at as every table's own sort key with effectiveDate
+ * (starts_on, or created_at when unset) plus code as its tiebreak: last_activity_at ties between
+ * engagements created in the same second, which read on screen as the list shuffling between loads
+ * -- reported directly against two clones made moments apart. The resume card is deliberately
+ * unchanged, still picking by last_activity_at (_mostRecentActive) -- "what did I touch most
+ * recently" is still the right question for that one highlight, only the tables' own ordering was
+ * ever the problem. A new Date column, right after Status, shows the same effectiveDate the table
+ * is now sorted by, so the order is never a mystery to whoever is reading it.
  */
 export class PeartEngagementPanel extends BaseElement {
   static properties = {
@@ -258,18 +293,30 @@ export class PeartEngagementPanel extends BaseElement {
   // being the right framing.
   /** @returns {Array<import("../api.js").Engagement>} */
   _activeItems() {
-    return this._items.filter((e) => e.status !== "closed").sort(compareByRecency);
+    return this._items.filter((e) => e.status !== "closed").sort(compareByEffectiveDate);
   }
 
+  // Task DATA-ORDER: closed engagements order by effective date too, the same as the active table --
+  // before this task, the collapsed block was never sorted at all, left in whatever order the API
+  // happened to return.
   /** @returns {Array<import("../api.js").Engagement>} */
   _closedItems() {
-    return this._items.filter((e) => e.status === "closed");
+    return this._items.filter((e) => e.status === "closed").sort(compareByEffectiveDate);
+  }
+
+  // Task DATA-ORDER keeps the resume card's own pick exactly as UI-05b defined it -- most recent
+  // last_activity_at -- independent of _activeItems' own ordering, now by effective date instead.
+  // Filters this._items directly rather than reusing _activeItems(), which would sort by the wrong
+  // key just to be sorted again here.
+  /** @returns {import("../api.js").Engagement | undefined} */
+  _mostRecentActive() {
+    return this._items.filter((e) => e.status !== "closed").sort(compareByRecency)[0];
   }
 
   _renderReady() {
     const active = this._activeItems();
     const closed = this._closedItems();
-    const highlight = active[0];
+    const highlight = this._mostRecentActive();
     return html`
       ${this.formError(this._leadUpdateError)}
       ${highlight ? this._renderResumeCard(highlight) : ""}
@@ -395,6 +442,7 @@ export class PeartEngagementPanel extends BaseElement {
             <th>${this.t("common.id")}</th>
             <th>${this.t("field.title")}</th>
             <th>${this.t("common.status")}</th>
+            <th class="peart-panel-date-cell">${this.t("panel.dateColumn")}</th>
             <th>${this.t("panel.leadLabel")}</th>
             <th>${this.t("panel.frameworksLabel")}</th>
             <th>${this.t("panel.findingsColumn")}</th>
@@ -415,6 +463,7 @@ export class PeartEngagementPanel extends BaseElement {
         <td>${e.code}</td>
         <td>${e.title}</td>
         <td>${engagementStatusLabels()[e.status] ?? e.status}</td>
+        <td class="peart-panel-date-cell">${effectiveDate(e)}</td>
         <td>
           ${this._isAdmin
             ? html`
@@ -454,7 +503,7 @@ export class PeartEngagementPanel extends BaseElement {
   _renderFrameworksRow(engagementId) {
     return html`
       <tr>
-        <td colspan="7">
+        <td colspan="8">
           ${this.formError(this._frameworksError)}
           ${this._frameworksLoading
             ? html`<p>${this.t("panel.frameworksLoading")}</p>`

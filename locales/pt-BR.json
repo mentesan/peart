@@ -458,6 +458,7 @@
   "panel.createEngagementButton": "Criar engajamento",
   "panel.createEngagementHeading": "Novo engajamento",
   "panel.createEngagementNoClients": "Crie um cliente antes de iniciar um engajamento.",
+  "panel.dateColumn": "Data",
   "panel.detailLink": "Detalhes",
   "panel.findingsColumn": "Achados",
   "panel.frameworksEmpty": "Nenhuma metodologia importada ainda.",
