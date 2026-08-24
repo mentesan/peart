@@ -1844,3 +1844,18 @@
   font-weight: 600;
   padding: var(--space-2) 0;
 }
+
+/* Task 2b's own collapsible report-narrative-defaults section on installation-settings.js: native
+ * <details>, same cursor/weight/spacing treatment .peart-closed-engagements already gives its own
+ * <summary>, kept as a second rule rather than sharing that class name since the two mean different
+ * things (a table section collapsed by default there, a settings form collapsed by default here).
+ */
+.peart-narrative-defaults {
+  margin-top: var(--space-6);
+}
+
+.peart-narrative-defaults summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: var(--space-2) 0;
+}

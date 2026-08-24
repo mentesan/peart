@@ -1091,6 +1091,16 @@ export function userAvatarURL(userId) {
  * @property {boolean} has_cover_image
  * @property {boolean} has_header_image
  * @property {("left"|"right")} header_image_position
+ * @property {string} default_report_opening_title Installation-wide fallback (task 2a/2b): used
+ *   only when an engagement's own field is empty. Editable via setReportNarrativeDefaults, not PATCH.
+ * @property {string} default_report_opening_text Restricted Markdown.
+ * @property {string} default_confidentiality_text Restricted Markdown.
+ * @property {string} default_scope_limitations_text Restricted Markdown.
+ * @property {string} default_test_type_notes Restricted Markdown.
+ * @property {string} default_objective_text Restricted Markdown.
+ * @property {string} default_legal_notes_text Restricted Markdown.
+ * @property {string} default_contact_info_text Restricted Markdown.
+ * @property {string} default_conclusion_text Restricted Markdown.
  * @property {string} updated_at
  */
 
@@ -1102,6 +1112,23 @@ export function getInstallationSettings() {
 /** @param {("left"|"right")} position @returns {Promise<InstallationSettings>} */
 export function setHeaderImagePosition(position) {
   return request("PATCH", "/installation-settings", { body: { header_image_position: position } });
+}
+
+/**
+ * Full replace of all nine installation-wide report narrative defaults (task 2b): every call sends
+ * all nine keys, and an empty string clears the matching default -- the same semantics
+ * store.SetReportNarrativeDefaults itself has, never a per-field patch.
+ * @param {{
+ *   default_report_opening_title: string, default_report_opening_text: string,
+ *   default_confidentiality_text: string, default_scope_limitations_text: string,
+ *   default_test_type_notes: string, default_objective_text: string,
+ *   default_legal_notes_text: string, default_contact_info_text: string,
+ *   default_conclusion_text: string,
+ * }} payload
+ * @returns {Promise<InstallationSettings>}
+ */
+export function setReportNarrativeDefaults(payload) {
+  return request("PUT", "/installation-settings/report-defaults", { body: payload });
 }
 
 /**

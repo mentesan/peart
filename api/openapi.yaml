@@ -920,6 +920,30 @@ paths:
       responses:
         "204": { description: Removed }
 
+  /installation-settings/report-defaults:
+    put:
+      tags: [admin]
+      summary: Replace the installation-wide report narrative defaults
+      description: |
+        Full replace, not a per-field patch: every request sends all nine fields, and an empty
+        string clears the matching default. Each default is the installation-wide fallback for the
+        same-named engagement field (api/openapi.yaml's Engagement schema) -- an engagement field
+        left empty inherits the matching default here; a non-empty engagement value always
+        overrides it. Everything else about InstallationSettings changes through its own dedicated
+        route too (see PATCH /installation-settings and the cover/header image routes above); this
+        is that route for the nine narrative fields.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportNarrativeDefaults" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InstallationSettings" }
+
   # ------------------------------------------------------------------ engagements
 
   /engagements:
@@ -2878,6 +2902,15 @@ components:
         has_cover_image: { type: boolean, readOnly: true }
         has_header_image: { type: boolean, readOnly: true }
         header_image_position: { type: string, enum: [left, right] }
+        default_report_opening_title: { type: string }
+        default_report_opening_text: { $ref: "#/components/schemas/Markdown" }
+        default_confidentiality_text: { $ref: "#/components/schemas/Markdown" }
+        default_scope_limitations_text: { $ref: "#/components/schemas/Markdown" }
+        default_test_type_notes: { $ref: "#/components/schemas/Markdown" }
+        default_objective_text: { $ref: "#/components/schemas/Markdown" }
+        default_legal_notes_text: { $ref: "#/components/schemas/Markdown" }
+        default_contact_info_text: { $ref: "#/components/schemas/Markdown" }
+        default_conclusion_text: { $ref: "#/components/schemas/Markdown" }
         updated_at: { type: string, format: date-time, readOnly: true }
 
     InstallationSettingsPatch:
@@ -2885,6 +2918,34 @@ components:
       required: [header_image_position]
       properties:
         header_image_position: { type: string, enum: [left, right] }
+
+    ReportNarrativeDefaults:
+      description: |
+        PUT /installation-settings/report-defaults' own request body: a full replace of all nine
+        installation-wide narrative defaults (task 2a/2b). Each field pairs one-for-one with the
+        same-named default_<field> property of InstallationSettings and the same-named field of
+        Engagement -- see that schema's own field descriptions for what each defaults for.
+      type: object
+      required:
+        - default_report_opening_title
+        - default_report_opening_text
+        - default_confidentiality_text
+        - default_scope_limitations_text
+        - default_test_type_notes
+        - default_objective_text
+        - default_legal_notes_text
+        - default_contact_info_text
+        - default_conclusion_text
+      properties:
+        default_report_opening_title: { type: string }
+        default_report_opening_text: { $ref: "#/components/schemas/Markdown" }
+        default_confidentiality_text: { $ref: "#/components/schemas/Markdown" }
+        default_scope_limitations_text: { $ref: "#/components/schemas/Markdown" }
+        default_test_type_notes: { $ref: "#/components/schemas/Markdown" }
+        default_objective_text: { $ref: "#/components/schemas/Markdown" }
+        default_legal_notes_text: { $ref: "#/components/schemas/Markdown" }
+        default_contact_info_text: { $ref: "#/components/schemas/Markdown" }
+        default_conclusion_text: { $ref: "#/components/schemas/Markdown" }
 
     ClientInput:
       type: object

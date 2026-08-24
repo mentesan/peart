@@ -176,6 +176,148 @@ func TestInstallationSettingsReadAllowedForPentester(t *testing.T) {
 	}
 }
 
+// TestInstallationSettingsGetIncludesReportNarrativeDefaults is task 2b's own required proof: GET
+// /installation-settings already carries all nine default_<field> fields (task 2a), empty on a
+// fresh install -- the same seeded state TestReportNarrativeDefaultsEmptyOnFreshInstall already
+// proves at the store layer, proven here at the response an admin's own settings screen reads.
+func TestInstallationSettingsGetIncludesReportNarrativeDefaults(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/installation-settings", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[installationSettingsResponse](t, rec)
+	fields := map[string]string{
+		"default_report_opening_title":   got.DefaultReportOpeningTitle,
+		"default_report_opening_text":    got.DefaultReportOpeningText,
+		"default_confidentiality_text":   got.DefaultConfidentialityText,
+		"default_scope_limitations_text": got.DefaultScopeLimitationsText,
+		"default_test_type_notes":        got.DefaultTestTypeNotes,
+		"default_objective_text":         got.DefaultObjectiveText,
+		"default_legal_notes_text":       got.DefaultLegalNotesText,
+		"default_contact_info_text":      got.DefaultContactInfoText,
+		"default_conclusion_text":        got.DefaultConclusionText,
+	}
+	for name, v := range fields {
+		if v != "" {
+			t.Errorf("%s = %q, want empty on a fresh install", name, v)
+		}
+	}
+}
+
+// reportNarrativeDefaultsRequestBody is the PUT /installation-settings/report-defaults body every
+// test below sends: all nine keys always present, matching reportNarrativeDefaultsBody's own full-
+// replace semantics -- there is no "omit to leave untouched" in this route.
+func reportNarrativeDefaultsRequestBody(
+	title, openingText, confidentiality, scopeLimitations, testType, objective, legal, contact, conclusion string,
+) map[string]any {
+	return map[string]any{
+		"default_report_opening_title":   title,
+		"default_report_opening_text":    openingText,
+		"default_confidentiality_text":   confidentiality,
+		"default_scope_limitations_text": scopeLimitations,
+		"default_test_type_notes":        testType,
+		"default_objective_text":         objective,
+		"default_legal_notes_text":       legal,
+		"default_contact_info_text":      contact,
+		"default_conclusion_text":        conclusion,
+	}
+}
+
+// TestSetReportNarrativeDefaultsRoundTripsAndClearsOnEmpty is task 2b's own required proof: an
+// admin's PUT writes all nine defaults and the GET that follows reflects them (round trip), and a
+// second PUT resending the same body but with a subset of fields now empty clears exactly those
+// fields -- the full-replace semantics reportNarrativeDefaultsBody's own doc comment describes,
+// never a per-field patch that would need to distinguish "empty" from "not sent."
+func TestSetReportNarrativeDefaultsRoundTripsAndClearsOnEmpty(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	body := reportNarrativeDefaultsRequestBody(
+		"Web Application Penetration Test Report",
+		"This report presents the results of the engagement.",
+		"This document is confidential and intended solely for the client.",
+		"Testing excluded any third-party payment processor.",
+		"Grey-box testing performed with valid, low-privilege credentials.",
+		"Identify and demonstrate exploitable vulnerabilities.",
+		"Testing was authorized in writing ahead of any activity.",
+		"Security Team <security@example.com>",
+		"Overall security posture is adequate, with the noted exceptions.",
+	)
+	rec := doRequest(t, mux, http.MethodPut, "/installation-settings/report-defaults", &admin, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[installationSettingsResponse](t, rec)
+	if updated.DefaultReportOpeningTitle != body["default_report_opening_title"] {
+		t.Errorf("DefaultReportOpeningTitle = %q, want %q",
+			updated.DefaultReportOpeningTitle, body["default_report_opening_title"])
+	}
+	if updated.DefaultConclusionText != body["default_conclusion_text"] {
+		t.Errorf("DefaultConclusionText = %q, want %q", updated.DefaultConclusionText, body["default_conclusion_text"])
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/installation-settings", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d", rec.Code)
+	}
+	got := decodeBody[installationSettingsResponse](t, rec)
+	if got.DefaultConfidentialityText != body["default_confidentiality_text"] {
+		t.Errorf("GET after PUT: DefaultConfidentialityText = %q, want %q",
+			got.DefaultConfidentialityText, body["default_confidentiality_text"])
+	}
+	if got.DefaultContactInfoText != body["default_contact_info_text"] {
+		t.Errorf("GET after PUT: DefaultContactInfoText = %q, want %q",
+			got.DefaultContactInfoText, body["default_contact_info_text"])
+	}
+
+	// Second PUT: confidentiality and contact info go empty, everything else resends its previous
+	// value unchanged.
+	clearBody := reportNarrativeDefaultsRequestBody(
+		body["default_report_opening_title"].(string), body["default_report_opening_text"].(string),
+		"", body["default_scope_limitations_text"].(string), body["default_test_type_notes"].(string),
+		body["default_objective_text"].(string), body["default_legal_notes_text"].(string),
+		"", body["default_conclusion_text"].(string),
+	)
+	rec = doRequest(t, mux, http.MethodPut, "/installation-settings/report-defaults", &admin, clearBody)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second PUT status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	cleared := decodeBody[installationSettingsResponse](t, rec)
+	if cleared.DefaultConfidentialityText != "" {
+		t.Errorf("DefaultConfidentialityText = %q, want empty after clearing it", cleared.DefaultConfidentialityText)
+	}
+	if cleared.DefaultContactInfoText != "" {
+		t.Errorf("DefaultContactInfoText = %q, want empty after clearing it", cleared.DefaultContactInfoText)
+	}
+	if cleared.DefaultReportOpeningTitle != body["default_report_opening_title"] {
+		t.Errorf("DefaultReportOpeningTitle = %q, want it undisturbed by clearing the other two fields",
+			cleared.DefaultReportOpeningTitle)
+	}
+	if cleared.DefaultConclusionText != body["default_conclusion_text"] {
+		t.Errorf("DefaultConclusionText = %q, want it undisturbed by clearing the other two fields",
+			cleared.DefaultConclusionText)
+	}
+}
+
+// TestSetReportNarrativeDefaultsForbiddenForPentester matches every other installation-wide write
+// in this file: this is a route of its own, but the same AdminOnly() reasoning applies regardless.
+func TestSetReportNarrativeDefaultsForbiddenForPentester(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	pentester := pentesterActor(nil)
+
+	body := reportNarrativeDefaultsRequestBody("t", "a", "b", "c", "d", "e", "f", "g", "h")
+	rec := doRequest(t, mux, http.MethodPut, "/installation-settings/report-defaults", &pentester, body)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("PUT report-defaults status = %d, want 403, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCoverImageUploadRequiresFile(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)

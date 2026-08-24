@@ -27,23 +27,54 @@ func RegisterInstallationSettingsRoutes(r *Router, st *store.Store, root string,
 	r.HandleFunc("PUT /installation-settings/header-image", AdminOnly(), uploadHeaderImageHandler(st, root, limits))
 	r.HandleFunc("GET /installation-settings/header-image", Authenticated(), downloadHeaderImageHandler(st, root))
 	r.HandleFunc("DELETE /installation-settings/header-image", AdminOnly(), deleteHeaderImageHandler(st, root))
+
+	r.HandleFunc("PUT /installation-settings/report-defaults", AdminOnly(), setReportNarrativeDefaultsHandler(st))
 }
 
 // installationSettingsResponse is api/openapi.yaml's InstallationSettings schema. HasCoverImage and
 // HasHeaderImage report only whether an image is stored, the same reasoning clientResponse's own
 // HasLogo already established: the bytes themselves are served, not embedded, by the dedicated
 // GET .../cover-image and .../header-image routes.
+//
+// The nine Default* narrative fields (task 2a, migrations/0016) are not readOnly -- unlike
+// HasCoverImage/HasHeaderImage/UpdatedAt, they are genuinely editable, through the dedicated PUT
+// .../report-defaults route below, the same "everything but header_image_position changes through
+// its own route, never the PATCH" convention this file's own doc comment already states. They still
+// appear here, on the GET, so installation-settings.js has something to populate its form from.
 type installationSettingsResponse struct {
 	HasCoverImage       bool   `json:"has_cover_image"`
 	HasHeaderImage      bool   `json:"has_header_image"`
 	HeaderImagePosition string `json:"header_image_position"`
-	UpdatedAt           string `json:"updated_at"`
+
+	DefaultReportOpeningTitle   string `json:"default_report_opening_title"`
+	DefaultReportOpeningText    string `json:"default_report_opening_text"`
+	DefaultConfidentialityText  string `json:"default_confidentiality_text"`
+	DefaultScopeLimitationsText string `json:"default_scope_limitations_text"`
+	DefaultTestTypeNotes        string `json:"default_test_type_notes"`
+	DefaultObjectiveText        string `json:"default_objective_text"`
+	DefaultLegalNotesText       string `json:"default_legal_notes_text"`
+	DefaultContactInfoText      string `json:"default_contact_info_text"`
+	DefaultConclusionText       string `json:"default_conclusion_text"`
+
+	UpdatedAt string `json:"updated_at"`
 }
 
 func newInstallationSettingsResponse(s store.InstallationSettings) installationSettingsResponse {
 	return installationSettingsResponse{
 		HasCoverImage: s.CoverImagePath != nil, HasHeaderImage: s.HeaderImagePath != nil,
-		HeaderImagePosition: s.HeaderImagePosition, UpdatedAt: s.UpdatedAt,
+		HeaderImagePosition: s.HeaderImagePosition,
+
+		DefaultReportOpeningTitle:   s.DefaultReportOpeningTitle,
+		DefaultReportOpeningText:    s.DefaultReportOpeningText,
+		DefaultConfidentialityText:  s.DefaultConfidentialityText,
+		DefaultScopeLimitationsText: s.DefaultScopeLimitationsText,
+		DefaultTestTypeNotes:        s.DefaultTestTypeNotes,
+		DefaultObjectiveText:        s.DefaultObjectiveText,
+		DefaultLegalNotesText:       s.DefaultLegalNotesText,
+		DefaultContactInfoText:      s.DefaultContactInfoText,
+		DefaultConclusionText:       s.DefaultConclusionText,
+
+		UpdatedAt: s.UpdatedAt,
 	}
 }
 
@@ -84,6 +115,53 @@ func updateInstallationSettingsHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		settings, err := st.SetHeaderImagePosition(r.Context(), body.HeaderImagePosition)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newInstallationSettingsResponse(settings))
+	}
+}
+
+// reportNarrativeDefaultsBody is api/openapi.yaml's ReportNarrativeDefaults: a full replace, the
+// same semantics store.SetReportNarrativeDefaults itself has -- every request sends all nine fields,
+// and an empty string clears the matching default rather than leaving it untouched.
+type reportNarrativeDefaultsBody struct {
+	ReportOpeningTitle   string `json:"default_report_opening_title"`
+	ReportOpeningText    string `json:"default_report_opening_text"`
+	ConfidentialityText  string `json:"default_confidentiality_text"`
+	ScopeLimitationsText string `json:"default_scope_limitations_text"`
+	TestTypeNotes        string `json:"default_test_type_notes"`
+	ObjectiveText        string `json:"default_objective_text"`
+	LegalNotesText       string `json:"default_legal_notes_text"`
+	ContactInfoText      string `json:"default_contact_info_text"`
+	ConclusionText       string `json:"default_conclusion_text"`
+}
+
+// setReportNarrativeDefaultsHandler is the dedicated route task 2b's own ticket requires: the PATCH
+// above changes only header_image_position, so this is a route of its own, the same shape the cover
+// and header image routes below already established for "everything else changes through its own
+// route." AdminOnly(), same reasoning as every other installation-wide write in this file.
+func setReportNarrativeDefaultsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		var body reportNarrativeDefaultsBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		settings, err := st.SetReportNarrativeDefaults(r.Context(), store.ReportNarrativeDefaultsInput{
+			ReportOpeningTitle: body.ReportOpeningTitle, ReportOpeningText: body.ReportOpeningText,
+			ConfidentialityText: body.ConfidentialityText, ScopeLimitationsText: body.ScopeLimitationsText,
+			TestTypeNotes: body.TestTypeNotes, ObjectiveText: body.ObjectiveText,
+			LegalNotesText: body.LegalNotesText, ContactInfoText: body.ContactInfoText,
+			ConclusionText: body.ConclusionText,
+		})
 		if err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return

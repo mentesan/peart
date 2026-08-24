@@ -20,6 +20,14 @@ import "./list-state.js";
  * AdminOnly(), so a pentester who navigates here directly still sees the current branding read-only,
  * this element's own upload/remove/position controls simply produce a 403 Problem on click rather
  * than reaching a route that would refuse them.
+ *
+ * Task 2b adds a collapsible "Padrões de narrativa do relatório" section: the nine installation-wide
+ * fallback fields task 2a gave the report resolver, editable here through PUT
+ * .../report-defaults (a route of its own, same as the images above -- header_image_position is
+ * the only field the plain PATCH ever touches). Labels are field.reportOpeningTitle and its eight
+ * siblings, the same keys engagement-detail.js's own narrative-fields form already uses for the
+ * engagement-side counterpart of each field, so the same field is never worded two different ways
+ * depending which screen edits it; only the section heading, hint and save button are new keys.
  */
 export class PeartInstallationSettings extends BaseElement {
   static properties = {
@@ -31,6 +39,9 @@ export class PeartInstallationSettings extends BaseElement {
     _headerError: { state: true },
     _positionSaving: { state: true },
     _positionError: { state: true },
+    _narrativeSaving: { state: true },
+    _narrativeError: { state: true },
+    _narrativeSaved: { state: true },
   };
 
   constructor() {
@@ -44,6 +55,9 @@ export class PeartInstallationSettings extends BaseElement {
     this._headerError = "";
     this._positionSaving = false;
     this._positionError = "";
+    this._narrativeSaving = false;
+    this._narrativeError = "";
+    this._narrativeSaved = false;
   }
 
   async connectedCallback() {
@@ -129,6 +143,34 @@ export class PeartInstallationSettings extends BaseElement {
     }
   }
 
+  /** @param {SubmitEvent} event */
+  async _saveNarrativeDefaults(event) {
+    event.preventDefault();
+    const form = /** @type {HTMLFormElement} */ (event.target);
+    const data = new FormData(form);
+    this._narrativeError = "";
+    this._narrativeSaved = false;
+    this._narrativeSaving = true;
+    try {
+      this._settings = await api.setReportNarrativeDefaults({
+        default_report_opening_title: /** @type {string} */ (data.get("default_report_opening_title") ?? ""),
+        default_report_opening_text: /** @type {string} */ (data.get("default_report_opening_text") ?? ""),
+        default_confidentiality_text: /** @type {string} */ (data.get("default_confidentiality_text") ?? ""),
+        default_scope_limitations_text: /** @type {string} */ (data.get("default_scope_limitations_text") ?? ""),
+        default_test_type_notes: /** @type {string} */ (data.get("default_test_type_notes") ?? ""),
+        default_objective_text: /** @type {string} */ (data.get("default_objective_text") ?? ""),
+        default_legal_notes_text: /** @type {string} */ (data.get("default_legal_notes_text") ?? ""),
+        default_contact_info_text: /** @type {string} */ (data.get("default_contact_info_text") ?? ""),
+        default_conclusion_text: /** @type {string} */ (data.get("default_conclusion_text") ?? ""),
+      });
+      this._narrativeSaved = true;
+    } catch (err) {
+      this._narrativeError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._narrativeSaving = false;
+    }
+  }
+
   render() {
     if (this._status === "loading") {
       return html`<peart-list-state state="loading" message=${this.t("installationSettings.loading")}></peart-list-state>`;
@@ -198,6 +240,87 @@ export class PeartInstallationSettings extends BaseElement {
           ${this.formError(this._positionError)}
         </div>
       </div>
+
+      <details class="peart-narrative-defaults">
+        <summary>${this.t("installationSettings.narrativeDefaultsHeading")}</summary>
+        <p>${this.t("installationSettings.narrativeDefaultsHint")}</p>
+        <form @submit=${this._saveNarrativeDefaults}>
+          ${this.formError(this._narrativeError)}
+          ${this._narrativeSaved ? html`<p>${this.t("installationSettings.narrativeDefaultsSaved")}</p>` : ""}
+          <div class="peart-form-section peart-narrative-fields-flex">
+            <div class="peart-narrative-col">
+              <div class="peart-field">
+                <label for="default-report-opening-title">${this.t("field.reportOpeningTitle")}</label>
+                <input
+                  id="default-report-opening-title" name="default_report_opening_title" type="text"
+                  .value=${s.default_report_opening_title}
+                >
+              </div>
+              <div class="peart-field">
+                <label for="default-report-opening-text">${this.t("field.reportOpeningText")}</label>
+                <textarea
+                  id="default-report-opening-text" name="default_report_opening_text"
+                  .value=${s.default_report_opening_text}
+                ></textarea>
+              </div>
+              <div class="peart-field">
+                <label for="default-confidentiality-text">${this.t("field.confidentialityText")}</label>
+                <textarea
+                  id="default-confidentiality-text" name="default_confidentiality_text"
+                  .value=${s.default_confidentiality_text}
+                ></textarea>
+              </div>
+              <div class="peart-field">
+                <label for="default-scope-limitations-text">${this.t("field.scopeLimitationsText")}</label>
+                <textarea
+                  id="default-scope-limitations-text" name="default_scope_limitations_text"
+                  .value=${s.default_scope_limitations_text}
+                ></textarea>
+              </div>
+              <div class="peart-field">
+                <label for="default-test-type-notes">${this.t("field.testTypeNotes")}</label>
+                <textarea
+                  id="default-test-type-notes" name="default_test_type_notes"
+                  .value=${s.default_test_type_notes}
+                ></textarea>
+              </div>
+            </div>
+            <div class="peart-narrative-col">
+              <div class="peart-field">
+                <label for="default-objective-text">${this.t("field.objectiveText")}</label>
+                <textarea
+                  id="default-objective-text" name="default_objective_text"
+                  .value=${s.default_objective_text}
+                ></textarea>
+              </div>
+              <div class="peart-field">
+                <label for="default-legal-notes-text">${this.t("field.legalNotesText")}</label>
+                <textarea
+                  id="default-legal-notes-text" name="default_legal_notes_text"
+                  .value=${s.default_legal_notes_text}
+                ></textarea>
+              </div>
+              <div class="peart-field">
+                <label for="default-contact-info-text">${this.t("field.contactInfoText")}</label>
+                <textarea
+                  id="default-contact-info-text" name="default_contact_info_text"
+                  .value=${s.default_contact_info_text}
+                ></textarea>
+              </div>
+              <div class="peart-field">
+                <label for="default-conclusion-text">${this.t("field.conclusionText")}</label>
+                <textarea
+                  id="default-conclusion-text" name="default_conclusion_text"
+                  .value=${s.default_conclusion_text}
+                ></textarea>
+              </div>
+            </div>
+          </div>
+          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._narrativeSaving}>
+            ${this.t("installationSettings.narrativeDefaultsSaveButton")}
+          </button>
+        </form>
+      </details>
     `;
   }
 }
