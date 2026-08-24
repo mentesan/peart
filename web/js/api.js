@@ -427,6 +427,11 @@ export async function collectAllPages(pager) {
  * @property {boolean} has_header_image
  * @property {?("left"|"right")} header_image_position Null means inherit the installation's own side.
  * @property {string} created_at
+ * @property {number} [finding_count] listEngagements() items only (task UI-05a): total finding count.
+ * @property {{critical: number, high: number, medium: number, low: number, info: number}} [severity_counts]
+ *   listEngagements() items only. All five keys always present, zero where there is none.
+ * @property {string} [last_activity_at] listEngagements() items only: most recent finding activity, or
+ *   the engagement's own updated_at when it has no finding yet.
  */
 
 /**

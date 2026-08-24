@@ -1793,3 +1793,54 @@
     display: none;
   }
 }
+
+/* Task UI-05b's own resume card: the highlighted active engagement, read-only + navigation only,
+ * above PeartEngagementPanel's own active table. A plain block, not a grid -- there is only ever one
+ * of these, so "stacking narrow" is simply that nothing here is ever forced wider than its own
+ * content, unlike a multi-column layout that has columns to collapse.
+ */
+.peart-resume-card {
+  background: var(--color-surface);
+  border-radius: var(--radius);
+  padding: var(--space-4) var(--space-6);
+  margin-bottom: var(--space-6);
+}
+
+.peart-resume-card h3 {
+  margin: 0 0 var(--space-3);
+}
+
+.peart-resume-card-title {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  margin: 0 0 var(--space-1);
+}
+
+.peart-resume-card-code {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+/* The finding-count badge cluster, shared by the resume card and the findings column
+   PeartEngagementPanel's own tables now carry -- wraps rather than forcing the table wider, since a
+   row can show up to all five severities at once. */
+.peart-severity-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.peart-severity-counts-empty {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.peart-closed-engagements {
+  margin-top: var(--space-6);
+}
+
+.peart-closed-engagements summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: var(--space-2) 0;
+}

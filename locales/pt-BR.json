@@ -432,11 +432,13 @@
   "pageTitle.users": "Usuários",
 
   "panel.clientLabel": "Cliente",
+  "panel.closedHeading": "Engajamentos encerrados",
   "panel.coverageLink": "Cobertura",
   "panel.createEngagementButton": "Criar engajamento",
   "panel.createEngagementHeading": "Novo engajamento",
   "panel.createEngagementNoClients": "Crie um cliente antes de iniciar um engajamento.",
   "panel.detailLink": "Detalhes",
+  "panel.findingsColumn": "Achados",
   "panel.frameworksEmpty": "Nenhuma metodologia importada ainda.",
   "panel.frameworksLabel": "Metodologias",
   "panel.frameworksLoading": "Carregando metodologias...",
@@ -444,6 +446,8 @@
   "panel.heading": "Engajamentos",
   "panel.leadLabel": "Responsável",
   "panel.leadUnassigned": "Sem responsável",
+  "panel.noFindingsYet": "Ainda sem achados",
+  "panel.resumeHeading": "Retomar de onde parou",
 
   "portalEnroll.heading": "Ative sua conta",
   "portalEnroll.instructions": "Escolha uma senha para ativar a conta de",

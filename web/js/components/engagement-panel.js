@@ -2,8 +2,25 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { engagementStatusLabels } from "../labels.js";
+import { engagementStatusLabels, severityLabels } from "../labels.js";
 import "./list-state.js";
+
+// The five severities, matching findings-list.js's own SEVERITIES (module-local there too, no
+// shared export exists yet for the plain ordered list -- see that file's own const of the same name).
+const SEVERITIES = ["critical", "high", "medium", "low", "info"];
+
+// Task UI-05b's own ordering: most recent last_activity_at first, id ascending as the stable
+// tiebreak (an id is a ULID, so this also means "created first" for two engagements activity has
+// never distinguished, e.g. two brand new engagements with no finding yet). last_activity_at is
+// RFC3339 in UTC (internal/store's own formatTime), fixed-width and zero-padded, so plain string
+// comparison already sorts chronologically with no Date parsing needed.
+/** @param {import("../api.js").Engagement} a @param {import("../api.js").Engagement} b */
+function compareByRecency(a, b) {
+  const aActivity = a.last_activity_at ?? "";
+  const bActivity = b.last_activity_at ?? "";
+  if (aActivity !== bActivity) return aActivity > bActivity ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
 
 /**
  * PeartEngagementPanel is task 9.21's own "painel lista as páginas que já existem": findings.html
@@ -43,6 +60,14 @@ import "./list-state.js";
  * engagement's own assets, are ever editable. This table's own status column also switched from
  * showing the raw enum value to engagementStatusLabels(), the same map that page's own status
  * picker uses, so the same value is never worded two different ways depending which screen shows it.
+ *
+ * Task UI-05b restructures the ready state around picking work back up rather than just listing
+ * rows: a read-only resume card surfaces the active engagement with the most recent finding
+ * activity (last_activity_at, UI-05a) above the active table, and closed engagements move into a
+ * collapsed <details> instead of sitting in the same table as work still in progress. Every existing
+ * capability -- create form, lead picker, framework expansion, the three outbound links, loading/
+ * empty/error states -- stays exactly where it was; only the table this element renders from, and
+ * which of two tables a given engagement renders into, changed.
  */
 export class PeartEngagementPanel extends BaseElement {
   static properties = {
@@ -223,7 +248,90 @@ export class PeartEngagementPanel extends BaseElement {
       ${this._status === "empty"
         ? html`<peart-list-state state="empty" message=${this.t("engagementList.empty")}></peart-list-state>`
         : ""}
-      ${this._status === "ready" ? this._renderTable() : ""}
+      ${this._status === "ready" ? this._renderReady() : ""}
+    `;
+  }
+
+  // "Ativo" is every status but closed (task UI-05b's own definition): planning, in_progress and
+  // reporting are all still work in progress, even though only the last of those has findings ready
+  // to publish -- there is no earlier point in an engagement's life where "pick this back up" stops
+  // being the right framing.
+  /** @returns {Array<import("../api.js").Engagement>} */
+  _activeItems() {
+    return this._items.filter((e) => e.status !== "closed").sort(compareByRecency);
+  }
+
+  /** @returns {Array<import("../api.js").Engagement>} */
+  _closedItems() {
+    return this._items.filter((e) => e.status === "closed");
+  }
+
+  _renderReady() {
+    const active = this._activeItems();
+    const closed = this._closedItems();
+    const highlight = active[0];
+    return html`
+      ${this.formError(this._leadUpdateError)}
+      ${highlight ? this._renderResumeCard(highlight) : ""}
+      ${this._renderTable(active)}
+      ${closed.length > 0
+        ? html`
+            <details class="peart-closed-engagements">
+              <summary>${this.t("panel.closedHeading")}</summary>
+              ${this._renderTable(closed)}
+            </details>
+          `
+        : ""}
+    `;
+  }
+
+  // Read-only + navigation only, per task UI-05b: no lead picker and no framework toggle here, both
+  // of which stay exactly where they always were, in the active table's own row for this same
+  // engagement just below.
+  /** @param {import("../api.js").Engagement} e */
+  _renderResumeCard(e) {
+    return html`
+      <section class="peart-resume-card">
+        <h3>${this.t("panel.resumeHeading")}</h3>
+        <p class="peart-resume-card-title">
+          ${e.title} <span class="peart-resume-card-code">${e.code}</span>
+        </p>
+        <p>${engagementStatusLabels()[e.status] ?? e.status}</p>
+        ${this._renderSeverityCounts(e)}
+        <p class="peart-resume-card-links">
+          <a href="/engagement.html?id=${encodeURIComponent(e.id)}">${this.t("panel.detailLink")}</a>
+          ·
+          <a href="/findings.html?engagement=${encodeURIComponent(e.id)}">${this.t("common.findings")}</a>
+          ·
+          <a href="/coverage.html?engagement=${encodeURIComponent(e.id)}">${this.t("panel.coverageLink")}</a>
+        </p>
+      </section>
+    `;
+  }
+
+  // Badge text is the count alone; the severity name is the badge's accessible name (aria-label),
+  // not visible text -- WCAG 2.5.3 is still satisfied, since the visible "3" is a substring of the
+  // accessible "3 High". severityLabels() is the same map findings-list.js's own severity filter
+  // chips already read from the interface catalogue, so a severity is never worded two different
+  // ways depending which component shows it.
+  /** @param {import("../api.js").Engagement} e */
+  _renderSeverityCounts(e) {
+    if (!e.finding_count) {
+      return html`<span class="peart-severity-counts-empty">${this.t("panel.noFindingsYet")}</span>`;
+    }
+    const labels = severityLabels();
+    const counts = e.severity_counts ?? {};
+    return html`
+      <span class="peart-severity-counts">
+        ${SEVERITIES.filter((sev) => (counts[sev] ?? 0) > 0).map(
+          (sev) => html`
+            <span
+              class="peart-severity-badge peart-severity-badge--${sev}"
+              aria-label="${counts[sev]} ${labels[sev]}"
+            >${counts[sev]}</span>
+          `,
+        )}
+      </span>
     `;
   }
 
@@ -278,9 +386,9 @@ export class PeartEngagementPanel extends BaseElement {
     return html`<option value=${u.id} ?selected=${u.id === selectedId}>${u.display_name}</option>`;
   }
 
-  _renderTable() {
+  /** @param {Array<import("../api.js").Engagement>} items */
+  _renderTable(items) {
     return html`
-      ${this.formError(this._leadUpdateError)}
       <table class="peart-table">
         <thead>
           <tr>
@@ -289,11 +397,12 @@ export class PeartEngagementPanel extends BaseElement {
             <th>${this.t("common.status")}</th>
             <th>${this.t("panel.leadLabel")}</th>
             <th>${this.t("panel.frameworksLabel")}</th>
+            <th>${this.t("panel.findingsColumn")}</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
-          ${this._items.map((e) => this._renderEngagementRows(e))}
+          ${items.map((e) => this._renderEngagementRows(e))}
         </tbody>
       </table>
     `;
@@ -328,6 +437,7 @@ export class PeartEngagementPanel extends BaseElement {
             ${this.t("panel.frameworksToggle")}
           </button>
         </td>
+        <td>${this._renderSeverityCounts(e)}</td>
         <td>
           <a href="/engagement.html?id=${encodeURIComponent(e.id)}">${this.t("panel.detailLink")}</a>
           ·
@@ -344,7 +454,7 @@ export class PeartEngagementPanel extends BaseElement {
   _renderFrameworksRow(engagementId) {
     return html`
       <tr>
-        <td colspan="6">
+        <td colspan="7">
           ${this.formError(this._frameworksError)}
           ${this._frameworksLoading
             ? html`<p>${this.t("panel.frameworksLoading")}</p>`

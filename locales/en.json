@@ -432,11 +432,13 @@
   "pageTitle.users": "Users",
 
   "panel.clientLabel": "Client",
+  "panel.closedHeading": "Closed engagements",
   "panel.coverageLink": "Coverage",
   "panel.createEngagementButton": "Create engagement",
   "panel.createEngagementHeading": "New engagement",
   "panel.createEngagementNoClients": "Create a client first before starting an engagement.",
   "panel.detailLink": "Details",
+  "panel.findingsColumn": "Findings",
   "panel.frameworksEmpty": "No methodology imported yet.",
   "panel.frameworksLabel": "Methodologies",
   "panel.frameworksLoading": "Loading methodologies...",
@@ -444,6 +446,8 @@
   "panel.heading": "Engagements",
   "panel.leadLabel": "Lead",
   "panel.leadUnassigned": "Unassigned",
+  "panel.noFindingsYet": "No findings yet",
+  "panel.resumeHeading": "Pick up where you left off",
 
   "portalEnroll.heading": "Activate your account",
   "portalEnroll.instructions": "Choose a password to activate the account for",
