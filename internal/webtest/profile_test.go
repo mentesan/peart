@@ -50,7 +50,8 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 		setInputValue(`input[name="new_password"]`, newPassword),
 		setInputValue(`input[name="confirm_password"]`, newPassword),
 		chromedp.Click(`peart-profile button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(".profile-password-success", chromedp.ByQuery),
+		// Task TOAST-2 migrated the inline success paragraph to the shared toast singleton.
+		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (change password): %v", err)
 	}

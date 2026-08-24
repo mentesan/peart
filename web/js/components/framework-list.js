@@ -53,6 +53,16 @@ import "./list-state.js";
  * category created through "New category" is appended to that same cache directly from its own
  * response, so it is selectable immediately -- without this, a category with no test cases yet
  * would never appear in the dropdown at all, since it would never appear in a TestCase row either.
+ *
+ * Task TOAST-2 covers the four actions its own instructions name: new category, delete category,
+ * (de)activate test case, import (file upload and bundled, both reach the same "a framework now
+ * exists that did not before" outcome). Every <form> submit among them (_submitNewCategory,
+ * _submitImport) keeps its own inline formError and adds a success toast. The three that are not a
+ * submit -- _deleteCategory, _deactivateTestCase/_reactivateTestCase, _importBundled -- move both
+ * directions to the toast. _categoryActionErrors and _bundledError are gone, each had exactly one
+ * writer. _testCasesErrors is not removed: _loadTestCases's own load failure, not one of this task's
+ * four actions, still writes to it; only the two test-case mutations stop. Edit and derive
+ * (_submitEdit, _submitDerive) are untouched -- this task's own instructions do not name them.
  */
 export class PeartFrameworkList extends BaseElement {
   static properties = {
@@ -62,7 +72,6 @@ export class PeartFrameworkList extends BaseElement {
     _importing: { state: true },
     _importError: { state: true },
     _bundled: { state: true },
-    _bundledError: { state: true },
     _importingBundledKey: { state: true },
     _expandedIds: { state: true },
     _testCasesByFramework: { state: true },
@@ -101,7 +110,6 @@ export class PeartFrameworkList extends BaseElement {
     _editCategoryName: { state: true },
     _editCategorySaving: { state: true },
     _editCategoryError: { state: true },
-    _categoryActionErrors: { state: true },
   };
 
   constructor() {
@@ -114,7 +122,6 @@ export class PeartFrameworkList extends BaseElement {
     this._importError = "";
     /** @type {Array<import("../api.js").BundledCatalogue>} */
     this._bundled = [];
-    this._bundledError = "";
     this._importingBundledKey = "";
     /** @type {Set<string>} */
     this._expandedIds = new Set();
@@ -159,8 +166,6 @@ export class PeartFrameworkList extends BaseElement {
     this._editCategoryName = "";
     this._editCategorySaving = false;
     this._editCategoryError = "";
-    /** @type {Map<string, string>} */
-    this._categoryActionErrors = new Map();
   }
 
   async connectedCallback() {
@@ -186,13 +191,13 @@ export class PeartFrameworkList extends BaseElement {
 
   /** @param {import("../api.js").BundledCatalogue} c */
   async _importBundled(c) {
-    this._bundledError = "";
     this._importingBundledKey = this._bundledKey(c);
     try {
       await api.importBundledCatalogue({ family: c.family, version: c.version, locale: c.locale });
       await this._load();
+      this.notify(this.t("common.createdToast"));
     } catch (err) {
-      this._bundledError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     } finally {
       this._importingBundledKey = "";
     }
@@ -222,6 +227,7 @@ export class PeartFrameworkList extends BaseElement {
       await api.importFramework(text);
       form.reset();
       await this._load();
+      this.notify(this.t("common.createdToast"));
     } catch (err) {
       this._importError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -253,13 +259,12 @@ export class PeartFrameworkList extends BaseElement {
 
   /** @param {import("../api.js").TestCase} tc @param {string} frameworkId */
   async _reactivateTestCase(tc, frameworkId) {
-    this._testCasesErrors = new Map([...this._testCasesErrors].filter(([id]) => id !== frameworkId));
     try {
       await api.updateTestCase(tc.id, { title: tc.title, description: tc.description, is_active: true });
       await this._loadTestCases(frameworkId);
+      this.notify(this.t("common.updatedToast"));
     } catch (err) {
-      const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
-      this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -299,7 +304,6 @@ export class PeartFrameworkList extends BaseElement {
   /** @param {{id: string, name: string}} cat @param {string} frameworkId */
   async _deleteCategory(cat, frameworkId) {
     if (!window.confirm(this.t("methodologies.deleteCategoryConfirm"))) return;
-    this._categoryActionErrors = new Map([...this._categoryActionErrors].filter(([id]) => id !== frameworkId));
     try {
       await api.deleteCategory(cat.id);
       const known = this._categoriesByFramework.get(frameworkId) ?? [];
@@ -307,9 +311,9 @@ export class PeartFrameworkList extends BaseElement {
         frameworkId,
         known.filter((k) => k.id !== cat.id),
       );
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
-      this._categoryActionErrors = new Map(this._categoryActionErrors).set(frameworkId, message);
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -358,6 +362,7 @@ export class PeartFrameworkList extends BaseElement {
       ]);
       this._newCategoryCode = "";
       this._newCategoryName = "";
+      this.notify(this.t("common.createdToast"));
     } catch (err) {
       this._newCategoryError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -419,13 +424,12 @@ export class PeartFrameworkList extends BaseElement {
   /** @param {import("../api.js").TestCase} tc @param {string} frameworkId */
   async _deactivateTestCase(tc, frameworkId) {
     if (!window.confirm(this.t("methodologies.deactivateTestCaseConfirm"))) return;
-    this._testCasesErrors = new Map([...this._testCasesErrors].filter(([id]) => id !== frameworkId));
     try {
       await api.updateTestCase(tc.id, { title: tc.title, description: tc.description, is_active: false });
       await this._loadTestCases(frameworkId);
+      this.notify(this.t("common.updatedToast"));
     } catch (err) {
-      const message = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
-      this._testCasesErrors = new Map(this._testCasesErrors).set(frameworkId, message);
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -517,7 +521,6 @@ export class PeartFrameworkList extends BaseElement {
     return html`
       <h3>${this.t("methodologies.bundledHeading")}</h3>
       <p>${this.t("methodologies.bundledIntro")}</p>
-      ${this.formError(this._bundledError)}
       <table class="peart-table">
         <thead>
           <tr>
@@ -771,9 +774,6 @@ export class PeartFrameworkList extends BaseElement {
     if (categories.length === 0) return "";
     return html`
       <h4>${this.t("methodologies.categoriesHeading")}</h4>
-      ${this._categoryActionErrors.has(frameworkId)
-        ? html`<p class="peart-field-error">${this._categoryActionErrors.get(frameworkId)}</p>`
-        : ""}
       <ul class="peart-framework-categories-list">
         ${categories.map(
           (cat) =>

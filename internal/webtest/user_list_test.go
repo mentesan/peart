@@ -318,16 +318,20 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 			.querySelectorAll("button")
 	).find((b) => b.textContent.trim() === %q)`, admin.Email, "Delete")
 
+	// Task TOAST-2: _delete has no <form> to submit, so its own failure moved from the inline
+	// .peart-setup-error this test used to wait on to the shared toast singleton instead.
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		chromedp.Evaluate(deleteButtonExpr+`.click()`, nil),
-		chromedp.WaitVisible(".peart-setup-error", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-toast--error", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (click delete): %v", err)
 	}
 
 	var errorText string
-	if err := chromedp.Run(ctx, chromedp.Text(".peart-setup-error", &errorText, chromedp.ByQuery)); err != nil {
+	if err := chromedp.Run(ctx,
+		chromedp.Text(".peart-toast--error .peart-toast-message", &errorText, chromedp.ByQuery),
+	); err != nil {
 		t.Fatalf("chromedp.Run (read error): %v", err)
 	}
 	if !strings.Contains(errorText, "cannot remove the last active administrator") {

@@ -23,6 +23,15 @@ import "./list-state.js";
  * Task 14.6 removes this element's own `<h2>` heading: `web/clients.html` now shows the same text
  * condensed into the page's own header, alongside "PEART", rather than repeating it on its own line
  * inside `<main>` before any real content appears.
+ *
+ * Task TOAST-2 adds per-row logo upload/removal (PUT/DELETE /clients/{id}/logo, api.uploadClientLogo/
+ * deleteClientLogo -- store and route already existed, tested, with no interface path before this
+ * task) inside the same edit row _startEdit already opens, the same "one row edits itself in place"
+ * shape this element's own doc comment already describes for its three text fields. Create keeps its
+ * own inline formError on failure and adds a success toast; delete and the logo controls (none of
+ * them a <form> submit) move both directions -- success, previously silent for delete and entirely
+ * absent for logo, and failure, previously this._rowActionError -- to the toast instead. Edit
+ * (_submitEdit) is unchanged: this task's own instructions name create, delete and logo, not edit.
  */
 export class PeartClientList extends BaseElement {
   static properties = {
@@ -41,7 +50,7 @@ export class PeartClientList extends BaseElement {
     _editIsActive: { state: true },
     _editSaving: { state: true },
     _editError: { state: true },
-    _rowActionError: { state: true },
+    _logoBust: { state: true },
   };
 
   constructor() {
@@ -62,7 +71,10 @@ export class PeartClientList extends BaseElement {
     this._editIsActive = true;
     this._editSaving = false;
     this._editError = "";
-    this._rowActionError = "";
+    // Bumped after every successful logo upload or removal, the same cache-busting query parameter
+    // convention profile.js's own _avatarBust already uses: clientLogoURL(clientId) never changes
+    // for a given client, so the browser would otherwise keep painting a cached copy of the old file.
+    this._logoBust = 0;
   }
 
   async connectedCallback() {
@@ -100,6 +112,7 @@ export class PeartClientList extends BaseElement {
       this._legalName = "";
       this._notes = "";
       await this._load();
+      this.notify(this.t("common.createdToast"));
     } catch (err) {
       this._createError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -145,19 +158,47 @@ export class PeartClientList extends BaseElement {
    * reads it. @param {string} clientId */
   async _delete(clientId) {
     if (!window.confirm(this.t("clientList.deleteConfirm"))) return;
-    this._rowActionError = "";
     try {
       await api.deleteClient(clientId);
       await this._load();
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      this._rowActionError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    }
+  }
+
+  /** @param {Event} event @param {string} clientId */
+  async _uploadLogo(event, clientId) {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+
+    try {
+      await api.uploadClientLogo(clientId, file);
+      this._logoBust += 1;
+      await this._load();
+      this.notify(this.t("common.savedToast"));
+    } catch (err) {
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    }
+  }
+
+  /** @param {string} clientId */
+  async _removeLogo(clientId) {
+    try {
+      await api.deleteClientLogo(clientId);
+      this._logoBust += 1;
+      await this._load();
+      this.notify(this.t("common.removedToast"));
+    } catch (err) {
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
   render() {
     return html`
       ${this._isAdmin ? this._renderCreateForm() : ""}
-      ${this.formError(this._rowActionError)}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("clientList.loading")}></peart-list-state>`
         : ""}
@@ -298,6 +339,35 @@ export class PeartClientList extends BaseElement {
                   this._editNotes = /** @type {HTMLInputElement} */ (e.target).value;
                 }}
               >
+            </div>
+            <div class="peart-field">
+              <label>${this.t("clientList.logoLabel")}</label>
+              <div class="installation-settings-image">
+                ${c.has_logo
+                  ? html`<img
+                      class="installation-settings-preview"
+                      src="${api.clientLogoURL(c.id)}?v=${this._logoBust}"
+                      alt=""
+                    >`
+                  : ""}
+                <input
+                  id="client-edit-logo-upload" type="file" accept="image/*" hidden
+                  @change=${(/** @type {Event} */ e) => this._uploadLogo(e, c.id)}
+                >
+                <label class="peart-button peart-button--secondary" for="client-edit-logo-upload">
+                  ${this.t("installationSettings.uploadButton")}
+                </label>
+                ${c.has_logo
+                  ? html`
+                      <button
+                        class="peart-button peart-button--secondary" type="button"
+                        @click=${() => this._removeLogo(c.id)}
+                      >
+                        ${this.t("installationSettings.removeButton")}
+                      </button>
+                    `
+                  : ""}
+              </div>
             </div>
             <div class="peart-field">
               <label>&nbsp;</label>

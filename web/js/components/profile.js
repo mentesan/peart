@@ -34,6 +34,14 @@ const LOCALE_LABELS = {
  * tested, was unreachable by any real account. Changing it reloads the page: web/js/i18n.js's own
  * ensureCatalogLoaded() fetches the catalogue exactly once per page load, so nothing short of a
  * fresh navigation makes the new locale actually render.
+ *
+ * Task TOAST-2: password change now calls this.notify(...) on success instead of the inline
+ * "Password changed." paragraph the form used to render next to its own button -- migrated, not
+ * duplicated, the same move TOAST-1 already made for installation-settings' own narrative save.
+ * Avatar upload/remove (no <form>, a file input and a plain button) move both directions to the
+ * toast: success, previously silent, and failure, previously an inline paragraph. Locale change's
+ * own success never toasts -- the page reload it triggers is already the feedback -- but its
+ * failure still moves to the toast, the same "sem formulário" rule as the avatar controls.
  */
 export class PeartProfile extends BaseElement {
   static properties = {
@@ -43,12 +51,9 @@ export class PeartProfile extends BaseElement {
     _confirmPassword: { state: true },
     _saving: { state: true },
     _error: { state: true },
-    _success: { state: true },
     _localeSaving: { state: true },
-    _localeError: { state: true },
     _hasAvatar: { state: true },
     _avatarBust: { state: true },
-    _avatarError: { state: true },
   };
 
   constructor() {
@@ -60,12 +65,9 @@ export class PeartProfile extends BaseElement {
     this._confirmPassword = "";
     this._saving = false;
     this._error = "";
-    this._success = false;
     this._localeSaving = false;
-    this._localeError = "";
     this._hasAvatar = false;
     this._avatarBust = 0;
-    this._avatarError = "";
   }
 
   async connectedCallback() {
@@ -98,24 +100,24 @@ export class PeartProfile extends BaseElement {
     input.value = "";
     if (!file) return;
 
-    this._avatarError = "";
     try {
       await api.uploadOwnAvatar(file);
       this._avatarBust += 1;
       await this._refreshAvatar();
+      this.notify(this.t("common.savedToast"));
     } catch (err) {
-      this._avatarError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
   async _removeAvatar() {
-    this._avatarError = "";
     try {
       await api.deleteOwnAvatar();
       this._avatarBust += 1;
       await this._refreshAvatar();
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      this._avatarError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -123,7 +125,6 @@ export class PeartProfile extends BaseElement {
   async _submit(event) {
     event.preventDefault();
     this._error = "";
-    this._success = false;
     if (this._newPassword !== this._confirmPassword) {
       this._error = this.t("profile.passwordMismatch");
       return;
@@ -134,7 +135,7 @@ export class PeartProfile extends BaseElement {
       this._currentPassword = "";
       this._newPassword = "";
       this._confirmPassword = "";
-      this._success = true;
+      this.notify(this.t("profile.passwordChanged"));
     } catch (err) {
       this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -145,13 +146,12 @@ export class PeartProfile extends BaseElement {
   /** @param {Event} event */
   async _changeLocale(event) {
     const locale = /** @type {HTMLSelectElement} */ (event.target).value;
-    this._localeError = "";
     this._localeSaving = true;
     try {
       await api.updateLocale(locale);
       window.location.reload();
     } catch (err) {
-      this._localeError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
       this._localeSaving = false;
     }
   }
@@ -162,7 +162,6 @@ export class PeartProfile extends BaseElement {
       <p>${this._session.display_name} — ${this._session.role}</p>
 
       <h3>${this.t("profile.avatarHeading")}</h3>
-      ${this.formError(this._avatarError)}
       <div class="profile-avatar">
         ${this._hasAvatar
           ? html`<img
@@ -185,7 +184,6 @@ export class PeartProfile extends BaseElement {
       </div>
 
       <h3>${this.t("profile.languageHeading")}</h3>
-      ${this.formError(this._localeError)}
       <div class="peart-field">
         <label for="profile-locale">${this.t("profile.languageLabel")}</label>
         <select id="profile-locale" ?disabled=${this._localeSaving} @change=${this._changeLocale}>
@@ -197,7 +195,6 @@ export class PeartProfile extends BaseElement {
 
       <h3>${this.t("profile.changePasswordHeading")}</h3>
       ${this.formError(this._error)}
-      ${this._success ? html`<p class="profile-password-success">${this.t("profile.passwordChanged")}</p>` : ""}
       <form @submit=${this._submit}>
         <div class="peart-field">
           <label for="profile-current-password">${this.t("profile.currentPasswordLabel")}</label>

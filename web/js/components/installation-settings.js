@@ -36,17 +36,20 @@ import "./list-state.js";
  * formError (this._narrativeError): a submit failure is exactly the case docs/security.md's own
  * error-recovery guidance already covers -- the caller is still looking at the form, mid-edit, and
  * needs the message right there to fix it, not floating in a corner of the screen.
+ *
+ * Task TOAST-2 extends the same rule to the image and position controls above the narrative form:
+ * none of the three (upload, remove, change position) is a <form> submit, so both directions move
+ * to the toast now -- success, previously silent, and failure, previously an inline paragraph next
+ * to each control. this._coverError/_headerError/_positionError are gone; nothing here needs them
+ * once the toast carries both outcomes.
  */
 export class PeartInstallationSettings extends BaseElement {
   static properties = {
     _settings: { state: true },
     _status: { state: true },
     _coverBust: { state: true },
-    _coverError: { state: true },
     _headerBust: { state: true },
-    _headerError: { state: true },
     _positionSaving: { state: true },
-    _positionError: { state: true },
     _narrativeSaving: { state: true },
     _narrativeError: { state: true },
   };
@@ -57,11 +60,8 @@ export class PeartInstallationSettings extends BaseElement {
     this._settings = null;
     this._status = "loading";
     this._coverBust = 0;
-    this._coverError = "";
     this._headerBust = 0;
-    this._headerError = "";
     this._positionSaving = false;
-    this._positionError = "";
     this._narrativeSaving = false;
     this._narrativeError = "";
   }
@@ -88,23 +88,23 @@ export class PeartInstallationSettings extends BaseElement {
     input.value = "";
     if (!file) return;
 
-    this._coverError = "";
     try {
       this._settings = await api.uploadCoverImage(file);
       this._coverBust += 1;
+      this.notify(this.t("common.savedToast"));
     } catch (err) {
-      this._coverError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
   async _removeCover() {
-    this._coverError = "";
     try {
       await api.deleteCoverImage();
       this._coverBust += 1;
       await this._load();
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      this._coverError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -115,35 +115,35 @@ export class PeartInstallationSettings extends BaseElement {
     input.value = "";
     if (!file) return;
 
-    this._headerError = "";
     try {
       this._settings = await api.uploadHeaderImage(file);
       this._headerBust += 1;
+      this.notify(this.t("common.savedToast"));
     } catch (err) {
-      this._headerError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
   async _removeHeader() {
-    this._headerError = "";
     try {
       await api.deleteHeaderImage();
       this._headerBust += 1;
       await this._load();
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      this._headerError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
   /** @param {Event} event */
   async _changePosition(event) {
     const position = /** @type {"left"|"right"} */ (/** @type {HTMLSelectElement} */ (event.target).value);
-    this._positionError = "";
     this._positionSaving = true;
     try {
       this._settings = await api.setHeaderImagePosition(position);
+      this.notify(this.t("common.updatedToast"));
     } catch (err) {
-      this._positionError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     } finally {
       this._positionSaving = false;
     }
@@ -195,7 +195,6 @@ export class PeartInstallationSettings extends BaseElement {
         <div class="peart-report-image-block">
           <h3>${this.t("installationSettings.coverImageHeading")}</h3>
           <p>${this.t("installationSettings.coverImageHint")}</p>
-          ${this.formError(this._coverError)}
           <div class="installation-settings-image">
             ${s.has_cover_image
               ? html`<img class="installation-settings-preview" src="${api.coverImageURL()}?v=${this._coverBust}" alt="">`
@@ -217,7 +216,6 @@ export class PeartInstallationSettings extends BaseElement {
         <div class="peart-report-image-block">
           <h3>${this.t("installationSettings.headerImageHeading")}</h3>
           <p>${this.t("installationSettings.headerImageHint")}</p>
-          ${this.formError(this._headerError)}
           <div class="installation-settings-image">
             ${s.has_header_image
               ? html`<img class="installation-settings-preview" src="${api.headerImageURL()}?v=${this._headerBust}" alt="">`
@@ -242,7 +240,6 @@ export class PeartInstallationSettings extends BaseElement {
             <option value="left" ?selected=${s.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
             <option value="right" ?selected=${s.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
           </select>
-          ${this.formError(this._positionError)}
         </div>
       </div>
 

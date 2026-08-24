@@ -87,6 +87,13 @@ function narrativeField(key) {
  * to what was last saved. _installationDefaults is the same GET /installation-settings response
  * PeartInstallationSettings itself reads, loaded once here too, since only it can say what a field
  * currently inherits when it is empty.
+ *
+ * Task TOAST-2: every <form> submit here (_submitEdit, _submitCreateAsset, _submitEditAsset) keeps
+ * its own inline formError on failure and adds a success toast. The report image controls (upload/
+ * remove/position, no <form>) and _deleteAsset (a button, not a submit) move both directions to the
+ * toast, the same "sem formulário" rule installation-settings.js's own image controls already
+ * follow -- this._coverError/_headerError/_positionError are gone. _createAssetError keeps meaning
+ * only the create form's own failure now; _deleteAsset no longer writes to it.
  */
 export class PeartEngagementDetail extends BaseElement {
   static properties = {
@@ -108,11 +115,8 @@ export class PeartEngagementDetail extends BaseElement {
     _assetEditSaving: { state: true },
     _assetEditError: { state: true },
     _coverBust: { state: true },
-    _coverError: { state: true },
     _headerBust: { state: true },
-    _headerError: { state: true },
     _positionSaving: { state: true },
-    _positionError: { state: true },
     _narrativeFieldValues: { state: true },
     _installationDefaults: { state: true },
     _isAdmin: { state: true },
@@ -146,11 +150,8 @@ export class PeartEngagementDetail extends BaseElement {
     this._assetEditSaving = false;
     this._assetEditError = "";
     this._coverBust = 0;
-    this._coverError = "";
     this._headerBust = 0;
-    this._headerError = "";
     this._positionSaving = false;
-    this._positionError = "";
     /** @type {Record<string, string>} */
     this._narrativeFieldValues = {};
     /** @type {import("../api.js").InstallationSettings | null} */
@@ -218,23 +219,23 @@ export class PeartEngagementDetail extends BaseElement {
     input.value = "";
     if (!file) return;
 
-    this._coverError = "";
     try {
       this._engagement = await api.uploadEngagementCoverImage(this._engagementId, file);
       this._coverBust += 1;
+      this.notify(this.t("common.savedToast"));
     } catch (err) {
-      this._coverError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
   async _removeCoverImage() {
-    this._coverError = "";
     try {
       await api.deleteEngagementCoverImage(this._engagementId);
       this._coverBust += 1;
       await this._load();
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      this._coverError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -245,23 +246,23 @@ export class PeartEngagementDetail extends BaseElement {
     input.value = "";
     if (!file) return;
 
-    this._headerError = "";
     try {
       this._engagement = await api.uploadEngagementHeaderImage(this._engagementId, file);
       this._headerBust += 1;
+      this.notify(this.t("common.savedToast"));
     } catch (err) {
-      this._headerError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
   async _removeHeaderImage() {
-    this._headerError = "";
     try {
       await api.deleteEngagementHeaderImage(this._engagementId);
       this._headerBust += 1;
       await this._load();
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      this._headerError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -269,12 +270,12 @@ export class PeartEngagementDetail extends BaseElement {
   async _changeHeaderPosition(event) {
     const value = /** @type {HTMLSelectElement} */ (event.target).value;
     const position = /** @type {("left"|"right")|null} */ (value === "" ? null : value);
-    this._positionError = "";
     this._positionSaving = true;
     try {
       this._engagement = await api.setEngagementHeaderImagePosition(this._engagementId, position);
+      this.notify(this.t("common.updatedToast"));
     } catch (err) {
-      this._positionError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     } finally {
       this._positionSaving = false;
     }
@@ -326,6 +327,7 @@ export class PeartEngagementDetail extends BaseElement {
         conclusion_text: /** @type {string} */ (data.get("conclusion_text") ?? ""),
       });
       this._editing = false;
+      this.notify(this.t("common.savedToast"));
     } catch (err) {
       this._saveError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -351,6 +353,7 @@ export class PeartEngagementDetail extends BaseElement {
       this._assetTestType = "";
       this._assetScopeText = "";
       await this._loadAssets();
+      this.notify(this.t("common.createdToast"));
     } catch (err) {
       this._createAssetError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -382,6 +385,7 @@ export class PeartEngagementDetail extends BaseElement {
       });
       this._editingAssetId = "";
       await this._loadAssets();
+      this.notify(this.t("common.updatedToast"));
     } catch (err) {
       this._assetEditError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -397,12 +401,11 @@ export class PeartEngagementDetail extends BaseElement {
    * @param {import("../api.js").Asset} asset
    */
   async _deleteAsset(asset) {
-    this._createAssetError = "";
     let findings;
     try {
       findings = await api.collectAllPages(api.listFindings(this._engagementId, { asset_id: asset.id }));
     } catch (err) {
-      this._createAssetError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
       return;
     }
     const published = findings.filter((f) => f.publication_state !== "draft");
@@ -427,8 +430,9 @@ export class PeartEngagementDetail extends BaseElement {
     try {
       await api.deleteAsset(this._engagementId, asset.id, confirmCascade);
       await this._loadAssets();
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      this._createAssetError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -744,7 +748,6 @@ export class PeartEngagementDetail extends BaseElement {
       <div class="peart-report-images-row">
         <div class="peart-report-image-block">
           <h4>${this.t("installationSettings.coverImageHeading")}</h4>
-          ${this.formError(this._coverError)}
           <div class="installation-settings-image">
             ${e.has_cover_image
               ? html`<img class="installation-settings-preview" src="${api.engagementCoverImageURL(this._engagementId)}?v=${this._coverBust}" alt="">`
@@ -765,7 +768,6 @@ export class PeartEngagementDetail extends BaseElement {
 
         <div class="peart-report-image-block">
           <h4>${this.t("installationSettings.headerImageHeading")}</h4>
-          ${this.formError(this._headerError)}
           <div class="installation-settings-image">
             ${e.has_header_image
               ? html`<img class="installation-settings-preview" src="${api.engagementHeaderImageURL(this._engagementId)}?v=${this._headerBust}" alt="">`
@@ -794,7 +796,6 @@ export class PeartEngagementDetail extends BaseElement {
             <option value="left" ?selected=${e.header_image_position === "left"}>${this.t("installationSettings.positionLeft")}</option>
             <option value="right" ?selected=${e.header_image_position === "right"}>${this.t("installationSettings.positionRight")}</option>
           </select>
-          ${this.formError(this._positionError)}
         </div>
       </div>
     `;

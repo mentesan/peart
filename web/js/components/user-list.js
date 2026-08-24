@@ -41,6 +41,14 @@ import "./list-state.js";
  *
  * Task 14.6 removes this element's own `<h2>` heading: `web/users.html` now shows the same text
  * condensed into the page's own header, alongside "PEART".
+ *
+ * Task TOAST-2: invite keeps its own inline formError on failure and adds a success toast. Delete
+ * and avatar upload/remove (none of them a <form> submit) move both directions to the toast --
+ * success, previously silent, and failure, previously _rowActionError (delete) or _avatarError
+ * (avatar), both gone now. _rowActionError itself is not removed: _deactivate, not one of this
+ * task's named actions, still writes to it, so only _delete stops. Reset-password and reset-totp are
+ * deliberately untouched -- both already show the resulting link/token in _renderPendingLink, and a
+ * toast on top of that banner would say nothing the banner does not already say more usefully.
  */
 export class PeartUserList extends BaseElement {
   static properties = {
@@ -56,7 +64,6 @@ export class PeartUserList extends BaseElement {
     _inviteError: { state: true },
     _pendingLink: { state: true },
     _copied: { state: true },
-    _avatarError: { state: true },
     _avatarBust: { state: true },
     _rowActionError: { state: true },
   };
@@ -78,7 +85,6 @@ export class PeartUserList extends BaseElement {
     /** @type {{label: string, url: string, note?: string} | null} */
     this._pendingLink = null;
     this._copied = false;
-    this._avatarError = "";
     // Bumped after every successful upload or removal, appended to the avatar <img>'s own src as a
     // query parameter: userAvatarURL(userId) never changes for a given account, so the browser
     // would otherwise keep painting its cached copy of the old file after a re-upload.
@@ -135,6 +141,7 @@ export class PeartUserList extends BaseElement {
         this._setPendingLink(this.t("userList.enrolmentLinkLabel"), result.enrolment_token);
       }
       await this._load();
+      this.notify(this.t("common.createdToast"));
     } catch (err) {
       this._inviteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -196,12 +203,12 @@ export class PeartUserList extends BaseElement {
   /** @param {string} userId */
   async _delete(userId) {
     if (!window.confirm(this.t("userList.deleteConfirm"))) return;
-    this._rowActionError = "";
     try {
       await api.deleteUser(userId);
       await this._load();
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      this._rowActionError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -212,25 +219,25 @@ export class PeartUserList extends BaseElement {
     input.value = "";
     if (!file) return;
 
-    this._avatarError = "";
     try {
       await api.uploadUserAvatar(userId, file);
       this._avatarBust += 1;
       await this._load();
+      this.notify(this.t("common.savedToast"));
     } catch (err) {
-      this._avatarError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
   /** @param {string} userId */
   async _removeAvatar(userId) {
-    this._avatarError = "";
     try {
       await api.deleteUserAvatar(userId);
       this._avatarBust += 1;
       await this._load();
+      this.notify(this.t("common.removedToast"));
     } catch (err) {
-      this._avatarError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -383,7 +390,6 @@ export class PeartUserList extends BaseElement {
 
   _renderTable() {
     return html`
-      ${this.formError(this._avatarError)}
       ${this.formError(this._rowActionError)}
       <table class="peart-table">
         <thead>

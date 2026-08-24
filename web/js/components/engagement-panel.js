@@ -103,6 +103,12 @@ function compareByEffectiveDate(a, b) {
  * recently" is still the right question for that one highlight, only the tables' own ordering was
  * ever the problem. A new Date column, right after Status, shows the same effectiveDate the table
  * is now sorted by, so the order is never a mystery to whoever is reading it.
+ *
+ * Task TOAST-2: the create form keeps its own inline formError on failure and adds a success toast.
+ * _changeLead and _saveFrameworks are both a <select>/button, not a <form> submit, so both move
+ * entirely to the toast -- success, previously silent, and failure, previously _leadUpdateError and
+ * _frameworksError. _frameworksError itself stays: _toggleFrameworks's own load failure (not one of
+ * this task's named actions) still writes to it; only _saveFrameworks stops.
  */
 export class PeartEngagementPanel extends BaseElement {
   static properties = {
@@ -116,7 +122,6 @@ export class PeartEngagementPanel extends BaseElement {
     _leadUserId: { state: true },
     _creating: { state: true },
     _createError: { state: true },
-    _leadUpdateError: { state: true },
     _allFrameworks: { state: true },
     _expandedEngagementId: { state: true },
     _expandedFrameworkIds: { state: true },
@@ -140,7 +145,6 @@ export class PeartEngagementPanel extends BaseElement {
     this._leadUserId = "";
     this._creating = false;
     this._createError = "";
-    this._leadUpdateError = "";
     /** @type {Array<import("../api.js").Framework>} */
     this._allFrameworks = [];
     this._expandedEngagementId = "";
@@ -191,6 +195,7 @@ export class PeartEngagementPanel extends BaseElement {
       this._title = "";
       this._leadUserId = "";
       await this._load();
+      this.notify(this.t("common.createdToast"));
     } catch (err) {
       this._createError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -204,12 +209,12 @@ export class PeartEngagementPanel extends BaseElement {
   /** @param {string} engagementId @param {string} leadUserId */
   async _changeLead(engagementId, leadUserId) {
     if (!leadUserId) return;
-    this._leadUpdateError = "";
     try {
       await api.updateEngagement(engagementId, { lead_user_id: leadUserId });
       await this._load();
+      this.notify(this.t("common.updatedToast"));
     } catch (err) {
-      this._leadUpdateError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
   }
 
@@ -254,13 +259,13 @@ export class PeartEngagementPanel extends BaseElement {
 
   /** @param {string} engagementId */
   async _saveFrameworks(engagementId) {
-    this._frameworksError = "";
     this._frameworksSaving = true;
     try {
       await api.replaceEngagementFrameworks(engagementId, Array.from(this._expandedFrameworkIds));
       this._expandedEngagementId = "";
+      this.notify(this.t("common.savedToast"));
     } catch (err) {
-      this._frameworksError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     } finally {
       this._frameworksSaving = false;
     }
@@ -318,7 +323,6 @@ export class PeartEngagementPanel extends BaseElement {
     const closed = this._closedItems();
     const highlight = this._mostRecentActive();
     return html`
-      ${this.formError(this._leadUpdateError)}
       ${highlight ? this._renderResumeCard(highlight) : ""}
       ${this._renderTable(active)}
       ${closed.length > 0

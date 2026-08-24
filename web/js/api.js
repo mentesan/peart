@@ -1236,6 +1236,15 @@ export function deleteClientLogo(clientId) {
   return request("DELETE", `/clients/${seg(clientId)}/logo`);
 }
 
+/**
+ * Same reasoning as userAvatarURL's own doc comment: an `<img src>` pointed at this same-origin
+ * path, not a blob: URL built from getClientLogo's own Blob, is what CSP's `img-src 'self'` allows.
+ * @param {string} clientId @returns {string}
+ */
+export function clientLogoURL(clientId) {
+  return BASE_PATH + `/clients/${seg(clientId)}/logo`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // engagements
 // ---------------------------------------------------------------------------------------------
