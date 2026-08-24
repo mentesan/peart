@@ -23,8 +23,8 @@ body {
      header this dense holds every day, not only a screenshot, still needs a comfortable click
      target for the identity/sign-out row and the nav toggle, not just the tightest box that fits. */
   padding: var(--space-3) var(--space-6);
-  background: var(--color-brand);
-  color: var(--color-text-on-brand);
+  background: var(--color-chrome);
+  color: var(--color-text-on-chrome);
 }
 
 .app-header h1 {
@@ -93,12 +93,12 @@ body {
 .app-header-filters button:hover,
 .app-header-filters button:focus-visible {
   opacity: 1;
-  border-color: var(--color-text-on-brand);
+  border-color: var(--color-text-on-chrome);
 }
 
 .app-header-filter-select {
   background: rgb(255 255 255 / 15%);
-  color: var(--color-text-on-brand);
+  color: var(--color-text-on-chrome);
   border: 1px solid rgb(255 255 255 / 35%);
   border-radius: var(--radius);
   padding: var(--space-1) var(--space-2);
@@ -139,7 +139,7 @@ body {
    * the header, so closing the panel is always a second click on the same control, not only Escape
    * or a click on the backdrop -- the panel would otherwise render directly on top of it once open. */
   z-index: 60;
-  color: var(--color-text-on-brand);
+  color: var(--color-text-on-chrome);
   background: none;
   border: 1px solid transparent;
   border-radius: var(--radius);
@@ -152,7 +152,7 @@ body {
 
 .app-nav-toggle:hover,
 .app-nav-toggle:focus-visible {
-  border-color: var(--color-text-on-brand);
+  border-color: var(--color-text-on-chrome);
 }
 
 .app-nav-backdrop {
@@ -173,7 +173,7 @@ body {
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-6) var(--space-4);
-  background: var(--color-brand);
+  background: var(--color-chrome);
   box-shadow: -0.25rem 0 1rem rgba(15, 23, 42, 0.3);
   transform: translateX(100%);
   z-index: 50;
@@ -186,7 +186,7 @@ body {
 .app-nav a,
 .app-header-identity a,
 .app-header-identity button {
-  color: var(--color-text-on-brand);
+  color: var(--color-text-on-chrome);
   text-decoration: none;
   background: none;
   border: none;

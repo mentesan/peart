@@ -12,6 +12,16 @@
   /* ---------------------------------------------------------------------------------- color */
   --color-brand: #1d4ed8;
   --color-text-on-brand: #ffffff;
+  /* --color-chrome is the header bar and the retractable nav panel's own surface (task
+     THEME-CHROME): the charcoal the favicon and wordmark already use, not --color-brand's blue --
+     the two are deliberately separate tokens so chrome can repaint without touching --color-brand,
+     which stays purely an interaction accent (primary buttons, content links, focus ring,
+     aria-current) everywhere else. --color-text-on-chrome is white in both themes, not redefined
+     under either dark block below, the same reasoning --color-text-on-brand's own comment (further
+     down this file) already gives for staying #ffffff in both: it is already the AA-contrast choice
+     against --color-chrome's own value in each. */
+  --color-chrome: #0f172a;
+  --color-text-on-chrome: #ffffff;
   /* --color-brand-text is the same brand blue used AS TEXT (links, highlights), distinct from
      --color-brand, which is a solid fill under white text. The two diverge under a dark theme --
      the fill has to stay dark enough for white text on top to keep AA contrast, while the same blue
@@ -121,7 +131,8 @@
  * both themes (see --color-severity-low's own comment above for why none of the five is
  * --color-brand's own blue), and severity is never carried by color alone -- every badge also
  * carries its label text. --color-text-on-brand also stays #ffffff: white on this theme's own
- * --color-brand (#2563eb) is 5.17:1, still AA.
+ * --color-brand (#2563eb) is 5.17:1, still AA. --color-text-on-chrome, added by task THEME-CHROME,
+ * stays #ffffff for the same reason, against --color-chrome's own dark value below.
  */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -134,6 +145,7 @@
     --color-text-muted: #94a3b8;
 
     --color-brand: #2563eb;
+    --color-chrome: #1e293b;
     --color-brand-text: #60a5fa;
     --color-link-visited: #c4b5fd;
 
@@ -162,6 +174,7 @@
   --color-text-muted: #94a3b8;
 
   --color-brand: #2563eb;
+  --color-chrome: #1e293b;
   --color-brand-text: #60a5fa;
   --color-link-visited: #c4b5fd;
 

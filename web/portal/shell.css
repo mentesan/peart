@@ -21,8 +21,8 @@ body {
   justify-content: space-between;
   gap: var(--space-6);
   padding: var(--space-4) var(--space-6);
-  background: var(--color-brand);
-  color: var(--color-text-on-brand);
+  background: var(--color-chrome);
+  color: var(--color-text-on-chrome);
 }
 
 .app-header h1 {
@@ -56,9 +56,9 @@ body {
 }
 
 /* .app-nav sits inside .app-content (white background), unlike .app-header-identity, which is
-   inside .app-header (blue) -- reported directly as an all-but-invisible link: sharing
-   --color-text-on-brand with .app-header-identity here meant white text on white, not the on-brand
-   color it was actually written for. */
+   inside .app-header (task THEME-CHROME: charcoal, was blue) -- reported directly as an all-but-
+   invisible link: sharing --color-text-on-chrome with .app-header-identity here meant white text on
+   white, not the on-chrome color it was actually written for. */
 .app-nav a {
   color: var(--color-brand-text);
   text-decoration: none;
@@ -71,7 +71,7 @@ body {
 
 .app-header-identity a,
 .app-header-identity button {
-  color: var(--color-text-on-brand);
+  color: var(--color-text-on-chrome);
   text-decoration: none;
   background: none;
   border: none;
