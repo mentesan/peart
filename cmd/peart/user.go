@@ -82,6 +82,17 @@ func cmdUserCreate(args []string) int {
 	return runUserCreate(context.Background(), s, *email, *displayName, parsedRole, os.Stdout)
 }
 
+// writeEnrollmentToken prints the raw token plus a filled-in example URL. openUserStore only ever
+// has a database path, never an HTTP request, so it cannot know this server's own externally
+// reachable host to build a real link; a bare token invites pasting it straight into the address
+// bar as a path segment, which 404s, instead of into enroll.html's own query string.
+func writeEnrollmentToken(out io.Writer, label, token string) {
+	writef(out, "%s (single use, shown once, expires in 72h):\n", label)
+	writeln(out, token)
+	writeln(out, "Build the link with this server's own externally reachable URL, e.g.:")
+	writef(out, "  https://peart.example.com/enroll.html?token=%s\n", token)
+}
+
 // runUserCreate is cmdUserCreate's testable core: everything but flag parsing and opening the real
 // database file, the same split cmdFsck/runFsck already establishes for this package.
 func runUserCreate(ctx context.Context, s *store.Store, email, displayName string, role domain.UserRole, out io.Writer) int {
@@ -92,8 +103,7 @@ func runUserCreate(ctx context.Context, s *store.Store, email, displayName strin
 	}
 
 	writef(out, "Account created for %s (%s).\n", email, role)
-	writeln(out, "Enrollment link (single use, shown once, expires in 72h):")
-	writeln(out, token)
+	writeEnrollmentToken(out, "Enrollment link", token)
 	writeln(out, "Hand this to the person through a channel you already trust. The account stays inactive until they complete it.")
 	return 0
 }
@@ -190,7 +200,6 @@ func runUserResetTOTP(ctx context.Context, s *store.Store, id string, out io.Wri
 	}
 
 	writef(out, "Second factor reset for account %s. The account is deactivated until re-enrolled.\n", id)
-	writeln(out, "New enrollment link (single use, shown once, expires in 72h):")
-	writeln(out, token)
+	writeEnrollmentToken(out, "New enrollment link", token)
 	return 0
 }
