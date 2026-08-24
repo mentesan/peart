@@ -176,6 +176,12 @@
   "engagementEdit.reportContentHeading": "Conteúdo do relatório",
   "engagementEdit.reportImagesHeading": "Identidade visual do relatório",
   "engagementEdit.reportImagesHint": "Substitui a imagem de capa/cabeçalho da instalação só para o relatório deste engajamento. Sem envio aqui, usa o padrão da instalação.",
+  "engagementEdit.dangerZoneHeading": "Zona de perigo",
+  "engagementEdit.dangerZoneWarning": "Excluir este engajamento é permanente. Destrói todo achado, arquivo de evidência, relatório e a própria chave de dados do engajamento — backups ficam ilegíveis. Isso não pode ser desfeito.",
+  "engagementEdit.dangerZoneConfirmLabel": "Digite o código do engajamento para confirmar:",
+  "engagementEdit.dangerZoneDeleteButton": "Excluir permanentemente",
+  "engagementEdit.dangerZoneDeleting": "Excluindo...",
+  "engagementEdit.dangerZoneCodeMismatch": "O código digitado não confere com o código deste engajamento.",
 
   "engagementList.dateRangeSeparator": "a",
   "engagementList.empty": "Nenhum engajamento encontrado.",

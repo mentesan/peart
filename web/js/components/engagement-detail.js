@@ -76,8 +76,8 @@ function narrativeField(key) {
  *
  * Left deliberately out of this task, each its own real gap: engagement members
  * (GET/PUT /engagements/{id}/members -- docs/security.md section 3.4's own "quem não é membro não
- * vê o engajamento" has no interface path to grant that membership at all), purge, attack chains,
- * and generating or listing a generated report.
+ * vê o engajamento" has no interface path to grant that membership at all), attack chains, and
+ * generating or listing a generated report. Purge (task PURGE-UI) is the danger zone below.
  *
  * Task 2c makes the two-state model (task 2a/2b) explicit for the nine narrative fields:
  * _narrativeFieldValues tracks each field's own current, possibly-unsaved content (seeded from the
@@ -118,6 +118,9 @@ export class PeartEngagementDetail extends BaseElement {
     _isAdmin: { state: true },
     _cloning: { state: true },
     _cloneError: { state: true },
+    _purgeCode: { state: true },
+    _purging: { state: true },
+    _purgeError: { state: true },
   };
 
   constructor() {
@@ -155,6 +158,9 @@ export class PeartEngagementDetail extends BaseElement {
     this._isAdmin = false;
     this._cloning = false;
     this._cloneError = "";
+    this._purgeCode = "";
+    this._purging = false;
+    this._purgeError = "";
     this._engagementId = new URLSearchParams(window.location.search).get("id") ?? "";
   }
 
@@ -459,6 +465,7 @@ export class PeartEngagementDetail extends BaseElement {
         : ""}
       ${this._assetsStatus === "ready" ? this._renderAssetsTable() : ""}
       ${this._renderCreateAssetForm()}
+      ${this._isAdmin ? this._renderDangerZone() : ""}
     `;
   }
 
@@ -514,6 +521,31 @@ export class PeartEngagementDetail extends BaseElement {
     } catch (err) {
       this._cloneError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._cloning = false;
+    }
+  }
+
+  /**
+   * PurgeEngagementHandler (internal/httpapi/engagement.go) reports a wrong confirm_code as a
+   * field error on that one field rather than a generic 422 -- checking for it here, instead of
+   * showing apiErrorMessage's own generic server text, is what the task itself asks for: a clear,
+   * localized "code does not match," not the raw English detail string every other form here shows
+   * unchanged. No finally resetting _purging on success, same reasoning as _cloneEngagement: a
+   * successful purge navigates away immediately, so there is no later render a reset would matter to.
+   */
+  async _purgeEngagement() {
+    const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
+    if (this._purgeCode !== e.code) return;
+    this._purgeError = "";
+    this._purging = true;
+    try {
+      await api.purgeEngagement(this._engagementId, this._purgeCode);
+      window.location.href = "/";
+    } catch (err) {
+      const mismatch = err instanceof api.ApiError && err.errors.some((fe) => fe.field === "confirm_code");
+      this._purgeError = mismatch
+        ? this.t("engagementEdit.dangerZoneCodeMismatch")
+        : api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this._purging = false;
     }
   }
 
@@ -843,6 +875,47 @@ export class PeartEngagementDetail extends BaseElement {
           ></textarea>
         </div>
       </form>
+    `;
+  }
+
+  /**
+   * The danger zone (task PURGE-UI): store.PurgeEngagement has no lighter delete -- this is the
+   * only way to remove an engagement, docs/security.md section 10's own irreversible expurgo. The
+   * button stays disabled until the typed text equals the engagement's own code exactly, shown
+   * right next to the label instead of memorized or copy-pasted from elsewhere on the page, the
+   * same confirm-by-typing shape store.PurgeEngagement itself already enforces server-side.
+   */
+  _renderDangerZone() {
+    const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
+    const confirmed = this._purgeCode !== "" && this._purgeCode === e.code;
+    return html`
+      <section class="peart-danger-zone">
+        <h3>${this.t("engagementEdit.dangerZoneHeading")}</h3>
+        <p><strong>${this.t("engagementEdit.dangerZoneWarning")}</strong></p>
+        ${this.formError(this._purgeError)}
+        <div class="peart-field">
+          <label for="purge-confirm-code">
+            ${this.t("engagementEdit.dangerZoneConfirmLabel")} <code>${e.code}</code>
+          </label>
+          <input
+            id="purge-confirm-code" type="text" autocomplete="off"
+            .value=${this._purgeCode}
+            @input=${(/** @type {InputEvent} */ ev) => {
+              this._purgeCode = /** @type {HTMLInputElement} */ (ev.target).value;
+            }}
+          >
+        </div>
+        <button
+          id="purge-engagement-button"
+          class="peart-button peart-button--danger" type="button"
+          ?disabled=${!confirmed || this._purging}
+          @click=${this._purgeEngagement}
+        >
+          ${this._purging
+            ? this.t("engagementEdit.dangerZoneDeleting")
+            : this.t("engagementEdit.dangerZoneDeleteButton")}
+        </button>
+      </section>
     `;
   }
 

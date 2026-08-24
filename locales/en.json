@@ -176,6 +176,12 @@
   "engagementEdit.reportContentHeading": "Report content",
   "engagementEdit.reportImagesHeading": "Report branding",
   "engagementEdit.reportImagesHint": "Overrides the installation's own cover/header image for this engagement's report only. Nothing uploaded here means the installation's own default is used.",
+  "engagementEdit.dangerZoneHeading": "Danger zone",
+  "engagementEdit.dangerZoneWarning": "Deleting this engagement is permanent. It destroys every finding, evidence file, report and the engagement's own data key — backups become unreadable. This cannot be undone.",
+  "engagementEdit.dangerZoneConfirmLabel": "Type the engagement code to confirm:",
+  "engagementEdit.dangerZoneDeleteButton": "Delete permanently",
+  "engagementEdit.dangerZoneDeleting": "Deleting...",
+  "engagementEdit.dangerZoneCodeMismatch": "The code you typed does not match this engagement's own code.",
 
   "engagementList.dateRangeSeparator": "to",
   "engagementList.empty": "No engagement found.",

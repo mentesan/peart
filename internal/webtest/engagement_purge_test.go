@@ -1,0 +1,140 @@
+package webtest
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// TestEngagementDetailDangerZoneOverBrowser is task PURGE-UI's own end-to-end proof: a pentester
+// never sees the danger zone at all; an admin sees it but the delete button stays disabled until
+// the typed text matches the engagement's own code exactly; and confirming it reaches the real
+// POST /engagements/{id}/purge (already covered at the HTTP layer by internal/httpapi/purge_test.go)
+// navigates to the dashboard, where the purged engagement is gone from both the active table and
+// the collapsed closed-engagements one.
+func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	const title = "Engajamento para expurgo"
+	target, err := app.Store.CreateEngagement(context.Background(), store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: title,
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	// A member, not just any pentester: docs/security.md section 3.4's own "quem não é membro não vê
+	// o engajamento" would otherwise make this prove membership gating, not the admin-only purge
+	// button's own gating, which is what this test is actually about.
+	if _, err := app.Store.SetEngagementMembers(context.Background(), target.ID, []string{app.Demo.Pentester.UserID}); err != nil {
+		t.Fatalf("SetEngagementMembers: %v", err)
+	}
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const dangerZoneSel = `.peart-danger-zone`
+	const codeFieldSel = `#purge-confirm-code`
+	const deleteButtonSel = `#purge-engagement-button`
+
+	// A pentester never sees the danger zone: PurgeEngagementHandler is AdminOnly(), and
+	// PeartEngagementDetail only renders it when _isAdmin (loaded async from GET /session). There is
+	// no positive element to wait for on a page that is correctly not rendering it at all, so this
+	// gives _loadSession a moment to resolve before reading the count.
+	var dangerZoneCountForPentester int
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Pentester),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+target.ID),
+		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
+		chromedp.Sleep(300*time.Millisecond),
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelectorAll(%q).length`, dangerZoneSel), &dangerZoneCountForPentester),
+	); err != nil {
+		t.Fatalf("chromedp.Run (pentester view): %v", err)
+	}
+	if dangerZoneCountForPentester != 0 {
+		t.Errorf("pentester sees %d danger zone element(s), want 0", dangerZoneCountForPentester)
+	}
+
+	// Admin view: the zone renders (after the same async _loadSession resolves), the button starts
+	// disabled, typing the wrong code leaves it disabled, and only the real code enables it.
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+target.ID),
+		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
+		chromedp.Poll(fmt.Sprintf(`document.querySelector(%q) !== null`, dangerZoneSel), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (admin sees danger zone): %v", err)
+	}
+
+	var disabledBeforeTyping bool
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).disabled`, deleteButtonSel), &disabledBeforeTyping),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read initial disabled state): %v", err)
+	}
+	if !disabledBeforeTyping {
+		t.Error("delete button is enabled before anything is typed, want disabled")
+	}
+
+	var disabledAfterWrongCode bool
+	if err := chromedp.Run(ctx,
+		setInputValue(codeFieldSel, "WRONG-CODE"),
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).disabled`, deleteButtonSel), &disabledAfterWrongCode),
+	); err != nil {
+		t.Fatalf("chromedp.Run (type wrong code): %v", err)
+	}
+	if !disabledAfterWrongCode {
+		t.Error("delete button is enabled after a wrong code, want disabled")
+	}
+
+	var disabledAfterRealCode string
+	if err := chromedp.Run(ctx,
+		setInputValue(codeFieldSel, target.Code),
+		chromedp.Evaluate(fmt.Sprintf(`String(document.querySelector(%q).disabled)`, deleteButtonSel), &disabledAfterRealCode),
+	); err != nil {
+		t.Fatalf("chromedp.Run (type real code): %v", err)
+	}
+	if disabledAfterRealCode != "false" {
+		t.Fatalf("delete button disabled = %s after the real code, want enabled", disabledAfterRealCode)
+	}
+
+	var urlAfterPurge string
+	if err := chromedp.Run(ctx,
+		chromedp.Click(deleteButtonSel, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
+		chromedp.Location(&urlAfterPurge),
+	); err != nil {
+		t.Fatalf("chromedp.Run (confirm purge): %v", err)
+	}
+	if urlAfterPurge != app.BaseURL()+"/" {
+		t.Errorf("url after purge = %q, want the dashboard root", urlAfterPurge)
+	}
+
+	var activeTableText, closedTableText string
+	if err := chromedp.Run(ctx,
+		chromedp.Text(`peart-engagement-panel > table`, &activeTableText, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-closed-engagements table")?.textContent ?? ""`, &closedTableText),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read dashboard tables): %v", err)
+	}
+	if containsAll(activeTableText, title) {
+		t.Errorf("active table = %q, must not contain the purged engagement %q", activeTableText, title)
+	}
+	if containsAll(closedTableText, title) {
+		t.Errorf("closed table = %q, must not contain the purged engagement %q", closedTableText, title)
+	}
+
+	if _, err := app.Store.GetEngagement(context.Background(), target.ID); err == nil {
+		t.Error("GetEngagement still finds the purged engagement, want it gone")
+	}
+
+	watcher.Assert(t)
+}

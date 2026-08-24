@@ -1904,3 +1904,26 @@
   font-size: var(--font-size-sm);
   white-space: pre-wrap;
 }
+
+/* PURGE-UI's own danger zone: a solid border in the same severity red .peart-button--danger already
+   uses reads as a warning without a filled background competing with -- and desaturating under --
+   the danger button that sits inside it. --color-severity-critical is not redefined under dark
+   theme (web/tokens.css), so this border keeps the same weight in both. */
+.peart-danger-zone {
+  margin-top: var(--space-8);
+  padding: var(--space-4);
+  border: 1px solid var(--color-severity-critical);
+  border-radius: var(--radius);
+}
+
+.peart-danger-zone h3 {
+  margin-top: 0;
+  color: var(--color-severity-critical);
+}
+
+.peart-danger-zone code {
+  font-family: var(--font-mono);
+  background: var(--color-surface);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+}
