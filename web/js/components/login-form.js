@@ -9,6 +9,14 @@ import * as api from "../api.js";
  * account (store.InternalCredential's own doc comment), a second step asking for the code.
  * api.login's own totp_required flag decides which the account needs, never a client-side guess.
  * On success it redirects to "/", the panel (task 9.21's own PeartEngagementPanel).
+ *
+ * The totp step (task RECOVERY-LOGIN) can submit either a TOTP code or one of the account's own
+ * recovery codes -- POST /auth/totp (internal/httpapi/auth.go) already accepts both, C-05, and
+ * already answers a wrong code, a used or wrong recovery code, and an unknown challenge with the
+ * exact same generic failure either way. _useRecovery only ever picks which of the two mutually
+ * exclusive fields _submitTotp reads and sends; it changes nothing about how a failure is reported.
+ * Portal has no counterpart: web/portal/js/components/login-form.js is password-only, no TOTP step
+ * at all, so there is nothing here for it to inherit.
  */
 export class PeartLoginForm extends BaseElement {
   static properties = {
@@ -17,6 +25,8 @@ export class PeartLoginForm extends BaseElement {
     _password: { state: true },
     _challengeId: { state: true },
     _code: { state: true },
+    _useRecovery: { state: true },
+    _recoveryCode: { state: true },
     _busy: { state: true },
     _error: { state: true },
   };
@@ -29,6 +39,8 @@ export class PeartLoginForm extends BaseElement {
     this._password = "";
     this._challengeId = "";
     this._code = "";
+    this._useRecovery = false;
+    this._recoveryCode = "";
     this._busy = false;
     this._error = "";
   }
@@ -53,19 +65,35 @@ export class PeartLoginForm extends BaseElement {
     }
   }
 
-  /** @param {SubmitEvent} event */
+  /**
+   * The same generic error either way (api.apiErrorMessage's own fallback for a 401 here): the
+   * backend already collapses a wrong TOTP code, a used or wrong recovery code, and an invalid
+   * challenge into one indistinguishable failure (docs/security.md's own no-oracle requirement),
+   * so this method has no more specific reason to report even if it wanted to.
+   * @param {SubmitEvent} event
+   */
   async _submitTotp(event) {
     event.preventDefault();
     this._error = "";
     this._busy = true;
     try {
-      await api.completeTotp({ challenge_id: this._challengeId, code: this._code });
+      const input = this._useRecovery
+        ? { challenge_id: this._challengeId, recovery_code: this._recoveryCode }
+        : { challenge_id: this._challengeId, code: this._code };
+      await api.completeTotp(input);
       window.location.href = "/";
     } catch (err) {
       this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._busy = false;
     }
+  }
+
+  // Task RECOVERY-LOGIN: the counterpart field's own value is left as typed, not cleared, on the
+  // chance the caller toggles back -- there is no reason to discard it, and _submitTotp only ever
+  // reads whichever field _useRecovery currently points at.
+  _toggleRecovery() {
+    this._useRecovery = !this._useRecovery;
   }
 
   render() {
@@ -79,11 +107,11 @@ export class PeartLoginForm extends BaseElement {
 
   /**
    * Moves keyboard focus to the field the caller needs to type into next -- email on first
-   * render, the TOTP code field the moment the totp step appears -- so signing in never requires
-   * reaching for the mouse. The totp step's own input is a genuinely new element each time _step
-   * flips to "totp" (a fresh render(), not a toggled `hidden`), so a static `autofocus` attribute
-   * alone is not enough; updated() is the one lifecycle hook Lit guarantees runs after that
-   * element actually exists in the DOM.
+   * render, the TOTP or recovery-code field the moment the totp step appears or the caller toggles
+   * between the two -- so signing in never requires reaching for the mouse. Each of those fields is
+   * a genuinely new element every time it (re)appears (a fresh render(), not a toggled `hidden`), so
+   * a static `autofocus` attribute alone is not enough; updated() is the one lifecycle hook Lit
+   * guarantees runs after that element actually exists in the DOM.
    */
   firstUpdated() {
     this._focusField("login-email");
@@ -91,8 +119,9 @@ export class PeartLoginForm extends BaseElement {
 
   /** @param {Map<string, unknown>} changedProperties */
   updated(changedProperties) {
-    if (changedProperties.has("_step") && this._step === "totp") {
-      this._focusField("login-code");
+    const enteredOrSwitchedTotpStep = changedProperties.has("_step") || changedProperties.has("_useRecovery");
+    if (this._step === "totp" && enteredOrSwitchedTotpStep) {
+      this._focusField(this._useRecovery ? "login-recovery-code" : "login-code");
     }
   }
 
@@ -132,18 +161,52 @@ export class PeartLoginForm extends BaseElement {
     return html`
       <h2>${this.t("login.totpHeading")}</h2>
       <form @submit=${this._submitTotp}>
-        <div class="peart-field">
-          <label for="login-code">${this.t("login.totpCodeLabel")}</label>
-          <input
-            id="login-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required
-            .value=${this._code}
-            @input=${(/** @type {InputEvent} */ e) => { this._code = /** @type {HTMLInputElement} */ (e.target).value; }}
-          >
-        </div>
+        ${this._useRecovery ? this._renderRecoveryCodeField() : this._renderTotpCodeField()}
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._busy}>
           ${this.t("common.confirm")}
         </button>
       </form>
+    `;
+  }
+
+  _renderTotpCodeField() {
+    return html`
+      <div class="peart-field">
+        <label for="login-code">${this.t("login.totpCodeLabel")}</label>
+        <input
+          id="login-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required
+          .value=${this._code}
+          @input=${(/** @type {InputEvent} */ e) => { this._code = /** @type {HTMLInputElement} */ (e.target).value; }}
+        >
+        <button type="button" class="peart-button--link" @click=${this._toggleRecovery}>
+          ${this.t("login.useRecoveryCodeLink")}
+        </button>
+      </div>
+    `;
+  }
+
+  // type="text" with neither inputmode="numeric" nor autocomplete="one-time-code": a recovery code
+  // (auth.GenerateRecoveryCode) is not numeric, and it is not the kind of one-time code a browser's
+  // own one-time-code autofill heuristic (SMS/email OTP) is meant for -- either attribute here would
+  // actively fight typing or pasting one correctly.
+  _renderRecoveryCodeField() {
+    return html`
+      <div class="peart-field">
+        <label for="login-recovery-code">
+          ${this.t("login.recoveryCodeLabel")}
+          <span class="peart-field-hint-icon" title=${this.t("login.recoveryCodeHint")}>?</span>
+        </label>
+        <input
+          id="login-recovery-code" name="recovery_code" type="text" required
+          .value=${this._recoveryCode}
+          @input=${(/** @type {InputEvent} */ e) => {
+            this._recoveryCode = /** @type {HTMLInputElement} */ (e.target).value;
+          }}
+        >
+        <button type="button" class="peart-button--link" @click=${this._toggleRecovery}>
+          ${this.t("login.useAuthenticatorCodeLink")}
+        </button>
+      </div>
     `;
   }
 }

@@ -29,6 +29,7 @@ type loginTestAccount struct {
 	Email           string
 	Password        string
 	TOTPSecret      []byte
+	RecoveryCode    string
 	EngagementTitle string
 	EngagementCode  string
 }
@@ -46,7 +47,8 @@ const loginTestPassword = "correct horse battery staple"
 // LibraryRoutes (task 11.4's own library screen), seeded with one already-active administrator and
 // one engagement -- the state task 9.20's own bootstrap flow leaves an installation in once it has
 // actually been used, which is exactly what task 9.21 (login for an account that already exists)
-// needs to test against.
+// needs to test against. Also carries one real recovery code (task RECOVERY-LOGIN), generated and
+// hashed through the same auth package functions the real enrollment confirm step already uses.
 func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "peart.db")
@@ -90,7 +92,14 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	if err != nil {
 		t.Fatalf("webtest: encrypt totp secret: %v", err)
 	}
-	err = st.CompleteEnrollment(ctx, userID, auth.HashEnrollmentToken(enrollmentToken), passwordHash, encSecret, nil)
+	recoveryCode, err := auth.GenerateRecoveryCode()
+	if err != nil {
+		t.Fatalf("webtest: generate recovery code: %v", err)
+	}
+	err = st.CompleteEnrollment(
+		ctx, userID, auth.HashEnrollmentToken(enrollmentToken), passwordHash, encSecret,
+		[]string{auth.HashRecoveryCode(recoveryCode)},
+	)
 	if err != nil {
 		t.Fatalf("webtest: complete enrollment: %v", err)
 	}
@@ -152,7 +161,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	t.Cleanup(srv.Close)
 
 	return srv.URL, loginTestAccount{
-		Email: email, Password: loginTestPassword, TOTPSecret: secret,
+		Email: email, Password: loginTestPassword, TOTPSecret: secret, RecoveryCode: recoveryCode,
 		EngagementTitle: engagementTitle, EngagementCode: engagement.Code,
 	}
 }

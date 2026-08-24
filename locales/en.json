@@ -389,8 +389,12 @@
   "listState.retry": "Try again",
 
   "login.heading": "Sign in",
+  "login.recoveryCodeHint": "Enter one of the one-time recovery codes you saved when you set up two-factor authentication. Each code works only once.",
+  "login.recoveryCodeLabel": "Recovery code",
   "login.totpCodeLabel": "Authenticator app code",
   "login.totpHeading": "Verification code",
+  "login.useAuthenticatorCodeLink": "Use the authenticator app code instead",
+  "login.useRecoveryCodeLink": "Lost access to your authenticator app? Use a recovery code",
 
   "methodologies.bundledHeading": "Catalogues included with this installation",
   "methodologies.bundledIntro": "Ready to import with one click -- no file to find or upload.",
