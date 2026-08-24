@@ -357,6 +357,200 @@ func readLibraryItemMappingsForCopy(
 	return mappings, nil
 }
 
+// ImportedFindingSkip is one finding task CLONE-B1's own ImportFindingsForRetest could not import
+// into the target engagement, and why: no asset in the target shares the source finding's own asset
+// name, or more than one does.
+type ImportedFindingSkip struct {
+	FindingID string
+	Reason    string
+}
+
+// ErrImportFindingsDifferentClient means the source and target engagements of
+// ImportFindingsForRetest belong to different clients. Importing findings across clients would put
+// one client's own vulnerability data into another client's report -- exactly the kind of
+// cross-tenant leak docs/security.md's own scoping rules exist to rule out.
+var ErrImportFindingsDifferentClient = errors.New("store: source and target engagements belong to different clients")
+
+// ImportFindingsForRetest copies findingIDs -- which must all belong to sourceEngagementID, or the
+// whole call fails -- into targetEngagementID, as fresh, clean retest stubs (task CLONE-B1).
+// Content (title, class, base severity -- never SeverityAdjusted, the adjustment itself is reset,
+// not carried forward -- CVSS, the eleven long-text fields, origin_test_case_id and taxonomy
+// mappings) copies verbatim. verification_status, disposition, the severity adjustment and
+// remediation_due_days all reset to whatever a brand new finding gets, the same defaults
+// insertFinding and remediationDueDaysOrDefault already give CreateFinding's own callers.
+// verification_status in particular is never copied from the source: it is derived from retest
+// history (domain.DeriveVerificationStatus), and the imported finding has none yet.
+//
+// Everything else about the source finding -- evidence, retests, published_revision_id,
+// has_pending_changes, library item linkage -- stays behind: this copies a finding's own content as
+// the starting point for a fresh test cycle, not its history. FindingInput has no field for any of
+// those anyway, the same structural guarantee CreateFinding's own callers already rely on; this
+// function builds a Finding directly, through the same insertFinding/replaceFindingMappings/
+// nextFindingSeq helpers CreateFinding itself calls, rather than going through FindingInput at all,
+// since running inside one shared transaction across every finding in the batch is what makes the
+// whole import atomic.
+//
+// Each source finding's own asset is matched into the target by name: source and target must
+// already belong to the same client (enforced below), but an asset row is never shared between two
+// engagements, so name is the only stable correspondence available (task's own closed decision). No
+// asset in the target named the same, or more than one, and that finding is skipped -- reported in
+// the returned slice, never created, never a hard error on its own. A hard error (a findingID that
+// does not belong to sourceEngagementID, either engagement missing, a client mismatch, a database
+// failure) aborts the entire call: nothing is imported, the one-transaction, all-or-nothing shape
+// the task's own acceptance criteria name directly.
+func (s *Store) ImportFindingsForRetest(
+	ctx context.Context, targetEngagementID, sourceEngagementID string, findingIDs []string, createdBy *string,
+) (imported []Finding, skipped []ImportedFindingSkip, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		target, err := scanEngagement(ctx, tx, targetEngagementID)
+		if err != nil {
+			return err
+		}
+		source, err := scanEngagement(ctx, tx, sourceEngagementID)
+		if err != nil {
+			return err
+		}
+		if target.ClientID != source.ClientID {
+			return ErrImportFindingsDifferentClient
+		}
+
+		sourceAssetNames, err := assetNamesByID(ctx, tx, sourceEngagementID)
+		if err != nil {
+			return err
+		}
+		targetAssetIDsByName, err := assetIDsByName(ctx, tx, targetEngagementID)
+		if err != nil {
+			return err
+		}
+
+		for _, findingID := range findingIDs {
+			sourceFinding, err := scanFinding(ctx, tx, sourceEngagementID, findingID)
+			if err != nil {
+				return err
+			}
+
+			assetName, ok := sourceAssetNames[sourceFinding.AssetID]
+			if !ok {
+				return fmt.Errorf("finding %s's own asset %s not found in engagement %s",
+					findingID, sourceFinding.AssetID, sourceEngagementID)
+			}
+			matches := targetAssetIDsByName[assetName]
+			switch len(matches) {
+			case 0:
+				skipped = append(skipped, ImportedFindingSkip{
+					FindingID: findingID,
+					Reason:    fmt.Sprintf("no asset named %q in the target engagement", assetName),
+				})
+				continue
+			case 1:
+				// Exactly one match: proceed to import below.
+			default:
+				skipped = append(skipped, ImportedFindingSkip{
+					FindingID: findingID,
+					Reason:    fmt.Sprintf("more than one asset named %q in the target engagement", assetName),
+				})
+				continue
+			}
+
+			seq, code, err := nextFindingSeq(ctx, tx, targetEngagementID)
+			if err != nil {
+				return err
+			}
+			now := time.Now().UTC()
+			nf := Finding{
+				ID:                    s.ids.NewULID(now),
+				EngagementID:          targetEngagementID,
+				AssetID:               matches[0],
+				Seq:                   seq,
+				DisplayID:             domain.FindingDisplayID(code, seq),
+				Title:                 sourceFinding.Title,
+				Class:                 defaultFindingClass(sourceFinding.Class),
+				Severity:              sourceFinding.Severity,
+				CVSSVector:            sourceFinding.CVSSVector,
+				CVSSScore:             sourceFinding.CVSSScore,
+				VerificationStatus:    domain.VerificationOpen,
+				Disposition:           domain.DispositionNone,
+				RemediationDueDays:    remediationDueDaysOrDefault(nil, sourceFinding.Severity),
+				ExecutiveSummary:      sourceFinding.ExecutiveSummary,
+				TechnicalDescription:  sourceFinding.TechnicalDescription,
+				Recommendation:        sourceFinding.Recommendation,
+				ReferencesNote:        sourceFinding.ReferencesNote,
+				DefenseNote:           sourceFinding.DefenseNote,
+				DeepeningImpact:       sourceFinding.DeepeningImpact,
+				ChainNote:             sourceFinding.ChainNote,
+				ExploitationSteps:     sourceFinding.ExploitationSteps,
+				ReproductionChecklist: sourceFinding.ReproductionChecklist,
+				ObjectionDraft:        sourceFinding.ObjectionDraft,
+				PresentationNotes:     sourceFinding.PresentationNotes,
+				OriginTestCaseID:      sourceFinding.OriginTestCaseID,
+				Mappings:              sourceFinding.Mappings,
+				CreatedBy:             createdBy,
+				CreatedAt:             formatTime(now),
+				UpdatedAt:             formatTime(now),
+			}
+			if err := insertFinding(ctx, tx, nf); err != nil {
+				return err
+			}
+			if err := replaceFindingMappings(ctx, tx, s, nf.ID, nf.Mappings); err != nil {
+				return err
+			}
+			imported = append(imported, nf)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf(
+			"store: import findings from engagement %s into %s: %w", sourceEngagementID, targetEngagementID, err)
+	}
+	return imported, skipped, nil
+}
+
+// assetNamesByID returns engagementID's own assets, id -> name, for ImportFindingsForRetest to
+// resolve a source finding's own asset into the name it must match in the target.
+func assetNamesByID(ctx context.Context, q querier, engagementID string) (names map[string]string, err error) {
+	rows, err := q.QueryContext(ctx, `SELECT id, name FROM asset WHERE engagement_id = ?`, engagementID)
+	if err != nil {
+		return nil, fmt.Errorf("list assets of engagement %s: %w", engagementID, err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+
+	names = make(map[string]string)
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("scan asset of engagement %s: %w", engagementID, err)
+		}
+		names[id] = name
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list assets of engagement %s: %w", engagementID, err)
+	}
+	return names, nil
+}
+
+// assetIDsByName returns engagementID's own assets, name -> every id sharing it: more than one id
+// under a key is exactly the ambiguous case ImportFindingsForRetest refuses to guess through.
+func assetIDsByName(ctx context.Context, q querier, engagementID string) (byName map[string][]string, err error) {
+	rows, err := q.QueryContext(ctx, `SELECT id, name FROM asset WHERE engagement_id = ?`, engagementID)
+	if err != nil {
+		return nil, fmt.Errorf("list assets of engagement %s: %w", engagementID, err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+
+	byName = make(map[string][]string)
+	for rows.Next() {
+		var id, name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, fmt.Errorf("scan asset of engagement %s: %w", engagementID, err)
+		}
+		byName[name] = append(byName[name], id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list assets of engagement %s: %w", engagementID, err)
+	}
+	return byName, nil
+}
+
 // requireAssetInEngagement returns ErrNotFound unless assetID names an Asset that belongs to
 // engagementID. It is the check invariant #11 asks for: a foreign key on finding.asset_id alone
 // only proves the asset exists somewhere, never that it is the caller's to write into.

@@ -119,6 +119,13 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return ValidationFailed("validation failed", []FieldError{
 			{Field: "position", Code: "invalid", Message: "position must be left or right"},
 		})
+	case errors.Is(err, store.ErrImportFindingsDifferentClient):
+		return ValidationFailed("validation failed", []FieldError{
+			{
+				Field: "source_engagement_id", Code: "different_client",
+				Message: "source and target engagements belong to different clients",
+			},
+		})
 	default:
 		return InternalError(ctx, err)
 	}

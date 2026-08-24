@@ -35,6 +35,7 @@ import (
 func RegisterFindingRoutes(r *Router, st *store.Store, evidenceRoot string) {
 	r.HandleFunc("GET /engagements/{engagementId}/findings", Authenticated(), listFindingsHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/findings", Authenticated(), createFindingHandler(st))
+	r.HandleFunc("POST /engagements/{engagementId}/import-findings", Authenticated(), importFindingsHandler(st))
 	r.HandleFunc("GET /findings/{findingId}", Authenticated(), getFindingHandler(st))
 	r.HandleFunc("PATCH /findings/{findingId}", Authenticated(), updateFindingHandler(st))
 	r.HandleFunc("DELETE /findings/{findingId}", Authenticated(), deleteFindingHandler(st, evidenceRoot))
@@ -606,6 +607,104 @@ func createFindingHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusCreated, resp)
+	}
+}
+
+// importFindingsBody is api/openapi.yaml's ImportFindingsRequest: which engagement to copy from,
+// and which of its own findings.
+type importFindingsBody struct {
+	SourceEngagementID string   `json:"source_engagement_id"`
+	FindingIDs         []string `json:"finding_ids"`
+}
+
+// importFindingsSkipResponse is api/openapi.yaml's ImportFindingsSkip: one finding
+// store.ImportFindingsForRetest declined to copy, and why.
+type importFindingsSkipResponse struct {
+	FindingID string `json:"finding_id"`
+	Reason    string `json:"reason"`
+}
+
+// importFindingsResponse is api/openapi.yaml's ImportFindingsResult.
+type importFindingsResponse struct {
+	Imported []findingResponse            `json:"imported"`
+	Skipped  []importFindingsSkipResponse `json:"skipped"`
+}
+
+// importFindingsHandler is task CLONE-B1's own route: {engagementId} in the path is the target,
+// source_engagement_id in the body is the source. Authenticated(), not AdminOnly() -- unlike clone
+// (CLONE-A2), which is admin-only because it duplicates an engagement's own config wholesale, this
+// only ever moves findings between two engagements the actor can already see, docs/prd.md's own
+// "achados... nos engajamentos aos quais está vinculado" reasoning createFindingHandler's own doc
+// comment already gives. Both engagements go through requireEngagement -- the same
+// negation-by-default check on the source as on the target, since a pentester who can see the
+// target but not the source must not be able to use this route as a side channel to learn that
+// finding ids in the source even exist, let alone their content. store.ImportFindingsForRetest
+// itself enforces the same-client rule; this handler never trusts the request body's own claim of
+// which client either engagement belongs to.
+func importFindingsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		targetEngagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, targetEngagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body importFindingsBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		var fieldErrs []FieldError
+		if body.SourceEngagementID == "" {
+			fieldErrs = append(fieldErrs, FieldError{
+				Field: "source_engagement_id", Code: "required", Message: "source_engagement_id is required",
+			})
+		}
+		if len(body.FindingIDs) == 0 {
+			fieldErrs = append(fieldErrs, FieldError{
+				Field: "finding_ids", Code: "required", Message: "finding_ids must not be empty",
+			})
+		}
+		if len(fieldErrs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", fieldErrs))
+			return
+		}
+
+		if _, err := requireEngagement(r.Context(), st, actor, body.SourceEngagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		userID := actor.UserID
+		imported, skipped, err := st.ImportFindingsForRetest(
+			r.Context(), targetEngagementID, body.SourceEngagementID, body.FindingIDs, &userID,
+		)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		importedResponses := make([]findingResponse, len(imported))
+		for i, f := range imported {
+			fr, err := newFindingResponse(r.Context(), st, f)
+			if err != nil {
+				WriteProblem(w, InternalError(r.Context(), err))
+				return
+			}
+			importedResponses[i] = fr
+		}
+		skippedResponses := make([]importFindingsSkipResponse, len(skipped))
+		for i, skip := range skipped {
+			skippedResponses[i] = importFindingsSkipResponse{FindingID: skip.FindingID, Reason: skip.Reason}
+		}
+
+		writeJSON(w, http.StatusOK, importFindingsResponse{Imported: importedResponses, Skipped: skippedResponses})
 	}
 }
 

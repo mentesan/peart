@@ -1856,6 +1856,37 @@ paths:
               schema: { $ref: "#/components/schemas/Finding" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /engagements/{engagementId}/import-findings:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    post:
+      tags: [findings]
+      summary: Import findings from another engagement, as fresh retest stubs
+      description: |
+        {engagementId} in the path is the target; source_engagement_id in the body is the source,
+        which must belong to the same client. Content copies verbatim -- title, class, base
+        severity (never the adjusted one), CVSS, the eleven long-text fields, origin_test_case_id
+        and taxonomy mappings; verification_status, disposition, the severity adjustment and
+        remediation_due_days all reset to what a brand new finding gets. No evidence, retest,
+        published revision or library item link comes along.
+
+        Each source finding's own asset is matched into the target by name. No asset in the target
+        named the same, or more than one, and that finding is skipped -- reported in the response,
+        never created, never a hard error on its own. Atomic: any other failure imports nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ImportFindingsRequest" }
+      responses:
+        "200":
+          description: Import result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportFindingsResult" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /findings/{findingId}:
     parameters:
       - $ref: "#/components/parameters/FindingId"
@@ -3378,6 +3409,36 @@ components:
         reproduction_checklist: { $ref: "#/components/schemas/Markdown" }
         objection_draft: { $ref: "#/components/schemas/Markdown" }
         presentation_notes: { $ref: "#/components/schemas/Markdown" }
+
+    ImportFindingsRequest:
+      type: object
+      required: [source_engagement_id, finding_ids]
+      properties:
+        source_engagement_id:
+          type: string
+          description: Must belong to the same client as the target engagement in the path.
+        finding_ids:
+          type: array
+          items: { type: string }
+          minItems: 1
+          description: Must all belong to source_engagement_id.
+
+    ImportFindingsSkip:
+      type: object
+      description: One finding the import declined to copy, and why -- never created.
+      properties:
+        finding_id: { type: string }
+        reason: { type: string }
+
+    ImportFindingsResult:
+      type: object
+      properties:
+        imported:
+          type: array
+          items: { $ref: "#/components/schemas/Finding" }
+        skipped:
+          type: array
+          items: { $ref: "#/components/schemas/ImportFindingsSkip" }
 
     FindingRevision:
       type: object
