@@ -620,6 +620,72 @@ func TestResolveReportNarrativeFieldsEmptyByDefault(t *testing.T) {
 	}
 }
 
+// TestResolveNarrativeFieldsTwoStateModel is task 2a's own required proof for all nine narrative
+// fields (the eight TestResolveCopiesReportNarrativeFields already covers, plus Conclusion), table-
+// driven since this is exactly the "more than one decision path" case CLAUDE.md's own testing rule
+// names: an empty engagement field inherits the installation's own default; a non-empty engagement
+// field always wins, even over a default that is also set; both empty resolves empty, so a writer's
+// own truthiness gate (html.go, markdown.go -- unchanged by this task) never shows that section; and,
+// the regression case, an engagement value with no installation default set at all resolves to
+// exactly that value, the same as every report generated before migrations/0016 existed.
+func TestResolveNarrativeFieldsTwoStateModel(t *testing.T) {
+	tests := []struct {
+		name                string
+		engagementValue     string
+		installationDefault string
+		want                string
+	}{
+		{
+			"engagement empty, default set: inherits the default",
+			"", "installation default text", "installation default text",
+		},
+		{
+			"engagement set, default also set: engagement overrides",
+			"engagement text", "installation default text", "engagement text",
+		},
+		{"both empty: resolves empty", "", "", ""},
+		{"engagement set, no default at all: unchanged regression", "engagement text", "", "engagement text"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := Resolve(Input{
+				Profile: store.ReportProfile{Name: "x"},
+				Engagement: store.Engagement{
+					ReportOpeningTitle: tt.engagementValue, ReportOpeningText: tt.engagementValue,
+					ConfidentialityText: tt.engagementValue, ScopeLimitationsText: tt.engagementValue,
+					TestTypeNotes: tt.engagementValue, ObjectiveText: tt.engagementValue,
+					LegalNotesText: tt.engagementValue, ContactInfoText: tt.engagementValue,
+					ConclusionText: tt.engagementValue,
+				},
+				Installation: store.InstallationSettings{
+					DefaultReportOpeningTitle: tt.installationDefault, DefaultReportOpeningText: tt.installationDefault,
+					DefaultConfidentialityText:  tt.installationDefault,
+					DefaultScopeLimitationsText: tt.installationDefault,
+					DefaultTestTypeNotes:        tt.installationDefault,
+					DefaultObjectiveText:        tt.installationDefault,
+					DefaultLegalNotesText:       tt.installationDefault,
+					DefaultContactInfoText:      tt.installationDefault,
+					DefaultConclusionText:       tt.installationDefault,
+				},
+			})
+
+			got := map[string]string{
+				"ReportOpeningTitle": doc.ReportOpeningTitle, "ReportOpeningText": doc.ReportOpeningText,
+				"ConfidentialityText": doc.ConfidentialityText, "ScopeLimitationsText": doc.ScopeLimitationsText,
+				"TestTypeNotes": doc.TestTypeNotes, "ObjectiveText": doc.ObjectiveText,
+				"LegalNotesText": doc.LegalNotesText, "ContactInfoText": doc.ContactInfoText,
+				"Conclusion": doc.Conclusion,
+			}
+			for field, v := range got {
+				if v != tt.want {
+					t.Errorf("%s = %q, want %q", field, v, tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestBuildScopeWindowSentence(t *testing.T) {
 	cases := []struct {
 		name        string

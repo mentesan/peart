@@ -88,7 +88,8 @@ func LoadInput(
 	if err != nil {
 		return Input{}, nil, nil, fmt.Errorf("report: load released versions of engagement %s: %w", engagementID, err)
 	}
-	coverImage, headerImage, headerPosition, err := loadCoverAndHeaderImages(ctx, st, engagement, installationRoot)
+	coverImage, headerImage, headerPosition, installation, err :=
+		loadCoverAndHeaderImages(ctx, st, engagement, installationRoot)
 	if err != nil {
 		return Input{}, nil, nil, fmt.Errorf("report: load cover/header images of engagement %s: %w", engagementID, err)
 	}
@@ -146,7 +147,7 @@ func LoadInput(
 		Profile: profile, Sections: sections, FieldDefaults: fieldDefaults,
 		Client: client, Contacts: contacts, Engagement: engagement, Assets: assets,
 		Findings: findings, Coverage: coverage, ReleasedVersions: releasedVersions,
-		HeaderImagePosition: headerPosition,
+		HeaderImagePosition: headerPosition, Installation: installation,
 	}
 	if coverImage != nil {
 		in.CoverImageID = coverImage.ID
@@ -174,25 +175,29 @@ const (
 // returned *Asset is nil when no image applies at either level; a caller appends only the non-nil
 // ones to its own []Asset slice, the same "no dangling reference" discipline loadFindingAssets
 // already follows for evidence with no rendition yet.
+//
+// installation is also returned, unmodified: this is the one place LoadInput fetches
+// store.InstallationSettings at all, and task 2a's own nine narrative defaults need the same row
+// this function already loaded for the image fields, not a second SELECT for the same singleton.
 func loadCoverAndHeaderImages(
 	ctx context.Context, st *store.Store, engagement store.Engagement, installationRoot string,
-) (cover, header *Asset, headerPosition string, err error) {
-	installation, err := st.GetInstallationSettings(ctx)
+) (cover, header *Asset, headerPosition string, installation store.InstallationSettings, err error) {
+	installation, err = st.GetInstallationSettings(ctx)
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("load installation settings: %w", err)
+		return nil, nil, "", store.InstallationSettings{}, fmt.Errorf("load installation settings: %w", err)
 	}
 
 	switch {
 	case engagement.CoverImagePath != nil:
 		data, mime, readErr := st.ReadEngagementCoverImage(ctx, engagement.ID, installationRoot)
 		if readErr != nil {
-			return nil, nil, "", fmt.Errorf("read engagement cover image: %w", readErr)
+			return nil, nil, "", store.InstallationSettings{}, fmt.Errorf("read engagement cover image: %w", readErr)
 		}
 		cover = &Asset{ID: coverImageAssetID, MIME: mime, Data: data}
 	case installation.CoverImagePath != nil:
 		data, mime, readErr := st.ReadCoverImage(ctx, installationRoot)
 		if readErr != nil {
-			return nil, nil, "", fmt.Errorf("read installation cover image: %w", readErr)
+			return nil, nil, "", store.InstallationSettings{}, fmt.Errorf("read installation cover image: %w", readErr)
 		}
 		cover = &Asset{ID: coverImageAssetID, MIME: mime, Data: data}
 	}
@@ -201,13 +206,13 @@ func loadCoverAndHeaderImages(
 	case engagement.HeaderImagePath != nil:
 		data, mime, readErr := st.ReadEngagementHeaderImage(ctx, engagement.ID, installationRoot)
 		if readErr != nil {
-			return nil, nil, "", fmt.Errorf("read engagement header image: %w", readErr)
+			return nil, nil, "", store.InstallationSettings{}, fmt.Errorf("read engagement header image: %w", readErr)
 		}
 		header = &Asset{ID: headerImageAssetID, MIME: mime, Data: data}
 	case installation.HeaderImagePath != nil:
 		data, mime, readErr := st.ReadHeaderImage(ctx, installationRoot)
 		if readErr != nil {
-			return nil, nil, "", fmt.Errorf("read installation header image: %w", readErr)
+			return nil, nil, "", store.InstallationSettings{}, fmt.Errorf("read installation header image: %w", readErr)
 		}
 		header = &Asset{ID: headerImageAssetID, MIME: mime, Data: data}
 	}
@@ -220,7 +225,7 @@ func loadCoverAndHeaderImages(
 		headerPosition = installation.HeaderImagePosition
 	}
 
-	return cover, header, headerPosition, nil
+	return cover, header, headerPosition, installation, nil
 }
 
 // loadFindingAssets returns one report.Asset per image evidence item findingID has a rendition for.

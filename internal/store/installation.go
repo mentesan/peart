@@ -17,18 +17,38 @@ import (
 // overrides it (a later migration). CoverImagePath/CoverImageMime are set together and cleared
 // together, the same either/or discipline Client.LogoPath/LogoMime already establishes; the same
 // holds for HeaderImagePath/HeaderImageMime independently of the cover pair.
+//
+// The nine Default* fields (migrations/0016_installation_report_narrative_defaults.sql) are the
+// installation-wide fallback for the matching store.Engagement narrative field: task 2a's two-state
+// model, resolved by internal/report's own firstNonEmpty, never by anything in this package -- store
+// only reads and writes the raw column, the same "no resolution logic here" discipline every other
+// field on this type already keeps.
 type InstallationSettings struct {
 	CoverImagePath, CoverImageMime   *string
 	HeaderImagePath, HeaderImageMime *string
 	HeaderImagePosition              string
-	UpdatedAt                        string
+
+	DefaultReportOpeningTitle, DefaultReportOpeningText string
+	DefaultConfidentialityText                          string
+	DefaultScopeLimitationsText                         string
+	DefaultTestTypeNotes                                string
+	DefaultObjectiveText                                string
+	DefaultLegalNotesText                               string
+	DefaultContactInfoText                              string
+	DefaultConclusionText                               string
+
+	UpdatedAt string
 }
 
 func scanInstallationSettings(row *sql.Row) (InstallationSettings, error) {
 	var s InstallationSettings
 	err := row.Scan(
 		&s.CoverImagePath, &s.CoverImageMime, &s.HeaderImagePath, &s.HeaderImageMime,
-		&s.HeaderImagePosition, &s.UpdatedAt,
+		&s.HeaderImagePosition,
+		&s.DefaultReportOpeningTitle, &s.DefaultReportOpeningText, &s.DefaultConfidentialityText,
+		&s.DefaultScopeLimitationsText, &s.DefaultTestTypeNotes, &s.DefaultObjectiveText,
+		&s.DefaultLegalNotesText, &s.DefaultContactInfoText, &s.DefaultConclusionText,
+		&s.UpdatedAt,
 	)
 	if err != nil {
 		return InstallationSettings{}, err
@@ -41,7 +61,11 @@ func scanInstallationSettings(row *sql.Row) (InstallationSettings, error) {
 func (s *Store) GetInstallationSettings(ctx context.Context) (InstallationSettings, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT cover_image_path, cover_image_mime, header_image_path, header_image_mime,
-		       header_image_position, updated_at
+		       header_image_position,
+		       default_report_opening_title, default_report_opening_text, default_confidentiality_text,
+		       default_scope_limitations_text, default_test_type_notes, default_objective_text,
+		       default_legal_notes_text, default_contact_info_text, default_conclusion_text,
+		       updated_at
 		FROM installation_settings WHERE id = 'singleton'`,
 	)
 	settings, err := scanInstallationSettings(row)
@@ -49,6 +73,46 @@ func (s *Store) GetInstallationSettings(ctx context.Context) (InstallationSettin
 		return InstallationSettings{}, fmt.Errorf("store: get installation settings: %w", err)
 	}
 	return settings, nil
+}
+
+// ReportNarrativeDefaultsInput is the nine installation-wide narrative fallback fields
+// SetReportNarrativeDefaults writes in one UPDATE -- a struct, not nine positional string
+// parameters, the same "one input type per multi-field write" shape ClientInput, EngagementInput
+// and every other *Input type in this package already use, for the same reason: nine bare strings
+// in a call is a silent-transposition bug waiting to happen, a named field is not.
+type ReportNarrativeDefaultsInput struct {
+	ReportOpeningTitle, ReportOpeningText string
+	ConfidentialityText                   string
+	ScopeLimitationsText                  string
+	TestTypeNotes                         string
+	ObjectiveText                         string
+	LegalNotesText                        string
+	ContactInfoText                       string
+	ConclusionText                        string
+}
+
+// SetReportNarrativeDefaults overwrites all nine installation-wide narrative defaults in one UPDATE
+// and returns the updated singleton, the same round-trip-through-Get shape SetCoverImage and
+// SetHeaderImagePosition already use. A field left empty in in clears that default -- this is a full
+// replace, not a per-field patch, matching UpdateEngagement's own narrative fields.
+func (s *Store) SetReportNarrativeDefaults(
+	ctx context.Context, in ReportNarrativeDefaultsInput,
+) (InstallationSettings, error) {
+	now := formatTime(time.Now().UTC())
+	if _, err := s.db.ExecContext(ctx, `
+		UPDATE installation_settings SET
+			default_report_opening_title = ?, default_report_opening_text = ?,
+			default_confidentiality_text = ?, default_scope_limitations_text = ?,
+			default_test_type_notes = ?, default_objective_text = ?,
+			default_legal_notes_text = ?, default_contact_info_text = ?,
+			default_conclusion_text = ?, updated_at = ?
+		WHERE id = 'singleton'`,
+		in.ReportOpeningTitle, in.ReportOpeningText, in.ConfidentialityText, in.ScopeLimitationsText,
+		in.TestTypeNotes, in.ObjectiveText, in.LegalNotesText, in.ContactInfoText, in.ConclusionText, now,
+	); err != nil {
+		return InstallationSettings{}, fmt.Errorf("store: set report narrative defaults: %w", err)
+	}
+	return s.GetInstallationSettings(ctx)
 }
 
 // installationImageFilePath joins root and the storage path Set{Cover,Header}Image assigns: a bare

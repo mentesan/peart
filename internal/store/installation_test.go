@@ -158,3 +158,99 @@ func TestSetHeaderImagePositionRejectsInvalidValue(t *testing.T) {
 		t.Errorf("HeaderImagePosition = %q, want right", got.HeaderImagePosition)
 	}
 }
+
+// TestReportNarrativeDefaultsEmptyOnFreshInstall is task 2a's own regression proof at the store
+// layer: migrations/0016_installation_report_narrative_defaults.sql seeds every existing and every
+// newly created installation with all nine defaults empty, the state internal/report's own
+// firstNonEmpty treats as "nothing configured, behave exactly like before this migration existed."
+func TestReportNarrativeDefaultsEmptyOnFreshInstall(t *testing.T) {
+	got, err := newTestStoreWithSchema(t).GetInstallationSettings(context.Background())
+	if err != nil {
+		t.Fatalf("GetInstallationSettings: %v", err)
+	}
+	defaults := map[string]string{
+		"DefaultReportOpeningTitle":   got.DefaultReportOpeningTitle,
+		"DefaultReportOpeningText":    got.DefaultReportOpeningText,
+		"DefaultConfidentialityText":  got.DefaultConfidentialityText,
+		"DefaultScopeLimitationsText": got.DefaultScopeLimitationsText,
+		"DefaultTestTypeNotes":        got.DefaultTestTypeNotes,
+		"DefaultObjectiveText":        got.DefaultObjectiveText,
+		"DefaultLegalNotesText":       got.DefaultLegalNotesText,
+		"DefaultContactInfoText":      got.DefaultContactInfoText,
+		"DefaultConclusionText":       got.DefaultConclusionText,
+	}
+	for name, v := range defaults {
+		if v != "" {
+			t.Errorf("%s = %q, want empty on a fresh install", name, v)
+		}
+	}
+}
+
+// TestSetReportNarrativeDefaultsRoundTrips is task 2a's own required proof: every one of the nine
+// defaults SetReportNarrativeDefaults writes comes back unchanged from GetInstallationSettings, and
+// the singleton's own unrelated fields (header image position, in this case) are left exactly as
+// they were -- a full replace of the nine narrative columns, never of the row as a whole.
+func TestSetReportNarrativeDefaultsRoundTrips(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	if _, err := s.SetHeaderImagePosition(ctx, "right"); err != nil {
+		t.Fatalf("SetHeaderImagePosition: %v", err)
+	}
+
+	in := ReportNarrativeDefaultsInput{
+		ReportOpeningTitle:   "Web Application Penetration Test Report",
+		ReportOpeningText:    "This report presents the results of the engagement.",
+		ConfidentialityText:  "This document is confidential and intended solely for the client.",
+		ScopeLimitationsText: "Testing excluded any third-party payment processor.",
+		TestTypeNotes:        "Grey-box testing performed with valid, low-privilege credentials.",
+		ObjectiveText:        "Identify and demonstrate exploitable vulnerabilities.",
+		LegalNotesText:       "Testing was authorized in writing ahead of any activity.",
+		ContactInfoText:      "Security Team <security@example.com>",
+		ConclusionText:       "Overall security posture is adequate, with the noted exceptions.",
+	}
+	updated, err := s.SetReportNarrativeDefaults(ctx, in)
+	if err != nil {
+		t.Fatalf("SetReportNarrativeDefaults: %v", err)
+	}
+
+	got, err := s.GetInstallationSettings(ctx)
+	if err != nil {
+		t.Fatalf("GetInstallationSettings: %v", err)
+	}
+
+	for _, settings := range []InstallationSettings{updated, got} {
+		if settings.DefaultReportOpeningTitle != in.ReportOpeningTitle {
+			t.Errorf("DefaultReportOpeningTitle = %q, want %q", settings.DefaultReportOpeningTitle, in.ReportOpeningTitle)
+		}
+		if settings.DefaultReportOpeningText != in.ReportOpeningText {
+			t.Errorf("DefaultReportOpeningText = %q, want %q", settings.DefaultReportOpeningText, in.ReportOpeningText)
+		}
+		if settings.DefaultConfidentialityText != in.ConfidentialityText {
+			t.Errorf("DefaultConfidentialityText = %q, want %q", settings.DefaultConfidentialityText, in.ConfidentialityText)
+		}
+		if settings.DefaultScopeLimitationsText != in.ScopeLimitationsText {
+			t.Errorf("DefaultScopeLimitationsText = %q, want %q",
+				settings.DefaultScopeLimitationsText, in.ScopeLimitationsText)
+		}
+		if settings.DefaultTestTypeNotes != in.TestTypeNotes {
+			t.Errorf("DefaultTestTypeNotes = %q, want %q", settings.DefaultTestTypeNotes, in.TestTypeNotes)
+		}
+		if settings.DefaultObjectiveText != in.ObjectiveText {
+			t.Errorf("DefaultObjectiveText = %q, want %q", settings.DefaultObjectiveText, in.ObjectiveText)
+		}
+		if settings.DefaultLegalNotesText != in.LegalNotesText {
+			t.Errorf("DefaultLegalNotesText = %q, want %q", settings.DefaultLegalNotesText, in.LegalNotesText)
+		}
+		if settings.DefaultContactInfoText != in.ContactInfoText {
+			t.Errorf("DefaultContactInfoText = %q, want %q", settings.DefaultContactInfoText, in.ContactInfoText)
+		}
+		if settings.DefaultConclusionText != in.ConclusionText {
+			t.Errorf("DefaultConclusionText = %q, want %q", settings.DefaultConclusionText, in.ConclusionText)
+		}
+		if settings.HeaderImagePosition != "right" {
+			t.Errorf("HeaderImagePosition = %q, want right: SetReportNarrativeDefaults must not disturb it",
+				settings.HeaderImagePosition)
+		}
+	}
+}

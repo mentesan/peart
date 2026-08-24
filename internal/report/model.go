@@ -342,6 +342,27 @@ type Input struct {
 	// every other field on this type already has.
 	CoverImageID, HeaderImageID string
 	HeaderImagePosition         string
+
+	// Installation is the installation-wide singleton row (store.InstallationSettings). LoadInput's
+	// own loadCoverAndHeaderImages already fetches it, to resolve CoverImageID/HeaderImageID/
+	// HeaderImagePosition above, and hands it through here rather than fetching it a second time;
+	// Resolve reads its nine Default* narrative fields through firstNonEmpty, the two-state model
+	// task 2a establishes (engagement empty -> installation default; engagement non-empty -> always
+	// wins). The zero value is nine empty strings, exactly what an installation with no default ever
+	// set looks like, so Resolve's own output is unchanged for every installation that predates
+	// migrations/0016_installation_report_narrative_defaults.sql.
+	Installation store.InstallationSettings
+}
+
+// firstNonEmpty returns primary if it is non-empty, else fallback. It is the entire two-state model
+// task 2a's own ticket describes for the nine narrative fields: an engagement value, once set, always
+// wins over the installation's own default, and an empty engagement value inherits it -- nothing more
+// than that, no third state, no merge of the two.
+func firstNonEmpty(primary, fallback string) string {
+	if primary != "" {
+		return primary
+	}
+	return fallback
 }
 
 // Resolve turns in into the canonical Document every output writer renders from. It is a pure
@@ -362,21 +383,25 @@ func Resolve(in Input) Document {
 		Cover:                buildCover(in.Client, in.Contacts, in.Engagement, in.Assets),
 		ScopeText:            in.Engagement.ScopeText,
 		MethodologyText:      in.Engagement.MethodologyText,
-		ReportOpeningTitle:   in.Engagement.ReportOpeningTitle,
-		ReportOpeningText:    in.Engagement.ReportOpeningText,
-		ConfidentialityText:  in.Engagement.ConfidentialityText,
-		ScopeLimitationsText: in.Engagement.ScopeLimitationsText,
-		TestTypeNotes:        in.Engagement.TestTypeNotes,
-		ObjectiveText:        in.Engagement.ObjectiveText,
-		LegalNotesText:       in.Engagement.LegalNotesText,
-		ContactInfoText:      in.Engagement.ContactInfoText,
-		Conclusion:           in.Engagement.ConclusionText,
-		CoverImageID:         in.CoverImageID,
-		HeaderImageID:        in.HeaderImageID,
-		HeaderImagePosition:  in.HeaderImagePosition,
-		GroupByAsset:         len(in.Assets) > 1,
-		AttackChainMode:      in.Profile.ChainMode,
-		CoverageDetail:       in.Profile.CoverageDetail,
+		ReportOpeningTitle:   firstNonEmpty(in.Engagement.ReportOpeningTitle, in.Installation.DefaultReportOpeningTitle),
+		ReportOpeningText:    firstNonEmpty(in.Engagement.ReportOpeningText, in.Installation.DefaultReportOpeningText),
+		ConfidentialityText: firstNonEmpty(
+			in.Engagement.ConfidentialityText, in.Installation.DefaultConfidentialityText,
+		),
+		ScopeLimitationsText: firstNonEmpty(
+			in.Engagement.ScopeLimitationsText, in.Installation.DefaultScopeLimitationsText,
+		),
+		TestTypeNotes:       firstNonEmpty(in.Engagement.TestTypeNotes, in.Installation.DefaultTestTypeNotes),
+		ObjectiveText:       firstNonEmpty(in.Engagement.ObjectiveText, in.Installation.DefaultObjectiveText),
+		LegalNotesText:      firstNonEmpty(in.Engagement.LegalNotesText, in.Installation.DefaultLegalNotesText),
+		ContactInfoText:     firstNonEmpty(in.Engagement.ContactInfoText, in.Installation.DefaultContactInfoText),
+		Conclusion:          firstNonEmpty(in.Engagement.ConclusionText, in.Installation.DefaultConclusionText),
+		CoverImageID:        in.CoverImageID,
+		HeaderImageID:       in.HeaderImageID,
+		HeaderImagePosition: in.HeaderImagePosition,
+		GroupByAsset:        len(in.Assets) > 1,
+		AttackChainMode:     in.Profile.ChainMode,
+		CoverageDetail:      in.Profile.CoverageDetail,
 	}
 
 	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults)
