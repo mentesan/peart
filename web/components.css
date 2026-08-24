@@ -1939,7 +1939,14 @@
 /* Task TOAST-1's own shared feedback singleton (web/js/components/toaster.js). Fixed bottom-right,
    above every other stacked element this codebase currently has (highest prior z-index is 60,
    .app-nav-toggle, web/shell.css) -- a toast is meant to be seen over whatever the caller was doing,
-   including an open nav drawer. */
+   including an open nav drawer. Right, not left: most tables in this codebase put their own action
+   column last, on the right, but task TOAST-3 found this is not universal -- a short table's own
+   last-row button, or an inline edit row's own left-aligned Save button, can each sit exactly here
+   in a small enough viewport, confirmed directly with elementFromPoint. No fixed corner is safe from
+   every layout this codebase has; the caller-side fix, not a repositioning that only trades one
+   collision for another, is to dismiss a toast before clicking something it might still cover (see
+   TestReportReleaseAndWithdraw, internal/webtest/reports_test.go) -- the auto-dismiss timer already
+   clears it on its own within 5s regardless. */
 .peart-toaster {
   position: fixed;
   right: var(--space-4);

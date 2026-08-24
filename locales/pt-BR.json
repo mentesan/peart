@@ -513,6 +513,7 @@
   "reportGenerate.errorLabel": "Falha:",
   "reportGenerate.formatLabel": "Formato",
   "reportGenerate.generateButton": "Gerar relatório",
+  "reportGenerate.generatedToast": "Relatório gerado.",
   "reportGenerate.generating": "Gerando...",
   "reportGenerate.goToFindingsLink": "Publicar achados",
   "reportGenerate.loadingProfiles": "Carregando perfis...",
@@ -527,6 +528,7 @@
   "reportGenerate.profilesLoadError": "Não foi possível carregar os perfis de relatório.",
   "reportGenerate.releaseButton": "Liberar",
   "reportGenerate.releaseConfirm": "Liberar",
+  "reportGenerate.releasedToast": "Relatório liberado.",
   "reportGenerate.releaseError": "Não foi possível liberar o relatório.",
   "reportGenerate.releaseNotesLabel": "O que mudou nesta versão? (opcional)",
   "reportGenerate.releaseWarning": "Depois de liberado, o cliente passa a ver e baixar este relatório no portal.",
@@ -538,6 +540,7 @@
   "reportGenerate.withdrawButton": "Retirar",
   "reportGenerate.withdrawConfirm": "Retirar este relatório do portal do cliente?",
   "reportGenerate.withdrawError": "Não foi possível retirar o relatório.",
+  "reportGenerate.withdrawnToast": "Relatório retirado.",
 
   "reportStatus.failed": "Falha",
   "reportStatus.pending": "Gerando",

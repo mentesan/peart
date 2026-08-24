@@ -513,6 +513,7 @@
   "reportGenerate.errorLabel": "Failure:",
   "reportGenerate.formatLabel": "Format",
   "reportGenerate.generateButton": "Generate report",
+  "reportGenerate.generatedToast": "Report generated.",
   "reportGenerate.generating": "Generating...",
   "reportGenerate.goToFindingsLink": "Publish findings",
   "reportGenerate.loadingProfiles": "Loading profiles...",
@@ -527,6 +528,7 @@
   "reportGenerate.profilesLoadError": "Could not load report profiles.",
   "reportGenerate.releaseButton": "Release",
   "reportGenerate.releaseConfirm": "Release",
+  "reportGenerate.releasedToast": "Report released.",
   "reportGenerate.releaseError": "Could not release the report.",
   "reportGenerate.releaseNotesLabel": "What changed in this version? (optional)",
   "reportGenerate.releaseWarning": "Once released, the client can see and download this report from the portal.",
@@ -538,6 +540,7 @@
   "reportGenerate.withdrawButton": "Withdraw",
   "reportGenerate.withdrawConfirm": "Withdraw this report from the client portal?",
   "reportGenerate.withdrawError": "Could not withdraw the report.",
+  "reportGenerate.withdrawnToast": "Report withdrawn.",
 
   "reportStatus.failed": "Failed",
   "reportStatus.pending": "Generating",

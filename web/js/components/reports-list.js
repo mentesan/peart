@@ -51,7 +51,16 @@ const POLL_INTERVAL_MS = 3000;
  * coverage-matrix.js already use for an engagement-scoped page with no client-side router (ADR
  * 0014) to pass an id any other way.
  *
- * @element peart-reports-list
+ * Task TOAST-3 closes the feedback axis TOAST-1/2 left open: generateReport, release and withdraw
+ * all reload this same page's own list on success today, with nothing but that silent reload to
+ * say it worked. Each now also calls this.notify(...) -- generateReport's own success toast fires
+ * from _poll, the moment a row's status actually reaches "ready," not from _submitGenerate itself
+ * (which only ever confirms the job was accepted, still "pending"). Coverage, the finding editor's
+ * own clean/dirty indicator, publish's own dialog result and finding delete (which navigates) are
+ * deliberately untouched -- each already has feedback of its own, or none the task calls for.
+ * _submitError and _releaseError keep their forms' inline error unchanged; _withdraw's own failure
+ * moves to the toast, since it is a bare button, not a submit, but _actionError itself survives for
+ * _loadProfiles/_loadReports's own load failures, which _withdraw no longer touches.
  */
 export class PeartReportsList extends BaseElement {
   static properties = {
@@ -203,7 +212,14 @@ export class PeartReportsList extends BaseElement {
       try {
         const report = await api.getGeneratedReport(id);
         this._reports = this._reports.map((r) => (r.id === id ? report : r));
-        if (report.status === "pending") stillPending.add(id);
+        if (report.status === "pending") {
+          stillPending.add(id);
+        } else if (report.status === "ready") {
+          // "failed" gets no toast: r.status === "failed" already shows report.error inline, in the
+          // row itself (_renderReportRow), a more useful place to read a real failure reason than a
+          // toast that vanishes in five seconds.
+          this.notify(this.t("reportGenerate.generatedToast"));
+        }
       } catch {
         // Transient failure (network blip): keep polling this id, the next tick tries again.
         stillPending.add(id);
@@ -244,6 +260,7 @@ export class PeartReportsList extends BaseElement {
       const released = await api.releaseReport(this._releaseReportId, this._releaseNotes);
       this._reports = this._reports.map((r) => (r.id === released.id ? released : r));
       this._closeReleaseDialog();
+      this.notify(this.t("reportGenerate.releasedToast"));
     } catch (err) {
       this._releaseError = api.apiErrorMessage(err, this.t("reportGenerate.releaseError"));
     } finally {
@@ -254,12 +271,12 @@ export class PeartReportsList extends BaseElement {
   /** @param {string} reportId */
   async _withdraw(reportId) {
     if (!window.confirm(this.t("reportGenerate.withdrawConfirm"))) return;
-    this._actionError = "";
     try {
       const updated = await api.withdrawReport(reportId).then(() => api.getGeneratedReport(reportId));
       this._reports = this._reports.map((r) => (r.id === reportId ? updated : r));
+      this.notify(this.t("reportGenerate.withdrawnToast"));
     } catch (err) {
-      this._actionError = api.apiErrorMessage(err, this.t("reportGenerate.withdrawError"));
+      this.notify(api.apiErrorMessage(err, this.t("reportGenerate.withdrawError")), "error");
     }
   }
 

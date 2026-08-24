@@ -128,6 +128,13 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 		chromedp.Poll(
 			`document.querySelector("table.peart-reports-table tbody tr")?.textContent.includes("Withdraw")`, nil,
 		),
+		// Task TOAST-3: release now raises a toast too. Dismissed here, before the withdraw phase
+		// below, so it can never visually sit over -- and intercept a click meant for -- the same
+		// bottom-right corner of a table this short in a small enough viewport (confirmed directly:
+		// elementFromPoint at the Withdraw button's own center otherwise returns the toast itself).
+		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
+		chromedp.Click(".peart-toast--success .peart-toast-dismiss", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelectorAll(".peart-toast--success").length === 0`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (release): %v", err)
 	}
