@@ -500,7 +500,7 @@ export class PeartFindingsList extends BaseElement {
     const verifications = verificationLabels();
     return html`
       ${this.formError(this._rowActionError)}
-      <table class="peart-table peart-findings-table">
+      <table class="peart-table peart-findings-table peart-table--zebra">
         <colgroup>
           <col class="peart-findings-col-actions">
           <col class="peart-findings-col-id">

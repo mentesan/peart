@@ -30,6 +30,11 @@ import "./list-state.js";
  * the other screen. A plain <a>, not a click handler: this is ordinary navigation to another page,
  * not an action this element itself performs.
  *
+ * Task TABLE-POLISH adds peart-table--zebra (web/components.css): the "hundreds to over a thousand
+ * rows" this file's own doc comment already names above is exactly the long-table case that
+ * modifier exists for -- every other .peart-table in this codebase is short enough to gain nothing
+ * from alternating rows.
+ *
  * @element peart-coverage-matrix
  * @attr {string} engagement-id
  * @attr {string} asset-id
@@ -356,7 +361,7 @@ export class PeartCoverageMatrix extends BaseElement {
           ${bulk.error ? html`<p class="peart-field-error peart-coverage-bulk-error" role="alert">${bulk.error}</p>` : ""}
           ${bulk.message ? html`<p class="peart-coverage-bulk-message">${bulk.message}</p>` : ""}
         </header>
-        <table class="peart-table">
+        <table class="peart-table peart-table--zebra">
           <thead>
             <tr>
               <th>${this.t("coverageMatrix.codeHeader")}</th>

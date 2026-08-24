@@ -211,6 +211,25 @@
   background: var(--color-surface);
 }
 
+/* Task TABLE-POLISH's own opt-in zebra: a long table (coverage matrix) reads row-to-row more easily
+   with alternating rows, but a short one (clients, users) has nothing to gain from it, so this is a
+   modifier a page adds deliberately, not .peart-table's own default. 4% of --color-text over the
+   page background is deliberately faint -- enough to guide the eye down a column, not enough to
+   compete with .peart-row--expanded's own --color-info-bg (set on the cells, so it already wins
+   regardless of row background) or with the hover state below, which needs its own explicit rule:
+   .peart-table--zebra tbody tr:nth-child(even) and .peart-table tbody tr:hover above share the same
+   specificity, so without a zebra-scoped hover rule of its own, a hovered even row would render
+   whichever of the two happened to be declared later, an accident of file order rather than an
+   intentional rule -- this makes hover's own win explicit and permanent regardless of what else this
+   file gains around it later. */
+.peart-table--zebra tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+}
+
+.peart-table--zebra tbody tr:hover {
+  background: var(--color-surface);
+}
+
 /* Task DATA-ORDER's own Date column: a fixed-width "YYYY-MM-DD" wrapping across three lines in a
    table that gives most of its width to Title and the Lead <select> reads as broken layout, not a
    date -- the same "say less, don't wrap smaller" reasoning .peart-field's own label rule elsewhere
@@ -1950,10 +1969,17 @@
    column last, on the right, but task TOAST-3 found this is not universal -- a short table's own
    last-row button, or an inline edit row's own left-aligned Save button, can each sit exactly here
    in a small enough viewport, confirmed directly with elementFromPoint. No fixed corner is safe from
-   every layout this codebase has; the caller-side fix, not a repositioning that only trades one
-   collision for another, is to dismiss a toast before clicking something it might still cover (see
-   TestReportReleaseAndWithdraw, internal/webtest/reports_test.go) -- the auto-dismiss timer already
-   clears it on its own within 5s regardless. */
+   every layout this codebase has.
+
+   Task TABLE-POLISH's own fix for the rest of that same finding: pointer-events: none here, on the
+   container the max-width/flex column actually reserves the full stack's own bounding box for, so a
+   click in the gap beside a short toast's own card -- or below the last one, inside the reserved
+   column but past every real card -- falls through to whatever is really underneath, the same as if
+   this element were not there at all. .peart-toast below opts back into pointer-events: auto, so the
+   card itself -- the one place a click is genuinely for the toast (its own dismiss button) -- still
+   works. A toast whose own card really does sit on top of a target still intercepts that click, same
+   as before; dismissing it first (TestReportReleaseAndWithdraw, internal/webtest/reports_test.go)
+   is still correct there, just no longer needed for the gaps around it. */
 .peart-toaster {
   position: fixed;
   right: var(--space-4);
@@ -1963,6 +1989,7 @@
   flex-direction: column;
   gap: var(--space-2);
   max-width: 24rem;
+  pointer-events: none;
 }
 
 /* A neutral card with a colored left border, not a solid colored fill the way .peart-button--danger
@@ -1982,6 +2009,7 @@
   box-shadow: var(--shadow-md);
   color: var(--color-text);
   opacity: 1;
+  pointer-events: auto;
 }
 
 .peart-toast--success {

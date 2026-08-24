@@ -256,6 +256,21 @@
   background: var(--color-surface);
 }
 
+/* Task TABLE-POLISH's own opt-in zebra, same rule and same reasoning as the internal surface's own
+   web/components.css: faint enough to guide the eye down a long table without competing with hover,
+   which needs this explicit same-specificity, later-in-file rule of its own to keep winning
+   regardless of source-order accidents elsewhere in this file. Not applied to anything in this
+   surface yet -- the portal's own findings/reports table (engagement-detail.js) is the only
+   .peart-table user here, and no task has asked for it there; this exists so the same visual
+   language is available the moment one does, not duplicated ad hoc then. */
+.peart-table--zebra tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+}
+
+.peart-table--zebra tbody tr:hover {
+  background: var(--color-surface);
+}
+
 .peart-table a {
   color: var(--color-brand-text);
 }

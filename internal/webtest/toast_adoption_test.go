@@ -26,9 +26,12 @@ func clientDeleteButtonExpr(clientDisplayName string) string {
 // panel.js) each raise a success toast; a delete with no <form> (client, client-list.js) raises one
 // too; and that same delete, attempted against a client that still has an engagement --
 // store.ErrClientHasEngagements, a real, deterministic server refusal, not a simulated one -- raises
-// an error toast instead, the "ação sem formulário" error path this task also requires. Each toast
-// is dismissed before the next phase so a still-visible earlier one can never be mistaken for the
-// next assertion's own.
+// an error toast instead, the "ação sem formulário" error path this task also requires. No phase
+// dismisses its own toast any more (task TABLE-POLISH): phases 1-3 each navigate to a fresh page
+// right after, which already discards whatever toast the previous phase raised, and phase 4's own
+// same-page click on a second row's Delete button clears .peart-toaster's own pointer-events: none
+// gap without help -- five consecutive clean runs confirmed this table never puts that button under
+// the toast's own card the way TestReportReleaseAndWithdraw's own short table does.
 func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -65,8 +68,6 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 		chromedp.Click(`.peart-admin-create-form button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &saveToastText, chromedp.ByQuery),
-		chromedp.Click(".peart-toast--success .peart-toast-dismiss", chromedp.ByQuery),
-		chromedp.Poll(`document.querySelectorAll(".peart-toast--success").length === 0`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (engagement save toast): %v", err)
 	}
@@ -83,8 +84,6 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 		chromedp.Click(`form .peart-button--primary[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &createToastText, chromedp.ByQuery),
-		chromedp.Click(".peart-toast--success .peart-toast-dismiss", chromedp.ByQuery),
-		chromedp.Poll(`document.querySelectorAll(".peart-toast--success").length === 0`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (engagement create toast): %v", err)
 	}
@@ -101,8 +100,6 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 		chromedp.Evaluate(clientDeleteButtonExpr(deletable.DisplayName)+`.click()`, nil),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &deleteToastText, chromedp.ByQuery),
-		chromedp.Click(".peart-toast--success .peart-toast-dismiss", chromedp.ByQuery),
-		chromedp.Poll(`document.querySelectorAll(".peart-toast--success").length === 0`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (client delete toast): %v", err)
 	}

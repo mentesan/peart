@@ -13,8 +13,13 @@ import (
 // the right success toast. Generate reuses TestReportGenerateFlowFromSubmitToReady's own real poll
 // against the fake sidecar (internal/webtest/report.go); release and withdraw reuse
 // TestReportReleaseAndWithdraw's own seeded-ready-report shortcut, since neither one's own concern
-// is generation. Each toast is dismissed before the next phase so an earlier one still fading out
-// can never be mistaken for the next assertion's own.
+// is generation. Only phase 2's own toast is dismissed before the next phase: task TABLE-POLISH gave
+// .peart-toaster pointer-events: none, so a click in the gap around a toast (phase 1's own, still
+// fading when phase 2 navigates away) now reaches its real target on its own -- but phase 2 and 3
+// share one page with no navigation between them, and TestReportReleaseAndWithdraw's own comment
+// already confirms, directly with elementFromPoint, that the Withdraw button really does sit under
+// the toast's own card there, not just in the gap beside it; a same-page click still needs the toast
+// gone first, that dismiss is not the workaround pointer-events made obsolete.
 func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -49,8 +54,6 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 		),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &generatedToastText, chromedp.ByQuery),
-		chromedp.Click(".peart-toast--success .peart-toast-dismiss", chromedp.ByQuery),
-		chromedp.Poll(`document.querySelectorAll(".peart-toast--success").length === 0`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (generate toast): %v", err)
 	}
