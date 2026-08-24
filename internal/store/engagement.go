@@ -581,6 +581,356 @@ func (s *Store) CreateEngagement(ctx context.Context, in EngagementInput) (Engag
 	return e, nil
 }
 
+// CloneEngagement copies sourceID's own shell -- config, narrative, source IPs, frameworks, assets,
+// coverage plan, and members -- into a brand new engagement, in one transaction (task CLONE-A1: a
+// recurring engagement's own starting point, not its history). finding, evidence, report, revision,
+// retest, attack_chain and audit are never read here, let alone copied; bringing findings forward
+// for retest is a separate action (task's own "ação B"), deliberately not this one.
+//
+// newTitle, non-nil and non-empty, overrides the source's own title; nil or empty falls back to the
+// source's title, unchanged. actorUserID is who ExecContext records as updated_by on every copied
+// coverage row, the same way SetCoverage and BulkSetCoverage already record whoever triggered them.
+//
+// Status resets to planning; starts_on, ends_on, test_window_start, test_window_end, retention_until
+// reset to nil; retention_owner resets to "". Everything else config/narrative-shaped -- including
+// all nine report narrative fields -- copies verbatim, empty string included: an engagement field
+// left at ” is inheriting the installation's own default (task 2a), and copying ” as ” preserves
+// that inherited state exactly, never accidentally baking in whatever the source happened to inherit
+// at clone time.
+//
+// The clone's own data_key_enc and data_key_destroyed_at are never set: this INSERT mirrors
+// CreateEngagement's own column list exactly, omitting both the same way that one always has. Every
+// engagement's own encryption key is generated independently, whenever it is first actually needed
+// -- copying the source's own key would mean two engagements, wrapping two entirely different sets
+// of evidence, sharing one key, the opposite of "cada engajamento tem a própria" docs/security.md
+// already requires.
+func (s *Store) CloneEngagement(
+	ctx context.Context, sourceID string, newTitle *string, actorUserID *string,
+) (Engagement, error) {
+	var clone Engagement
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		source, err := scanEngagement(ctx, tx, sourceID)
+		if err != nil {
+			return err
+		}
+
+		now := time.Now().UTC()
+		seq, err := nextEngagementSeq(ctx, tx, now.Year())
+		if err != nil {
+			return err
+		}
+
+		title := source.Title
+		if newTitle != nil && *newTitle != "" {
+			title = *newTitle
+		}
+
+		clone = Engagement{
+			ID:              s.ids.NewULID(now),
+			ClientID:        source.ClientID,
+			Code:            domain.EngagementCode(now.Year(), seq),
+			Title:           title,
+			Status:          domain.EngagementPlanning,
+			LeadUserID:      source.LeadUserID,
+			Timezone:        source.Timezone,
+			ReportLocale:    source.ReportLocale,
+			PortalProfileID: source.PortalProfileID,
+			ScopeText:       source.ScopeText,
+			MethodologyText: source.MethodologyText,
+			RetentionOwner:  "",
+
+			ReportOpeningTitle:   source.ReportOpeningTitle,
+			ReportOpeningText:    source.ReportOpeningText,
+			ConfidentialityText:  source.ConfidentialityText,
+			ScopeLimitationsText: source.ScopeLimitationsText,
+			TestTypeNotes:        source.TestTypeNotes,
+			ObjectiveText:        source.ObjectiveText,
+			LegalNotesText:       source.LegalNotesText,
+			ContactInfoText:      source.ContactInfoText,
+			ConclusionText:       source.ConclusionText,
+
+			CreatedAt: formatTime(now),
+			UpdatedAt: formatTime(now),
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO engagement (
+				id, client_id, code, title, status, lead_user_id, starts_on, ends_on,
+				test_window_start, test_window_end, timezone, report_locale, portal_profile_id,
+				scope_text, methodology_text, retention_until, retention_owner,
+				report_opening_title, report_opening_text, confidentiality_text, scope_limitations_text,
+				test_type_notes, objective_text, legal_notes_text, contact_info_text, conclusion_text,
+				created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			clone.ID, clone.ClientID, clone.Code, clone.Title, string(clone.Status), clone.LeadUserID,
+			clone.StartsOn, clone.EndsOn, clone.TestWindowStart, clone.TestWindowEnd,
+			clone.Timezone, clone.ReportLocale, clone.PortalProfileID,
+			clone.ScopeText, clone.MethodologyText, clone.RetentionUntil, clone.RetentionOwner,
+			clone.ReportOpeningTitle, clone.ReportOpeningText, clone.ConfidentialityText, clone.ScopeLimitationsText,
+			clone.TestTypeNotes, clone.ObjectiveText, clone.LegalNotesText, clone.ContactInfoText, clone.ConclusionText,
+			clone.CreatedAt, clone.UpdatedAt,
+		); err != nil {
+			return fmt.Errorf("insert cloned engagement: %w", err)
+		}
+
+		if err := cloneEngagementSourceIPs(ctx, tx, s, sourceID, clone.ID); err != nil {
+			return err
+		}
+		if err := cloneEngagementFrameworks(ctx, tx, sourceID, clone.ID); err != nil {
+			return err
+		}
+		assetIDMap, err := cloneEngagementAssets(ctx, tx, s, sourceID, clone.ID, now)
+		if err != nil {
+			return err
+		}
+		if err := cloneEngagementCoverage(ctx, tx, s, sourceID, clone.ID, assetIDMap, actorUserID, now); err != nil {
+			return err
+		}
+		if err := cloneEngagementMembers(ctx, tx, sourceID, clone.ID, now); err != nil {
+			return err
+		}
+
+		clone.SourceIPs, err = listEngagementSourceIPs(ctx, tx, clone.ID)
+		return err
+	})
+	if err != nil {
+		return Engagement{}, fmt.Errorf("store: clone engagement %s: %w", sourceID, err)
+	}
+	return clone, nil
+}
+
+// cloneEngagementSourceIPs copies every engagement_source_ip row of sourceID to cloneID, address and
+// note both: EngagementInput/Engagement's own SourceIPs []string only ever carries the address half
+// (replaceEngagementSourceIPs never writes note at all), so this reads the real table directly
+// instead of going through that narrower Go-level abstraction, the one place in this function that
+// touches a column no store type otherwise exposes.
+func cloneEngagementSourceIPs(ctx context.Context, tx *sql.Tx, s *Store, sourceID, cloneID string) error {
+	type sourceIP struct{ address, note string }
+	var ips []sourceIP
+	if err := func() (err error) {
+		rows, err := tx.QueryContext(ctx,
+			`SELECT address, note FROM engagement_source_ip WHERE engagement_id = ? ORDER BY id`, sourceID,
+		)
+		if err != nil {
+			return fmt.Errorf("list source ips of engagement %s: %w", sourceID, err)
+		}
+		defer func() { err = errors.Join(err, rows.Close()) }()
+		for rows.Next() {
+			var ip sourceIP
+			if err := rows.Scan(&ip.address, &ip.note); err != nil {
+				return fmt.Errorf("scan source ip of engagement %s: %w", sourceID, err)
+			}
+			ips = append(ips, ip)
+		}
+		return rows.Err()
+	}(); err != nil {
+		return err
+	}
+
+	for _, ip := range ips {
+		id := s.ids.NewULID(time.Now().UTC())
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO engagement_source_ip (id, engagement_id, address, note) VALUES (?, ?, ?, ?)`,
+			id, cloneID, ip.address, ip.note,
+		); err != nil {
+			return fmt.Errorf("insert cloned source ip: %w", err)
+		}
+	}
+	return nil
+}
+
+// cloneEngagementFrameworks copies every engagement_framework row of sourceID to cloneID, position
+// included, the same "adopted" relationship ReplaceEngagementFrameworks itself writes.
+func cloneEngagementFrameworks(ctx context.Context, tx *sql.Tx, sourceID, cloneID string) error {
+	type framework struct {
+		id       string
+		position int
+	}
+	var frameworks []framework
+	if err := func() (err error) {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT framework_id, position FROM engagement_framework
+			WHERE engagement_id = ? ORDER BY position, framework_id`, sourceID,
+		)
+		if err != nil {
+			return fmt.Errorf("list frameworks of engagement %s: %w", sourceID, err)
+		}
+		defer func() { err = errors.Join(err, rows.Close()) }()
+		for rows.Next() {
+			var f framework
+			if err := rows.Scan(&f.id, &f.position); err != nil {
+				return fmt.Errorf("scan framework of engagement %s: %w", sourceID, err)
+			}
+			frameworks = append(frameworks, f)
+		}
+		return rows.Err()
+	}(); err != nil {
+		return err
+	}
+
+	for _, f := range frameworks {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO engagement_framework (engagement_id, framework_id, position) VALUES (?, ?, ?)`,
+			cloneID, f.id, f.position,
+		); err != nil {
+			return fmt.Errorf("insert cloned framework: %w", err)
+		}
+	}
+	return nil
+}
+
+// cloneEngagementAssets copies every asset row of sourceID to cloneID under a brand new id each --
+// an asset is content this engagement itself owns, not a shared reference the way a framework is --
+// and returns the old-id-to-new-id map cloneEngagementCoverage needs to remap coverage.asset_id.
+func cloneEngagementAssets(
+	ctx context.Context, tx *sql.Tx, s *Store, sourceID, cloneID string, now time.Time,
+) (map[string]string, error) {
+	type asset struct {
+		id, name, kind, kindOther, testType, scopeText string
+		position                                       int
+	}
+	var assets []asset
+	if err := func() (err error) {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT id, name, kind, kind_other, test_type, scope_text, position
+			FROM asset WHERE engagement_id = ? ORDER BY position, id`, sourceID,
+		)
+		if err != nil {
+			return fmt.Errorf("list assets of engagement %s: %w", sourceID, err)
+		}
+		defer func() { err = errors.Join(err, rows.Close()) }()
+		for rows.Next() {
+			var a asset
+			if err := rows.Scan(&a.id, &a.name, &a.kind, &a.kindOther, &a.testType, &a.scopeText, &a.position); err != nil {
+				return fmt.Errorf("scan asset of engagement %s: %w", sourceID, err)
+			}
+			assets = append(assets, a)
+		}
+		return rows.Err()
+	}(); err != nil {
+		return nil, err
+	}
+
+	assetIDMap := make(map[string]string, len(assets))
+	nowStr := formatTime(now)
+	for _, a := range assets {
+		newID := s.ids.NewULID(now)
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO asset (
+				id, engagement_id, name, kind, kind_other, test_type, scope_text, position, created_at, updated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			newID, cloneID, a.name, a.kind, a.kindOther, a.testType, a.scopeText, a.position, nowStr, nowStr,
+		); err != nil {
+			return nil, fmt.Errorf("insert cloned asset: %w", err)
+		}
+		assetIDMap[a.id] = newID
+	}
+	return assetIDMap, nil
+}
+
+// cloneEngagementCoverage copies every coverage row of sourceID to cloneID under a new id, asset_id
+// remapped through assetIDMap, test_case_id unchanged (test_case is catalogue content, never
+// per-engagement). Task CLONE-A1's own three-way rule: a tested_* result resets to not_tested,
+// origin default, no reason -- it is a test outcome, and the clone has not been tested yet;
+// not_applicable is preserved exactly (status, origin, reason) -- it is a scope decision, not a
+// result, and the clone's own scope is identical to the source's; a source row already at
+// not_tested is copied as not_tested, origin forced to default and reason cleared regardless of what
+// origin/reason it had, since forcing origin to default is exactly what turns it back into "nobody
+// has deliberately touched this yet," and a leftover reason on a default-origin row would misstate
+// that. This keeps every written row inside the schema's own CHECK (origin='default' OR status NOT
+// IN ('not_tested','not_applicable') OR reason<>”): origin is 'default' in every reset case, and
+// the preserved not_applicable case already satisfied the CHECK on the source row it is copied from.
+func cloneEngagementCoverage(
+	ctx context.Context, tx *sql.Tx, s *Store, sourceID, cloneID string,
+	assetIDMap map[string]string, actorUserID *string, now time.Time,
+) error {
+	type coverageRow struct {
+		assetID, testCaseID, status, reason, origin string
+	}
+	var rows []coverageRow
+	if err := func() (err error) {
+		result, err := tx.QueryContext(ctx, `
+			SELECT asset_id, test_case_id, status, reason, origin FROM coverage WHERE engagement_id = ?`,
+			sourceID,
+		)
+		if err != nil {
+			return fmt.Errorf("list coverage of engagement %s: %w", sourceID, err)
+		}
+		defer func() { err = errors.Join(err, result.Close()) }()
+		for result.Next() {
+			var c coverageRow
+			if err := result.Scan(&c.assetID, &c.testCaseID, &c.status, &c.reason, &c.origin); err != nil {
+				return fmt.Errorf("scan coverage of engagement %s: %w", sourceID, err)
+			}
+			rows = append(rows, c)
+		}
+		return result.Err()
+	}(); err != nil {
+		return err
+	}
+
+	nowStr := formatTime(now)
+	for _, c := range rows {
+		newAssetID, ok := assetIDMap[c.assetID]
+		if !ok {
+			return fmt.Errorf("clone coverage: asset %s of engagement %s not found among cloned assets", c.assetID, sourceID)
+		}
+
+		status, reason, origin := c.status, c.reason, c.origin
+		switch domain.CoverageStatus(c.status) {
+		case domain.CoverageTestedNoFinding, domain.CoverageTestedWithFinding, domain.CoverageNotTested:
+			status, reason, origin = string(domain.CoverageNotTested), "", string(CoverageOriginDefault)
+		case domain.CoverageNotApplicable:
+			// Preserved verbatim: status, reason and origin already hold the source's own values.
+		}
+
+		newID := s.ids.NewULID(now)
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO coverage (id, engagement_id, asset_id, test_case_id, status, reason, origin, updated_by, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			newID, cloneID, newAssetID, c.testCaseID, status, reason, origin, actorUserID, nowStr,
+		); err != nil {
+			return fmt.Errorf("insert cloned coverage: %w", err)
+		}
+	}
+	return nil
+}
+
+// cloneEngagementMembers copies every engagement_member row of sourceID to cloneID, added_at reset
+// to now: membership itself, not when it started, is what the clone needs to preserve, the same
+// pentesters who could see the source engagement able to see its clone from the moment it exists.
+func cloneEngagementMembers(ctx context.Context, tx *sql.Tx, sourceID, cloneID string, now time.Time) error {
+	var userIDs []string
+	if err := func() (err error) {
+		rows, err := tx.QueryContext(ctx, `SELECT user_id FROM engagement_member WHERE engagement_id = ?`, sourceID)
+		if err != nil {
+			return fmt.Errorf("list members of engagement %s: %w", sourceID, err)
+		}
+		defer func() { err = errors.Join(err, rows.Close()) }()
+		for rows.Next() {
+			var userID string
+			if err := rows.Scan(&userID); err != nil {
+				return fmt.Errorf("scan member of engagement %s: %w", sourceID, err)
+			}
+			userIDs = append(userIDs, userID)
+		}
+		return rows.Err()
+	}(); err != nil {
+		return err
+	}
+
+	nowStr := formatTime(now)
+	for _, userID := range userIDs {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO engagement_member (engagement_id, user_id, added_at) VALUES (?, ?, ?)`,
+			cloneID, userID, nowStr,
+		); err != nil {
+			return fmt.Errorf("insert cloned member: %w", err)
+		}
+	}
+	return nil
+}
+
 // nextEngagementSeq returns the next, never-reused sequence number for engagements created in
 // year, reading and then advancing a counter kept in app_setting under the key
 // "engagement_seq:<year>". Starting it at 1 when the key does not exist yet, rather than treating

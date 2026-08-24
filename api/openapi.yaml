@@ -1046,6 +1046,35 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /engagements/{engagementId}/clone:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    post:
+      tags: [engagements, admin]
+      summary: Clone an engagement's own shell
+      description: |
+        Copies config, narrative, source IPs, frameworks, assets, coverage plan and members into a
+        brand new engagement, atomically. status resets to planning; starts_on, ends_on,
+        test_window_start, test_window_end and retention_until reset to null; retention_owner
+        resets to "". A tested_no_finding/tested_with_finding coverage row resets to not_tested;
+        not_applicable is preserved as a scope decision, not a test result.
+
+        Never copies finding, evidence, report, revision, retest, attack_chain or audit data, and
+        never copies the source's own data encryption key -- the clone generates its own the same
+        way any newly created engagement does.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EngagementCloneRequest" }
+      responses:
+        "201":
+          description: Cloned
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Engagement" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /engagements/{engagementId}/cover-image:
     parameters:
       - $ref: "#/components/parameters/EngagementId"
@@ -3081,6 +3110,13 @@ components:
         legal_notes_text: { $ref: "#/components/schemas/Markdown" }
         contact_info_text: { $ref: "#/components/schemas/Markdown" }
         conclusion_text: { $ref: "#/components/schemas/Markdown" }
+
+    EngagementCloneRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          description: Overrides the source engagement's own title. Omitted or empty keeps it unchanged.
 
     Asset:
       type: object

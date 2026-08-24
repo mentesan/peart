@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -39,6 +40,7 @@ func RegisterEngagementRoutes(r *Router, st *store.Store, evidenceRoot, renditio
 	r.HandleFunc("PUT /engagements/{engagementId}/members", AdminOnly(), replaceEngagementMembersHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/purge",
 		AdminOnly(), purgeEngagementHandler(st, evidenceRoot, renditionRoot, reportRoot))
+	r.HandleFunc("POST /engagements/{engagementId}/clone", AdminOnly(), cloneEngagementHandler(st))
 
 	r.HandleFunc("GET /engagements/{engagementId}/assets", Authenticated(), listAssetsHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/assets", AdminOnly(), createAssetHandler(st))
@@ -1000,6 +1002,51 @@ func purgeEngagementHandler(st *store.Store, evidenceRoot, renditionRoot, report
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// cloneEngagementRequest is api/openapi.yaml's EngagementCloneRequest: title, the only field a
+// caller may supply, overrides the source's own title when present and non-empty; omitted or empty
+// falls back to the source's title unchanged.
+type cloneEngagementRequest struct {
+	Title string `json:"title"`
+}
+
+// cloneEngagementHandler is task CLONE-A1's own route, AdminOnly() for the same reason
+// createEngagementHandler is: an engagement, cloned or created from scratch, is not one pentester's
+// call to make alone. requireEngagement, not a bare id check, so a nonexistent source id and one a
+// non-admin merely cannot see would read identically -- moot for an admin, who is never membership
+// restricted, but the same negation-by-default shape every other engagement-scoped route already has.
+func cloneEngagementHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		sourceID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, sourceID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body cloneEngagementRequest
+		if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		var newTitle *string
+		if body.Title != "" {
+			newTitle = &body.Title
+		}
+
+		clone, err := st.CloneEngagement(r.Context(), sourceID, newTitle, &actor.UserID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusCreated, newEngagementResponse(clone))
 	}
 }
 
