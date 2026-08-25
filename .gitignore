@@ -25,6 +25,7 @@ bin/
 dist/
 *.exe
 coverage.out
+coverage.browser.out
 sbom.json
 
 # Python sidecar

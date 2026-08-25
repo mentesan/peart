@@ -25,7 +25,7 @@ build: ## Build both binaries with -trimpath
 
 .PHONY: clean
 clean: ## Remove build output
-	rm -rf $(BIN) coverage.out sbom.json
+	rm -rf $(BIN) coverage.out coverage.browser.out sbom.json
 
 # ----------------------------------------------------------------- checks
 
@@ -55,8 +55,18 @@ vuln: ## Known vulnerabilities in dependencies. Blocks the merge.
 	govulncheck ./...
 
 .PHONY: test
+# Browser tests (chromedp) each launch a real Chrome. Running internal/webtest and
+# internal/portaltest concurrently, as `go test ./...` does by default, makes them fight
+# for CPU under -race and intermittently blow the per-test 20s deadline. Everything else
+# stays parallel; the two browser packages run last, serialized with -p 1; their coverage
+# is folded back into the same profile (both are -race, so both are covermode=atomic, and
+# the two package sets are disjoint, so a single-header concatenation is a valid profile).
 test: ## Unit and integration tests
-	$(GO) test -race -coverprofile=coverage.out ./...
+	$(GO) test -race -coverprofile=coverage.out \
+		$$($(GO) list ./... | grep -vE '/internal/(webtest|portaltest)$$')
+	$(GO) test -race -p 1 -coverprofile=coverage.browser.out \
+		./internal/webtest/... ./internal/portaltest/...
+	@tail -n +2 coverage.browser.out >> coverage.out && rm -f coverage.browser.out
 
 .PHONY: test-payloads
 test-payloads: ## Only the hostile content corpus, across every output context
