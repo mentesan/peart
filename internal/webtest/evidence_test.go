@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/runtime"
@@ -108,7 +107,7 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -181,7 +180,7 @@ func TestEvidenceAnnotatorPasteFromHTMLClipboardUploads(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -221,7 +220,7 @@ func TestEvidenceAnnotatorDeleteOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -263,7 +262,7 @@ func TestEvidenceAnnotatorUndo(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -325,7 +324,7 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -386,7 +385,7 @@ func TestEvidencePasteOpensCanvasDirectly(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -426,7 +425,7 @@ func TestEvidenceCollapsedByDefaultWithAlwaysAvailablePasteZone(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -474,7 +473,7 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -541,7 +540,7 @@ func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -586,7 +585,7 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -681,7 +680,7 @@ func TestEvidenceAnnotationSplitComesBeforeTheFullerList(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -724,7 +723,7 @@ func TestFindingEditorEvidenceToggleAndPasteInActionsRow(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -788,7 +787,7 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -846,7 +845,7 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 	// 30s, not this file's usual 20s: paste, two zoom clicks (each waited on individually) and a
 	// mouse-drag draw is more round trips than most tests here, so it is the first to run out of
 	// margin under load.
-	ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)

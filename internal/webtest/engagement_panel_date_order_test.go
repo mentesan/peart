@@ -3,7 +3,6 @@ package webtest
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/store"
@@ -68,7 +67,7 @@ func TestEngagementPanelDateOrderOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)

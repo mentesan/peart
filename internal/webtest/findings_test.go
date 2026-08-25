@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -26,7 +25,7 @@ func TestFindingsListRendersSeededFindings(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -58,7 +57,7 @@ func TestFindingsListSeverityFilterNarrowsResults(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -94,7 +93,7 @@ func TestFindingsListEmptyStateOffersClearFilters(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -143,7 +142,7 @@ func TestFindingsListExpandCollapseShowsContentForMultipleRows(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -200,7 +199,7 @@ func TestFindingsListExpandRowShowsEvidence(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -308,7 +307,7 @@ func TestFindingsListShowsRecentFourWithExpandToFull(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -345,7 +344,7 @@ func TestFindingsListMissingEngagementShowsError(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -379,7 +378,7 @@ func TestEditFindingInlineOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -475,7 +474,7 @@ func TestFindingsListExpandThenEditClosesExpandOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -544,7 +543,7 @@ func TestFindingsListDeleteButtonInTableRowOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -590,7 +589,7 @@ func TestFindingsListPublishFromStateCellOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -663,7 +662,7 @@ func TestFindingsListRepublishFromPendingChangesStateCellOverBrowser(t *testing.
 
 	browserCtx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	browserCtx, cancel = context.WithTimeout(browserCtx, 20*time.Second)
+	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(browserCtx, t)
@@ -739,7 +738,7 @@ func TestFindingsListPublishIncompleteOpensHighlightedEditOverBrowser(t *testing
 
 	ctx2, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx2, cancel = context.WithTimeout(ctx2, 20*time.Second)
+	ctx2, cancel = context.WithTimeout(ctx2, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx2, t)
@@ -801,7 +800,7 @@ func TestFindingsListExpandDropsStaleCacheAfterEditOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)

@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -74,7 +73,7 @@ func TestFindingEditorShowsReadOnlyDetail(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -128,7 +127,7 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -215,7 +214,7 @@ func TestFindingEditorStopEditingSavesUnsavedChangeFirst(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -272,7 +271,7 @@ func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -379,7 +378,7 @@ func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -431,7 +430,7 @@ func TestFindingEditorRemediationDueDaysDefaultsAndIsEditable(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -494,7 +493,7 @@ func TestFindingEditorSeverityChangeOverwritesRemediationDueDays(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -540,7 +539,7 @@ func TestFindingEditorShowsHolderWhenLockedByAnotherUser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -581,7 +580,7 @@ func TestFindingEditorLockedNoticeDistinguishesOwnLockFromAnothers(t *testing.T)
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -638,7 +637,7 @@ func TestFindingEditorRenewalKeepsEditingAlive(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -678,7 +677,7 @@ func TestFindingEditorMissingIdShowsError(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -711,7 +710,7 @@ func TestDeleteFindingOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)

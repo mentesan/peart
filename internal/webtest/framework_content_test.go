@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/framework"
@@ -41,7 +40,7 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -144,7 +143,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -264,7 +263,7 @@ func TestFrameworkContentEditingHiddenWhenAdopted(t *testing.T) {
 
 	cctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	cctx, cancel = context.WithTimeout(cctx, 20*time.Second)
+	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(cctx, t)
@@ -314,7 +313,7 @@ func TestEditAndDeleteCategoryOverBrowser(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)

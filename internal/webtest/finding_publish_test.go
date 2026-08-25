@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/store"
@@ -55,7 +54,7 @@ func TestFindingPublishDialogShowsIrreversibleWarningAndClosesOnCancel(t *testin
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -101,7 +100,7 @@ func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -176,7 +175,7 @@ func TestFindingPublishAfterEditShowsChangedFieldsList(t *testing.T) {
 
 	browserCtx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	browserCtx, cancel = context.WithTimeout(browserCtx, 20*time.Second)
+	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(browserCtx, t)
@@ -225,7 +224,7 @@ func TestFindingPublishMissingRequiredFieldShowsError(t *testing.T) {
 
 	browserCtx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	browserCtx, cancel = context.WithTimeout(browserCtx, 20*time.Second)
+	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(browserCtx, t)

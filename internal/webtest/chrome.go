@@ -9,6 +9,13 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
+// BrowserTestTimeout is the per-test deadline every chromedp browser test runs under. It
+// is generous on purpose: these tests share a developer machine with everything else
+// running on it, and -race multiplies every Go-side operation's cost, so a correct but
+// slow run must not be failed as a spurious "context deadline exceeded". Tune it here,
+// once, not at every call site.
+const BrowserTestTimeout = 60 * time.Second
+
 var (
 	chromeCheckOnce sync.Once
 	chromeCheckErr  error

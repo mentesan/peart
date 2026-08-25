@@ -21,7 +21,7 @@ func newBrowserContext(t *testing.T) (context.Context, *webtest.Watcher) {
 	webtest.RequireChrome(t)
 	ctx, cancel := chromedp.NewContext(context.Background())
 	t.Cleanup(cancel)
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, webtest.BrowserTestTimeout)
 	t.Cleanup(cancel)
 	watcher := webtest.NewWatcher(ctx, t)
 	return ctx, watcher

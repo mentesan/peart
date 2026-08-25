@@ -24,7 +24,7 @@ func TestReportRoutesReachableThroughApp(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	type generatedReport struct {
@@ -60,7 +60,7 @@ func TestReportGenerateFlowFromSubmitToReady(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
@@ -109,7 +109,7 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 
 	browserCtx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	browserCtx, cancel = context.WithTimeout(browserCtx, 20*time.Second)
+	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(browserCtx, t)
@@ -182,7 +182,7 @@ func TestReportGenerateShowsUnpublishedChangesWarning(t *testing.T) {
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
-	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
