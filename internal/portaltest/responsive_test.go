@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/webtest"
 )
 
 // phoneViewportWidth is task U-09's own reference target, "360 a 400px de largura, verificado a
@@ -20,6 +21,7 @@ const phoneViewportWidth = 390
 // scrollWidth, which is exactly the property that makes it the correct fix instead of letting the
 // table widen the page.
 func TestNoPageHasHorizontalOverflowAtPhoneWidth(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 

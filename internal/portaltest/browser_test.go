@@ -33,6 +33,7 @@ func newBrowserContext(t *testing.T) (context.Context, *webtest.Watcher) {
 
 // TestLoginNoTOTPRedirectsToEngagementList is docs/ux-flows.md section 9 step 1's simple path.
 func TestLoginNoTOTPRedirectsToEngagementList(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
@@ -51,6 +52,7 @@ func TestLoginNoTOTPRedirectsToEngagementList(t *testing.T) {
 
 // TestLoginTOTPRedirectsToEngagementList is step 1's second factor path.
 func TestLoginTOTPRedirectsToEngagementList(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
@@ -73,6 +75,7 @@ func TestLoginTOTPRedirectsToEngagementList(t *testing.T) {
 // button -- must submit both the credentials step and the TOTP step, reaching the engagement list
 // with the keyboard alone.
 func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
@@ -105,6 +108,7 @@ func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
 // [role="alert"] rather than by class proves the attribute is actually present, not just assumed
 // from the class name.
 func TestLoginWrongPasswordShowsErrorAndDoesNotRedirect(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
@@ -134,6 +138,7 @@ func TestLoginWrongPasswordShowsErrorAndDoesNotRedirect(t *testing.T) {
 // relies on (peart-header-identity): a page loaded with no session cookie at all bounces to
 // /login.html before showing anything.
 func TestUnauthenticatedVisitRedirectsToLogin(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
@@ -156,6 +161,7 @@ func TestUnauthenticatedVisitRedirectsToLogin(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestEngagementListShowsOnlyOwnEngagement(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -179,6 +185,7 @@ func TestEngagementListShowsOnlyOwnEngagement(t *testing.T) {
 }
 
 func TestEngagementListShowsIdentityAndLogsOut(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -209,6 +216,7 @@ func TestEngagementListShowsIdentityAndLogsOut(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestEngagementDetailShowsScopeAssetsAndFindings(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -235,6 +243,7 @@ func TestEngagementDetailShowsScopeAssetsAndFindings(t *testing.T) {
 }
 
 func TestEngagementDetailFindingsFilterBySeverity(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -265,6 +274,7 @@ func TestEngagementDetailFindingsFilterBySeverity(t *testing.T) {
 }
 
 func TestEngagementDetailReportsTabShowsOnlyReleased(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -304,6 +314,7 @@ func TestEngagementDetailReportsTabShowsOnlyReleased(t *testing.T) {
 // already resolves to the browser's own local time zone on its own, which is enough to prove
 // generated_at is no longer rendered as a raw, unformatted ISO string.
 func TestPortalInterfaceFollowsBrowserLanguageAndTimeZone(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -344,6 +355,7 @@ func TestPortalInterfaceFollowsBrowserLanguageAndTimeZone(t *testing.T) {
 }
 
 func TestEngagementDetailNotFoundForOtherTenant(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -368,6 +380,7 @@ func TestEngagementDetailNotFoundForOtherTenant(t *testing.T) {
 // ---------------------------------------------------------------------------------------------
 
 func TestFindingDetailShowsContentEvidenceAndRetests(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -406,6 +419,7 @@ func TestFindingDetailShowsContentEvidenceAndRetests(t *testing.T) {
 // findings table lists them, with no browser back/forward needed -- and it must actually stay
 // correctly disabled at either end, not just visually present.
 func TestFindingDetailPreviousNextNavigatesBetweenSiblingsOverBrowser(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	tenant := app.Demo.TenantA
 
@@ -501,6 +515,7 @@ func mustSeedAssetID(t *testing.T, app *App, engagementID string) string {
 // API response: no internal_only field name, no editor identity, no list of changed fields
 // anywhere in the finding page's own text.
 func TestFindingDetailNeverExposesInternalOnlyContent(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -523,6 +538,7 @@ func TestFindingDetailNeverExposesInternalOnlyContent(t *testing.T) {
 }
 
 func TestFindingDetailUnderRevisionIndicator(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	// Editing the published finding without republishing sets has_pending_changes, which
 	// ReadService.GetFinding surfaces as under_revision -- the neutral indicator step 5 asks for,
@@ -561,6 +577,7 @@ func TestFindingDetailUnderRevisionIndicator(t *testing.T) {
 }
 
 func TestFindingDetailNotFoundForDraftEvenToOwner(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -581,6 +598,7 @@ func TestFindingDetailNotFoundForDraftEvenToOwner(t *testing.T) {
 }
 
 func TestFindingDetailNotFoundForOtherTenant(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
@@ -605,6 +623,7 @@ func TestFindingDetailNotFoundForOtherTenant(t *testing.T) {
 // protected route, never serve the bytes to an anonymous request just because it looks like a
 // static asset path.
 func TestEvidenceRenditionRequiresSession(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 

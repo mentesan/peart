@@ -8,6 +8,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/webtest"
 )
 
 // TestEnrollRedeemsInviteAndSignsIn is task 11.5's own end-to-end proof of the portal half of the
@@ -17,6 +18,7 @@ import (
 // engagement list -- not merely that POST /auth/enroll/confirm itself returns 200
 // (internal/portal/handlers_test.go already covers that at the HTTP level).
 func TestEnrollRedeemsInviteAndSignsIn(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
@@ -69,6 +71,7 @@ func TestEnrollRedeemsInviteAndSignsIn(t *testing.T) {
 // TestEnrollInvalidTokenShowsError proves an unknown or already-used token never renders a
 // password form at all.
 func TestEnrollInvalidTokenShowsError(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 

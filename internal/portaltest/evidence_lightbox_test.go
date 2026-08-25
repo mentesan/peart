@@ -6,6 +6,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/mentesan/peart/internal/webtest"
 )
 
 // TestEvidenceLightboxZoomsAndClosesOverBrowser is task U-11's own required proof, end to end under
@@ -17,6 +18,7 @@ import (
 // returns focus to the trigger that opened it, the same native <dialog> behaviour
 // evidence-annotator.js's own zoom already relies on in the internal surface.
 func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
@@ -129,6 +131,7 @@ func TestEvidenceLightboxZoomsAndClosesOverBrowser(t *testing.T) {
 // the dialog's own padding and border on top of that 100vw, which is exactly what pushed the
 // Close button off-screen before .peart-evidence-lightbox picked up its own box-sizing: border-box.
 func TestEvidenceLightboxFitsPhoneViewport(t *testing.T) {
+	webtest.RequireChrome(t)
 	app := New(t)
 	ctx, watcher := newBrowserContext(t)
 
