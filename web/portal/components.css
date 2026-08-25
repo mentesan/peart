@@ -56,9 +56,18 @@
  * .peart-login-layout (web/components.css) proportions and its 48rem collapse breakpoint exactly --
  * not this file's own general 40rem phone breakpoint (below) -- so the two surfaces' login screens
  * feel like the same product, not two different ones that happen to share a stylesheet. The brand
- * panel is a solid charcoal block (--color-chrome, the same header color) with the wordmark
- * centered, not an illustration: there is no client-facing artwork to reuse here, and inventing one
- * would be exactly the kind of content this task's own instruction rules out.
+ * side is the wordmark alone, centered, not an illustration: there is no client-facing artwork to
+ * reuse here, and inventing one would be exactly the kind of content this task's own instruction
+ * rules out. Task PORTAL-LOGIN-NOBG dropped the charcoal box a first pass gave it (--color-chrome,
+ * border-radius, padding) -- it read as heavier than intended; the wordmark now just sits on the
+ * page's own background, no panel of its own. That removed the one thing making the white wordmark
+ * asset legible against the light theme's own white page background, so it needs a dark variant
+ * there -- web/portal/assets/peart-wordmark-dark.png, the same wordmark with its own white/gray
+ * pixels recolored to --color-text's own value (#0f172a) and the red accent untouched, not a new
+ * design. Both <img> tags are always in the DOM (login.html); only one is ever display: block at a
+ * time, following tokens.css's own three-block color-scheme pattern (base, the
+ * prefers-color-scheme media query, and the explicit [data-theme] override) so this switches the
+ * same way every token in this codebase already does, not a second, competing mechanism.
  */
 .peart-portal-login-layout {
   display: grid;
@@ -73,14 +82,33 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--color-chrome);
-  border-radius: var(--radius);
-  padding: var(--space-8);
 }
 
 .peart-portal-login-brand img {
   max-width: 60%;
   height: auto;
+}
+
+.peart-portal-login-wordmark--light {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .peart-portal-login-wordmark--dark {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .peart-portal-login-wordmark--light {
+    display: block;
+  }
+}
+
+:root[data-theme="dark"] .peart-portal-login-wordmark--dark {
+  display: none;
+}
+
+:root[data-theme="dark"] .peart-portal-login-wordmark--light {
+  display: block;
 }
 
 @media (max-width: 48rem) {
