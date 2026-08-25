@@ -9,8 +9,13 @@ import {
   DEFAULT_REMEDIATION_DUE_DAYS,
   EXTRA_FIELD_TIER1_COUNT,
 } from "./finding-fields.js";
-import { rememberedTextareaSizeClass, rememberTextareaSizeOnResize } from "./finding-editor.js";
 import { extractPastedImageFile } from "../evidence-paste.js";
+import {
+  DEFAULT_TEXTAREA_SIZE_CLASS,
+  applyRememberedHeights,
+  migrateTextareaSizes,
+  rememberHeightOnResize,
+} from "../textarea-size.js";
 import {
   CVSS_V31_METRICS,
   buildCvssV31Vector,
@@ -21,6 +26,14 @@ import {
 } from "../cvss.js";
 import "./evidence-annotator.js";
 import "./library-item-dialog.js";
+// finding-editor.js's own customElements.define("peart-finding-editor", ...) needs a real import to
+// run at all -- findings.html only ever loads finding-create.js and findings-list.js as <script
+// type="module">, and findings-list.js does not import finding-editor.js itself (its own inline row
+// editor is plain markup naming the tag, upgraded once something else defines it). Before task
+// SIZE-MEM-1, the named import of rememberedTextareaSizeClass/rememberTextareaSizeOnResize below --
+// now moved to ../textarea-size.js -- was this side effect's only source on this page; losing it
+// silently would leave <peart-finding-editor> forever an inert, un-upgraded HTMLElement here.
+import "./finding-editor.js";
 
 /**
  * PeartFindingCreate is task 11.1's own "criar um achado pela interface": POST
@@ -206,6 +219,15 @@ export class PeartFindingCreate extends BaseElement {
     await this._loadFormData(params.get("asset") || "", params.get("test_case") || "");
   }
 
+  /** Task SIZE-MEM-1's own applyRememberedHeights (web/js/textarea-size.js), same reasoning as
+   * finding-editor.js's own updated(): idempotent per element/key pair, so calling it on every
+   * render (every keystroke in the whole form) is cheap and correctly picks up a content textarea's
+   * own data-size-key changing from "finding:new:<field>" to "finding:<id>:<field>" the moment
+   * _ensureDraftFinding gives the draft a real id. */
+  updated() {
+    applyRememberedHeights(this);
+  }
+
   /** @param {string} preselectAssetId @param {string} preselectTestCaseId */
   async _loadFormData(preselectAssetId, preselectTestCaseId) {
     if (!this.engagementId) return;
@@ -361,6 +383,7 @@ export class PeartFindingCreate extends BaseElement {
       try {
         const input = { ...this._buildInput(), title: this._title.trim() || this.t("findingCreate.untitledPlaceholder") };
         const finding = await api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
+        migrateTextareaSizes("finding:new", `finding:${finding.id}`);
         this._draftFindingId = finding.id;
         if (!this._title.trim()) this._title = finding.title;
       } catch (err) {
@@ -705,17 +728,22 @@ export class PeartFindingCreate extends BaseElement {
    * (see _renderFindingForm) -- title/executive_summary/recommendation and the methodology/metadata
    * block below references_note all stay their own fixed, compact size regardless of which column
    * ends up taller, so growth never lands past the fixed block at the bottom of the right column.
+   * Task SIZE-MEM-1's own per-finding storage key: "finding:<id>:<field>", or "finding:new:<field>"
+   * before a draft exists yet -- _ensureDraftFinding's own migrateTextareaSizes call below is what
+   * carries a size dragged before that point over to the real id, rather than losing it.
    * @param {string} key @param {string} label @param {boolean} [fillRemaining] */
   _renderContentTextarea(key, label, fillRemaining = false) {
+    const storageKey = `finding:${this._draftFindingId || "new"}:${key}`;
     return html`
       <label class="peart-field ${fillRemaining ? "peart-primary-fill-remaining" : ""}">
         <span>${label}</span>
         <textarea
-          class=${rememberedTextareaSizeClass(key)}
+          class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+          data-size-key=${storageKey}
           name=${key}
           .value=${this._content[key]}
           @input=${(/** @type {Event} */ e) => this._setContentField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
-          @mouseup=${(/** @type {MouseEvent} */ e) => rememberTextareaSizeOnResize(e, key)}
+          @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, storageKey)}
         ></textarea>
       </label>
     `;

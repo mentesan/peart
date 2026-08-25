@@ -556,12 +556,12 @@
      finding-create.js -- the actual rendered size still grows past it via flex-grow to match the
      other column, same as before. */
   height: 7.875rem;
-  /* Reported directly: this was the one textarea in the whole form that could not be dragged
-     taller or shorter, unlike every other field here (which remember their own manually-picked
-     size, see rememberedTextareaSizeClass in finding-editor.js). resize: vertical still coexists
-     with flex: 1 1 auto's own auto-fill sizing -- the flex-computed height is only ever the
-     starting point, a manual drag simply overrides it for that element same as it would outside a
-     flex column. */
+  /* Task SIZE-MEM-1 gave this field (web/js/textarea-size.js's own applyRememberedHeights) the
+     same per-finding pixel memory every other content field already has -- it used to be the one
+     textarea in this form that could not be dragged taller or shorter and stay that way across a
+     reload. resize: vertical still coexists with flex: 1 1 auto's own auto-fill sizing -- the
+     flex-computed height is only ever the starting point, a manual drag simply overrides it for
+     that element same as it would outside a flex column. */
   resize: vertical;
   overflow-y: auto;
 }
@@ -589,16 +589,16 @@
 }
 
 /* Reported directly (fifth pass): explicit line counts this time -- Recommendation 5, References 4,
-   Technical description 7, Executive summary 5 -- and, unlike every other field in this form, NOT
-   qualified by .peart-textarea-size-compact. The fourth pass's own compact-only version silently did
-   nothing for a pentester whose browser already had a bigger tier remembered for one of these four
-   fields from earlier manual resizing (rememberedTextareaSizeClass, finding-editor.js) -- reported
-   directly as "recomendação e referências estão com 9 linhas cada" despite that pass's own smaller
-   authored values, which is exactly that. These four are a fixed, load-bearing proportion between
-   each other by design, not a free-form field a pentester is meant to keep a personal remembered size
-   for the way the extra fields below do, so the bare [name=...] selector (higher specificity than any
-   single .peart-textarea-size-* class, regardless of source order) always wins here on load; a manual
-   drag still works for the rest of that one browser session, it just will not survive a reload.
+   Technical description 7, Executive summary 5. These four are a fixed, load-bearing proportion
+   between each other by design, so the bare [name=...] selector here (higher specificity than any
+   single .peart-textarea-size-* class, regardless of source order) is what every one of them starts
+   at on a fresh load, before task SIZE-MEM-1's own per-finding pixel memory (web/js/textarea-size.js,
+   applyRememberedHeights) has anything remembered yet to apply on top through the CSSOM. Task
+   SIZE-MEM-1 deliberately extends that same memory to these four fields too, same as every other
+   content textarea: a pentester who drags one of them away from its own authored proportion now has
+   that choice honored and remembered per finding, same as any other field, which does mean the
+   fixed proportion these four are meant to share on first load stops holding once one of them has
+   ever been resized. That trade was made explicitly, not discovered as a side effect.
    1.125rem is this form's own real line-height (font-size-xs 0.75rem × line-height-base 1.5, both
    tokens.css), so N lines is N × 1.125rem, not a guessed round number.
    Recommendation and Executive summary are plain fixed fields in both forms, so one rule each covers
@@ -614,10 +614,10 @@
   height: 5.625rem; /* 5 lines */
 }
 
-/* finding-create.js's own technical_description carries a remembered-size tier class like every
-   other field here (see _renderContentTextarea), so the same selector shape as recommendation/
-   executive_summary above reaches it; finding-editor.js's own copy does not (see
-   .peart-primary-techdesc textarea below instead, the one place this floor is set for it). */
+/* Both forms' own technical_description carry the same .peart-textarea-size-compact default class
+   and data-size-key as every other content field now (see _renderContentTextarea,
+   .peart-primary-techdesc textarea below) -- the bare [name=...] selector here is still what sets
+   the floor on first load in both, same reasoning as recommendation/executive_summary above. */
 .peart-finding-form textarea[name="technical_description"] {
   height: 7.875rem; /* 7 lines */
 }
@@ -1154,22 +1154,19 @@
 
 /* Fase 22's own "fixe o tamanho dos textos, deixe apenas opção de expandir manualmente, mas se
    possível mantenha a memória do tamanho": Fase 21's field-sizing: content (grow while typing) is
-   gone -- every one of these starts at one fixed height, .peart-textarea-size-compact, and only
-   the native resize handle changes it from there. "Memória" is four fixed tiers, not a remembered
-   pixel value: finding-editor.js's own rememberedTextareaSizeClass/observeTextareaResize read and
-   write a tier NAME (a short string) to localStorage, never a height -- writing the height itself
-   back onto the element on a later mount would be exactly the "inline style generated from data"
-   CLAUDE.md's own CSP invariant already rules out elsewhere in this codebase. The resize handle
-   itself is native browser behaviour, not a style this page's own script writes, so it stays. */
-.peart-textarea-size-compact { height: 3rem; }
-.peart-textarea-size-comfortable { height: 6rem; }
-.peart-textarea-size-tall { height: 10rem; }
-.peart-textarea-size-xtall { height: 16rem; }
-
-.peart-textarea-size-compact,
-.peart-textarea-size-comfortable,
-.peart-textarea-size-tall,
-.peart-textarea-size-xtall {
+   gone -- every content textarea starts at this one fixed height, and only the native resize handle
+   changes it from there. Fase 22 itself remembered four fixed tiers, never an exact pixel value, for
+   exactly CLAUDE.md's own CSP invariant: no inline style generated from data. Task SIZE-MEM-1
+   replaces that with the exact pixel value after all (web/js/textarea-size.js), without breaking that
+   invariant -- CSP's style-src (docs/security.md section 11, no unsafe-inline) blocks a literal
+   style="..." attribute, which is what Fase 22 avoided and what a naive pixel-value version would
+   have reintroduced, but it does not cover the CSSOM (element.style.setProperty), which is what
+   applyRememberedHeights uses instead -- see that module's own doc comment for the full reasoning.
+   The three other tiers this class used to have siblings for (comfortable/tall/xtall) are gone: an
+   exact remembered pixel value is applied through the CSSOM regardless of which class a field starts
+   from, so a second, third and fourth named starting point never earned its own field to begin with. */
+.peart-textarea-size-compact {
+  height: 3rem;
   resize: vertical;
   overflow-y: auto;
 }

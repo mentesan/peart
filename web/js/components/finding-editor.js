@@ -18,6 +18,7 @@ import {
 } from "./finding-fields.js";
 import { renderFindingContentSections, renderFindingPentesterOnlySection } from "./finding-content-preview.js";
 import { extractPastedImageFile } from "../evidence-paste.js";
+import { DEFAULT_TEXTAREA_SIZE_CLASS, applyRememberedHeights, rememberHeightOnResize } from "../textarea-size.js";
 import "./severity-badge.js";
 import "./list-state.js";
 import "./library-item-dialog.js";
@@ -32,54 +33,6 @@ const LOCK_RENEWAL_INTERVAL_MS = 5 * 60 * 1000;
 // clears a field's own highlight the moment they start fixing it, this is only the fallback for
 // "read it, then went to make coffee."
 const HIGHLIGHT_DURATION_MS = 6000;
-
-// TEXTAREA_SIZE_TIERS backs Fase 22's own "memória do tamanho": four fixed, named heights (rem, at
-// the root font size, so independent of this element's own smaller --font-size-sm) matching the
-// .peart-textarea-size-* classes in components.css. A resized textarea is measured (read only) on
-// mouseup -- the natural end of a native resize-handle drag -- snapped to whichever tier its own
-// height lands closest to, and that tier's NAME (never the height itself) is what goes into
-// localStorage. Applying a remembered tier back is a plain Lit class binding
-// (rememberedTextareaSizeClass), the same kind of data-driven class every other dynamic `class=`
-// attribute in this codebase already uses -- never a style built from data, which is what writing
-// the height itself back onto the element on a later mount would be (CLAUDE.md's own CSP invariant).
-const TEXTAREA_SIZE_TIERS = [
-  { name: "compact", rem: 3 },
-  { name: "comfortable", rem: 6 },
-  { name: "tall", rem: 10 },
-  { name: "xtall", rem: 16 },
-];
-const TEXTAREA_SIZE_STORAGE_PREFIX = "peart:textarea-size:";
-
-/** @param {string} fieldKey @returns {string} one of components.css's own .peart-textarea-size-*
- * class names, defaulting to "compact" when nothing was ever remembered for this field. */
-export function rememberedTextareaSizeClass(fieldKey) {
-  let tierName = "compact";
-  try {
-    const stored = window.localStorage.getItem(TEXTAREA_SIZE_STORAGE_PREFIX + fieldKey);
-    if (stored && TEXTAREA_SIZE_TIERS.some((tier) => tier.name === stored)) tierName = stored;
-  } catch {
-    // localStorage can throw (private browsing, storage disabled, quota); "compact" is a perfectly
-    // usable default, so this is not worth surfacing as an error anywhere.
-  }
-  return `peart-textarea-size-${tierName}`;
-}
-
-/** Reads the textarea's own current (post-drag) height, read only -- this never writes a style,
- * only ever a tier NAME to localStorage, on the mouseup that ends a native resize-handle drag.
- * @param {MouseEvent} event @param {string} fieldKey */
-export function rememberTextareaSizeOnResize(event, fieldKey) {
-  const el = /** @type {HTMLTextAreaElement} */ (event.currentTarget);
-  const heightRem = el.getBoundingClientRect().height / 16;
-  let nearest = TEXTAREA_SIZE_TIERS[0];
-  for (const tier of TEXTAREA_SIZE_TIERS) {
-    if (Math.abs(tier.rem - heightRem) < Math.abs(nearest.rem - heightRem)) nearest = tier;
-  }
-  try {
-    window.localStorage.setItem(TEXTAREA_SIZE_STORAGE_PREFIX + fieldKey, nearest.name);
-  } catch {
-    // Same as above: a failed write just means nothing gets remembered this time.
-  }
-}
 
 /**
  * PeartFindingEditor is task 8.7's page component: docs/ux-flows.md section 5's flow for a finding
@@ -268,6 +221,7 @@ export class PeartFindingEditor extends BaseElement {
   updated() {
     const annotator = this._findEvidenceAnnotator();
     if (annotator) annotator.collapsed = this._evidenceCollapsed;
+    applyRememberedHeights(this);
   }
 
   /** Reaches the sibling <peart-evidence-annotator> that finding.html (or findings-list.js's own
@@ -831,10 +785,14 @@ export class PeartFindingEditor extends BaseElement {
             <label class="peart-field peart-primary-techdesc ${this._highlightFields.has("technical_description") ? "peart-field--highlight" : ""}">
               <span>${fields.technical_description}</span>
               <textarea
+                class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                data-size-key="finding:${this.findingId}:technical_description"
                 name="technical_description"
                 .value=${this._form.technical_description ?? ""}
                 @input=${(/** @type {Event} */ e) =>
                   this._setField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
+                @mouseup=${(/** @type {MouseEvent} */ e) =>
+                  rememberHeightOnResize(e, `finding:${this.findingId}:technical_description`)}
               ></textarea>
             </label>
             <label class="peart-field ${this._highlightFields.has("executive_summary") ? "peart-field--highlight" : ""}">
@@ -1017,13 +975,15 @@ export class PeartFindingEditor extends BaseElement {
 
   /** @param {string} key */
   _renderTextareaControl(key) {
+    const storageKey = `finding:${this.findingId}:${key}`;
     return html`
       <textarea
-        class=${rememberedTextareaSizeClass(key)}
+        class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+        data-size-key=${storageKey}
         name=${key}
         .value=${this._form[key] ?? ""}
         @input=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
-        @mouseup=${(/** @type {MouseEvent} */ e) => rememberTextareaSizeOnResize(e, key)}
+        @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, storageKey)}
       ></textarea>
       ${this._fieldError(key) ? html`<span class="peart-field-error">${this._fieldError(key)}</span>` : ""}
     `;
