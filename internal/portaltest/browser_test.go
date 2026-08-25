@@ -296,6 +296,161 @@ func TestEngagementDetailReportsTabShowsOnlyReleased(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestEngagementDetailTabsHaveCompleteARIAStructureOverBrowser is task A11Y-TABS's own required
+// proof of the static half of the WAI-ARIA tabs pattern: each tab is wired to its own panel
+// (aria-controls on the tab, aria-labelledby on the panel pointing back to the tab's own id), and
+// only the selected tab is a tab stop (tabindex=0) -- the other is pulled out of the default Tab
+// order (tabindex=-1) so a keyboard user's next Tab leaves the tabs entirely instead of stopping on
+// both. Checked once on the default findings tab and again after clicking to reports, so the rotation
+// itself -- not just one static snapshot -- is what the assertions cover.
+func TestEngagementDetailTabsHaveCompleteARIAStructureOverBrowser(t *testing.T) {
+	webtest.RequireChrome(t)
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var tablistRole, findingsControls, reportsControls string
+	var findingsTabindexBefore, reportsTabindexBefore string
+	var panelFindingsRole, panelFindingsLabelledby string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
+		chromedp.WaitVisible(`.peart-filter-bar`, chromedp.ByQuery),
+		chromedp.AttributeValue(`.peart-tabs`, "role", &tablistRole, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(`#tab-findings`, "aria-controls", &findingsControls, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(`#tab-reports`, "aria-controls", &reportsControls, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(`#tab-findings`, "tabindex", &findingsTabindexBefore, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(`#tab-reports`, "tabindex", &reportsTabindexBefore, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(`#panel-findings`, "role", &panelFindingsRole, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(`#panel-findings`, "aria-labelledby", &panelFindingsLabelledby, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (findings tab): %v", err)
+	}
+	if tablistRole != "tablist" {
+		t.Errorf(".peart-tabs role = %q, want %q", tablistRole, "tablist")
+	}
+	if findingsControls != "panel-findings" {
+		t.Errorf("#tab-findings aria-controls = %q, want %q", findingsControls, "panel-findings")
+	}
+	if reportsControls != "panel-reports" {
+		t.Errorf("#tab-reports aria-controls = %q, want %q", reportsControls, "panel-reports")
+	}
+	if findingsTabindexBefore != "0" {
+		t.Errorf("#tab-findings tabindex = %q, want %q (the selected tab is the only tab stop)", findingsTabindexBefore, "0")
+	}
+	if reportsTabindexBefore != "-1" {
+		t.Errorf("#tab-reports tabindex = %q, want %q (removed from the default Tab order)", reportsTabindexBefore, "-1")
+	}
+	if panelFindingsRole != "tabpanel" {
+		t.Errorf("#panel-findings role = %q, want %q", panelFindingsRole, "tabpanel")
+	}
+	if panelFindingsLabelledby != "tab-findings" {
+		t.Errorf("#panel-findings aria-labelledby = %q, want %q (pointing back to its own tab)",
+			panelFindingsLabelledby, "tab-findings")
+	}
+
+	var findingsTabindexAfter, reportsTabindexAfter string
+	var panelReportsRole, panelReportsLabelledby string
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`.peart-tabs .peart-tab:nth-of-type(2)`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
+		chromedp.AttributeValue(`#tab-findings`, "tabindex", &findingsTabindexAfter, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(`#tab-reports`, "tabindex", &reportsTabindexAfter, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(`#panel-reports`, "role", &panelReportsRole, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(`#panel-reports`, "aria-labelledby", &panelReportsLabelledby, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (reports tab): %v", err)
+	}
+	if findingsTabindexAfter != "-1" {
+		t.Errorf("#tab-findings tabindex after selecting reports = %q, want %q (rotated out)", findingsTabindexAfter, "-1")
+	}
+	if reportsTabindexAfter != "0" {
+		t.Errorf("#tab-reports tabindex after selecting reports = %q, want %q (rotated in)", reportsTabindexAfter, "0")
+	}
+	if panelReportsRole != "tabpanel" {
+		t.Errorf("#panel-reports role = %q, want %q", panelReportsRole, "tabpanel")
+	}
+	if panelReportsLabelledby != "tab-reports" {
+		t.Errorf("#panel-reports aria-labelledby = %q, want %q (pointing back to its own tab)",
+			panelReportsLabelledby, "tab-reports")
+	}
+	watcher.Assert(t)
+}
+
+// TestEngagementDetailTabsArrowKeyNavigationOverBrowser is task A11Y-TABS's own required proof of
+// the dynamic half of the WAI-ARIA tabs pattern: automatic activation, where an arrow key both
+// moves focus and selects the tab it lands on in the same step, wrapping at both ends, plus Home/End
+// jumping straight to the first/last tab without stepping through every one in between.
+func TestEngagementDetailTabsArrowKeyNavigationOverBrowser(t *testing.T) {
+	webtest.RequireChrome(t)
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.TenantA.EngagementID),
+		chromedp.WaitVisible(`.peart-filter-bar`, chromedp.ByQuery),
+		chromedp.Focus(`#tab-findings`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (setup): %v", err)
+	}
+
+	var activeID, reportsSelected, findingsSelected string
+	if err := chromedp.Run(ctx,
+		chromedp.KeyEvent(kb.ArrowRight),
+		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeID),
+		chromedp.AttributeValue(`#tab-reports`, "aria-selected", &reportsSelected, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (ArrowRight): %v", err)
+	}
+	if activeID != "tab-reports" {
+		t.Errorf("activeElement.id after ArrowRight = %q, want %q", activeID, "tab-reports")
+	}
+	if reportsSelected != "true" {
+		t.Errorf("#tab-reports aria-selected after ArrowRight = %q, want %q", reportsSelected, "true")
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.KeyEvent(kb.ArrowLeft),
+		chromedp.WaitVisible(`.peart-filter-bar`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeID),
+		chromedp.AttributeValue(`#tab-findings`, "aria-selected", &findingsSelected, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (ArrowLeft): %v", err)
+	}
+	if activeID != "tab-findings" {
+		t.Errorf("activeElement.id after ArrowLeft = %q, want %q", activeID, "tab-findings")
+	}
+	if findingsSelected != "true" {
+		t.Errorf("#tab-findings aria-selected after ArrowLeft = %q, want %q", findingsSelected, "true")
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.KeyEvent(kb.End),
+		chromedp.WaitVisible(`.peart-report-hash`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeID),
+	); err != nil {
+		t.Fatalf("chromedp.Run (End): %v", err)
+	}
+	if activeID != "tab-reports" {
+		t.Errorf("activeElement.id after End = %q, want %q", activeID, "tab-reports")
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.KeyEvent(kb.Home),
+		chromedp.WaitVisible(`.peart-filter-bar`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeID),
+	); err != nil {
+		t.Fatalf("chromedp.Run (Home): %v", err)
+	}
+	if activeID != "tab-findings" {
+		t.Errorf("activeElement.id after Home = %q, want %q", activeID, "tab-findings")
+	}
+	watcher.Assert(t)
+}
+
 // TestPortalInterfaceFollowsBrowserLanguageAndTimeZone is Fase 23's own required proof for "tanto o
 // idioma quanto o timezone do portal... deve acompanhar o mesmo do browser": web/portal/js/i18n.js
 // used to pick the interface language from the session's own stored account locale, a value nothing

@@ -126,6 +126,41 @@ export class PeartEngagementDetail extends BaseElement {
     }
   }
 
+  /** Automatic activation: an arrow key both moves focus and selects the tab it lands on, the WAI-ARIA
+   * tabs pattern's own recommended behavior for a short, fixed set of tabs like this one (as opposed
+   * to manual activation, where arrows only move focus and Enter/Space still selects). Enter/Space are
+   * left alone here since the focused <button role="tab"> already activates on click for those.
+   * @param {KeyboardEvent} event */
+  async _onTabKeydown(event) {
+    const order = /** @type {const} */ (["findings", "reports"]);
+    const idx = order.indexOf(this._tab);
+    /** @type {"findings"|"reports"|null} */
+    let target = null;
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        target = order[(idx + 1) % order.length];
+        break;
+      case "ArrowLeft":
+      case "ArrowUp":
+        target = order[(idx - 1 + order.length) % order.length];
+        break;
+      case "Home":
+        target = order[0];
+        break;
+      case "End":
+        target = order[order.length - 1];
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    this._selectTab(target);
+    await this.updateComplete;
+    /** @type {HTMLElement | null} */
+    (this.querySelector("#tab-" + target))?.focus();
+  }
+
   render() {
     if (this._state === "loading") {
       return html`<div class="peart-list-state">${this.t("engagementDetail.loading")}</div>`;
@@ -152,14 +187,20 @@ export class PeartEngagementDetail extends BaseElement {
         </ul>
       </div>
 
-      <div class="peart-tabs" role="tablist">
-        <button class="peart-tab" role="tab" aria-selected=${this._tab === "findings"}
+      <div class="peart-tabs" role="tablist" @keydown=${this._onTabKeydown}>
+        <button id="tab-findings" class="peart-tab" role="tab" aria-selected=${this._tab === "findings"}
+          aria-controls="panel-findings" tabindex=${this._tab === "findings" ? "0" : "-1"}
           @click=${() => this._selectTab("findings")}>${this.t("common.findings")}</button>
-        <button class="peart-tab" role="tab" aria-selected=${this._tab === "reports"}
+        <button id="tab-reports" class="peart-tab" role="tab" aria-selected=${this._tab === "reports"}
+          aria-controls="panel-reports" tabindex=${this._tab === "reports" ? "0" : "-1"}
           @click=${() => this._selectTab("reports")}>${this.t("common.reports")}</button>
       </div>
 
-      ${this._tab === "findings" ? this._renderFindingsTab() : this._renderReportsTab()}
+      ${this._tab === "findings"
+        ? html`<div role="tabpanel" id="panel-findings" aria-labelledby="tab-findings">
+            ${this._renderFindingsTab()}</div>`
+        : html`<div role="tabpanel" id="panel-reports" aria-labelledby="tab-reports">
+            ${this._renderReportsTab()}</div>`}
     `;
   }
 
