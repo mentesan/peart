@@ -1145,6 +1145,11 @@
   border-radius: var(--radius);
   background: var(--color-surface-raised);
   color: var(--color-text);
+  /* Task TEXTAREA-RESIZE: the browser's own default is "both". Dragging the handle sideways in a
+     two-column grid (installation-settings.js's narrative defaults, engagement-detail.js's own
+     narrative fields) grows the textarea out of its own column and over its neighbor -- vertical
+     alone still lets height adjust, the only axis a form field in a fixed-width column ever needs. */
+  resize: vertical;
 }
 
 /* Fase 22's own "fixe o tamanho dos textos, deixe apenas opção de expandir manualmente, mas se
