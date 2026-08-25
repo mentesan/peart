@@ -1281,6 +1281,24 @@
   margin-bottom: var(--space-8);
 }
 
+/* Task COVERAGE-STICKY-HEAD: a coverage category can run to hundreds of rows, so the column header
+   needs to stay in view while scrolling -- the other tables this file styles are all short enough
+   that the same treatment would be unwarranted chrome, hence scoping to .peart-coverage-category
+   rather than .peart-table itself. The background has to be opaque (not transparent, the th's own
+   default): without one, rows scrolled underneath the stuck header would show through it.
+   .peart-table's own border-bottom (border-collapse: collapse) does not survive on a stuck cell --
+   confirmed by scrolling: the line under the header simply disappears once it detaches from normal
+   flow, a collapsed border being painted on the table's shared border grid, not the cell itself,
+   which position: sticky's own repositioning breaks. An inset box-shadow paints on the cell directly
+   instead, so it stays wherever the cell itself is. */
+.peart-coverage-category .peart-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-bg);
+  box-shadow: inset 0 -1px 0 var(--color-border);
+}
+
 .peart-coverage-category-header h3 {
   margin: 0 0 var(--space-2);
   font-size: var(--font-size-lg);
