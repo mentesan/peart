@@ -95,6 +95,11 @@ function narrativeField(key) {
  * toast, the same "sem formulário" rule installation-settings.js's own image controls already
  * follow -- this._coverError/_headerError/_positionError are gone. _createAssetError keeps meaning
  * only the create form's own failure now; _deleteAsset no longer writes to it.
+ *
+ * Task CLONE-B2b ties CLONE-A2's own clone button into the rest of the flow: _cloneEngagement's own
+ * navigation below carries edit=1&clonedFrom=<source id>, read back out in the constructor, so a
+ * fresh clone opens straight into edit mode (rename, fix the dates) with a notice and CLONE-B2a's own
+ * <peart-import-findings> already pointed at the engagement it was duplicated from.
  */
 export class PeartEngagementDetail extends BaseElement {
   static properties = {
@@ -163,7 +168,16 @@ export class PeartEngagementDetail extends BaseElement {
     this._purgeCode = "";
     this._purging = false;
     this._purgeError = "";
-    this._engagementId = new URLSearchParams(window.location.search).get("id") ?? "";
+    const params = new URLSearchParams(window.location.search);
+    this._engagementId = params.get("id") ?? "";
+    // Task CLONE-B2b's own two URL params, set only by _cloneEngagement's own navigation below, never
+    // typed by a user: openInEditOnLoad (edit=1) and _clonedFromId (clonedFrom=<source id>) are what
+    // let a fresh clone open ready to be renamed, instead of the summary view every other visit here
+    // lands on. Neither is `state`: both are read once, before the first render, and only ever drive
+    // _editing (already reactive) and the notice/preselected-source below, which _clonedFromId itself
+    // -- read directly in render -- covers without needing its own separate reactive property.
+    this._openInEditOnLoad = params.get("edit") === "1";
+    this._clonedFromId = params.get("clonedFrom") ?? "";
   }
 
   async connectedCallback() {
@@ -173,6 +187,9 @@ export class PeartEngagementDetail extends BaseElement {
       return;
     }
     await this._load();
+    if (this._openInEditOnLoad && this._engagement) {
+      this._startEditing();
+    }
     this._loadAssets();
     this._loadInstallationDefaults();
     this._loadSession();
@@ -451,6 +468,7 @@ export class PeartEngagementDetail extends BaseElement {
     }
     return html`
       <h2>${this._engagement.title}</h2>
+      ${this._clonedFromId ? html`<p class="peart-clone-notice">${this.t("engagementEdit.clonedNotice")}</p>` : ""}
       ${this._editing ? this._renderEditForm() : this._renderSummary()}
       <h3>${this.t("engagementEdit.reportImagesHeading")}</h3>
       ${this._renderReportImages()}
@@ -476,6 +494,7 @@ export class PeartEngagementDetail extends BaseElement {
             <peart-import-findings
               engagement-id=${this._engagementId}
               client-id=${/** @type {import("../api.js").Engagement} */ (this._engagement).client_id}
+              preselected-source=${this._clonedFromId}
             ></peart-import-findings>
           `
         : ""}
@@ -526,12 +545,17 @@ export class PeartEngagementDetail extends BaseElement {
   // No finally resetting _cloning on success: a successful clone navigates away immediately, the
   // task's own required behavior ("no sucesso, navega para /engagement.html?id=<novo id>"), so there
   // is no later render where a re-enabled button would ever matter.
+  //
+  // Task CLONE-B2b's own edit=1&clonedFrom=<source id>: a fresh clone is not useful with the source's
+  // own title and dates still on it, so this ties the navigation straight into edit mode and hands
+  // the source id to <peart-import-findings> below, both read back out in the constructor above.
   async _cloneEngagement() {
     this._cloneError = "";
     this._cloning = true;
     try {
       const clone = await api.cloneEngagement(this._engagementId);
-      window.location.href = `/engagement.html?id=${encodeURIComponent(clone.id)}`;
+      const params = new URLSearchParams({ id: clone.id, edit: "1", clonedFrom: this._engagementId });
+      window.location.href = `/engagement.html?${params}`;
     } catch (err) {
       this._cloneError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._cloning = false;

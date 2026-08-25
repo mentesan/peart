@@ -29,15 +29,26 @@ const AMBIGUOUS_ASSET_PREFIX = "more than one asset named ";
  * source loads its findings (api.listFindings) as a checkbox list, "select all" checked by default
  * -- the common case is importing everything for a fresh retest cycle, not hand-picking a few.
  *
+ * Task CLONE-B2b's own preselectedSource: engagement-detail.js sets it to the source engagement a
+ * fresh clone was just duplicated from (its own ?clonedFrom= URL param), so the invitation to bring
+ * findings over does not also make the pentester re-pick, from a list, the one engagement they just
+ * came from. Applied once, in _loadSourceEngagements, and only if the id actually names an
+ * engagement in the loaded list -- a stale or tampered id is ignored in silence, the same as any
+ * other id this component never trusts blindly (it still has to belong to the same client, the
+ * ordinary listEngagements filter already guarantees that of everything in _sourceEngagements).
+ *
  * @element peart-import-findings
  * @attr {string} engagement-id The target engagement -- findings land here.
  * @attr {string} client-id The target's own client_id, for filtering the source picker to
  *   engagements that could actually succeed.
+ * @attr {string} preselected-source A source engagement id to select automatically, once, if it
+ *   turns out to be in the loaded list.
  */
 export class PeartImportFindings extends BaseElement {
   static properties = {
     engagementId: { type: String, attribute: "engagement-id" },
     clientId: { type: String, attribute: "client-id" },
+    preselectedSource: { type: String, attribute: "preselected-source" },
     _status: { state: true },
     _sourceEngagements: { state: true },
     _sourceEngagementId: { state: true },
@@ -53,6 +64,8 @@ export class PeartImportFindings extends BaseElement {
     super();
     this.engagementId = "";
     this.clientId = "";
+    this.preselectedSource = "";
+    this._autoSelected = false;
     this._status = "loading";
     /** @type {import("../api.js").Engagement[]} */
     this._sourceEngagements = [];
@@ -83,29 +96,45 @@ export class PeartImportFindings extends BaseElement {
     } catch (err) {
       this._status = "error";
       this._error = api.apiErrorMessage(err, this.t("importFindings.loadError"));
+      return;
+    }
+    if (!this._autoSelected && this.preselectedSource && this._sourceEngagements.some((e) => e.id === this.preselectedSource)) {
+      this._autoSelected = true;
+      await this._selectSource(this.preselectedSource);
     }
   }
 
-  /** @param {Event} event */
-  async _onSourceChange(event) {
-    this._sourceEngagementId = /** @type {HTMLSelectElement} */ (event.target).value;
+  /**
+   * Loads sourceEngagementId's own findings as the checkbox list, resetting whatever the previous
+   * source (or import result) had. Shared by _onSourceChange (a real <select>'s own change event)
+   * and _loadSourceEngagements' own preselectedSource path -- an id known ahead of time, not read
+   * from any event, so it never had a `.target` to read a value from.
+   * @param {string} sourceEngagementId
+   */
+  async _selectSource(sourceEngagementId) {
+    this._sourceEngagementId = sourceEngagementId;
     this._result = null;
     this._error = "";
     this._selectedIds = new Set();
     this._findings = [];
-    if (!this._sourceEngagementId) {
+    if (!sourceEngagementId) {
       this._findingsStatus = "idle";
       return;
     }
     this._findingsStatus = "loading";
     try {
-      this._findings = await api.collectAllPages(api.listFindings(this._sourceEngagementId));
+      this._findings = await api.collectAllPages(api.listFindings(sourceEngagementId));
       this._selectedIds = new Set(this._findings.map((f) => f.id));
       this._findingsStatus = this._findings.length === 0 ? "empty" : "ready";
     } catch (err) {
       this._findingsStatus = "error";
       this._error = api.apiErrorMessage(err, this.t("importFindings.findingsLoadError"));
     }
+  }
+
+  /** @param {Event} event */
+  async _onSourceChange(event) {
+    await this._selectSource(/** @type {HTMLSelectElement} */ (event.target).value);
   }
 
   /** @param {Event} event */
@@ -192,7 +221,7 @@ export class PeartImportFindings extends BaseElement {
       return html`<peart-list-state
         state="error"
         message=${this._error}
-        @peart-retry=${this._onSourceChange}
+        @peart-retry=${() => this._selectSource(this._sourceEngagementId)}
       ></peart-list-state>`;
     }
     if (this._findingsStatus === "empty") {

@@ -165,6 +165,7 @@
   "engagementEdit.assetsLoadError": "Não foi possível carregar os ativos.",
   "engagementEdit.assetsLoading": "Carregando ativos...",
   "engagementEdit.cloneButton": "Duplicar",
+  "engagementEdit.clonedNotice": "Este engajamento é uma duplicata; renomeie e ajuste as datas, e abaixo você pode trazer os achados da origem para reteste.",
   "engagementEdit.cloning": "Duplicando...",
   "engagementEdit.createAssetButton": "Criar ativo",
   "engagementEdit.deleteAssetBlockedByPublished": "Este ativo tem achados publicados e não pode ser excluído:",

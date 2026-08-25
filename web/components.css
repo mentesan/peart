@@ -1987,6 +1987,17 @@
   border-radius: var(--radius);
 }
 
+/* Task CLONE-B2b's own duplicate notice: --color-info-bg, the same soft tint .peart-row--expanded
+   already uses, reads as informational -- distinct from .peart-finding-publish-warning's own
+   severity-high border/text, which this is not: nothing here is a warning, just an invitation to
+   rename, fix dates and bring findings over. */
+.peart-clone-notice {
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  background: var(--color-info-bg);
+  border-radius: var(--radius);
+}
+
 /* PURGE-UI's own danger zone: a solid border in the same severity red .peart-button--danger already
    uses reads as a warning without a filled background competing with -- and desaturating under --
    the danger button that sits inside it. --color-severity-critical is not redefined under dark
