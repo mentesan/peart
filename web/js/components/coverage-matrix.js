@@ -19,10 +19,10 @@ import "./list-state.js";
  * codebase auto-creates a coverage row when a framework is adopted (there is no adoption route
  * either, yet), so a just-started asset's test cases start with none. Such a row is synthesized
  * locally as {id: null, status: "not_tested", origin: "default"} for display, matching what the
- * schema's own DEFAULT would produce if a row existed -- and its per-row Salvar action is disabled,
- * because there is no coverage id yet to PATCH. The bulk action is the only way to cover it for the
- * first time, which is also true of the real API: POST .../coverage/bulk upserts, PATCH
- * /coverage/{id} does not.
+ * schema's own DEFAULT would produce if a row existed. Task COVERAGE-ROW-UPSERT made its per-row
+ * Salvar action reachable too, the same as any other row: _saveRow calls PUT
+ * /engagements/{id}/coverage (api.setCoverageRow), a single-row upsert keyed by (engagement, asset,
+ * test case) rather than PATCH /coverage/{id}, which this row has no id to address yet.
  *
  * Task 14.8 adds a "Create finding" link per row, to findings.html with `?asset=` and `?test_case=`
  * already set: finding-create.js (also task 14.8) reads both to pre-select the asset and the origin
@@ -242,7 +242,7 @@ export class PeartCoverageMatrix extends BaseElement {
   /** @param {Row} row */
   async _saveRow(row) {
     const edit = this._localEdits.get(row.testCaseId);
-    if (!edit || !row.coverage.id) return;
+    if (!edit) return;
     if (COVERAGE_STATUSES_REQUIRING_REASON.includes(edit.status) && !edit.reason) {
       this._rowErrors.set(row.testCaseId, this.t("coverageMatrix.reasonRequired"));
       this.requestUpdate();
@@ -252,7 +252,9 @@ export class PeartCoverageMatrix extends BaseElement {
     this._savingRows.add(row.testCaseId);
     this.requestUpdate();
     try {
-      row.coverage = await api.updateCoverage(row.coverage.id, { status: edit.status, reason: edit.reason });
+      row.coverage = await api.setCoverageRow(this.engagementId, {
+        asset_id: this.assetId, test_case_id: row.testCaseId, status: edit.status, reason: edit.reason,
+      });
       this._localEdits.delete(row.testCaseId);
       this._categories = [...this._categories];
     } catch (err) {
@@ -388,7 +390,6 @@ export class PeartCoverageMatrix extends BaseElement {
     const dirty = !!edit;
     const saving = this._savingRows.has(row.testCaseId);
     const rowError = this._rowErrors.get(row.testCaseId);
-    const canSaveIndividually = row.coverage.id !== null;
     const originLabel =
       row.coverage.origin === "manual"
         ? this.t("coverageMatrix.originManual")
@@ -402,7 +403,6 @@ export class PeartCoverageMatrix extends BaseElement {
         <td>${row.title}</td>
         <td>
           <select
-            ?disabled=${!canSaveIndividually}
             @change=${(/** @type {Event} */ e) => this._setRowField(row, "status", /** @type {HTMLSelectElement} */ (e.target).value)}
           >
             ${Object.entries(coverageStatusLabels()).map(
@@ -415,14 +415,13 @@ export class PeartCoverageMatrix extends BaseElement {
             ? html`<input
                 type="text"
                 .value=${reason ?? ""}
-                ?disabled=${!canSaveIndividually}
                 @input=${(/** @type {Event} */ e) => this._setRowField(row, "reason", /** @type {HTMLInputElement} */ (e.target).value)}
               />`
             : ""}
         </td>
         <td>${originLabel}</td>
         <td>
-          ${dirty && canSaveIndividually
+          ${dirty
             ? html`<button
                 type="button"
                 class="peart-button peart-button--primary peart-coverage-row-save"

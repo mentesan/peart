@@ -1564,6 +1564,18 @@ export function updateCoverage(coverageId, patch) {
   return request("PATCH", `/coverage/${seg(coverageId)}`, { body: patch });
 }
 
+/**
+ * Upserts a single test case's coverage row by its natural key (engagement, asset, test case): the
+ * row is created if none exists yet, updated if one does. Sets origin to `manual`, the same as
+ * updateCoverage, but reachable before the row -- and its own coverageId -- exists at all.
+ * @param {string} engagementId
+ * @param {{asset_id: string, test_case_id: string, status: CoverageStatus, reason?: string}} input
+ * @returns {Promise<Coverage>}
+ */
+export function setCoverageRow(engagementId, input) {
+  return request("PUT", `/engagements/${seg(engagementId)}/coverage`, { body: input });
+}
+
 // ---------------------------------------------------------------------------------------------
 // findings
 // ---------------------------------------------------------------------------------------------

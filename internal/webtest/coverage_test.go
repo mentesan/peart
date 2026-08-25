@@ -289,3 +289,74 @@ func TestCoverageMatrixIndividualEditRequiresReasonAndSaves(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// TestCoverageMatrixIndividualEditWithNoExistingRowSaves is task COVERAGE-ROW-UPSERT's own required
+// proof: TC-A2 (seedCoverageFixture) has no coverage row at all yet -- the ordinary state of a
+// just-started asset -- so this is the case that used to render with the status select disabled and
+// no way to set it without the category's own bulk apply first. PUT /engagements/{id}/coverage
+// (a single-row upsert) is what the per-row Salvar now calls instead of PATCH /coverage/{id}, which
+// this row had no id to address.
+func TestCoverageMatrixIndividualEditWithNoExistingRowSaves(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	seedCoverageFixture(t, app, app.Demo.EngagementID)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const rowSelector = `tr[data-test-case-id="webtest-tc-2"]`
+
+	var selectDisabled bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(rowSelector, chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelector('%s select').disabled`, rowSelector), &selectDisabled),
+	); err != nil {
+		t.Fatalf("chromedp.Run (initial state): %v", err)
+	}
+	if selectDisabled {
+		t.Fatal("status select for a test case with no coverage row is disabled, want it editable")
+	}
+
+	var originText string
+	if err := chromedp.Run(ctx,
+		selectOptionByText(rowSelector+" select", "Tested, no finding"),
+		chromedp.Click(rowSelector+" .peart-coverage-row-save", chromedp.ByQuery),
+		// A successful save clears the local edit, and the Salvar button only renders while dirty:
+		// its disappearance is the save completing.
+		chromedp.WaitNotPresent(rowSelector+" .peart-coverage-row-save", chromedp.ByQuery),
+		chromedp.Text(rowSelector+" td:nth-child(5)", &originText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (edit and save): %v", err)
+	}
+	if strings.TrimSpace(originText) != "Manual" {
+		t.Errorf("origin after saving a row with no prior coverage = %q, want %q", originText, "Manual")
+	}
+
+	rows, err := app.Store.ListCoverage(context.Background(), app.Demo.EngagementID,
+		store.CoverageFilter{AssetID: app.Demo.AssetID}, "", 200)
+	if err != nil {
+		t.Fatalf("ListCoverage: %v", err)
+	}
+	var found bool
+	for _, row := range rows {
+		if row.TestCaseID == "webtest-tc-2" {
+			found = true
+			if row.Status != domain.CoverageTestedNoFinding {
+				t.Errorf("persisted status = %q, want %q", row.Status, domain.CoverageTestedNoFinding)
+			}
+			if row.Origin != store.CoverageOriginManual {
+				t.Errorf("persisted origin = %q, want %q", row.Origin, store.CoverageOriginManual)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("webtest-tc-2 not found in ListCoverage after saving -- the row was never created")
+	}
+	watcher.Assert(t)
+}

@@ -1711,6 +1711,36 @@ paths:
                       items:
                         type: array
                         items: { $ref: "#/components/schemas/Coverage" }
+    put:
+      tags: [coverage]
+      summary: Set a single test case's coverage row
+      description: |
+        Upserts by the natural key (engagement, asset, test case): creates the row if none exists
+        yet, or updates it if one does. Sets origin to `manual`, which protects the row from later
+        bulk actions. This is what a test case with no coverage row yet -- the ordinary state before
+        anyone has looked at it -- uses, since PATCH /coverage/{coverageId} needs an id the row does
+        not have until one exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset_id, test_case_id, status]
+              properties:
+                asset_id: { type: string }
+                test_case_id: { type: string }
+                status: { $ref: "#/components/schemas/CoverageStatus" }
+                reason:
+                  type: string
+                  description: Required when status is not_tested or not_applicable.
+      responses:
+        "200":
+          description: Set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Coverage" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
 
   /engagements/{engagementId}/coverage/bulk:
     parameters:
