@@ -2,6 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import { DEFAULT_TEXTAREA_SIZE_CLASS, applyRememberedHeights, rememberHeightOnResize } from "../textarea-size.js";
 import "./list-state.js";
 
 /**
@@ -69,6 +70,16 @@ export class PeartInstallationSettings extends BaseElement {
   async connectedCallback() {
     await super.connectedCallback();
     await this._load();
+  }
+
+  /** Task SIZE-MEM-2's own applyRememberedHeights (web/js/textarea-size.js): this page has no
+   * per-row or per-draft id to key by (it edits one singleton row, installation_settings), so
+   * "settings-narrative:<field>" alone is the whole key. Idempotent per element/key pair, so calling
+   * it on every render is cheap; a native <details> keeps its own content in the DOM even collapsed,
+   * so the eight textareas below are already there for this to find on the very first render, not
+   * only once the pentester opens the section. */
+  updated() {
+    applyRememberedHeights(this);
   }
 
   async _load() {
@@ -260,29 +271,41 @@ export class PeartInstallationSettings extends BaseElement {
               <div class="peart-field">
                 <label for="default-report-opening-text">${this.t("field.reportOpeningText")}</label>
                 <textarea
+                  class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                  data-size-key="settings-narrative:report_opening_text"
                   id="default-report-opening-text" name="default_report_opening_text"
                   .value=${s.default_report_opening_text}
+                  @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, "settings-narrative:report_opening_text")}
                 ></textarea>
               </div>
               <div class="peart-field">
                 <label for="default-confidentiality-text">${this.t("field.confidentialityText")}</label>
                 <textarea
+                  class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                  data-size-key="settings-narrative:confidentiality_text"
                   id="default-confidentiality-text" name="default_confidentiality_text"
                   .value=${s.default_confidentiality_text}
+                  @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, "settings-narrative:confidentiality_text")}
                 ></textarea>
               </div>
               <div class="peart-field">
                 <label for="default-scope-limitations-text">${this.t("field.scopeLimitationsText")}</label>
                 <textarea
+                  class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                  data-size-key="settings-narrative:scope_limitations_text"
                   id="default-scope-limitations-text" name="default_scope_limitations_text"
                   .value=${s.default_scope_limitations_text}
+                  @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, "settings-narrative:scope_limitations_text")}
                 ></textarea>
               </div>
               <div class="peart-field">
                 <label for="default-test-type-notes">${this.t("field.testTypeNotes")}</label>
                 <textarea
+                  class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                  data-size-key="settings-narrative:test_type_notes"
                   id="default-test-type-notes" name="default_test_type_notes"
                   .value=${s.default_test_type_notes}
+                  @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, "settings-narrative:test_type_notes")}
                 ></textarea>
               </div>
             </div>
@@ -290,29 +313,41 @@ export class PeartInstallationSettings extends BaseElement {
               <div class="peart-field">
                 <label for="default-objective-text">${this.t("field.objectiveText")}</label>
                 <textarea
+                  class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                  data-size-key="settings-narrative:objective_text"
                   id="default-objective-text" name="default_objective_text"
                   .value=${s.default_objective_text}
+                  @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, "settings-narrative:objective_text")}
                 ></textarea>
               </div>
               <div class="peart-field">
                 <label for="default-legal-notes-text">${this.t("field.legalNotesText")}</label>
                 <textarea
+                  class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                  data-size-key="settings-narrative:legal_notes_text"
                   id="default-legal-notes-text" name="default_legal_notes_text"
                   .value=${s.default_legal_notes_text}
+                  @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, "settings-narrative:legal_notes_text")}
                 ></textarea>
               </div>
               <div class="peart-field">
                 <label for="default-contact-info-text">${this.t("field.contactInfoText")}</label>
                 <textarea
+                  class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                  data-size-key="settings-narrative:contact_info_text"
                   id="default-contact-info-text" name="default_contact_info_text"
                   .value=${s.default_contact_info_text}
+                  @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, "settings-narrative:contact_info_text")}
                 ></textarea>
               </div>
               <div class="peart-field">
                 <label for="default-conclusion-text">${this.t("field.conclusionText")}</label>
                 <textarea
+                  class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                  data-size-key="settings-narrative:conclusion_text"
                   id="default-conclusion-text" name="default_conclusion_text"
                   .value=${s.default_conclusion_text}
+                  @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, "settings-narrative:conclusion_text")}
                 ></textarea>
               </div>
             </div>

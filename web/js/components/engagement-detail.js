@@ -3,6 +3,7 @@ import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { assetKindLabels, engagementStatusLabels, testTypeLabels } from "../labels.js";
+import { DEFAULT_TEXTAREA_SIZE_CLASS, applyRememberedHeights, rememberHeightOnResize } from "../textarea-size.js";
 import "./list-state.js";
 import "./import-findings.js";
 
@@ -193,6 +194,15 @@ export class PeartEngagementDetail extends BaseElement {
     this._loadAssets();
     this._loadInstallationDefaults();
     this._loadSession();
+  }
+
+  /** Task SIZE-MEM-2's own applyRememberedHeights (web/js/textarea-size.js): idempotent per
+   * element/key pair, so calling it on every render (every keystroke in the narrative form, once
+   * editing) is cheap and correctly picks up the ten content textareas -- the eight multiline
+   * narrative fields (_renderNarrativeField) plus scope_text and methodology_text -- only once
+   * _editing actually renders them at all. */
+  updated() {
+    applyRememberedHeights(this);
   }
 
   // Editar and Duplicar are both admin-only (PATCH /engagements and POST .../clone are both
@@ -626,13 +636,19 @@ export class PeartEngagementDetail extends BaseElement {
     const fieldId = `narrative-${field.id}`;
     const hintId = `${fieldId}-hint`;
     const onInput = (/** @type {Event} */ ev) => this._onNarrativeFieldInput(field.key, ev);
+    // Task SIZE-MEM-2's own per-engagement storage key: "engagement:<id>:<field>", so each
+    // engagement remembers its own size for a field, not a size shared across every engagement.
+    const storageKey = `engagement:${this._engagementId}:${field.key}`;
     return html`
       <div class="peart-field">
         <label for=${fieldId}>${this.t(field.labelKey)}</label>
         ${field.multiline
           ? html`<textarea
+              class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+              data-size-key=${storageKey}
               id=${fieldId} name=${field.key} aria-describedby=${hintId}
               .value=${value} @input=${onInput}
+              @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, storageKey)}
             ></textarea>`
           : html`<input
               id=${fieldId} name=${field.key} type="text" aria-describedby=${hintId}
@@ -747,7 +763,12 @@ export class PeartEngagementDetail extends BaseElement {
             ${this._renderNarrativeField(narrativeField("confidentiality_text"))}
             <div class="peart-field">
               <label>${this.t("field.scopeText")}</label>
-              <textarea name="scope_text" .value=${e.scope_text}></textarea>
+              <textarea
+                class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                data-size-key="engagement:${this._engagementId}:scope_text"
+                name="scope_text" .value=${e.scope_text}
+                @mouseup=${(/** @type {MouseEvent} */ ev) => rememberHeightOnResize(ev, `engagement:${this._engagementId}:scope_text`)}
+              ></textarea>
             </div>
             ${this._renderNarrativeField(narrativeField("scope_limitations_text"))}
             ${this._renderNarrativeField(narrativeField("test_type_notes"))}
@@ -757,7 +778,12 @@ export class PeartEngagementDetail extends BaseElement {
             ${this._renderNarrativeField(narrativeField("legal_notes_text"))}
             <div class="peart-field">
               <label>${this.t("field.methodologyText")}</label>
-              <textarea name="methodology_text" .value=${e.methodology_text}></textarea>
+              <textarea
+                class=${DEFAULT_TEXTAREA_SIZE_CLASS}
+                data-size-key="engagement:${this._engagementId}:methodology_text"
+                name="methodology_text" .value=${e.methodology_text}
+                @mouseup=${(/** @type {MouseEvent} */ ev) => rememberHeightOnResize(ev, `engagement:${this._engagementId}:methodology_text`)}
+              ></textarea>
             </div>
             ${this._renderNarrativeField(narrativeField("contact_info_text"))}
             ${this._renderNarrativeField(narrativeField("conclusion_text"))}
