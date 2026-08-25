@@ -1591,6 +1591,19 @@ export function createFinding(engagementId, input, libraryItemId) {
   return request("POST", `/engagements/${seg(engagementId)}/findings`, { body });
 }
 
+/**
+ * Copies finding_ids -- which must all belong to source_engagement_id, on the same client as
+ * engagementId -- into engagementId as fresh retest stubs (task CLONE-B1). Content copies verbatim;
+ * verification_status, disposition, the severity adjustment and remediation_due_days all reset. A
+ * source finding whose own asset has no unambiguous name match in the target is skipped, not
+ * imported, and reported in the response's own skipped list; any other failure imports nothing.
+ * @param {string} engagementId @param {{source_engagement_id: string, finding_ids: string[]}} input
+ * @returns {Promise<{imported: Finding[], skipped: {finding_id: string, reason: string}[]}>}
+ */
+export function importFindingsForRetest(engagementId, input) {
+  return request("POST", `/engagements/${seg(engagementId)}/import-findings`, { body: input });
+}
+
 /** @param {string} findingId @returns {Promise<Finding>} */
 export function getFinding(findingId) {
   return request("GET", `/findings/${seg(findingId)}`);

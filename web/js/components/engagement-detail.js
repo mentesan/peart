@@ -4,6 +4,7 @@ import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { assetKindLabels, engagementStatusLabels, testTypeLabels } from "../labels.js";
 import "./list-state.js";
+import "./import-findings.js";
 
 // The nine report narrative fields task 2a/2b gave a two-state model (empty engagement value ->
 // installation default; non-empty -> overrides it). scope_text/methodology_text are deliberately
@@ -469,6 +470,15 @@ export class PeartEngagementDetail extends BaseElement {
         : ""}
       ${this._assetsStatus === "ready" ? this._renderAssetsTable() : ""}
       ${this._renderCreateAssetForm()}
+      ${this._isAdmin
+        ? html`
+            <h3>${this.t("importFindings.heading")}</h3>
+            <peart-import-findings
+              engagement-id=${this._engagementId}
+              client-id=${/** @type {import("../api.js").Engagement} */ (this._engagement).client_id}
+            ></peart-import-findings>
+          `
+        : ""}
       ${this._isAdmin ? this._renderDangerZone() : ""}
     `;
   }

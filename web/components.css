@@ -1939,6 +1939,49 @@
   white-space: pre-wrap;
 }
 
+/* Task CLONE-B2a's own import-findings picker: a plain <fieldset> border (no accent color, unlike
+   .peart-danger-zone below it -- this is not a destructive action, so it does not borrow that
+   warning treatment) around the checkbox list, spaced from the source <select> above it and from
+   the result panel below. */
+.peart-import-findings-fieldset {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.peart-import-findings-select-all {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+
+.peart-import-findings-list {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.peart-import-findings-list label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Same box as .peart-finding-publish-result: a neutral card is enough to set the import outcome
+   apart from the form above it, with no color of its own to imply success or failure -- a partial
+   import (some findings imported, some skipped) is not really either one. */
+.peart-import-findings-result {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
 /* PURGE-UI's own danger zone: a solid border in the same severity red .peart-button--danger already
    uses reads as a warning without a filled background competing with -- and desaturating under --
    the danger button that sits inside it. --color-severity-critical is not redefined under dark
