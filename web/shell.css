@@ -256,3 +256,23 @@ body {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
+
+/* Task A11Y-SKIPLINK: off-screen until focused, not display:none -- a hidden element cannot
+   receive focus at all, which would defeat the very keyboard path this exists for. The position
+   jump on focus needs no transition to work; the optional one below just softens it. */
+.peart-skip-link {
+  position: absolute;
+  top: -40px;
+  left: var(--space-2);
+  z-index: 1000;
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-chrome);
+  color: var(--color-text-on-chrome);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+  transition: top 0.1s ease-in-out;
+}
+
+.peart-skip-link:focus {
+  top: var(--space-2);
+}

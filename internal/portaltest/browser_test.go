@@ -385,6 +385,47 @@ func TestHTMLLangFollowsResolvedLocaleNotTheStaticShell(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestSkipLinkIsFirstFocusableAndFocusesMainContentOverBrowser mirrors the internal surface's own
+// proof (internal/webtest/skip_link_test.go) for task A11Y-SKIPLINK, WCAG 2.4.1: a keyboard user's
+// very first Tab on a portal page must land on the skip link, and activating it must move focus
+// into the content region itself, not merely scroll the viewport to it.
+func TestSkipLinkIsFirstFocusableAndFocusesMainContentOverBrowser(t *testing.T) {
+	webtest.RequireChrome(t)
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	var activeClassAfterTab, activeIDAfterActivate string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/"),
+		// The skip link is rendered off-screen (web/portal/shell.css), not display:none, so
+		// WaitVisible succeeds on it directly -- it is a real proxy for "the component itself
+		// has rendered", not a stand-in for some other element.
+		chromedp.WaitVisible("a.peart-skip-link", chromedp.ByQuery),
+		chromedp.KeyEvent(kb.Tab),
+		chromedp.Evaluate(`document.activeElement && document.activeElement.className`, &activeClassAfterTab),
+	); err != nil {
+		t.Fatalf("chromedp.Run (tab): %v", err)
+	}
+	if activeClassAfterTab != "peart-skip-link" {
+		t.Fatalf("document.activeElement.className after the first Tab = %q, want %q (the skip link "+
+			"must be the very first focusable element on the page)", activeClassAfterTab, "peart-skip-link")
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.KeyEvent(kb.Enter),
+		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeIDAfterActivate),
+	); err != nil {
+		t.Fatalf("chromedp.Run (activate): %v", err)
+	}
+	if activeIDAfterActivate != "main-content" {
+		t.Errorf("document.activeElement.id after activating the skip link = %q, want %q (main's own "+
+			"tabindex=-1 is what lets focus land there instead of only scrolling)", activeIDAfterActivate, "main-content")
+	}
+	watcher.Assert(t)
+}
+
 func TestEngagementDetailNotFoundForOtherTenant(t *testing.T) {
 	webtest.RequireChrome(t)
 	app := New(t)

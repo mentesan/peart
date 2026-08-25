@@ -1,4 +1,6 @@
 {
+  "a11y.skipToContent": "Pular para o conteúdo",
+
   "assetKind.api": "API",
   "assetKind.cloud": "Nuvem",
   "assetKind.desktopApp": "Aplicativo desktop",

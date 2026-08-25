@@ -16,6 +16,7 @@
 </script>
 </head>
 <body>
+<peart-skip-link></peart-skip-link>
 <header class="app-header">
 <h1><img src="/assets/peart-wordmark-white.png" alt="PEART"></h1>
 <peart-header-title class="app-header-title" key="pageTitle.settings"></peart-header-title>
@@ -24,9 +25,10 @@
 <peart-header-identity></peart-header-identity>
 </div>
 </header>
-<main class="app-content">
+<main id="main-content" tabindex="-1" class="app-content">
 <peart-installation-settings></peart-installation-settings>
 </main>
+<script type="module" src="/js/components/skip-link.js"></script>
 <script type="module" src="/js/components/nav-menu.js"></script>
 <script type="module" src="/js/components/header-title.js"></script>
 <script type="module" src="/js/components/header-identity.js"></script>
