@@ -240,11 +240,12 @@ export class PeartFindingEditor extends BaseElement {
     return null;
   }
 
-  /** @param {ClipboardEvent} event */
-  async _handleEvidencePaste(event) {
-    const file = extractPastedImageFile(event);
-    if (!file) return;
-    event.preventDefault();
+  /** Shared upload body for both the paste path (_handleEvidencePaste) and the accessible
+   * file-picker path (_handleEvidenceFileChange) below: finds the sibling annotator, uploads, and
+   * reveals the evidence area on success -- a failure surfaces the same way regardless of how the
+   * file arrived.
+   * @param {File} file */
+  async _uploadEvidenceFile(file) {
     const annotator = this._findEvidenceAnnotator();
     if (!annotator) return;
 
@@ -252,7 +253,7 @@ export class PeartFindingEditor extends BaseElement {
     this._evidencePasteError = "";
     try {
       await annotator.uploadFile(file);
-      // A successful paste always reveals the evidence area, even from collapsed: the pentester
+      // A successful upload always reveals the evidence area, even from collapsed: the pentester
       // acted on this specific screenshot moments ago, so hiding the result of their own action
       // would be surprising regardless of the section's resting state.
       this._evidenceCollapsed = false;
@@ -261,6 +262,38 @@ export class PeartFindingEditor extends BaseElement {
     } finally {
       this._evidencePasteUploading = false;
     }
+  }
+
+  /** @param {ClipboardEvent} event */
+  async _handleEvidencePaste(event) {
+    const file = extractPastedImageFile(event);
+    if (!file) return;
+    event.preventDefault();
+    await this._uploadEvidenceFile(file);
+  }
+
+  /** Task A11Y-EVIDENCE-FILE's own keyboard/screen-reader path: the native file picker's own
+   * "change" event, fired once a file is actually chosen (or the picker is dismissed with none,
+   * which files?.[0] below leaves as a no-op). Resetting the input's own value is what lets the
+   * same file be re-chosen a second time -- browsers do not fire "change" again for an unchanged
+   * value otherwise.
+   * @param {Event} event */
+  async _handleEvidenceFileChange(event) {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = "";
+    await this._uploadEvidenceFile(file);
+  }
+
+  /** Opens the native file picker via the hidden <input type=file> below -- a real, focusable,
+   * keyboard-operable <button> driving it, not the label+hidden-input pattern the avatar/cover/
+   * header pickers elsewhere in this codebase use (a <label> is never focusable, and its own
+   * associated hidden input is invisible to a screen reader either way). */
+  _openEvidenceFilePicker() {
+    /** @type {HTMLInputElement | null} */
+    const input = this.querySelector("#evidence-file-input");
+    input?.click();
   }
 
   /** "Mostrar evidências" alone, compact -- split from the paste zone (below) since the two no
@@ -296,6 +329,15 @@ export class PeartFindingEditor extends BaseElement {
       <div class="peart-evidence-paste-zone" tabindex="0" @paste=${this._handleEvidencePaste}>
         ${this._evidencePasteUploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
       </div>
+      <button
+        type="button"
+        class="peart-button peart-button--secondary"
+        ?disabled=${this._evidencePasteUploading}
+        @click=${this._openEvidenceFilePicker}
+      >
+        ${this.t("evidenceAnnotator.chooseFileButton")}
+      </button>
+      <input id="evidence-file-input" type="file" accept="image/*" hidden @change=${this._handleEvidenceFileChange} />
       ${this._evidencePasteError ? html`<p class="peart-field-error">${this._evidencePasteError}</p>` : ""}
     `;
   }

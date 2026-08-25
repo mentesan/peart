@@ -480,27 +480,25 @@ export class PeartFindingCreate extends BaseElement {
     }
   }
 
-  /** The action row's own single paste target, before or after a draft finding exists: with no
-   * draft yet, the first image ever pasted here also has to create the finding it will attach to
-   * (_ensureDraftFinding), then uploads directly since peart-evidence-annotator has not mounted yet
-   * to do it instead. _ensureDraftFinding setting _draftFindingId is what makes that element mount
-   * for the very first time (_renderEvidenceAnnotator's own condition), on the SAME render pass this
-   * function is still paused inside its own `await api.uploadEvidence(...)` line for -- its first
-   * _load() fires immediately on mount and reliably beats that upload to the server, finding nothing
-   * yet. reload() afterward is what makes it actually pick up what it missed; without it the item
-   * would stay invisible here until a full page reload happened to call _load() again with the
-   * upload already long done. With a draft already there, none of this applies: the element mounted
-   * and loaded a while ago, so this forwards straight to its own public uploadFile instead (its own
-   * doc comment explains why paste zones are the host's job now), which updates its _items directly
-   * with no fetch to race. Either way, a successful paste always reveals the evidence area, even
-   * from collapsed: the pentester acted on this specific screenshot moments ago, so hiding the
-   * result of their own action would be surprising regardless of the section's resting state.
-   * @param {ClipboardEvent} event */
-  async _handlePaste(event) {
-    const file = extractPastedImageFile(event);
-    if (!file) return;
-    event.preventDefault();
-
+  /** The action row's own single upload target, shared by the paste path (_handlePaste) and the
+   * accessible file-picker path (_handleEvidenceFileChange) below, before or after a draft finding
+   * exists: with no draft yet, the first file ever attached here also has to create the finding it
+   * will attach to (_ensureDraftFinding), then uploads directly since peart-evidence-annotator has
+   * not mounted yet to do it instead. _ensureDraftFinding setting _draftFindingId is what makes that
+   * element mount for the very first time (_renderEvidenceAnnotator's own condition), on the SAME
+   * render pass this function is still paused inside its own `await api.uploadEvidence(...)` line
+   * for -- its first _load() fires immediately on mount and reliably beats that upload to the
+   * server, finding nothing yet. reload() afterward is what makes it actually pick up what it
+   * missed; without it the item would stay invisible here until a full page reload happened to call
+   * _load() again with the upload already long done. With a draft already there, none of this
+   * applies: the element mounted and loaded a while ago, so this forwards straight to its own public
+   * uploadFile instead (its own doc comment explains why paste zones are the host's job now), which
+   * updates its _items directly with no fetch to race. Either way, a successful upload always
+   * reveals the evidence area, even from collapsed: the pentester acted on this specific file
+   * moments ago, so hiding the result of their own action would be surprising regardless of the
+   * section's resting state.
+   * @param {File} file */
+  async _uploadEvidenceFile(file) {
     this._pasteUploading = true;
     this._pasteError = "";
     try {
@@ -522,6 +520,42 @@ export class PeartFindingCreate extends BaseElement {
     } finally {
       this._pasteUploading = false;
     }
+  }
+
+  /** @param {ClipboardEvent} event */
+  async _handlePaste(event) {
+    const file = extractPastedImageFile(event);
+    if (!file) return;
+    event.preventDefault();
+    await this._uploadEvidenceFile(file);
+  }
+
+  /** Task A11Y-EVIDENCE-FILE's own keyboard/screen-reader path: the native file picker's own
+   * "change" event, fired once a file is actually chosen (or the picker is dismissed with none,
+   * which files?.[0] below leaves as a no-op). Resetting the input's own value is what lets the
+   * same file be re-chosen a second time -- browsers do not fire "change" again for an unchanged
+   * value otherwise.
+   * @param {Event} event */
+  async _handleEvidenceFileChange(event) {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = "";
+    await this._uploadEvidenceFile(file);
+  }
+
+  /** Opens the native file picker via the hidden <input type=file> below -- a real, focusable,
+   * keyboard-operable <button> driving it, not the label+hidden-input pattern the avatar/cover/
+   * header pickers elsewhere in this codebase use (a <label> is never focusable, and its own
+   * associated hidden input is invisible to a screen reader either way). Its own id
+   * ("evidence-file-input-create") is distinct from finding-editor.js's own "evidence-file-input":
+   * both elements can coexist on the same page (findings-list.js's own inline row editor), and a
+   * shared id would make this querySelector -- and the browser's own id-based label association, if
+   * either ever grew one -- resolve to whichever instance happens to come first in document order. */
+  _openEvidenceFilePicker() {
+    /** @type {HTMLInputElement | null} */
+    const input = this.querySelector("#evidence-file-input-create");
+    input?.click();
   }
 
   /** "Cancelar e apagar tudo" (docs/prompts.md task 14.9): a draft still at its own untouched
@@ -1141,6 +1175,21 @@ export class PeartFindingCreate extends BaseElement {
       >
         ${this._pasteUploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
       </div>
+      <button
+        type="button"
+        class="peart-button peart-button--secondary"
+        ?disabled=${this._pasteUploading}
+        @click=${this._openEvidenceFilePicker}
+      >
+        ${this.t("evidenceAnnotator.chooseFileButton")}
+      </button>
+      <input
+        id="evidence-file-input-create"
+        type="file"
+        accept="image/*"
+        hidden
+        @change=${this._handleEvidenceFileChange}
+      />
       ${this._pasteError ? html`<p class="peart-field-error">${this._pasteError}</p>` : ""}
     `;
   }

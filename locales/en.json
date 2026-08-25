@@ -205,6 +205,7 @@
 
   "evidenceAnnotator.annotateButton": "Annotate",
   "evidenceAnnotator.annotatedBadge": "Annotated",
+  "evidenceAnnotator.chooseFileButton": "Attach a file",
   "evidenceAnnotator.deleteButton": "Delete",
   "evidenceAnnotator.deleteConfirm": "Delete this evidence permanently, annotations included? This cannot be undone.",
   "evidenceAnnotator.empty": "No evidence attached yet.",
