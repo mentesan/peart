@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"net/url"
 	"testing"
 	"time"
 
@@ -70,7 +71,12 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-engagement-detail .peart-button--secondary"))
 			.find((b) => b.textContent.trim() === "Duplicate").click()`, nil),
-		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
+		// a[href*="findings.html"] also exists on the source page (the summary view we are still on
+		// right after the click), so waiting on it resolves pre-navigation and Location below can read
+		// the old URL. input[name="title"] only exists once the clone's own edit=1 page has navigated
+		// to and rendered its edit form (engagement-detail.js), so waiting on it instead guarantees the
+		// navigation actually completed first.
+		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		chromedp.Location(&urlAfterClone),
 	); err != nil {
 		t.Fatalf("chromedp.Run (click Duplicate): %v", err)
@@ -78,7 +84,15 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 	if !containsAll(urlAfterClone, "/engagement.html?id=") {
 		t.Fatalf("url after clone = %q, want an /engagement.html?id=... url", urlAfterClone)
 	}
-	if containsAll(urlAfterClone, app.Demo.EngagementID) {
+	// A plain substring check against app.Demo.EngagementID would false-positive here: task CLONE-B2b
+	// added clonedFrom=<source id> to this same URL, so the source id is legitimately present
+	// whenever the clone succeeds -- parsing the query string and comparing the id parameter alone is
+	// what the test actually means by "still names the source engagement."
+	parsed, err := url.Parse(urlAfterClone)
+	if err != nil {
+		t.Fatalf("url.Parse(%q): %v", urlAfterClone, err)
+	}
+	if parsed.Query().Get("id") == app.Demo.EngagementID {
 		t.Fatalf("url after clone = %q, still names the source engagement, want a new id", urlAfterClone)
 	}
 
