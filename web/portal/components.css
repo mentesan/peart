@@ -52,6 +52,47 @@
 
 /* Login (task 8.14 step 1). */
 
+/* Task PORTAL-LOGIN-EMPTY's own two-column login layout, mirroring the internal surface's own
+ * .peart-login-layout (web/components.css) proportions and its 48rem collapse breakpoint exactly --
+ * not this file's own general 40rem phone breakpoint (below) -- so the two surfaces' login screens
+ * feel like the same product, not two different ones that happen to share a stylesheet. The brand
+ * panel is a solid charcoal block (--color-chrome, the same header color) with the wordmark
+ * centered, not an illustration: there is no client-facing artwork to reuse here, and inventing one
+ * would be exactly the kind of content this task's own instruction rules out.
+ */
+.peart-portal-login-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-8);
+  align-items: stretch;
+  max-width: 64rem;
+  margin: 0 auto;
+}
+
+.peart-portal-login-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-chrome);
+  border-radius: var(--radius);
+  padding: var(--space-8);
+}
+
+.peart-portal-login-brand img {
+  max-width: 60%;
+  height: auto;
+}
+
+@media (max-width: 48rem) {
+  .peart-portal-login-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .peart-portal-login-brand {
+    display: none;
+  }
+}
+
 .peart-login-card {
   max-width: 22rem;
   margin: var(--space-8) auto;
@@ -151,6 +192,13 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-3);
+}
+
+/* Task PORTAL-LOGIN-EMPTY: a card with no published finding used to leave this whole area blank,
+   reading as unfinished rather than as "nothing to report yet" -- the actual state. */
+.peart-engagement-counts--empty {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 /* Engagement detail (steps 3, 6): identification, assets, tabs. */

@@ -80,15 +80,21 @@ export class PeartEngagementList extends BaseElement {
         ${e.starts_on
           ? html`<div>${e.starts_on} ${this.t("engagementList.dateRangeSeparator")} ${e.ends_on ?? "—"}</div>`
           : ""}
-        <div class="peart-engagement-counts">
-          ${SEVERITIES.filter((sev) => (e.finding_counts?.[sev] ?? 0) > 0).map(
-            (sev) => html`
-              <span class="peart-severity-badge peart-severity-badge--${sev} peart-severity-badge--count">
-                ${severities[sev] ?? sev}: ${e.finding_counts[sev]}
-              </span>
+        ${SEVERITIES.some((sev) => (e.finding_counts?.[sev] ?? 0) > 0)
+          ? html`
+              <div class="peart-engagement-counts">
+                ${SEVERITIES.filter((sev) => (e.finding_counts?.[sev] ?? 0) > 0).map(
+                  (sev) => html`
+                    <span class="peart-severity-badge peart-severity-badge--${sev} peart-severity-badge--count">
+                      ${severities[sev] ?? sev}: ${e.finding_counts[sev]}
+                    </span>
+                  `
+                )}
+              </div>
             `
-          )}
-        </div>
+          : html`<div class="peart-engagement-counts peart-engagement-counts--empty">
+              ${this.t("panel.noFindingsYet")}
+            </div>`}
       </a>
     `;
   }
