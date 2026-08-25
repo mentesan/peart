@@ -62,6 +62,11 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
 		chromedp.Click(editButtonSel, chromedp.ByQuery),
 		chromedp.WaitVisible(fieldSel, chromedp.ByQuery),
+		// _loadInstallationDefaults (engagement-detail.js) is fire-and-forget: the hint renders its
+		// "no default" variant first and only flips to "inheriting" once that GET resolves. Waiting
+		// for the inheriting variant's own <details> here is what keeps the read below from catching
+		// the pre-fetch state.
+		chromedp.WaitReady(hintSel+` details.peart-narrative-default-preview`, chromedp.ByQuery),
 		chromedp.Text(hintSel, &hintAfterOpen, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open edit form): %v", err)
@@ -84,6 +89,8 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	var hintAfterTyping string
 	if err := chromedp.Run(ctx,
 		setInputValue(fieldSel, "Distribution restricted to the named recipients only."),
+		// Overriding variant's own marker: waits out the re-render the input triggers before reading.
+		chromedp.WaitReady(hintSel+` button.peart-narrative-revert`, chromedp.ByQuery),
 		chromedp.Text(hintSel, &hintAfterTyping, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (type override): %v", err)
@@ -96,6 +103,8 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Click(hintSel+" button.peart-narrative-revert", chromedp.ByQuery),
 		chromedp.Value(fieldSel, &fieldValueAfterRevert, chromedp.ByQuery),
+		// Revert goes back to the inheriting variant: wait for its own <details> to reappear.
+		chromedp.WaitReady(hintSel+` details.peart-narrative-default-preview`, chromedp.ByQuery),
 		chromedp.Text(hintSel, &hintAfterRevert, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (revert to inherit): %v", err)
