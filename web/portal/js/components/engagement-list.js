@@ -4,6 +4,12 @@ import { BaseElement } from "/js/base.js";
 import * as api from "/js/api.js";
 import { severityLabels } from "/js/labels.js";
 
+// The five severities in rank order, matching the internal surface's own
+// web/js/components/engagement-panel.js SEVERITIES -- finding_counts is an object, and iterating it
+// with Object.entries follows key order (alphabetical here), not rank, which is what used to render
+// the count pills as "High, Informational, Low, Medium" instead of by severity.
+const SEVERITIES = ["critical", "high", "medium", "low", "info"];
+
 /**
  * PeartEngagementList is docs/ux-flows.md section 9 step 2: every engagement of the signed in
  * client, with period and a count of published findings per severity. GET /engagements already
@@ -75,10 +81,10 @@ export class PeartEngagementList extends BaseElement {
           ? html`<div>${e.starts_on} ${this.t("engagementList.dateRangeSeparator")} ${e.ends_on ?? "—"}</div>`
           : ""}
         <div class="peart-engagement-counts">
-          ${Object.entries(e.finding_counts ?? {}).map(
-            ([severity, count]) => html`
-              <span class="peart-severity-badge peart-severity-badge--${severity} peart-severity-badge--count">
-                ${severities[severity] ?? severity}: ${count}
+          ${SEVERITIES.filter((sev) => (e.finding_counts?.[sev] ?? 0) > 0).map(
+            (sev) => html`
+              <span class="peart-severity-badge peart-severity-badge--${sev} peart-severity-badge--count">
+                ${severities[sev] ?? sev}: ${e.finding_counts[sev]}
               </span>
             `
           )}
