@@ -9,6 +9,11 @@
  */
 
 :root {
+  /* Tells the browser which palette its own native control chrome (select popups, the date input's
+     spin buttons and calendar icon, scrollbars) should render in -- without it, that chrome stays
+     light even when every token below is dark. */
+  color-scheme: light;
+
   /* ---------------------------------------------------------------------------------- color */
   --color-brand: #1d4ed8;
   --color-text-on-brand: #ffffff;
@@ -136,6 +141,7 @@
  */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    color-scheme: dark;
     --color-bg: #0f172a;
     --color-surface: #1e293b;
     --color-surface-raised: #273449;
@@ -165,6 +171,7 @@
 }
 
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --color-bg: #0f172a;
   --color-surface: #1e293b;
   --color-surface-raised: #273449;
