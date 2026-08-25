@@ -43,7 +43,7 @@ require filippo.io/age v1.3.1
 // x/image/font/basicfont bitmap font, to draw a text annotation's label without a second dependency
 // or any external font file: the flattened rendition is a fresh raster this package builds and
 // reencodes itself, and basicfont is already part of a module already required.
-require golang.org/x/image v0.44.0
+require golang.org/x/image v0.45.0
 
 // Argon2id for password hashing, docs/security.md section 3.2 by name: "Nunca SHA de qualquer
 // variante, nunca sal compartilhado." This was already an indirect dependency (age/hpke pull it
@@ -74,7 +74,7 @@ require (
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.47.0 // indirect
-	golang.org/x/text v0.40.0 // indirect
+	golang.org/x/text v0.41.0 // indirect
 	modernc.org/libc v1.74.4 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
