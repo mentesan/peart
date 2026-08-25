@@ -132,6 +132,7 @@ export class PeartEngagementDetail extends BaseElement {
     _purgeCode: { state: true },
     _purging: { state: true },
     _purgeError: { state: true },
+    _discarding: { state: true },
   };
 
   constructor() {
@@ -169,6 +170,7 @@ export class PeartEngagementDetail extends BaseElement {
     this._purgeCode = "";
     this._purging = false;
     this._purgeError = "";
+    this._discarding = false;
     const params = new URLSearchParams(window.location.search);
     this._engagementId = params.get("id") ?? "";
     // Task CLONE-B2b's own two URL params, set only by _cloneEngagement's own navigation below, never
@@ -355,6 +357,13 @@ export class PeartEngagementDetail extends BaseElement {
         conclusion_text: /** @type {string} */ (data.get("conclusion_text") ?? ""),
       });
       this._editing = false;
+      // The clone is committed the moment the first save succeeds: this._clonedFromId's own reasoning
+      // comment (constructor) already covers why reading it fresh in render is enough for the cancel
+      // button to revert to a plain "Dispensar" next time the form opens, without declaring it
+      // reactive here too. The URL loses clonedFrom/edit as well, so a reload cannot resurrect
+      // "Descartar duplicata" for an engagement that is no longer a fresh, unsaved duplicate.
+      this._clonedFromId = "";
+      history.replaceState(null, "", "/engagement.html?id=" + this._engagementId);
       this.notify(this.t("common.savedToast"));
     } catch (err) {
       this._saveError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
@@ -597,6 +606,32 @@ export class PeartEngagementDetail extends BaseElement {
     }
   }
 
+  /**
+   * _discardDuplicate is DUPLICATE-DISCARD's own fix: _cloneEngagement above creates the clone on
+   * the server immediately, before the user ever gets to rename or review it, because the edit form
+   * and <peart-import-findings> both need a real engagement id to target. That means the plain
+   * "Dispensar" button (leaving edit mode with no server call) left a committed, orphaned duplicate
+   * behind whenever the user actually meant to cancel the whole clone -- "cancelar não cancela".
+   * While this._clonedFromId is still set (a fresh, unsaved clone; cleared by the first successful
+   * save in _submitEdit above), discarding reuses the same purge endpoint _purgeEngagement already
+   * calls -- the engagement's own code is on hand from this._engagement, so no separate confirmation
+   * field is needed here the way the danger zone's own permanent-delete form requires one -- and
+   * returns to the source engagement the clone was made from, rather than the dashboard.
+   */
+  async _discardDuplicate() {
+    if (!window.confirm(this.t("engagementEdit.discardDuplicateConfirm"))) return;
+    const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
+    this._saveError = "";
+    this._discarding = true;
+    try {
+      await api.purgeEngagement(this._engagementId, e.code);
+      window.location.href = "/engagement.html?id=" + this._clonedFromId;
+    } catch (err) {
+      this._saveError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this._discarding = false;
+    }
+  }
+
   // Seeds _narrativeFieldValues from the engagement's own last-saved narrative content every time
   // editing starts -- the only place _editing ever becomes true -- so a field's own indicator always
   // begins in step with what is actually saved, then diverges only from what this session types.
@@ -749,12 +784,24 @@ export class PeartEngagementDetail extends BaseElement {
           <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
             ${this.t("common.save")}
           </button>
-          <button
-            class="peart-button peart-button--secondary" type="button"
-            @click=${() => { this._editing = false; }}
-          >
-            ${this.t("common.dismiss")}
-          </button>
+          ${this._clonedFromId
+            ? html`
+                <button
+                  class="peart-button peart-button--danger" type="button"
+                  ?disabled=${this._discarding}
+                  @click=${this._discardDuplicate}
+                >
+                  ${this.t("engagementEdit.discardDuplicateButton")}
+                </button>
+              `
+            : html`
+                <button
+                  class="peart-button peart-button--secondary" type="button"
+                  @click=${() => { this._editing = false; }}
+                >
+                  ${this.t("common.dismiss")}
+                </button>
+              `}
         </div>
         <div class="peart-form-section peart-narrative-fields-flex">
           <div class="peart-narrative-col">

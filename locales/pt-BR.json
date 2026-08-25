@@ -173,6 +173,8 @@
   "engagementEdit.deleteAssetBlockedByPublished": "Este ativo tem achados publicados e não pode ser excluído:",
   "engagementEdit.deleteAssetConfirm": "Remover este ativo? Isso não pode ser desfeito.",
   "engagementEdit.deleteAssetConfirmWithDrafts": "Este ativo tem achados em rascunho, que serão excluídos junto com ele. Continuar?",
+  "engagementEdit.discardDuplicateButton": "Descartar duplicata",
+  "engagementEdit.discardDuplicateConfirm": "Isto descarta a duplicata e os achados já importados nela. Continuar?",
   "engagementEdit.loadError": "Não foi possível carregar o engajamento.",
   "engagementEdit.loading": "Carregando engajamento...",
   "engagementEdit.headerPositionInherit": "Herdar da instalação",
