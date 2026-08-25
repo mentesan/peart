@@ -1,5 +1,5 @@
 // @ts-check
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { classLabels, severityLabels, publicationLabels, verificationLabels, fieldLabels } from "../labels.js";
@@ -338,7 +338,7 @@ export class PeartFindingEditor extends BaseElement {
         ${this.t("evidenceAnnotator.chooseFileButton")}
       </button>
       <input id="evidence-file-input" type="file" accept="image/*" hidden @change=${this._handleEvidenceFileChange} />
-      ${this._evidencePasteError ? html`<p class="peart-field-error">${this._evidencePasteError}</p>` : ""}
+      ${this._evidencePasteError ? html`<p class="peart-field-error" role="alert">${this._evidencePasteError}</p>` : ""}
     `;
   }
 
@@ -985,6 +985,8 @@ export class PeartFindingEditor extends BaseElement {
    */
   _renderInput(key, label, options = {}) {
     const { type = "text", required = false, hint = "", readonly = false } = options;
+    const error = this._fieldError(key);
+    const errorID = `field-error-${this.findingId}-${key}`;
     return html`
       <label class="peart-field">
         <span>${label}${required ? " *" : ""}${hint ? html`<span class="peart-field-hint-icon" title=${hint}>?</span>` : ""}</span>
@@ -994,9 +996,11 @@ export class PeartFindingEditor extends BaseElement {
           .value=${this._form[key] ?? ""}
           ?required=${required}
           ?readonly=${readonly}
+          aria-invalid=${error ? "true" : nothing}
+          aria-describedby=${error ? errorID : nothing}
           @input=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLInputElement} */ (e.target).value)}
         />
-        ${this._fieldError(key) ? html`<span class="peart-field-error">${this._fieldError(key)}</span>` : ""}
+        ${error ? html`<span class="peart-field-error" id=${errorID}>${error}</span>` : ""}
       </label>
     `;
   }
@@ -1018,16 +1022,20 @@ export class PeartFindingEditor extends BaseElement {
   /** @param {string} key */
   _renderTextareaControl(key) {
     const storageKey = `finding:${this.findingId}:${key}`;
+    const error = this._fieldError(key);
+    const errorID = `field-error-${this.findingId}-${key}`;
     return html`
       <textarea
         class=${DEFAULT_TEXTAREA_SIZE_CLASS}
         data-size-key=${storageKey}
         name=${key}
         .value=${this._form[key] ?? ""}
+        aria-invalid=${error ? "true" : nothing}
+        aria-describedby=${error ? errorID : nothing}
         @input=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
         @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, storageKey)}
       ></textarea>
-      ${this._fieldError(key) ? html`<span class="peart-field-error">${this._fieldError(key)}</span>` : ""}
+      ${error ? html`<span class="peart-field-error" id=${errorID}>${error}</span>` : ""}
     `;
   }
 
@@ -1119,19 +1127,23 @@ export class PeartFindingEditor extends BaseElement {
    */
   _renderSelect(key, label, options, config = {}) {
     const { required = false } = config;
+    const error = this._fieldError(key);
+    const errorID = `field-error-${this.findingId}-${key}`;
     return html`
       <label class="peart-field">
         <span>${label}${required ? " *" : ""}</span>
         <select
           name=${key}
           ?required=${required}
+          aria-invalid=${error ? "true" : nothing}
+          aria-describedby=${error ? errorID : nothing}
           @change=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLSelectElement} */ (e.target).value)}
         >
           ${Object.entries(options).map(
             ([value, text]) => html`<option value=${value} ?selected=${this._form[key] === value}>${text}</option>`,
           )}
         </select>
-        ${this._fieldError(key) ? html`<span class="peart-field-error">${this._fieldError(key)}</span>` : ""}
+        ${error ? html`<span class="peart-field-error" id=${errorID}>${error}</span>` : ""}
       </label>
     `;
   }

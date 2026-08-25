@@ -1190,7 +1190,7 @@ export class PeartFindingCreate extends BaseElement {
         hidden
         @change=${this._handleEvidenceFileChange}
       />
-      ${this._pasteError ? html`<p class="peart-field-error">${this._pasteError}</p>` : ""}
+      ${this._pasteError ? html`<p class="peart-field-error" role="alert">${this._pasteError}</p>` : ""}
     `;
   }
 }

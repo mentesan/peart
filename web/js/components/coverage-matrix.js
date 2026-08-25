@@ -438,7 +438,9 @@ export class PeartCoverageMatrix extends BaseElement {
           >
             ${this.t("coverageMatrix.createFindingButton")}
           </a>
-          ${rowError ? html`<span class="peart-field-error peart-coverage-row-error">${rowError}</span>` : ""}
+          ${rowError
+            ? html`<span class="peart-field-error peart-coverage-row-error" role="alert">${rowError}</span>`
+            : ""}
         </td>
       </tr>
     `;
