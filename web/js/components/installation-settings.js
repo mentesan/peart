@@ -211,9 +211,10 @@ export class PeartInstallationSettings extends BaseElement {
               ? html`<img class="installation-settings-preview" src="${api.coverImageURL()}?v=${this._coverBust}" alt="">`
               : ""}
             <input id="cover-image-upload" type="file" accept="image/*" hidden @change=${this._uploadCover}>
-            <label class="peart-button peart-button--secondary" for="cover-image-upload">
+            <button type="button" class="peart-button peart-button--secondary"
+              @click=${() => this.querySelector("#cover-image-upload")?.click()}>
               ${this.t("installationSettings.uploadButton")}
-            </label>
+            </button>
             ${s.has_cover_image
               ? html`
                   <button class="peart-button peart-button--secondary" type="button" @click=${this._removeCover}>
@@ -232,9 +233,10 @@ export class PeartInstallationSettings extends BaseElement {
               ? html`<img class="installation-settings-preview" src="${api.headerImageURL()}?v=${this._headerBust}" alt="">`
               : ""}
             <input id="header-image-upload" type="file" accept="image/*" hidden @change=${this._uploadHeader}>
-            <label class="peart-button peart-button--secondary" for="header-image-upload">
+            <button type="button" class="peart-button peart-button--secondary"
+              @click=${() => this.querySelector("#header-image-upload")?.click()}>
               ${this.t("installationSettings.uploadButton")}
-            </label>
+            </button>
             ${s.has_header_image
               ? html`
                   <button class="peart-button peart-button--secondary" type="button" @click=${this._removeHeader}>

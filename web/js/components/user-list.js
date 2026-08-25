@@ -468,7 +468,10 @@ export class PeartUserList extends BaseElement {
         id=${inputId} type="file" accept="image/*" hidden
         @change=${(/** @type {Event} */ e) => this._uploadAvatar(u.id, e)}
       >
-      <label class="peart-button peart-button--secondary" for=${inputId}>${this.t("userList.avatarUploadButton")}</label>
+      <button type="button" class="peart-button peart-button--secondary"
+        @click=${() => this.querySelector("#" + CSS.escape(inputId))?.click()}>
+        ${this.t("userList.avatarUploadButton")}
+      </button>
       ${u.has_avatar
         ? html`
             <button

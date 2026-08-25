@@ -72,10 +72,10 @@ func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-user-list table`, chromedp.ByQuery),
-		// The file input is hidden (a <label for> is what carries the visible button styling), so
-		// this waits on it existing rather than being visible -- the same reason library_test.go
-		// waits with WaitReady, not WaitVisible, for an <option>: a browser never gives some kinds
-		// of element a real box model to check visibility against.
+		// The file input stays hidden regardless of what triggers it (a real <button> now, task
+		// A11Y-FILE-TRIGGERS), so this waits on it existing rather than being visible -- the same
+		// reason library_test.go waits with WaitReady, not WaitVisible, for an <option>: a browser
+		// never gives some kinds of element a real box model to check visibility against.
 		chromedp.WaitReady(`peart-user-list input[type="file"]`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`peart-user-list input[type="file"]`, []string{avatarFile}, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-user-list img.peart-avatar-thumb`, chromedp.ByQuery),
@@ -83,8 +83,10 @@ func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (upload avatar): %v", err)
 	}
 
+	// The upload trigger is a <button> too now, sharing the same tbody cell as the remove button --
+	// :last-of-type is what still picks remove specifically, the second of the two.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`peart-user-list tbody button`, chromedp.ByQuery),
+		chromedp.Click(`peart-user-list tbody button:last-of-type`, chromedp.ByQuery),
 		chromedp.WaitNotPresent(`peart-user-list img.peart-avatar-thumb`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (remove avatar): %v", err)

@@ -171,9 +171,10 @@ export class PeartProfile extends BaseElement {
             >`
           : ""}
         <input id="profile-avatar-upload" type="file" accept="image/*" hidden @change=${this._uploadAvatar}>
-        <label class="peart-button peart-button--secondary" for="profile-avatar-upload">
+        <button type="button" class="peart-button peart-button--secondary"
+          @click=${() => this.querySelector("#profile-avatar-upload")?.click()}>
           ${this.t("profile.avatarUploadButton")}
-        </label>
+        </button>
         ${this._hasAvatar
           ? html`
               <button class="peart-button peart-button--secondary" type="button" @click=${this._removeAvatar}>

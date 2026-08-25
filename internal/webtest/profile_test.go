@@ -168,8 +168,11 @@ func TestUploadAndRemoveOwnAvatarFromProfileOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login and upload avatar): %v", err)
 	}
 
+	// The upload trigger is a <button> too now (task A11Y-FILE-TRIGGERS), sharing .profile-avatar
+	// with the remove button -- :last-of-type is what still picks remove specifically, the second
+	// of the two.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`.profile-avatar button`, chromedp.ByQuery),
+		chromedp.Click(`.profile-avatar button:last-of-type`, chromedp.ByQuery),
 		chromedp.WaitNotPresent(`.profile-avatar img.peart-avatar-thumb`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (remove avatar): %v", err)

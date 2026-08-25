@@ -354,9 +354,10 @@ export class PeartClientList extends BaseElement {
                   id="client-edit-logo-upload" type="file" accept="image/*" hidden
                   @change=${(/** @type {Event} */ e) => this._uploadLogo(e, c.id)}
                 >
-                <label class="peart-button peart-button--secondary" for="client-edit-logo-upload">
+                <button type="button" class="peart-button peart-button--secondary"
+                  @click=${() => this.querySelector("#client-edit-logo-upload")?.click()}>
                   ${this.t("installationSettings.uploadButton")}
-                </label>
+                </button>
                 ${c.has_logo
                   ? html`
                       <button
