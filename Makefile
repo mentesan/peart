@@ -68,6 +68,15 @@ test: ## Unit and integration tests
 		./internal/webtest/... ./internal/portaltest/...
 	@tail -n +2 coverage.browser.out >> coverage.out && rm -f coverage.browser.out
 
+.PHONY: test-short
+# Fast local loop for a busy developer machine: -short makes every browser test skip
+# itself (RequireChrome and the httpapi browser tests all honor testing.Short()), so this
+# runs only the unit and integration tests, still under -race for full data-race coverage,
+# and returns in seconds. The full browser suite is the CI gate's job (a dedicated runner
+# with low contention), not this loop's.
+test-short: ## Fast local loop: unit+integration under -race, browser tests skipped
+	$(GO) test -short -race ./...
+
 .PHONY: test-payloads
 test-payloads: ## Only the hostile content corpus, across every output context
 	$(GO) test -race -run 'TestPayload' ./...
