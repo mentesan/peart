@@ -65,6 +65,11 @@ async function fetchCatalog(locale) {
 
 async function load() {
   const locale = detectLocale();
+  // web/portal/*.html's own <html lang="pt-BR"> is static, but the browser's own languages can
+  // resolve to a different locale -- a screen reader pronouncing that content under the wrong lang
+  // profile is exactly what WCAG 3.1.1/3.1.2 name. detectLocale always returns a non-empty string
+  // (DEFAULT_LOCALE on any failure), so this never needs a guard.
+  document.documentElement.lang = locale;
   const en = await fetchCatalog(DEFAULT_LOCALE);
   const loc = locale === DEFAULT_LOCALE ? en : await fetchCatalog(locale);
 

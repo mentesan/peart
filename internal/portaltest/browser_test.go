@@ -354,6 +354,37 @@ func TestPortalInterfaceFollowsBrowserLanguageAndTimeZone(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestHTMLLangFollowsResolvedLocaleNotTheStaticShell is task A11Y-LANG's own required proof:
+// web/portal/index.html's own <html lang="pt-BR"> is static, but web/portal/js/i18n.js's own load()
+// now sets document.documentElement.lang to whatever locale it actually resolved (WCAG 3.1.1/3.1.2 --
+// a screen reader must not pronounce English content under a pt-BR language profile). Forcing the
+// browser's own accept-language to "en" -- the opposite of the shell's own static "pt-BR" -- and
+// finding the live attribute really is "en" afterward is what proves this is dynamic, not merely a
+// coincidental match with a static default that happened to agree.
+func TestHTMLLangFollowsResolvedLocaleNotTheStaticShell(t *testing.T) {
+	webtest.RequireChrome(t)
+	app := New(t)
+	ctx, watcher := newBrowserContext(t)
+	cookie := app.LoginCookie(t, app.Demo.TenantA.Email, app.Demo.TenantA.Password)
+
+	const chromeUA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+		"Chrome/128.0.0.0 Safari/537.36"
+	var htmlLang string
+	if err := chromedp.Run(ctx,
+		emulation.SetUserAgentOverride(chromeUA).WithAcceptLanguage("en"),
+		LoginAs(app.BaseURL(), cookie),
+		chromedp.Navigate(app.BaseURL()+"/"),
+		chromedp.WaitVisible(`.app-header-identity`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.documentElement.lang`, &htmlLang),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if htmlLang != "en" {
+		t.Errorf("document.documentElement.lang = %q, want %q (the resolved locale, not the static shell)", htmlLang, "en")
+	}
+	watcher.Assert(t)
+}
+
 func TestEngagementDetailNotFoundForOtherTenant(t *testing.T) {
 	webtest.RequireChrome(t)
 	app := New(t)
