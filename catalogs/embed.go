@@ -21,3 +21,14 @@ import "embed"
 
 //go:embed *.yaml
 var FS embed.FS
+
+// TechniquesFS embeds this project's technique catalogue files (schema: peart.techniques/v1,
+// docs/framework-format.md's own sibling format for testing techniques rather than framework
+// checklists), one sibling file per locale under techniques/ -- catalogs/techniques/*.yaml. They
+// live in their own subdirectory specifically so FS's own "*.yaml" pattern above, which is not
+// recursive, never captures them: FS is scoped to framework catalogues alone, and a technique file
+// parses against a different schema and a different Go type (internal/techniques.File, not
+// internal/framework.Catalogue), so the two embeds -- and the two directories -- have to stay apart.
+//
+//go:embed techniques/*.yaml
+var TechniquesFS embed.FS

@@ -1,0 +1,924 @@
+schema: peart.techniques/v1
+family: peart-techniques
+version: "1.0"
+locale: en
+name: PEART Application Pentest Techniques
+source:
+    license: Apache-2.0
+    attribution: >-
+        Original technique content authored for PEART, under the project license.
+        Mapping codes and any verbatim mapping titles reference OWASP WSTG 4.2 and
+        OWASP ASVS 5.0.0 (CC-BY-SA-4.0) and MITRE CWE, each under its own license.
+    updated: "2026-08-26"
+techniques:
+  - id: TECH-CONF-001
+    title: Security Configuration and Transport Controls Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether transport security, HTTP security headers, and cookie attributes provide protection appropriate to the application's exposure and authentication model.
+    requirements:
+      - Authorized application endpoints
+      - Browser or HTTP client capable of inspecting TLS, headers, and cookies
+      - Knowledge of which cookies carry authentication or sensitive state
+    procedure:
+      - Connect using HTTPS and record the negotiated TLS version, certificate chain, hostname validation, and supported redirect behavior.
+      - Attempt plain HTTP access and verify redirection before sensitive content or cookies are transmitted.
+      - Inspect Strict-Transport-Security and determine whether its scope and lifetime cover the intended hosts.
+      - Inspect Content-Security-Policy, X-Content-Type-Options, frame protection, Referrer-Policy, and other headers relevant to the application.
+      - Inspect every security-sensitive cookie for Secure, HttpOnly, SameSite, Path, Domain, and expiration attributes.
+      - Compare controls across normal pages, authentication flows, error responses, API endpoints, and alternate hosts.
+      - Stop when a missing or ineffective control with a concrete security consequence is demonstrated.
+    secure_behavior: The target enforces modern TLS and HTTPS, sends coherent security headers, and applies restrictive cookie attributes and scope according to each cookie's purpose.
+    evidence:
+      - TLS and certificate observations
+      - HTTP-to-HTTPS request and response
+      - Representative response headers
+      - Set-Cookie headers with sensitive values redacted
+      - Affected hosts, routes, and security consequence
+    safety: Use passive inspection and a small number of controlled requests; do not perform high-volume cipher enumeration or downgrade testing that may affect service availability.
+    remediation: Enforce HTTPS and supported TLS versions, deploy HSTS deliberately, configure context-appropriate security headers, and apply Secure, HttpOnly, SameSite, narrow Path and Domain attributes to sensitive cookies.
+    references:
+      - { title: "HTTP Headers Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html" }
+      - { title: "Transport Layer Security Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html" }
+      - { title: "HTTP Strict Transport Security", publisher: "IETF", type: "rfc", url: "https://www.rfc-editor.org/rfc/rfc6797" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-CONF-07", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-CONF-14", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-SESS-02", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-CRYP-01", version: "4.2" }
+      - { framework: ASVS, id: "V3.3.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V3.4.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V12.1.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-319", title: "Cleartext Transmission of Sensitive Information" }
+      - { framework: CWE, id: "CWE-614", title: "Sensitive Cookie in HTTPS Session Without 'Secure' Attribute" }
+      - { framework: CWE, id: "CWE-1004", title: "Sensitive Cookie Without 'HttpOnly' Flag" }
+      - { framework: CWE, id: "CWE-693", title: "Protection Mechanism Failure" }
+
+  - id: TECH-CONF-002
+    title: CORS Policy Validation Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether the Cross-Origin Resource Sharing policy allows an untrusted origin to read sensitive responses or perform credentialed browser interactions.
+    requirements:
+      - Browser-accessible endpoint returning potentially sensitive data
+      - Controlled external origin
+      - Authenticated test account where credentialed CORS is in scope
+      - Browser and intercepting proxy
+    procedure:
+      - Capture a baseline request without an Origin header and record the response.
+      - Repeat the request with a controlled untrusted Origin value.
+      - Test exact origins, subdomains, suffixes, prefixes, null origin, mixed schemes, and alternate ports as relevant.
+      - Inspect Access-Control-Allow-Origin, Access-Control-Allow-Credentials, Access-Control-Allow-Methods, Access-Control-Allow-Headers, and Vary headers.
+      - Test preflight and non-preflight requests separately.
+      - Use a controlled browser page to confirm whether JavaScript at the untrusted origin can read the response.
+      - Stop when unauthorized cross-origin response access or an exploitable trust relationship is demonstrated.
+    secure_behavior: The server allows only explicitly trusted origins, validates the complete origin tuple, handles credentialed requests narrowly, and prevents untrusted browser origins from reading protected responses.
+    evidence:
+      - Requests containing each tested Origin
+      - CORS response headers
+      - Browser proof showing whether the response was readable
+      - Authentication mode and affected endpoint
+    safety: Use only a controlled origin and test account; do not host proofs on third-party infrastructure or expose credentials, tokens, or sensitive response data.
+    remediation: Use an exact allowlist of trusted origins, avoid reflecting arbitrary origins, do not combine wildcard trust with credentials, validate scheme and port, and return appropriate Vary headers.
+    references:
+      - { title: "Cross-Origin Resource Sharing", publisher: "WHATWG", type: "standard", url: "https://fetch.spec.whatwg.org/#http-cors-protocol" }
+      - { title: "HTML5 Security Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-CLNT-07", version: "4.2" }
+      - { framework: ASVS, id: "V3.4.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V3.5.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-346", title: "Origin Validation Error" }
+      - { framework: CWE, id: "CWE-942", title: "Permissive Cross-domain Policy with Untrusted Domains" }
+
+  - id: TECH-INFO-001
+    title: Application Information Disclosure Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether responses, errors, metadata, or operational endpoints disclose secrets or internal information that materially assists an attacker.
+    requirements:
+      - Authorized application endpoints
+      - Browser, HTTP client, or intercepting proxy
+      - Inventory of known health, diagnostics, documentation, and error paths where available
+    procedure:
+      - Record normal responses and identify unnecessary internal metadata, versions, identifiers, or sensitive fields.
+      - Submit malformed but low-impact input to representative routes and observe error handling.
+      - Check common application-specific health, diagnostics, documentation, metrics, trace, and debug endpoints.
+      - Inspect response headers, redirects, source maps, comments, API schemas, GraphQL errors, and downloadable client resources.
+      - Search returned content for credentials, tokens, keys, connection strings, internal hosts, filesystem paths, stack traces, and personal data.
+      - Confirm whether disclosed information is current, sensitive, and accessible to the tested identity.
+      - Stop when a concrete sensitive disclosure or meaningful attack-enabling detail is demonstrated.
+    secure_behavior: Responses expose only information required by the client, errors are generic externally and detailed only in protected logs, and operational endpoints require appropriate authentication and network restrictions.
+    evidence:
+      - Sanitized request and response
+      - Exact disclosed field or metadata with secrets redacted
+      - Authentication state and affected endpoint
+      - Explanation of the disclosure's practical security value
+    safety: Do not submit payloads intended to crash the application, avoid collecting unnecessary personal data, and immediately redact any live secret captured during testing.
+    remediation: Disable production debug features, protect operational endpoints, implement centralized error handling, minimize response fields and headers, remove secrets from client-visible artifacts, and rotate any exposed credential.
+    references:
+      - { title: "Error Handling Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html" }
+      - { title: "Secrets Management Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-INFO-05", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-ERRH-01", version: "4.2" }
+      - { framework: ASVS, id: "V13.4.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V13.4.6", version: "5.0.0" }
+      - { framework: ASVS, id: "V16.5.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-200", title: "Exposure of Sensitive Information to an Unauthorized Actor" }
+      - { framework: CWE, id: "CWE-209", title: "Generation of Error Message Containing Sensitive Information" }
+
+  - id: TECH-AUTHN-001
+    title: Authentication Enumeration and Rate-Limit Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether authentication and recovery interfaces disclose valid identities or permit repeated attempts without effective resistance.
+    requirements:
+      - At least one known valid test account
+      - One syntactically valid but nonexistent identity
+      - Permission to perform controlled repeated authentication attempts
+      - Intercepting proxy or HTTP client
+    procedure:
+      - Record baseline responses for valid and invalid identities using identical credentials.
+      - Compare status codes, response bodies, headers, redirects, timing, and secondary effects.
+      - Repeat the comparison across login, password reset, registration, MFA, and account recovery interfaces.
+      - Perform a small authorized sequence of failed attempts against a test identity.
+      - Verify whether controls apply consistently across source addresses, sessions, endpoints, and API operations.
+      - Stop when enumeration or ineffective attempt restriction is demonstrated.
+    secure_behavior: Responses do not reliably disclose whether an identity exists, and repeated attempts trigger proportionate controls without enabling denial of service against the account.
+    evidence:
+      - Sanitized requests and responses for valid and invalid identities
+      - Timing measurements from repeated comparable samples
+      - Attempt count and observed restriction behavior
+      - Endpoint, identity type, and test conditions
+    safety: Use only designated test accounts, keep attempt volume within the rules of engagement, and avoid triggering account lockout or notification floods without explicit authorization.
+    remediation: Normalize authentication responses and processing paths, implement risk-based throttling, monitor distributed attempts, and design lockout controls that cannot be abused for denial of service.
+    references:
+      - { title: "Authentication Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-IDNT-04", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-ATHN-03", version: "4.2" }
+      - { framework: ASVS, id: "V2.4.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-204", title: "Observable Response Discrepancy" }
+      - { framework: CWE, id: "CWE-307", title: "Improper Restriction of Excessive Authentication Attempts" }
+
+  - id: TECH-AUTHN-002
+    title: Password Policy and Lockout Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether password controls permit weak or compromised credentials and whether lockout behavior fails to resist guessing or can be abused against users.
+    requirements:
+      - Designated test accounts
+      - Access to password creation and change functions
+      - Authorization for a limited number of failed authentication attempts
+      - HTTP client or intercepting proxy
+    procedure:
+      - Record the documented and enforced minimum and maximum password requirements.
+      - Attempt to set short, common, context-derived, repetitive, and previously used passwords on a test account.
+      - Verify whether long passwords and password-manager-generated values are accepted without silent truncation.
+      - Test password change behavior for current-password verification and reuse restrictions.
+      - Perform a bounded sequence of incorrect attempts and record throttling, delays, challenges, notifications, and lockout behavior.
+      - Verify whether restrictions are consistent across login endpoints and whether a third party can trivially lock the account.
+      - Stop when acceptance of materially weak credentials or ineffective or abusable lockout behavior is demonstrated.
+    secure_behavior: The application supports long passwords, rejects known weak or compromised values, avoids arbitrary composition rules, verifies sensitive password changes, and applies resilient throttling without enabling trivial account denial of service.
+    evidence:
+      - Password policy observations without recording live passwords
+      - Sanitized password creation or change responses
+      - Failed-attempt count and timing
+      - Lockout, delay, challenge, and recovery behavior
+    safety: Use only designated accounts, never record plaintext passwords, bound failed attempts conservatively, and coordinate any test that may lock accounts or trigger security notifications.
+    remediation: Follow modern password guidance, screen against compromised and context-specific passwords, permit password managers and long values, store passwords using an approved adaptive hash, and use risk-based throttling instead of easily abused hard lockouts.
+    references:
+      - { title: "Authentication Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html" }
+      - { title: "Digital Identity Guidelines: Authentication and Authenticator Management", publisher: "NIST", type: "standard", url: "https://pages.nist.gov/800-63-4/sp800-63b.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-ATHN-07", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-ATHN-03", version: "4.2" }
+      - { framework: ASVS, id: "V6.2.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V6.2.4", version: "5.0.0" }
+      - { framework: ASVS, id: "V2.4.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-521", title: "Weak Password Requirements" }
+      - { framework: CWE, id: "CWE-307", title: "Improper Restriction of Excessive Authentication Attempts" }
+
+  - id: TECH-AUTHN-003
+    title: Multi-Factor Authentication Bypass Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether multi-factor authentication can be skipped, replayed, downgraded, reset, or bypassed through alternate authentication and recovery paths.
+    requirements:
+      - Designated MFA-enabled test account
+      - Access to the configured second factor
+      - Intercepting proxy or HTTP client
+      - Permission for controlled failed MFA attempts
+    procedure:
+      - Complete the normal password and MFA flow and record each state transition.
+      - Attempt to access post-authentication resources after completing only the first factor.
+      - Replay, omit, reorder, or modify MFA requests, state values, transaction identifiers, and remembered-device tokens.
+      - Test bounded reuse and guessing resistance for one-time codes.
+      - Verify binding of the challenge to the identity, session, transaction, and intended action.
+      - Examine recovery, factor replacement, trusted-device, backup-code, API, and alternate login paths for weaker enforcement.
+      - Verify whether high-risk actions require appropriate reauthentication.
+      - Stop when access or a protected action without the required valid factor is demonstrated.
+    secure_behavior: MFA is enforced by server-side authentication state across all relevant paths, challenges are short-lived and bound to the correct context, attempts are restricted, and recovery is not weaker than normal authentication.
+    evidence:
+      - Sanitized authentication flow requests and responses
+      - Session state before and after the attempted bypass
+      - Challenge reuse, binding, and attempt-restriction observations
+      - Alternate path or recovery mechanism involved
+    safety: Use only test identities and factors, limit code attempts, avoid locking or deregistering real authenticators, and do not intercept messages belonging to other users.
+    remediation: Centralize MFA state enforcement, bind challenges to the user, session and transaction, expire and invalidate codes after use, protect recovery and factor changes, and apply MFA consistently to every authentication channel.
+    references:
+      - { title: "Multifactor Authentication Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html" }
+      - { title: "Digital Identity Guidelines: Authentication and Authenticator Management", publisher: "NIST", type: "standard", url: "https://pages.nist.gov/800-63-4/sp800-63b.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-ATHN-11", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-ATHN-04", version: "4.2" }
+      - { framework: ASVS, id: "V6.5.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V6.5.5", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-287", title: "Improper Authentication" }
+      - { framework: CWE, id: "CWE-308", title: "Use of Single-factor Authentication" }
+
+  - id: TECH-AUTHN-004
+    title: Password Reset and Recovery Token Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether account recovery tokens or workflows can be predicted, leaked, reused, redirected, or abused to reset another user's credentials.
+    requirements:
+      - Designated test accounts with controlled email addresses or recovery channels
+      - Access to generated recovery messages
+      - Intercepting proxy or HTTP client
+    procedure:
+      - Request recovery for valid and invalid identities and compare responses and secondary effects.
+      - Inspect the token format, length, entropy indicators, delivery channel, and placement in URLs or responses.
+      - Request multiple tokens and determine whether prior tokens are invalidated.
+      - Test token reuse, expiration, identity binding, session binding where intended, and behavior after password change.
+      - Modify account identifiers, return URLs, Host-related inputs, and recovery-flow state values one at a time.
+      - Verify whether sensitive tokens leak through redirects, Referer headers, analytics, logs exposed to the client, or third-party resources.
+      - Test whether recovery changes the intended account and invalidates existing sessions according to policy.
+      - Stop when unauthorized reset, reusable token behavior, or security-relevant token disclosure is demonstrated.
+    secure_behavior: Recovery responses resist enumeration, tokens are unpredictable, single-use, short-lived and account-bound, delivery destinations are trusted, and successful recovery invalidates tokens and affected sessions.
+    evidence:
+      - Sanitized recovery requests and responses
+      - Redacted token characteristics and lifecycle observations
+      - Recovery messages with personal information removed
+      - Account, session, expiration, and invalidation results
+    safety: Use only controlled accounts and delivery channels, redact all tokens, avoid password changes that disrupt shared testing, and invalidate generated recovery artifacts after testing.
+    remediation: Generate cryptographically random single-use tokens, store them securely, bind them to the intended account and purpose, enforce short expiration, protect URL construction, prevent leakage, and invalidate tokens and relevant sessions after use.
+    references:
+      - { title: "Forgot Password Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-ATHN-09", version: "4.2" }
+      - { framework: ASVS, id: "V6.4.3", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-640", title: "Weak Password Recovery Mechanism for Forgotten Password" }
+
+  - id: TECH-AUTHN-005
+    title: JWT and Bearer Token Handling Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether bearer tokens are securely created, validated, scoped, expired, and invalidated without trusting attacker-controlled token attributes.
+    requirements:
+      - Designated authenticated test accounts
+      - One or more valid test tokens
+      - HTTP client capable of decoding and modifying token components
+      - Public issuer metadata or keys where legitimately exposed
+    procedure:
+      - Record token type, transport location, issuer, audience, subject, scopes, timestamps, identifier, and signing algorithm.
+      - Verify that the token is accepted only by its intended service, operation, tenant, and environment.
+      - Modify header and payload claims without a valid signature and confirm rejection.
+      - Test algorithm handling, key selection parameters, malformed signatures, and unsigned-token behavior without using external keys.
+      - Test expiration, not-before, issued-at, replay, refresh, revocation, logout, and credential-change behavior.
+      - Compare authorization decisions after modifying role, scope, subject, audience, issuer, and tenant claims.
+      - Check whether tokens appear in URLs, logs returned to clients, browser storage, referrers, or error messages.
+      - Stop when invalid token acceptance, unintended scope, replay, or security-relevant token exposure is demonstrated.
+    secure_behavior: Tokens use approved algorithms and trusted keys, all required claims are validated, scopes and audiences are narrow, lifetimes are bounded, refresh and revocation are enforced, and tokens are not exposed through unsafe channels.
+    evidence:
+      - Redacted token header and claim metadata
+      - Sanitized baseline and modified requests
+      - Validation results for signature, claims, expiration, scope, and revocation
+      - Issuer, audience, service, and identity context
+    safety: Treat tokens as credentials, redact signatures and sensitive claims, never submit test tokens to third-party services, and avoid key-confusion tests involving infrastructure outside the authorized environment.
+    remediation: Use maintained token libraries with explicit algorithm and key configuration, validate issuer, audience, time and authorization claims, use short lifetimes and protected refresh tokens, support revocation where required, and prevent token leakage.
+    references:
+      - { title: "JSON Web Token Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html" }
+      - { title: "JSON Web Token Best Current Practices", publisher: "IETF", type: "rfc", url: "https://www.rfc-editor.org/rfc/rfc8725" }
+      - { title: "JSON Web Token", publisher: "IETF", type: "rfc", url: "https://www.rfc-editor.org/rfc/rfc7519" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-SESS-10", version: "4.2" }
+      - { framework: ASVS, id: "V9.1.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V9.1.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V9.2.3", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-347", title: "Improper Verification of Cryptographic Signature" }
+
+  - id: TECH-SESS-001
+    title: Session Fixation and Rotation Testing
+    applies_to: [web, rest_api]
+    objective: Determine whether an attacker-controlled or pre-authentication session identifier remains valid after authentication or privilege elevation.
+    requirements:
+      - Designated test account
+      - Two isolated browser sessions or HTTP clients
+      - Ability to observe session identifiers
+    procedure:
+      - Start an unauthenticated session and record its session identifier.
+      - Authenticate using the same session and determine whether the identifier is replaced.
+      - If supported, attempt to set or preserve a chosen session identifier before authentication.
+      - Test session rotation after login, MFA completion, password change, role change, and privilege elevation.
+      - Attempt to reuse the pre-authentication identifier from a separate client.
+      - Verify that previously issued identifiers are invalidated after rotation.
+    secure_behavior: Authentication and privilege changes issue a new unpredictable session identifier and invalidate the prior identifier.
+    evidence:
+      - Sanitized session identifiers or cryptographic hashes of them
+      - Requests and responses before and after authentication
+      - Rotation and invalidation results
+      - Tested authentication and privilege transition
+    safety: Protect all captured session material, use only test accounts, and invalidate active test sessions after completion.
+    remediation: Regenerate the server-side session identifier after authentication and privilege changes, invalidate the previous session, and never accept client-selected session identifiers.
+    references:
+      - { title: "Session Management Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-SESS-03", version: "4.2" }
+      - { framework: ASVS, id: "V7.2.4", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-384", title: "Session Fixation" }
+
+  - id: TECH-SESS-002
+    title: Session Logout and Timeout Testing
+    applies_to: [web, rest_api]
+    objective: Determine whether sessions remain usable after logout, inactivity timeout, absolute timeout, credential changes, or other events that should terminate them.
+    requirements:
+      - Designated test account
+      - Two isolated browser sessions or HTTP clients
+      - Ability to preserve and replay session credentials
+      - Known timeout policy where available
+    procedure:
+      - Authenticate and record the issued session credential in redacted or hashed form.
+      - Log out normally and replay the prior credential against an authenticated endpoint.
+      - Test logout from multiple active sessions and determine which sessions are invalidated.
+      - Leave a test session idle beyond the configured threshold and replay it.
+      - Keep a session intermittently active until the absolute lifetime is reached and replay it.
+      - Change the password, recover the account, disable the account, or change privileges where authorized and test prior sessions.
+      - Compare server-side invalidation with client-side cookie or token removal.
+      - Stop when a session remains usable after an event that should invalidate it is demonstrated.
+    secure_behavior: Logout and security-relevant account events invalidate affected server-side sessions, idle and absolute timeouts are enforced independently, and client-side deletion is not treated as sufficient invalidation.
+    evidence:
+      - Sanitized session establishment and logout requests
+      - Replay request and response after each termination event
+      - Timing information for idle and absolute timeout tests
+      - Account event and affected session scope
+    safety: Protect all session credentials, coordinate long-running timeout tests, use only designated accounts, and terminate remaining test sessions when testing is complete.
+    remediation: Maintain authoritative server-side session state, invalidate sessions on logout and relevant account events, enforce both idle and absolute lifetimes, and provide users with visibility and control over active sessions.
+    references:
+      - { title: "Session Management Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-SESS-06", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-SESS-07", version: "4.2" }
+      - { framework: ASVS, id: "V7.3.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V7.3.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V7.4.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-613", title: "Insufficient Session Expiration" }
+
+  - id: TECH-CSRF-001
+    title: Cross-Site Request Forgery Testing
+    applies_to: [web]
+    objective: Determine whether a third-party origin can cause an authenticated browser to perform a sensitive action without the user's explicit intent.
+    requirements:
+      - Authenticated test account
+      - Identified state-changing operation
+      - Controlled external origin or local proof page
+      - Browser and intercepting proxy
+    procedure:
+      - Capture a valid state-changing request from the authenticated browser.
+      - Identify cookie-based credentials and existing anti-CSRF controls.
+      - Remove, alter, omit, or reuse anti-CSRF tokens and compare server behavior.
+      - Determine whether the request can be represented by a browser-generated cross-origin form or simple request.
+      - Test Origin, Referer, SameSite cookie, content-type, and custom-header enforcement as applicable.
+      - Build a minimal non-destructive cross-origin proof against a synthetic record.
+      - Stop once unintended authenticated action is demonstrated.
+    secure_behavior: Sensitive operations require an unpredictable request-bound anti-CSRF control or an equivalent robust origin-bound mechanism, and unsafe cross-origin requests are rejected.
+    evidence:
+      - Valid baseline state-changing request
+      - Cross-origin proof request
+      - State before and after the test
+      - Cookie attributes and token or origin validation behavior
+    safety: Use reversible actions and synthetic records, do not target other users, and avoid operations involving credentials, payments, deletion, or external notifications unless specifically authorized.
+    remediation: Use framework-provided anti-CSRF protection, validate tokens and request origin, apply appropriate SameSite cookie attributes, and avoid state changes through safe HTTP methods.
+    references:
+      - { title: "Cross-Site Request Forgery Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-SESS-05", version: "4.2" }
+      - { framework: ASVS, id: "V3.3.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V3.5.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-352", title: "Cross-Site Request Forgery" }
+
+  - id: TECH-AUTHZ-001
+    title: Horizontal Object Authorization Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether one authenticated identity can read, modify, or delete an object owned by another identity or tenant.
+    requirements:
+      - Two test identities with equivalent roles but separate ownership scopes
+      - At least one synthetic object owned by each identity
+      - Intercepting proxy or HTTP client
+    procedure:
+      - Authenticate as the first identity and capture a valid request involving its synthetic object.
+      - Identify object references in paths, parameters, headers, cookies, request bodies, GraphQL variables, or encoded values.
+      - Authenticate as the second identity and repeat the request using the first identity's object reference.
+      - Test read, update, delete, export, attachment, and subordinate-resource operations where applicable.
+      - Change one authorization-relevant element at a time and compare the resulting behavior.
+      - Stop after sufficient unauthorized access or effect has been demonstrated.
+    secure_behavior: The server validates ownership or tenant scope for every operation and denies access without exposing the protected object.
+    evidence:
+      - Sanitized baseline request from the object owner
+      - Sanitized cross-identity request and response
+      - Test identities, roles, tenants, and synthetic object identifiers
+      - Unauthorized data or state change demonstrated
+    safety: Use synthetic objects, avoid bulk identifier enumeration, and do not access or modify real customer data.
+    remediation: Enforce server-side object authorization on every operation using the authenticated identity and trusted tenant context rather than client-supplied ownership attributes.
+    references:
+      - { title: "Authorization Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html" }
+      - { title: "API1:2023 Broken Object Level Authorization", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-ATHZ-04", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-APIT-02", version: "4.2" }
+      - { framework: ASVS, id: "V8.2.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V8.3.3", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-639", title: "Authorization Bypass Through User-Controlled Key" }
+
+  - id: TECH-AUTHZ-002
+    title: Vertical Function Authorization Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether a lower-privileged identity can invoke functions or operations reserved for a higher-privileged role.
+    requirements:
+      - Test identities representing at least two privilege levels
+      - Inventory of privileged functions or API operations
+      - Intercepting proxy or HTTP client
+    procedure:
+      - Authenticate as a privileged identity and capture representative administrative requests.
+      - Repeat each request using the lower-privileged identity without changing the requested function.
+      - Test direct navigation, alternate HTTP methods, API versions, GraphQL mutations, and hidden interface operations.
+      - Remove or modify client-controlled role, tenant, or privilege attributes.
+      - Verify authorization independently for read and state-changing operations.
+      - Stop after sufficient unauthorized function access has been demonstrated.
+    secure_behavior: Every privileged function performs server-side authorization and rejects identities lacking the required permission regardless of client-side visibility.
+    evidence:
+      - Privileged baseline request
+      - Lower-privileged request and response
+      - Roles and permissions assigned to each test identity
+      - Unauthorized action or protected data observed
+    safety: Use reversible administrative actions or synthetic resources and avoid changing production-wide configuration without explicit authorization.
+    remediation: Apply deny-by-default function authorization at the server, centralize policy enforcement, and test permissions independently of route visibility and client-supplied claims.
+    references:
+      - { title: "Authorization Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html" }
+      - { title: "API5:2023 Broken Function Level Authorization", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-ATHZ-03", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-APIT-04", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-ATHZ-02", version: "4.2" }
+      - { framework: ASVS, id: "V8.2.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V8.3.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-862", title: "Missing Authorization" }
+
+  - id: TECH-API-001
+    title: Mass Assignment Testing
+    applies_to: [rest_api, graphql]
+    objective: Determine whether clients can set protected object properties that should be controlled exclusively by the server.
+    requirements:
+      - Test identity with limited privileges
+      - Create or update operation for a synthetic resource
+      - Knowledge of expected writable and protected properties
+      - HTTP or GraphQL client
+    procedure:
+      - Capture a valid create or update request for a synthetic resource.
+      - Identify additional properties from responses, schemas, documentation, client code, or related operations.
+      - Add one protected or unexpected property at a time to the request.
+      - Test nested objects, arrays, aliases, alternate field names, and partial-update operations where applicable.
+      - Retrieve the resource or exercise the affected behavior to determine whether the property was persisted.
+      - Repeat with role, ownership, tenant, status, pricing, approval, and security-sensitive fields as authorized.
+    secure_behavior: The server accepts only explicitly permitted writable properties and derives protected values from trusted server-side context.
+    evidence:
+      - Baseline create or update request
+      - Modified request containing the protected property
+      - Retrieved resource or behavior showing whether the value persisted
+      - Identity, role, and synthetic resource used
+    safety: Modify only synthetic resources, change one property at a time, and avoid values that trigger billing, external workflows, notifications, or irreversible state transitions.
+    remediation: Use explicit input models and property allowlists, reject unknown fields where appropriate, and assign ownership, tenant, privilege, and workflow state exclusively on the server.
+    references:
+      - { title: "REST Security Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html" }
+      - { title: "API3:2023 Broken Object Property Level Authorization", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-INPV-20", version: "4.2" }
+      - { framework: ASVS, id: "V8.2.3", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-915", title: "Improperly Controlled Modification of Dynamically-Determined Object Attributes" }
+
+  - id: TECH-GRAPHQL-001
+    title: GraphQL Field Authorization Testing
+    applies_to: [graphql]
+    objective: Determine whether authorization is enforced consistently for GraphQL operations, object fields, nested relationships, and resolver paths.
+    requirements:
+      - GraphQL endpoint
+      - Test identities with different roles or ownership scopes
+      - Known queries or authorized schema information
+      - GraphQL-capable HTTP client
+    procedure:
+      - Capture valid queries and mutations for each test identity.
+      - Compare accessible operations, object types, fields, arguments, and nested relationships.
+      - Request sensitive fields directly and through alternate nested resolver paths.
+      - Test aliases, fragments, batches, variables, and operation names for authorization inconsistencies.
+      - Repeat object access using identifiers belonging to another identity or tenant.
+      - Verify authorization separately for queries, mutations, subscriptions, and field resolvers where supported.
+      - Stop after the minimum unauthorized field, object, or operation access is demonstrated.
+    secure_behavior: Authorization is enforced at operation, object, and field level for every resolver path, independent of client query structure.
+    evidence:
+      - Sanitized GraphQL query or mutation and variables
+      - Response containing or denying the tested field or object
+      - Identities, roles, tenants, and synthetic objects used
+      - Alternate resolver path or query structure involved
+    safety: Use synthetic objects, avoid deeply nested or highly aliased queries, and do not perform resource-exhaustion testing without explicit authorization.
+    remediation: Enforce authorization within resolver and service layers, apply field-level policies to sensitive data, scope data loaders by identity and tenant, and test every alternate resolver path.
+    references:
+      - { title: "GraphQL Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/GraphQL_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-APIT-99", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-APIT-04", version: "4.2" }
+      - { framework: ASVS, id: "V8.2.3", version: "5.0.0" }
+      - { framework: ASVS, id: "V8.3.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-862", title: "Missing Authorization" }
+
+  - id: TECH-INPV-001
+    title: SQL Injection Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether untrusted input can alter the structure or behavior of a server-side SQL statement.
+    requirements:
+      - Identified input points that may reach persistent storage or query functions
+      - Intercepting proxy or HTTP client
+      - Permission for controlled injection testing
+    procedure:
+      - Capture a valid baseline request and response for the selected input.
+      - Introduce syntax-sensitive characters one input at a time and observe errors or behavioral differences.
+      - Test boolean conditions using paired true and false expressions.
+      - Where appropriate, test controlled time-based conditions with minimal delay.
+      - Compare query parameters, path values, headers, cookies, JSON fields, GraphQL arguments, sorting, and filtering inputs.
+      - Stop after database query influence is demonstrated without extracting unnecessary data.
+    secure_behavior: Input is handled as data through parameterized queries or equivalent safe APIs, producing no query-structure changes, database errors, or condition-dependent anomalies.
+    evidence:
+      - Baseline request and response
+      - Paired test requests demonstrating controlled behavioral differences
+      - Relevant response status, body, error, or timing measurements
+      - Affected input and execution context
+    safety: Avoid destructive statements, data modification, large result sets, prolonged delays, out-of-band callbacks, or data extraction beyond the minimum proof.
+    remediation: Use parameterized queries or prepared statements, restrict dynamic query construction, validate structural parameters through allowlists, and apply least privilege to database accounts.
+    references:
+      - { title: "SQL Injection Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-INPV-05", version: "4.2" }
+      - { framework: ASVS, id: "V1.2.4", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-89", title: "Improper Neutralization of Special Elements used in an SQL Command" }
+
+  - id: TECH-INPV-002
+    title: Cross-Site Scripting Context Testing
+    applies_to: [web]
+    objective: Determine whether attacker-controlled input reaches an executable browser context without context-appropriate output encoding or sanitization.
+    requirements:
+      - Identified reflected, stored, or DOM-based input path
+      - Browser developer tools
+      - Intercepting proxy
+      - Non-destructive proof marker
+    procedure:
+      - Submit a unique inert marker and locate it in the rendered response and browser DOM.
+      - Identify the exact HTML, attribute, JavaScript, CSS, or URL context.
+      - Test whether context-relevant delimiter characters are encoded or removed.
+      - Build the smallest non-destructive proof suitable for the identified context.
+      - Test relevant transformations performed by the server and client-side JavaScript.
+      - For stored input, verify rendering only in designated test records and identities.
+      - Stop after controlled script execution or equivalent executable-context control is demonstrated.
+    secure_behavior: Untrusted data is contextually encoded or safely sanitized and cannot escape into an executable browser context.
+    evidence:
+      - Input request containing the unique marker
+      - Response or DOM location showing the injection context
+      - Minimal execution proof
+      - Browser, route, affected parameter, and relevant security headers
+    safety: Use harmless proof code, avoid credential access or data transmission, and prevent stored payloads from reaching users outside the test.
+    remediation: Apply context-specific output encoding, use safe DOM APIs, sanitize intentionally supported HTML, constrain dangerous sinks, and use Content Security Policy as defense in depth.
+    references:
+      - { title: "Cross Site Scripting Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-INPV-01", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-INPV-02", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-CLNT-01", version: "4.2" }
+      - { framework: ASVS, id: "V1.2.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V3.2.2", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-79", title: "Improper Neutralization of Input During Web Page Generation" }
+
+  - id: TECH-INPV-003
+    title: OS Command Injection Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether untrusted input can alter an operating-system command or introduce additional command execution on the server.
+    requirements:
+      - Identified input potentially reaching an operating-system process
+      - Intercepting proxy or HTTP client
+      - Permission for controlled non-destructive injection tests
+    procedure:
+      - Capture a valid baseline request and response for the selected input.
+      - Introduce shell metacharacters and malformed argument boundaries one variation at a time.
+      - Test paired conditions that produce harmless and distinguishable output or behavior.
+      - Where direct output is unavailable, test a minimal authorized time delay.
+      - Test relevant query, path, header, cookie, JSON, GraphQL, filename, and job parameters.
+      - Determine whether the issue affects command structure, executable selection, or argument injection.
+      - Stop when controlled command influence is demonstrated without accessing data or changing system state.
+    secure_behavior: The application does not construct operating-system commands from untrusted input and passes validated values through safe process APIs with fixed executables and arguments.
+    evidence:
+      - Baseline request and response
+      - Paired requests showing controlled behavioral differences
+      - Minimal output or timing proof
+      - Affected input and suspected execution context
+    safety: Use harmless commands or short delays, avoid shells that create persistent state, and do not read files, open reverse connections, modify data, or enumerate the host.
+    remediation: Remove shell invocation where possible, use safe process APIs with fixed argument arrays, strictly allowlist values, separate executable selection from input, and run the process with least privilege.
+    references:
+      - { title: "OS Command Injection Defense Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/OS_Command_Injection_Defense_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-INPV-12", version: "4.2" }
+      - { framework: ASVS, id: "V1.2.5", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-78", title: "Improper Neutralization of Special Elements used in an OS Command" }
+
+  - id: TECH-INPV-004
+    title: Server-Side Template Injection Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether attacker-controlled input is evaluated as server-side template syntax rather than rendered only as data.
+    requirements:
+      - Input reflected in server-rendered output, notifications, documents, or generated content
+      - Intercepting proxy or HTTP client
+      - Permission for non-destructive template evaluation tests
+    procedure:
+      - Submit a unique inert marker and identify where it appears in generated output.
+      - Introduce simple template syntax candidates without invoking functions or accessing objects.
+      - Use paired arithmetic or string expressions to distinguish evaluation from reflection.
+      - Identify the likely template engine from syntax, errors, headers, dependencies, or application context.
+      - Confirm evaluation with the smallest engine-appropriate expression.
+      - Test alternate rendering paths such as previews, emails, exports, and asynchronous jobs where authorized.
+      - Stop when server-side expression evaluation is demonstrated.
+    secure_behavior: Untrusted values are passed to fixed templates strictly as data and cannot alter template source, expressions, object access, or engine configuration.
+    evidence:
+      - Baseline and test input
+      - Generated output showing evaluated versus literal content
+      - Relevant error or engine indicator
+      - Affected rendering path and execution timing
+    safety: Use arithmetic or string proofs only; do not access objects, files, environment variables, subprocesses, network resources, or secrets.
+    remediation: Keep templates static, pass untrusted content only as data, avoid user-controlled template compilation, enable sandboxing where supported, and isolate rendering processes.
+    references:
+      - { title: "Server-Side Template Injection", publisher: "MITRE", type: "article", url: "https://cwe.mitre.org/data/definitions/1336.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-INPV-18", version: "4.2" }
+      - { framework: ASVS, id: "V1.3.7", version: "5.0.0" }
+      - { framework: ASVS, id: "V1.3.5", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-1336", title: "Improper Neutralization of Special Elements Used in a Template Engine" }
+
+  - id: TECH-INPV-005
+    title: Path Traversal and Local File Inclusion Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether an input controlling a filename or path can escape its intended directory or include an unauthorized local resource.
+    requirements:
+      - Identified filename, path, template, locale, export, download, or resource parameter
+      - A known harmless test file or predictable application-owned resource
+      - Intercepting proxy or HTTP client
+    procedure:
+      - Capture a valid baseline request for an authorized file or resource.
+      - Identify path normalization, encoding, prefixing, suffixing, and extension behavior.
+      - Introduce parent-directory and absolute-path variations one at a time.
+      - Test relevant encoded separators, repeated decoding, mixed separators, and normalization variants.
+      - Determine whether fixed prefixes or suffixes can be bypassed without accessing sensitive system files.
+      - For inclusion behavior, use only a harmless application-owned test resource.
+      - Stop when access outside the intended directory or unauthorized local inclusion is demonstrated.
+    secure_behavior: The server maps client choices to authorized resources, canonicalizes paths before validation, confines access to an intended root, and prevents local content from being interpreted as executable code.
+    evidence:
+      - Valid baseline file request
+      - Traversal or inclusion request
+      - Response proving access to the harmless unauthorized resource
+      - Normalization, encoding, and affected parameter details
+    safety: Use a known harmless test file, do not retrieve operating-system secrets, credentials, keys, source repositories, logs, or personal data, and do not attempt code execution.
+    remediation: Replace client-controlled paths with server-side identifiers, canonicalize and validate paths against a fixed root, enforce allowlists, separate storage from execution, and apply least filesystem privilege.
+    references:
+      - { title: "Path Traversal", publisher: "MITRE", type: "article", url: "https://cwe.mitre.org/data/definitions/22.html" }
+      - { title: "Input Validation Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-ATHZ-01", version: "4.2" }
+      - { framework: ASVS, id: "V5.3.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V5.3.3", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-22", title: "Improper Limitation of a Pathname to a Restricted Directory" }
+
+  - id: TECH-INPV-006
+    title: XML External Entity Testing
+    applies_to: [web, rest_api]
+    objective: Determine whether an XML parser resolves attacker-controlled external entities or unsafe document type definitions.
+    requirements:
+      - Endpoint or upload feature that processes XML
+      - Harmless local test resource or controlled callback endpoint
+      - Intercepting proxy or HTTP client
+      - Permission for controlled parser testing
+    procedure:
+      - Capture a valid XML request or document and record the baseline response.
+      - Verify whether document type declarations are accepted using an inert internal entity.
+      - Test a harmless external entity referencing a controlled endpoint or designated local test resource.
+      - Compare direct response content, parser errors, timing, and controlled callback observations.
+      - Test alternate XML-consuming formats or content types only where the same feature legitimately accepts them.
+      - Determine whether parameter entities, XInclude, or asynchronous parsing are relevant without escalating beyond the minimum proof.
+      - Stop when external entity resolution or unauthorized resource inclusion is demonstrated.
+    secure_behavior: XML parsers disable external entity and external DTD processing, restrict expansion, and do not permit XML input to access local files or network resources.
+    evidence:
+      - Baseline and modified XML documents
+      - Parser response or error
+      - Controlled callback log or harmless included content
+      - Parser path, content type, and processing context
+    safety: Do not access sensitive local files, internal services, cloud metadata, or third-party systems, and avoid recursive or exponential entity expansion.
+    remediation: Disable DTDs, external entities, XInclude, and network access in every XML parser, use hardened libraries and configurations, and prefer simpler data formats where XML features are unnecessary.
+    references:
+      - { title: "XML External Entity Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-INPV-07", version: "4.2" }
+      - { framework: ASVS, id: "V1.5.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-611", title: "Improper Restriction of XML External Entity Reference" }
+
+  - id: TECH-INPV-007
+    title: Open Redirect Testing
+    applies_to: [web]
+    objective: Determine whether attacker-controlled input can redirect a user from a trusted application to an untrusted destination.
+    requirements:
+      - Identified redirect, return, callback, continuation, or navigation parameter
+      - Controlled external destination
+      - Browser and intercepting proxy
+    procedure:
+      - Capture a valid redirect using an expected internal destination.
+      - Replace the destination with a controlled absolute external URL.
+      - Test scheme-relative URLs, encoded separators, user-information syntax, subdomain confusion, alternate schemes, and nested redirect parameters as relevant.
+      - Determine whether validation occurs before and after URL decoding and normalization.
+      - Test server-side redirects and client-side navigation separately.
+      - Verify whether the redirect participates in authentication, OAuth, recovery, invitation, or trusted-link workflows.
+      - Stop when navigation to the controlled untrusted destination is demonstrated.
+    secure_behavior: Redirect destinations are fixed or selected from a strict allowlist after canonical parsing, and untrusted input cannot control the scheme, authority, or external destination.
+    evidence:
+      - Baseline and modified requests
+      - Redirect response headers or client-side navigation behavior
+      - Final controlled destination
+      - Affected workflow and parameter
+    safety: Redirect only to a controlled benign endpoint, do not imitate login pages, collect credentials, or send proof links to uninvolved users.
+    remediation: Use server-side destination identifiers, allowlist exact trusted destinations, parse and canonicalize URLs before validation, and avoid reflecting arbitrary return URLs.
+    references:
+      - { title: "Unvalidated Redirects and Forwards Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-CLNT-04", version: "4.2" }
+      - { framework: ASVS, id: "V3.7.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V3.7.3", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-601", title: "URL Redirection to Untrusted Site" }
+
+  - id: TECH-INPV-008
+    title: Insecure Deserialization Testing
+    applies_to: [web, rest_api]
+    objective: Determine whether attacker-controlled serialized data can alter trusted object state, instantiate unexpected types, or trigger unsafe behavior during deserialization.
+    requirements:
+      - Identified serialized object, state parameter, cookie, message, upload, or API field
+      - Knowledge of the serialization format or application technology
+      - Intercepting proxy or HTTP client
+      - Permission for non-destructive deserialization testing
+    procedure:
+      - Capture a valid serialized value and identify its format, encoding, compression, signature, and transport location.
+      - Modify simple non-sensitive properties and observe whether integrity validation rejects the object.
+      - Test type metadata, class hints, nested structures, duplicate properties, and unexpected object fields as relevant.
+      - Determine whether unsigned, malformed, or stale serialized objects are accepted.
+      - Use only benign application-level state changes to confirm object reconstruction or type control.
+      - Verify whether the same format is processed by background jobs, imports, caches, or message handlers.
+      - Stop when unauthorized object-state control or unexpected type instantiation is demonstrated.
+    secure_behavior: The application avoids deserializing untrusted native objects, verifies integrity and authenticity where serialized state is necessary, and permits only explicitly defined data structures and types.
+    evidence:
+      - Redacted baseline serialized value
+      - Modified value and resulting response or state
+      - Format, type metadata, and integrity-control observations
+      - Processing endpoint and affected object property
+    safety: Do not use gadget chains, execute commands, access files, initiate network connections, or trigger resource-intensive object graphs unless separately authorized.
+    remediation: Replace native object deserialization with simple typed data formats, enforce strict schemas and type allowlists, cryptographically protect trusted state, keep libraries updated, and isolate processing.
+    references:
+      - { title: "Deserialization Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html" }
+    mappings:
+      - { framework: ASVS, id: "V1.5.2", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-502", title: "Deserialization of Untrusted Data" }
+
+  - id: TECH-SSRF-001
+    title: Server-Side Request Forgery Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether attacker-controlled input can cause the server to initiate unintended requests to internal, local, cloud metadata, or arbitrary external destinations.
+    requirements:
+      - Feature that accepts a URL, host, callback, import source, webhook, or remote resource
+      - Controlled callback service or authorized test endpoint
+      - Intercepting proxy or HTTP client
+    procedure:
+      - Establish a valid baseline using an authorized external destination.
+      - Replace the destination with a unique controlled callback URL.
+      - Test alternate URL forms, redirects, IP representations, schemes, and hostname resolution only as authorized.
+      - Compare direct, blind, and asynchronous server-side interaction indicators.
+      - Test whether validation is repeated after redirects and DNS resolution.
+      - Stop when server-side interaction or access to an unauthorized network location is demonstrated.
+    secure_behavior: The server permits only explicitly authorized destinations, schemes, ports, and resolved addresses, and blocks local, private, link-local, metadata, and redirected prohibited targets.
+    evidence:
+      - Sanitized request containing the controlled destination
+      - Callback logs correlating the server interaction
+      - Response differences or returned remote content
+      - Resolution, redirect, scheme, and destination conditions
+    safety: Use controlled destinations, do not scan internal networks, access cloud credentials, target third parties, or induce large responses or prolonged connections.
+    remediation: Enforce strict destination allowlists, validate resolved addresses and redirects, restrict schemes and ports, isolate outbound network access, and protect metadata services.
+    references:
+      - { title: "Server Side Request Forgery Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-INPV-19", version: "4.2" }
+      - { framework: ASVS, id: "V1.3.6", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-918", title: "Server-Side Request Forgery" }
+
+  - id: TECH-FILE-001
+    title: File Upload Validation Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether uploaded files can bypass type, content, name, size, storage, or execution controls.
+    requirements:
+      - Authorized upload functionality
+      - Designated test account
+      - Harmless test files covering permitted and prohibited formats
+      - Ability to retrieve or inspect uploaded test files where authorized
+    procedure:
+      - Document accepted extensions, media types, size limits, naming behavior, and retrieval paths.
+      - Upload valid baseline files and record server-side transformations.
+      - Test mismatches among extension, declared media type, file signature, and actual content.
+      - Test filename normalization, duplicate names, multiple extensions, and relevant case variations.
+      - Verify whether uploaded content is stored outside executable paths and served with safe headers.
+      - Test authorization for upload, replacement, retrieval, and deletion.
+      - Stop before executing server-side code or distributing active content to other users.
+    secure_behavior: The application validates file content and metadata, assigns server-controlled names, enforces size and authorization limits, stores files outside executable locations, and serves them safely.
+    evidence:
+      - Uploaded test files and their hashes
+      - Upload and retrieval requests and responses
+      - Validation behavior for each controlled variation
+      - Storage name, response headers, and authorization conditions
+    safety: Use inert files, avoid malware and executable payloads, limit file size, remove test uploads, and do not overwrite files outside designated test records.
+    remediation: Allowlist required file types, verify signatures and decoded content, generate storage names, isolate storage, disable execution, enforce authorization and limits, and scan files where appropriate.
+    references:
+      - { title: "File Upload Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-BUSL-08", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-BUSL-09", version: "4.2" }
+      - { framework: ASVS, id: "V5.2.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V5.3.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V5.2.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-434", title: "Unrestricted Upload of File with Dangerous Type" }
+
+  - id: TECH-BUSL-001
+    title: Workflow Sequence and State Transition Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether a user can bypass required workflow steps, repeat completed operations, or force invalid state transitions.
+    requirements:
+      - Documented or observable business workflow
+      - Test identity and synthetic records
+      - Ability to observe state before and after each operation
+      - Intercepting proxy or HTTP client
+    procedure:
+      - Execute the intended workflow and record requests, state transitions, and server-issued identifiers.
+      - Repeat later steps without completing their prerequisites.
+      - Reorder, omit, duplicate, or replay individual operations.
+      - Modify client-controlled status, approval, price, quantity, ownership, or transition parameters one at a time.
+      - Test whether completed, expired, canceled, or unauthorized records can re-enter the workflow.
+      - Verify server-side state after each variation.
+      - Stop when an invalid transition or business impact is sufficiently demonstrated.
+    secure_behavior: The server validates every transition against authoritative state, identity, permissions, invariants, and prior steps, and processes replayed operations idempotently where required.
+    evidence:
+      - Baseline workflow sequence
+      - Altered or replayed request sequence
+      - State before and after each tested transition
+      - Demonstrated business rule or invariant violation
+    safety: Use synthetic records, avoid real payments and external fulfillment, limit replay attempts, and coordinate tests that may generate messages or third-party actions.
+    remediation: Implement an explicit server-side state machine, validate business invariants atomically, bind transitions to authorized identities, and use idempotency controls for repeatable operations.
+    references:
+      - { title: "Transaction Authorization Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-BUSL-06", version: "4.2" }
+      - { framework: ASVS, id: "V2.3.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V2.3.3", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-841", title: "Improper Enforcement of Behavioral Workflow" }
+
+  - id: TECH-BUSL-002
+    title: Resource Consumption and Anti-Automation Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether costly operations can be automated or amplified to consume disproportionate compute, memory, storage, bandwidth, external-service quota, or financial resources.
+    requirements:
+      - Identified expensive, repeatable, bulk, search, export, upload, messaging, or asynchronous operation
+      - Designated test account and synthetic data
+      - Explicit request-rate and resource limits from the rules of engagement
+      - HTTP client with controlled pacing
+    procedure:
+      - Establish the normal resource cost and response behavior using a single authorized request.
+      - Repeat the operation at a low controlled rate and observe throttling, quotas, concurrency limits, and back-pressure.
+      - Test whether limits are scoped by identity, tenant, session, source address, resource, and operation.
+      - Test bounded parameter increases such as page size, batch size, file size, date range, field count, or requested work.
+      - For GraphQL, test shallow bounded combinations of aliases, batching, pagination, and query complexity.
+      - Verify whether asynchronous jobs, retries, notifications, exports, and third-party calls have independent limits and deduplication.
+      - Compare authenticated, unauthenticated, alternate endpoint, and API-version behavior where applicable.
+      - Stop when ineffective restriction or disproportionate resource amplification is demonstrated.
+    secure_behavior: The application enforces operation-specific quotas, bounded inputs, concurrency controls, cost-aware throttling, back-pressure, and monitoring at appropriate identity and tenant boundaries.
+    evidence:
+      - Baseline and controlled repeated requests
+      - Request count, pacing, concurrency, and parameter sizes
+      - Rate-limit headers and rejection responses
+      - Resource, job, quota, or third-party effect observed
+      - Exact stop threshold used during testing
+    safety: Predefine conservative ceilings, increase load gradually, monitor service health, avoid stress or denial-of-service testing, and stop immediately on latency growth, errors, queue buildup, cost, or operational concern.
+    remediation: Enforce per-operation input bounds and cost budgets, apply identity- and tenant-aware quotas, limit concurrency and job creation, deduplicate requests, implement back-pressure, and monitor resource and financial consumption.
+    references:
+      - { title: "Denial of Service Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Denial_of_Service_Cheat_Sheet.html" }
+      - { title: "API4:2023 Unrestricted Resource Consumption", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/" }
+    mappings:
+      - { framework: WSTG, id: "WSTG-BUSL-05", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-BUSL-07", version: "4.2" }
+      - { framework: ASVS, id: "V2.4.1", version: "5.0.0" }
+      - { framework: ASVS, id: "V2.4.2", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-770", title: "Allocation of Resources Without Limits or Throttling" }
