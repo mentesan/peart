@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/mentesan/peart/internal/domain"
 )
@@ -21,6 +22,16 @@ var ErrNotFound = errors.New("store: not found")
 type Store struct {
 	db  *sql.DB
 	ids *domain.IDGenerator
+
+	// mappingTitles resolves a technique_mapping's own WSTG or ASVS code to its title, from the
+	// bundled framework catalogues (catalogs.FS), for GetTechnique's own display_title. Parsed at
+	// most once per Store, on first use, and cached here rather than in a package-level variable,
+	// the same "owned by the Store, not the package" rule ids above already follows: it is
+	// deterministic content derived once from an embedded, unchanging file set, never written to
+	// again after mappingTitlesOnce fires.
+	mappingTitlesOnce sync.Once
+	mappingTitles     mappingTitleIndex
+	mappingTitlesErr  error
 }
 
 // New returns a Store backed by db, which is expected to already have come from Open or
