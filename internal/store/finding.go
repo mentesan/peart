@@ -71,6 +71,18 @@ type Finding struct {
 
 	OriginTestCaseID *string
 
+	// OriginTechniqueID and OriginStepID are set once, at creation, only by
+	// CreateFindingFromTechnique (finding_from_technique.go): which technique and which methodology
+	// step the finding was raised from. TechniqueSnapshot is that technique's own content (title,
+	// the seven translatable fields, references, mappings -- store.TechniqueDetail, marshalled) at
+	// the exact moment of creation, immutable afterward regardless of the technique being edited or
+	// reimported later -- the same point-in-time-freeze reasoning finding_revision.snapshot already
+	// applies, ADR 0006. Like OriginTestCaseID, none of the three has a counterpart in FindingInput:
+	// an ordinary caller of CreateFinding cannot fabricate them.
+	OriginTechniqueID *string
+	OriginStepID      *string
+	TechniqueSnapshot *string
+
 	// LibraryItemID and LibraryItemVersion are set once, at creation, when the finding came from a
 	// library item; they exist for statistics only. Nothing in this package, or any future one,
 	// reads through them to re-derive a field: the fields above were copied byte for byte at
@@ -155,45 +167,7 @@ func (s *Store) CreateFinding(ctx context.Context, engagementID string, in Findi
 			return err
 		}
 
-		now := time.Now().UTC()
-		f = Finding{
-			ID:                    s.ids.NewULID(now),
-			EngagementID:          engagementID,
-			AssetID:               in.AssetID,
-			Seq:                   seq,
-			DisplayID:             domain.FindingDisplayID(code, seq),
-			Title:                 in.Title,
-			Class:                 defaultFindingClass(in.Class),
-			Severity:              in.Severity,
-			SeverityAdjusted:      in.SeverityAdjusted,
-			SeverityAdjustReason:  in.SeverityAdjustReason,
-			SeverityAdjustedBy:    in.SeverityAdjustedBy,
-			SeverityAdjustedAt:    in.SeverityAdjustedAt,
-			CVSSVector:            in.CVSSVector,
-			CVSSScore:             in.CVSSScore,
-			VerificationStatus:    domain.VerificationOpen,
-			Disposition:           defaultDisposition(in.Disposition),
-			DispositionReason:     in.DispositionReason,
-			DispositionBy:         in.DispositionBy,
-			DispositionAt:         in.DispositionAt,
-			RemediationDueDays:    remediationDueDaysOrDefault(in.RemediationDueDays, in.Severity),
-			ExecutiveSummary:      in.ExecutiveSummary,
-			TechnicalDescription:  in.TechnicalDescription,
-			Recommendation:        in.Recommendation,
-			ReferencesNote:        in.ReferencesNote,
-			DefenseNote:           in.DefenseNote,
-			DeepeningImpact:       in.DeepeningImpact,
-			ChainNote:             in.ChainNote,
-			ExploitationSteps:     in.ExploitationSteps,
-			ReproductionChecklist: in.ReproductionChecklist,
-			ObjectionDraft:        in.ObjectionDraft,
-			PresentationNotes:     in.PresentationNotes,
-			OriginTestCaseID:      in.OriginTestCaseID,
-			Mappings:              in.Mappings,
-			CreatedBy:             createdBy,
-			CreatedAt:             formatTime(now),
-			UpdatedAt:             formatTime(now),
-		}
+		f = newFindingFromInput(s, engagementID, in, createdBy, seq, code, time.Now().UTC())
 
 		if err := insertFinding(ctx, tx, f); err != nil {
 			return err
@@ -204,6 +178,53 @@ func (s *Store) CreateFinding(ctx context.Context, engagementID string, in Findi
 		return Finding{}, fmt.Errorf("store: create finding in engagement %s: %w", engagementID, err)
 	}
 	return f, nil
+}
+
+// newFindingFromInput builds the Finding CreateFinding writes from in, with a fresh id and the seq
+// and display_id the caller's own nextFindingSeq call already resolved. Pure -- it touches no
+// database itself -- so CreateFindingFromTechnique (finding_from_technique.go) can call it too,
+// inside its own transaction, and then set the three origin fields FindingInput has no room for
+// before insertFinding ever runs: the exact same construction CreateFinding uses, not a parallel
+// copy of it that could drift.
+func newFindingFromInput(s *Store, engagementID string, in FindingInput, createdBy *string, seq int, code string, now time.Time) Finding {
+	return Finding{
+		ID:                    s.ids.NewULID(now),
+		EngagementID:          engagementID,
+		AssetID:               in.AssetID,
+		Seq:                   seq,
+		DisplayID:             domain.FindingDisplayID(code, seq),
+		Title:                 in.Title,
+		Class:                 defaultFindingClass(in.Class),
+		Severity:              in.Severity,
+		SeverityAdjusted:      in.SeverityAdjusted,
+		SeverityAdjustReason:  in.SeverityAdjustReason,
+		SeverityAdjustedBy:    in.SeverityAdjustedBy,
+		SeverityAdjustedAt:    in.SeverityAdjustedAt,
+		CVSSVector:            in.CVSSVector,
+		CVSSScore:             in.CVSSScore,
+		VerificationStatus:    domain.VerificationOpen,
+		Disposition:           defaultDisposition(in.Disposition),
+		DispositionReason:     in.DispositionReason,
+		DispositionBy:         in.DispositionBy,
+		DispositionAt:         in.DispositionAt,
+		RemediationDueDays:    remediationDueDaysOrDefault(in.RemediationDueDays, in.Severity),
+		ExecutiveSummary:      in.ExecutiveSummary,
+		TechnicalDescription:  in.TechnicalDescription,
+		Recommendation:        in.Recommendation,
+		ReferencesNote:        in.ReferencesNote,
+		DefenseNote:           in.DefenseNote,
+		DeepeningImpact:       in.DeepeningImpact,
+		ChainNote:             in.ChainNote,
+		ExploitationSteps:     in.ExploitationSteps,
+		ReproductionChecklist: in.ReproductionChecklist,
+		ObjectionDraft:        in.ObjectionDraft,
+		PresentationNotes:     in.PresentationNotes,
+		OriginTestCaseID:      in.OriginTestCaseID,
+		Mappings:              in.Mappings,
+		CreatedBy:             createdBy,
+		CreatedAt:             formatTime(now),
+		UpdatedAt:             formatTime(now),
+	}
 }
 
 // remediationDueDaysOrDefault returns days if the caller supplied one, otherwise severity's own
@@ -640,7 +661,8 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 			remediation_due_days,
 			executive_summary, technical_description, recommendation, references_note, defense_note, deepening_impact, chain_note,
 			exploitation_steps, reproduction_checklist, objection_draft, presentation_notes,
-			origin_test_case_id, library_item_id, library_item_version,
+			origin_test_case_id, origin_technique_id, origin_step_id, technique_snapshot,
+			library_item_id, library_item_version,
 			created_by, created_at, updated_at
 		) VALUES (
 			?, ?, ?, ?, ?, ?, ?, ?,
@@ -650,7 +672,8 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 			?,
 			?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?,
-			?, ?, ?,
+			?, ?, ?, ?,
+			?, ?,
 			?, ?, ?
 		)`,
 		f.ID, f.EngagementID, f.AssetID, f.Seq, f.DisplayID, f.Title, f.Class, f.Severity,
@@ -660,7 +683,8 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 		f.RemediationDueDays,
 		f.ExecutiveSummary, f.TechnicalDescription, f.Recommendation, f.ReferencesNote, f.DefenseNote, f.DeepeningImpact, f.ChainNote,
 		f.ExploitationSteps, f.ReproductionChecklist, f.ObjectionDraft, f.PresentationNotes,
-		f.OriginTestCaseID, f.LibraryItemID, f.LibraryItemVersion,
+		f.OriginTestCaseID, f.OriginTechniqueID, f.OriginStepID, f.TechniqueSnapshot,
+		f.LibraryItemID, f.LibraryItemVersion,
 		f.CreatedBy, f.CreatedAt, f.UpdatedAt,
 	)
 	if err != nil {

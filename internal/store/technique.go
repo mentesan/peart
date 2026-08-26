@@ -29,22 +29,24 @@ type Technique struct {
 // TechniqueMapping is one row of technique_mapping: a checklist entry or weakness a technique
 // corresponds to. Version and Title are empty for the framework they do not apply to
 // (internal/techniques.Mapping's own doc comment: WSTG/ASVS carry Version and leave Title empty;
-// CWE carries Title and leaves Version empty).
+// CWE carries Title and leaves Version empty). JSON tags exist so this type serializes cleanly into
+// finding.technique_snapshot (CreateFindingFromTechnique), the same snake_case convention
+// domain.FindingSnapshot already uses for its own canonical JSON.
 type TechniqueMapping struct {
-	ID        string
-	Framework string
-	Code      string
-	Version   string
-	Title     string
+	ID        string `json:"id"`
+	Framework string `json:"framework"`
+	Code      string `json:"code"`
+	Version   string `json:"version"`
+	Title     string `json:"title"`
 }
 
 // TechniqueReference is one row of technique_reference: further reading a technique points to.
 type TechniqueReference struct {
-	ID        string
-	Title     string
-	Publisher string
-	Type      string
-	URL       string
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Publisher string `json:"publisher"`
+	Type      string `json:"type"`
+	URL       string `json:"url"`
 }
 
 // TechniqueLocaleInput is UpsertTechniqueLocale's own input: one locale's own translation of a

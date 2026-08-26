@@ -65,34 +65,36 @@ type TechniqueMappingView struct {
 	// CWE. Falls back to Code itself rather than failing when a WSTG/ASVS code does not resolve --
 	// internal/techniques' own TestMappingsResolveAgainstFrameworkCatalogues should make that
 	// unreachable in practice, but a read path has no business failing over a display label.
-	DisplayTitle string
+	DisplayTitle string `json:"display_title"`
 }
 
 // TechniqueDetail is GetTechnique's own result: the frozen spine, the seven fields of whichever
-// locale was actually served, and the technique's own references and mappings.
+// locale was actually served, and the technique's own references and mappings. JSON tags exist so
+// this type serializes cleanly into finding.technique_snapshot (CreateFindingFromTechnique), the
+// same snake_case convention domain.FindingSnapshot already uses for its own canonical JSON.
 type TechniqueDetail struct {
-	ID         string
-	ExternalID string
-	Title      string
-	AppliesTo  []string
-	Origin     string
+	ID         string   `json:"id"`
+	ExternalID string   `json:"external_id"`
+	Title      string   `json:"title"`
+	AppliesTo  []string `json:"applies_to"`
+	Origin     string   `json:"origin"`
 
 	// ServedLocale is the locale TechniqueDetail's own seven fields below actually come from: the
 	// locale GetTechnique was asked for, when technique_locale has a row for it, or
 	// i18n.DefaultLocale when it does not -- reported rather than left for the caller to guess, so
 	// a caller can tell "translated" apart from "fell back."
-	ServedLocale string
+	ServedLocale string `json:"served_locale"`
 
-	Objective      string
-	Requirements   []string
-	Procedure      []string
-	SecureBehavior string
-	Evidence       []string
-	Safety         string
-	Remediation    string
+	Objective      string   `json:"objective"`
+	Requirements   []string `json:"requirements"`
+	Procedure      []string `json:"procedure"`
+	SecureBehavior string   `json:"secure_behavior"`
+	Evidence       []string `json:"evidence"`
+	Safety         string   `json:"safety"`
+	Remediation    string   `json:"remediation"`
 
-	References []TechniqueReference
-	Mappings   []TechniqueMappingView
+	References []TechniqueReference   `json:"references"`
+	Mappings   []TechniqueMappingView `json:"mappings"`
 }
 
 // GetTechnique returns the technique identified by ref -- either its ULID id or its external_id,
@@ -102,9 +104,18 @@ type TechniqueDetail struct {
 // actually served). Returns ErrNotFound when ref does not name a technique, or when neither locale
 // nor the fallback has a technique_locale row for it.
 func (s *Store) GetTechnique(ctx context.Context, ref, locale string) (TechniqueDetail, error) {
+	return getTechniqueDetail(ctx, s.db, s, ref, locale)
+}
+
+// getTechniqueDetail is GetTechnique's own tx-agnostic core, taking a querier so
+// CreateFindingFromTechnique (finding_from_technique.go) can resolve a technique's content inside
+// its own transaction -- the same snapshot the rest of that transaction commits or rolls back with,
+// rather than a read through a separate connection that could theoretically observe a technique
+// edited concurrently with the finding's own creation.
+func getTechniqueDetail(ctx context.Context, q querier, s *Store, ref, locale string) (TechniqueDetail, error) {
 	var t TechniqueDetail
 	var appliesTo string
-	err := s.db.QueryRowContext(ctx, `
+	err := q.QueryRowContext(ctx, `
 		SELECT id, external_id, title, applies_to, origin FROM technique WHERE id = ? OR external_id = ?`,
 		ref, ref,
 	).Scan(&t.ID, &t.ExternalID, &t.Title, &appliesTo, &t.Origin)
@@ -116,13 +127,13 @@ func (s *Store) GetTechnique(ctx context.Context, ref, locale string) (Technique
 	}
 
 	served := locale
-	lc, ok, err := queryTechniqueLocale(ctx, s.db, t.ID, served)
+	lc, ok, err := queryTechniqueLocale(ctx, q, t.ID, served)
 	if err != nil {
 		return TechniqueDetail{}, fmt.Errorf("store: get technique %s: %w", ref, err)
 	}
 	if !ok {
 		served = i18n.DefaultLocale
-		lc, ok, err = queryTechniqueLocale(ctx, s.db, t.ID, served)
+		lc, ok, err = queryTechniqueLocale(ctx, q, t.ID, served)
 		if err != nil {
 			return TechniqueDetail{}, fmt.Errorf("store: get technique %s: %w", ref, err)
 		}
@@ -136,13 +147,13 @@ func (s *Store) GetTechnique(ctx context.Context, ref, locale string) (Technique
 	t.Objective, t.Requirements, t.Procedure = lc.Objective, lc.Requirements, lc.Procedure
 	t.SecureBehavior, t.Evidence, t.Safety, t.Remediation = lc.SecureBehavior, lc.Evidence, lc.Safety, lc.Remediation
 
-	refs, err := listTechniqueReferences(ctx, s.db, t.ID)
+	refs, err := listTechniqueReferences(ctx, q, t.ID)
 	if err != nil {
 		return TechniqueDetail{}, fmt.Errorf("store: get technique %s: %w", ref, err)
 	}
 	t.References = refs
 
-	mappings, err := listTechniqueMappings(ctx, s.db, t.ID)
+	mappings, err := listTechniqueMappings(ctx, q, t.ID)
 	if err != nil {
 		return TechniqueDetail{}, fmt.Errorf("store: get technique %s: %w", ref, err)
 	}
