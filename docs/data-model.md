@@ -365,6 +365,38 @@ NULL`, então esse placeholder é o que torna "conta convidada, sem senha ainda"
 senha de verdade e a inscrição de TOTP chegam juntas, na conclusão do vínculo de
 `account_enrollment_token`, na mesma escrita que ativa a conta.
 
+**Plano de execução: técnicas e metodologias (migrações 0017 e 0018).** `technique` guarda a
+espinha congelada de um procedimento de teste — `external_id`, título, `applies_to`, mapeamentos
+(`technique_mapping`, para WSTG/ASVS/CWE) e referências (`technique_reference`) —, idêntica entre
+idiomas. `technique_locale` guarda os sete campos que variam por idioma (`objective`,
+`requirements`, `procedure`, `secure_behavior`, `evidence`, `safety`, `remediation`), uma linha por
+`(technique_id, locale)`. É a mesma divisão espinha/tradução que `internal/techniques` já impõe
+sobre os arquivos de catálogo (`integrity_test.go`), só que persistida. `methodology` e
+`methodology_step` seguem a mesma separação por completude — a metodologia é um provável objeto
+composto por passos, e cada passo referencia as técnicas que executa via
+`methodology_step_technique`, em ordem própria (`position`), independente dos mapeamentos WSTG/ASVS/
+CWE de cada técnica. `engagement_methodology` é uma linha por engajamento (chave primária é o
+próprio `engagement_id`, o mesmo padrão de dono único que `finding_lock` já usa para `finding_id`):
+um engajamento adota no máximo uma metodologia, ao contrário de framework, onde vários checklists
+convivem lado a lado. `execution_coverage` é o irmão de `coverage` para o plano de execução, uma
+linha por `(engagement, asset, methodology_step, technique)`, mesmo vocabulário de `status`.
+
+`origin` (`system` ou `user`) existe em `technique` e em `methodology`/`methodology_step`: distingue
+o que a instalação recebeu do catálogo embutido do que ela própria escreveu. `edited` existe só em
+`technique`, e marca uma técnica de origem `system` que a instalação alterou depois de importada.
+Juntos, os dois campos governam a única regra de reimportação que existe:
+`internal/store.ImportBundledTechniques` insere o que está ausente, atualiza em cima do que ainda é
+`system` e não `edited`, e pula por completo — espinha, mapeamentos, referências e todo idioma —
+qualquer técnica `user` ou `edited`. Não há coluna equivalente a `edited` em `methodology`, porque
+nenhuma tarefa até aqui escreve nela; quando um importador de metodologias existir, decide se essa
+mesma extensão é necessária.
+
+`finding.origin_technique_id`, `origin_step_id` e `technique_snapshot` registram, quando um achado
+nasce de uma técnica do plano de execução, qual técnica e qual passo o originaram, mais um retrato
+em JSON do conteúdo da técnica naquele instante — o mesmo raciocínio de `finding_revision.snapshot`,
+porque a técnica pode ser editada ou reimportada depois. `origin_test_case_id`, já existente, não
+muda: um achado pode ter nascido de um item de checklist ou de uma técnica, nunca dos dois.
+
 **Vínculo de inscrição (`account_enrollment_token`, migração 0005).** Link de uso único e vida
 curta para inscrição de conta nova e para reset de segundo fator perdido. Nenhuma tabela existente
 servia: `session` é pós-autenticação, `recovery_code` é recuperação de TOTP de uma conta já ativa, e
