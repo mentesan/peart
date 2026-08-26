@@ -1,0 +1,60 @@
+schema: peart.methodology/v1
+family: peart-web-baseline-methodology
+version: "1.0"
+locale: en
+name: PEART Web Baseline Methodology
+source:
+    license: Apache-2.0
+    attribution: >-
+        Original work of the PEART Authors, structured after the PEART Web Baseline
+        catalogue. References the shared technique base by external id.
+    updated: "2026-08-26"
+methodology:
+    slug: peart-web-baseline
+    title: PEART Web Baseline Methodology
+    version: "1.0"
+    steps:
+        - position: 1
+          title: Reconnaissance and mapping
+          objective: Establish the authorized attack surface by discovering assets, environments, technologies, and entry points before active testing.
+          techniques: [TECH-INFO-001]
+        - position: 2
+          title: Configuration and deployment
+          objective: Assess transport security, security headers, cookie attributes, and cross-origin policy for weak or missing controls.
+          techniques: [TECH-CONF-001, TECH-CONF-002]
+        - position: 3
+          title: Identity management
+          objective: Examine the identity lifecycle, including registration, provisioning, role definitions, and username policy.
+          techniques: []
+        - position: 4
+          title: Authentication
+          objective: Test authentication strength across enumeration, credential and lockout policy, multi-factor authentication, recovery, and token handling.
+          techniques: [TECH-AUTHN-001, TECH-AUTHN-002, TECH-AUTHN-003, TECH-AUTHN-004, TECH-AUTHN-005]
+        - position: 5
+          title: Authorization
+          objective: Verify object-level and function-level access control across identities and privilege levels.
+          techniques: [TECH-AUTHZ-001, TECH-AUTHZ-002]
+        - position: 6
+          title: Session management
+          objective: Evaluate session fixation, rotation, lifecycle, and cross-site request forgery defenses.
+          techniques: [TECH-SESS-001, TECH-SESS-002, TECH-CSRF-001]
+        - position: 7
+          title: Input handling
+          objective: Probe input handling for injection and unsafe processing, covering SQL, cross-site scripting, command, template, traversal, XML external entities, redirection, deserialization, server-side request forgery, and file upload.
+          techniques: [TECH-INPV-001, TECH-INPV-002, TECH-INPV-003, TECH-INPV-004, TECH-INPV-005, TECH-INPV-006, TECH-INPV-007, TECH-INPV-008, TECH-SSRF-001, TECH-FILE-001]
+        - position: 8
+          title: Cryptography and data protection
+          objective: Assess cryptographic protection of sensitive data in transit and at rest.
+          techniques: []
+        - position: 9
+          title: Business logic
+          objective: Test business-logic integrity, including workflow sequencing, state transitions, and resource-consumption controls.
+          techniques: [TECH-BUSL-001, TECH-BUSL-002]
+        - position: 10
+          title: API specific
+          objective: Test API-specific weaknesses, including object-property authorization and GraphQL authorization.
+          techniques: [TECH-API-001, TECH-GRAPHQL-001]
+        - position: 11
+          title: Client side
+          objective: Test client-side security, including DOM-based issues, framing, cross-document messaging, and browser storage.
+          techniques: []

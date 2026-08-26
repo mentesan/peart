@@ -365,7 +365,7 @@ NULL`, então esse placeholder é o que torna "conta convidada, sem senha ainda"
 senha de verdade e a inscrição de TOTP chegam juntas, na conclusão do vínculo de
 `account_enrollment_token`, na mesma escrita que ativa a conta.
 
-**Plano de execução: técnicas e metodologias (migrações 0017 e 0018).** `technique` guarda a
+**Plano de execução: técnicas e metodologias (migrações 0017, 0018 e 0019).** `technique` guarda a
 espinha congelada de um procedimento de teste — `external_id`, título, `applies_to`, mapeamentos
 (`technique_mapping`, para WSTG/ASVS/CWE) e referências (`technique_reference`) —, idêntica entre
 idiomas. `technique_locale` guarda os sete campos que variam por idioma (`objective`,
@@ -381,15 +381,30 @@ um engajamento adota no máximo uma metodologia, ao contrário de framework, ond
 convivem lado a lado. `execution_coverage` é o irmão de `coverage` para o plano de execução, uma
 linha por `(engagement, asset, methodology_step, technique)`, mesmo vocabulário de `status`.
 
-`origin` (`system` ou `user`) existe em `technique` e em `methodology`/`methodology_step`: distingue
-o que a instalação recebeu do catálogo embutido do que ela própria escreveu. `edited` existe só em
-`technique`, e marca uma técnica de origem `system` que a instalação alterou depois de importada.
-Juntos, os dois campos governam a única regra de reimportação que existe:
+`origin` (`system` ou `user`) existe em `technique`, `methodology` e `methodology_step`: distingue o
+que a instalação recebeu do catálogo embutido do que ela própria escreveu. `edited`
+(migração 0019, espelhando o que 0017 já dava a `technique`) existe nas mesmas duas tabelas de
+metodologia, e marca uma linha de origem `system` que a instalação alterou depois de importada.
+Juntos, os dois campos governam a mesma regra de reimportação nos dois importadores:
 `internal/store.ImportBundledTechniques` insere o que está ausente, atualiza em cima do que ainda é
 `system` e não `edited`, e pula por completo — espinha, mapeamentos, referências e todo idioma —
-qualquer técnica `user` ou `edited`. Não há coluna equivalente a `edited` em `methodology`, porque
-nenhuma tarefa até aqui escreve nela; quando um importador de metodologias existir, decide se essa
-mesma extensão é necessária.
+qualquer técnica `user` ou `edited`. `internal/store.ImportBundledMethodologies` segue a mesma regra
+por `(slug, version)`: ausente cria a metodologia com seus passos e vínculos; presente, `system` e
+não `edited`, substitui passos e vínculos a partir do seed, preservando o `id`, o `slug`, a
+`version` e o `title` da metodologia; `user` ou `edited`, pula por completo, sem sequer resolver as
+técnicas que o seed referenciaria — uma personalização não é revalidada contra um seed que não vai
+sobrescrevê-la de qualquer forma. Só `methodology.edited` entra nessa decisão; `edited` em
+`methodology_step` existe para uma superfície de edição futura marcar um passo customizado
+individualmente, mas nenhum código escreve nele ainda.
+
+O catálogo semente de metodologia (`catalogs/methodologies/*.yaml`, schema `peart.methodology/v1`,
+`internal/methodologies`) referencia técnicas só pelo `external_id` — nunca embute conteúdo de
+técnica. Por isso `ImportBundledMethodologies` precisa rodar depois de `ImportBundledTechniques`: um
+`external_id` que não resolve para nenhuma `technique` falha com `ErrUnknownTechniqueRef`, nomeando
+o identificador que faltou, em vez de gravar um vínculo para nada.
+`internal/store.ImportBundledExecutionPlane` importa técnicas e depois metodologias nessa ordem, num
+só ponto de entrada — nenhuma rota ou comando o chama ainda, o mesmo gancho pronto e endpoint
+adiado que `ImportBundledTechniques` já tinha por conta própria.
 
 `finding.origin_technique_id`, `origin_step_id` e `technique_snapshot` registram, quando um achado
 nasce de uma técnica do plano de execução, qual técnica e qual passo o originaram, mais um retrato

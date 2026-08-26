@@ -10,13 +10,16 @@ import (
 
 // Methodology is one row of the methodology table: an ordered testing plan an engagement can
 // adopt, header only -- GetMethodology returns the full tree (steps and their own technique
-// links).
+// links). Edited marks a system-origin methodology an installation has since modified in place
+// (migrations/0019_methodology_edited.sql), the same pair Origin and Edited already form on
+// Technique.
 type Methodology struct {
 	ID      string
 	Slug    string
 	Title   string
 	Version string
 	Origin  string
+	Edited  bool
 }
 
 // MethodologyStepTechniqueLink is one row of methodology_step_technique, joined against technique
@@ -30,13 +33,14 @@ type MethodologyStepTechniqueLink struct {
 }
 
 // MethodologyStep is one row of methodology_step, with its own technique links attached, ordered
-// by position.
+// by position. Edited mirrors Methodology.Edited for the step itself.
 type MethodologyStep struct {
 	ID         string
 	Position   int
 	Title      string
 	Objective  string
 	Origin     string
+	Edited     bool
 	Techniques []MethodologyStepTechniqueLink
 }
 
@@ -160,7 +164,7 @@ func insertMethodology(ctx context.Context, tx *sql.Tx, s *Store, in Methodology
 // idx_methodology_slug_version's own column order, a stable and browsable order that does not
 // depend on creation time.
 func (s *Store) ListMethodologies(ctx context.Context) (list []Methodology, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, slug, title, version, origin FROM methodology ORDER BY slug, version`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, slug, title, version, origin, edited FROM methodology ORDER BY slug, version`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list methodologies: %w", err)
 	}
@@ -170,7 +174,7 @@ func (s *Store) ListMethodologies(ctx context.Context) (list []Methodology, err 
 
 	for rows.Next() {
 		var m Methodology
-		if err := rows.Scan(&m.ID, &m.Slug, &m.Title, &m.Version, &m.Origin); err != nil {
+		if err := rows.Scan(&m.ID, &m.Slug, &m.Title, &m.Version, &m.Origin, &m.Edited); err != nil {
 			return nil, fmt.Errorf("store: list methodologies: scan: %w", err)
 		}
 		list = append(list, m)
@@ -184,8 +188,8 @@ func (s *Store) ListMethodologies(ctx context.Context) (list []Methodology, err 
 func getMethodologyHeader(ctx context.Context, q querier, id string) (Methodology, error) {
 	var m Methodology
 	err := q.QueryRowContext(ctx,
-		`SELECT id, slug, title, version, origin FROM methodology WHERE id = ?`, id,
-	).Scan(&m.ID, &m.Slug, &m.Title, &m.Version, &m.Origin)
+		`SELECT id, slug, title, version, origin, edited FROM methodology WHERE id = ?`, id,
+	).Scan(&m.ID, &m.Slug, &m.Title, &m.Version, &m.Origin, &m.Edited)
 	if err != nil {
 		return Methodology{}, fmt.Errorf("get methodology %s: %w", id, wrapNotFound(err))
 	}
@@ -219,7 +223,7 @@ func (s *Store) GetMethodology(ctx context.Context, ref string) (MethodologyDeta
 // are still open.
 func listMethodologySteps(ctx context.Context, q querier, methodologyID string) ([]MethodologyStep, error) {
 	stepRows, err := q.QueryContext(ctx, `
-		SELECT id, position, title, objective, origin
+		SELECT id, position, title, objective, origin, edited
 		FROM methodology_step WHERE methodology_id = ? ORDER BY position`, methodologyID,
 	)
 	if err != nil {
@@ -228,7 +232,7 @@ func listMethodologySteps(ctx context.Context, q querier, methodologyID string) 
 	var steps []MethodologyStep
 	for stepRows.Next() {
 		var st MethodologyStep
-		if err := stepRows.Scan(&st.ID, &st.Position, &st.Title, &st.Objective, &st.Origin); err != nil {
+		if err := stepRows.Scan(&st.ID, &st.Position, &st.Title, &st.Objective, &st.Origin, &st.Edited); err != nil {
 			_ = stepRows.Close()
 			return nil, fmt.Errorf("scan step of methodology %s: %w", methodologyID, err)
 		}
@@ -429,8 +433,8 @@ func (s *Store) UpdateStep(ctx context.Context, stepID string, in MethodologySte
 func getMethodologyStep(ctx context.Context, q querier, stepID string) (MethodologyStep, error) {
 	var st MethodologyStep
 	err := q.QueryRowContext(ctx,
-		`SELECT id, position, title, objective, origin FROM methodology_step WHERE id = ?`, stepID,
-	).Scan(&st.ID, &st.Position, &st.Title, &st.Objective, &st.Origin)
+		`SELECT id, position, title, objective, origin, edited FROM methodology_step WHERE id = ?`, stepID,
+	).Scan(&st.ID, &st.Position, &st.Title, &st.Objective, &st.Origin, &st.Edited)
 	if err != nil {
 		return MethodologyStep{}, fmt.Errorf("get step %s: %w", stepID, wrapNotFound(err))
 	}
@@ -687,11 +691,11 @@ func (s *Store) BindEngagementMethodology(ctx context.Context, engagementID, met
 func (s *Store) GetEngagementMethodology(ctx context.Context, engagementID string) (Methodology, error) {
 	var m Methodology
 	err := s.db.QueryRowContext(ctx, `
-		SELECT mth.id, mth.slug, mth.title, mth.version, mth.origin
+		SELECT mth.id, mth.slug, mth.title, mth.version, mth.origin, mth.edited
 		FROM engagement_methodology em
 		JOIN methodology mth ON mth.id = em.methodology_id
 		WHERE em.engagement_id = ?`, engagementID,
-	).Scan(&m.ID, &m.Slug, &m.Title, &m.Version, &m.Origin)
+	).Scan(&m.ID, &m.Slug, &m.Title, &m.Version, &m.Origin, &m.Edited)
 	if err != nil {
 		return Methodology{}, fmt.Errorf("store: get methodology of engagement %s: %w", engagementID, wrapNotFound(err))
 	}

@@ -32,3 +32,15 @@ var FS embed.FS
 //
 //go:embed techniques/*.yaml
 var TechniquesFS embed.FS
+
+// MethodologiesFS embeds this project's methodology catalogue files (schema: peart.methodology/v1),
+// under their own methodologies/ subdirectory for the same reason TechniquesFS lives under
+// techniques/: FS's own "*.yaml" pattern is not recursive, so it never captures these, and a
+// methodology file parses against yet another schema and Go type
+// (internal/methodologies.File, not internal/framework.Catalogue or internal/techniques.File). A
+// methodology references techniques by external_id (docs/data-model.md's own "plano de execução"
+// section) rather than embedding their content, so importing one requires the techniques catalogue
+// to already be imported first.
+//
+//go:embed methodologies/*.yaml
+var MethodologiesFS embed.FS
