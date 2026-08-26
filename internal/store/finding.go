@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -78,10 +79,17 @@ type Finding struct {
 	// the exact moment of creation, immutable afterward regardless of the technique being edited or
 	// reimported later -- the same point-in-time-freeze reasoning finding_revision.snapshot already
 	// applies, ADR 0006. Like OriginTestCaseID, none of the three has a counterpart in FindingInput:
-	// an ordinary caller of CreateFinding cannot fabricate them.
+	// an ordinary caller of CreateFinding cannot fabricate them. All three are nil for a finding
+	// that did not come from a technique.
 	OriginTechniqueID *string
 	OriginStepID      *string
-	TechniqueSnapshot *string
+	// TechniqueSnapshot is the raw JSON exactly as written -- the byte-for-byte immutable record.
+	// TechniqueSnapshotParsed is scanFinding's own decode of it into TechniqueDetail, for a caller
+	// that wants the structured value without parsing it itself; nil whenever TechniqueSnapshot is,
+	// and never the two disagreeing, since scanFinding derives one from the other on every read
+	// rather than storing them separately.
+	TechniqueSnapshot       *string
+	TechniqueSnapshotParsed *TechniqueDetail
 
 	// LibraryItemID and LibraryItemVersion are set once, at creation, when the finding came from a
 	// library item; they exist for statistics only. Nothing in this package, or any future one,
@@ -753,7 +761,8 @@ func scanFinding(ctx context.Context, q querier, engagementID, findingID string)
 		       remediation_due_days, remediation_due_on,
 		       executive_summary, technical_description, recommendation, references_note, defense_note, deepening_impact, chain_note,
 		       exploitation_steps, reproduction_checklist, objection_draft, presentation_notes,
-		       origin_test_case_id, library_item_id, library_item_version,
+		       origin_test_case_id, origin_technique_id, origin_step_id, technique_snapshot,
+		       library_item_id, library_item_version,
 		       published_revision_id, has_pending_changes,
 		       created_by, created_at, updated_at
 		FROM finding WHERE id = ? AND engagement_id = ?`, findingID, engagementID,
@@ -765,12 +774,21 @@ func scanFinding(ctx context.Context, q querier, engagementID, findingID string)
 		&f.RemediationDueDays, &f.RemediationDueOn,
 		&f.ExecutiveSummary, &f.TechnicalDescription, &f.Recommendation, &f.ReferencesNote, &f.DefenseNote, &f.DeepeningImpact, &f.ChainNote,
 		&f.ExploitationSteps, &f.ReproductionChecklist, &f.ObjectionDraft, &f.PresentationNotes,
-		&f.OriginTestCaseID, &f.LibraryItemID, &f.LibraryItemVersion,
+		&f.OriginTestCaseID, &f.OriginTechniqueID, &f.OriginStepID, &f.TechniqueSnapshot,
+		&f.LibraryItemID, &f.LibraryItemVersion,
 		&f.PublishedRevisionID, &f.HasPendingChanges,
 		&f.CreatedBy, &f.CreatedAt, &f.UpdatedAt,
 	)
 	if err != nil {
 		return Finding{}, wrapNotFound(err)
+	}
+
+	if f.TechniqueSnapshot != nil {
+		var detail TechniqueDetail
+		if err := json.Unmarshal([]byte(*f.TechniqueSnapshot), &detail); err != nil {
+			return Finding{}, fmt.Errorf("decode technique_snapshot of finding %s: %w", f.ID, err)
+		}
+		f.TechniqueSnapshotParsed = &detail
 	}
 
 	f.Mappings, err = listFindingMappings(ctx, q, f.ID)
