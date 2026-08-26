@@ -308,6 +308,18 @@ export class PeartFindingCreate extends BaseElement {
     return input;
   }
 
+  /** Ctrl/Cmd+Enter submits from anywhere in the finding form, textareas included, where a bare
+   * Enter has to stay a newline -- the modifier is what keeps the shortcut from firing on ordinary
+   * typing. _submitFinding already calls event.preventDefault() itself, so calling it directly here
+   * is enough; there is no second preventDefault needed for the keydown itself.
+   * @param {KeyboardEvent} e */
+  _onCreateKeydown(e) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !this._creating) {
+      e.preventDefault();
+      this._submitFinding(e);
+    }
+  }
+
   /** Fase 23's own "criar achado já finaliza tudo de uma vez": success tells findings-list.js to
    * reload its own table (peart-finding-created, the same document-level custom-event-bus pattern
    * finding-publish.js's own peart-published already uses) and resets this element straight back to
@@ -969,7 +981,7 @@ export class PeartFindingCreate extends BaseElement {
     const classes = classLabels();
     const fields = fieldLabels();
     return html`
-      <form class="peart-finding-form" @submit=${this._submitFinding}>
+      <form class="peart-finding-form" @submit=${this._submitFinding} @keydown=${this._onCreateKeydown}>
         <div class="peart-field--wide peart-primary-fields-flex">
           <div class="peart-primary-col">
             <div class="peart-field">
@@ -1089,7 +1101,10 @@ export class PeartFindingCreate extends BaseElement {
             ${this.formError(this._deleteError)}
             <div class="peart-finding-create-actions-buttons">
               ${this._renderExtraFieldsToggleButtons()}
-              <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
+              <button
+                class="peart-button peart-button--primary" type="submit" title="Ctrl+Enter"
+                ?disabled=${this._creating}
+              >
                 ${this.t("findingCreate.createButton")}
               </button>
               ${this._draftFindingId

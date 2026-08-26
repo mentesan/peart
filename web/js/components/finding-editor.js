@@ -611,6 +611,16 @@ export class PeartFindingEditor extends BaseElement {
     return input;
   }
 
+  /** Ctrl/Cmd+Enter saves from anywhere in the form, textareas included, where a bare Enter has to
+   * stay a newline -- the modifier is what keeps the shortcut from firing on ordinary typing.
+   * @param {KeyboardEvent} e */
+  _onEditorKeydown(e) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !this._saving) {
+      e.preventDefault();
+      this._save();
+    }
+  }
+
   async _save() {
     this._saving = true;
     this._saveError = "";
@@ -813,7 +823,11 @@ export class PeartFindingEditor extends BaseElement {
       ${this._saveError ? html`<p class="peart-finding-lock-conflict">${this._saveError}</p>` : ""}
       ${this._deleteError ? html`<p class="peart-finding-lock-conflict">${this._deleteError}</p>` : ""}
 
-      <form class="peart-finding-form" @submit=${(/** @type {Event} */ e) => e.preventDefault()}>
+      <form
+        class="peart-finding-form"
+        @submit=${(/** @type {Event} */ e) => e.preventDefault()}
+        @keydown=${this._onEditorKeydown}
+      >
         <div class="peart-field--wide peart-primary-fields-flex">
           <div class="peart-primary-col">
             <label class="peart-field ${this._highlightFields.has("title") ? "peart-field--highlight" : ""}">
@@ -871,6 +885,7 @@ export class PeartFindingEditor extends BaseElement {
         <button
           type="button"
           class="peart-button peart-button--primary peart-finding-save"
+          title="Ctrl+Enter"
           ?disabled=${this._saving}
           @click=${this._save}
         >
