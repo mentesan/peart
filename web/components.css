@@ -244,6 +244,25 @@
   padding: var(--space-1) var(--space-2);
 }
 
+/* Task USERS-ACTIONS-DECLUTTER: the user list's own per-row account actions (reset password, reset
+   second factor, deactivate, delete) used to sit as four bare buttons with no gap between them, the
+   destructive Delete flush against its neighbor. The gap is what stops them reading as crammed; the
+   separator, right before Delete, is what sets it apart from the routine actions beside it without
+   a new button variant or an overflow menu. */
+.peart-user-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.peart-user-row-actions-sep {
+  width: 1px;
+  align-self: stretch;
+  min-height: 1.5em;
+  background: var(--color-border);
+}
+
 .peart-row--overdue td:first-child {
   border-left: 3px solid var(--color-severity-high);
 }

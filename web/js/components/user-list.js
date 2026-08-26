@@ -412,34 +412,37 @@ export class PeartUserList extends BaseElement {
                 <td>${u.role === "admin" ? this.t("userList.roleAdmin") : this.t("userList.rolePentester")}</td>
                 <td>${u.is_active ? this.t("clientList.activeLabel") : this.t("clientList.inactiveLabel")}</td>
                 <td>
-                  <button
-                    class="peart-button peart-button--secondary" type="button"
-                    @click=${() => this._resetPassword(u.id)}
-                  >
-                    ${this.t("userList.resetPasswordButton")}
-                  </button>
-                  <button
-                    class="peart-button peart-button--secondary" type="button"
-                    @click=${() => this._resetTotp(u.id)}
-                  >
-                    ${this.t("userList.resetTotpButton")}
-                  </button>
-                  ${u.is_active
-                    ? html`
-                        <button
-                          class="peart-button peart-button--secondary" type="button"
-                          @click=${() => this._deactivate(u.id)}
-                        >
-                          ${this.t("userList.deactivateButton")}
-                        </button>
-                      `
-                    : ""}
-                  <button
-                    class="peart-button peart-button--danger" type="button"
-                    @click=${() => this._delete(u.id)}
-                  >
-                    ${this.t("userList.deleteButton")}
-                  </button>
+                  <div class="peart-user-row-actions">
+                    <button
+                      class="peart-button peart-button--secondary" type="button"
+                      @click=${() => this._resetPassword(u.id)}
+                    >
+                      ${this.t("userList.resetPasswordButton")}
+                    </button>
+                    <button
+                      class="peart-button peart-button--secondary" type="button"
+                      @click=${() => this._resetTotp(u.id)}
+                    >
+                      ${this.t("userList.resetTotpButton")}
+                    </button>
+                    ${u.is_active
+                      ? html`
+                          <button
+                            class="peart-button peart-button--secondary" type="button"
+                            @click=${() => this._deactivate(u.id)}
+                          >
+                            ${this.t("userList.deactivateButton")}
+                          </button>
+                        `
+                      : ""}
+                    <span class="peart-user-row-actions-sep" aria-hidden="true"></span>
+                    <button
+                      class="peart-button peart-button--danger" type="button"
+                      @click=${() => this._delete(u.id)}
+                    >
+                      ${this.t("userList.deleteButton")}
+                    </button>
+                  </div>
                 </td>
               </tr>
             `,

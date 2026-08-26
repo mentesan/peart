@@ -342,3 +342,79 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// userRowActionsState is what the Evaluate below reads out of the account-actions cell in one round
+// trip, so every assertion in TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser reads the
+// same DOM snapshot.
+type userRowActionsState struct {
+	WrapperFound bool `json:"wrapperFound"`
+	ButtonCount  int  `json:"buttonCount"`
+	SepIndex     int  `json:"sepIndex"`
+	DeleteIndex  int  `json:"deleteIndex"`
+}
+
+// TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser is task USERS-ACTIONS-DECLUTTER's
+// own required proof: the account-action buttons (reset password, reset second factor, deactivate,
+// delete) live inside .peart-user-row-actions, and .peart-user-row-actions-sep sits before the
+// destructive --danger button within it, not merely present somewhere in the row. newLoginTestServer
+// seeds exactly one active administrator, so its own row has all four buttons -- Deactivate included
+// -- to check.
+func TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	var state userRowActionsState
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible("peart-user-list .peart-user-row-actions", chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const wrapper = document.querySelector("peart-user-list .peart-user-row-actions");
+			if (!wrapper) return { wrapperFound: false, buttonCount: 0, sepIndex: -1, deleteIndex: -1 };
+			const children = Array.from(wrapper.children);
+			return {
+				wrapperFound: true,
+				buttonCount: children.filter((el) => el.tagName === "BUTTON").length,
+				sepIndex: children.findIndex((el) => el.classList.contains("peart-user-row-actions-sep")),
+				deleteIndex: children.findIndex((el) => el.classList.contains("peart-button--danger")),
+			};
+		})()`, &state),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !state.WrapperFound {
+		t.Fatal(".peart-user-row-actions not found in the account-actions cell")
+	}
+	if state.ButtonCount != 4 {
+		t.Errorf("buttons inside .peart-user-row-actions = %d, want 4 (reset password, reset totp, deactivate, delete)",
+			state.ButtonCount)
+	}
+	if state.SepIndex < 0 {
+		t.Fatal(".peart-user-row-actions-sep not found inside .peart-user-row-actions")
+	}
+	if state.DeleteIndex < 0 {
+		t.Fatal("no .peart-button--danger found inside .peart-user-row-actions")
+	}
+	if state.SepIndex >= state.DeleteIndex {
+		t.Errorf("separator index %d is not before the delete button's own index %d", state.SepIndex, state.DeleteIndex)
+	}
+	watcher.Assert(t)
+}
