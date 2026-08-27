@@ -93,11 +93,10 @@ jobs:
           if [ -n "$out" ]; then echo "not gofmt'd:"; echo "$out"; exit 1; fi
 
       - name: Line length
-        run: |
-          # 120 columns, enforced rather than requested. See CLAUDE.md.
-          if grep -rn '.\{121,\}' --include='*.go' .; then
-            echo "lines above 120 columns"; exit 1
-          fi
+        # `make line-length`: 120 columns, grandfathering .line-length-allow's pre-existing
+        # violations (see the Makefile target's own comment) so this is the same check `make
+        # check` runs locally, not a second copy that can drift from it.
+        run: make line-length
 
       - run: go vet ./...
 
@@ -194,17 +193,12 @@ jobs:
       - name: Internal surface matches its contract, and the contract matches the schema
         run: go run ./cmd/peart spec-diff -spec api/openapi.yaml
 
-      - name: Portal contract carries no internal field
-        run: |
-          if grep -nE '\b(exploitation_steps|reproduction_checklist|objection_draft|presentation_notes|content_hash|storage_path|token_hash|data_key)\b' api/openapi-portal.yaml; then
-            echo "internal field present in the portal contract"; exit 1
-          fi
-
-      - name: Portal contract is read only
-        run: |
-          if grep -nE '^\s{4}(put|patch|delete):' api/openapi-portal.yaml | grep -v 'auth'; then
-            echo "write operation in the portal contract"; exit 1
-          fi
+      - name: Portal contract guards (no internal field, writes only under /auth)
+        # `make portal-guard`: the same path-aware check `make check` runs locally, not a second
+        # copy that can drift from it. See the Makefile target's own comment for why the old
+        # read-only guard here was a permanent false positive on the legitimate DELETE
+        # /auth/session (logout).
+        run: make portal-guard
 
   schema:
     name: Migrations

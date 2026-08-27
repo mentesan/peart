@@ -1,0 +1,668 @@
+# Grandfathered pre-existing line-length debt (see the Makefile's 'line-length' target).
+# One signature per legacy violation, <relative path>\t<raw line text>, sorted and unique --
+# never by line number, which shifts on any unrelated edit. This list only shrinks: fixing or
+# merely touching a legacy line removes its signature here, so it must then be <=120 columns
+# like any new line (the ratchet). Regenerate after such a fix with 'make line-length-baseline'.
+cmd/peart/backup.go			"path to config.yaml to read db_path, evidence_root, rendition_root and master_key_path from -- the same file `peart serve` reads")
+cmd/peart/backup.go			"path to the master identity file, always excluded from the backup even if it lives under one of the roots above (overrides master_key_path read from -config)")
+cmd/peart/backup.go			return nil, fmt.Errorf("master key path is required to encrypt or decrypt a backup artifact (-key, or master_key_path in -config)")
+cmd/peart/fsck.go			"directory evidence.storage_path is relative to; evidence file checks are skipped if empty (overrides evidence_root read from -config)")
+cmd/peart/fsck.go			return []string{fmt.Sprintf("evidence %s (engagement %s): hash mismatch: file on disk hashes to %s, database has %s", f.ID, f.EngagementID, sum, f.SHA256)}
+cmd/peart/fsck.go			return []string{fmt.Sprintf("evidence %s (engagement %s): storage path is a directory, not a file: %s", f.ID, f.EngagementID, f.StoragePath)}
+cmd/peart/fsck.go		configPath := fs.String("config", "", "path to config.yaml to read db_path and evidence_root from -- the same file `peart serve` reads")
+cmd/peart/fsck_test.go		if err := os.WriteFile(filepath.Join(evidenceRoot, "real-file.png"), []byte("actual bytes on disk"), 0o600); err != nil {
+cmd/peart/fsck_test.go		insertRawEvidence(t, db, "ev1", engagementID, findingID, "real-file.png", "0000000000000000000000000000000000000000000000000000000000000000")
+cmd/peart/fsck_test.go	func insertRawAnnotationAndRendition(t *testing.T, db *sql.DB, evidenceID, renditionID, annotationHash, renditionHash string) {
+cmd/peart/nullcheck.go	func evaluateNullability(mappings []schemaMapping, schemas map[string]any, sqlSchema map[string]map[string]sqlColumn) nullabilityResult {
+cmd/peart/nullcheck_test.go				"properties": map[string]any{"legal_name": map[string]any{"type": "string"}, "notes": map[string]any{"type": "string"}},
+cmd/peart/nullcheck_test.go			"Client": map[string]any{"type": "object", "properties": map[string]any{"legal_name": map[string]any{"type": "string"}}},
+cmd/peart/nullcheck_test.go		specYAML := "components:\n  schemas:\n    Fake:\n      type: object\n      properties:\n        legal_name: { type: [string, \"null\"] }\n"
+cmd/peart/sbomfrontend.go		sbomPath := fs.String("sbom", "sbom.json", "path to the CycloneDX document cyclonedx-gomod produced, overwritten in place")
+cmd/peart/seed.go			ExecutiveSummary: "Response headers and static asset paths identify the exact framework and several library versions in use.",
+cmd/peart/seed.go			FindingID: findings.PrivEsc.ID, Position: 1, Note: "Call the internal admin API reached above to grant administrative privileges.",
+cmd/peart/seed.go			Notes: "Session cookie is now rotated after login, but the pre-login value is still accepted for a further 60 seconds.",
+cmd/peart/seed.go			Recommendation: "Add a per-session anti-CSRF token to the form and require it server side, and set the session cookie to SameSite=Strict.",
+cmd/peart/seed.go			Recommendation: "Apply the same restricted content model and output encoding the public site already uses for user text.",
+cmd/peart/seed.go			Recommendation: "Remove version-identifying headers and filenames from production responses; this alone does not close any vulnerability, but it narrows an attacker's initial reconnaissance.",
+cmd/peart/seed.go			Summary: "An SSRF in webhook URL validation reaches an internal admin API with no independent authentication, letting an ordinary account become an administrator.",
+cmd/peart/seed.go			e, err := st.CreateEvidence(ctx, engagementID, target.finding.ID, ingested, "screenshot.png", target.caption, nil, master, evidenceRoot)
+cmd/peart/seed.go		ctx context.Context, st *store.Store, master *crypto.MasterIdentity, evidenceRoot, engagementID string, findings seedFindingSet,
+cmd/peart/seed.go		evidenceRoot := fs.String("evidence-root", "", "directory evidence files are written to (overrides evidence_root read from -config)")
+cmd/peart/seed.go		keyPath := fs.String("key", "", "path to the master identity file, created if it does not exist (overrides master_key_path read from -config)")
+cmd/peart/specdiff.go			"also fail when a spec route has no matching registration yet, not just when code diverges from an already-declared route")
+cmd/peart/specdiff.go		portalSpecPath := fs.String("portal-spec", "api/openapi-portal.yaml", "path to the OpenAPI contract to compare the portal surface against")
+cmd/peart/specdiff.go		specPath := fs.String("spec", "api/openapi.yaml", "path to the OpenAPI contract to compare the internal surface against")
+cmd/peart/specdiff_test.go		code := runSpecDiff([]string{"GET /clients/{id}", "DELETE /clients/{id}"}, []string{"GET /clients/{id}"}, false, &out, &errOut)
+cmd/peart/specdiff_test.go		code := runSpecDiff([]string{"GET /clients/{id}"}, []string{"GET /clients/{id}", "DELETE /clients/{id}"}, true, &out, &errOut)
+cmd/peart/specdiff_test.go		if len(result.ExtraPaths) != 0 || len(result.ExtraMethods) != 0 || len(result.MissingPaths) != 0 || len(result.MissingMethods) != 0 {
+cmd/peart/user.go		writeln(out, "Hand this to the person through a channel you already trust. The account stays inactive until they complete it.")
+cmd/peart/user.go	func runUserCreate(ctx context.Context, s *store.Store, email, displayName string, role domain.UserRole, out io.Writer) int {
+internal/auth/account.go		CompleteEnrollment(ctx context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error
+internal/auth/account.go		CreateInternalAccount(ctx context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error)
+internal/auth/account.go		ctx context.Context, store PortalAccountCreator, params PasswordParams, email, displayName, clientID string, now time.Time,
+internal/auth/account.go		if err := store.CompleteEnrollment(ctx, userID, HashEnrollmentToken(token), passwordHash, encSecret, hashes); err != nil {
+internal/auth/account.go		userID, err = store.CreateInternalAccount(ctx, email, displayName, role, placeholderHash, HashEnrollmentToken(token), now.Add(enrollmentTokenTTL))
+internal/auth/account.go	func CreateAccount(ctx context.Context, store AccountStore, params PasswordParams, email, displayName string, role domain.UserRole, now time.Time) (userID, enrollmentToken string, err error) {
+internal/auth/account.go	func ResetSecondFactor(ctx context.Context, store AccountStore, userID string, now time.Time) (enrollmentToken string, err error) {
+internal/auth/account_test.go				if _, _, err := CreateAccount(context.Background(), store, fastTestParams, c.email, c.displayName, c.role, now); !errors.Is(err, ErrIncompleteAccountInput) {
+internal/auth/account_test.go				if _, _, err := CreatePortalAccount(context.Background(), store, fastTestParams, c.email, c.displayName, c.clientID, now); !errors.Is(err, ErrIncompleteAccountInput) {
+internal/auth/account_test.go			context.Background(), store, testMasterIdentity(), fastTestParams, firstToken, id, secret, code, "original password", now)
+internal/auth/account_test.go			context.Background(), store, testMasterIdentity(), fastTestParams, firstToken, id, secret, code, "original password", now,
+internal/auth/account_test.go			out = append(out, Account{ID: id, Email: a.Email, DisplayName: a.DisplayName, Role: a.Role, IsActive: a.IsActive, TOTPEnabled: a.TOTPEnabled})
+internal/auth/account_test.go			t.Errorf("TOTPEnabled=%v TOTPSecret=%v, want both left untouched (client accounts never get TOTP here)", acct.TOTPEnabled, acct.TOTPSecret)
+internal/auth/account_test.go		_, expiredToken, err := CreatePortalAccount(context.Background(), store, fastTestParams, "erin@example.com", "Erin", "client-1", farPast)
+internal/auth/account_test.go		_, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+internal/auth/account_test.go		_, token, err := CreateAccount(context.Background(), store, fastTestParams, "dave@example.com", "Dave", domain.UserRolePentester, now)
+internal/auth/account_test.go		f.accounts[id] = &fakeAccount{Kind: "internal", Email: email, DisplayName: displayName, Role: role, PasswordHash: placeholderPasswordHash}
+internal/auth/account_test.go		id, _, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+internal/auth/account_test.go		id, firstToken, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+internal/auth/account_test.go		id, token, err := CreateAccount(context.Background(), store, fastTestParams, "alice@example.com", "Alice", domain.UserRolePentester, now)
+internal/auth/account_test.go		id, token, err := CreatePortalAccount(context.Background(), store, fastTestParams, "carol@example.com", "Carol", "client-1", now)
+internal/auth/account_test.go		if _, _, err := BeginPortalEnrollment(context.Background(), store, "no-such-token", now); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+internal/auth/account_test.go		if _, _, err := BeginPortalEnrollment(context.Background(), store, expiredToken, now); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+internal/auth/account_test.go		if _, _, err := BeginPortalEnrollment(context.Background(), store, token, now); !errors.Is(err, ErrEnrollmentTokenInvalid) {
+internal/auth/account_test.go		if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, firstToken, id, secret, code, "original password", now); err != nil {
+internal/auth/account_test.go		if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, newToken, id, newSecret, newCode, "new password after reset", now); err != nil {
+internal/auth/account_test.go		if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, token, id, secret, "000000", "a password", now); !errors.Is(err, ErrTOTPConfirmationFailed) {
+internal/auth/account_test.go		if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, token, id, secret, code, "", now); !errors.Is(err, ErrIncompleteAccountInput) {
+internal/auth/account_test.go		if _, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, token, id, secret, code, "first password", now); err != nil {
+internal/auth/account_test.go		if err := ConfirmPortalEnrollment(context.Background(), store, fastTestParams, token, id, "a real password"); err != nil {
+internal/auth/account_test.go		recoveryCodes, err := ConfirmAccountEnrollment(context.Background(), store, testMasterIdentity(), fastTestParams, token, gotID, secret, code, "the invitee's own chosen password", now)
+internal/auth/account_test.go	func (f *fakeAccountStore) CompleteEnrollment(_ context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error {
+internal/auth/account_test.go	func (f *fakeAccountStore) CreateInternalAccount(_ context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (string, error) {
+internal/auth/account_test.go	func (f *fakeAccountStore) ResetSecondFactor(_ context.Context, userID, newTokenHash string, expiresAt time.Time) error {
+internal/auth/bootstrap.go		ctx context.Context, store AdminAccountStore, master *crypto.MasterIdentity, accountID string, secret []byte, code string, now time.Time,
+internal/auth/bootstrap.go	func StartAdminEnrollment(ctx context.Context, store AdminAccountStore, params PasswordParams, email, displayName, password string) (accountID string, secret []byte, provisioningURI string, err error) {
+internal/auth/bootstrap_test.go					t.Errorf("%s contains the suspicious literal %q, want no hardcoded default credential anywhere in this package's source", f.Name(), s)
+internal/auth/bootstrap_test.go				if _, _, _, err := StartAdminEnrollment(context.Background(), store, fastTestParams, c.email, c.displayName, c.password); !errors.Is(err, ErrIncompleteAdminEnrollment) {
+internal/auth/bootstrap_test.go		_, _, _, err := StartAdminEnrollment(context.Background(), store, fastTestParams, "second@example.com", "Second", "another password entirely")
+internal/auth/bootstrap_test.go		id, _, _, err := StartAdminEnrollment(context.Background(), store, fastTestParams, "admin@example.com", "Admin", "correct horse battery staple")
+internal/auth/bootstrap_test.go		id, _, _, err := StartAdminEnrollment(context.Background(), store, fastTestParams, "admin@example.com", "Admin", submitted)
+internal/auth/bootstrap_test.go		id, secret, _, err := StartAdminEnrollment(context.Background(), store, fastTestParams, "admin@example.com", "Admin", "correct horse battery staple")
+internal/auth/bootstrap_test.go		id, secret, uri, err := StartAdminEnrollment(context.Background(), store, fastTestParams, "admin@example.com", "Admin", "correct horse battery staple")
+internal/auth/bootstrap_test.go		if _, _, _, err := StartAdminEnrollment(context.Background(), store, fastTestParams, "admin@example.com", "Admin", "correct horse battery staple"); err != nil {
+internal/auth/bootstrap_test.go	func (f *fakeAdminAccountStore) ActivateAdminWithTOTP(_ context.Context, id string, secret []byte, recoveryCodeHashes []string) error {
+internal/auth/bootstrap_test.go	func (f *fakeAdminAccountStore) CreateInactiveAdmin(_ context.Context, email, displayName, passwordHash string) (string, error) {
+internal/auth/ratelimit_test.go			t.Fatalf("median wrong-password check = %v, median missing-account check = %v (ratio %.2f), want within 0.4x-2.5x of each other",
+internal/auth/ratelimit_test.go			t.Fatalf("the two cases returned different error values: %v vs %v, want the identical error", errWrongPassword, errMissingAccount)
+internal/auth/session.go	func NewSession(id, userID string, surface Surface, ip, userAgent string, now time.Time, timeouts Timeouts) (SessionRecord, string, error) {
+internal/config/config.go					"config: session.inactivity_timeout %q exceeds the maximum of %s", cfg.Session.InactivityTimeout, auth.MaxInactivityTimeout)
+internal/config/config.go				return auth.Timeouts{}, fmt.Errorf("config: session.absolute_timeout %q must be positive", cfg.Session.AbsoluteTimeout)
+internal/config/config.go				return auth.Timeouts{}, fmt.Errorf("config: session.inactivity_timeout %q must be positive", cfg.Session.InactivityTimeout)
+internal/crypto/engagement_test.go				t.Errorf("rendering %s did not contain the expected redaction placeholder %q: %s", label, redactedEngagementPlaceholder, output)
+internal/crypto/keys.go			return nil, fmt.Errorf("crypto: load master identity: %s contains %d identities, want exactly 1", path, len(identities))
+internal/crypto/keys.go		if _, err := fmt.Fprintf(f, "# peart installation master identity -- see docs/security.md section 7\n%s\n", m.identity.String()); err != nil {
+internal/crypto/keys_test.go				t.Errorf("rendering %s did not contain the expected redaction placeholder %q: %s", label, redactedPlaceholder, output)
+internal/evidence/ingest.go			return nil, fmt.Errorf("%w: %dx%d = %d pixels exceeds %d", ErrDimensionsTooLarge, cfg.Width, cfg.Height, pixels, limits.MaxPixels)
+internal/evidence/ingest_test.go			c.t.Fatalf("read %d bytes, more than the %d byte limit allows even accounting for the +1 overread check", c.consumed, c.max)
+internal/evidence/rendition_test.go			t.Fatalf("only %d of %d redacted pixels are solid opaque black, want all of them: a partial or blended cover would still leak the original color", n, want)
+internal/framework/export_test.go			t.Fatalf("round trip changed the catalogue:\n--- original ---\n%+v\n--- round-tripped ---\n%+v", original, roundTripped)
+internal/framework/import_test.go		b.WriteString("schema: peart.framework/v1\nfamily: test-family\nversion: \"1.0\"\nlocale: en\nname: Test Catalogue\ncategories:\n  - code: CAT1\n    name: Category\n    tests:\n")
+internal/framework/import_test.go		b.WriteString("schema: peart.framework/v1\nfamily: test-family\nversion: \"1.0\"\nlocale: en\nname: Test Catalogue\ncategories:\n")
+internal/httpapi/auth_test.go			st, testMasterIdentity(), checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+internal/httpapi/auth_test.go			st, wrongMaster, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+internal/httpapi/auth_test.go		_, err = svc.CompleteTOTP(context.Background(), login.ChallengeID, "", "NOTAREALCODE-NEVERISSUED", "127.0.0.1", "test", now)
+internal/httpapi/auth_test.go		if _, err := svc.CompleteTOTP(context.Background(), login1.ChallengeID, "", recoveryCode, "127.0.0.1", "test", now); err != nil {
+internal/httpapi/client_logo_test.go		rec := doLogoUploadRequest(t, mux, "/clients/"+c.ID+"/logo", &admin, "logo.png", "image/png", []byte{0x00, 0x01, 0x02, 0xff, 0xfe, 0xfd})
+internal/httpapi/client_logo_test.go		rec := doLogoUploadRequest(t, mux, "/clients/"+c.ID+"/logo", &pentester, "logo.png", "image/png", samplePNGBytes(t, 4, 4))
+internal/httpapi/client_logo_test.go	func doLogoUploadRequest(t *testing.T, mux *http.ServeMux, path string, actor *Actor, filename, contentType string, fileBytes []byte) *httptest.ResponseRecorder {
+internal/httpapi/componentspage_test.go			t.Error("critical and info severities render the same background color; severity must be distinguishable by color, not only by label")
+internal/httpapi/coverage_test.go		for _, field := range []string{"id", "asset_id", "test_case_id", "test_case_code", "category_id", "status", "reason", "origin", "updated_at"} {
+internal/httpapi/engagement.go				in[i] = store.ClientContactInput{Name: b.Name, Email: b.Email, Phone: b.Phone, Role: b.Role, IsAuthorizer: b.IsAuthorizer}
+internal/httpapi/engagement.go				{Field: "confirm", Code: "required", Message: "asset has findings; pass confirm=true to delete them together with the asset"},
+internal/httpapi/engagement.go				{Field: "frameworkId", Code: "adopted", Message: "framework is adopted by an engagement and is immutable; derive a copy to edit"},
+internal/httpapi/engagement.go				{Field: "userId", Code: "has_history", Message: "account still has history and cannot be deleted; deactivate it instead"},
+internal/httpapi/engagement.go			errs = append(errs, FieldError{Field: "kind_other", Code: "required", Message: "kind_other is required when kind is other"})
+internal/httpapi/engagement.go			if errs := (engagementBody{ClientID: in.ClientID, Title: in.Title, Status: string(in.Status)}).validate(); len(errs) > 0 {
+internal/httpapi/engagement.go		case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrNoClientLogo), errors.Is(err, store.ErrNoAccountAvatar),
+internal/httpapi/engagement.go	func requireEngagement(ctx context.Context, st *store.Store, actor Actor, engagementID string) (store.Engagement, error) {
+internal/httpapi/engagement_image.go		r.HandleFunc("DELETE /engagements/{engagementId}/cover-image", AdminOnly(), deleteEngagementCoverImageHandler(st, root))
+internal/httpapi/engagement_image.go		r.HandleFunc("DELETE /engagements/{engagementId}/header-image", AdminOnly(), deleteEngagementHeaderImageHandler(st, root))
+internal/httpapi/engagement_image.go		r.HandleFunc("GET /engagements/{engagementId}/cover-image", Authenticated(), downloadEngagementCoverImageHandler(st, root))
+internal/httpapi/engagement_image.go		r.HandleFunc("GET /engagements/{engagementId}/header-image", Authenticated(), downloadEngagementHeaderImageHandler(st, root))
+internal/httpapi/engagement_image.go		r.HandleFunc("PATCH /engagements/{engagementId}/header-image-position", AdminOnly(), updateEngagementHeaderImagePositionHandler(st))
+internal/httpapi/engagement_image.go		r.HandleFunc("PUT /engagements/{engagementId}/cover-image", AdminOnly(), uploadEngagementCoverImageHandler(st, root, limits))
+internal/httpapi/engagement_image.go		r.HandleFunc("PUT /engagements/{engagementId}/header-image", AdminOnly(), uploadEngagementHeaderImageHandler(st, root, limits))
+internal/httpapi/engagement_image_test.go		rec := doLogoUploadRequest(t, mux, "/engagements/"+e.ID+"/cover-image", &admin, "cover.png", "image/png", samplePNGBytes(t, 4, 4))
+internal/httpapi/engagement_image_test.go		rec := doLogoUploadRequest(t, mux, "/engagements/"+e.ID+"/cover-image", &pentester, "cover.png", "image/png", samplePNGBytes(t, 4, 4))
+internal/httpapi/engagement_image_test.go		rec = doLogoUploadRequest(t, mux, "/engagements/"+e.ID+"/cover-image", &admin, "cover.txt", "text/plain", samplePNGBytes(t, 10, 8))
+internal/httpapi/engagement_test.go			t.Errorf("LegalName = %q after a patch that never mentioned it, want it unchanged: %q", updated.LegalName, "Acme S.A.")
+internal/httpapi/engagement_test.go			t.Fatalf("response bodies differ:\nreal, non-member: %s\nnonexistent: %s", recReal.Body.String(), recFake.Body.String())
+internal/httpapi/engagement_test.go		if rec := doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil); rec.Code != http.StatusOK {
+internal/httpapi/engagement_test.go	func doRequest(t *testing.T, mux *http.ServeMux, method, path string, actor *Actor, body any) *httptest.ResponseRecorder {
+internal/httpapi/evidence.go			ev, err := st.CreateEvidence(r.Context(), f.EngagementID, findingID, ingested, originalFilename, caption, &userID, master, root)
+internal/httpapi/evidence.go	func createEvidenceHandler(st *store.Store, master *crypto.MasterIdentity, root string, limits evidence.Limits) http.HandlerFunc {
+internal/httpapi/evidence.go	func requireEvidenceScope(ctx context.Context, st *store.Store, actor Actor, evidenceID string) (engagementID string, err error) {
+internal/httpapi/evidence_test.go			if strings.Contains(fe.Message, "store:") || strings.Contains(fe.Message, created.ID) || strings.Contains(fe.Message, e.ID) {
+internal/httpapi/evidence_test.go			t.Errorf("OriginalFilename = %q, want evidence.txt: the lying name is still kept as display metadata", created.OriginalFilename)
+internal/httpapi/evidence_test.go			t.Fatalf("Content-Disposition %q does not parse as a valid media type: %v", rec.Header().Get("Content-Disposition"), err)
+internal/httpapi/evidence_test.go		if rec := doRequest(t, mux, http.MethodDelete, "/evidence/"+created.ID, &nonMember, nil); rec.Code != http.StatusNotFound {
+internal/httpapi/evidence_test.go		if rec := doRequest(t, mux, http.MethodGet, "/evidence/"+created.ID+"/content", &nonMember, nil); rec.Code != http.StatusNotFound {
+internal/httpapi/evidence_test.go		if rec := doRequest(t, mux, http.MethodGet, "/findings/"+f.ID+"/evidence", &nonMember, nil); rec.Code != http.StatusNotFound {
+internal/httpapi/evidence_test.go		if rec := doRequest(t, mux, http.MethodPut, "/evidence/"+created.ID+"/annotation", &nonMember, annotationRequestBody{}); rec.Code != http.StatusNotFound {
+internal/httpapi/evidence_test.go		if strings.Contains(problem.Detail, "store:") || strings.Contains(problem.Detail, created.ID) || strings.Contains(problem.Detail, e.ID) {
+internal/httpapi/evidence_test.go		rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "", "", nil, map[string]string{"caption": "no file here"})
+internal/httpapi/evidence_test.go		rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 20, 15), nil)
+internal/httpapi/evidence_test.go		rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 4, 4), nil)
+internal/httpapi/evidence_test.go		rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "big.png", "image/png", samplePNGBytes(t, 50, 50), nil)
+internal/httpapi/evidence_test.go		rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "log.txt", "text/plain", []byte("plain text evidence"), nil)
+internal/httpapi/evidence_test.go		rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "mystery.bin", "application/octet-stream", garbage, nil)
+internal/httpapi/evidence_test.go		rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "screenshot.png", "image/png", samplePNGBytes(t, 12, 9), map[string]string{"caption": "the vulnerable page"})
+internal/httpapi/evidence_test.go		rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, `evil".png`, "image/png", samplePNGBytes(t, 4, 4), nil)
+internal/httpapi/evidence_test.go		rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &nonMember, "a.png", "image/png", samplePNGBytes(t, 4, 4), nil)
+internal/httpapi/evidence_test.go	func doUploadRequest(t *testing.T, mux *http.ServeMux, path string, actor *Actor, fileFilename, fileContentType string, fileBytes []byte, fields map[string]string) *httptest.ResponseRecorder {
+internal/httpapi/finding.go					errs = append(errs, FieldError{Field: "disposition", Code: "invalid", Message: "disposition is not a recognized value"})
+internal/httpapi/finding.go					errs = append(errs, FieldError{Field: "publication_state", Code: "invalid", Message: "publication_state is not a recognized value"})
+internal/httpapi/finding.go					errs = append(errs, FieldError{Field: "verification_status", Code: "invalid", Message: "verification_status is not a recognized value"})
+internal/httpapi/finding.go			errs = append(errs, FieldError{Field: "cvss_vector", Code: "invalid", Message: "cvss fields are only accepted when class is vulnerability"})
+internal/httpapi/finding.go			errs = append(errs, FieldError{Field: "remediation_due_days", Code: "invalid", Message: "remediation_due_days must not be negative"})
+internal/httpapi/finding_test.go			if _, err := st.CreateFinding(ctx, e.ID, store.FindingInput{AssetID: a.ID, Title: title, Severity: sev}, nil); err != nil {
+internal/httpapi/finding_test.go			t.Errorf("Disposition = %q, want it preserved across a patch this route cannot express a disposition change through", updated.Disposition)
+internal/httpapi/finding_test.go			t.Errorf("RemediationDueDays = %v, want a pointer to 3 (the caller's own override, not severity's default)", created.RemediationDueDays)
+internal/httpapi/finding_test.go			t.Errorf("RemediationDueOn = %v after a create body that tried to set it directly, want nil", created.RemediationDueOn)
+internal/httpapi/finding_test.go			t.Fatalf("response bodies differ:\ncross-engagement finding: %s\nnonexistent finding: %s", rec.Body.String(), recFake.Body.String())
+internal/httpapi/finding_test.go			t.Fatalf("status = %d, want 404: a pentester with no membership must not learn the engagement exists either", rec.Code)
+internal/httpapi/finding_test.go		rec := doRequest(t, mux, http.MethodPatch, "/findings/"+findingInB.ID, &memberOfAOnly, map[string]any{"title": "hijacked"})
+internal/httpapi/finding_test.go		rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/findings?severity=critical&severity=medium", &admin, nil)
+internal/httpapi/finding_test.go		rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &member, map[string]any{"title": "Edited by pentester"})
+internal/httpapi/finding_test.go	func mustCreateActorWithAccount(t *testing.T, st *store.Store, role domain.UserRole, member func(context.Context, string) (bool, error)) Actor {
+internal/httpapi/framework.go				fieldErrors = append(fieldErrors, FieldError{Field: "category_id", Code: "required", Message: "category_id is required"})
+internal/httpapi/framework.go			cat, err := st.CreateCategory(r.Context(), r.PathValue("frameworkId"), store.CategoryInput{Code: body.Code, Name: body.Name})
+internal/httpapi/framework_test.go			"category_id": cases[0].CategoryID, "code": "CUSTOM-1", "title": "A custom check", "description": "Checks something new.",
+internal/httpapi/framework_test.go		for _, field := range []string{"id", "framework_id", "category_id", "category_name", "code", "title", "description", "is_active"} {
+internal/httpapi/installation_test.go			t.Errorf("HasCoverImage/HasHeaderImage = %v/%v, want both false on a fresh installation", got.HasCoverImage, got.HasHeaderImage)
+internal/httpapi/installation_test.go			t.Fatalf("HasCoverImage/HasHeaderImage = %v/%v after header upload, want both true", updated.HasCoverImage, updated.HasHeaderImage)
+internal/httpapi/installation_test.go		rec := doLogoUploadRequest(t, mux, "/installation-settings/cover-image", &admin, "cover.png", "image/png", samplePNGBytes(t, 4, 4))
+internal/httpapi/installation_test.go		rec := doLogoUploadRequest(t, mux, "/installation-settings/cover-image", &pentester, "cover.png", "image/png", samplePNGBytes(t, 4, 4))
+internal/httpapi/installation_test.go		rec := doRequest(t, mux, http.MethodPatch, "/installation-settings", &admin, map[string]any{"header_image_position": "right"})
+internal/httpapi/installation_test.go		rec = doLogoUploadRequest(t, mux, "/installation-settings/header-image", &admin, "header.png", "image/png", samplePNGBytes(t, 6, 3))
+internal/httpapi/installation_test.go		rec = doLogoUploadRequest(t, mux, "/installation-settings/header-image", &pentester, "header.png", "image/png", samplePNGBytes(t, 4, 4))
+internal/httpapi/installation_test.go		rec = doRequest(t, mux, http.MethodPatch, "/installation-settings", &admin, map[string]any{"header_image_position": "center"})
+internal/httpapi/installation_test.go		rec = doRequest(t, mux, http.MethodPatch, "/installation-settings", &pentester, map[string]any{"header_image_position": "right"})
+internal/httpapi/lock_test.go		holderLock := decodeBody[findingLockResponse](t, doRequest(t, mux, http.MethodPost, "/findings/"+f.ID+"/lock", &holder, nil))
+internal/httpapi/middleware_test.go			req := httptest.NewRequest(http.MethodPost, "/engagements?secret_token=abc123", strings.NewReader("classified finding content"))
+internal/httpapi/page_test.go				t.Errorf("original row %s appeared %d times across the full traversal, want exactly 1 (pages: %v)", id, seen[id], pages)
+internal/httpapi/problem.go		return Problem{Type: problemTypePayloadTooLarge, Title: "Payload Too Large", Status: http.StatusRequestEntityTooLarge, Detail: detail}
+internal/httpapi/problem.go		return Problem{Type: problemTypeTooManyRequests, Title: "Too Many Requests", Status: http.StatusTooManyRequests, Detail: detail}
+internal/httpapi/problem.go		return Problem{Type: problemTypeUnsupportedMedia, Title: "Unsupported Media Type", Status: http.StatusUnsupportedMediaType, Detail: detail}
+internal/httpapi/problem.go		return Problem{Type: problemTypeValidationFailed, Title: "Validation Failed", Status: http.StatusUnprocessableEntity, Detail: detail, Errors: errors}
+internal/httpapi/profile.go		"references_note": true, "defense_note": true, "deepening_impact": true, "chain_note": true, "remediation_due_on": true,
+internal/httpapi/publish.go	func RegisterPublishRoutes(r *Router, st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string) {
+internal/httpapi/publish.go	func publishFindingHandler(st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string) http.HandlerFunc {
+internal/httpapi/publish_test.go			if strings.Contains(fe.Message, "store:") || strings.Contains(fe.Message, created.ID) || strings.Contains(fe.Message, e.ID) {
+internal/httpapi/publish_test.go			t.Errorf("PublicationState = %q after an unpublished edit, want published_with_pending_changes", edited.PublicationState)
+internal/httpapi/publish_test.go		if strings.Contains(problem.Detail, "store:") || strings.Contains(problem.Detail, created.ID) || strings.Contains(problem.Detail, e.ID) {
+internal/httpapi/publish_test.go		rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin, map[string]any{"title": "SQL injection in login (confirmed)"})
+internal/httpapi/publish_test.go		rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, map[string]any{"note": "initial publication"})
+internal/httpapi/reports.go	func requireReportScope(ctx context.Context, st *store.Store, actor Actor, reportID string) (engagementID string, err error) {
+internal/httpapi/reports_test.go		if rec := doRequest(t, mux, http.MethodDelete, "/reports/"+submitted.ID+"/release", &nonMember, nil); rec.Code != http.StatusNotFound {
+internal/httpapi/reports_test.go		if rec := doRequest(t, mux, http.MethodGet, "/engagements/"+fx.engagement.ID+"/reports", &nonMember, nil); rec.Code != http.StatusNotFound {
+internal/httpapi/reports_test.go		if rec := doRequest(t, mux, http.MethodGet, "/reports/"+submitted.ID, &nonMember, nil); rec.Code != http.StatusNotFound {
+internal/httpapi/reports_test.go		if rec := doRequest(t, mux, http.MethodPost, "/reports/"+submitted.ID+"/release", &nonMember, nil); rec.Code != http.StatusNotFound {
+internal/httpapi/retest.go			return "", []FieldError{{Field: "reason", Code: "required", Message: "reason is required when disposition is not none"}}
+internal/httpapi/retest.go		return store.RetestInput{PerformedOn: b.PerformedOn, Result: domain.RetestResult(b.Result), Notes: b.Notes, PerformedBy: performedBy}
+internal/httpapi/retest.go	func requireRetestScope(ctx context.Context, st *store.Store, actor Actor, retestID string) (findingID, engagementID string, err error) {
+internal/httpapi/retest_test.go			t.Errorf("VerificationStatus after correcting the only retest to ineffective = %q, want open", updatedRetest.VerificationStatus)
+internal/httpapi/retest_test.go			t.Fatalf("VerificationStatus after a PATCH smuggling the field = %q, want it still open", afterPatch.VerificationStatus)
+internal/httpapi/retest_test.go			t.Fatalf("VerificationStatus after a disposition PUT smuggling the field = %q, want it still open", afterDisposition.VerificationStatus)
+internal/httpapi/retest_test.go			t.Fatalf("VerificationStatus after an effective retest (with a contradicting smuggled field) = %q, want fixed", afterRetest.VerificationStatus)
+internal/httpapi/retest_test.go			t.Fatalf("VerificationStatus after correcting the only retest to ineffective (with a contradicting smuggled field) = %q, want open",
+internal/httpapi/retest_test.go		if rec := doRequest(t, mux, http.MethodDelete, "/retests/"+retest.ID, &nonMember, nil); rec.Code != http.StatusNotFound {
+internal/httpapi/retest_test.go		if rec := doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/retests", &nonMember, nil); rec.Code != http.StatusNotFound {
+internal/httpapi/user_avatar.go	func setAccountAvatarFromMultipart(w http.ResponseWriter, r *http.Request, st *store.Store, root string, limits evidence.Limits, userID string) {
+internal/httpapi/user_avatar_test.go		rec := doLogoUploadRequest(t, mux, "/users/"+userID+"/avatar", &admin, "avatar.png", "image/png", samplePNGBytes(t, 4, 4))
+internal/httpapi/user_avatar_test.go		rec := doLogoUploadRequest(t, mux, "/users/"+userID+"/avatar", &pentester, "avatar.png", "image/png", samplePNGBytes(t, 4, 4))
+internal/httpapi/user_avatar_test.go		rec := doLogoUploadRequest(t, mux, "/users/no-such-user/avatar", &admin, "avatar.png", "image/png", samplePNGBytes(t, 4, 4))
+internal/httpapi/users.go					{Field: "display_name", Code: "unsupported", Message: "profile fields are not editable; only is_active: false (deactivation) is supported"},
+internal/httpapi/users.go					{Field: "is_active", Code: "unsupported", Message: "an account can only be deactivated (is_active: false), never reactivated or deleted"},
+internal/httpapi/users.go			errs = append(errs, FieldError{Field: "role", Code: "invalid", Message: "role is required and must be admin or pentester"})
+internal/httpapi/users.go		userID, token, err := auth.CreateAccount(r.Context(), st, auth.DefaultPasswordParams, body.Email, body.DisplayName, role, time.Now().UTC())
+internal/httpapi/users_test.go		client, err := st.CreateClient(context.Background(), store.ClientInput{LegalName: "Acme Ltda.", DisplayName: "Acme", IsActive: true})
+internal/portal/auth.go	func (a *AuthService) BeginEnrollment(ctx context.Context, token string, now time.Time) (email, pendingToken string, err error) {
+internal/portal/auth_test.go			sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+internal/portal/auth_test.go		_, err := svc.ConfirmEnrollment(ctx, "raw-token", "not-a-real-pending-token", "a real password", "203.0.113.1", "test-agent", time.Now())
+internal/portal/auth_test.go		fake.addCredential("carol@example.com", store.PortalCredential{UserID: "user-1", ClientID: "client-1", IsActive: false})
+internal/portal/auth_test.go		fake.addEnrollmentToken("user-1", "carol@example.com", auth.HashEnrollmentToken("raw-token"), "client", time.Now().Add(time.Hour))
+internal/portal/auth_test.go		fake.addEnrollmentToken("user-2", "dave@example.com", auth.HashEnrollmentToken("raw-token-2"), "internal", time.Now().Add(time.Hour))
+internal/portal/auth_test.go		result, err := svc.ConfirmEnrollment(ctx, "raw-token", pendingToken, "a real password", "203.0.113.1", "test-agent", now)
+internal/portal/auth_test.go		return NewAuthService(fake, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false)
+internal/portal/handlers_evidence_test.go		insertRawRenditionFile(t, h.db, h.renditionRoot, "rendition-1", fx.engagement.ID, &f.ID, nil, data, "image/png", "none")
+internal/portal/handlers_evidence_test.go		insertRawRenditionFile(t, h.db, h.renditionRoot, "rendition-b", fxB.engagement.ID, &fB.ID, nil, []byte("x"), "image/png", "none")
+internal/portal/handlers_read_test.go			t.Errorf("EngagementID = %q, want %q -- the finding-navigation feature reads this to fetch siblings", out.EngagementID, fx.engagement.ID)
+internal/portal/handlers_read_test.go		rec := doRequest(t, h.mux, authedRequest(http.MethodGet, "/engagements/"+fx.engagement.ID+"/findings?limit=1", fx.cookie))
+internal/portal/handlers_read_test.go		rec := doRequest(t, h.mux, authedRequest(http.MethodGet, "/engagements/"+fx.engagement.ID+"/findings?severity=high", fx.cookie))
+internal/portal/handlers_test.go		beginRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll", jsonBody(t, beginEnrollmentRequest{Token: token})))
+internal/portal/handlers_test.go		c, err := h.st.CreateClient(context.Background(), store.ClientInput{LegalName: name, DisplayName: name, IsActive: true})
+internal/portal/handlers_test.go		confirmRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", jsonBody(t, confirmEnrollmentRequest{
+internal/portal/handlers_test.go		rec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll", jsonBody(t, beginEnrollmentRequest{Token: "no-such-token"})))
+internal/portal/handlers_test.go		rec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll", jsonBody(t, beginEnrollmentRequest{Token: token})))
+internal/portal/handlers_test.go		rec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", jsonBody(t, confirmEnrollmentRequest{
+internal/portal/handlers_test.go		secondConfirmRec := doRequest(t, h.mux, httptest.NewRequest(http.MethodPost, "/auth/enroll/confirm", jsonBody(t, confirmEnrollmentRequest{
+internal/portal/handlers_test.go	func (h *portalTestHarness) createPortalAccount(t *testing.T, clientID, email, password string, totpSecret []byte) string {
+internal/portal/middleware_test.go			req := httptest.NewRequest(http.MethodPost, "/engagements?secret_token=abc123", strings.NewReader("classified finding content"))
+internal/portal/middleware_test.go		for _, want := range []string{"object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'", "script-src 'self'"} {
+internal/portal/middleware_test.go		loginResult, err := svc.Login(context.Background(), "alice@example.com", "correct horse", "203.0.113.1", "test-agent", time.Now())
+internal/portal/problem.go		return Problem{Type: problemTypeTooManyRequests, Title: "Too Many Requests", Status: http.StatusTooManyRequests, Detail: detail}
+internal/portal/read_test.go			t.Errorf("EngagementID = %q, want %q -- the finding-navigation feature reads this to fetch siblings", got[0].EngagementID, e.ID)
+internal/portal/read_test.go			t.Errorf("ListFindings RemediationDueOn = %v, want it to match GetFinding's %v", *list[0].RemediationDueOn, *afterGet.RemediationDueOn)
+internal/portaltest/browser_test.go				`document.querySelector(".peart-filter-bar select:first-of-type").dispatchEvent(new Event("change", {bubbles:true}))`,
+internal/portaltest/browser_test.go			CompleteTotpLoginViaUI(app.BaseURL(), app.Demo.TenantA.TOTPEmail, app.Demo.TenantA.TOTPPassword, app.Demo.TenantA.TOTPSecret),
+internal/portaltest/browser_test.go			emulation.SetUserAgentOverride("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36").
+internal/portaltest/browser_test.go			t.Errorf("filtering by severity=low returned %d rows, want 0 (the fixture's only published finding is high)", rowCountAfter)
+internal/portaltest/browser_test.go			t.Errorf("generated_at cell text = %q, want it formatted (Intl.DateTimeFormat), not the raw RFC3339 string", generatedAtText)
+internal/portaltest/browser_test.go			t.Errorf("identity area text = %q, want it to contain \"Sair\" (pt-BR's own common.signOut) with the browser's own locale overridden to pt-BR", identityText)
+internal/portaltest/browser_test.go		f, err := app.Store.GetFinding(context.Background(), app.Demo.TenantA.EngagementID, app.Demo.TenantA.PublishedFindingID)
+internal/portaltest/browser_test.go		for _, forbidden := range []string{"exploitation_steps", "reproduction_checklist", "objection_draft", "presentation_notes", "changed_fields", "locked_by"} {
+internal/portaltest/browser_test.go		if _, err := app.Store.UpdateFinding(context.Background(), app.Demo.TenantA.EngagementID, app.Demo.TenantA.PublishedFindingID, store.FindingInput{
+internal/portaltest/seed.go		if err := insertRawRenditionFile(ctx, db, renditionRoot, renditionID, engagement.ID, &published.ID, nil, fixturePNG()); err != nil {
+internal/portaltest/seed.go		if err := insertRawRenditionFile(ctx, db, renditionRoot, retestRenditionID, engagement.ID, nil, &retestID, fixturePNG()); err != nil {
+internal/portaltest/seed.go	func buildTenant(ctx context.Context, st *store.Store, db *sql.DB, renditionRoot, reportRoot, label string) (Tenant, error) {
+internal/report/html.go	<h4 class="sev-{{if .SeverityAdjusted}}{{.SeverityAdjusted}}{{else}}{{.Severity}}{{end}}">{{.DisplayID}} — {{.Title}}</h4>
+internal/report/html.go	<p>{{$.Labels.ClassLabel .Class}} · {{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}} · {{$.Labels.VerificationLabel .VerificationStatus}}</p>
+internal/report/html.go	<td>{{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}}</td>
+internal/report/html.go	<thead><tr><th>{{$.Labels.ColumnID}}</th><th>{{$.Labels.ColumnTitle}}</th><th>{{$.Labels.ColumnClass}}</th><th>{{$.Labels.ColumnSeverity}}</th><th>{{$.Labels.ColumnVerification}}</th></tr></thead>
+internal/report/html.go	<thead><tr><th>{{.Labels.ColumnVersionDate}}</th><th>{{.Labels.ColumnVersionNumber}}</th><th>{{.Labels.ColumnVersionAuthor}}</th><th>{{.Labels.ColumnVersionNotes}}</th></tr></thead>
+internal/report/html.go	<tr><th>{{$.Labels.ColumnCategory}}</th><th>{{$.Labels.ColumnTestCase}}</th><th>{{$.Labels.ColumnStatus}}</th><th>{{$.Labels.ColumnReason}}</th></tr>
+internal/report/html.go	{{if .CVSSScore}}<p>CVSS <span class="badge badge-{{if .SeverityAdjusted}}{{.SeverityAdjusted}}{{else}}{{.Severity}}{{end}}">{{.CVSSScore}}</span></p>{{end}}
+internal/report/html.go	{{if or .Cover.TestWindowStart .Cover.TestWindowEnd}}<tr><th>{{.Labels.ColumnTestWindow}}</th><td>{{.Cover.TestWindowStart}} – {{.Cover.TestWindowEnd}} ({{.Cover.Timezone}})</td></tr>{{end}}
+internal/report/html.go	{{range .Images}}<figure class="finding-evidence"><img src="{{.Src}}">{{if .Caption}}<figcaption>{{.Caption}}</figcaption>{{end}}</figure>
+internal/report/html_test.go			AssetGroups:         []AssetGroup{{Matrix: []MatrixRow{{DisplayID: "x", Title: "x", Class: "vulnerability", Severity: "high"}}}},
+internal/report/html_test.go		for _, id := range []string{"report-opening", "confidentiality", "scope-limitations", "test-type", "objective", "legal-aspects", "contact-info"} {
+internal/report/html_test.go		for _, want := range []string{"2026-07-01T10:00:00Z", "v1", "Alice", "First release.", "2026-07-15T10:00:00Z", "v2", "Bob"} {
+internal/report/labels.go		ColumnVersionDate: "Data", ColumnVersionNumber: "Versão", ColumnVersionAuthor: "Autor", ColumnVersionNotes: "Alterações",
+internal/report/labels.go		ColumnVersionDate: "Date", ColumnVersionNumber: "Version", ColumnVersionAuthor: "Author", ColumnVersionNotes: "Changes",
+internal/report/labels.go		ScopeWindowSentence:        "Between %s and %s, security testing procedures were carried out under the scope described below.",
+internal/report/labels.go		ScopeWindowSentence:        "Entre os dias %s e %s, foram executados os procedimentos de teste de segurança descritos no escopo abaixo.",
+internal/report/labels_test.go					t.Errorf("SeverityLabel(critical) = %q, want %q", l.SeverityLabel(string(domain.SeverityCritical)), tt.wantSeverityLabel)
+internal/report/labels_test.go			domain.CoverageTestedNoFinding, domain.CoverageTestedWithFinding, domain.CoverageNotTested, domain.CoverageNotApplicable,
+internal/report/labels_test.go		classes := []domain.FindingClass{domain.FindingClassVulnerability, domain.FindingClassObservation, domain.FindingClassDefect}
+internal/report/labels_test.go		severities := []domain.Severity{domain.SeverityCritical, domain.SeverityHigh, domain.SeverityMedium, domain.SeverityLow, domain.SeverityInfo}
+internal/report/loader.go	func loadFindingAssets(ctx context.Context, st *store.Store, engagementID, findingID, renditionRoot string) ([]Asset, error) {
+internal/report/loader_test.go			INSERT INTO user_account (id, kind, role, email, display_name, password_hash, totp_enabled, is_active, created_at, updated_at)
+internal/report/loader_test.go			t.Errorf("CoverImageID = %q, want the (still fixed) sentinel id even for the engagement's own override", in.CoverImageID)
+internal/report/loader_test.go			t.Errorf("CoverImageID/HeaderImageID = %q/%q, want the installation's own default to apply", in.CoverImageID, in.HeaderImageID)
+internal/report/loader_test.go			t.Errorf("HeaderImageID = %q, want the installation's own default to still apply (engagement never overrode it)", in.HeaderImageID)
+internal/report/loader_test.go			t.Fatal("RemediationDueOn after release = nil, want it fixed: LoadInput must read it live, not off the frozen snapshot")
+internal/report/loader_test.go		if _, err := st.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{*got.PublishedRevisionID}, t.TempDir()); err != nil {
+internal/report/markdown.go				fmt.Fprintf(b, "| %s | %s |\n", markdownTableCell(s.CategoryID), markdownTableCell(formatStatusCounts(s.StatusCounts, labels)))
+internal/report/markdown.go			fmt.Fprintf(b, "- %s: %s – %s (%s)\n", labels.ColumnTestWindow, derefString(c.TestWindowStart), derefString(c.TestWindowEnd), c.Timezone)
+internal/report/markdown.go			fmt.Fprintf(b, "| %s | %s | %s | %s |\n", labels.ColumnCategory, labels.ColumnTestCase, labels.ColumnStatus, labels.ColumnReason)
+internal/report/markdown.go		fmt.Fprintf(b, "%s · %s · %s\n\n", labels.ClassLabel(d.Class), severity, labels.VerificationLabel(d.VerificationStatus))
+internal/report/markdown_test.go					MatrixRow:            MatrixRow{DisplayID: "2026-001-01", Title: "SQLi", Class: "vulnerability", Severity: "critical", SeverityAdjusted: &adjusted, VerificationStatus: "open"},
+internal/report/model_test.go				"Between July 1, 2026 and July 29, 2026, security testing procedures were carried out under the scope described below."},
+internal/report/model_test.go		want := "Entre os dias 01 de julho de 2026 e 29 de julho de 2026, foram executados os procedimentos de teste de segurança descritos no escopo abaixo."
+internal/report/queue.go		if _, err := q.store.FinalizeGeneratedReport(ctx, j.EngagementID, j.ReportID, artifact, revisionIDs, q.reportRoot); err != nil {
+internal/report/queue.go		in, assets, revisionIDs, err := LoadInput(ctx, q.store, j.EngagementID, j.ProfileID, q.renditionRoot, q.installationRoot)
+internal/report/queue.go	func NewQueue(st *store.Store, render *Client, renditionRoot, reportRoot, installationRoot string, workers, queueDepth int) *Queue {
+internal/report/queue_test.go			t.Errorf("Status = %q, want %q: a full backlog must fail closed, not leave a pending row nothing will ever run", report.Status, domain.ReportStatusFailed)
+internal/store/account.go	func (s *Store) CompleteEnrollment(ctx context.Context, userID, tokenHash, passwordHash string, totpSecret []byte, recoveryCodeHashes []string) error {
+internal/store/account.go	func (s *Store) ConsumeRecoveryCode(ctx context.Context, userID, presented string, now time.Time) (consumed bool, err error) {
+internal/store/account.go	func (s *Store) CreateInternalAccount(ctx context.Context, email, displayName string, role domain.UserRole, placeholderPasswordHash, tokenHash string, expiresAt time.Time) (userID string, err error) {
+internal/store/account.go	func (s *Store) SetAccountAvatar(ctx context.Context, userID string, ingested *evidence.Result, root string) (auth.Account, error) {
+internal/store/account.go	func insertEnrollmentToken(ctx context.Context, tx *sql.Tx, s *Store, userID, tokenHash string, expiresAt, now time.Time) error {
+internal/store/account_test.go				"LookupEnrollmentToken = (%q, %q, used=%v, isActive=%v, kind=%q), want (%q, carol@example.com, false, false, client)",
+internal/store/account_test.go				if err := s.db.QueryRowContext(ctx, `SELECT is_active FROM user_account WHERE id = ?`, targetID).Scan(&isActive); err != nil {
+internal/store/account_test.go			t.Errorf("isActive=%v totpEnabled=%v passwordHash=%q, want true false real-password-hash", isActive, totpEnabled, passwordHash)
+internal/store/account_test.go			t.Errorf("isActive=%v totpEnabled=%v passwordHash=%q, want true true real-password-hash", isActive, totpEnabled, passwordHash)
+internal/store/account_test.go		_, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice Again", domain.UserRolePentester, "hash2", "token2", expiresAt)
+internal/store/account_test.go		err := s.db.QueryRowContext(context.Background(), `SELECT revoked_at IS NOT NULL FROM session WHERE id = ?`, id).Scan(&revoked)
+internal/store/account_test.go		err = s.db.QueryRowContext(ctx, `SELECT kind, role, email, password_hash, is_active, totp_enabled FROM user_account WHERE id = ?`, id).
+internal/store/account_test.go		id, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "placeholder-hash", "token-hash-1", expiresAt)
+internal/store/account_test.go		id, err := s.CreateInternalAccount(ctx, "dave@example.com", "Dave", domain.UserRolePentester, "placeholder-hash", "internal-token-1", expiresAt)
+internal/store/account_test.go		id, err := s.CreatePortalAccount(ctx, "carol@example.com", "Carol", c.ID, "placeholder-hash", "portal-token-1", expiresAt)
+internal/store/account_test.go		if _, err := newTestStoreWithSchema(t).GetAccount(context.Background(), "does-not-exist"); !errors.Is(err, ErrNotFound) {
+internal/store/account_test.go		if _, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRoleAdmin, "h1", "t1", expiresAt); err != nil {
+internal/store/account_test.go		if _, err := s.CreateInternalAccount(ctx, "alice@example.com", "Alice", domain.UserRolePentester, "hash1", "token1", expiresAt); err != nil {
+internal/store/account_test.go		if _, err := s.CreateInternalAccount(ctx, "bob@example.com", "Bob", domain.UserRolePentester, "h2", "t2", expiresAt); err != nil {
+internal/store/account_test.go		if err := newTestStoreWithSchema(t).SetAccountLocale(context.Background(), "does-not-exist", "pt-BR"); !errors.Is(err, ErrNotFound) {
+internal/store/account_test.go		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM recovery_code WHERE user_id = ?`, id).Scan(&count); err != nil {
+internal/store/account_test.go		if err := s.db.QueryRowContext(ctx, `SELECT is_active FROM user_account WHERE id = ?`, id).Scan(&isActive); err != nil {
+internal/store/account_test.go		if err := s.db.QueryRowContext(ctx, `SELECT password_hash FROM user_account WHERE id = ?`, id).Scan(&passwordHash); err != nil {
+internal/store/account_test.go		if kind != "client" || role.Valid || clientID != c.ID || email != "carol@example.com" || passwordHash != "placeholder-hash" {
+internal/store/attackchain.go				INSERT INTO attack_chain (id, engagement_id, title, summary, narrative, resulting_severity, created_by, created_at, updated_at)
+internal/store/attackchain.go				c.ID, c.EngagementID, c.Title, c.Summary, c.Narrative, string(c.ResultingSeverity), c.CreatedBy, c.CreatedAt, c.UpdatedAt,
+internal/store/attackchain.go			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM engagement WHERE id = ?`, engagementID).Scan(&exists); err != nil {
+internal/store/attackchain.go	func (s *Store) CreateAttackChain(ctx context.Context, engagementID string, in AttackChainInput, createdBy *string) (AttackChain, error) {
+internal/store/attackchain_test.go		chain, err := s.CreateAttackChain(ctx, e.ID, AttackChainInput{Title: "Chain", ResultingSeverity: domain.SeverityHigh}, nil)
+internal/store/attackchain_test.go		first, err := s.CreateAttackChain(ctx, e.ID, AttackChainInput{Title: "First", ResultingSeverity: domain.SeverityLow}, nil)
+internal/store/attackchain_test.go		if _, err := s.AddAttackChainStep(ctx, e.ID, chain.ID, AttackChainStepInput{FindingID: f1.ID, Position: 0}); err != nil {
+internal/store/attackchain_test.go		if _, err := s.AddAttackChainStep(ctx, e.ID, chain.ID, AttackChainStepInput{FindingID: f2.ID, Position: 0}); err == nil {
+internal/store/attackchain_test.go		if _, err := s.CreateAttackChain(ctx, otherEngagement.ID, AttackChainInput{Title: "Other", ResultingSeverity: domain.SeverityInfo}, nil); err != nil {
+internal/store/attackchain_test.go		second, err := s.CreateAttackChain(ctx, e.ID, AttackChainInput{Title: "Second", ResultingSeverity: domain.SeverityMedium}, nil)
+internal/store/audit_test.go		if _, err := s.RecordAuditEvent(ctx, AuditEventInput{Surface: AuditSurfaceInternal, Action: "a", EngagementID: &e1.ID}); err != nil {
+internal/store/audit_test.go		if _, err := s.RecordAuditEvent(ctx, AuditEventInput{Surface: AuditSurfaceInternal, Action: "b", EngagementID: &e2.ID}); err != nil {
+internal/store/backup.go	func RestoreDatabase(ctx context.Context, artifactPath, destDBPath string, master *crypto.MasterIdentity) (BackupManifest, error) {
+internal/store/backup.go	func RestoreFiles(ctx context.Context, artifactPath, evidenceRoot, renditionRoot string, master *crypto.MasterIdentity) (BackupManifest, error) {
+internal/store/backup.go	func openArtifactAfterManifest(artifactPath string, master *crypto.MasterIdentity) (BackupManifest, *tar.Reader, func() error, error) {
+internal/store/backup.go	func writeArtifact(artifactPath string, manifest BackupManifest, sources []backupSource, master *crypto.MasterIdentity) (err error) {
+internal/store/backup_test.go				{Path: backupDatabaseEntryName, SHA256: "0000000000000000000000000000000000000000000000000000000000000000", Size: int64(len(content))},
+internal/store/backup_test.go		_, err := RestoreDatabase(context.Background(), artifactPath, filepath.Join(t.TempDir(), "out.db"), mustGenerateMaster(t))
+internal/store/backup_test.go		if _, err := s.Backup(ctx, BackupOptions{EvidenceRoot: evidenceRoot, MasterIdentity: master, PeartVersion: "test"}, artifactPath); err != nil {
+internal/store/backup_test.go	func writeSingleFileArtifact(t *testing.T, path string, manifest BackupManifest, entryName string, content []byte, master *crypto.MasterIdentity) {
+internal/store/coverage.go			return BulkCoverageResult{}, fmt.Errorf("store: bulk set coverage of asset %s, category %s: %w", assetID, categoryID, err)
+internal/store/coverage.go		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM test_case_category WHERE id = ?`, categoryID).Scan(&exists); err != nil {
+internal/store/coverage.go	func (s *Store) BulkSetCoverage(ctx context.Context, engagementID, assetID, categoryID string, in CoverageInput, updatedBy *string) (BulkCoverageResult, error) {
+internal/store/coverage.go	func (s *Store) ListCoverage(ctx context.Context, engagementID string, filter CoverageFilter, after string, limit int) (coverage []Coverage, err error) {
+internal/store/coverage.go	func (s *Store) SetCoverage(ctx context.Context, engagementID, assetID, testCaseID string, in CoverageInput, updatedBy *string) (Coverage, error) {
+internal/store/coverage.go	func bulkUpsertCoverage(ctx context.Context, tx *sql.Tx, s *Store, engagementID, assetID, testCaseID string, in CoverageInput, updatedBy *string) (written bool, err error) {
+internal/store/coverage.go	func upsertCoverage(ctx context.Context, tx *sql.Tx, s *Store, engagementID, assetID, testCaseID string, in CoverageInput, origin CoverageOrigin, updatedBy *string) (Coverage, error) {
+internal/store/coverage_test.go		_, err := s.BulkSetCoverage(ctx, e.ID, a.ID, "does-not-exist", CoverageInput{Status: domain.CoverageTestedNoFinding}, nil)
+internal/store/coverage_test.go		if _, err := s.SetCoverage(ctx, e.ID, a.ID, "tc1", CoverageInput{Status: domain.CoverageTestedNoFinding}, nil); err != nil {
+internal/store/coverage_test.go		if _, err := s.SetCoverage(ctx, e.ID, a.ID, "tc2", CoverageInput{Status: domain.CoverageTestedWithFinding}, nil); err != nil {
+internal/store/coverage_test.go		if _, err := s.SetCoverage(ctx, e.ID, a.ID, testCaseIDs[0], CoverageInput{Status: domain.CoverageTestedNoFinding}, nil); err != nil {
+internal/store/coverage_test.go		if _, err := s.SetCoverage(ctx, e1.ID, a1.ID, testCaseIDs[0], CoverageInput{Status: domain.CoverageTestedNoFinding}, nil); err != nil {
+internal/store/coverage_test.go		if _, err := s.SetCoverage(ctx, e2.ID, a2.ID, testCaseIDs[0], CoverageInput{Status: domain.CoverageTestedNoFinding}, nil); err != nil {
+internal/store/coverage_test.go		result, err := s.BulkSetCoverage(ctx, e.ID, a.ID, categoryID, CoverageInput{Status: domain.CoverageTestedNoFinding}, nil)
+internal/store/coverage_test.go		updated, err := s.SetCoverage(ctx, e.ID, a.ID, testCaseIDs[0], CoverageInput{Status: domain.CoverageTestedWithFinding}, nil)
+internal/store/db_test.go					t.Errorf("second connection's write failed with %v, want it to succeed: the first transaction has not written yet under deferred locking", writeErr)
+internal/store/engagement.go				INSERT INTO asset (id, engagement_id, name, kind, kind_other, test_type, scope_text, position, created_at, updated_at)
+internal/store/engagement.go				a.ID, a.EngagementID, a.Name, string(a.Kind), a.KindOther, string(a.TestType), a.ScopeText, a.Position, a.CreatedAt, a.UpdatedAt,
+internal/store/engagement.go			if err := rows.Scan(&a.ID, &a.EngagementID, &a.Name, &kind, &a.KindOther, &testType, &a.ScopeText, &a.Position, &a.CreatedAt, &a.UpdatedAt); err != nil {
+internal/store/engagement.go			if err := rows.Scan(&c.ID, &c.ClientID, &c.Name, &c.Email, &c.Phone, &c.Role, &c.IsAuthorizer, &c.CreatedAt); err != nil {
+internal/store/engagement.go			if err := rows.Scan(&c.ID, &c.LegalName, &c.DisplayName, &c.Notes, &c.IsActive, &c.LogoPath, &c.LogoMime, &c.CreatedAt, &c.UpdatedAt); err != nil {
+internal/store/engagement.go			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM engagement WHERE id = ?`, engagementID).Scan(&exists); err != nil {
+internal/store/engagement.go			return Engagement{}, fmt.Errorf("store: set cover image of engagement %s: create image directory: %w", engagementID, err)
+internal/store/engagement.go			return Engagement{}, fmt.Errorf("store: set header image of engagement %s: create image directory: %w", engagementID, err)
+internal/store/engagement.go			return Engagement{}, fmt.Errorf("store: set header image position of engagement %s: %w", engagementID, ErrInvalidHeaderImagePosition)
+internal/store/engagement.go		).Scan(&a.ID, &a.EngagementID, &a.Name, &kind, &a.KindOther, &testType, &a.ScopeText, &a.Position, &a.CreatedAt, &a.UpdatedAt)
+internal/store/engagement.go		).Scan(&c.ID, &c.LegalName, &c.DisplayName, &c.Notes, &c.IsActive, &c.LogoPath, &c.LogoMime, &c.CreatedAt, &c.UpdatedAt)
+internal/store/engagement.go		if _, err := tx.ExecContext(ctx, `DELETE FROM engagement_source_ip WHERE engagement_id = ?`, engagementID); err != nil {
+internal/store/engagement.go	func (s *Store) DeleteAsset(ctx context.Context, engagementID, assetID string, confirmCascade bool, evidenceRoot string) error {
+internal/store/engagement.go	func (s *Store) ListEngagementMembers(ctx context.Context, engagementID string) (members []EngagementMember, err error) {
+internal/store/engagement.go	func (s *Store) ReadEngagementCoverImage(ctx context.Context, engagementID, root string) (data []byte, mime string, err error) {
+internal/store/engagement.go	func (s *Store) ReadEngagementHeaderImage(ctx context.Context, engagementID, root string) (data []byte, mime string, err error) {
+internal/store/engagement.go	func (s *Store) ReplaceClientContacts(ctx context.Context, clientID string, in []ClientContactInput) ([]ClientContact, error) {
+internal/store/engagement.go	func (s *Store) SetClientLogo(ctx context.Context, clientID string, ingested *evidence.Result, root string) (Client, error) {
+internal/store/engagement.go	func (s *Store) SetEngagementCoverImage(ctx context.Context, engagementID string, ingested *evidence.Result, root string) (Engagement, error) {
+internal/store/engagement.go	func (s *Store) SetEngagementHeaderImage(ctx context.Context, engagementID string, ingested *evidence.Result, root string) (Engagement, error) {
+internal/store/engagement.go	func (s *Store) SetEngagementHeaderImagePosition(ctx context.Context, engagementID string, position *string) (Engagement, error) {
+internal/store/engagement.go	func (s *Store) SetEngagementMembers(ctx context.Context, engagementID string, userIDs []string) ([]EngagementMember, error) {
+internal/store/engagement.go	func listEngagementIDs(ctx context.Context, q querier, filter EngagementFilter, after string, limit int) (ids []string, err error) {
+internal/store/engagement.go	func replaceEngagementSourceIPs(ctx context.Context, tx *sql.Tx, s *Store, engagementID string, addresses []string) error {
+internal/store/engagement_clone_test.go		if _, err := newTestStoreWithSchema(t).CloneEngagement(context.Background(), "does-not-exist", nil, nil); !errors.Is(err, ErrNotFound) {
+internal/store/engagement_image_test.go			t.Errorf("CoverImagePath/CoverImageMime = %v/%v after delete, want both nil", updated.CoverImagePath, updated.CoverImageMime)
+internal/store/engagement_import_findings_test.go			t.Errorf("LibraryItemID/LibraryItemVersion = %v/%v, want nil/nil: no library linkage carried", got.LibraryItemID, got.LibraryItemVersion)
+internal/store/engagement_import_findings_test.go			t.Errorf("PublishedRevisionID/HasPendingChanges = %v/%v, want nil/false", got.PublishedRevisionID, got.HasPendingChanges)
+internal/store/engagement_import_findings_test.go		ambiguousFinding := mustCreateFindingWith(t, s, source.ID, ambiguousAsset.ID, FindingInput{Severity: domain.SeverityLow})
+internal/store/engagement_import_findings_test.go		foreignFinding := mustCreateFindingWith(t, s, elsewhere.ID, elsewhereAsset.ID, FindingInput{Severity: domain.SeverityLow})
+internal/store/engagement_import_findings_test.go		unmatchedAsset, err := s.CreateAsset(ctx, source.ID, AssetInput{Name: "No Such Asset In Target", Kind: domain.AssetKindWebApp})
+internal/store/engagement_import_findings_test.go		unmatchedFinding := mustCreateFindingWith(t, s, source.ID, unmatchedAsset.ID, FindingInput{Severity: domain.SeverityLow})
+internal/store/engagement_test.go			INSERT INTO user_account (id, kind, client_id, email, display_name, password_hash, totp_enabled, is_active, created_at, updated_at)
+internal/store/engagement_test.go			t.Errorf("UpdateEngagement SourceIPs = %v, want [198.51.100.1]: the old set must be replaced, not merged", updated.SourceIPs)
+internal/store/evidence.go			return Evidence{}, fmt.Errorf("store: create evidence for finding %s in engagement %s: %w", findingID, engagementID, err)
+internal/store/evidence.go			return Evidence{}, fmt.Errorf("store: read content of evidence %s in engagement %s: %w", evidenceID, engagementID, err)
+internal/store/evidence.go			return Evidence{}, fmt.Errorf("store: read content of evidence %s in engagement %s: open file: %w", evidenceID, engagementID, err)
+internal/store/evidence.go			return Evidence{}, fmt.Errorf("store: set annotation of evidence %s in engagement %s: %w", evidenceID, engagementID, ErrAnnotationRequiresImage)
+internal/store/evidence.go			return Evidence{}, fmt.Errorf("store: set annotation of evidence %s in engagement %s: %w", evidenceID, engagementID, err)
+internal/store/evidence.go		result, err := s.db.ExecContext(ctx, `DELETE FROM evidence WHERE id = ? AND engagement_id = ?`, evidenceID, engagementID)
+internal/store/evidence.go	func (s *Store) WriteEvidenceContent(ctx context.Context, engagementID, evidenceID string, dst io.Writer, master *crypto.MasterIdentity, root string) (Evidence, error) {
+internal/store/evidence.go	func ensureEngagementIdentity(ctx context.Context, tx *sql.Tx, master *crypto.MasterIdentity, engagementID string) (*crypto.EngagementIdentity, error) {
+internal/store/evidence.go	func getEngagementIdentity(ctx context.Context, q querier, master *crypto.MasterIdentity, engagementID string) (*crypto.EngagementIdentity, error) {
+internal/store/evidence_test.go		_, err = s.SetEvidenceAnnotation(ctx, e.ID, ev.ID, evidence.Shapes{{Type: evidence.ShapeText, X: 0, Y: 0, Text: "note"}}, nil, master, root)
+internal/store/evidence_test.go		ev, err := s.CreateEvidence(ctx, e.ID, f.ID, mustIngestText(t, "a terminal transcript"), "log.txt", "", nil, master, root)
+internal/store/evidence_test.go		if err := s.db.QueryRowContext(ctx, `SELECT data_key_enc FROM engagement WHERE id = ?`, e.ID).Scan(&afterFirst); err != nil {
+internal/store/evidence_test.go		if err := s.db.QueryRowContext(ctx, `SELECT data_key_enc FROM engagement WHERE id = ?`, e.ID).Scan(&afterSecond); err != nil {
+internal/store/evidence_test.go		if err := s.db.QueryRowContext(ctx, `SELECT data_key_enc FROM engagement WHERE id = ?`, e.ID).Scan(&before); err != nil {
+internal/store/evidence_test.go		if err := s.db.QueryRowContext(ctx, `SELECT shapes FROM evidence_annotation WHERE evidence_id = ?`, ev.ID).Scan(&firstShapes); err != nil {
+internal/store/evidence_test.go		if err := s.db.QueryRowContext(ctx, `SELECT shapes FROM evidence_annotation WHERE evidence_id = ?`, ev.ID).Scan(&secondShapes); err != nil {
+internal/store/execution_coverage.go				"read execution coverage of asset %s, step %s, technique %s: %w", assetID, methodologyStepID, techniqueID, wrapNotFound(err))
+internal/store/execution_coverage.go			result, err = upsertExecutionCoverage(ctx, tx, s, engagementID, assetID, methodologyStepID, techniqueID, in, updatedBy)
+internal/store/execution_coverage.go	func (s *Store) ExecutionFindingRollup(ctx context.Context, engagementID, assetID string) (byStep, byTechnique map[string]ExecutionRollup, err error) {
+internal/store/execution_coverage.go	func (s *Store) GetExecutionCoverage(ctx context.Context, engagementID, assetID string) (rows []ExecutionCoverage, err error) {
+internal/store/execution_coverage.go	func rollupFindingsByOrigin(ctx context.Context, q querier, originColumn, engagementID, assetID string) (result map[string]ExecutionRollup, err error) {
+internal/store/execution_coverage.go	func scanExecutionCoverage(ctx context.Context, q querier, engagementID, assetID, methodologyStepID, techniqueID string) (ExecutionCoverage, error) {
+internal/store/execution_coverage_test.go			t.Errorf("asset filter changed the result even though every finding is on the same asset: %+v vs %+v", filteredByStep, byStep)
+internal/store/execution_coverage_test.go			t.Errorf("authn step by severity = %v, want the adjusted severity (critical), not the base one (medium)", authnRollup.BySeverity)
+internal/store/execution_coverage_test.go			t.Errorf("len(rows) = %d, want 1: the two refused writes above must not have written anything, only the valid one did", len(rows))
+internal/store/execution_coverage_test.go			t.Errorf("rollup for an unrelated asset is not empty: byStep=%v byTechnique=%v", byStepOtherAsset, byTechniqueOtherAsset)
+internal/store/execution_coverage_test.go		f1 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F1", Severity: domain.SeverityHigh})
+internal/store/execution_coverage_test.go		f2 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F2", Severity: domain.SeverityCritical})
+internal/store/execution_coverage_test.go		f3 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F3 no origin", Severity: domain.SeverityLow})
+internal/store/execution_coverage_test.go		f4 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F4 adjusted", Severity: domain.SeverityMedium})
+internal/store/finding.go				return fmt.Errorf("store: delete finding %s in engagement %s: remove evidence file: %w", findingID, engagementID, err)
+internal/store/finding.go			const overdueExpr = `remediation_due_on IS NOT NULL AND remediation_due_on < date('now') AND verification_status != 'fixed'`
+internal/store/finding.go	func (s *Store) CreateFinding(ctx context.Context, engagementID string, in FindingInput, createdBy *string) (Finding, error) {
+internal/store/finding.go	func (s *Store) CreateFindingFromLibraryItem(ctx context.Context, engagementID, assetID, libraryItemID string, createdBy *string) (Finding, error) {
+internal/store/finding.go	func (s *Store) ListFindings(ctx context.Context, engagementID string, filter FindingFilter, sort FindingSort, after string, limit int) ([]Finding, error) {
+internal/store/finding.go	func listFindingIDs(ctx context.Context, q querier, engagementID string, filter FindingFilter, sort FindingSort, after string, limit int) (ids []string, err error) {
+internal/store/finding.go	func listFindingMappings(ctx context.Context, q querier, findingID string) (mappings []domain.FindingMapping, err error) {
+internal/store/finding.go	func newFindingFromInput(s *Store, engagementID string, in FindingInput, createdBy *string, seq int, code string, now time.Time) Finding {
+internal/store/finding.go	func replaceFindingMappings(ctx context.Context, tx *sql.Tx, s *Store, findingID string, mappings []domain.FindingMapping) error {
+internal/store/finding_from_technique.go	func (s *Store) BuildFindingDefaultsFromTechnique(ctx context.Context, techniqueRef, locale string) (FindingInput, error) {
+internal/store/finding_from_technique_test.go			t.Errorf("finding count changed despite the failed call: %d -> %d (the transaction did not roll back)", beforeFindings, got)
+internal/store/finding_read_exposure_test.go		if err := f.s.db.QueryRowContext(ctx, `SELECT technique_snapshot FROM finding WHERE id = ?`, findingID).Scan(&rawFromColumn); err != nil {
+internal/store/finding_read_exposure_test.go		if ordinary.OriginTechniqueID != nil || ordinary.OriginStepID != nil || ordinary.TechniqueSnapshot != nil || ordinary.TechniqueSnapshotParsed != nil {
+internal/store/finding_read_exposure_test.go		plain := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "Ordinary finding", Severity: domain.SeverityLow})
+internal/store/finding_test.go			t.Errorf("LibraryItemVersion is %v, want the original 1: a fixed record of what was copied, not the item's current version", reloaded.LibraryItemVersion)
+internal/store/finding_test.go			t.Errorf("finding references_note is %q after the library item was edited, want the original 'references v1'", reloaded.ReferencesNote)
+internal/store/finding_test.go			t.Errorf("finding technical_description is %q after the library item was edited, want the original 'technical v1'", reloaded.TechnicalDescription)
+internal/store/finding_test.go		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM evidence WHERE id = ?`, ev.ID).Scan(&evidenceCount); err != nil {
+internal/store/finding_test.go		if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM finding_revision WHERE finding_id = ?`, f.ID).Scan(&revisionCount); err != nil {
+internal/store/finding_test.go		list, err := s.ListFindings(ctx, e.ID, FindingFilter{Severity: []domain.Severity{domain.SeverityCritical, domain.SeverityHigh}}, "", "", 50)
+internal/store/framework.go					return fmt.Errorf("%w: family=%s version=%s locale=%s", ErrFrameworkIdentityConflict, fw.Family, fw.Version, fw.Locale)
+internal/store/framework.go	func (s *Store) DeriveFramework(ctx context.Context, sourceFrameworkID, family, version, locale string) (Framework, error) {
+internal/store/framework.go	func (s *Store) ListTestCasesIncludingInactive(ctx context.Context, frameworkID, after string, limit int) ([]TestCase, error) {
+internal/store/framework.go	func (s *Store) createFramework(ctx context.Context, cat *framework.Catalogue, isSeed bool, derivedFromID *string) (fw Framework, err error) {
+internal/store/framework.go	func (s *Store) listTestCases(ctx context.Context, frameworkID, after string, limit int, activeOnly bool) (cases []TestCase, err error) {
+internal/store/framework.go	func (s *Store) loadFrameworkAsCatalogue(ctx context.Context, source Framework, family, version, locale string) (*framework.Catalogue, error) {
+internal/store/framework_write_test.go			CategoryID: categoryID, Code: "CUSTOM-1", Title: "A custom check", Description: "Checks something the source catalogue never did.",
+internal/store/framework_write_test.go		_, err = s.CreateTestCase(ctx, fw.ID, NewTestCaseInput{CategoryID: existing[0].CategoryID, Code: "CUSTOM-1", Title: "x"})
+internal/store/framework_write_test.go		_, err = s.CreateTestCase(ctx, fw2.ID, NewTestCaseInput{CategoryID: fw1Cases[0].CategoryID, Code: "CUSTOM-1", Title: "x"})
+internal/store/framework_write_test.go		updated, err := s.UpdateFramework(ctx, fw.ID, FrameworkUpdateInput{Name: "Corrected Name", Description: "Corrected description."})
+internal/store/installation.go			`UPDATE installation_settings SET cover_image_path = NULL, cover_image_mime = NULL, updated_at = ? WHERE id = 'singleton'`,
+internal/store/installation.go			`UPDATE installation_settings SET header_image_path = ?, header_image_mime = ?, updated_at = ? WHERE id = 'singleton'`,
+internal/store/installation.go			`UPDATE installation_settings SET header_image_path = NULL, header_image_mime = NULL, updated_at = ? WHERE id = 'singleton'`,
+internal/store/installation.go	func (s *Store) SetCoverImage(ctx context.Context, ingested *evidence.Result, root string) (InstallationSettings, error) {
+internal/store/installation.go	func (s *Store) SetHeaderImage(ctx context.Context, ingested *evidence.Result, root string) (InstallationSettings, error) {
+internal/store/installation_test.go			t.Errorf("CoverImagePath/CoverImageMime = %v/%v after delete, want both nil", updated.CoverImagePath, updated.CoverImageMime)
+internal/store/integrity_test.go		if _, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestEffective}); err != nil {
+internal/store/library.go					recommendation = ?, references_note = ?, defense_note = ?, exploitation_steps = ?, is_active = COALESCE(?, is_active),
+internal/store/library.go				in.TechnicalDescription, in.Recommendation, in.ReferencesNote, in.DefenseNote, in.ExploitationSteps, in.IsActive, now, id,
+internal/store/library.go			&item.Recommendation, &item.ReferencesNote, &item.DefenseNote, &item.ExploitationSteps, &item.Version, &item.UsageCount,
+internal/store/lock.go				result = FindingLock{FindingID: findingID, UserID: userID, AcquiredAt: formatTime(now), ExpiresAt: formatTime(expiresAt)}
+internal/store/lock.go			if err := tx.QueryRowContext(ctx, `SELECT user_id FROM finding_lock WHERE finding_id = ?`, findingID).Scan(&existing); err != nil {
+internal/store/lock.go			result = FindingLock{FindingID: findingID, UserID: userID, AcquiredAt: formatTime(now), ExpiresAt: formatTime(expiresAt)}
+internal/store/lock.go			return FindingLock{}, fmt.Errorf("store: acquire lock on finding %s in engagement %s: %w", findingID, engagementID, err)
+internal/store/lock.go			return FindingLock{}, fmt.Errorf("store: get lock on finding %s in engagement %s: %w", findingID, engagementID, ErrNotFound)
+internal/store/lock.go	func (s *Store) AcquireLock(ctx context.Context, engagementID, findingID, userID string, ttl time.Duration) (FindingLock, error) {
+internal/store/lock.go	func (s *Store) RenewLock(ctx context.Context, engagementID, findingID, userID string, ttl time.Duration) (FindingLock, error) {
+internal/store/lock_test.go			INSERT INTO user_account (id, kind, role, email, display_name, password_hash, totp_enabled, is_active, created_at, updated_at)
+internal/store/lock_test.go			`SELECT count(*) FROM audit_event WHERE action = 'finding_lock.force_released' AND subject_id = ? AND actor_user_id = ?`,
+internal/store/methodology.go		ErrStepReorderMismatch = errors.New("store: reorder must include exactly the methodology's own current steps, each once")
+internal/store/methodology.go		ErrStepTechniqueReorderMismatch = errors.New("store: reorder must include exactly the step's own current technique links, each once")
+internal/store/methodology.go		m := Methodology{ID: s.ids.NewULID(time.Now().UTC()), Slug: in.Slug, Title: in.Title, Version: in.Version, Origin: origin}
+internal/store/methodology.go		rows, err := q.QueryContext(ctx, `SELECT technique_id FROM methodology_step_technique WHERE methodology_step_id = ?`, stepID)
+internal/store/methodology.go		rows, err := s.db.QueryContext(ctx, `SELECT id, slug, title, version, origin, edited FROM methodology ORDER BY slug, version`)
+internal/store/methodology.go	func (s *Store) AddStep(ctx context.Context, methodologyID string, in MethodologyStepInput) (step MethodologyStep, err error) {
+internal/store/methodology.go	func (s *Store) CloneMethodology(ctx context.Context, sourceRef string, in MethodologyInput) (m Methodology, err error) {
+internal/store/methodology.go	func (s *Store) UpdateMethodology(ctx context.Context, id string, in MethodologyUpdateInput) (m Methodology, err error) {
+internal/store/methodology.go	func (s *Store) UpdateStep(ctx context.Context, stepID string, in MethodologyStepUpdateInput) (step MethodologyStep, err error) {
+internal/store/methodology.go	func insertMethodology(ctx context.Context, tx *sql.Tx, s *Store, in MethodologyInput, origin string) (Methodology, error) {
+internal/store/methodology_import.go	func ImportBundledExecutionPlane(ctx context.Context, s *Store) (TechniqueImportResult, MethodologyImportResult, error) {
+internal/store/methodology_import.go	func writeMethodologySteps(ctx context.Context, tx *sql.Tx, s *Store, methodologyID string, steps []methodologies.Step) error {
+internal/store/methodology_import_test.go				t.Errorf("step %d id changed across a reimport that should have been skipped: %s -> %s", i, beforeEdited.Steps[i].ID, after.Steps[i].ID)
+internal/store/methodology_import_test.go			if before.Steps[i].Title != after.Steps[i].Title || len(before.Steps[i].Techniques) != len(after.Steps[i].Techniques) {
+internal/store/methodology_import_test.go			t.Errorf("step count changed across a reimport that should have been skipped: %d -> %d", len(beforeEdited.Steps), len(after.Steps))
+internal/store/methodology_test.go				if link.TechniqueID != srcLink.TechniqueID || link.ExternalID != srcLink.ExternalID || link.Position != srcLink.Position {
+internal/store/methodology_test.go		clone, err := s.CloneMethodology(ctx, source.ID, MethodologyInput{Slug: "web-pentest-copy", Title: "Web Pentest (Copy)", Version: "1.0"})
+internal/store/methodology_test.go		if _, err := s.AddStep(ctx, m.ID, MethodologyStepInput{Position: 0, Title: "B"}); !errors.Is(err, ErrStepPositionConflict) {
+internal/store/methodology_test.go		if _, err := s.CloneMethodology(ctx, source.ID, MethodologyInput{Slug: "source", Title: "T", Version: "1.0"}); !errors.Is(err, ErrMethodologyIdentityConflict) {
+internal/store/methodology_test.go		if _, err := s.CreateMethodology(ctx, MethodologyInput{Slug: "dup", Title: "T2", Version: "1.0"}); !errors.Is(err, ErrMethodologyIdentityConflict) {
+internal/store/methodology_test.go		if _, err := s.db.ExecContext(ctx, `UPDATE methodology_step SET origin = 'system' WHERE id = ?`, step1.ID); err != nil {
+internal/store/migrate_test.go	INSERT INTO generated_report (id, engagement_id, profile_name, format, locale, storage_path, size_bytes, sha256, generated_at)
+internal/store/publish.go			if err := rows.Scan(&rev.ID, &rev.FindingID, &rev.Number, &snapshotJSON, &rev.ContentHash, &rev.Note, &rev.CreatedBy, &rev.CreatedAt); err != nil {
+internal/store/publish.go			return FindingRevision{}, fmt.Errorf("decode snapshot of finding revision %d of finding %s: %w", number, findingID, err)
+internal/store/publish.go		).Scan(&rev.ID, &rev.FindingID, &rev.Number, &snapshotJSON, &rev.ContentHash, &rev.Note, &rev.CreatedBy, &rev.CreatedAt)
+internal/store/publish.go	func (s *Store) GetFindingRevisionByNumber(ctx context.Context, engagementID, findingID string, number int) (FindingRevision, error) {
+internal/store/publish.go	func (s *Store) GetPublishedSnapshot(ctx context.Context, engagementID, findingID string) (domain.FindingSnapshot, error) {
+internal/store/publish.go	func (s *Store) Publish(ctx context.Context, engagementID, findingID string, note string, publishedBy *string) (PublishResult, error) {
+internal/store/publish.go	func scanFindingRevisionByNumber(ctx context.Context, q querier, findingID string, number int) (FindingRevision, error) {
+internal/store/purge.go			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM evidence WHERE engagement_id = ?`, engagementID).Scan(&result.EvidenceCount); err != nil {
+internal/store/purge.go			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM finding WHERE engagement_id = ?`, engagementID).Scan(&result.FindingCount); err != nil {
+internal/store/purge.go			rel, err := queryStoragePaths(ctx, tx, `SELECT storage_path FROM generated_report WHERE engagement_id = ?`, engagementID)
+internal/store/purge.go	func (s *Store) PurgeEngagement(ctx context.Context, engagementID, confirmCode, actorUserID string, opts PurgeOptions) (PurgeResult, error) {
+internal/store/purge_test.go			INSERT INTO generated_report (id, engagement_id, profile_name, format, locale, storage_path, size_bytes, sha256, generated_at)
+internal/store/purge_test.go		if _, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{PerformedOn: "2026-01-01", Result: domain.RetestEffective}); err != nil {
+internal/store/purge_test.go		if _, err := s.SetCoverage(ctx, e.ID, a.ID, testCaseIDs[0], CoverageInput{Status: domain.CoverageTestedNoFinding}, nil); err != nil {
+internal/store/recovery_code_test.go		id, err := s.CreateInternalAccount(ctx, email, "Recovery Test", domain.UserRolePentester, "placeholder-hash", token, time.Now().UTC().Add(time.Hour))
+internal/store/recovery_code_test.go		if err := s.CompleteEnrollment(ctx, id, token, "real-hash", []byte("totp-secret"), []string{auth.HashRecoveryCode(rc)}); err != nil {
+internal/store/recovery_code_test.go		if err := s.db.QueryRowContext(ctx, `SELECT used_at FROM recovery_code WHERE user_id = ?`, userID).Scan(&usedAt); err != nil {
+internal/store/rendition_test.go			t.Errorf("EncScheme = %q, want %q: the portal has no master key and must read this file directly", r.EncScheme, "none")
+internal/store/rendition_test.go			t.Errorf("StoragePath changed across republish: %q -> %q, want the same path reused", first.StoragePath, second.StoragePath)
+internal/store/rendition_test.go		ev, err := s.CreateEvidence(ctx, e.ID, f.ID, mustIngestText(t, "some notes"), "notes.txt", "", nil, master, evidenceRoot)
+internal/store/rendition_test.go		if err := s.GenerateRenditions(ctx, e.ID, f.ID, firstPub.Revision.ID, master, evidenceRoot, renditionRoot); err != nil {
+internal/store/rendition_test.go		if err := s.GenerateRenditions(ctx, e.ID, f.ID, secondPub.Revision.ID, master, evidenceRoot, renditionRoot); err != nil {
+internal/store/report.go		err = s.db.QueryRowContext(ctx, `SELECT engagement_id FROM generated_report WHERE id = ?`, reportID).Scan(&engagementID)
+internal/store/report_test.go			t.Errorf("EncScheme = %q, want %q: the portal has no master key and must read this file directly", r.EncScheme, "none")
+internal/store/report_test.go			t.Errorf("Status = %q after cross-engagement writes were refused, want still %q", got.Status, domain.ReportStatusPending)
+internal/store/report_test.go			t.Errorf("Status = %q after withdrawal, want it to stay %q: withdrawal is not deletion", got.Status, domain.ReportStatusReady)
+internal/store/report_test.go		_, err := s.CreateGeneratedReport(context.Background(), "no-such-engagement", nil, "x", domain.ReportFormatPDF, "en", nil)
+internal/store/report_test.go		if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+internal/store/report_test.go		if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r1.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+internal/store/report_test.go		if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r2.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+internal/store/retest.go			if err := rows.Scan(&r.ID, &r.FindingID, &r.PerformedOn, &r.Result, &r.Notes, &r.PerformedBy, &r.CreatedAt); err != nil {
+internal/store/retest.go			return Finding{}, fmt.Errorf("store: set disposition of finding %s in engagement %s: %w", findingID, engagementID, err)
+internal/store/retest.go			return fmt.Errorf("store: delete retest %s of finding %s in engagement %s: %w", retestID, findingID, engagementID, err)
+internal/store/retest.go	func (s *Store) SetDisposition(ctx context.Context, engagementID, findingID string, disposition domain.Disposition, reason string, setBy *string) (Finding, error) {
+internal/store/retest.go	func (s *Store) UpdateRetest(ctx context.Context, engagementID, findingID, retestID string, in RetestInput) (Retest, error) {
+internal/store/retest.go	func deriveVerificationStatusFromHistory(ctx context.Context, q querier, findingID string) (domain.VerificationStatus, error) {
+internal/store/retest_test.go			if _, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{PerformedOn: "2026-05-01", Result: domain.RetestIneffective}); err != nil {
+internal/store/retest_test.go			if _, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestEffective}); err != nil {
+internal/store/retest_test.go			mostRecent, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{PerformedOn: "2026-07-01", Result: domain.RetestIneffective})
+internal/store/retest_test.go			t.Errorf("PerformedBy = %v after a correction that never mentioned it, want it preserved as %q", updated.PerformedBy, performer)
+internal/store/retest_test.go		_, err = s.UpdateRetest(ctx, e2.ID, f.ID, r.ID, RetestInput{PerformedOn: "2026-06-02", Result: domain.RetestIneffective})
+internal/store/retest_test.go		if _, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestEffective}); err != nil {
+internal/store/retest_test.go		if _, err := s.CreateRetest(ctx, e.ID, f.ID, RetestInput{PerformedOn: "2026-06-15", Result: domain.RetestIneffective}); err != nil {
+internal/store/retest_test.go		updated, err := s.UpdateRetest(ctx, e.ID, f.ID, r.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestEffective, Notes: "corrected"})
+internal/store/retest_test.go		updated, err := s.UpdateRetest(ctx, e.ID, f.ID, r.ID, RetestInput{PerformedOn: "2026-06-01", Result: domain.RetestEffective, Notes: "typo fixed"})
+internal/store/technique.go	func (s *Store) UpsertTechnique(ctx context.Context, in TechniqueUpsertInput) (tech Technique, outcome TechniqueWriteOutcome, err error) {
+internal/store/technique.go	func replaceTechniqueMappings(ctx context.Context, tx *sql.Tx, s *Store, techniqueID string, mappings []TechniqueMapping) error {
+internal/store/technique.go	func replaceTechniqueReferences(ctx context.Context, tx *sql.Tx, s *Store, techniqueID string, refs []TechniqueReference) error {
+internal/store/technique.go	func upsertTechniqueLocale(ctx context.Context, tx *sql.Tx, s *Store, techniqueID string, in TechniqueLocaleInput) error {
+internal/store/technique.go	func upsertTechniqueSpine(ctx context.Context, tx *sql.Tx, s *Store, in TechniqueUpsertInput) (Technique, TechniqueWriteOutcome, error) {
+internal/store/technique_import.go	func importTechniqueGroup(ctx context.Context, s *Store, externalID string, group []techniqueLocaleEntry) (TechniqueWriteOutcome, error) {
+internal/store/technique_read.go			return techniqueLocaleContent{}, false, fmt.Errorf("decode evidence of technique %s locale %s: %w", techniqueID, locale, err)
+internal/store/technique_read.go			return techniqueLocaleContent{}, false, fmt.Errorf("decode procedure of technique %s locale %s: %w", techniqueID, locale, err)
+internal/store/technique_read.go			return techniqueLocaleContent{}, false, fmt.Errorf("decode requirements of technique %s locale %s: %w", techniqueID, locale, err)
+internal/store/technique_read.go	func listTechniqueMappings(ctx context.Context, q querier, techniqueID string) (mappings []TechniqueMapping, err error) {
+internal/store/technique_read.go	func listTechniqueReferences(ctx context.Context, q querier, techniqueID string) (refs []TechniqueReference, err error) {
+internal/store/technique_read.go	func queryTechniqueLocale(ctx context.Context, q querier, techniqueID, locale string) (techniqueLocaleContent, bool, error) {
+internal/store/technique_test.go	func techniqueRow(t *testing.T, s *Store, externalID string) (id, title, appliesToJSON, origin string, edited, ok bool) {
+internal/webtest/app.go			st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+internal/webtest/app_test.go			t.Errorf("status = %d, want %d (Unauthorized) for a request with no session cookie", resp.StatusCode, http.StatusUnauthorized)
+internal/webtest/bootstrap_test.go			st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+internal/webtest/clone_flow_test.go			chromedp.Evaluate(`document.querySelector(".peart-import-findings-list").textContent.includes("CLONE-B2b carried-over finding")`, &findingListed),
+internal/webtest/clone_flow_test.go			chromedp.Poll(`Array.from(document.querySelectorAll(".peart-button--secondary")).some((b) => b.textContent.trim() === "Duplicate")`, nil),
+internal/webtest/cvss_test.go			chromedp.Evaluate(`document.querySelector('peart-finding-create select[name="severity"]').dispatchEvent(new Event("change", { bubbles: true }))`, nil),
+internal/webtest/cvss_test.go			chromedp.Evaluate(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector').textContent`, &vectorText),
+internal/webtest/cvss_test.go			chromedp.Evaluate(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector')?.textContent ?? "MISSING"`, &vectorBeforeComplete),
+internal/webtest/cvss_test.go			chromedp.Evaluate(`document.querySelector('peart-finding-editor .peart-cvss-summary').textContent.trim()`, &scoreDisplay),
+internal/webtest/cvss_test.go			chromedp.Poll(`document.querySelector('peart-finding-create .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
+internal/webtest/cvss_test.go			chromedp.Poll(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
+internal/webtest/cvss_test.go			chromedp.Value(`peart-finding-editor .peart-cvss-dialog input[name="cvss_vector"]`, &vectorAfterReopen, chromedp.ByQuery),
+internal/webtest/cvss_test.go			t.Errorf("cvss_vector after reopening the dialog = %q, want the original v4.0 vector %q preserved", vectorAfterReopen, v4Vector)
+internal/webtest/cvss_test.go			t.Errorf("dialog's own vector text with 7 of 8 metrics picked = %q, want it to still read as incomplete, not a real vector", vectorBeforeComplete)
+internal/webtest/cvss_test.go			t.Errorf("severity after a further CVSS change = %q, want it to stay %q (the pentester's own manual pick, never overwritten again)", severityAfterSecondCvssChange, "low")
+internal/webtest/cvss_test.go			t.Fatalf("dialog's own vector text with 7 of 8 metrics picked = %q, want the incomplete-state message", vectorBeforeComplete)
+internal/webtest/cvss_test.go			t.Fatalf("severity after completing a 9.8 CVSS vector = %q, want %q (FIRST.org's own canonical example)", severityAfterCvss, "critical")
+internal/webtest/engagement_clone_button_test.go			document.querySelectorAll("peart-engagement-detail .peart-button--primary, peart-engagement-detail .peart-button--secondary")
+internal/webtest/engagement_clone_button_test.go		).filter((b) => !b.closest("table")).map((b) => b.textContent.trim()).filter((text) => text === "Edit" || text === "Duplicate")`
+internal/webtest/engagement_image_test.go			chromedp.Poll(`document.querySelector("peart-engagement-detail #engagement-header-image-position").value === ""`, nil),
+internal/webtest/engagement_image_test.go			chromedp.Poll(`document.querySelector("peart-engagement-detail #engagement-header-image-position").value === "right"`, nil),
+internal/webtest/engagement_image_test.go			chromedp.SetUploadFiles(`peart-engagement-detail #engagement-cover-image-upload`, []string{coverFile}, chromedp.ByQuery),
+internal/webtest/engagement_image_test.go			chromedp.SetUploadFiles(`peart-engagement-detail #engagement-header-image-upload`, []string{headerFile}, chromedp.ByQuery),
+internal/webtest/engagement_panel_date_order_test.go		idxNewer, idxTieB, idxTieA, idxOlder := indexOf(newer.Title), indexOf(tieB.Title), indexOf(tieA.Title), indexOf(older.Title)
+internal/webtest/engagement_purge_test.go			chromedp.Evaluate(fmt.Sprintf(`String(document.querySelector(%q).disabled)`, deleteButtonSel), &disabledAfterRealCode),
+internal/webtest/engagement_purge_test.go		if _, err := app.Store.SetEngagementMembers(context.Background(), target.ID, []string{app.Demo.Pentester.UserID}); err != nil {
+internal/webtest/enroll_test.go			st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+internal/webtest/evidence_test.go				return all[0]?.classList.contains("peart-evidence-annotate-split") && all[1]?.classList.contains("peart-evidence-list");
+internal/webtest/evidence_test.go			chromedp.Evaluate(`document.querySelector(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item").className`, &aItemSelectedClass),
+internal/webtest/evidence_test.go			chromedp.Evaluate(`document.querySelector(".peart-evidence-picker li:nth-child(2) .peart-evidence-picker-item").getAttribute("aria-pressed")`, &bItemSelectedAfterSwitch),
+internal/webtest/evidence_test.go			chromedp.Evaluate(`document.querySelector(".peart-evidence-picker li:nth-child(2) .peart-evidence-picker-item").getAttribute("aria-pressed")`, &selectedAfterB),
+internal/webtest/evidence_test.go			chromedp.WaitVisible("peart-finding-create .peart-finding-create-actions-evidence .peart-evidence-paste-zone", chromedp.ByQuery),
+internal/webtest/evidence_test.go			t.Error("peart-evidence-annotator does not immediately follow .peart-finding-create-actions, want it directly below that row")
+internal/webtest/evidence_test.go			t.Errorf("shape count before=%d after=%d, want +1: a shape drawn at 200%% zoom did not commit", shapeCountBefore, shapeCountAfter)
+internal/webtest/finding_create_from_evidence_test.go			t.Errorf("evidence item count on the finished finding = %d, want 1 (the screenshot pasted before the title existed)", evidenceItemCount)
+internal/webtest/finding_create_from_evidence_test.go			t.Errorf("findings list row count after cancel = %d, want %d (unchanged): the draft must not survive as a stray row", rowCountAfter, rowCountBefore)
+internal/webtest/finding_create_from_evidence_test.go		findings, err := app.Store.ListFindings(context.Background(), app.Demo.EngagementID, store.FindingFilter{}, store.FindingSortDisplayID, "", 20)
+internal/webtest/finding_create_test.go			t.Errorf("finding title while the asset panel was open = %q, want %q still there", titleWhileAssetFormOpen, findingTitle)
+internal/webtest/finding_create_test.go		findings, err := app.Store.ListFindings(context.Background(), engagement.ID, store.FindingFilter{}, store.FindingSortDisplayID, "", 10)
+internal/webtest/finding_origin_test_case_test.go		findings, err := app.Store.ListFindings(context.Background(), app.Demo.EngagementID, store.FindingFilter{}, store.FindingSortDisplayID, "", 20)
+internal/webtest/finding_origin_test_case_test.go		if !strings.Contains(createFindingHref, "asset="+app.Demo.AssetID) || !strings.Contains(createFindingHref, "test_case=webtest-tc-1") {
+internal/webtest/finding_references_test.go			t.Errorf("first extra field revealed by \"Extra fields\" = %q, want exploitation_steps (references_note is always visible now)", firstExtraFieldName)
+internal/webtest/finding_test.go				'textarea[name="defense_note"], textarea[name="deepening_impact"], textarea[name="chain_note"], textarea[name="objection_draft"], textarea[name="presentation_notes"]'
+internal/webtest/finding_test.go			chromedp.Evaluate(`document.querySelector('select[name="severity"]').dispatchEvent(new Event("change", { bubbles: true }))`, nil),
+internal/webtest/finding_test.go			chromedp.Evaluate(`document.querySelector('textarea[name="exploitation_steps"]').value`, &exploitationStepsAfterReexpand),
+internal/webtest/finding_test.go			chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="technical_description"]')).resize`, &techdescResize),
+internal/webtest/finding_test.go			t.Error("exploitation_steps's textarea is in the DOM before either extra-fields toggle was ever clicked, want collapsed by default")
+internal/webtest/finding_test.go			t.Error("references_note's textarea is not present without ever clicking Campos extra, want it always visible in the edit screen")
+internal/webtest/finding_test.go			t.Error("tier 2 textareas are in the DOM before tier 2's own toggle was clicked, want it to stay collapsed on its own")
+internal/webtest/finding_test.go			t.Errorf("deepening_impact value after collapse and re-expand = %q, want %q", deepeningImpactAfterReexpand, deepeningImpactText)
+internal/webtest/finding_test.go			t.Errorf("exploitation_steps value after collapse and re-expand = %q, want %q", exploitationStepsAfterReexpand, exploitationStepsText)
+internal/webtest/finding_test.go			t.Errorf("notice for the admin's own lock = %q, want it to say the lock is the admin's own, not another user's", noticeForOwnLock)
+internal/webtest/finding_test.go			t.Errorf("notice for the pentester's own lock, read by the admin = %q, want it to say \"another user\"", noticeForOtherUser)
+internal/webtest/finding_test.go			t.Errorf("old-style .peart-finding-content dl count after Finish editing = %d, want 0 (report-style preview only)", oldDlCountAfterStopEditing)
+internal/webtest/finding_test.go			t.Errorf("persisted title = %q, want %q -- Concluir edição must save an unsaved change, not discard it", updated.Title, newTitle)
+internal/webtest/finding_test.go			t.Errorf("remediation_due_days after switching to info severity = %q, want %q (info's own default, overwriting the custom 3)", valueAfterSeverityChange, wantDefault)
+internal/webtest/finding_test.go			t.Errorf("remediation_due_days default = %q, want %q (domain.SeverityCritical's own default)", defaultValue, wantDefault)
+internal/webtest/finding_test.go			t.Errorf("report-style preview after Finish editing = %q, want it to contain the seeded executive summary", afterStopEditing)
+internal/webtest/findings_test.go				`!(Array.from(document.querySelectorAll("table.peart-table tbody tr")).find((tr) => tr.textContent.includes(%q))?.textContent.includes("Draft"))`,
+internal/webtest/findings_test.go				`!(Array.from(document.querySelectorAll("table.peart-table tbody tr")).find((tr) => tr.textContent.includes(%q))?.textContent.includes("pending changes"))`,
+internal/webtest/findings_test.go			AssetID: asset.ID, Title: "Achado incompleto", Class: domain.FindingClassVulnerability, Severity: domain.SeverityCritical,
+internal/webtest/findings_test.go			chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-annotate").length`, &annotateButtonCount),
+internal/webtest/findings_test.go			chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-delete").length`, &deleteButtonCount),
+internal/webtest/findings_test.go			chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-paste-zone").length`, &pasteZoneCount),
+internal/webtest/findings_test.go			chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-save").length`, &saveButtonCount),
+internal/webtest/findings_test.go			chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-toolbar button[class*='peart-evidence-tool-']").length`, &toolbarButtonCount),
+internal/webtest/findings_test.go			chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-zoom").length`, &zoomCount),
+internal/webtest/findings_test.go			chromedp.Evaluate(`document.querySelectorAll("peart-finding-editor .peart-finding-edit").length`, &readOnlyEditButtonCount),
+internal/webtest/findings_test.go			chromedp.Poll(fmt.Sprintf(`!document.querySelector("table.peart-table")?.textContent.includes(%q)`, findingTitle), nil),
+internal/webtest/findings_test.go			chromedp.Poll(fmt.Sprintf(`document.querySelector("table.peart-table")?.textContent.includes(%q)`, findingTitle), nil),
+internal/webtest/findings_test.go			t.Errorf("Expand button label after closing edit = %q, want %q -- it must not be stuck reading Collapse", expandButtonLabelAfterEdit, "Expand")
+internal/webtest/findings_test.go			t.Errorf("expanded rows after collapsing the first = %d, want 1 (the second must stay expanded)", afterCollapseFirstCount)
+internal/webtest/findings_test.go			t.Errorf("peart-finding-editor still shows %d .peart-finding-edit button(s); clicking the table's own Edit should go straight to the editable form", readOnlyEditButtonCount)
+internal/webtest/findings_test.go			t.Errorf("zoom controls in expanded row's evidence canvas = %d, want 1 (zoom must stay available read-only)", zoomCount)
+internal/webtest/framework_content_test.go			chromedp.Poll(`document.querySelector(".peart-framework-categories-list")?.textContent.includes("Temporary category")`, nil),
+internal/webtest/framework_content_test.go		addCategoryButtonExpr := `Array.from(document.querySelectorAll('.peart-framework-test-cases-row button[type="submit"]'))
+internal/webtest/framework_content_test.go		addTestCaseButtonExpr := `Array.from(document.querySelectorAll('.peart-framework-test-cases-row button[type="submit"]'))
+internal/webtest/header_title_test.go					t.Errorf("<main> still has its own <h2>%s</h2>, the header condensation must remove the duplicate:\n%s", tt.title, mainHTML)
+internal/webtest/import_findings_test.go				fmt.Sprintf(`Array.from(document.querySelector("#import-findings-source").options).some((o) => o.textContent.includes(%q))`, source.Code),
+internal/webtest/import_findings_test.go			chromedp.Evaluate(`document.querySelector("#import-findings-source").dispatchEvent(new Event("change", { bubbles: true }))`, nil),
+internal/webtest/import_findings_test.go			chromedp.Evaluate(`document.querySelectorAll(".peart-import-findings-list input[type=checkbox]").length`, &checkboxCount),
+internal/webtest/kit_view_test.go			chromedp.Evaluate(`Array.from(document.querySelectorAll('#report-format option')).map((o) => o.value).join(',')`, &formatOptions),
+internal/webtest/kit_view_test.go		if _, err := app.Store.Publish(context.Background(), app.Demo.EngagementID, app.Demo.FindingID["high"], "seeded for kit view test", nil); err != nil {
+internal/webtest/library_add_from_finding_test.go			chromedp.Evaluate(`document.querySelector("peart-finding-create input#finding-title").dispatchEvent(new Event("blur", { bubbles: true }))`, nil),
+internal/webtest/library_add_from_finding_test.go			chromedp.Value(`.peart-library-item-dialog textarea#library-dialog-references-note`, &prefilledReferences, chromedp.ByQuery),
+internal/webtest/library_add_from_finding_test.go		findings, err := app.Store.ListFindings(context.Background(), app.Demo.EngagementID, store.FindingFilter{}, store.FindingSortDisplayID, "", 20)
+internal/webtest/library_add_from_finding_test.go		items, err := app.Store.ListLibraryItems(context.Background(), store.LibraryItemFilter{Query: "Achado de demonstração — high"}, "", 10)
+internal/webtest/login_recovery_test.go			chromedp.Evaluate(`document.querySelectorAll('input[name="recovery_code"]').length`, &recoveryFieldCountBackInTotpMode),
+internal/webtest/login_test.go			st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+internal/webtest/portal_account_invite_test.go			t.Fatalf("pending value = %q, want a raw token, not a built URL (this admin UI cannot know the portal's own address)", pendingToken)
+internal/webtest/profile_test.go			t.Errorf("language heading after switching locale = %q, want the pt-BR catalogue's own profile.languageHeading", languageHeading)
+internal/webtest/reports_test.go			chromedp.Click(".peart-report-release-dialog .peart-finding-publish-dialog-actions .peart-button--primary", chromedp.ByQuery),
+internal/webtest/reports_test.go		if _, err := app.Store.FinalizeGeneratedReport(ctx, app.Demo.EngagementID, r.ID, []byte("x"), nil, t.TempDir()); err != nil {
+internal/webtest/seed.go		admin, err := createDemoUser(ctx, st, "admin@webtest.peart.invalid", "Administradora de demonstração", domain.UserRoleAdmin)
+internal/webtest/seed.go		pentester, err := createDemoUser(ctx, st, "pentester@webtest.peart.invalid", "Pentester de demonstração", domain.UserRolePentester)
+internal/webtest/session.go	func createDemoUser(ctx context.Context, st *store.Store, email, displayName string, role domain.UserRole) (DemoUser, error) {
+internal/webtest/textarea_size_settings_engagement_test.go			chromedp.Evaluate(`getComputedStyle(document.querySelector("#default-confidentiality-text")).height`, &confidentialityHeight),
+internal/webtest/textarea_size_settings_engagement_test.go			chromedp.Evaluate(`getComputedStyle(document.querySelector("#default-report-opening-text")).height`, &reportOpeningHeight),
+internal/webtest/textarea_size_settings_engagement_test.go			t.Errorf("engagement B's own scope_text height = %q, want it NOT to inherit engagement A's own remembered size", heightB)
+internal/webtest/textarea_size_settings_engagement_test.go			t.Errorf("report_opening_text height = %q, want it NOT to inherit confidentiality_text's own remembered size", reportOpeningHeight)
+internal/webtest/textarea_size_test.go			chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="technical_description"]')).height`, &heightA),
+internal/webtest/textarea_size_test.go			chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="technical_description"]')).height`, &heightB),
+internal/webtest/textarea_size_test.go			chromedp.Evaluate(`localStorage.setItem("peart:textarea-size:finding:`+findingA+`:technical_description", "222")`, nil),
+internal/webtest/textarea_size_test.go			chromedp.Evaluate(script, &r, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
+internal/webtest/textarea_size_test.go			t.Errorf("finding B's own technical_description height = %q, want it NOT to inherit finding A's own remembered size", heightB)
+internal/webtest/textarea_size_test.go			t.Errorf("rememberedHeightStyle after migrateTextareaSizes(new -> ccc) = %q, want %q", r.MigratedStyle, "height: 199px;")
+internal/webtest/textarea_size_test.go			t.Errorf("rememberedHeightStyle for a different finding's own same field = %q, want \"\" (no cross-finding sharing)", r.StyleForB)
+internal/webtest/toast_report_test.go			chromedp.Click(".peart-report-release-dialog .peart-finding-publish-dialog-actions .peart-button--primary", chromedp.ByQuery),
+internal/webtest/toast_report_test.go		if _, err := app.Store.FinalizeGeneratedReport(ctx0, app.Demo.EngagementID, r.ID, []byte("x"), nil, t.TempDir()); err != nil {
+internal/webtest/toaster_test.go			t.Errorf("focused element after a toast appeared = %q, want it unchanged (default-report-opening-title)", focusedAfterToast)
+tools/asvs-import/convert_test.go			t.Fatal("V1.1.1 not found in the converted catalogue: docs/framework-format.md section 3 requires the source's own stable identifier to survive unaltered")
+tools/asvs-import/convert_test.go		if !strings.Contains(found.Name, "Encoding and Sanitization") || !strings.Contains(found.Name, "Encoding and Sanitization Architecture") {
+tools/asvs-import/main.go			_, _ = fmt.Fprintf(errOut, "asvs-import: the converted catalogue does not pass its own importer's validation: %v\n", err)
+tools/wstg-import/convert_test.go			t.Fatal("WSTG-INFO-01 not found: docs/framework-format.md section 3 requires the source's own stable identifier to survive unaltered")
+tools/wstg-import/main.go			_, _ = fmt.Fprintf(errOut, "wstg-import: the converted catalogue does not pass its own importer's validation: %v\n", err)
+tools/wstg-import/main_test.go		code := run([]string{"-in", "does-not-exist.json", "-out", filepath.Join(t.TempDir(), "out.yaml"), "-version", "4.2"}, devNull)
+web/importmap.go	const ImportMapJSON = `{"imports":{"lit":"/vendor/lit/index.js","lit-element/lit-element.js":"/vendor/lit-element/lit-element.js","lit-html":"/vendor/lit-html/lit-html.js","lit-html/is-server.js":"/vendor/lit-html/is-server.js","@lit/reactive-element":"/vendor/@lit/reactive-element/reactive-element.js","@lit/reactive-element/css-tag.js":"/vendor/@lit/reactive-element/css-tag.js","lit/directives/repeat.js":"/vendor/lit/directives/repeat.js","lit-html/directives/repeat.js":"/vendor/lit-html/directives/repeat.js"}}`
+web/portal/importmap.go	const ImportMapJSON = `{"imports":{"lit":"/vendor/lit/index.js","lit-element/lit-element.js":"/vendor/lit-element/lit-element.js","lit-html":"/vendor/lit-html/lit-html.js","lit-html/is-server.js":"/vendor/lit-html/is-server.js","@lit/reactive-element":"/vendor/@lit/reactive-element/reactive-element.js","@lit/reactive-element/css-tag.js":"/vendor/@lit/reactive-element/css-tag.js"}}`

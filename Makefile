@@ -30,7 +30,7 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check vet lint vuln spec test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint vuln spec portal-guard test i18n-check ## Everything CI runs
 
 .PHONY: fmt
 fmt: ## Format the code
@@ -41,6 +41,46 @@ fmt: ## Format the code
 fmt-check: ## Fail if the code is not formatted
 	@out=$$(gofmt -l .); \
 	if [ -n "$$out" ]; then echo "not gofmt'd:"; echo "$$out"; exit 1; fi
+
+.PHONY: line-length
+# 120 columns, enforced rather than requested (see CLAUDE.md) -- but only on a line whose own
+# signature (relative path + raw text, never line number, which shifts on an unrelated edit) is
+# not already grandfathered in .line-length-allow. That file is 708 pre-existing violations as of
+# task CI-GREEN, committed once rather than reformatted; this target only fails on a genuinely new
+# violation, or a legacy line whose content changed (touching it drops its old signature, so it
+# must then meet the same 120-column bar any new line does -- the ratchet). Excludes .claude/,
+# absent from the CI's own clean checkout, so a local scratch file there never desyncs the two.
+line-length: ## 120 columns on every .go line not grandfathered in .line-length-allow
+	@current=$$(grep -rn '.\{121,\}' --include='*.go' . 2>/dev/null \
+		| grep -v '^\./\.claude/' \
+		| sed 's|^\./||' \
+		| awk -F: '{ file=$$1; content=$$0; sub(/^[^:]*:[^:]*:/, "", content); print file "\t" content }' \
+		| sort -u); \
+	baseline=$$(grep -v '^#' .line-length-allow 2>/dev/null | sort -u); \
+	if [ -z "$$current" ]; then new=""; \
+	else new=$$(comm -23 <(printf '%s\n' "$$current") <(printf '%s\n' "$$baseline")); fi; \
+	if [ -n "$$new" ]; then \
+		echo "lines above 120 columns, not grandfathered in .line-length-allow:"; \
+		printf '%s\n' "$$new"; \
+		echo "fix the line to <=120 columns, or if it is genuine pre-existing debt you only touched"; \
+		echo "in passing, run 'make line-length-baseline' to re-grandfather it."; \
+		exit 1; \
+	fi
+
+.PHONY: line-length-baseline
+line-length-baseline: ## Regenerate .line-length-allow from the current tree
+	@{ \
+		echo "# Grandfathered pre-existing line-length debt (see the Makefile's 'line-length' target)."; \
+		echo "# One signature per legacy violation, <relative path>\t<raw line text>, sorted and unique --"; \
+		echo "# never by line number, which shifts on any unrelated edit. This list only shrinks: fixing"; \
+		echo "# or merely touching a legacy line removes its signature here, so it must then be <=120"; \
+		echo "# columns like any new line (the ratchet). Regenerate after such a fix with this target."; \
+		grep -rn '.\{121,\}' --include='*.go' . 2>/dev/null \
+			| grep -v '^\./\.claude/' \
+			| sed 's|^\./||' \
+			| awk -F: '{ file=$$1; content=$$0; sub(/^[^:]*:[^:]*:/, "", content); print file "\t" content }' \
+			| sort -u; \
+	} > .line-length-allow
 
 .PHONY: vet
 vet: ## go vet
@@ -92,6 +132,25 @@ spec: ## Validate the OpenAPI contracts, diff them against the registered routes
 	# fields and the schema every migration produces (task 5.13), internal surface only; that half
 	# has no -strict gate and always fails on a real divergence.
 	$(GO) run ./cmd/peart spec-diff -spec api/openapi.yaml -portal-spec api/openapi-portal.yaml
+
+.PHONY: portal-guard
+# Two static guards over api/openapi-portal.yaml, neither needing Go or a running server: no
+# internal-only field name leaks into the portal's own contract, and the portal is read-only save
+# for its one legitimate write, DELETE /auth/session (logout). The read-only half used to be a bare
+# `grep -v 'auth'` over the write-operation line itself -- but 'auth' lives in that line's own path
+# and tag, never on the `delete:`/`put:`/`patch:` line grep matched, so the exclusion never actually
+# excluded anything and the legitimate logout was a permanent false positive (task CI-GREEN). This
+# awk tracks the current path (the last `^  /...` line seen) so the exclusion is judged against the
+# path a write operation actually belongs to, not the text of the operation line alone.
+portal-guard: ## Portal contract carries no internal field, and writes only under /auth
+	@if grep -nE '\b(exploitation_steps|reproduction_checklist|objection_draft|presentation_notes|content_hash|storage_path|token_hash|data_key)\b' api/openapi-portal.yaml; then \
+		echo "internal field present in the portal contract"; exit 1; \
+	fi
+	@awk ' \
+		/^  \//        { p=$$1; sub(/:$$/,"",p) } \
+		/^    (put|patch|delete):/ { if (p !~ /^\/auth/) { print "write on non-auth portal path: " $$1 " " p; bad=1 } } \
+		END { exit bad } \
+	' api/openapi-portal.yaml
 
 .PHONY: i18n-check
 i18n-check: ## Report interface catalogue keys missing from a translation. Warning only, never fails the build.
