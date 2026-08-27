@@ -41,6 +41,7 @@ tags:
   - name: frameworks
   - name: techniques
   - name: methodologies
+  - name: execution
   - name: coverage
   - name: findings
   - name: retests
@@ -1811,6 +1812,83 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  # ------------------------------------------------------------------ execution
+
+  /engagements/{engagementId}/execution-coverage:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [execution]
+      summary: List execution-coverage rows for one asset
+      description: |
+        A thin read of what has already been written -- one row per (asset, methodology step,
+        technique) with a status, in the execution order the cockpit renders (methodology step
+        position, then step, then technique). A (step, technique) pair with no row yet is simply
+        absent; the caller merges this against the adopted methodology's own full grid to render
+        "not tested" for the rest. asset_id is required.
+      parameters:
+        - name: asset_id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Execution-coverage rows, in execution order
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ExecutionCoverage" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    put:
+      tags: [execution]
+      summary: Set one execution-coverage row
+      description: |
+        Upserts by the natural key (asset, methodology step, technique). status not_tested or
+        not_applicable requires a non-empty reason, the same rule PUT
+        /engagements/{engagementId}/coverage already applies for the checklist plane.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetExecutionCoverageRequest" }
+      responses:
+        "200":
+          description: Set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExecutionCoverage" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /engagements/{engagementId}/execution-rollup:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [execution]
+      summary: Finding counts by methodology step and by technique
+      description: |
+        Two maps, keyed by methodology step id and by technique id respectively, each entry a
+        total plus a per-severity breakdown. A finding with neither origin_step_id nor
+        origin_technique_id set contributes to neither map. asset_id is optional; absent means
+        every asset of the engagement.
+      parameters:
+        - name: asset_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Execution rollup
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExecutionRollup" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   # ------------------------------------------------------------------ coverage
 
   /engagements/{engagementId}/coverage:
@@ -3521,6 +3599,58 @@ components:
       required: [methodology_id]
       properties:
         methodology_id: { type: string }
+
+    ExecutionCoverage:
+      type: object
+      properties:
+        id: { type: string }
+        asset_id: { type: string }
+        methodology_step_id: { type: string }
+        technique_id: { type: string }
+        status: { $ref: "#/components/schemas/CoverageStatus" }
+        reason: { type: string }
+        origin:
+          type: string
+          description: Always "manual" -- the execution plane has no bulk write path.
+          readOnly: true
+        updated_by:
+          type: [string, "null"]
+        updated_at: { type: string, format: date-time }
+
+    SetExecutionCoverageRequest:
+      type: object
+      required: [asset_id, methodology_step_id, technique_id, status]
+      properties:
+        asset_id: { type: string }
+        methodology_step_id: { type: string }
+        technique_id: { type: string }
+        status: { $ref: "#/components/schemas/CoverageStatus" }
+        reason:
+          type: string
+          description: Required when status is not_tested or not_applicable.
+
+    ExecutionRollupEntry:
+      type: object
+      properties:
+        total: { type: integer }
+        by_severity:
+          type: object
+          description: |
+            Keyed by severity (critical, high, medium, low, info). A severity absent from the map
+            means zero findings of that severity, never a synthesized zero entry.
+          additionalProperties: { type: integer }
+
+    ExecutionRollup:
+      type: object
+      properties:
+        by_step:
+          type: object
+          description: Keyed by methodology step id.
+          additionalProperties: { $ref: "#/components/schemas/ExecutionRollupEntry" }
+        by_technique:
+          type: object
+          description: Keyed by technique id.
+          additionalProperties: { $ref: "#/components/schemas/ExecutionRollupEntry" }
 
     TestCase:
       type: object
