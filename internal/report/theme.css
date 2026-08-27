@@ -19,6 +19,9 @@
  * Severity colours below match web/tokens.css's own --color-severity-* custom properties exactly
  * (the interface's own palette, not the spike's own original guesses, which used slightly
  * different values) -- one severity palette for the whole product, not two that could drift.
+ * --brand-accent, below, matches web/tokens.css's own --color-brand (the UI's light theme, since
+ * this file has no dark theme of its own) for the same reason (task DESIGN-3): a border colour,
+ * never text over it, so there is no AA contrast question to weigh the way there was in tokens.css.
  * #cover, not .cover: every section in the page template is addressed by id
  * (#engagement-info, #scope-methodology, ...), so the cover keeps that same convention rather than
  * being the one section styled by class.
@@ -26,7 +29,7 @@
 
 :root {
   /* The only three parameters a Report Profile may set. Everything else in this file is fixed. */
-  --brand-accent: #1d4ed8;
+  --brand-accent: #0c6f78;
   --footer-text: "PEART — confidencial, uso restrito ao destinatário";
   /* --brand-logo is referenced by the brand-logo image element itself, not by CSS, since
    * WeasyPrint resolves url() at parse time and content-derived paths must never reach this file. */

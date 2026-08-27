@@ -4,10 +4,11 @@
  * own, and no value here is ever generated from user content -- CLAUDE.md invariant 14, no style
  * built from data.
  *
- * Brand accent is teal (task DESIGN-2), shared by the internal surface and the portal alike.
- * web/theme/report.css's own --brand-accent stays blue for now -- the delivered report and the
- * raster brand assets (wordmark, favicon) are a separate rebrand task; until that lands, the report
- * is an accepted, interim mismatch with the rest of the UI.
+ * Brand accent is teal (task DESIGN-2), shared by the internal surface, the portal and the
+ * delivered report alike: internal/report/theme.css's own --brand-accent matches this file's own
+ * --color-brand (task DESIGN-3, closing the interim mismatch DESIGN-2 left open here). The raster
+ * brand assets (wordmark, favicon) carry no blue to begin with -- the PEART mark is charcoal, white
+ * and red -- so they were never part of this gap and need no rebrand of their own.
  */
 
 :root {
