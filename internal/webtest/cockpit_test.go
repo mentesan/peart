@@ -1,0 +1,305 @@
+package webtest
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// cockpitFixture is every test below's shared starting point: the bundled execution plane imported
+// (App.New's own store.Migrate, unlike runMigrate/HTTP-5, never imports it -- App.Store's own doc
+// comment is why this file needs its own setup rather than relying on seedDemo), and one methodology
+// step of the bundled catalogue with at least three techniques, so a test has enough rows to give
+// each of not_tested, tested_no_finding and tested_with_finding its own technique. Binding the
+// methodology to the demo engagement is left to each test to do (or not do) on purpose:
+// TestCockpitShowsBindUIWhenNoMethodologyBound is the one test that proves the empty state, and
+// nothing else here should accidentally pass because of it.
+type cockpitFixture struct {
+	methodologyID string
+	stepID        string
+	stepTitles    []string // Position order, the same order the store itself returns.
+	techniqueIDs  []string // >= 3 technique ids from stepID, in position order.
+}
+
+func setupCockpitFixture(t *testing.T, app *App) cockpitFixture {
+	t.Helper()
+	ctx := context.Background()
+	if _, _, err := store.ImportBundledExecutionPlane(ctx, app.Store); err != nil {
+		t.Fatalf("ImportBundledExecutionPlane: %v", err)
+	}
+	list, err := app.Store.ListMethodologies(ctx)
+	if err != nil || len(list) == 0 {
+		t.Fatalf("ListMethodologies: %v, %+v", err, list)
+	}
+	detail, err := app.Store.GetMethodology(ctx, list[0].ID)
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+
+	var stepID string
+	var techniqueIDs []string
+	for _, s := range detail.Steps {
+		if len(s.Techniques) >= 3 {
+			stepID = s.ID
+			for _, link := range s.Techniques {
+				techniqueIDs = append(techniqueIDs, link.TechniqueID)
+			}
+			break
+		}
+	}
+	if stepID == "" {
+		t.Fatalf("no step with >= 3 techniques found in %+v", detail)
+	}
+
+	stepTitles := make([]string, len(detail.Steps))
+	for i, s := range detail.Steps {
+		stepTitles[i] = s.Title
+	}
+
+	return cockpitFixture{
+		methodologyID: list[0].ID, stepID: stepID, stepTitles: stepTitles, techniqueIDs: techniqueIDs,
+	}
+}
+
+// TestCockpitNavigatorRendersStepsInExecutionOrderWithStatusAndBadge is UI-1's own central
+// acceptance line: steps render in the store's own execution order (position), never alphabetical,
+// and each technique's status dot and finding-count badge reflect the real execution_coverage state
+// -- not_tested by default (no row at all), tested_no_finding (SetExecutionCoverage), and
+// tested_with_finding with a badge of 1 (CreateFindingFromTechnique, which both writes the finding
+// and marks the coverage row in the same transaction).
+func TestCockpitNavigatorRendersStepsInExecutionOrderWithStatusAndBadge(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	notTested, noFinding, withFinding := f.techniqueIDs[0], f.techniqueIDs[1], f.techniqueIDs[2]
+
+	if _, err := app.Store.SetExecutionCoverage(
+		ctx, app.Demo.EngagementID, app.Demo.AssetID, f.stepID, noFinding,
+		store.ExecutionCoverageInput{Status: domain.CoverageTestedNoFinding}, &app.Demo.Admin.UserID,
+	); err != nil {
+		t.Fatalf("SetExecutionCoverage: %v", err)
+	}
+	if _, err := app.Store.CreateFindingFromTechnique(
+		ctx, app.Demo.EngagementID, app.Demo.AssetID, f.stepID, withFinding,
+		store.FindingInput{AssetID: app.Demo.AssetID, Title: "Cockpit webtest finding", Severity: domain.SeverityHigh},
+		&app.Demo.Admin.UserID,
+	); err != nil {
+		t.Fatalf("CreateFindingFromTechnique: %v", err)
+	}
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	// row matches this test's own techniqueID against cockpit.js's own data-technique-id attribute
+	// (cockpit.js's _renderTechnique), never by position or text.
+	row := func(techniqueID string) string {
+		return `.peart-cockpit-technique[data-technique-id="` + techniqueID + `"] `
+	}
+
+	var renderedStepTitles []string
+	var dotNotTested, dotNoFinding, dotWithFinding string
+	var badge string
+	var badgeOnNotTested, badgeOnNoFinding bool
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(row(notTested), chromedp.ByQuery),
+		chromedp.Evaluate(
+			`Array.from(document.querySelectorAll(".peart-cockpit-step-title")).map((el) => el.textContent)`,
+			&renderedStepTitles,
+		),
+		chromedp.AttributeValue(row(notTested)+".peart-cockpit-status-dot", "class", &dotNotTested, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(row(noFinding)+".peart-cockpit-status-dot", "class", &dotNoFinding, nil, chromedp.ByQuery),
+		chromedp.AttributeValue(
+			row(withFinding)+".peart-cockpit-status-dot", "class", &dotWithFinding, nil, chromedp.ByQuery,
+		),
+		chromedp.Evaluate(
+			`document.querySelector('`+row(notTested)+`.peart-cockpit-finding-badge') !== null`, &badgeOnNotTested,
+		),
+		chromedp.Evaluate(
+			`document.querySelector('`+row(noFinding)+`.peart-cockpit-finding-badge') !== null`, &badgeOnNoFinding,
+		),
+		chromedp.Text(row(withFinding)+".peart-cockpit-finding-badge", &badge, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if len(renderedStepTitles) != len(f.stepTitles) {
+		t.Fatalf("rendered %d step titles, want %d: %v", len(renderedStepTitles), len(f.stepTitles), renderedStepTitles)
+	}
+	for i, want := range f.stepTitles {
+		if renderedStepTitles[i] != want {
+			t.Fatalf("step titles = %v, want execution order (position) %v -- never alphabetical",
+				renderedStepTitles, f.stepTitles)
+		}
+	}
+
+	if !strings.Contains(dotNotTested, "peart-cockpit-status-dot--not_tested") {
+		t.Errorf("not_tested technique's own dot class = %q, want the not_tested modifier", dotNotTested)
+	}
+	if !strings.Contains(dotNoFinding, "peart-cockpit-status-dot--tested_no_finding") {
+		t.Errorf("tested_no_finding technique's own dot class = %q, want the tested_no_finding modifier", dotNoFinding)
+	}
+	if !strings.Contains(dotWithFinding, "peart-cockpit-status-dot--tested_with_finding") {
+		t.Errorf("tested_with_finding technique's own dot class = %q, want the tested_with_finding modifier", dotWithFinding)
+	}
+	if badgeOnNotTested {
+		t.Error("not_tested technique shows a finding badge, want none (zero findings)")
+	}
+	if badgeOnNoFinding {
+		t.Error("tested_no_finding technique shows a finding badge, want none (zero findings)")
+	}
+	if strings.TrimSpace(badge) != "1" {
+		t.Errorf("tested_with_finding technique's own badge = %q, want %q", badge, "1")
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitSelectingTechniqueUpdatesURLAndAriaCurrent is the navigator's own selection contract
+// UI-2/UI-3 will build on: a click writes step and technique into the URL (a real history entry, not
+// a re-fetch) and marks that row aria-current, without reloading the page.
+func TestCockpitSelectingTechniqueUpdatesURLAndAriaCurrent(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	target := f.techniqueIDs[0]
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	targetRow := `.peart-cockpit-technique[data-technique-id="` + target + `"]`
+
+	var ariaCurrent, currentURL string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
+		chromedp.Click(targetRow, chromedp.ByQuery),
+		chromedp.AttributeValue(targetRow, "aria-current", &ariaCurrent, nil, chromedp.ByQuery),
+		chromedp.Location(&currentURL),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if ariaCurrent != "true" {
+		t.Errorf("aria-current after clicking the row = %q, want %q", ariaCurrent, "true")
+	}
+	if !strings.Contains(currentURL, "step="+f.stepID) || !strings.Contains(currentURL, "technique="+target) {
+		t.Errorf("location after clicking = %q, want step and technique both set", currentURL)
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitAutoSelectsSingleAssetWhenNoneInURL proves the cockpit's own default for the same dead
+// end coverage-matrix.js once had (no &asset= anywhere, since every link into this page only ever
+// knows the engagement): the demo engagement has exactly one asset, so this expects the cockpit to
+// pick it silently and reflect that choice into the URL, rather than stall on an asset picker.
+func TestCockpitAutoSelectsSingleAssetWhenNoneInURL(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var currentURL string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		// No &asset= anywhere in this URL.
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".peart-cockpit-step", chromedp.ByQuery),
+		chromedp.Location(&currentURL),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(currentURL, "asset="+app.Demo.AssetID) {
+		t.Errorf("location after auto-selecting the only asset = %q, want asset=%s reflected in it",
+			currentURL, app.Demo.AssetID)
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitShowsBindUIWhenNoMethodologyBound is UI-1's own required empty state: an engagement
+// with the execution plane imported but no methodology bound yet shows a clear title and a working
+// bind action -- list, pick, bind, and the navigator actually appears afterward, not just the
+// picker's own success message.
+func TestCockpitShowsBindUIWhenNoMethodologyBound(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	f := setupCockpitFixture(t, app) // Imports the plane; deliberately does not bind it.
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var optionsCount int
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(".peart-cockpit-bind-select", chromedp.ByQuery),
+		chromedp.Evaluate(
+			`document.querySelectorAll(".peart-cockpit-bind-select option[value]:not([value=''])").length`, &optionsCount,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (empty state): %v", err)
+	}
+	if optionsCount == 0 {
+		t.Fatal("bind select has no methodology options, want at least the bundled one")
+	}
+
+	// Selected by value (the methodology id the fixture already knows), not by the option's own
+	// display text: the catalogue's own title is content this test has no reason to hardcode a
+	// second, guessable copy of.
+	if err := chromedp.Run(ctx,
+		chromedp.SetValue(".peart-cockpit-bind-select", f.methodologyID, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-cockpit-bind-select")
+			.dispatchEvent(new Event("change", { bubbles: true }))`, nil),
+		chromedp.Click(".peart-cockpit-bind .peart-button--primary", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-step", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (bind and reload): %v", err)
+	}
+
+	bound, err := app.Store.GetEngagementMethodology(context.Background(), app.Demo.EngagementID)
+	if err != nil {
+		t.Fatalf("GetEngagementMethodology after binding through the UI: %v", err)
+	}
+	if bound.ID != f.methodologyID {
+		t.Errorf("bound methodology id = %q, want %q", bound.ID, f.methodologyID)
+	}
+	watcher.Assert(t)
+}

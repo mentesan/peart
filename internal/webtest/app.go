@@ -111,6 +111,14 @@ func New(t *testing.T) *App {
 	httpapi.RegisterRetestRoutes(apiRouter, st)
 	httpapi.RegisterCoverageRoutes(apiRouter, st)
 	httpapi.RegisterFrameworkRoutes(apiRouter, st, catalogs.FS)
+	// The execution plane's own four route families (HTTP-1..4): every one of those tasks proved
+	// itself against internal/httpapi's own package-internal newTestMux, never against this App, so
+	// task UI-1 -- the first browser test to actually reach one of these routes -- is what surfaces
+	// their absence here. Registered the same way every other route family above already is.
+	httpapi.RegisterTechniqueRoutes(apiRouter, st)
+	httpapi.RegisterMethodologyRoutes(apiRouter, st)
+	httpapi.RegisterExecutionCoverageRoutes(apiRouter, st)
+	httpapi.RegisterFindingFromTechniqueRoutes(apiRouter, st)
 	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
 	httpapi.RegisterUserRoutes(apiRouter, st)
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, avatarRoot, evidence.DefaultLimits)

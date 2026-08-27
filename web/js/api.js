@@ -532,6 +532,79 @@ export async function collectAllPages(pager) {
  */
 
 /**
+ * @typedef {Object} TechniqueSummary
+ * @property {string} id
+ * @property {string} external_id Stable identifier from the technique catalogue file.
+ * @property {string} title
+ * @property {string[]} applies_to
+ */
+
+/**
+ * @typedef {Object} Methodology
+ * @property {string} id
+ * @property {string} slug
+ * @property {string} title
+ * @property {string} version
+ * @property {("system"|"user")} origin system (shipped with the installation) or user (authored or customised locally).
+ * @property {boolean} edited Set when an installation has modified a system-origin methodology in place.
+ */
+
+/**
+ * @typedef {Object} StepTechnique
+ * @property {string} technique_id
+ * @property {string} external_id The linked technique's own stable identifier. Resolve full content via listTechniques.
+ * @property {number} position
+ */
+
+/**
+ * @typedef {Object} MethodologyStep
+ * @property {string} id
+ * @property {number} position
+ * @property {string} title
+ * @property {string} [objective]
+ * @property {("system"|"user")} origin
+ * @property {boolean} edited
+ * @property {StepTechnique[]} techniques Position order.
+ */
+
+/**
+ * @typedef {Object} MethodologyDetail
+ * @property {string} id
+ * @property {string} slug
+ * @property {string} title
+ * @property {string} version
+ * @property {("system"|"user")} origin
+ * @property {boolean} edited
+ * @property {MethodologyStep[]} steps Position order, each with its own technique links in position
+ *   order -- the execution order the cockpit renders, never reordered client-side.
+ */
+
+/**
+ * @typedef {Object} ExecutionCoverage
+ * @property {string} id
+ * @property {string} asset_id
+ * @property {string} methodology_step_id
+ * @property {string} technique_id
+ * @property {CoverageStatus} status
+ * @property {string} [reason]
+ * @property {"manual"} origin The execution plane has no bulk write path.
+ * @property {string | null} updated_by
+ * @property {string} updated_at
+ */
+
+/**
+ * @typedef {Object} ExecutionRollupEntry
+ * @property {number} total
+ * @property {Record<string, number>} by_severity Keyed by severity; a severity absent means zero findings of that severity.
+ */
+
+/**
+ * @typedef {Object} ExecutionRollup
+ * @property {Record<string, ExecutionRollupEntry>} by_step Keyed by methodology step id.
+ * @property {Record<string, ExecutionRollupEntry>} by_technique Keyed by technique id.
+ */
+
+/**
  * @typedef {Object} Coverage
  * @property {string} id
  * @property {string} asset_id
@@ -1530,6 +1603,82 @@ export function updateCategory(categoryId, input) {
  */
 export function deleteCategory(categoryId) {
   return request("DELETE", `/categories/${seg(categoryId)}`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// techniques
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Techniques are global to the installation (ADR 0003), the same catalogue shape frameworks have.
+ * Not paginated: a few dozen to a few hundred entries. Unwraps the wire envelope ({items: [...]})
+ * into a plain array, the same ergonomics every other list* function in this module already gives a
+ * caller.
+ * @param {string} [locale] @returns {Promise<TechniqueSummary[]>}
+ */
+export function listTechniques(locale) {
+  return request("GET", "/techniques", { query: { locale } }).then((page) => page.items);
+}
+
+// ---------------------------------------------------------------------------------------------
+// methodologies
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Methodologies are global to the installation, header only -- no steps (getEngagementMethodology
+ * resolves those, for whichever one an engagement actually adopts). Not paginated.
+ * @returns {Promise<Methodology[]>}
+ */
+export function listMethodologies() {
+  return request("GET", "/methodologies").then((page) => page.items);
+}
+
+/**
+ * Resolves the methodology adopted by engagementId, steps and their own technique links in position
+ * order -- the execution order the cockpit renders, never reordered client-side. 404 means no
+ * methodology is bound yet, not a request error: a caller reaching this from the cockpit renders a
+ * bind picker (listMethodologies, bindEngagementMethodology) instead of a generic error state.
+ * @param {string} engagementId @returns {Promise<MethodologyDetail>}
+ */
+export function getEngagementMethodology(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}/methodology`);
+}
+
+/**
+ * Adopts a methodology for engagementId, replacing whatever was previously bound -- one methodology
+ * per engagement.
+ * @param {string} engagementId @param {{methodology_id: string}} input @returns {Promise<MethodologyDetail>}
+ */
+export function bindEngagementMethodology(engagementId, input) {
+  return request("PUT", `/engagements/${seg(engagementId)}/methodology`, { body: input });
+}
+
+// ---------------------------------------------------------------------------------------------
+// execution
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A thin read of what has already been written -- one row per (asset, methodology step, technique)
+ * with a status, in execution order. A (step, technique) pair with no row yet is simply absent; the
+ * caller merges this against the adopted methodology's own full grid to render "not tested" for the
+ * rest (the cockpit's own approach). Unwraps the wire envelope into a plain array, the same
+ * ergonomics every other list* function in this module already gives a caller.
+ * @param {string} engagementId @param {{asset_id: string}} filters @returns {Promise<ExecutionCoverage[]>}
+ */
+export function listExecutionCoverage(engagementId, filters) {
+  return request("GET", `/engagements/${seg(engagementId)}/execution-coverage`, { query: filters }).then(
+    (page) => page.items,
+  );
+}
+
+/**
+ * Finding counts by methodology step and by technique -- by_technique is the cockpit navigator's own
+ * source for a technique row's finding-count badge, since ExecutionCoverage itself carries no count.
+ * asset_id is optional; omitted means every asset of the engagement.
+ * @param {string} engagementId @param {{asset_id?: string}} [filters] @returns {Promise<ExecutionRollup>}
+ */
+export function getExecutionRollup(engagementId, filters) {
+  return request("GET", `/engagements/${seg(engagementId)}/execution-rollup`, { query: filters });
 }
 
 // ---------------------------------------------------------------------------------------------

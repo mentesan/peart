@@ -2155,3 +2155,195 @@
     }
   }
 }
+
+/* Task UI-1: the execution cockpit's three-panel shell and its left panel, the methodology
+   navigator (web/js/components/cockpit.js). Every color here is a token -- --color-brand (teal),
+   --color-surface, the five --color-severity-* -- so both themes fall out for free, the same as
+   everywhere else in this file. .peart-cockpit-progress-bar's own width is never set here: it is a
+   data-driven value applied through the CSSOM, not a `style=` binding, cockpit.js's own doc comment
+   explains the CSP reason in full; the static width: 0% below is only ever the pre-JS default. */
+.peart-cockpit {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(320px, 2fr) minmax(240px, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+@media (max-width: 900px) {
+  .peart-cockpit {
+    grid-template-columns: 1fr;
+  }
+}
+
+.peart-cockpit-navigator,
+.peart-cockpit-detail,
+.peart-cockpit-execution {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+}
+
+.peart-cockpit-panel-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-base);
+}
+
+.peart-cockpit-placeholder {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.peart-cockpit-step {
+  margin-bottom: var(--space-4);
+}
+
+.peart-cockpit-step:last-child {
+  margin-bottom: 0;
+}
+
+.peart-cockpit-step-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+.peart-cockpit-step-position,
+.peart-cockpit-step-count {
+  flex-shrink: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.peart-cockpit-step-title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-base);
+}
+
+.peart-cockpit-progress {
+  height: 4px;
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.peart-cockpit-progress-bar {
+  height: 100%;
+  width: 0%;
+  background: var(--color-brand);
+  border-radius: var(--radius-pill);
+}
+
+.peart-cockpit-technique-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.peart-cockpit-technique {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: none;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.peart-cockpit-technique:hover {
+  background: var(--color-hover);
+}
+
+.peart-cockpit-technique[aria-current="true"] {
+  background: var(--color-selected);
+}
+
+.peart-cockpit-technique:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Mapping fixed by task UI-1: not_tested is an outline (nothing has happened yet, so no fill), the
+   two tested states fill solid with the same severity tokens the rest of the product already uses
+   for "found nothing" vs. "found something," and not_applicable is a dashed outline -- visually
+   related to not_tested (neither is a real result) but distinguishable from it without relying on
+   color alone, since both are unfilled. */
+.peart-cockpit-status-dot {
+  flex-shrink: 0;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+}
+
+.peart-cockpit-status-dot--not_tested {
+  border: 2px solid var(--color-text-muted);
+}
+
+.peart-cockpit-status-dot--tested_no_finding {
+  background: var(--color-severity-low);
+}
+
+.peart-cockpit-status-dot--tested_with_finding {
+  background: var(--color-severity-medium);
+}
+
+.peart-cockpit-status-dot--not_applicable {
+  border: 2px dashed var(--color-text-muted);
+}
+
+.peart-cockpit-technique-id {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peart-cockpit-technique-title {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Same severity token the tested_with_finding dot already fills with: a technique only ever carries
+   this badge because it has at least one finding, which is exactly what that dot color already
+   means, so the two reinforce the same signal rather than introducing a second color language. */
+.peart-cockpit-finding-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--color-severity-medium);
+  color: var(--color-text-on-brand);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.peart-cockpit-bind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.peart-cockpit-bind-select {
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+}

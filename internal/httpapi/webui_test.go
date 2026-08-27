@@ -229,6 +229,7 @@ var shellPages = []string{
 	"index.html", "login.html", "enroll.html", "components.html",
 	"findings.html", "finding.html", "coverage.html", "clients.html", "users.html", "profile.html",
 	"methodologies.html", "library.html", "engagement.html", "reports.html", "kit.html", "settings.html",
+	"cockpit.html",
 }
 
 // TestShellHTMLHasNoInlineScriptsOrHandlers checks the embedded source directly: no bare inline
