@@ -11,11 +11,39 @@ function coverageKey(stepId, techniqueId) {
   return `${stepId}:${techniqueId}`;
 }
 
+/** Returns url when it is an http(s) URL, "" otherwise -- a reference with any other scheme is
+ * rendered as plain text, never as a clickable href, so a catalogue entry can never smuggle a
+ * javascript: or data: URL into the DOM.
+ * @param {string} url @returns {string} */
+function safeHref(url) {
+  try {
+    const u = new URL(url, location.origin);
+    return u.protocol === "https:" || u.protocol === "http:" ? url : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
- * PeartCockpit is task UI-1's page component: the three-panel execution cockpit's shell and its
- * left panel, the methodology navigator. The center panel (technique detail) and right panel
- * (execution actions) are placeholders here -- UI-2 and UI-3 fill them in -- this task only wires the
- * shell's grid and the URL-carried selection (`?step=&technique=`) both later tasks read.
+ * PeartCockpit is the execution cockpit's three-panel shell (task UI-1: the shell and its left
+ * panel, the methodology navigator; task UI-2: the center panel, technique detail). The right panel
+ * (execution actions) is still a placeholder -- UI-3's own job.
+ *
+ * UI-2 also closes a gap UI-1 left open: clicking a technique already wrote `?step=&technique=` into
+ * the URL via pushState, but nothing read it back except the very first connectedCallback. Selection
+ * is now a single path -- _loadTechniqueDetail, reached from three places that can each change which
+ * technique is selected: _selectTechnique (a click), a `popstate` listener (the browser's own
+ * back/forward, added in connectedCallback and removed in disconnectedCallback so the MPA never
+ * leaks a listener across pages), and _load itself when the shell finishes ready with a technique
+ * already named in the URL (a deep link or a reload). Without the popstate handler, back/forward
+ * would move the navigator's own aria-current highlight (a plain reactive property) while leaving
+ * the center pane showing whatever was last fetched -- silently wrong, not just stale.
+ *
+ * _loadTechniqueDetail is guarded by _detailSeq, a plain (non-reactive) counter: two rapid clicks
+ * fire two overlapping GET /techniques/{ref} requests, and network order does not have to match
+ * click order, so a response is only ever applied if the sequence number captured when it was sent
+ * still matches the counter when it resolves. A superseded response is discarded instead of
+ * flashing the wrong technique's detail on screen for a moment.
  *
  * Reads `engagement`/`asset` from the URL the same way coverage-matrix.js does, and follows its own
  * "no asset yet" handling with one difference: rather than a picker page a pentester clicks through,
@@ -68,6 +96,9 @@ export class PeartCockpit extends BaseElement {
     _bindError: { state: true },
     _selectedStepId: { state: true },
     _selectedTechniqueId: { state: true },
+    _detailStatus: { state: true },
+    _detail: { state: true },
+    _detailError: { state: true },
   };
 
   constructor() {
@@ -87,6 +118,15 @@ export class PeartCockpit extends BaseElement {
     this._bindError = "";
     this._selectedStepId = "";
     this._selectedTechniqueId = "";
+    this._detailStatus = "idle";
+    /** @type {import("../api.js").TechniqueDetail | null} */
+    this._detail = null;
+    this._detailError = "";
+    // Not reactive on purpose: only ever compared inside _loadTechniqueDetail, never read by
+    // render(), so bumping it must never by itself trigger a re-render -- see this class's own top
+    // doc comment for what it guards against.
+    this._detailSeq = 0;
+    this._onPopState = this._onPopState.bind(this);
     /** @type {Map<string, import("../api.js").ExecutionCoverage>} */
     this._coverageByKey = new Map();
     /** @type {Map<string, number>} */
@@ -100,12 +140,30 @@ export class PeartCockpit extends BaseElement {
     // outside render(), so it needs the same catalog-ready guarantee BaseElement gives render()
     // itself -- see BaseElement.connectedCallback's own doc comment.
     await super.connectedCallback();
+    window.addEventListener("popstate", this._onPopState);
     const params = new URLSearchParams(location.search);
     if (!this.engagementId) this.engagementId = params.get("engagement") || "";
     if (!this.assetId) this.assetId = params.get("asset") || "";
     this._selectedStepId = params.get("step") || "";
     this._selectedTechniqueId = params.get("technique") || "";
     this._load();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    window.removeEventListener("popstate", this._onPopState);
+  }
+
+  /** Re-reads step/technique from the URL and reloads the detail pane whenever the browser's own
+   * back/forward navigation changes them -- _selectTechnique's own pushState is what created the
+   * history entries this fires for. Never touches the navigator itself (engagement/asset/methodology
+   * never move through history, only the technique selection does, the same scope _selectTechnique
+   * itself writes). */
+  _onPopState() {
+    const params = new URLSearchParams(location.search);
+    this._selectedStepId = params.get("step") || "";
+    this._selectedTechniqueId = params.get("technique") || "";
+    this._loadTechniqueDetail();
   }
 
   /** Applies every step's own progress-bar width through the CSSOM -- see this class's own top doc
@@ -191,6 +249,9 @@ export class PeartCockpit extends BaseElement {
       );
       this._techniqueTitleById = new Map(techniques.map((technique) => [technique.id, technique.title]));
       this._status = "ready";
+      // A deep link or a reload with ?technique= already in the URL (connectedCallback's own read)
+      // must not leave the center pane on its idle placeholder until a fresh click supplies one.
+      if (this._selectedTechniqueId) this._loadTechniqueDetail();
     } catch (err) {
       this._status = "error";
       this._errorMessage = api.apiErrorMessage(err, this.t("cockpit.loadError"));
@@ -213,20 +274,53 @@ export class PeartCockpit extends BaseElement {
     return { tested, total: step.techniques.length };
   }
 
-  /** Updates the URL (`?step=&technique=`) via pushState -- a real history entry, since moving
-   * between techniques is navigation a pentester expects the back button to undo -- and marks the
-   * clicked row aria-current, without reloading any data. UI-2 and UI-3 are what will eventually
-   * react to step/technique changing in the URL; this task only ever writes it.
+  /** Writes stepId/techniqueId into the URL (`?step=&technique=`) via pushState -- a real history
+   * entry, since moving between techniques is navigation a pentester expects the back button to
+   * undo. Extracted from _selectTechnique so that method's own body reads as "update selection,
+   * write history, load detail."
    * @param {string} stepId @param {string} techniqueId */
-  _selectTechnique(stepId, techniqueId) {
-    this._selectedStepId = stepId;
-    this._selectedTechniqueId = techniqueId;
+  _writeSelectionURL(stepId, techniqueId) {
     const url = new URL(location.href);
     url.searchParams.set("engagement", this.engagementId);
     url.searchParams.set("asset", this.assetId);
     url.searchParams.set("step", stepId);
     url.searchParams.set("technique", techniqueId);
     history.pushState({}, "", url);
+  }
+
+  /** Marks the clicked row aria-current (a plain reactive property, no DOM query needed) and loads
+   * its own detail into the center pane.
+   * @param {string} stepId @param {string} techniqueId */
+  _selectTechnique(stepId, techniqueId) {
+    this._selectedStepId = stepId;
+    this._selectedTechniqueId = techniqueId;
+    this._writeSelectionURL(stepId, techniqueId);
+    this._loadTechniqueDetail();
+  }
+
+  /**
+   * Loads _detail for _selectedTechniqueId in the interface's own resolved locale
+   * (document.documentElement.lang, already set by the time this ever runs -- see this class's own
+   * top doc comment). No selection at all is the idle placeholder, not an error. See this class's
+   * own top doc comment for _detailSeq, the staleness guard below.
+   */
+  async _loadTechniqueDetail() {
+    if (!this._selectedTechniqueId) {
+      this._detailStatus = "idle";
+      return;
+    }
+    const seq = ++this._detailSeq;
+    this._detailStatus = "loading";
+    try {
+      const detail = await api.getTechnique(this._selectedTechniqueId, document.documentElement.lang);
+      if (seq !== this._detailSeq) return; // superseded by a later selection; discard.
+      this._detail = detail;
+      this._detailStatus = "ready";
+    } catch (err) {
+      if (seq !== this._detailSeq) return;
+      this._detailStatus = "error";
+      this._detailError = api.apiErrorMessage(err, this.t("cockpit.detailError"));
+    }
   }
 
   /** @param {Event} event */
@@ -304,7 +398,7 @@ export class PeartCockpit extends BaseElement {
             : repeat(methodology.steps, (step) => step.id, (step) => this._renderStep(step))}
         </nav>
         <section class="peart-cockpit-detail" aria-label=${this.t("cockpit.detailTitle")}>
-          <p class="peart-cockpit-placeholder">${this.t("cockpit.detailPlaceholder")}</p>
+          ${this._renderDetail()}
         </section>
         <aside class="peart-cockpit-execution" aria-label=${this.t("cockpit.executionTitle")}>
           <p class="peart-cockpit-placeholder">${this.t("cockpit.executionPlaceholder")}</p>
@@ -368,6 +462,145 @@ export class PeartCockpit extends BaseElement {
         </button>
       </li>
     `;
+  }
+
+  /** Dispatches the center pane by _detailStatus. "idle" (nothing selected yet) keeps the same
+   * placeholder text UI-1 shipped. */
+  _renderDetail() {
+    if (this._detailStatus === "loading") {
+      return html`<peart-list-state state="loading" message=${this.t("cockpit.detailLoading")}></peart-list-state>`;
+    }
+    if (this._detailStatus === "error") {
+      return html`
+        <peart-list-state state="error" message=${this._detailError} @peart-retry=${this._loadTechniqueDetail}>
+        </peart-list-state>
+      `;
+    }
+    if (this._detailStatus === "ready" && this._detail) {
+      return this._renderDetailReady(this._detail);
+    }
+    return html`<p class="peart-cockpit-placeholder">${this.t("cockpit.detailPlaceholder")}</p>`;
+  }
+
+  /** @param {import("../api.js").TechniqueDetail} detail */
+  _renderDetailReady(detail) {
+    const requestedLocale = document.documentElement.lang;
+    return html`
+      <header class="peart-cockpit-detail-header">
+        <code class="peart-cockpit-technique-id">${detail.external_id}</code>
+        <h3 class="peart-cockpit-detail-title">${detail.title}</h3>
+      </header>
+      ${detail.applies_to.length > 0
+        ? html`
+            <div class="peart-cockpit-detail-chips">
+              ${detail.applies_to.map((tag) => html`<span class="peart-cockpit-detail-chip">${tag}</span>`)}
+            </div>
+          `
+        : ""}
+      <p class="peart-cockpit-detail-meta">${this.t("cockpit.detail.origin")}: ${detail.origin}</p>
+      ${detail.served_locale !== requestedLocale
+        ? html`
+            <p class="peart-cockpit-detail-meta">
+              ${this.t("cockpit.detail.servedLocaleNote").replace("{locale}", detail.served_locale)}
+            </p>
+          `
+        : ""}
+      ${this._renderDetailProse("objective", this.t("cockpit.detail.objective"), detail.objective)}
+      ${this._renderDetailList("requirements", this.t("cockpit.detail.requirements"), detail.requirements, false)}
+      ${this._renderDetailList("procedure", this.t("cockpit.detail.procedure"), detail.procedure, true)}
+      ${this._renderDetailProse("secureBehavior", this.t("cockpit.detail.secureBehavior"), detail.secure_behavior)}
+      ${this._renderDetailList("evidence", this.t("cockpit.detail.evidence"), detail.evidence, false)}
+      ${this._renderDetailProse("safety", this.t("cockpit.detail.safety"), detail.safety)}
+      ${this._renderDetailProse("remediation", this.t("cockpit.detail.remediation"), detail.remediation)}
+      ${detail.mappings.length > 0 ? this._renderMappings(detail.mappings) : ""}
+      ${detail.references.length > 0 ? this._renderReferences(detail.references) : ""}
+    `;
+  }
+
+  /** A prose section, skipped entirely (no orphaned heading) when value is empty -- a technique may
+   * legitimately carry no safety note or no secure_behavior text.
+   * @param {string} key @param {string} label @param {string} value */
+  _renderDetailProse(key, label, value) {
+    if (!value) return "";
+    return html`
+      <section class="peart-cockpit-detail-section" data-section=${key}>
+        <h4>${label}</h4>
+        <p>${value}</p>
+      </section>
+    `;
+  }
+
+  /** A list section (ul, or ol for ordered steps), skipped entirely when items is empty.
+   * @param {string} key @param {string} label @param {string[]} items @param {boolean} ordered */
+  _renderDetailList(key, label, items, ordered) {
+    if (items.length === 0) return "";
+    return ordered
+      ? html`
+          <section class="peart-cockpit-detail-section" data-section=${key}>
+            <h4>${label}</h4>
+            <ol>
+              ${items.map((item) => html`<li>${item}</li>`)}
+            </ol>
+          </section>
+        `
+      : html`
+          <section class="peart-cockpit-detail-section" data-section=${key}>
+            <h4>${label}</h4>
+            <ul>
+              ${items.map((item) => html`<li>${item}</li>`)}
+            </ul>
+          </section>
+        `;
+  }
+
+  /** mappings are chips, never severity-colored (a mapping is a framework/code reference, not a
+   * severity): framework and code are the visible label, display_title is the tooltip.
+   * @param {import("../api.js").TechniqueMappingView[]} mappings */
+  _renderMappings(mappings) {
+    return html`
+      <section class="peart-cockpit-detail-section" data-section="mappings">
+        <h4>${this.t("cockpit.detail.mappings")}</h4>
+        <div class="peart-cockpit-detail-chips">
+          ${mappings.map(
+            (mapping) => html`
+              <span class="peart-cockpit-detail-chip" title=${mapping.display_title}>
+                ${mapping.framework} ${mapping.code}
+              </span>
+            `,
+          )}
+        </div>
+      </section>
+    `;
+  }
+
+  /** @param {import("../api.js").TechniqueReference[]} references */
+  _renderReferences(references) {
+    return html`
+      <section class="peart-cockpit-detail-section" data-section="references">
+        <h4>${this.t("cockpit.detail.references")}</h4>
+        <ul class="peart-cockpit-detail-reference-list">
+          ${references.map((reference) => this._renderReference(reference))}
+        </ul>
+      </section>
+    `;
+  }
+
+  /** safeHref rejects any scheme but http(s): a reference whose url fails that check renders its own
+   * title/publisher/type as plain text, never as an anchor, so a catalogue entry can never smuggle a
+   * javascript: or data: URL into the DOM. An anchor that does render carries target="_blank" (an
+   * external source) with rel="noopener noreferrer" -- CSP does not gate anchor navigation, so
+   * noopener is the actual, required hygiene here.
+   * @param {import("../api.js").TechniqueReference} reference */
+  _renderReference(reference) {
+    const meta = [reference.publisher, reference.type].filter(Boolean).join(", ");
+    const label = html`${reference.title}${
+      meta ? html` <span class="peart-cockpit-detail-reference-meta">(${meta})</span>` : ""
+    }`;
+    const href = safeHref(reference.url);
+    if (!href) {
+      return html`<li>${label}</li>`;
+    }
+    return html`<li><a href=${href} target="_blank" rel="noopener noreferrer">${label}</a></li>`;
   }
 }
 

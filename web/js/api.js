@@ -540,6 +540,48 @@ export async function collectAllPages(pager) {
  */
 
 /**
+ * @typedef {Object} TechniqueReference
+ * @property {string} id
+ * @property {string} title
+ * @property {string} publisher
+ * @property {string} type
+ * @property {string} url
+ */
+
+/**
+ * @typedef {Object} TechniqueMappingView
+ * @property {string} id
+ * @property {string} framework
+ * @property {string} code
+ * @property {string} version
+ * @property {string} title
+ * @property {string} display_title The human title already resolved against the WSTG/ASVS catalogue
+ *   by code, or the stored title for a CWE, falling back to code itself.
+ */
+
+/**
+ * @typedef {Object} TechniqueDetail The frozen spine (id/external_id/title/applies_to/origin) is
+ *   identical in every locale; served_locale names which locale the seven translatable fields below
+ *   actually came from, which may differ from the locale requested when it has no translation and
+ *   the server fell back to the installation's default.
+ * @property {string} id
+ * @property {string} external_id
+ * @property {string} title
+ * @property {string[]} applies_to
+ * @property {("system"|"user")} origin
+ * @property {string} served_locale
+ * @property {string} objective
+ * @property {string[]} requirements
+ * @property {string[]} procedure Ordered steps.
+ * @property {string} secure_behavior
+ * @property {string[]} evidence
+ * @property {string} safety
+ * @property {string} remediation
+ * @property {TechniqueReference[]} references
+ * @property {TechniqueMappingView[]} mappings
+ */
+
+/**
  * @typedef {Object} Methodology
  * @property {string} id
  * @property {string} slug
@@ -1618,6 +1660,17 @@ export function deleteCategory(categoryId) {
  */
 export function listTechniques(locale) {
   return request("GET", "/techniques", { query: { locale } }).then((page) => page.items);
+}
+
+/**
+ * One technique's full detail, ref being its own id or its external_id (the server resolves both
+ * in one query). locale is the interface locale; the response's served_locale names which locale
+ * the seven translatable fields actually came from, which may differ when locale has no
+ * translation and the server fell back to the default. 404 means ref names no technique.
+ * @param {string} ref @param {string} [locale] @returns {Promise<TechniqueDetail>}
+ */
+export function getTechnique(ref, locale) {
+  return request("GET", `/techniques/${seg(ref)}`, { query: { locale } });
 }
 
 // ---------------------------------------------------------------------------------------------

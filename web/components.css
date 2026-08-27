@@ -2347,3 +2347,88 @@
   color: var(--color-text);
   font: inherit;
 }
+
+/* Task UI-2: the center pane, one technique's own detail (web/js/components/cockpit.js's own
+   _renderDetailReady and its helpers). Static layout, no data-driven value anywhere in this block --
+   unlike .peart-cockpit-progress-bar above, nothing here is ever touched through the CSSOM, so a
+   `style=` binding creeping back in here would be a real regression, not a missed optimisation. */
+.peart-cockpit-detail-header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.peart-cockpit-detail-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.peart-cockpit-detail-meta {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.peart-cockpit-detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+/* Deliberately not a severity color: applies_to and mappings are catalogue metadata, not a result,
+   so both share this one neutral chip -- --color-selected doubles as a light, brand-tinted fill here
+   the same way it already marks the navigator's own selected row, without borrowing severity's own
+   vocabulary for something that is not a severity. */
+.peart-cockpit-detail-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.peart-cockpit-detail-section {
+  margin-top: var(--space-4);
+}
+
+.peart-cockpit-detail-section h4 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-cockpit-detail-section p,
+.peart-cockpit-detail-section ul,
+.peart-cockpit-detail-section ol {
+  margin: 0;
+}
+
+.peart-cockpit-detail-section ul,
+.peart-cockpit-detail-section ol {
+  padding-left: var(--space-4);
+}
+
+.peart-cockpit-detail-reference-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.peart-cockpit-detail-reference-list li {
+  margin-bottom: var(--space-1);
+}
+
+.peart-cockpit-detail-reference-list a {
+  color: var(--color-brand-text);
+}
+
+.peart-cockpit-detail-reference-meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}

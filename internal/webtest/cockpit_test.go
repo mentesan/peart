@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -300,6 +301,214 @@ func TestCockpitShowsBindUIWhenNoMethodologyBound(t *testing.T) {
 	}
 	if bound.ID != f.methodologyID {
 		t.Errorf("bound methodology id = %q, want %q", bound.ID, f.methodologyID)
+	}
+	watcher.Assert(t)
+}
+
+// cockpitTechniqueRowSelector matches a technique's own data-technique-id attribute
+// (cockpit.js's _renderTechnique), the same convention every cockpit webtest already uses.
+func cockpitTechniqueRowSelector(techniqueID string) string {
+	return `.peart-cockpit-technique[data-technique-id="` + techniqueID + `"]`
+}
+
+// TestCockpitDetailPaneShowsSelectedTechniqueAndSwapsOnClick is UI-2's own central acceptance line:
+// clicking a technique populates .peart-cockpit-detail with that technique's real title, objective
+// and at least one mapping chip -- fetched from app.Store.GetTechnique, never a hardcoded string, so
+// this proves the pane against the bundled catalogue's own actual content -- and clicking a second
+// technique swaps the pane to the second one's own content, the visible half of the sequence guard
+// cockpit.js's own _loadTechniqueDetail uses to discard a response a later click has already
+// superseded.
+func TestCockpitDetailPaneShowsSelectedTechniqueAndSwapsOnClick(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	first, second := f.techniqueIDs[0], f.techniqueIDs[1]
+	firstDetail, err := app.Store.GetTechnique(ctx, first, "en")
+	if err != nil {
+		t.Fatalf("GetTechnique(first): %v", err)
+	}
+	secondDetail, err := app.Store.GetTechnique(ctx, second, "en")
+	if err != nil {
+		t.Fatalf("GetTechnique(second): %v", err)
+	}
+	if len(firstDetail.References) == 0 {
+		// Not a fixture contrivance: every technique in the bundled catalogue carries at least one
+		// reference (catalogs/techniques/peart-techniques-1.0-en.yaml), so this failing would mean
+		// the catalogue itself changed underneath this test, worth knowing loudly rather than
+		// silently skipping the anchor assertion below.
+		t.Fatalf("fixture's first technique %s has no references, expected the bundled catalogue to carry one", first)
+	}
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var titleAfterFirst, objectiveAfterFirst string
+	var mappingChipCount, referenceAnchorCount int
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
+		chromedp.Click(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-detail-title", chromedp.ByQuery),
+		chromedp.Text(".peart-cockpit-detail-title", &titleAfterFirst, chromedp.ByQuery),
+		chromedp.Text(
+			`.peart-cockpit-detail-section[data-section="objective"] p`, &objectiveAfterFirst, chromedp.ByQuery,
+		),
+		chromedp.Evaluate(
+			`document.querySelectorAll(
+				'.peart-cockpit-detail-section[data-section="mappings"] .peart-cockpit-detail-chip'
+			).length`,
+			&mappingChipCount,
+		),
+		chromedp.Evaluate(
+			`document.querySelectorAll('.peart-cockpit-detail-reference-list a[target="_blank"]').length`,
+			&referenceAnchorCount,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (select first): %v", err)
+	}
+
+	if strings.TrimSpace(titleAfterFirst) != firstDetail.Title {
+		t.Errorf("detail title after selecting the first technique = %q, want %q", titleAfterFirst, firstDetail.Title)
+	}
+	if strings.TrimSpace(objectiveAfterFirst) != firstDetail.Objective {
+		t.Errorf("detail objective after selecting the first technique = %q, want %q",
+			objectiveAfterFirst, firstDetail.Objective)
+	}
+	if len(firstDetail.Mappings) > 0 && mappingChipCount == 0 {
+		t.Error("detail pane shows no mapping chips, want at least one")
+	}
+	if referenceAnchorCount == 0 {
+		t.Error("detail pane shows no reference anchor, want at least one (safeHref must accept a real https URL)")
+	}
+
+	var titleAfterSecond string
+	if err := chromedp.Run(ctxB,
+		chromedp.Click(cockpitTechniqueRowSelector(second), chromedp.ByQuery),
+		chromedp.Poll(
+			fmt.Sprintf(`document.querySelector(".peart-cockpit-detail-title")?.textContent.trim() === %q`,
+				secondDetail.Title),
+			nil,
+		),
+		chromedp.Text(".peart-cockpit-detail-title", &titleAfterSecond, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (select second): %v", err)
+	}
+	if strings.TrimSpace(titleAfterSecond) != secondDetail.Title {
+		t.Errorf("detail title after selecting the second technique = %q, want %q", titleAfterSecond, secondDetail.Title)
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitDetailPaneLoadsFromDeepLink is UI-2's own deep-link acceptance line: a URL that already
+// names a technique in ?step=&technique= (a bookmark, a shared link, a reload) must render the
+// detail pane already populated by the time it first becomes visible, never the idle placeholder
+// waiting for a fresh click that never comes.
+func TestCockpitDetailPaneLoadsFromDeepLink(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	target := f.techniqueIDs[0]
+	detail, err := app.Store.GetTechnique(ctx, target, "en")
+	if err != nil {
+		t.Fatalf("GetTechnique: %v", err)
+	}
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	deepLink := app.BaseURL() + "/cockpit.html?engagement=" + app.Demo.EngagementID + "&asset=" + app.Demo.AssetID +
+		"&step=" + f.stepID + "&technique=" + target
+
+	var title string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(deepLink),
+		chromedp.WaitVisible(".peart-cockpit-detail-title", chromedp.ByQuery),
+		chromedp.Text(".peart-cockpit-detail-title", &title, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if strings.TrimSpace(title) != detail.Title {
+		t.Errorf("detail title from a deep link = %q, want %q", title, detail.Title)
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitDetailPaneResyncsOnPopState is the proof for the handler UI-2 adds to close a gap UI-1
+// left open: without it, the browser's own back button moves the URL and the navigator's own
+// aria-current highlight (a plain reactive property, cheap to keep in sync) while leaving the center
+// pane showing whichever technique was last fetched -- silently wrong, not merely stale.
+func TestCockpitDetailPaneResyncsOnPopState(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	first, second := f.techniqueIDs[0], f.techniqueIDs[1]
+	firstDetail, err := app.Store.GetTechnique(ctx, first, "en")
+	if err != nil {
+		t.Fatalf("GetTechnique(first): %v", err)
+	}
+	secondDetail, err := app.Store.GetTechnique(ctx, second, "en")
+	if err != nil {
+		t.Fatalf("GetTechnique(second): %v", err)
+	}
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	titleIs := func(want string) string {
+		return fmt.Sprintf(`document.querySelector(".peart-cockpit-detail-title")?.textContent.trim() === %q`, want)
+	}
+
+	var titleAfterBack, ariaCurrentAfterBack string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
+		chromedp.Click(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
+		chromedp.Poll(titleIs(firstDetail.Title), nil),
+		chromedp.Click(cockpitTechniqueRowSelector(second), chromedp.ByQuery),
+		chromedp.Poll(titleIs(secondDetail.Title), nil),
+		chromedp.NavigateBack(),
+		chromedp.Poll(titleIs(firstDetail.Title), nil),
+		chromedp.Text(".peart-cockpit-detail-title", &titleAfterBack, chromedp.ByQuery),
+		chromedp.AttributeValue(
+			cockpitTechniqueRowSelector(first), "aria-current", &ariaCurrentAfterBack, nil, chromedp.ByQuery,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if strings.TrimSpace(titleAfterBack) != firstDetail.Title {
+		t.Errorf("detail title after browser back = %q, want %q (the first technique)", titleAfterBack, firstDetail.Title)
+	}
+	if ariaCurrentAfterBack != "true" {
+		t.Errorf("aria-current on the first technique's row after browser back = %q, want %q", ariaCurrentAfterBack, "true")
 	}
 	watcher.Assert(t)
 }
