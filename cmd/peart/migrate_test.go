@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mentesan/peart/internal/store"
@@ -33,6 +34,47 @@ func TestRunMigrateAppliesEveryMigrationToAFreshDatabase(t *testing.T) {
 	}
 }
 
+// TestRunMigrateImportsTheBundledExecutionPlane is task HTTP-5's own required proof: a fresh
+// database, migrated once, already has the 99 bundled techniques and the bundled methodology
+// available -- the same content store.ImportBundledExecutionPlane's own tests assert, reached here
+// through the CLI path an operator actually runs instead of calling the store function directly.
+func TestRunMigrateImportsTheBundledExecutionPlane(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "peart.db")
+
+	var out, errOut bytes.Buffer
+	if code := runMigrate(dbPath, &out, &errOut); code != 0 {
+		t.Fatalf("runMigrate: exit code %d, stderr: %s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "execution plane imported") {
+		t.Errorf("runMigrate stdout = %q, want it to report the execution plane import", out.String())
+	}
+
+	db, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen database: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	st := store.New(db)
+	ctx := context.Background()
+
+	techniques, err := st.ListTechniques(ctx, "en")
+	if err != nil {
+		t.Fatalf("ListTechniques: %v", err)
+	}
+	if len(techniques) != 99 {
+		t.Errorf("len(techniques) = %d, want 99", len(techniques))
+	}
+	if _, err := st.GetMethodology(ctx, "peart-web-baseline"); err != nil {
+		t.Errorf("GetMethodology(peart-web-baseline): %v", err)
+	}
+}
+
+// TestRunMigrateIsANoOpOnAnAlreadyCurrentDatabase also covers HTTP-5's own idempotency requirement:
+// a second runMigrate against an already-current, already-imported database must not insert a
+// second copy of anything -- store.ImportBundledExecutionPlane's own provenance rule (an `origin:
+// system` row upserts) means the second pass reports every technique as updated, none inserted, and
+// the methodology neither created nor updated a second time (its own content did not change between
+// passes).
 func TestRunMigrateIsANoOpOnAnAlreadyCurrentDatabase(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "peart.db")
 
@@ -42,6 +84,9 @@ func TestRunMigrateIsANoOpOnAnAlreadyCurrentDatabase(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := runMigrate(dbPath, &out, &errOut); code != 0 {
 		t.Fatalf("second runMigrate: exit code %d, stderr: %s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "inserted=0") {
+		t.Errorf("second runMigrate stdout = %q, want inserted=0 (no duplicate techniques)", out.String())
 	}
 }
 

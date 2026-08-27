@@ -13,9 +13,10 @@ import (
 )
 
 // cmdMigrate parses the migrate subcommand's flags and applies every migration in
-// migrations.FS not yet recorded in schema_migration against the resolved database path. It is the
-// CLI wiring store.Migrate itself has always had, exposed for the first time: `make migrate` has
-// named this command since before it existed to run.
+// migrations.FS not yet recorded in schema_migration against the resolved database path, then
+// imports the bundled execution plane (techniques and methodologies embedded in the binary) on top.
+// It is the CLI wiring store.Migrate itself has always had, exposed for the first time: `make
+// migrate` has named this command since before it existed to run.
 func cmdMigrate(args []string) int {
 	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -55,9 +56,16 @@ func resolveDBPath(dbFlag, configFlag string) (string, error) {
 }
 
 // runMigrate opens dbPath, creating it if it does not exist yet (store.Open is read-write, and
-// SQLite happily creates a missing file), and applies every unapplied migration. Re-running it
-// against an already-current database is a no-op, per store.Migrate's own contract, so this
-// command is always safe to run again.
+// SQLite happily creates a missing file), applies every unapplied migration, then imports the
+// bundled execution plane (store.ImportBundledExecutionPlane) on top. The two run in sequence here,
+// as one operator step, because `peart serve` deliberately does not: it only checks
+// store.CheckMigrated and refuses to start otherwise, never mutating the database at boot. migrate
+// is the explicit step that brings a database in line with what its own binary carries, schema and
+// embedded system content alike -- and ImportBundledExecutionPlane is safe to run every time: it is
+// idempotent, and its provenance rule (an `origin: system` row upserts; a copy a user has since
+// edited is left alone) means re-running it after an upgrade never clobbers local changes. Re-running
+// the whole command against an already-current database is still a no-op on the schema half, per
+// store.Migrate's own contract, so this command is always safe to run again.
 func runMigrate(dbPath string, out, errOut io.Writer) int {
 	db, err := store.Open(dbPath)
 	if err != nil {
@@ -75,5 +83,16 @@ func runMigrate(dbPath string, out, errOut io.Writer) int {
 		return 1
 	}
 	writef(out, "migrate: %s is up to date\n", dbPath)
+
+	st := store.New(db)
+	techResult, methResult, err := store.ImportBundledExecutionPlane(context.Background(), st)
+	if err != nil {
+		writef(errOut, "migrate: %v\n", err)
+		return 1
+	}
+	writef(out, "migrate: execution plane imported (techniques inserted=%d updated=%d skipped=%d; "+
+		"methodologies created=%d updated=%d skipped=%d)\n",
+		techResult.Inserted, techResult.Updated, techResult.Skipped,
+		methResult.Created, methResult.Updated, methResult.Skipped)
 	return 0
 }
