@@ -10,7 +10,7 @@ description: >
   catalogue such as WSTG or ASVS when the engagement calls for one, or derive a copy of this file
   and adapt it to the team.
 source:
-  license: Apache-2.0
+  license: CC-BY-SA-4.0
   attribution: >
     Original work of the PEART Authors. Not derived from any third party methodology.
 suggested_asset_kinds: [web_app, api]
