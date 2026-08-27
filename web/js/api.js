@@ -1737,6 +1737,19 @@ export function getExecutionRollup(engagementId, filters) {
   return request("GET", `/engagements/${seg(engagementId)}/execution-rollup`, { query: filters });
 }
 
+/**
+ * Upserts one execution-coverage row by its natural key (asset, methodology step, technique). Status
+ * not_tested or not_applicable requires a non-empty reason; the server returns a 422 with a
+ * field-level `reason` error otherwise. Returns the written ExecutionCoverage row.
+ * @param {string} engagementId
+ * @param {{asset_id: string, methodology_step_id: string, technique_id: string, status: CoverageStatus,
+ *   reason: string}} input
+ * @returns {Promise<ExecutionCoverage>}
+ */
+export function setExecutionCoverage(engagementId, input) {
+  return request("PUT", `/engagements/${seg(engagementId)}/execution-coverage`, { body: input });
+}
+
 // ---------------------------------------------------------------------------------------------
 // coverage
 // ---------------------------------------------------------------------------------------------

@@ -2432,3 +2432,68 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
 }
+
+/* Task UI-3: the right pane, execution status (web/js/components/cockpit.js's own _renderExecution).
+   Static layout like the detail pane above it -- no CSSOM here either, nothing in this block is ever
+   data-driven. */
+.peart-cockpit-status-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.peart-cockpit-status-option {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.peart-cockpit-status-option:hover {
+  background: var(--color-hover);
+}
+
+.peart-cockpit-status-option:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.peart-cockpit-status-option--active {
+  border-color: var(--color-brand);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+  font-weight: 600;
+}
+
+.peart-cockpit-status-option:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.peart-cockpit-reason {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.peart-cockpit-reason label {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-cockpit-reason textarea {
+  min-height: 4.5rem;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  resize: vertical;
+}

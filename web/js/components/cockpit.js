@@ -1,5 +1,5 @@
 // @ts-check
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
@@ -26,8 +26,26 @@ function safeHref(url) {
 
 /**
  * PeartCockpit is the execution cockpit's three-panel shell (task UI-1: the shell and its left
- * panel, the methodology navigator; task UI-2: the center panel, technique detail). The right panel
- * (execution actions) is still a placeholder -- UI-3's own job.
+ * panel, the methodology navigator; task UI-2: the center panel, technique detail; task UI-3: the
+ * right panel, the execution status control).
+ *
+ * The right panel is contextual to the selected technique exactly like the center one: it reads
+ * _selectedStepId/_selectedTechniqueId and derives the persisted status from _statusFor, the same
+ * function the navigator's own dots already read, so the two never disagree about what "current
+ * status" means. Its own draft state (_pendingStatus, _pendingReason, _reasonError, _coverageError)
+ * is reset in the same single place UI-2 already funnels every selection change through --
+ * _loadTechniqueDetail, reached from a click, popstate, and a ready deep link -- rather than a
+ * second, parallel reset path that could drift from it and leave a previous technique's draft
+ * reason bleeding into the next one.
+ *
+ * _pendingStatus is "" until the pentester clicks a status in the segmented control that requires a
+ * reason (not_tested, not_applicable); until then, the control's own active option is whatever
+ * _statusFor already reports. _pendingReason is null until the pentester either clicks a
+ * reason-requiring status or types into the reason field directly; until then, the field's own
+ * displayed value falls back to the coverage row's own current reason, so reopening an already
+ * not_tested/not_applicable technique shows its real reason immediately, with no click needed to
+ * reveal it. A status that does not require a reason (tested_no_finding, tested_with_finding)
+ * commits immediately, on click, via api.setExecutionCoverage -- no draft state involved at all.
  *
  * UI-2 also closes a gap UI-1 left open: clicking a technique already wrote `?step=&technique=` into
  * the URL via pushState, but nothing read it back except the very first connectedCallback. Selection
@@ -99,6 +117,11 @@ export class PeartCockpit extends BaseElement {
     _detailStatus: { state: true },
     _detail: { state: true },
     _detailError: { state: true },
+    _pendingStatus: { state: true },
+    _pendingReason: { state: true },
+    _coverageSaving: { state: true },
+    _coverageError: { state: true },
+    _reasonError: { state: true },
   };
 
   constructor() {
@@ -126,6 +149,17 @@ export class PeartCockpit extends BaseElement {
     // render(), so bumping it must never by itself trigger a re-render -- see this class's own top
     // doc comment for what it guards against.
     this._detailSeq = 0;
+    // "" means no reason-requiring status has been clicked yet for the current technique -- the
+    // segmented control's own active option falls back to _statusFor's persisted status instead.
+    this._pendingStatus = "";
+    // null (never "") means no local edit yet -- the reason field falls back to the coverage row's
+    // own current reason. A real edit, even to an empty string, sets this to "" explicitly, which is
+    // how a pentester can deliberately clear a previously saved reason before typing a new one.
+    /** @type {string | null} */
+    this._pendingReason = null;
+    this._coverageSaving = false;
+    this._coverageError = "";
+    this._reasonError = "";
     this._onPopState = this._onPopState.bind(this);
     /** @type {Map<string, import("../api.js").ExecutionCoverage>} */
     this._coverageByKey = new Map();
@@ -305,6 +339,14 @@ export class PeartCockpit extends BaseElement {
    * own top doc comment for _detailSeq, the staleness guard below.
    */
   async _loadTechniqueDetail() {
+    // Every path that can change which technique is selected -- a click, popstate, a ready deep
+    // link -- calls this method, so this is the one place that has to reset the execution panel's
+    // own draft state: without it, a reason typed for one technique but never saved would still be
+    // showing, and still be editable, after switching to a completely different one.
+    this._pendingStatus = "";
+    this._pendingReason = null;
+    this._coverageError = "";
+    this._reasonError = "";
     if (!this._selectedTechniqueId) {
       this._detailStatus = "idle";
       return;
@@ -401,7 +443,7 @@ export class PeartCockpit extends BaseElement {
           ${this._renderDetail()}
         </section>
         <aside class="peart-cockpit-execution" aria-label=${this.t("cockpit.executionTitle")}>
-          <p class="peart-cockpit-placeholder">${this.t("cockpit.executionPlaceholder")}</p>
+          ${this._renderExecution()}
         </aside>
       </div>
     `;
@@ -601,6 +643,151 @@ export class PeartCockpit extends BaseElement {
       return html`<li>${label}</li>`;
     }
     return html`<li><a href=${href} target="_blank" rel="noopener noreferrer">${label}</a></li>`;
+  }
+
+  /** Dispatches the right panel by whether a technique is selected. No separate loading/error state
+   * of its own: the panel's only data source, _coverageByKey, is already loaded by the time the
+   * shell itself reaches "ready" (_load's own contract), so there is nothing here to wait on. */
+  _renderExecution() {
+    if (!this._selectedTechniqueId) {
+      return html`<p class="peart-cockpit-placeholder">${this.t("cockpit.executionPlaceholder")}</p>`;
+    }
+    const row = this._coverageByKey.get(coverageKey(this._selectedStepId, this._selectedTechniqueId));
+    const currentStatus = row?.status ?? "not_tested";
+    const activeStatus = this._pendingStatus || currentStatus;
+    const needsReason = activeStatus === "not_tested" || activeStatus === "not_applicable";
+    const reasonValue = this._pendingReason !== null ? this._pendingReason : (row?.reason ?? "");
+    const statuses = coverageStatusLabels();
+    return html`
+      <div class="peart-cockpit-status-control" role="radiogroup" aria-label=${this.t("cockpit.executionTitle")}>
+        ${Object.entries(statuses).map(
+          ([status, label]) => html`
+            <button
+              type="button"
+              role="radio"
+              data-status=${status}
+              aria-checked=${activeStatus === status ? "true" : "false"}
+              class="peart-cockpit-status-option ${
+                activeStatus === status ? "peart-cockpit-status-option--active" : ""
+              }"
+              ?disabled=${this._coverageSaving}
+              @click=${() => this._onStatusClick(status)}
+            >
+              ${label}
+            </button>
+          `,
+        )}
+      </div>
+      ${needsReason
+        ? html`
+            <div class="peart-cockpit-reason">
+              <label for="peart-cockpit-reason-input">${this.t("cockpit.execution.reasonLabel")}</label>
+              <textarea
+                id="peart-cockpit-reason-input"
+                aria-required="true"
+                aria-invalid=${this._reasonError ? "true" : "false"}
+                aria-describedby=${this._reasonError ? "peart-cockpit-reason-error" : nothing}
+                .value=${reasonValue}
+                @input=${this._onReasonInput}
+              ></textarea>
+              ${this._reasonError
+                ? html`
+                    <p id="peart-cockpit-reason-error" class="peart-field-error" role="alert">${this._reasonError}</p>
+                  `
+                : ""}
+              <button
+                type="button"
+                class="peart-button peart-button--primary"
+                ?disabled=${this._coverageSaving}
+                @click=${this._onSaveReason}
+              >
+                ${this._coverageSaving ? this.t("cockpit.execution.saving") : this.t("cockpit.execution.save")}
+              </button>
+            </div>
+          `
+        : ""}
+      ${this._coverageError ? html`<p class="peart-field-error" role="alert">${this._coverageError}</p>` : ""}
+    `;
+  }
+
+  /** A status that never requires a reason commits immediately, on click -- the fast path, one click
+   * for "tested it, nothing found." A status that does requires a reason only arms the reason editor
+   * (_pendingStatus, so the segmented control's own active option follows the click); the actual PUT
+   * waits for _onSaveReason.
+   * @param {string} status */
+  _onStatusClick(status) {
+    this._coverageError = "";
+    if (status === "tested_no_finding" || status === "tested_with_finding") {
+      this._pendingStatus = "";
+      this._pendingReason = null;
+      this._commitCoverage(status, "");
+      return;
+    }
+    this._pendingStatus = status;
+    this._reasonError = "";
+  }
+
+  /** @param {Event} event */
+  _onReasonInput(event) {
+    this._pendingReason = /** @type {HTMLTextAreaElement} */ (event.target).value;
+    this._reasonError = "";
+  }
+
+  _onSaveReason() {
+    const row = this._coverageByKey.get(coverageKey(this._selectedStepId, this._selectedTechniqueId));
+    const status = this._pendingStatus || row?.status || "not_tested";
+    const reason = this._pendingReason !== null ? this._pendingReason : (row?.reason ?? "");
+    this._commitCoverage(status, reason);
+  }
+
+  /**
+   * Upserts the (asset, step, technique) coverage row via api.setExecutionCoverage. The local
+   * not_tested/not_applicable-requires-a-reason check below is convenience only, so a pentester
+   * never round-trips to the server just to be told what the segmented control's own labels already
+   * imply -- the server (store.ErrCoverageReasonRequired, mapped to a 422 with a field-level `reason`
+   * error) is still the actual source of truth, and its own rejection is handled exactly like the
+   * local guard's, in the field, never as a generic toast.
+   *
+   * On success, the returned row is merged into _coverageByKey in place (Map.set, not a new Map) and
+   * requestUpdate() called explicitly, since a Map's own identity does not change when mutated --
+   * this is what makes the navigator's dot and progress bar (both derived from _coverageByKey on
+   * every render) reflect the change immediately, with no refetch of the coverage list. The
+   * finding-count rollup is deliberately never refetched here either: setting a status never changes
+   * how many findings a technique has, only execution-rollup's own by_technique map does that, and
+   * that only moves through CreateFindingFromTechnique (UI-4's own concern).
+   * @param {string} status @param {string} reason
+   */
+  async _commitCoverage(status, reason) {
+    if ((status === "not_tested" || status === "not_applicable") && !reason) {
+      this._reasonError = this.t("cockpit.execution.reasonRequired");
+      return;
+    }
+    this._reasonError = "";
+    this._coverageError = "";
+    this._coverageSaving = true;
+    try {
+      const row = await api.setExecutionCoverage(this.engagementId, {
+        asset_id: this.assetId,
+        methodology_step_id: this._selectedStepId,
+        technique_id: this._selectedTechniqueId,
+        status,
+        reason,
+      });
+      this._coverageByKey.set(coverageKey(this._selectedStepId, this._selectedTechniqueId), row);
+      this._pendingStatus = "";
+      this._pendingReason = null;
+      this.notify(this.t("cockpit.execution.saved"));
+      this.requestUpdate();
+    } catch (err) {
+      const fieldErr = err instanceof api.ApiError ? err.errors.find((fe) => fe.field === "reason") : undefined;
+      if (fieldErr) {
+        this._reasonError = fieldErr.message ?? this.t("cockpit.execution.reasonRequired");
+      } else {
+        this._coverageError = api.apiErrorMessage(err, this.t("cockpit.execution.saveError"));
+      }
+    } finally {
+      this._coverageSaving = false;
+    }
   }
 }
 

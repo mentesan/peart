@@ -512,3 +512,148 @@ func TestCockpitDetailPaneResyncsOnPopState(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// cockpitStatusDotClassPoll polls until row's own status dot carries the CSS modifier for status,
+// the same signal the navigator's own dots already expose (UI-1's own convention).
+func cockpitStatusDotClassPoll(row, status string) string {
+	return fmt.Sprintf(
+		`document.querySelector(%q)?.className.includes("peart-cockpit-status-dot--%s")`,
+		row+" .peart-cockpit-status-dot", status,
+	)
+}
+
+// TestCockpitExecutionCommitsStatusWithoutReasonImmediately is UI-3's own fast-path acceptance
+// line: clicking tested_no_finding in the segmented control writes the coverage row on click, with
+// no separate save step. The navigator's own dot for that technique reflects the low-severity fill
+// immediately (execution_coverage-derived, UI-1's own contract) and its own step progress bar rises
+// -- both read from _coverageByKey, merged in place, so neither needs a page reload -- and the
+// write actually reached the store, not just the in-memory map.
+func TestCockpitExecutionCommitsStatusWithoutReasonImmediately(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	target := f.techniqueIDs[0]
+	targetRow := cockpitTechniqueRowSelector(target)
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var progressPct string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
+		chromedp.Click(targetRow, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-cockpit-status-option[data-status="tested_no_finding"]`, chromedp.ByQuery),
+		chromedp.Click(`.peart-cockpit-status-option[data-status="tested_no_finding"]`, chromedp.ByQuery),
+		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "tested_no_finding"), nil),
+		chromedp.AttributeValue(
+			`.peart-cockpit-step[data-step-id="`+f.stepID+`"] .peart-cockpit-progress-bar`,
+			"data-progress-pct", &progressPct, nil, chromedp.ByQuery,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if progressPct == "0" || progressPct == "" {
+		t.Errorf("step progress-bar data-progress-pct = %q, want it above 0 after marking one technique tested", progressPct)
+	}
+
+	rows, err := app.Store.GetExecutionCoverage(ctx, app.Demo.EngagementID, app.Demo.AssetID)
+	if err != nil {
+		t.Fatalf("GetExecutionCoverage: %v", err)
+	}
+	var found bool
+	for _, row := range rows {
+		if row.MethodologyStepID == f.stepID && row.TechniqueID == target {
+			found = true
+			if row.Status != domain.CoverageTestedNoFinding {
+				t.Errorf("persisted status = %q, want %q", row.Status, domain.CoverageTestedNoFinding)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no execution_coverage row found for the marked technique")
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitExecutionRequiresReasonForNotApplicable is UI-3's own required-reason acceptance line:
+// selecting not_applicable reveals the reason field; saving with it empty is refused in the field
+// itself (the local guard, never even reaching the server), and saving with a reason filled in
+// persists both the status and the reason, reflected by the navigator's own dashed-outline dot.
+func TestCockpitExecutionRequiresReasonForNotApplicable(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	target := f.techniqueIDs[1]
+	targetRow := cockpitTechniqueRowSelector(target)
+	const reasonText = "Out of scope for this asset."
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var reasonErrorText string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
+		chromedp.Click(targetRow, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-cockpit-status-option[data-status="not_applicable"]`, chromedp.ByQuery),
+		chromedp.Click(`.peart-cockpit-status-option[data-status="not_applicable"]`, chromedp.ByQuery),
+		chromedp.WaitVisible("#peart-cockpit-reason-input", chromedp.ByQuery),
+		chromedp.Click(".peart-cockpit-reason .peart-button--primary", chromedp.ByQuery),
+		chromedp.WaitVisible("#peart-cockpit-reason-error", chromedp.ByQuery),
+		chromedp.Text("#peart-cockpit-reason-error", &reasonErrorText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (save without reason): %v", err)
+	}
+	if strings.TrimSpace(reasonErrorText) != "A reason is required for this status." {
+		t.Errorf("reason error text = %q, want the local-guard message", reasonErrorText)
+	}
+
+	if err := chromedp.Run(ctxB,
+		chromedp.SendKeys("#peart-cockpit-reason-input", reasonText, chromedp.ByQuery),
+		chromedp.Click(".peart-cockpit-reason .peart-button--primary", chromedp.ByQuery),
+		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "not_applicable"), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (fill reason and save): %v", err)
+	}
+
+	rows, err := app.Store.GetExecutionCoverage(ctx, app.Demo.EngagementID, app.Demo.AssetID)
+	if err != nil {
+		t.Fatalf("GetExecutionCoverage: %v", err)
+	}
+	var found bool
+	for _, row := range rows {
+		if row.MethodologyStepID == f.stepID && row.TechniqueID == target {
+			found = true
+			if row.Status != domain.CoverageNotApplicable {
+				t.Errorf("persisted status = %q, want %q", row.Status, domain.CoverageNotApplicable)
+			}
+			if row.Reason != reasonText {
+				t.Errorf("persisted reason = %q, want %q", row.Reason, reasonText)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no execution_coverage row found for the marked technique")
+	}
+	watcher.Assert(t)
+}
