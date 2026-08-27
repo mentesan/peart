@@ -109,6 +109,15 @@ function compareByEffectiveDate(a, b) {
  * entirely to the toast -- success, previously silent, and failure, previously _leadUpdateError and
  * _frameworksError. _frameworksError itself stays: _toggleFrameworks's own load failure (not one of
  * this task's named actions) still writes to it; only _saveFrameworks stops.
+ *
+ * Task UI-5 promotes the cockpit (cockpit.html, PeartCockpit) to the primary entry for coverage and
+ * execution, in both outbound link rows: what used to point at coverage.html (the framework matrix)
+ * under panel.coverageLink now points at cockpit.html under panel.cockpitLink ("Execução"/
+ * "Execution"), in the same position. The matrix itself is not deleted or unreachable, only demoted
+ * out of these rows -- framework coverage now reaches a pentester as the report's own coverage annex,
+ * a derived summary, rather than a page linked from here. An engagement with no methodology bound
+ * yet still works: the cockpit's own bind picker (task UI-1) is what a click now lands on, not an
+ * error.
  */
 export class PeartEngagementPanel extends BaseElement {
   static properties = {
@@ -354,7 +363,7 @@ export class PeartEngagementPanel extends BaseElement {
           ·
           <a href="/findings.html?engagement=${encodeURIComponent(e.id)}">${this.t("common.findings")}</a>
           ·
-          <a href="/coverage.html?engagement=${encodeURIComponent(e.id)}">${this.t("panel.coverageLink")}</a>
+          <a href="/cockpit.html?engagement=${encodeURIComponent(e.id)}">${this.t("panel.cockpitLink")}</a>
         </p>
       </section>
     `;
@@ -496,7 +505,7 @@ export class PeartEngagementPanel extends BaseElement {
           ·
           <a href="/findings.html?engagement=${encodeURIComponent(e.id)}">${this.t("common.findings")}</a>
           ·
-          <a href="/coverage.html?engagement=${encodeURIComponent(e.id)}">${this.t("panel.coverageLink")}</a>
+          <a href="/cockpit.html?engagement=${encodeURIComponent(e.id)}">${this.t("panel.cockpitLink")}</a>
         </td>
       </tr>
       ${this._expandedEngagementId === e.id ? this._renderFrameworksRow(e.id) : ""}

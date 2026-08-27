@@ -530,6 +530,7 @@
 
   "panel.clientLabel": "Client",
   "panel.closedHeading": "Closed engagements",
+  "panel.cockpitLink": "Execution",
   "panel.coverageLink": "Coverage",
   "panel.createEngagementButton": "Create engagement",
   "panel.createEngagementHeading": "New engagement",

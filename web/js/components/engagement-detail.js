@@ -555,7 +555,7 @@ export class PeartEngagementDetail extends BaseElement {
         : ""}
       <a href="/findings.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("common.findings")}</a>
       ·
-      <a href="/coverage.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("panel.coverageLink")}</a>
+      <a href="/cockpit.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("panel.cockpitLink")}</a>
       ·
       <a href="/reports.html?engagement=${encodeURIComponent(this._engagementId)}">${this.t("common.reports")}</a>
     `;

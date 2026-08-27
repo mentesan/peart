@@ -530,6 +530,7 @@
 
   "panel.clientLabel": "Cliente",
   "panel.closedHeading": "Engajamentos encerrados",
+  "panel.cockpitLink": "Execução",
   "panel.coverageLink": "Cobertura",
   "panel.createEngagementButton": "Criar engajamento",
   "panel.createEngagementHeading": "Novo engajamento",
