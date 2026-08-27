@@ -100,7 +100,9 @@ jobs:
 
       - run: go vet ./...
 
-      - uses: golangci/golangci-lint-action@v6
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.12.2
 
       - name: Tests (unit + integration, browser skipped)
         # `make test-short` is `go test -short -race ./...`: every browser test honours
