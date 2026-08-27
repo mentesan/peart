@@ -78,6 +78,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	RegisterRetestRoutes(r, st)
 	RegisterCoverageRoutes(r, st)
 	RegisterFrameworkRoutes(r, st, testBundledCatalogueFS)
+	RegisterTechniqueRoutes(r, st)
 	RegisterEvidenceRoutes(r, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
 	RegisterUserRoutes(r, st)
 	RegisterUserAvatarRoutes(r, st, t.TempDir(), evidence.DefaultLimits)

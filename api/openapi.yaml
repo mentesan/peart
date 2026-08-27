@@ -39,6 +39,7 @@ tags:
   - name: clients
   - name: engagements
   - name: frameworks
+  - name: techniques
   - name: coverage
   - name: findings
   - name: retests
@@ -1678,6 +1679,54 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  # ------------------------------------------------------------------ techniques
+
+  /techniques:
+    get:
+      tags: [techniques]
+      summary: List the technique catalogue
+      description: |
+        Techniques are global to the installation, the same catalogue shape frameworks have
+        (ADR 0003). Not paginated: the technique catalogue is small (ballpark: a few dozen to a few
+        hundred entries, docs/framework-format.md section 2), and items are returned in the
+        store's own order, unchanged.
+      parameters:
+        - $ref: "#/components/parameters/Locale"
+      responses:
+        "200":
+          description: The technique catalogue, summarised
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/TechniqueSummary" }
+
+  /techniques/{ref}:
+    parameters:
+      - name: ref
+        in: path
+        required: true
+        description: A technique's own id or external_id.
+        schema: { type: string }
+      - $ref: "#/components/parameters/Locale"
+    get:
+      tags: [techniques]
+      summary: Get one technique's full detail
+      description: |
+        Resolves ref by id or external_id together, whichever matches. The seven translatable
+        fields are served for locale, falling back to the installation's default locale when
+        untranslated; served_locale names which one the response actually carries.
+      responses:
+        "200":
+          description: Technique detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Technique" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   # ------------------------------------------------------------------ coverage
 
   /engagements/{engagementId}/coverage:
@@ -2770,6 +2819,14 @@ components:
       in: query
       description: Opaque. Do not attempt to decode or construct one.
       schema: { type: string }
+    Locale:
+      name: locale
+      in: query
+      description: |
+        BCP 47 language tag. Omitted or untranslated falls back to the installation's default
+        locale; the response's own served_locale (technique detail) names which one was actually
+        served.
+      schema: { type: string }
     ClientId:
       name: clientId
       in: path
@@ -3251,6 +3308,82 @@ components:
         description: { type: string }
         license: { type: string }
         attribution: { type: string }
+
+    TechniqueSummary:
+      type: object
+      properties:
+        id: { type: string }
+        external_id:
+          type: string
+          description: Stable identifier from the technique catalogue file.
+        title: { type: string }
+        applies_to:
+          type: array
+          items: { type: string }
+
+    Technique:
+      type: object
+      properties:
+        id: { type: string }
+        external_id: { type: string }
+        title: { type: string }
+        applies_to:
+          type: array
+          items: { type: string }
+        origin:
+          type: string
+          description: system (shipped with the installation) or user (authored or customised locally).
+        served_locale:
+          type: string
+          description: |
+            The locale the seven fields below actually come from: the locale requested, when
+            translated, or the installation's default locale otherwise.
+        objective: { type: string }
+        requirements:
+          type: array
+          items: { type: string }
+        procedure:
+          type: array
+          items: { type: string }
+        secure_behavior: { type: string }
+        evidence:
+          type: array
+          items: { type: string }
+        safety: { type: string }
+        remediation: { type: string }
+        references:
+          type: array
+          items: { $ref: "#/components/schemas/TechniqueReference" }
+        mappings:
+          type: array
+          items: { $ref: "#/components/schemas/TechniqueMapping" }
+
+    TechniqueReference:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        publisher: { type: string }
+        type: { type: string }
+        url: { type: string }
+
+    TechniqueMapping:
+      type: object
+      properties:
+        id: { type: string }
+        framework:
+          type: string
+          description: WSTG, ASVS, or CWE.
+        code: { type: string }
+        version: { type: string }
+        title:
+          type: string
+          description: Stored only for a CWE mapping; empty for WSTG and ASVS.
+        display_title:
+          type: string
+          description: |
+            Resolved for display: the bundled framework catalogue's own title for WSTG/ASVS, the
+            stored title for CWE, or the code itself when nothing resolves.
 
     TestCase:
       type: object
