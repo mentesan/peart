@@ -93,6 +93,8 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("report profile is assigned as an engagement's portal profile")
 	case errors.Is(err, store.ErrFrameworkIdentityConflict):
 		return Conflict("a framework with this family, version and locale already exists")
+	case errors.Is(err, store.ErrMethodologyAmbiguousRef):
+		return Conflict("slug matches more than one methodology version; use its id instead")
 	case errors.Is(err, store.ErrCategoryCodeConflict):
 		return Conflict("a category with this code already exists in this framework")
 	case errors.Is(err, store.ErrTestCaseCodeConflict):

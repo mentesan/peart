@@ -40,6 +40,7 @@ tags:
   - name: engagements
   - name: frameworks
   - name: techniques
+  - name: methodologies
   - name: coverage
   - name: findings
   - name: retests
@@ -1727,6 +1728,89 @@ paths:
               schema: { $ref: "#/components/schemas/Technique" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  # ------------------------------------------------------------------ methodologies
+
+  /methodologies:
+    get:
+      tags: [methodologies]
+      summary: List the methodology catalogue
+      description: |
+        Methodologies are global to the installation, the same catalogue shape techniques have.
+        Not paginated: header only, no steps. Items are returned in the store's own order,
+        unchanged.
+      responses:
+        "200":
+          description: The methodology catalogue, header only
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Methodology" }
+
+  /methodologies/{ref}:
+    parameters:
+      - name: ref
+        in: path
+        required: true
+        description: A methodology's own id or slug.
+        schema: { type: string }
+    get:
+      tags: [methodologies]
+      summary: Get one methodology's full detail
+      description: |
+        Resolves ref by id or slug. A slug matching more than one version is refused with 409,
+        naming the id as the way to disambiguate. Steps are in position order, each with its own
+        technique links in position order -- the execution order the cockpit renders, never
+        reordered by this API.
+      responses:
+        "200":
+          description: Methodology detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MethodologyDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /engagements/{engagementId}/methodology:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [methodologies, engagements]
+      summary: Get the methodology adopted by this engagement, in full detail
+      description: |
+        One call for the cockpit to build its own step -> technique tree from: the header
+        currently bound, plus its own steps and technique links, in position order.
+      responses:
+        "200":
+          description: Methodology detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MethodologyDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [methodologies, engagements]
+      summary: Adopt a methodology for this engagement
+      description: |
+        Replaces whatever methodology was previously bound -- one methodology per engagement.
+        Returns the newly bound methodology in the same full-detail shape the GET on this path
+        returns.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BindMethodologyRequest" }
+      responses:
+        "200":
+          description: Bound
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MethodologyDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   # ------------------------------------------------------------------ coverage
 
   /engagements/{engagementId}/coverage:
@@ -3384,6 +3468,59 @@ components:
           description: |
             Resolved for display: the bundled framework catalogue's own title for WSTG/ASVS, the
             stored title for CWE, or the code itself when nothing resolves.
+
+    Methodology:
+      type: object
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        title: { type: string }
+        version: { type: string }
+        origin:
+          type: string
+          description: system (shipped with the installation) or user (authored or customised locally).
+        edited:
+          type: boolean
+          description: Set when an installation has modified a system-origin methodology in place.
+
+    StepTechnique:
+      type: object
+      properties:
+        technique_id: { type: string }
+        external_id:
+          type: string
+          description: The linked technique's own stable identifier. Resolve full content via GET /techniques/{ref}.
+        position: { type: integer }
+
+    MethodologyStep:
+      type: object
+      properties:
+        id: { type: string }
+        position: { type: integer }
+        title: { type: string }
+        objective: { type: string }
+        origin:
+          type: string
+          description: system or user, the same meaning as Methodology.origin.
+        edited: { type: boolean }
+        techniques:
+          type: array
+          items: { $ref: "#/components/schemas/StepTechnique" }
+
+    MethodologyDetail:
+      allOf:
+        - $ref: "#/components/schemas/Methodology"
+        - type: object
+          properties:
+            steps:
+              type: array
+              items: { $ref: "#/components/schemas/MethodologyStep" }
+
+    BindMethodologyRequest:
+      type: object
+      required: [methodology_id]
+      properties:
+        methodology_id: { type: string }
 
     TestCase:
       type: object
