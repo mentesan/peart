@@ -1,10 +1,13 @@
 // Package web embeds PEART's own static front-end: one HTML shell per route, its layout
 // stylesheet, tokens.css (the one file the internal surface and the client portal both build on,
 // docs/adr/0014-frontend-lit-sem-build.md), the vendored Lit runtime, PEART's own component base
-// class, and the assets/ subset of brand/web/ (favicon and app-icon) every page links to. It holds
-// no handler logic of its own -- internal/httpapi mounts FS onto routes and applies its own
-// security headers; this package only carries the bytes and the few constants (ImportMapJSON) that
-// have to stay byte-for-byte in sync between what a page embeds and what that header allows.
+// class, the assets/ subset of brand/web/ (favicon and app-icon) every page links to, and the
+// vendored IBM Plex Sans/Mono woff2 files under fonts/ the internal surface's own shell.css
+// declares via @font-face (task DESIGN-1) -- fonts/OFL.txt carries their license, required to
+// accompany the font files under the SIL Open Font License 1.1. It holds no handler logic of its
+// own -- internal/httpapi mounts FS onto routes and applies its own security headers; this package
+// only carries the bytes and the few constants (ImportMapJSON) that have to stay byte-for-byte in
+// sync between what a page embeds and what that header allows.
 package web
 
 import "embed"
@@ -16,7 +19,7 @@ import "embed"
 //go:embed index.html login.html enroll.html components.html findings.html finding.html coverage.html
 //go:embed clients.html users.html profile.html methodologies.html library.html engagement.html
 //go:embed reports.html kit.html settings.html
-//go:embed shell.css tokens.css components.css js vendor assets
+//go:embed shell.css tokens.css components.css js vendor assets fonts
 var FS embed.FS
 
 // TokensCSS returns tokens.css's own bytes, embedded once in FS above. web/portal (task 8.14)

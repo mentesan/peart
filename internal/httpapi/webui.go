@@ -14,9 +14,20 @@ import (
 // source -- so this call is redundant against today's compiler in the ordinary case. Kept anyway,
 // explicit rather than assumed: "the browser refuses a favicon served as text/plain" should not
 // depend on an undocumented standard-library detail this codebase pins to no particular Go release.
+//
+// .woff2 and .woff (task DESIGN-1, the vendored IBM Plex files under web/fonts/) get the same
+// explicit treatment for the same reason -- a minimal host's own mime.types is exactly as likely to
+// be missing a font type as an image one, and a browser that receives a font with the wrong
+// Content-Type simply fails to apply it, silently, with nothing in the console pointing at why.
 func init() {
 	if err := mime.AddExtensionType(".svg", "image/svg+xml"); err != nil {
 		panic("httpapi: register .svg mime type: " + err.Error())
+	}
+	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
+		panic("httpapi: register .woff2 mime type: " + err.Error())
+	}
+	if err := mime.AddExtensionType(".woff", "font/woff"); err != nil {
+		panic("httpapi: register .woff mime type: " + err.Error())
 	}
 }
 

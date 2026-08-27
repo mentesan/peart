@@ -83,8 +83,14 @@
   --shadow-lg: 0 12px 32px rgb(15 23 42 / 0.16);
 
   /* ---------------------------------------------------------------------------------- type */
-  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Consolas, monospace;
+  /* IBM Plex Sans/Mono (task DESIGN-1) lead both stacks; the fallback that follows is the real
+     stack each token already had, unchanged, so a surface with no @font-face for these names --
+     the client portal, which does not serve web/fonts/ -- degrades to its own previous look
+     exactly, not to a blank space while a font that will never load is waited on. @font-face
+     itself lives in the internal surface's own shell.css, never here: see that file's own comment
+     for why. */
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Consolas, monospace;
 
   --font-weight-normal: 400;
   --font-weight-medium: 500;

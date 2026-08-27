@@ -9,6 +9,8 @@ This product depends on third party software distributed under its own terms.
 Notable runtime dependencies:
 
   - WeasyPrint (BSD 3-Clause), used by the PDF rendering sidecar.
+  - IBM Plex Sans and IBM Plex Mono (SIL Open Font License 1.1), vendored under web/fonts/ for
+    the internal user interface. Full license text: web/fonts/OFL.txt.
 
 A complete inventory of dependencies and their licenses is published as an SBOM
 alongside each release.
