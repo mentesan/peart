@@ -749,6 +749,14 @@ export async function collectAllPages(pager) {
  */
 
 /**
+ * @typedef {Object} FindingFromTechniqueDefaults
+ * @property {string} title
+ * @property {string} technical_description
+ * @property {string} recommendation
+ * @property {string} references_note
+ */
+
+/**
  * @typedef {Object} FindingRevision Immutable snapshot of the client facing fields at publication time.
  * @property {string} id
  * @property {number} number
@@ -1837,6 +1845,31 @@ export function importFindingsForRetest(engagementId, input) {
 /** @param {string} findingId @returns {Promise<Finding>} */
 export function getFinding(findingId) {
   return request("GET", `/findings/${seg(findingId)}`);
+}
+
+/**
+ * Pre-fill fields for a "new finding from technique" form, resolved in the engagement's own report
+ * locale (server-side) so they match what CreateFindingFromTechnique would freeze. technique_ref is
+ * a technique's id or external_id. 404 means the ref names no technique.
+ * @param {string} engagementId @param {string} techniqueRef
+ * @returns {Promise<FindingFromTechniqueDefaults>}
+ */
+export function getFindingFromTechniqueDefaults(engagementId, techniqueRef) {
+  return request("GET", `/engagements/${seg(engagementId)}/findings/from-technique/defaults`, {
+    query: { technique_ref: techniqueRef },
+  });
+}
+
+/**
+ * Creates a finding from a technique the engagement's adopted methodology names. The server freezes
+ * the technique snapshot, sets the origin ids, and marks the (asset, step, technique) coverage row
+ * tested_with_finding, all in one transaction. Returns the full created Finding.
+ * @param {string} engagementId
+ * @param {FindingInput & {methodology_step_id: string, technique_id: string}} input
+ * @returns {Promise<Finding>}
+ */
+export function createFindingFromTechnique(engagementId, input) {
+  return request("POST", `/engagements/${seg(engagementId)}/findings/from-technique`, { body: input });
 }
 
 /**

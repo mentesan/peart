@@ -2497,3 +2497,34 @@
   font: inherit;
   resize: vertical;
 }
+
+/* Task UI-4: "Criar achado desta técnica", the quick-capture form below the status control. Field
+   styling (label, input/select/textarea, error) comes from .peart-field/.peart-field-error above,
+   unchanged -- only the layout this task's own fields need is added here. */
+.peart-cockpit-finding-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.peart-cockpit-finding-context {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.peart-cockpit-finding-form textarea {
+  min-height: 4.5rem;
+}
+
+.peart-cockpit-finding-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.peart-cockpit-finding-created-link {
+  margin-top: var(--space-2);
+}

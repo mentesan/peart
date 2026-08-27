@@ -657,3 +657,174 @@ func TestCockpitExecutionRequiresReasonForNotApplicable(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage is UI-4's own central
+// acceptance line: opening "Criar achado desta técnica" on a technique with no coverage yet
+// pre-fills the form's own title from app.Store.BuildFindingDefaultsFromTechnique -- never a
+// literal string -- resolved in the engagement's own report locale, exactly what
+// CreateFindingFromTechnique itself would freeze into technique_snapshot if the form were submitted
+// unedited. Picking a severity and creating writes a finding with technique_snapshot frozen and both
+// origin ids set, in the same transaction that flips the (asset, step, technique) coverage row to
+// tested_with_finding -- reflected, with no reload, by the navigator's own dot and finding-count
+// badge (UI-4's own refetch-and-rebuild, unlike _commitCoverage's single-row merge).
+func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	target := f.techniqueIDs[0]
+	targetRow := cockpitTechniqueRowSelector(target)
+
+	engagement, err := app.Store.GetEngagement(ctx, app.Demo.EngagementID)
+	if err != nil {
+		t.Fatalf("GetEngagement: %v", err)
+	}
+	defaults, err := app.Store.BuildFindingDefaultsFromTechnique(ctx, target, engagement.ReportLocale)
+	if err != nil {
+		t.Fatalf("BuildFindingDefaultsFromTechnique: %v", err)
+	}
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	const titleInput = ".peart-cockpit-finding-form input[type=\"text\"]"
+	const severitySelect = ".peart-cockpit-finding-form select"
+
+	var prefilledTitle string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
+		chromedp.Click(targetRow, chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
+		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		chromedp.WaitVisible(titleInput, chromedp.ByQuery),
+		chromedp.Value(titleInput, &prefilledTitle, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open form): %v", err)
+	}
+	if prefilledTitle != defaults.Title {
+		t.Errorf("pre-filled title = %q, want %q (app.Store.BuildFindingDefaultsFromTechnique)",
+			prefilledTitle, defaults.Title)
+	}
+
+	var badge string
+	var createdHref string
+	if err := chromedp.Run(ctxB,
+		chromedp.SetValue(severitySelect, string(domain.SeverityMedium), chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(`+"`"+severitySelect+"`"+`)
+			.dispatchEvent(new Event("change", { bubbles: true }))`, nil),
+		chromedp.Click(".peart-cockpit-finding-submit", chromedp.ByQuery),
+		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "tested_with_finding"), nil),
+		chromedp.Text(targetRow+" .peart-cockpit-finding-badge", &badge, chromedp.ByQuery),
+		chromedp.AttributeValue(
+			".peart-cockpit-finding-created-link a", "href", &createdHref, nil, chromedp.ByQuery,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (fill severity and create): %v", err)
+	}
+	if strings.TrimSpace(badge) != "1" {
+		t.Errorf("finding-count badge after creating = %q, want %q", badge, "1")
+	}
+
+	const createdLinkPrefix = "/finding.html?id="
+	if !strings.HasPrefix(createdHref, createdLinkPrefix) {
+		t.Fatalf("open-in-editor link href = %q, want it to start with %q", createdHref, createdLinkPrefix)
+	}
+	findingID := strings.TrimPrefix(createdHref, createdLinkPrefix)
+
+	finding, err := app.Store.GetFinding(ctx, app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding(%s): %v", findingID, err)
+	}
+	if finding.OriginTechniqueID == nil || *finding.OriginTechniqueID != target {
+		t.Errorf("finding.OriginTechniqueID = %v, want %q", finding.OriginTechniqueID, target)
+	}
+	if finding.OriginStepID == nil || *finding.OriginStepID != f.stepID {
+		t.Errorf("finding.OriginStepID = %v, want %q", finding.OriginStepID, f.stepID)
+	}
+	if finding.TechniqueSnapshot == nil || *finding.TechniqueSnapshot == "" {
+		t.Error("finding.TechniqueSnapshot is nil/empty, want it frozen at creation")
+	}
+	if finding.Severity != domain.SeverityMedium {
+		t.Errorf("finding.Severity = %q, want %q", finding.Severity, domain.SeverityMedium)
+	}
+
+	rows, err := app.Store.GetExecutionCoverage(ctx, app.Demo.EngagementID, app.Demo.AssetID)
+	if err != nil {
+		t.Fatalf("GetExecutionCoverage: %v", err)
+	}
+	var found bool
+	for _, row := range rows {
+		if row.MethodologyStepID == f.stepID && row.TechniqueID == target {
+			found = true
+			if row.Status != domain.CoverageTestedWithFinding {
+				t.Errorf("persisted coverage status = %q, want %q", row.Status, domain.CoverageTestedWithFinding)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no execution_coverage row found for the technique a finding was just created from")
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitCreateFindingFromTechniqueRequiresSeverity is UI-4's own required-severity acceptance
+// line: creating with severity left empty is refused in the field itself (the local guard, never
+// even reaching the server), and no finding or coverage row is written.
+func TestCockpitCreateFindingFromTechniqueRequiresSeverity(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	target := f.techniqueIDs[0]
+	targetRow := cockpitTechniqueRowSelector(target)
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var severityErrorText string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
+		chromedp.Click(targetRow, chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
+		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-finding-submit", chromedp.ByQuery),
+		chromedp.Click(".peart-cockpit-finding-submit", chromedp.ByQuery),
+		chromedp.WaitVisible("#peart-cockpit-finding-severity-error", chromedp.ByQuery),
+		chromedp.Text("#peart-cockpit-finding-severity-error", &severityErrorText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (create without severity): %v", err)
+	}
+	if strings.TrimSpace(severityErrorText) != "Severity is required." {
+		t.Errorf("severity error text = %q, want the local-guard message", severityErrorText)
+	}
+
+	rows, err := app.Store.GetExecutionCoverage(ctx, app.Demo.EngagementID, app.Demo.AssetID)
+	if err != nil {
+		t.Fatalf("GetExecutionCoverage: %v", err)
+	}
+	for _, row := range rows {
+		if row.MethodologyStepID == f.stepID && row.TechniqueID == target {
+			t.Errorf("execution_coverage row written for %s despite the blocked, severity-less create: %+v",
+				target, row)
+		}
+	}
+	watcher.Assert(t)
+}
