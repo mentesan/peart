@@ -4,11 +4,11 @@ version: "1.0"
 locale: en
 name: PEART Web Baseline Methodology
 source:
-    license: Apache-2.0
+    license: CC-BY-SA-4.0
     attribution: >-
-        Original work of the PEART Authors, structured after the PEART Web Baseline
-        catalogue. References the shared technique base by external id.
-    updated: "2026-08-26"
+        Original work of the PEART Authors, licensed under CC-BY-SA-4.0. References the
+        shared technique base by external id; step sequence follows engagement order.
+    updated: "2026-08-27"
 methodology:
     slug: peart-web-baseline
     title: PEART Web Baseline Methodology
@@ -16,45 +16,45 @@ methodology:
     steps:
         - position: 1
           title: Reconnaissance and mapping
-          objective: Establish the authorized attack surface by discovering assets, environments, technologies, and entry points before active testing.
-          techniques: [TECH-INFO-001]
+          objective: Establish the authorized attack surface by discovering assets, environments, technologies, entry points, and information exposure before active testing.
+          techniques: [TECH-INFO-001, TECH-INFO-002, TECH-INFO-003, TECH-INFO-004, TECH-ERRH-001]
         - position: 2
           title: Configuration and deployment
-          objective: Assess transport security, security headers, cookie attributes, and cross-origin policy for weak or missing controls.
-          techniques: [TECH-CONF-001, TECH-CONF-002]
+          objective: Assess transport security, security headers, cookie attributes, platform and infrastructure configuration, exposed files, edge and cache behavior for weak or missing controls.
+          techniques: [TECH-CONF-001, TECH-CONF-002, TECH-CONF-003, TECH-CONF-004, TECH-CONF-005, TECH-CONF-006, TECH-CONF-007, TECH-CONF-008, TECH-CONF-009, TECH-EDGE-001, TECH-EDGE-002, TECH-CACHE-001, TECH-CACHE-002]
         - position: 3
           title: Identity management
-          objective: Examine the identity lifecycle, including registration, provisioning, role definitions, and username policy.
-          techniques: []
+          objective: Examine the identity lifecycle, including role definitions, registration, provisioning, and username policy.
+          techniques: [TECH-IDNT-001, TECH-IDNT-002, TECH-IDNT-003]
         - position: 4
           title: Authentication
-          objective: Test authentication strength across enumeration, credential and lockout policy, multi-factor authentication, recovery, and token handling.
-          techniques: [TECH-AUTHN-001, TECH-AUTHN-002, TECH-AUTHN-003, TECH-AUTHN-004, TECH-AUTHN-005]
+          objective: Test authentication strength across transport, enumeration, credential and lockout policy, multi-factor and passwordless authentication, recovery, and token handling.
+          techniques: [TECH-AUTHN-001, TECH-AUTHN-002, TECH-AUTHN-003, TECH-AUTHN-004, TECH-AUTHN-005, TECH-AUTHN-006, TECH-AUTHN-007, TECH-AUTHN-008, TECH-AUTHN-009, TECH-AUTHN-010, TECH-WEBAUTHN-001, TECH-WEBAUTHN-002, TECH-WEBAUTHN-003]
         - position: 5
           title: Authorization
-          objective: Verify object-level and function-level access control across identities and privilege levels.
-          techniques: [TECH-AUTHZ-001, TECH-AUTHZ-002]
+          objective: Verify object-level, function-level, delegated, and cross-tenant access control across identities and privilege levels.
+          techniques: [TECH-AUTHZ-001, TECH-AUTHZ-002, TECH-AUTHZ-003, TECH-TENANT-001, TECH-TENANT-002, TECH-TENANT-003]
         - position: 6
           title: Session management
-          objective: Evaluate session fixation, rotation, lifecycle, and cross-site request forgery defenses.
-          techniques: [TECH-SESS-001, TECH-SESS-002, TECH-CSRF-001]
+          objective: Evaluate session fixation, rotation, lifecycle, token security, state handling, concurrency, and cross-site request forgery defenses.
+          techniques: [TECH-SESS-001, TECH-SESS-002, TECH-SESS-003, TECH-SESS-004, TECH-SESS-005, TECH-CSRF-001]
         - position: 7
           title: Input handling
           objective: Probe input handling for injection and unsafe processing, covering SQL, cross-site scripting, command, template, traversal, XML external entities, redirection, deserialization, server-side request forgery, and file upload.
-          techniques: [TECH-INPV-001, TECH-INPV-002, TECH-INPV-003, TECH-INPV-004, TECH-INPV-005, TECH-INPV-006, TECH-INPV-007, TECH-INPV-008, TECH-SSRF-001, TECH-FILE-001]
+          techniques: [TECH-INPV-001, TECH-INPV-002, TECH-INPV-003, TECH-INPV-004, TECH-INPV-005, TECH-INPV-006, TECH-INPV-007, TECH-INPV-008, TECH-INPV-009, TECH-INPV-010, TECH-INPV-011, TECH-INPV-012, TECH-INPV-013, TECH-INPV-014, TECH-INPV-015, TECH-INPV-016, TECH-INPV-017, TECH-INPV-018, TECH-INPV-019, TECH-INPV-020, TECH-INPV-021, TECH-SSRF-001, TECH-FILE-001]
         - position: 8
           title: Cryptography and data protection
-          objective: Assess cryptographic protection of sensitive data in transit and at rest.
-          techniques: []
+          objective: Assess cryptographic protection of sensitive data in transit and at rest, including weak primitives, padding oracles, and unencrypted channels.
+          techniques: [TECH-CRYP-001, TECH-CRYP-002, TECH-CRYP-003]
         - position: 9
           title: Business logic
-          objective: Test business-logic integrity, including workflow sequencing, state transitions, and resource-consumption controls.
-          techniques: [TECH-BUSL-001, TECH-BUSL-002]
+          objective: Test business-logic integrity, including workflow sequencing, state transitions, resource-consumption controls, and asynchronous processing.
+          techniques: [TECH-BUSL-001, TECH-BUSL-002, TECH-BUSL-003, TECH-BUSL-004, TECH-BUSL-005, TECH-BUSL-006, TECH-ASYNC-001, TECH-ASYNC-002, TECH-ASYNC-003]
         - position: 10
           title: API specific
-          objective: Test API-specific weaknesses, including object-property authorization and GraphQL authorization.
-          techniques: [TECH-API-001, TECH-GRAPHQL-001]
+          objective: Test API-specific weaknesses, including object-property authorization, GraphQL security, and webhook authenticity and delivery.
+          techniques: [TECH-API-001, TECH-API-002, TECH-API-003, TECH-GRAPHQL-001, TECH-GRAPHQL-002, TECH-GRAPHQL-003, TECH-GRAPHQL-004, TECH-GRAPHQL-005, TECH-WEBHOOK-001, TECH-WEBHOOK-002, TECH-WEBHOOK-003]
         - position: 11
           title: Client side
-          objective: Test client-side security, including DOM-based issues, framing, cross-document messaging, and browser storage.
-          techniques: []
+          objective: Test client-side security, including DOM-based issues, framing, cross-document messaging, resource trust, and browser storage.
+          techniques: [TECH-CLNT-001, TECH-CLNT-002, TECH-CLNT-003, TECH-CLNT-004, TECH-CLNT-005, TECH-CLNT-006, TECH-CLNT-007]

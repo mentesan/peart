@@ -51,9 +51,8 @@ func TestImportBundledMethodologiesInitial(t *testing.T) {
 		"Authentication", "Authorization", "Session management", "Input handling",
 		"Cryptography and data protection", "Business logic", "API specific", "Client side",
 	}
-	wantEmpty := map[string]bool{
-		"Identity management": true, "Cryptography and data protection": true, "Client side": true,
-	}
+	// The consolidated catalogue distributes all 99 techniques across the 11 steps; none is empty.
+	wantEmpty := map[string]bool{}
 
 	totalLinks := 0
 	gotEmpty := map[string]bool{}
@@ -77,8 +76,8 @@ func TestImportBundledMethodologiesInitial(t *testing.T) {
 			}
 		}
 	}
-	if totalLinks != 27 {
-		t.Errorf("total links = %d, want 27", totalLinks)
+	if totalLinks != 99 {
+		t.Errorf("total links = %d, want 99", totalLinks)
 	}
 	for title := range wantEmpty {
 		if !gotEmpty[title] {
@@ -268,8 +267,8 @@ func TestImportBundledExecutionPlane(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportBundledExecutionPlane: %v", err)
 	}
-	if techResult.Inserted != 27 {
-		t.Errorf("techResult = %+v, want 27 inserted", techResult)
+	if techResult.Inserted != 99 {
+		t.Errorf("techResult = %+v, want 99 inserted", techResult)
 	}
 	if methResult.Created != 1 {
 		t.Errorf("methResult = %+v, want 1 created", methResult)
