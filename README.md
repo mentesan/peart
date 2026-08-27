@@ -205,4 +205,17 @@ sustentar, ela vem acompanhada de um ADR novo que substitui o anterior.
 
 ## Licença
 
-Apache-2.0. Veja `LICENSE` e `NOTICE`.
+O PEART é licenciado em duas camadas.
+
+O **código-fonte** está sob a **GNU Affero General Public License v3.0 only
+(AGPL-3.0-only)**; veja `LICENSE` e `NOTICE`. Distribuir, ou disponibilizar por rede uma
+versão modificada, obriga a oferecer o código-fonte correspondente sob a mesma licença. A
+AGPL não impede uso comercial, SaaS de uma versão não modificada, consultoria paga ou
+reimplementação independente.
+
+O **conteúdo** em `catalogs/` (frameworks, técnicas e metodologias) está sob
+**CC-BY-SA-4.0**; veja `catalogs/LICENSE-CATALOGS` e `licenses/CC-BY-SA-4.0.txt`. Parte é
+derivada do OWASP WSTG 4.2 e do OWASP ASVS 5.0 (ambos CC-BY-SA-4.0) e referencia
+identificadores CWE da MITRE.
+
+"PEART" é marca dos PEART Authors; as licenças acima não concedem direitos de marca.

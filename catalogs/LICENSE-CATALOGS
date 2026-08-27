@@ -1,43 +1,45 @@
-Licences and attribution for the derived catalogues in this directory.
+PEART - Licensing and attribution for content under catalogs/
 
-docs/framework-format.md section 7: the repository itself is Apache-2.0, and
-peart-web-baseline-1.0-en.yaml is original work under that same licence. Catalogues
-below are converted from third party sources and carry the source's own
-licence instead, declared here and in each file's own source.license and
-source.attribution fields.
+All data and content files under catalogs/ (security testing frameworks,
+techniques, and methodologies) are licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International license (CC-BY-SA-4.0). The full license
+text is in licenses/CC-BY-SA-4.0.txt.
 
---------------------------------------------------------------------------------
+This licensing of the content is independent from the license of the PEART source
+code, which is AGPL-3.0-only (see LICENSE).
 
-owasp-asvs-5.0.0-en.yaml
+== Original PEART content ==
 
-Derived from the OWASP Application Security Verification Standard, version
-5.0.0 (https://owasp.org/www-project-application-security-verification-standard/),
-converted by tools/asvs-import from the project's official
-"..._en.json" release asset.
+The following are original works of The PEART Authors, licensed CC-BY-SA-4.0:
 
-Licence: Creative Commons Attribution-ShareAlike 4.0 International
-(CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+- catalogs/peart-web-baseline-1.0-en.yaml - PEART Web Baseline (framework catalogue).
+- catalogs/techniques/peart-techniques-*.yaml - PEART technique library.
+- catalogs/methodologies/peart-web-baseline-methodology-*.yaml - PEART methodology.
 
-Copyright (c) The OWASP Foundation and the ASVS project contributors.
+Technique and methodology text may reference OWASP identifiers, test names, and
+mappings (WSTG, ASVS, CWE). Such references and mappings are provided for
+interoperability; where any OWASP expression is reproduced, the attribution below
+applies.
 
---------------------------------------------------------------------------------
+== OWASP-derived catalogues ==
 
-owasp-wstg-4.2-en.yaml
+Derived from official OWASP sources under CC-BY-SA-4.0, with attribution and an
+indication that modifications were made (format conversion and structuring for
+PEART):
 
-Derived from the OWASP Web Security Testing Guide, version 4.2
-(https://owasp.org/www-project-web-security-testing-guide/), converted by
-tools/wstg-import from the project's checklists/checklist.json.
+- catalogs/owasp-wstg-4.2-en.yaml
+  OWASP Web Security Testing Guide, version 4.2.
+  (C) The OWASP Foundation. Licensed under CC-BY-SA-4.0.
+  Source: https://owasp.org/www-project-web-security-testing-guide/
+  Modifications: converted to the PEART framework catalogue format; test codes,
+  titles, and summaries structured for import. Not endorsed by OWASP.
 
-Licence: Creative Commons Attribution-ShareAlike 4.0 International
-(CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+- catalogs/owasp-asvs-5.0.0-en.yaml
+  OWASP Application Security Verification Standard, version 5.0.0.
+  (C) The OWASP Foundation. Licensed under CC-BY-SA-4.0.
+  Source: https://owasp.org/www-project-application-security-verification-standard/
+  Modifications: converted to the PEART framework catalogue format; requirement
+  codes and texts structured for import. Not endorsed by OWASP.
 
-Copyright (c) The OWASP Foundation and the WSTG project contributors.
-
---------------------------------------------------------------------------------
-
-CC BY-SA 4.0 requires that a derivative work be distributed under the same
-licence and carry attribution to the original. This file and each derived
-catalogue's own source.attribution field are that attribution; the derived
-catalogues themselves, as distributed in this directory, are likewise
-available under CC BY-SA 4.0, independent of the Apache-2.0 licence covering
-the rest of this repository (docs/framework-format.md section 7).
+CWE is a trademark of, and the CWE List is maintained by, The MITRE Corporation;
+CWE identifiers and names are referenced for interoperability.

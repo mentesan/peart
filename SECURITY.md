@@ -6,7 +6,7 @@ relatos a sério e respondemos rápido.
 ## Como relatar
 
 Use o canal privado de aviso de segurança do GitHub em **Security → Report a vulnerability** neste
-repositório. Se preferir e-mail, escreva para `<security@exemplo.org>`.
+repositório. Se preferir e-mail, escreva para `<mentesan@gmail.com>`.
 
 **Não abra issue pública para vulnerabilidade.** Relatos não são discutidos publicamente antes de
 haver correção disponível.
@@ -16,12 +16,12 @@ você considera a pior consequência realista. Prova de conceito ajuda, mas não
 
 ## O que esperar
 
-| Etapa | Prazo alvo |
-|---|---|
-| Confirmação de recebimento | 3 dias úteis |
-| Avaliação inicial e classificação | 10 dias úteis |
-| Correção ou plano de correção com data | 45 dias corridos |
-| Divulgação pública coordenada | Após a correção estar disponível |
+| Etapa                                  | Prazo alvo                       |
+| -------------------------------------- | -------------------------------- |
+| Confirmação de recebimento             | 3 dias úteis                     |
+| Avaliação inicial e classificação      | 10 dias úteis                    |
+| Correção ou plano de correção com data | 45 dias corridos                 |
+| Divulgação pública coordenada          | Após a correção estar disponível |
 
 Se não houver resposta dentro do prazo de confirmação, insista pelo outro canal antes de considerar
 divulgação unilateral.
