@@ -97,25 +97,34 @@ type findingSummaryResponse struct {
 // fields and everything else only the single-resource routes return.
 type findingResponse struct {
 	findingSummaryResponse
-	EngagementID          string                  `json:"engagement_id"`
-	SeverityAdjustReason  string                  `json:"severity_adjust_reason"`
-	CVSSVector            *string                 `json:"cvss_vector"`
-	DispositionReason     string                  `json:"disposition_reason"`
-	ExecutiveSummary      string                  `json:"executive_summary"`
-	TechnicalDescription  string                  `json:"technical_description"`
-	Recommendation        string                  `json:"recommendation"`
-	ReferencesNote        string                  `json:"references_note"`
-	DefenseNote           string                  `json:"defense_note"`
-	DeepeningImpact       string                  `json:"deepening_impact"`
-	ChainNote             string                  `json:"chain_note"`
-	ExploitationSteps     string                  `json:"exploitation_steps"`
-	ReproductionChecklist string                  `json:"reproduction_checklist"`
-	ObjectionDraft        string                  `json:"objection_draft"`
-	PresentationNotes     string                  `json:"presentation_notes"`
-	OriginTestCaseID      *string                 `json:"origin_test_case_id"`
-	LibraryItemID         *string                 `json:"library_item_id"`
-	LibraryItemVersion    *int                    `json:"library_item_version"`
-	Mappings              []domain.FindingMapping `json:"mappings"`
+	EngagementID          string  `json:"engagement_id"`
+	SeverityAdjustReason  string  `json:"severity_adjust_reason"`
+	CVSSVector            *string `json:"cvss_vector"`
+	DispositionReason     string  `json:"disposition_reason"`
+	ExecutiveSummary      string  `json:"executive_summary"`
+	TechnicalDescription  string  `json:"technical_description"`
+	Recommendation        string  `json:"recommendation"`
+	ReferencesNote        string  `json:"references_note"`
+	DefenseNote           string  `json:"defense_note"`
+	DeepeningImpact       string  `json:"deepening_impact"`
+	ChainNote             string  `json:"chain_note"`
+	ExploitationSteps     string  `json:"exploitation_steps"`
+	ReproductionChecklist string  `json:"reproduction_checklist"`
+	ObjectionDraft        string  `json:"objection_draft"`
+	PresentationNotes     string  `json:"presentation_notes"`
+	OriginTestCaseID      *string `json:"origin_test_case_id"`
+	// OriginTechniqueID, OriginStepID and TechniqueSnapshot are nil for a finding that did not come
+	// from a technique (store.CreateFindingFromTechnique, task FINDING-FROM-TECHNIQUE); populated
+	// straight from store.Finding's own fields of the same name (task FINDING-READ-EXPOSURE) once a
+	// finding is created that way. TechniqueSnapshot serializes the parsed store.TechniqueDetail
+	// object, not the raw JSON string store.Finding.TechniqueSnapshot itself carries: a caller of
+	// this API wants the structured content ready to render, not a JSON string to parse itself.
+	OriginTechniqueID  *string                 `json:"origin_technique_id"`
+	OriginStepID       *string                 `json:"origin_step_id"`
+	TechniqueSnapshot  *store.TechniqueDetail  `json:"technique_snapshot"`
+	LibraryItemID      *string                 `json:"library_item_id"`
+	LibraryItemVersion *int                    `json:"library_item_version"`
+	Mappings           []domain.FindingMapping `json:"mappings"`
 	// PublishedRevision is nil until the finding has ever been published (f.PublishedRevisionID ==
 	// nil); populated in newFindingResponse via store.GetFindingRevisionByID once task 5.7 (Publish)
 	// gives that a real row to read.
@@ -238,6 +247,9 @@ func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (
 		ObjectionDraft:         f.ObjectionDraft,
 		PresentationNotes:      f.PresentationNotes,
 		OriginTestCaseID:       f.OriginTestCaseID,
+		OriginTechniqueID:      f.OriginTechniqueID,
+		OriginStepID:           f.OriginStepID,
+		TechniqueSnapshot:      f.TechniqueSnapshotParsed,
 		LibraryItemID:          f.LibraryItemID,
 		LibraryItemVersion:     f.LibraryItemVersion,
 		Mappings:               mappings,

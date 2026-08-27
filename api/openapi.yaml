@@ -2097,6 +2097,55 @@ paths:
               schema: { $ref: "#/components/schemas/Finding" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
+  /engagements/{engagementId}/findings/from-technique:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    post:
+      tags: [findings]
+      summary: Create a finding from a technique
+      description: |
+        Freezes technique_id's own content, in the engagement's own report_locale, into
+        technique_snapshot, and sets origin_technique_id/origin_step_id on the new finding.
+        Also marks (asset_id, methodology_step_id, technique_id) tested_with_finding in
+        execution-coverage, in the same transaction.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FindingFromTechniqueRequest" }
+      responses:
+        "201":
+          description: Created as a draft
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Finding" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /engagements/{engagementId}/findings/from-technique/defaults:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [findings]
+      summary: Pre-fill fields for a finding-from-technique form
+      description: |
+        Read-only: resolves technique_ref's own content, in the engagement's own report_locale, into
+        the fields a "new finding" form can pre-fill before the pentester submits POST
+        .../findings/from-technique.
+      parameters:
+        - name: technique_ref
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Pre-fill fields
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FindingDefaults" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /engagements/{engagementId}/import-findings:
     parameters:
       - $ref: "#/components/parameters/EngagementId"
@@ -3796,6 +3845,21 @@ components:
               allOf: [{ $ref: "#/components/schemas/Markdown" }]
               description: internal_only.
             origin_test_case_id: { type: [string, "null"] }
+            origin_technique_id:
+              type: [string, "null"]
+              readOnly: true
+              description: Set only for a finding created via POST .../findings/from-technique.
+            origin_step_id:
+              type: [string, "null"]
+              readOnly: true
+              description: Set only for a finding created via POST .../findings/from-technique.
+            technique_snapshot:
+              allOf: [{ $ref: "#/components/schemas/Technique" }]
+              nullable: true
+              readOnly: true
+              description: |
+                The technique's own content, frozen at the moment this finding was created from it.
+                Null for a finding that did not come from a technique.
             library_item_id: { type: [string, "null"], readOnly: true }
             library_item_version: { type: [integer, "null"], readOnly: true }
             mappings:
@@ -3839,6 +3903,26 @@ components:
         reproduction_checklist: { $ref: "#/components/schemas/Markdown" }
         objection_draft: { $ref: "#/components/schemas/Markdown" }
         presentation_notes: { $ref: "#/components/schemas/Markdown" }
+
+    FindingFromTechniqueRequest:
+      allOf:
+        - $ref: "#/components/schemas/FindingInput"
+        - type: object
+          required: [methodology_step_id, technique_id]
+          properties:
+            methodology_step_id: { type: string }
+            technique_id: { type: string }
+
+    FindingDefaults:
+      type: object
+      description: |
+        The fields a "new finding" form can pre-fill from a technique. Every field is always
+        present, empty string when the technique carries nothing for it.
+      properties:
+        title: { type: string }
+        technical_description: { $ref: "#/components/schemas/Markdown" }
+        recommendation: { $ref: "#/components/schemas/Markdown" }
+        references_note: { $ref: "#/components/schemas/Markdown" }
 
     ImportFindingsRequest:
       type: object
