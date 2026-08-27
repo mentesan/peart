@@ -14,9 +14,36 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/internal/config"
+	"github.com/mentesan/peart/internal/httpapi"
 	"github.com/mentesan/peart/internal/store"
 	"gopkg.in/yaml.v3"
 )
+
+// TestRegisterAPIRoutesCoversAllRoutePatterns is task SERVE-WIRING's own guard against the bug it
+// fixes: httpapi.AllRoutePatterns is the canonical list of every API route family the internal
+// surface has, but nothing ever forced registerAPIRoutes -- the function runServe actually calls to
+// build its production router -- to register the same set. Four route families (technique,
+// methodology, execution-coverage, finding-from-technique) were present in AllRoutePatterns and in
+// internal/httpapi's own test router, yet missing here, so `peart serve` 404ed on all four while
+// every other test still passed. registerAPIRoutes is called with a zero-valued serveDeps below, safe
+// for the same reason AllRoutePatterns itself is safe to call with nil/zero dependencies (that
+// function's own doc comment): a Register* call only ever captures a value inside a handler closure,
+// never dereferences one during registration itself.
+func TestRegisterAPIRoutesCoversAllRoutePatterns(t *testing.T) {
+	r := httpapi.NewRouter()
+	registerAPIRoutes(r, serveDeps{})
+
+	registered := make(map[string]bool, len(r.Patterns()))
+	for _, p := range r.Patterns() {
+		registered[p] = true
+	}
+
+	for _, want := range httpapi.AllRoutePatterns() {
+		if !registered[want] {
+			t.Errorf("registerAPIRoutes never registers %q, which httpapi.AllRoutePatterns lists", want)
+		}
+	}
+}
 
 func mustCreateTestDB(t *testing.T) string {
 	t.Helper()

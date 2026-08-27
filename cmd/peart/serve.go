@@ -187,26 +187,11 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 	defer reportQueue.Close()
 
 	apiRouter := httpapi.NewRouter()
-	httpapi.RegisterHealthRoute(apiRouter)
-	httpapi.RegisterAuthRoutes(apiRouter, authSvc, locales.FS)
-	httpapi.RegisterEngagementRoutes(apiRouter, st, cfg.EvidenceRoot, cfg.RenditionRoot, cfg.ReportRoot)
-	httpapi.RegisterFindingRoutes(apiRouter, st, cfg.EvidenceRoot)
-	httpapi.RegisterFindingLockRoutes(apiRouter, st)
-	httpapi.RegisterPublishRoutes(apiRouter, st, master, cfg.EvidenceRoot, cfg.RenditionRoot)
-	httpapi.RegisterRetestRoutes(apiRouter, st)
-	httpapi.RegisterCoverageRoutes(apiRouter, st)
-	httpapi.RegisterFrameworkRoutes(apiRouter, st, catalogs.FS)
-	httpapi.RegisterEvidenceRoutes(apiRouter, st, master, cfg.EvidenceRoot, cfg.RenditionRoot, evidence.DefaultLimits)
-	httpapi.RegisterUserRoutes(apiRouter, st)
-	httpapi.RegisterUserAvatarRoutes(apiRouter, st, cfg.AvatarRoot, evidence.DefaultLimits)
-	httpapi.RegisterClientLogoRoutes(apiRouter, st, cfg.LogoRoot, evidence.DefaultLimits)
-	httpapi.RegisterInstallationSettingsRoutes(apiRouter, st, cfg.InstallationRoot, evidence.DefaultLimits)
-	httpapi.RegisterEngagementImageRoutes(apiRouter, st, cfg.InstallationRoot, evidence.DefaultLimits)
-	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue, cfg.ReportRoot)
-	httpapi.RegisterReportProfileRoutes(apiRouter, st)
-	httpapi.RegisterLibraryRoutes(apiRouter, st)
-	httpapi.RegisterAttackChainRoutes(apiRouter, st)
-	httpapi.RegisterAuditRoutes(apiRouter, st)
+	registerAPIRoutes(apiRouter, serveDeps{
+		st: st, authSvc: authSvc, master: master, reportQueue: reportQueue,
+		evidenceRoot: cfg.EvidenceRoot, renditionRoot: cfg.RenditionRoot, reportRoot: cfg.ReportRoot,
+		avatarRoot: cfg.AvatarRoot, logoRoot: cfg.LogoRoot, installationRoot: cfg.InstallationRoot,
+	})
 	apiMux, err := apiRouter.Build()
 	if err != nil {
 		writef(errOut, "serve: build API router: %v\n", err)
@@ -260,4 +245,64 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		}
 	}
 	return 0
+}
+
+// serveDeps groups every value registerAPIRoutes closes over: runServe's own long buildup (the
+// store, the master identity, the auth service, config-derived file roots, the report queue) as one
+// value instead of a dozen positional arguments a future route family would inevitably reshuffle.
+type serveDeps struct {
+	st               *store.Store
+	authSvc          *httpapi.AuthService
+	master           *crypto.MasterIdentity
+	reportQueue      *report.Queue
+	evidenceRoot     string
+	renditionRoot    string
+	reportRoot       string
+	avatarRoot       string
+	logoRoot         string
+	installationRoot string
+}
+
+// registerAPIRoutes registers every API route family this surface serves onto apiRouter -- the
+// production mirror of httpapi.AllRoutePatterns, which exists to enumerate that same list for
+// cmd/peart's spec-diff subcommand, never a working server. The two used to drift: task SERVE-WIRING
+// found four route families (technique, methodology, execution-coverage, finding-from-technique)
+// present in AllRoutePatterns and in internal/httpapi's own test router, but never registered here,
+// so `peart serve` 404ed on all four in production while every test -- none of which ever exercised
+// this function, because it did not exist yet -- passed. TestRegisterAPIRoutesCoversAllRoutePatterns
+// (serve_test.go) is what closes that gap: it builds a router through this function and asserts every
+// pattern AllRoutePatterns lists is present, so a family added to one list and not the other fails a
+// test instead of shipping a silent 404.
+//
+// Each Register* call below only ever captures deps' own fields inside a handler closure -- never
+// dereferences one during registration itself -- so this is safe to call with a zero-valued
+// serveDeps, the same way AllRoutePatterns calls every Register* with a nil or zero-valued dependency
+// of its own; the coverage test does exactly that.
+func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
+	httpapi.RegisterHealthRoute(apiRouter)
+	httpapi.RegisterAuthRoutes(apiRouter, deps.authSvc, locales.FS)
+	httpapi.RegisterEngagementRoutes(apiRouter, deps.st, deps.evidenceRoot, deps.renditionRoot, deps.reportRoot)
+	httpapi.RegisterFindingRoutes(apiRouter, deps.st, deps.evidenceRoot)
+	httpapi.RegisterFindingLockRoutes(apiRouter, deps.st)
+	httpapi.RegisterPublishRoutes(apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot)
+	httpapi.RegisterRetestRoutes(apiRouter, deps.st)
+	httpapi.RegisterCoverageRoutes(apiRouter, deps.st)
+	httpapi.RegisterFrameworkRoutes(apiRouter, deps.st, catalogs.FS)
+	httpapi.RegisterTechniqueRoutes(apiRouter, deps.st)
+	httpapi.RegisterMethodologyRoutes(apiRouter, deps.st)
+	httpapi.RegisterExecutionCoverageRoutes(apiRouter, deps.st)
+	httpapi.RegisterFindingFromTechniqueRoutes(apiRouter, deps.st)
+	httpapi.RegisterEvidenceRoutes(
+		apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot, evidence.DefaultLimits,
+	)
+	httpapi.RegisterUserRoutes(apiRouter, deps.st)
+	httpapi.RegisterUserAvatarRoutes(apiRouter, deps.st, deps.avatarRoot, evidence.DefaultLimits)
+	httpapi.RegisterClientLogoRoutes(apiRouter, deps.st, deps.logoRoot, evidence.DefaultLimits)
+	httpapi.RegisterInstallationSettingsRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)
+	httpapi.RegisterEngagementImageRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)
+	httpapi.RegisterReportRoutes(apiRouter, deps.st, deps.reportQueue, deps.reportRoot)
+	httpapi.RegisterReportProfileRoutes(apiRouter, deps.st)
+	httpapi.RegisterLibraryRoutes(apiRouter, deps.st)
+	httpapi.RegisterAttackChainRoutes(apiRouter, deps.st)
+	httpapi.RegisterAuditRoutes(apiRouter, deps.st)
 }
