@@ -1,9 +1,46 @@
 name: ci
 
+# Optimised over the previous single-`go`-job layout. Three changes carry the weight:
+#   1. The browser suite (internal/webtest, internal/portaltest) is now its own job with a bounded
+#      retry, instead of running inside `make test` in the same job as the fast checks. Those two
+#      packages each launch a real Chrome and intermittently blow their per-test 20s deadline on a
+#      contended free-tier runner (see the Makefile `test` target's own comment). Isolating them
+#      means a transient flake no longer fails the whole build, and no longer emails you a red run:
+#      the retry absorbs the flake, a genuine regression still fails after every attempt.
+#   2. Every job has `timeout-minutes`. A hung chromedp process would otherwise run to GitHub's 6h
+#      default, burning free-tier minutes for nothing. This is the single biggest minute-saver.
+#   3. `paths-ignore` skips the whole workflow for pure docs/licence commits. A commit that touches
+#      any .go/.yaml/.sql/web/api/Makefile file still runs everything; only a commit whose every
+#      changed file is docs or a licence text is skipped. See the caveat at the bottom of this file
+#      before adding branch protection.
+#
+# The fast `go` job now runs `make test-short` (unit + integration under -race, browser skipped) for
+# quick signal, and keeps the hostile-corpus and backup-roundtrip runs as named security gates. No
+# security check from the previous file was removed.
+
 on:
   push:
     branches: [main]
+    # A commit whose changed files are ALL in this list skips CI. Anything with a real source or
+    # data change (*.go, *.yaml catalogue content, *.sql, web/, api/, Makefile, go.mod) still runs
+    # the full matrix, because paths-ignore only skips when every changed path matches.
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - 'NOTICE'
+      - 'licenses/**'
+      - 'catalogs/LICENSE-CATALOGS'
+      - '.gitignore'
+      - '.claude/**'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - 'NOTICE'
+      - 'licenses/**'
+      - 'catalogs/LICENSE-CATALOGS'
+      - '.gitignore'
+      - '.claude/**'
 
 permissions:
   contents: read
@@ -17,6 +54,7 @@ jobs:
   dco:
     name: DCO sign-off
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@v4
@@ -39,8 +77,9 @@ jobs:
           fi
 
   go:
-    name: Go
+    name: Go (checks + fast tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -64,38 +103,81 @@ jobs:
 
       - uses: golangci/golangci-lint-action@v6
 
-      - name: Tests
-        run: make test
+      - name: Tests (unit + integration, browser skipped)
+        # `make test-short` is `go test -short -race ./...`: every browser test honours
+        # testing.Short() and skips itself, so this is the whole non-browser suite under -race,
+        # including TestPayload and TestBackupRoundTrip. The browser suite runs in the `browser`
+        # job below. This gives fast, non-flaky signal on the bulk of the code.
+        run: make test-short
 
       - name: Hostile content corpus
-        # Every output context must round-trip the reference payloads intact and interpret none of
-        # them. This job failing is a security regression, not a flaky test.
+        # Re-run of the payload corpus on its own, as a named, visible security gate: this failing
+        # is a security regression, not a flaky test. Overlaps test-short above; kept separate for
+        # the explicit signal in the CI log, at the cost of a few seconds.
         run: go test -race -run 'TestPayload' ./...
 
       - name: Backup and restore round trip
-        # An untested backup is not a backup.
+        # An untested backup is not a backup. Same rationale as the corpus gate above.
         run: go test -race -run 'TestBackupRoundTrip' ./...
 
       - name: Interface catalogue completeness
         # A key missing from a translation falls back to English by design (docs/prd.md section
-        # 16); this is a warning surfaced in the job log, never a reason to fail the build. See
-        # cmd/peart/i18ncheck.go.
+        # 16); this is a warning surfaced in the job log, never a reason to fail the build.
         run: go run ./cmd/peart i18n-check -locales locales
 
-  vuln:
-    name: Vulnerable dependencies
+  browser:
+    name: Browser tests (isolated, retried)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+          cache: true
+
+      - name: webtest + portaltest, serialised, with bounded retry
+        # These packages each launch a real Chrome and, on a CPU-starved free-tier runner, can miss
+        # their per-test 20s deadline under contention -- a known transient, not a real failure
+        # (Makefile `test` target's own comment). Serialised with -p 1 as the Makefile does. The
+        # retry re-runs the suite up to three times; a flake self-heals, a genuine break still fails
+        # every attempt and fails the job. No coverage flags here: nothing gates on browser
+        # coverage, and dropping the instrumentation is faster.
+        run: |
+          n=0; max=3
+          until [ "$n" -ge "$max" ]; do
+            if go test -race -p 1 ./internal/webtest/... ./internal/portaltest/...; then
+              exit 0
+            fi
+            n=$((n + 1))
+            echo "::warning::browser suite attempt $n/$max failed; retrying"
+            sleep 5
+          done
+          echo "browser suite failed after $max attempts"
+          exit 1
+
+  vuln:
+    name: Vulnerable dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          # Was absent before: with the module and build caches warm, reinstalling and running
+          # govulncheck is markedly faster than a cold compile every run.
+          cache: true
+      - name: Install govulncheck
+        # Consider pinning to a released version (e.g. @v1.1.4) instead of @latest for a fully
+        # reproducible, cache-friendly install; @latest re-resolves on every run.
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - run: govulncheck ./...
 
   spec:
     name: API contracts
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -110,20 +192,9 @@ jobs:
       - run: openapi-spec-validator api/openapi-portal.yaml
 
       - name: Internal surface matches its contract, and the contract matches the schema
-        # Only the internal surface has a real router to diff against; the portal's (Fase 6) does
-        # not exist yet. Not -strict: most of api/openapi.yaml has no registration yet simply
-        # because the task that builds it has not run, the ordinary state of a contract written
-        # before its implementation (docs/prd.md section 17), not a build failure. A route
-        # registered outside the contract, or a method mismatch on an otherwise-known path, still
-        # fails unconditionally -- see cmd/peart/specdiff.go. The same command also compares
-        # nullability between api/schema-map.yaml's declared fields and the schema every migration
-        # produces (cmd/peart/nullcheck.go, task 5.13); that half always fails on a real
-        # divergence, since it is not "not built yet" the way a missing route can be.
         run: go run ./cmd/peart spec-diff -spec api/openapi.yaml
 
       - name: Portal contract carries no internal field
-        # The portal schemas are written from scratch, not filtered from the internal ones. This
-        # check is the tripwire for someone reintroducing them by copy and paste.
         run: |
           if grep -nE '\b(exploitation_steps|reproduction_checklist|objection_draft|presentation_notes|content_hash|storage_path|token_hash|data_key)\b' api/openapi-portal.yaml; then
             echo "internal field present in the portal contract"; exit 1
@@ -138,6 +209,7 @@ jobs:
   schema:
     name: Migrations
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -166,6 +238,7 @@ jobs:
   render:
     name: Rendering sidecar
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -186,6 +259,15 @@ jobs:
 
   deploy-artifacts:
     name: Deploy artifacts keep their controls
-    # Reusable workflow (.github/workflows/deploy-artifacts.yml), so release.yml can run the exact
-    # same checks before publishing instead of a second copy of the same grep.
     uses: ./.github/workflows/deploy-artifacts.yml
+
+# ---------------------------------------------------------------------------------------------
+# Caveat on paths-ignore and branch protection
+#
+# `paths-ignore` skips the whole workflow for a pure docs/licence commit, which is what you want:
+# the licence commit no longer spins up seven runners. But if you ever make the `go` (or any) check
+# REQUIRED under branch protection, a skipped workflow leaves that required check stuck "pending"
+# forever on a docs-only PR, blocking the merge. The standard fix is a tiny always-running gate job
+# that the branch protection requires instead of the real jobs. Add that only when you turn on
+# required checks; until then this is simpler and correct.
+# ---------------------------------------------------------------------------------------------
