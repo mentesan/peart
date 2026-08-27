@@ -4,8 +4,10 @@
  * own, and no value here is ever generated from user content -- CLAUDE.md invariant 14, no style
  * built from data.
  *
- * Brand accent matches web/theme/report.css's own --brand-accent, so a client recognises the same
- * identity in the web UI, the portal and the delivered report.
+ * Brand accent is teal (task DESIGN-2), shared by the internal surface and the portal alike.
+ * web/theme/report.css's own --brand-accent stays blue for now -- the delivered report and the
+ * raster brand assets (wordmark, favicon) are a separate rebrand task; until that lands, the report
+ * is an accepted, interim mismatch with the rest of the UI.
  */
 
 :root {
@@ -15,24 +17,25 @@
   color-scheme: light;
 
   /* ---------------------------------------------------------------------------------- color */
-  --color-brand: #1d4ed8;
+  --color-brand: #0c6f78;
+  /* White on this theme's own --color-brand is 5.9:1, still AA -- the dark theme below needs a
+     different value; see that block's own header comment for why. */
   --color-text-on-brand: #ffffff;
   /* --color-chrome is the header bar and the retractable nav panel's own surface (task
-     THEME-CHROME): the charcoal the favicon and wordmark already use, not --color-brand's blue --
+     THEME-CHROME): the charcoal the favicon and wordmark already use, not --color-brand's teal --
      the two are deliberately separate tokens so chrome can repaint without touching --color-brand,
      which stays purely an interaction accent (primary buttons, content links, focus ring,
      aria-current) everywhere else. --color-text-on-chrome is white in both themes, not redefined
-     under either dark block below, the same reasoning --color-text-on-brand's own comment (further
-     down this file) already gives for staying #ffffff in both: it is already the AA-contrast choice
-     against --color-chrome's own value in each. */
+     under either dark block below: white already clears AA against --color-chrome's own value in
+     each, unlike --color-text-on-brand, which needs a dark override once --color-brand itself turns
+     teal (task DESIGN-2 -- see the dark theme's own header comment below for the numbers). */
   --color-chrome: #0f172a;
   --color-text-on-chrome: #ffffff;
-  /* --color-brand-text is the same brand blue used AS TEXT (links, highlights), distinct from
-     --color-brand, which is a solid fill under white text. The two diverge under a dark theme --
-     the fill has to stay dark enough for white text on top to keep AA contrast, while the same blue
-     as text on a dark background would need to lighten to stay legible -- so they are separate
-     tokens now, even though today's light theme gives them the same value. */
-  --color-brand-text: #1d4ed8;
+  /* --color-brand-text is the same brand teal used AS TEXT (links, highlights), distinct from
+     --color-brand, which is a solid fill under white text: text needs a darker teal than the fill to
+     clear its own, higher contrast bar (8.0:1 for text vs. 5.9:1 for white-on-fill), so the two
+     diverge in the light theme too, not only under dark. */
+  --color-brand-text: #0a5960;
   /* A visited content link (.app-content a:visited, shell.css) needs its own token: the browser
      default visited purple (#551A8B) has poor contrast on a dark background, and --color-brand-text
      itself is already the unvisited color, so it cannot double as both. An unvisited content link
@@ -48,7 +51,7 @@
   --color-text: #0f172a;
   --color-text-muted: #64748b;
 
-  --color-focus-ring: #2563eb;
+  --color-focus-ring: #0c6f78;
   /* Paired with --color-focus-ring for the future :focus-visible standardization task (today 16
      separate uses): width and offset are not colors, but they only ever appear alongside the ring
      colour itself, so they live here rather than in a section of their own. */
@@ -60,19 +63,19 @@
   --color-hover: #f1f5f9;
   --color-active: #e2e8f0;
   /* Derived from --color-brand, for the selected state of an item that is not also focused. */
-  --color-selected: #dbeafe;
+  --color-selected: #d3ecef;
   --color-disabled-text: #94a3b8;
   --color-disabled-bg: #f1f5f9;
   /* Informational background tint, brand-derived rather than a made-up gray (an expanded table row
      today; a future notice/callout is the same shape). Promoted from a literal so the dark theme
      below has a token to redefine instead of a value baked into components.css. */
-  --color-info-bg: #eff6ff;
+  --color-info-bg: #e6f4f6;
 
   /* domain.Severity's five values, fixed in this order everywhere the system names them. */
   --color-severity-critical: #7f1d1d;
   --color-severity-high: #b91c1c;
   --color-severity-medium: #b45309;
-  /* Not --color-brand's blue: task 16.3 moved severity badges into the header, where a "Low" chip
+  /* Not --color-brand's teal: task 16.3 moved severity badges into the header, where a "Low" chip
      the exact same colour as the header background itself was effectively invisible. */
   --color-severity-low: #15803d;
   --color-severity-info: #475569;
@@ -140,10 +143,11 @@
  *
  * domain.Severity's five colors are not redefined here: white text on each already passes AA in
  * both themes (see --color-severity-low's own comment above for why none of the five is
- * --color-brand's own blue), and severity is never carried by color alone -- every badge also
- * carries its label text. --color-text-on-brand also stays #ffffff: white on this theme's own
- * --color-brand (#2563eb) is 5.17:1, still AA. --color-text-on-chrome, added by task THEME-CHROME,
- * stays #ffffff for the same reason, against --color-chrome's own dark value below.
+ * --color-brand's own teal), and severity is never carried by color alone -- every badge also
+ * carries its label text. --color-text-on-chrome, added by task THEME-CHROME, stays #ffffff in both
+ * themes, against --color-chrome's own dark value below -- --color-text-on-brand does NOT: white on
+ * this theme's own --color-brand (#3fb9c4) is only 2.35:1, well under AA, so both dark blocks below
+ * redefine --color-text-on-brand to #06171a (7.81:1) instead (task DESIGN-2).
  */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -156,19 +160,20 @@
     --color-text: #e2e8f0;
     --color-text-muted: #94a3b8;
 
-    --color-brand: #2563eb;
+    --color-brand: #3fb9c4;
+    --color-text-on-brand: #06171a;
     --color-chrome: #1e293b;
-    --color-brand-text: #60a5fa;
+    --color-brand-text: #79d3db;
     --color-link-visited: #c4b5fd;
 
-    --color-focus-ring: #60a5fa;
+    --color-focus-ring: #3fb9c4;
 
     --color-hover: #334155;
     --color-active: #475569;
-    --color-selected: #1e3a8a;
+    --color-selected: #103a41;
     --color-disabled-text: #64748b;
     --color-disabled-bg: #1e293b;
-    --color-info-bg: #172554;
+    --color-info-bg: #0e2f34;
 
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
@@ -186,19 +191,20 @@
   --color-text: #e2e8f0;
   --color-text-muted: #94a3b8;
 
-  --color-brand: #2563eb;
+  --color-brand: #3fb9c4;
+  --color-text-on-brand: #06171a;
   --color-chrome: #1e293b;
-  --color-brand-text: #60a5fa;
+  --color-brand-text: #79d3db;
   --color-link-visited: #c4b5fd;
 
-  --color-focus-ring: #60a5fa;
+  --color-focus-ring: #3fb9c4;
 
   --color-hover: #334155;
   --color-active: #475569;
-  --color-selected: #1e3a8a;
+  --color-selected: #103a41;
   --color-disabled-text: #64748b;
   --color-disabled-bg: #1e293b;
-  --color-info-bg: #172554;
+  --color-info-bg: #0e2f34;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
