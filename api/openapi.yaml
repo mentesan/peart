@@ -3828,6 +3828,13 @@ components:
             executive_summary: { $ref: "#/components/schemas/Markdown" }
             technical_description: { $ref: "#/components/schemas/Markdown" }
             recommendation: { $ref: "#/components/schemas/Markdown" }
+            risk:
+              allOf: [{ $ref: "#/components/schemas/Markdown" }]
+              description: |
+                The business exposure this finding creates -- distinct from technical_description
+                (the "what") and from the occasional deepening_impact. Optional, client-facing:
+                rendered only when non-empty, unlike executive_summary/technical_description/
+                recommendation, which are always required.
             references_note: { $ref: "#/components/schemas/Markdown" }
             defense_note: { $ref: "#/components/schemas/Markdown" }
             deepening_impact: { $ref: "#/components/schemas/Markdown" }
@@ -3895,6 +3902,7 @@ components:
         executive_summary: { $ref: "#/components/schemas/Markdown" }
         technical_description: { $ref: "#/components/schemas/Markdown" }
         recommendation: { $ref: "#/components/schemas/Markdown" }
+        risk: { $ref: "#/components/schemas/Markdown" }
         references_note: { $ref: "#/components/schemas/Markdown" }
         defense_note: { $ref: "#/components/schemas/Markdown" }
         deepening_impact: { $ref: "#/components/schemas/Markdown" }

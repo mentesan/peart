@@ -162,6 +162,7 @@ type findingDetailView struct {
 	Images  []findingImageView
 
 	ExecutiveSummary, TechnicalDescription, Recommendation template.HTML
+	Risk                                                   template.HTML
 	SeverityAdjustReason                                   template.HTML
 	CVSSScore                                              string
 	ReferencesNote                                         template.HTML
@@ -373,6 +374,10 @@ func buildFindingDetailView(
 	if err != nil {
 		return findingDetailView{}, err
 	}
+	risk, err := renderMarkdown(renderer, d.Risk, evidence)
+	if err != nil {
+		return findingDetailView{}, err
+	}
 	severityReason, err := renderMarkdown(renderer, d.SeverityAdjustReason, evidence)
 	if err != nil {
 		return findingDetailView{}, err
@@ -404,6 +409,7 @@ func buildFindingDetailView(
 		Images:        resolveFindingImages(d.Images, evidence),
 
 		ExecutiveSummary: executive, TechnicalDescription: technical, Recommendation: recommendation,
+		Risk:                 risk,
 		SeverityAdjustReason: severityReason,
 		CVSSScore:            formatScore(d.CVSSScore),
 		ReferencesNote:       referencesNote,
@@ -736,6 +742,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{.ExecutiveSummary}}
 <h5>{{$.Labels.HeadingTechnicalDescription}}</h5>
 {{.TechnicalDescription}}
+{{if .Risk}}<h5>{{$.Labels.HeadingRisk}}</h5>{{.Risk}}{{end}}
 <h5>{{$.Labels.HeadingRecommendation}}</h5>
 {{.Recommendation}}
 {{if .SeverityAdjustReason}}<h5>{{$.Labels.HeadingSeverityAdjustment}}</h5>{{.SeverityAdjustReason}}{{end}}

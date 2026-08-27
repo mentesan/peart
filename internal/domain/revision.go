@@ -64,10 +64,15 @@ type FindingSnapshot struct {
 	ExecutiveSummary     string `json:"executive_summary"`
 	TechnicalDescription string `json:"technical_description"`
 	Recommendation       string `json:"recommendation"`
-	ReferencesNote       string `json:"references_note"`
-	DefenseNote          string `json:"defense_note"`
-	DeepeningImpact      string `json:"deepening_impact"`
-	ChainNote            string `json:"chain_note"`
+	// Risk is the business exposure this finding creates -- what the organization stands to lose --
+	// distinct from TechnicalDescription (the "what") and from DeepeningImpact (an occasional
+	// elaboration of the technical consequence). Optional and client-facing: rendered only when
+	// non-empty, never part of Validate below, unlike the three required content fields above.
+	Risk            string `json:"risk"`
+	ReferencesNote  string `json:"references_note"`
+	DefenseNote     string `json:"defense_note"`
+	DeepeningImpact string `json:"deepening_impact"`
+	ChainNote       string `json:"chain_note"`
 
 	Mappings []FindingMapping `json:"mappings"`
 }

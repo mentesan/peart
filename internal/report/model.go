@@ -119,17 +119,22 @@ type MatrixRow struct {
 }
 
 // FindingDetail is one finding's full content in the detailed findings block. Every field docs/prd
-// section 4.2 marks Opcional -- and only those -- is gated by the resolved report profile through
-// domain.FieldVisibility; a field this finding's profile does not make visible is the zero value
-// here, not merely hidden by a template a writer might forget to apply. Obrigatório fields
+// section 4.2 marks Opcional -- with one exception, Risk -- is gated by the resolved report profile
+// through domain.FieldVisibility; a field this finding's profile does not make visible is the zero
+// value here, not merely hidden by a template a writer might forget to apply. Obrigatório fields
 // (ExecutiveSummary, TechnicalDescription, Recommendation, and everything in MatrixRow) are never
 // gated: docs/prd.md section 4.2 marks them mandatory, and FindingSnapshot.Validate already
-// refuses to let a publication exist without them.
+// refuses to let a publication exist without them. Risk (task FIELD-RISK) splits the difference:
+// optional like a gated field (FindingSnapshot.Validate never requires it), but copied
+// unconditionally like the required ones (buildFindingDetail below never gates it by profile) --
+// the template renders its own heading only when Risk is non-empty, so an unfilled legacy finding
+// never grows an orphaned "Risks" section.
 type FindingDetail struct {
 	MatrixRow
 	AssetID string
 
 	ExecutiveSummary, TechnicalDescription, Recommendation string
+	Risk                                                   string
 
 	SeverityAdjustReason string
 	CVSSVector           *string
@@ -572,6 +577,7 @@ func buildFindingDetail(f ResolvedFinding, profileDefaults map[string]bool) Find
 		ExecutiveSummary:     f.Snapshot.ExecutiveSummary,
 		TechnicalDescription: f.Snapshot.TechnicalDescription,
 		Recommendation:       f.Snapshot.Recommendation,
+		Risk:                 f.Snapshot.Risk,
 	}
 	if visible("severity_adjust_reason") {
 		d.SeverityAdjustReason = f.Snapshot.SeverityAdjustReason

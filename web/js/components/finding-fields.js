@@ -10,7 +10,7 @@
 // apresentação deve ser sempre esse novo formato") once finding-content-preview.js needed this list
 // too and importing it from finding-editor.js would have made the two modules import each other.
 //
-// Order past the first three (always visible; see ALWAYS_VISIBLE_CONTENT_FIELD_COUNT) is Fase 22's
+// Order past the first four (always visible; see ALWAYS_VISIBLE_CONTENT_FIELD_COUNT) is Fase 22's
 // own "organize da maior para menor probabilidade de preenchimento": exploitation_steps and
 // reproduction_checklist are close to always filled for a real vulnerability, defense_note not far
 // behind; deepening_impact, chain_note, objection_draft and presentation_notes are each real but
@@ -20,9 +20,21 @@
 // of that whole ranking -- inserted there literally, which is also what bumped defense_note out of
 // tier 1 and into tier 2 as an automatic consequence of tier grouping being a plain slice of this
 // array, not a hand-curated membership list.
+//
+// risk (task FIELD-RISK) is inserted at index 2, between technical_description and recommendation --
+// not appended -- because finding-editor.js's and finding-create.js's own primary block is a
+// hand-written two-column layout, not a generic slice of this array (it renders
+// technical_description, executive_summary, recommendation and references_note by name); only the
+// collapsible "Campos extra" tiers below the primary block are actual slices of CONTENT_FIELD_KEYS.
+// Inserting risk without moving anything already-primary out of position, and bumping
+// ALWAYS_VISIBLE_CONTENT_FIELD_COUNT from 3 to 4 alongside it, keeps tier1/tier2 exactly the field
+// sets they were before this task -- recommendation stays inside the always-visible region instead of
+// sliding into tier1, which would otherwise render it a second time (once by the hand-written primary
+// layout, once by the tier1 loop) the moment a new field pushed it past index 2.
 export const CONTENT_FIELD_KEYS = [
   "executive_summary",
   "technical_description",
+  "risk",
   "recommendation",
   "references_note",
   "exploitation_steps",
@@ -35,11 +47,12 @@ export const CONTENT_FIELD_KEYS = [
 ];
 
 // Task 16.4's own feedback: ten open textareas at once made the edit form the "campos ocupando toda
-// a tela" complaint by itself. The first three of CONTENT_FIELD_KEYS -- the ones every finding needs
-// for a minimally usable report -- always render open; the rest render collapsed by default (a
-// button, not a textarea's worth of space) and expand on demand. This slices CONTENT_FIELD_KEYS
-// itself rather than naming the three again, so the two lists can never quietly drift apart.
-export const ALWAYS_VISIBLE_CONTENT_FIELD_COUNT = 3;
+// a tela" complaint by itself. The first four of CONTENT_FIELD_KEYS -- the ones every finding needs
+// for a minimally usable report, risk included as of task FIELD-RISK -- always render open; the rest
+// render collapsed by default (a button, not a textarea's worth of space) and expand on demand. This
+// slices CONTENT_FIELD_KEYS itself rather than naming the fields again, so the two lists can never
+// quietly drift apart.
+export const ALWAYS_VISIBLE_CONTENT_FIELD_COUNT = 4;
 
 // Fase 22's own two-level "Campos extra": the seven fields past ALWAYS_VISIBLE_CONTENT_FIELD_COUNT
 // split into a first tier of the three likeliest (its own row of 3) and a second tier of the four

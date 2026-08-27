@@ -155,6 +155,7 @@ quem ajustou e quando.
 | Severidade ajustada e justificativa | Opcional | client_facing |
 | Visão executiva | Obrigatório | client_facing |
 | Descrição técnica e evidências | Obrigatório | client_facing |
+| Riscos ao negócio | Opcional | client_facing |
 | Recomendação de correção | Obrigatório | client_facing |
 | Prazo de correção acordado | Opcional | client_facing |
 | Sustentação e defesa do achado | Opcional | client_facing, tom neutro |

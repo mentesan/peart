@@ -511,6 +511,56 @@ func TestGenerateHTMLOmitsNarrativeFieldsWhenEmpty(t *testing.T) {
 	}
 }
 
+// TestGenerateHTMLRendersRiskWhenPresent and TestGenerateHTMLOmitsRiskHeadingWhenEmpty are task
+// FIELD-RISK's own required proof, the same present/empty pair
+// TestGenerateHTMLRendersNarrativeFieldsWhenPresent/TestGenerateHTMLOmitsNarrativeFieldsWhenEmpty
+// already prove for the document-level narrative fields, but for a per-finding one: the "Risks"
+// heading and its content appear only when the finding's own Risk is non-empty, never an orphaned
+// heading for a legacy finding that has none.
+func TestGenerateHTMLRendersRiskWhenPresent(t *testing.T) {
+	row := MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"}
+	doc := Document{
+		Sections: []SectionKey{SectionFindingsDetail},
+		AssetGroups: []AssetGroup{{
+			Matrix: []MatrixRow{row},
+			Details: []FindingDetail{{
+				MatrixRow: row, ExecutiveSummary: "summary", TechnicalDescription: "technical",
+				Recommendation: "recommend", Risk: "Client data exposure and reputational damage if exploited.",
+			}},
+		}},
+	}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(out, "<h5>Risks</h5>") {
+		t.Errorf("output does not contain the Risks heading\n---\n%s", out)
+	}
+	if !strings.Contains(out, "Client data exposure and reputational damage if exploited.") {
+		t.Errorf("output does not contain the risk content\n---\n%s", out)
+	}
+}
+
+func TestGenerateHTMLOmitsRiskHeadingWhenEmpty(t *testing.T) {
+	row := MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"}
+	doc := Document{
+		Sections: []SectionKey{SectionFindingsDetail},
+		AssetGroups: []AssetGroup{{
+			Matrix: []MatrixRow{row},
+			Details: []FindingDetail{{
+				MatrixRow: row, ExecutiveSummary: "summary", TechnicalDescription: "technical", Recommendation: "recommend",
+			}},
+		}},
+	}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if strings.Contains(out, "<h5>Risks</h5>") {
+		t.Error("Risks heading rendered despite an empty Risk field")
+	}
+}
+
 // TestGenerateHTMLRendersCoverImageWhenPresent is Part C3's own required proof: a resolved cover
 // image reaches the page as a real <img>, inside the cover section's own "big image" class, and is
 // dropped (not left as a dangling reference) when its id has no staged path -- the same

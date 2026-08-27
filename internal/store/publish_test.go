@@ -63,6 +63,32 @@ func TestPublishCreatesFirstRevision(t *testing.T) {
 	}
 }
 
+// TestPublishSnapshotIncludesRisk is task FIELD-RISK's own required proof: risk is optional and
+// never checked by Validate, but once set it must still freeze into the published snapshot exactly
+// like the three required content fields do.
+func TestPublishSnapshotIncludesRisk(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+
+	in := completeFindingInput(a.ID)
+	in.Risk = "Client data exposure and reputational damage if exploited."
+	f, err := s.CreateFinding(ctx, e.ID, in, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	result, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if result.Revision.Snapshot.Risk != in.Risk {
+		t.Errorf("Revision.Snapshot.Risk = %q, want %q", result.Revision.Snapshot.Risk, in.Risk)
+	}
+}
+
 // TestPublishRefusedWithEmptyRequiredFieldNeverCreatesARevision is the first half of the task's
 // first named test: a finding that has never been published, with a required field left empty,
 // must be refused, and no finding_revision row created at all.

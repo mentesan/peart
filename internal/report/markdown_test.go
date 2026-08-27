@@ -130,6 +130,66 @@ func TestGenerateMarkdownOmitsNarrativeFieldsWhenEmpty(t *testing.T) {
 	}
 }
 
+// TestGenerateMarkdownRendersRiskWhenPresent and TestGenerateMarkdownOmitsRiskHeadingWhenEmpty are
+// task FIELD-RISK's own required proof for the report markdown format, the same present/empty pair
+// html_test.go's TestGenerateHTMLRendersRiskWhenPresent/TestGenerateHTMLOmitsRiskHeadingWhenEmpty
+// already prove for HTML.
+func TestGenerateMarkdownRendersRiskWhenPresent(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.AssetGroups[0].Details[0].Risk = "Client data exposure and reputational damage if exploited."
+
+	out, err := GenerateMarkdown(doc)
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if !strings.Contains(out, "##### Risks") {
+		t.Errorf("output does not contain the Risks heading\n---\n%s", out)
+	}
+	if !strings.Contains(out, "Client data exposure and reputational damage if exploited.") {
+		t.Errorf("output does not contain the risk content\n---\n%s", out)
+	}
+}
+
+func TestGenerateMarkdownOmitsRiskHeadingWhenEmpty(t *testing.T) {
+	out, err := GenerateMarkdown(markdownTestDocument())
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if strings.Contains(out, "##### Risks") {
+		t.Error("Risks heading rendered despite an empty Risk field")
+	}
+}
+
+// TestGenerateKitRendersRiskWhenPresent and TestGenerateKitOmitsRiskWhenEmpty are the manual
+// assembly kit's own counterpart: the kit is the copy-and-paste path a pentester uses to assemble
+// the report in Word, so Risk has to reach it exactly like every other content field
+// TestGenerateKitOmitsEmptyFields already covers.
+func TestGenerateKitRendersRiskWhenPresent(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.AssetGroups[0].Details[0].Risk = "Client data exposure and reputational damage if exploited."
+
+	out, err := GenerateKit(doc)
+	if err != nil {
+		t.Fatalf("GenerateKit: %v", err)
+	}
+	if !strings.Contains(out, "**Risk**") {
+		t.Errorf("kit output does not contain the Risk label\n---\n%s", out)
+	}
+	if !strings.Contains(out, "Client data exposure and reputational damage if exploited.") {
+		t.Errorf("kit output does not contain the risk content\n---\n%s", out)
+	}
+}
+
+func TestGenerateKitOmitsRiskWhenEmpty(t *testing.T) {
+	out, err := GenerateKit(markdownTestDocument())
+	if err != nil {
+		t.Fatalf("GenerateKit: %v", err)
+	}
+	if strings.Contains(out, "**Risk**") {
+		t.Error("kit output labels an empty Risk field, want it omitted entirely")
+	}
+}
+
 // TestGenerateMarkdownRendersVersionHistoryWhenPresent is the Markdown/Kit counterpart of
 // html_test.go's own TestGenerateHTMLRendersVersionHistoryWhenPresent.
 func TestGenerateMarkdownRendersVersionHistoryWhenPresent(t *testing.T) {

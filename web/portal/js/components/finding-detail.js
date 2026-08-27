@@ -156,6 +156,7 @@ export class PeartFindingDetail extends BaseElement {
         ${f.technical_description
           ? html`<dt>${this.t("field.technicalDescription")}</dt><dd>${f.technical_description}</dd>`
           : ""}
+        ${f.risk ? html`<dt>${this.t("field.risk")}</dt><dd>${f.risk}</dd>` : ""}
         ${f.recommendation ? html`<dt>${this.t("field.recommendation")}</dt><dd>${f.recommendation}</dd>` : ""}
         ${f.cvss_vector
           ? html`<dt>${this.t("field.cvssVector")}</dt><dd>${f.cvss_vector} (${f.cvss_score ?? "—"})</dd>`

@@ -125,6 +125,67 @@ func TestFindingCreateGetListUpdate(t *testing.T) {
 	}
 }
 
+// TestFindingRiskCreateGetPatch is task FIELD-RISK's own required proof at the HTTP layer: risk
+// round-trips through create and GET, a PATCH that never mentions risk leaves it untouched (the same
+// "everything the body omits survives unchanged" contract every other content field already has),
+// and a PATCH that does set risk applies it.
+func TestFindingRiskCreateGetPatch(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, findingBody{
+		AssetID: a.ID, Title: "SQL injection in login", Severity: string(domain.SeverityCritical),
+		Risk: "Client data exposure and reputational damage if exploited.",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+	if created.Risk != "Client data exposure and reputational damage if exploited." {
+		t.Errorf("created.Risk = %q, want the value the create body set", created.Risk)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID, &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET finding status = %d", rec.Code)
+	}
+	got := decodeBody[findingResponse](t, rec)
+	if got.Risk != created.Risk {
+		t.Errorf("GET Risk = %q, want %q", got.Risk, created.Risk)
+	}
+
+	// PATCH that never mentions risk: it must survive unchanged, the same contract every other
+	// content field already has (TestFindingCreateGetListUpdate's own severity/cvss_vector case).
+	rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin, map[string]any{
+		"title": "SQL injection in login (confirmed)",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	untouched := decodeBody[findingResponse](t, rec)
+	if untouched.Risk != created.Risk {
+		t.Errorf("Risk after a PATCH that never mentioned it = %q, want unchanged %q", untouched.Risk, created.Risk)
+	}
+
+	// PATCH that does set risk.
+	rec = doRequest(t, mux, http.MethodPatch, "/findings/"+created.ID, &admin, map[string]any{
+		"risk": "Regulatory fines under GDPR if personal data is exposed.",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	patched := decodeBody[findingResponse](t, rec)
+	if patched.Risk != "Regulatory fines under GDPR if personal data is exposed." {
+		t.Errorf("Risk after a PATCH that set it = %q, want the patched value", patched.Risk)
+	}
+	if patched.Title != untouched.Title {
+		t.Errorf("Title after a PATCH that never mentioned it = %q, want unchanged %q", patched.Title, untouched.Title)
+	}
+}
+
 func strPtr(s string) *string   { return &s }
 func f64Ptr(f float64) *float64 { return &f }
 func intPtr(i int) *int         { return &i }

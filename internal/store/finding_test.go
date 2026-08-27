@@ -122,6 +122,56 @@ func TestFindingCRUD(t *testing.T) {
 	}
 }
 
+// TestFindingRiskRoundTrip is task FIELD-RISK's own required proof: risk survives CreateFinding,
+// GetFinding and UpdateFinding exactly like every other optional content field, empty or filled.
+func TestFindingRiskRoundTrip(t *testing.T) {
+	cases := []struct {
+		name string
+		risk string
+	}{
+		{"empty risk", ""},
+		{"filled risk", "Client data exposure and reputational damage if exploited."},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			s := newTestStoreWithSchema(t)
+			c := mustCreateClient(t, s)
+			e := mustCreateEngagement(t, s, c.ID)
+			a := mustCreateAsset(t, s, e.ID)
+
+			created, err := s.CreateFinding(ctx, e.ID, FindingInput{
+				AssetID: a.ID, Title: "Test finding", Severity: domain.SeverityHigh, Risk: tc.risk,
+			}, nil)
+			if err != nil {
+				t.Fatalf("CreateFinding: %v", err)
+			}
+			if created.Risk != tc.risk {
+				t.Errorf("CreateFinding: Risk = %q, want %q", created.Risk, tc.risk)
+			}
+
+			got, err := s.GetFinding(ctx, e.ID, created.ID)
+			if err != nil {
+				t.Fatalf("GetFinding: %v", err)
+			}
+			if got.Risk != tc.risk {
+				t.Errorf("GetFinding: Risk = %q, want %q", got.Risk, tc.risk)
+			}
+
+			updatedRisk := tc.risk + " Updated."
+			updated, err := s.UpdateFinding(ctx, e.ID, created.ID, FindingInput{
+				AssetID: a.ID, Title: "Test finding", Severity: domain.SeverityHigh, Risk: updatedRisk,
+			})
+			if err != nil {
+				t.Fatalf("UpdateFinding: %v", err)
+			}
+			if updated.Risk != updatedRisk {
+				t.Errorf("UpdateFinding: Risk = %q, want %q", updated.Risk, updatedRisk)
+			}
+		})
+	}
+}
+
 // TestDeleteFindingRemovesRowAndEvidenceFile is task 14.9's own happy path: an unpublished finding,
 // with a real piece of evidence attached, is removed completely -- the finding row, every row the
 // schema's own ON DELETE CASCADE ties to it, and the evidence's encrypted file on disk, which

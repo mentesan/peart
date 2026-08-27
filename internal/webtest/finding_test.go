@@ -201,6 +201,71 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestFindingEditorRiskFieldSavesAndAppearsInPreview is task FIELD-RISK's own required webtest
+// proof: filling the primary block's own Risk textarea, saving, and finishing editing must both
+// persist the value (GetFinding, server side) and show it in the report-style preview
+// (renderFindingContentSections, client side) the same way every other primary content field
+// already does -- TestFindingEditorAcquireEditSaveTracksDirtyState's own title-field version of
+// this round trip, but for the field this task adds.
+func TestFindingEditorRiskFieldSavesAndAppearsInPreview(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const riskText = "Client data exposure and reputational damage if exploited."
+	var afterStopEditing, afterSave string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="risk"]`, chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`(() => {
+			const el = document.querySelector('textarea[name="risk"]');
+			el.value = %q;
+			el.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`, riskText), nil),
+		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
+		chromedp.Evaluate(`(async () => {
+			const el = document.querySelector(".peart-finding-dirty-indicator");
+			const deadline = Date.now() + 5000;
+			while (el.textContent !== "All saved" && Date.now() < deadline) {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			}
+			return el.textContent;
+		})()`, &afterSave, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.Click(".peart-finding-stop-editing", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-preview .peart-finding-preview-text", chromedp.ByQuery),
+		chromedp.Text(".peart-finding-preview", &afterStopEditing, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if afterSave != "All saved" {
+		t.Errorf("dirty indicator after saving = %q, want %q", afterSave, "All saved")
+	}
+	if !strings.Contains(afterStopEditing, riskText) {
+		t.Errorf("report-style preview = %q, want it to contain the saved risk text", afterStopEditing)
+	}
+
+	updated, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, app.Demo.FindingID["high"])
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if updated.Risk != riskText {
+		t.Errorf("persisted Risk = %q, want %q", updated.Risk, riskText)
+	}
+	watcher.Assert(t)
+}
+
 // TestFindingEditorStopEditingSavesUnsavedChangeFirst is the required proof for a real bug found
 // while explaining these two buttons' own logic: "Concluir edição" used to call neither _save nor
 // anything else that persisted the form, so a pentester who typed something and clicked it without

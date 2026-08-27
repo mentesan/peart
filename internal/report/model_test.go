@@ -209,6 +209,31 @@ func TestResolveFieldHiddenByDefault(t *testing.T) {
 	}
 }
 
+// TestResolveRiskNeverGatedByProfile is task FIELD-RISK's own required proof: risk is optional
+// (unlike ExecutiveSummary/TechnicalDescription/Recommendation) but, like those three and unlike
+// ChainNote/ReferencesNote/DefenseNote/DeepeningImpact, buildFindingDetail must copy it
+// unconditionally -- an empty FieldDefaults map (the same "no profile default" setup
+// TestResolveFieldHiddenByDefault uses to prove ChainNote gets hidden) must still leave Risk
+// visible, since no `visible("risk")` gate exists to hide it.
+func TestResolveRiskNeverGatedByProfile(t *testing.T) {
+	st := newTestStore(t)
+	client := mustCreateClient(t, st)
+	e := mustCreateEngagement(t, st, client.ID)
+	asset := mustCreateAsset(t, st, e.ID, "app.example.com")
+	finding := mustCreateResolvedFinding(t, st, e.ID, asset.ID, func(in *store.FindingInput) {
+		in.Risk = "Client data exposure and reputational damage if exploited."
+	})
+
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: client, Engagement: e,
+		Assets: []store.Asset{asset}, Findings: []ResolvedFinding{finding},
+	})
+
+	if got := doc.AssetGroups[0].Details[0].Risk; got != "Client data exposure and reputational damage if exploited." {
+		t.Errorf("Risk = %q, want copied unconditionally with no profile default set", got)
+	}
+}
+
 // TestResolveFieldVisibilityReferencesNote is Fase 23's own required proof that references_note
 // (a new client-facing field, reported directly) is actually wired into buildFindingDetail's own
 // visibility gate -- the underlying domain.FieldVisibility mechanism is already proven generic by

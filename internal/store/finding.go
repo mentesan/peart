@@ -58,9 +58,15 @@ type Finding struct {
 	RemediationDueDays *int
 	RemediationDueOn   *string
 
-	ExecutiveSummary      string
-	TechnicalDescription  string
-	Recommendation        string
+	ExecutiveSummary     string
+	TechnicalDescription string
+	Recommendation       string
+	// Risk is the business exposure this finding creates -- what the organization stands to lose --
+	// distinct from TechnicalDescription (the "what") and from the occasional DeepeningImpact
+	// (which elaborates the technical consequence). Client-facing, optional, rendered only when
+	// non-empty: unlike ExecutiveSummary/TechnicalDescription/Recommendation, it is never required
+	// by domain.FindingSnapshot.Validate.
+	Risk                  string
 	ReferencesNote        string
 	DefenseNote           string
 	DeepeningImpact       string
@@ -143,6 +149,7 @@ type FindingInput struct {
 	ExecutiveSummary      string
 	TechnicalDescription  string
 	Recommendation        string
+	Risk                  string
 	ReferencesNote        string
 	DefenseNote           string
 	DeepeningImpact       string
@@ -219,6 +226,7 @@ func newFindingFromInput(s *Store, engagementID string, in FindingInput, created
 		ExecutiveSummary:      in.ExecutiveSummary,
 		TechnicalDescription:  in.TechnicalDescription,
 		Recommendation:        in.Recommendation,
+		Risk:                  in.Risk,
 		ReferencesNote:        in.ReferencesNote,
 		DefenseNote:           in.DefenseNote,
 		DeepeningImpact:       in.DeepeningImpact,
@@ -503,6 +511,7 @@ func (s *Store) ImportFindingsForRetest(
 				ExecutiveSummary:      sourceFinding.ExecutiveSummary,
 				TechnicalDescription:  sourceFinding.TechnicalDescription,
 				Recommendation:        sourceFinding.Recommendation,
+				Risk:                  sourceFinding.Risk,
 				ReferencesNote:        sourceFinding.ReferencesNote,
 				DefenseNote:           sourceFinding.DefenseNote,
 				DeepeningImpact:       sourceFinding.DeepeningImpact,
@@ -667,7 +676,8 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 			cvss_vector, cvss_score,
 			disposition, disposition_reason, disposition_by, disposition_at,
 			remediation_due_days,
-			executive_summary, technical_description, recommendation, references_note, defense_note, deepening_impact, chain_note,
+			executive_summary, technical_description, recommendation, risk, references_note,
+			defense_note, deepening_impact, chain_note,
 			exploitation_steps, reproduction_checklist, objection_draft, presentation_notes,
 			origin_test_case_id, origin_technique_id, origin_step_id, technique_snapshot,
 			library_item_id, library_item_version,
@@ -678,7 +688,7 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 			?, ?,
 			?, ?, ?, ?,
 			?,
-			?, ?, ?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?,
 			?, ?, ?, ?,
 			?, ?,
@@ -689,7 +699,8 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 		f.CVSSVector, f.CVSSScore,
 		f.Disposition, f.DispositionReason, f.DispositionBy, f.DispositionAt,
 		f.RemediationDueDays,
-		f.ExecutiveSummary, f.TechnicalDescription, f.Recommendation, f.ReferencesNote, f.DefenseNote, f.DeepeningImpact, f.ChainNote,
+		f.ExecutiveSummary, f.TechnicalDescription, f.Recommendation, f.Risk, f.ReferencesNote,
+		f.DefenseNote, f.DeepeningImpact, f.ChainNote,
 		f.ExploitationSteps, f.ReproductionChecklist, f.ObjectionDraft, f.PresentationNotes,
 		f.OriginTestCaseID, f.OriginTechniqueID, f.OriginStepID, f.TechniqueSnapshot,
 		f.LibraryItemID, f.LibraryItemVersion,
@@ -759,7 +770,8 @@ func scanFinding(ctx context.Context, q querier, engagementID, findingID string)
 		       cvss_vector, cvss_score, verification_status,
 		       disposition, disposition_reason, disposition_by, disposition_at,
 		       remediation_due_days, remediation_due_on,
-		       executive_summary, technical_description, recommendation, references_note, defense_note, deepening_impact, chain_note,
+		       executive_summary, technical_description, recommendation, risk, references_note,
+		       defense_note, deepening_impact, chain_note,
 		       exploitation_steps, reproduction_checklist, objection_draft, presentation_notes,
 		       origin_test_case_id, origin_technique_id, origin_step_id, technique_snapshot,
 		       library_item_id, library_item_version,
@@ -772,7 +784,8 @@ func scanFinding(ctx context.Context, q querier, engagementID, findingID string)
 		&f.CVSSVector, &f.CVSSScore, &f.VerificationStatus,
 		&f.Disposition, &f.DispositionReason, &f.DispositionBy, &f.DispositionAt,
 		&f.RemediationDueDays, &f.RemediationDueOn,
-		&f.ExecutiveSummary, &f.TechnicalDescription, &f.Recommendation, &f.ReferencesNote, &f.DefenseNote, &f.DeepeningImpact, &f.ChainNote,
+		&f.ExecutiveSummary, &f.TechnicalDescription, &f.Recommendation, &f.Risk, &f.ReferencesNote,
+		&f.DefenseNote, &f.DeepeningImpact, &f.ChainNote,
 		&f.ExploitationSteps, &f.ReproductionChecklist, &f.ObjectionDraft, &f.PresentationNotes,
 		&f.OriginTestCaseID, &f.OriginTechniqueID, &f.OriginStepID, &f.TechniqueSnapshot,
 		&f.LibraryItemID, &f.LibraryItemVersion,
@@ -1063,8 +1076,8 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 				cvss_vector = ?, cvss_score = ?,
 				disposition = ?, disposition_reason = ?, disposition_by = ?, disposition_at = ?,
 				remediation_due_days = ?,
-				executive_summary = ?, technical_description = ?, recommendation = ?, references_note = ?, defense_note = ?,
-				deepening_impact = ?, chain_note = ?,
+				executive_summary = ?, technical_description = ?, recommendation = ?, risk = ?,
+				references_note = ?, defense_note = ?, deepening_impact = ?, chain_note = ?,
 				exploitation_steps = ?, reproduction_checklist = ?, objection_draft = ?, presentation_notes = ?,
 				origin_test_case_id = ?, updated_at = ?,
 				has_pending_changes = (published_revision_id IS NOT NULL)
@@ -1074,7 +1087,7 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 			in.CVSSVector, in.CVSSScore,
 			defaultDisposition(in.Disposition), in.DispositionReason, in.DispositionBy, in.DispositionAt,
 			in.RemediationDueDays,
-			in.ExecutiveSummary, in.TechnicalDescription, in.Recommendation, in.ReferencesNote, in.DefenseNote,
+			in.ExecutiveSummary, in.TechnicalDescription, in.Recommendation, in.Risk, in.ReferencesNote, in.DefenseNote,
 			in.DeepeningImpact, in.ChainNote,
 			in.ExploitationSteps, in.ReproductionChecklist, in.ObjectionDraft, in.PresentationNotes,
 			in.OriginTestCaseID, formatTime(time.Now().UTC()),

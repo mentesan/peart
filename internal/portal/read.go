@@ -312,6 +312,7 @@ type PortalFinding struct {
 	CVSSScore                                              *float64
 	DispositionReason                                      string
 	ExecutiveSummary, TechnicalDescription, Recommendation string
+	Risk                                                   string
 	ReferencesNote                                         string
 	DefenseNote, DeepeningImpact, ChainNote                string
 	Mappings                                               []PortalMapping
@@ -477,6 +478,7 @@ func (r *ReadService) GetFinding(ctx context.Context, actor Actor, findingID str
 		ExecutiveSummary:     snap.ExecutiveSummary,
 		TechnicalDescription: snap.TechnicalDescription,
 		Recommendation:       snap.Recommendation,
+		Risk:                 snap.Risk,
 		RevisionNumber:       revisionNumber,
 	}
 	// remediation_due_on and severity_adjusted already sit on PortalFindingSummary, unconditionally:

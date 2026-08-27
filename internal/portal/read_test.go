@@ -552,6 +552,30 @@ func TestFieldVisibilityDefaultHiddenWithoutProfile(t *testing.T) {
 	}
 }
 
+// TestPortalGetFindingRiskNeverGatedByProfile is task FIELD-RISK's own required proof for the
+// portal: risk is optional (unlike ExecutiveSummary/TechnicalDescription/Recommendation) but, like
+// those three and unlike CVSSVector/ChainNote/ReferencesNote, GetFinding must copy it
+// unconditionally -- no profile assigned at all (the same "negação por padrão" setup
+// TestFieldVisibilityDefaultHiddenWithoutProfile uses to prove CVSSVector gets hidden) must still
+// leave Risk visible, since read.go never gates it behind visible("risk").
+func TestPortalGetFindingRiskNeverGatedByProfile(t *testing.T) {
+	st, _, rs := newTestReadFixture(t)
+	client := mustCreateTestClient(t, st, "Acme")
+	e := mustCreateTestEngagement(t, st, client.ID, nil) // no profile assigned
+	asset := mustCreateTestAsset(t, st, e.ID)
+	f := mustCreatePublishedFinding(t, st, e.ID, asset.ID, func(in *store.FindingInput) {
+		in.Risk = "Client data exposure and reputational damage if exploited."
+	})
+
+	got, err := rs.GetFinding(context.Background(), testActor(client.ID), f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if got.Risk != "Client data exposure and reputational damage if exploited." {
+		t.Errorf("Risk = %q, want copied unconditionally with no profile assigned", got.Risk)
+	}
+}
+
 func TestFieldVisibilityEnabledByProfileDefault(t *testing.T) {
 	st, db, rs := newTestReadFixture(t)
 	client := mustCreateTestClient(t, st, "Acme")

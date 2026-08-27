@@ -151,6 +151,7 @@ func snapshotFromFinding(f Finding) domain.FindingSnapshot {
 		ExecutiveSummary:     f.ExecutiveSummary,
 		TechnicalDescription: f.TechnicalDescription,
 		Recommendation:       f.Recommendation,
+		Risk:                 f.Risk,
 		ReferencesNote:       f.ReferencesNote,
 		DefenseNote:          f.DefenseNote,
 		DeepeningImpact:      f.DeepeningImpact,

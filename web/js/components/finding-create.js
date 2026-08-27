@@ -994,6 +994,7 @@ export class PeartFindingCreate extends BaseElement {
               >
             </div>
             ${this._renderContentTextarea("technical_description", fields.technical_description, true)}
+            ${this._renderContentTextarea("risk", fields.risk)}
             ${this._renderContentTextarea("executive_summary", fields.executive_summary)}
           </div>
           <div class="peart-primary-col">

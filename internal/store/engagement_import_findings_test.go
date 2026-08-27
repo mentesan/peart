@@ -46,6 +46,7 @@ func TestImportFindingsForRetestCopiesContentAndResetsState(t *testing.T) {
 		RemediationDueDays: intp(3),
 		ExecutiveSummary:   "An attacker can bypass authentication.",
 		Recommendation:     "Use parameterised queries.",
+		Risk:               "Client data exposure and reputational damage if exploited.",
 		ReferencesNote:     "https://owasp.org/www-community/attacks/SQL_Injection",
 		OriginTestCaseID:   nil,
 		Mappings:           []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"}},
@@ -94,6 +95,9 @@ func TestImportFindingsForRetestCopiesContentAndResetsState(t *testing.T) {
 	}
 	if got.Recommendation != "Use parameterised queries." {
 		t.Errorf("Recommendation = %q, want copied", got.Recommendation)
+	}
+	if got.Risk != "Client data exposure and reputational damage if exploited." {
+		t.Errorf("Risk = %q, want copied", got.Risk)
 	}
 	if got.ReferencesNote != "https://owasp.org/www-community/attacks/SQL_Injection" {
 		t.Errorf("ReferencesNote = %q, want copied", got.ReferencesNote)

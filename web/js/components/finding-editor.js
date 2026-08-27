@@ -398,6 +398,7 @@ export class PeartFindingEditor extends BaseElement {
       remediation_due_days: f.remediation_due_days ?? "",
       executive_summary: f.executive_summary ?? "",
       technical_description: f.technical_description ?? "",
+      risk: f.risk ?? "",
       recommendation: f.recommendation ?? "",
       references_note: f.references_note ?? "",
       defense_note: f.defense_note ?? "",
@@ -850,6 +851,10 @@ export class PeartFindingEditor extends BaseElement {
                 @mouseup=${(/** @type {MouseEvent} */ e) =>
                   rememberHeightOnResize(e, `finding:${this.findingId}:technical_description`)}
               ></textarea>
+            </label>
+            <label class="peart-field ${this._highlightFields.has("risk") ? "peart-field--highlight" : ""}">
+              <span>${fields.risk}</span>
+              ${this._renderTextareaControl("risk")}
             </label>
             <label class="peart-field ${this._highlightFields.has("executive_summary") ? "peart-field--highlight" : ""}">
               <span>${fields.executive_summary}</span>

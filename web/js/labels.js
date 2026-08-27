@@ -156,6 +156,7 @@ export function fieldLabels() {
     remediation_due_on: t("field.remediationDueOn"),
     executive_summary: t("field.executiveSummary"),
     technical_description: t("field.technicalDescription"),
+    risk: t("field.risk"),
     recommendation: t("field.recommendation"),
     references_note: t("field.referencesNote"),
     defense_note: t("field.defenseNote"),

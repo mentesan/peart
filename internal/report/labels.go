@@ -69,6 +69,7 @@ type Labels struct {
 	ColumnCategory, ColumnTestCase, ColumnStatus, ColumnReason, ColumnStatusCounts string
 
 	HeadingExecutiveSummary, HeadingTechnicalDescription, HeadingRecommendation string
+	HeadingRisk                                                                 string
 	HeadingSeverityAdjustment, HeadingDefenseNote, HeadingImpactDeepening       string
 	HeadingChainNote, HeadingReferencesNote, HeadingEvidence                    string
 
@@ -153,7 +154,7 @@ var enLabels = Labels{
 	ColumnReason: "Reason", ColumnStatusCounts: "Status counts",
 
 	HeadingExecutiveSummary: "Executive summary", HeadingTechnicalDescription: "Technical description",
-	HeadingRecommendation: "Recommendation", HeadingSeverityAdjustment: "Severity adjustment",
+	HeadingRecommendation: "Recommendation", HeadingRisk: "Risks", HeadingSeverityAdjustment: "Severity adjustment",
 	HeadingReferencesNote: "References", HeadingEvidence: "Evidence",
 	HeadingDefenseNote: "Defense note", HeadingImpactDeepening: "Impact deepening", HeadingChainNote: "Chain note",
 
@@ -227,7 +228,7 @@ var ptBRLabels = Labels{
 	ColumnReason: "Motivo", ColumnStatusCounts: "Contagem por status",
 
 	HeadingExecutiveSummary: "Resumo executivo", HeadingTechnicalDescription: "Descrição técnica",
-	HeadingRecommendation: "Recomendação", HeadingSeverityAdjustment: "Ajuste de severidade",
+	HeadingRecommendation: "Recomendação", HeadingRisk: "Riscos", HeadingSeverityAdjustment: "Ajuste de severidade",
 	HeadingReferencesNote: "Referências", HeadingEvidence: "Evidência",
 	HeadingDefenseNote: "Nota de defesa", HeadingImpactDeepening: "Aprofundamento de impacto",
 	HeadingChainNote: "Nota de encadeamento",

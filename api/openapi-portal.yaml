@@ -472,6 +472,11 @@ components:
             executive_summary: { type: string }
             technical_description: { type: string }
             recommendation: { type: string }
+            risk:
+              type: string
+              description: |
+                The business exposure this finding creates. Optional and client-facing: absent (an
+                empty string) when the pentester never filled it in.
             references_note: { type: string }
             defense_note: { type: string }
             deepening_impact: { type: string }

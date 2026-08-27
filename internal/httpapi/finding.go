@@ -104,6 +104,7 @@ type findingResponse struct {
 	ExecutiveSummary      string  `json:"executive_summary"`
 	TechnicalDescription  string  `json:"technical_description"`
 	Recommendation        string  `json:"recommendation"`
+	Risk                  string  `json:"risk"`
 	ReferencesNote        string  `json:"references_note"`
 	DefenseNote           string  `json:"defense_note"`
 	DeepeningImpact       string  `json:"deepening_impact"`
@@ -238,6 +239,7 @@ func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (
 		ExecutiveSummary:       f.ExecutiveSummary,
 		TechnicalDescription:   f.TechnicalDescription,
 		Recommendation:         f.Recommendation,
+		Risk:                   f.Risk,
 		ReferencesNote:         f.ReferencesNote,
 		DefenseNote:            f.DefenseNote,
 		DeepeningImpact:        f.DeepeningImpact,
@@ -279,6 +281,7 @@ type findingBody struct {
 	ExecutiveSummary      string  `json:"executive_summary"`
 	TechnicalDescription  string  `json:"technical_description"`
 	Recommendation        string  `json:"recommendation"`
+	Risk                  string  `json:"risk"`
 	ReferencesNote        string  `json:"references_note"`
 	DefenseNote           string  `json:"defense_note"`
 	DeepeningImpact       string  `json:"deepening_impact"`
@@ -298,6 +301,7 @@ func (b findingBody) toInput() store.FindingInput {
 		ExecutiveSummary:      b.ExecutiveSummary,
 		TechnicalDescription:  b.TechnicalDescription,
 		Recommendation:        b.Recommendation,
+		Risk:                  b.Risk,
 		ReferencesNote:        b.ReferencesNote,
 		DefenseNote:           b.DefenseNote,
 		DeepeningImpact:       b.DeepeningImpact,
@@ -367,6 +371,7 @@ type findingPatch struct {
 	ExecutiveSummary      *string  `json:"executive_summary"`
 	TechnicalDescription  *string  `json:"technical_description"`
 	Recommendation        *string  `json:"recommendation"`
+	Risk                  *string  `json:"risk"`
 	ReferencesNote        *string  `json:"references_note"`
 	DefenseNote           *string  `json:"defense_note"`
 	DeepeningImpact       *string  `json:"deepening_impact"`
@@ -385,6 +390,7 @@ func (p findingPatch) applyTo(f store.Finding) store.FindingInput {
 		ExecutiveSummary:      f.ExecutiveSummary,
 		TechnicalDescription:  f.TechnicalDescription,
 		Recommendation:        f.Recommendation,
+		Risk:                  f.Risk,
 		ReferencesNote:        f.ReferencesNote,
 		DefenseNote:           f.DefenseNote,
 		DeepeningImpact:       f.DeepeningImpact,
@@ -435,6 +441,9 @@ func (p findingPatch) applyTo(f store.Finding) store.FindingInput {
 	}
 	if p.Recommendation != nil {
 		in.Recommendation = *p.Recommendation
+	}
+	if p.Risk != nil {
+		in.Risk = *p.Risk
 	}
 	if p.ReferencesNote != nil {
 		in.ReferencesNote = *p.ReferencesNote
