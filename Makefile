@@ -101,10 +101,15 @@ vuln: ## Known vulnerabilities in dependencies. Blocks the merge.
 # stays parallel; the two browser packages run last, serialized with -p 1; their coverage
 # is folded back into the same profile (both are -race, so both are covermode=atomic, and
 # the two package sets are disjoint, so a single-header concatenation is a valid profile).
+# -timeout 20m, on both invocations, replaces go test's 600s default, which internal/httpapi and
+# internal/store cross on a two core runner purely on setup cost (a temporary SQLite file plus all
+# twenty migrations per test, under -race). That is a band-aid, deliberately: it buys a green CI at
+# the price of a slower one, and task PROFILE-SLOW-TESTS removes the need by cutting the setup cost
+# itself, after which this is headroom rather than a requirement.
 test: ## Unit and integration tests
-	$(GO) test -race -coverprofile=coverage.out \
+	$(GO) test -race -timeout 20m -coverprofile=coverage.out \
 		$$($(GO) list ./... | grep -vE '/internal/(webtest|portaltest)$$')
-	$(GO) test -race -p 1 -coverprofile=coverage.browser.out \
+	$(GO) test -race -p 1 -timeout 20m -coverprofile=coverage.browser.out \
 		./internal/webtest/... ./internal/portaltest/...
 	@tail -n +2 coverage.browser.out >> coverage.out && rm -f coverage.browser.out
 
@@ -115,7 +120,7 @@ test: ## Unit and integration tests
 # and returns in seconds. The full browser suite is the CI gate's job (a dedicated runner
 # with low contention), not this loop's.
 test-short: ## Fast local loop: unit+integration under -race, browser tests skipped
-	$(GO) test -short -race ./...
+	$(GO) test -short -race -timeout 20m ./...
 
 .PHONY: test-payloads
 test-payloads: ## Only the hostile content corpus, across every output context
