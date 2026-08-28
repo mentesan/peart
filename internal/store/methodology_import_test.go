@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
+	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/methodologies"
 )
 
@@ -133,6 +135,221 @@ func TestImportBundledMethodologiesReimportIsIdempotent(t *testing.T) {
 	for i := range before.Steps {
 		if before.Steps[i].Title != after.Steps[i].Title || len(before.Steps[i].Techniques) != len(after.Steps[i].Techniques) {
 			t.Errorf("step %d changed across reimport: before=%+v after=%+v", i, before.Steps[i], after.Steps[i])
+		}
+	}
+}
+
+// TestImportBundledMethodologiesReimportPreservesCoveredSteps is task FIX-REIMPORT-NONDESTRUCTIVE's
+// own regression trap, and it reproduces a failure that reached a real database: `peart migrate`
+// aborted with "FOREIGN KEY constraint failed" on any installation that had execution coverage,
+// because the reimport deleted every methodology_step and inserted the file's own again with fresh
+// ULIDs. execution_coverage.methodology_step_id is ON DELETE RESTRICT, so the delete was refused and
+// the whole migration rolled back -- and had it not been refused, every coverage row would have been
+// left pointing at a step id that no longer existed, which is the quieter half of the same bug.
+//
+// What has to hold is stronger than "the import returns nil": the step keeps the same id across the
+// reimport, because that id is what an engagement's coverage, and the report built from it, were
+// recorded against.
+func TestImportBundledMethodologiesReimportPreservesCoveredSteps(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+
+	m, err := s.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	if len(m.Steps) == 0 || len(m.Steps[0].Techniques) == 0 {
+		t.Fatalf("bundled methodology has no step with a technique to cover: %+v", m.Steps)
+	}
+	step := m.Steps[0]
+	techniqueID := step.Techniques[0].TechniqueID
+
+	client := mustCreateClient(t, s)
+	engagement := mustCreateEngagement(t, s, client.ID)
+	asset := mustCreateAsset(t, s, engagement.ID)
+	if _, err := s.SetExecutionCoverage(ctx, engagement.ID, asset.ID, step.ID, techniqueID,
+		ExecutionCoverageInput{Status: domain.CoverageTestedNoFinding}, nil,
+	); err != nil {
+		t.Fatalf("SetExecutionCoverage: %v", err)
+	}
+
+	if _, err := ImportBundledMethodologies(ctx, s); err != nil {
+		t.Fatalf("reimport with coverage in place: %v", err)
+	}
+
+	rows, err := s.GetExecutionCoverage(ctx, engagement.ID, asset.ID)
+	if err != nil {
+		t.Fatalf("GetExecutionCoverage: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("coverage rows after reimport = %d, want the one written before it", len(rows))
+	}
+	if rows[0].MethodologyStepID != step.ID {
+		t.Errorf("coverage now points at step %s, want the one it was recorded against (%s)",
+			rows[0].MethodologyStepID, step.ID)
+	}
+
+	after, err := s.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology after reimport: %v", err)
+	}
+	if len(after.Steps) == 0 || after.Steps[0].ID != step.ID {
+		t.Fatalf("step id changed across reimport: %s -> %+v", step.ID, after.Steps)
+	}
+	if after.Steps[0].Title != step.Title || after.Steps[0].Objective != step.Objective {
+		t.Errorf("step content changed across reimport: before=%q/%q after=%q/%q",
+			step.Title, step.Objective, after.Steps[0].Title, after.Steps[0].Objective)
+	}
+
+	// The step the coverage names still resolves to a real row, which is the invariant the whole
+	// fix exists to keep: a dangling methodology_step_id is not something any query would report.
+	if got := countRows(t, s,
+		`SELECT count(*) FROM execution_coverage c
+		 JOIN methodology_step ms ON ms.id = c.methodology_step_id`); got != 1 {
+		t.Errorf("coverage rows resolving to an existing step = %d, want 1", got)
+	}
+}
+
+// TestImportBundledMethodologiesDropsSurplusStepOnlyWhenUncovered exercises the branch a fixed
+// bundled version never reaches: a step in the database at a position the file no longer carries.
+// Uncovered, it is simply removed. Covered, the import refuses with ErrMethodologyStepInUse rather
+// than either destroying an engagement's own record of having tested it or surfacing the database's
+// own "FOREIGN KEY constraint failed", which says nothing about what an operator should do next.
+func TestImportBundledMethodologiesDropsSurplusStepOnlyWhenUncovered(t *testing.T) {
+	ctx := context.Background()
+
+	surplusStep := func(t *testing.T, s *Store) (methodologyID, stepID string) {
+		t.Helper()
+		m, err := s.GetMethodology(ctx, "peart-web-baseline")
+		if err != nil {
+			t.Fatalf("GetMethodology: %v", err)
+		}
+		// Position 900: far past anything the bundled file carries, so the next import sees it as a
+		// step that was dropped from the catalogue.
+		stepID = "01SURPLUSSTEP0000000000000"
+		if _, err := s.db.ExecContext(ctx, `
+			INSERT INTO methodology_step (id, methodology_id, position, title, objective, origin, edited)
+			VALUES (?, ?, 900, 'Retired step', '', 'system', 0)`, stepID, m.ID,
+		); err != nil {
+			t.Fatalf("insert surplus step: %v", err)
+		}
+		return m.ID, stepID
+	}
+
+	t.Run("uncovered surplus step is removed", func(t *testing.T) {
+		s := newMethodologyLibrary(t)
+		_, stepID := surplusStep(t, s)
+
+		if _, err := ImportBundledMethodologies(ctx, s); err != nil {
+			t.Fatalf("reimport: %v", err)
+		}
+		if got := countRows(t, s,
+			`SELECT count(*) FROM methodology_step WHERE id = '01SURPLUSSTEP0000000000000'`); got != 0 {
+			t.Errorf("surplus step still present after reimport (id %s)", stepID)
+		}
+	})
+
+	t.Run("covered surplus step is refused by name", func(t *testing.T) {
+		s := newMethodologyLibrary(t)
+		_, stepID := surplusStep(t, s)
+
+		m, err := s.GetMethodology(ctx, "peart-web-baseline")
+		if err != nil {
+			t.Fatalf("GetMethodology: %v", err)
+		}
+		client := mustCreateClient(t, s)
+		engagement := mustCreateEngagement(t, s, client.ID)
+		asset := mustCreateAsset(t, s, engagement.ID)
+		if _, err := s.SetExecutionCoverage(ctx, engagement.ID, asset.ID, stepID,
+			m.Steps[0].Techniques[0].TechniqueID,
+			ExecutionCoverageInput{Status: domain.CoverageTestedNoFinding}, nil,
+		); err != nil {
+			t.Fatalf("SetExecutionCoverage on the surplus step: %v", err)
+		}
+
+		_, err = ImportBundledMethodologies(ctx, s)
+		if !errors.Is(err, ErrMethodologyStepInUse) {
+			t.Fatalf("err = %v, want ErrMethodologyStepInUse", err)
+		}
+		if got := countRows(t, s, `SELECT count(*) FROM execution_coverage`); got != 1 {
+			t.Errorf("coverage rows = %d, want the refused import to have changed nothing", got)
+		}
+	})
+}
+
+// TestImportBundledMethodologiesReimportUpdatesStepContentInPlace is the other half of reconciling
+// by position: a bundled file whose wording changed inside the same version must update the row it
+// already has, keeping its id, rather than replace it. Simulated by editing the row directly, the
+// way a file with new wording would differ from what the database holds.
+func TestImportBundledMethodologiesReimportUpdatesStepContentInPlace(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+
+	before, err := s.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	step := before.Steps[0]
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE methodology_step SET title = 'Stale title', objective = 'Stale objective' WHERE id = ?`, step.ID,
+	); err != nil {
+		t.Fatalf("stale the step: %v", err)
+	}
+
+	if _, err := ImportBundledMethodologies(ctx, s); err != nil {
+		t.Fatalf("reimport: %v", err)
+	}
+
+	after, err := s.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology after reimport: %v", err)
+	}
+	if after.Steps[0].ID != step.ID {
+		t.Errorf("step id changed while restoring its content: %s -> %s", step.ID, after.Steps[0].ID)
+	}
+	if after.Steps[0].Title != step.Title || after.Steps[0].Objective != step.Objective {
+		t.Errorf("step content = %q/%q, want the bundle's own %q/%q",
+			after.Steps[0].Title, after.Steps[0].Objective, step.Title, step.Objective)
+	}
+}
+
+// TestImportBundledMethodologiesIsIdempotentAcrossRepeatedRuns runs the import until a fourth time
+// would only repeat the third: every count that could drift -- steps, their technique links, and the
+// set of step ids -- has to be identical, which is what "safe to run every time" in cmd/peart's own
+// migrate command actually promises an operator.
+func TestImportBundledMethodologiesIsIdempotentAcrossRepeatedRuns(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+
+	stepIDs := func() []string {
+		t.Helper()
+		m, err := s.GetMethodology(ctx, "peart-web-baseline")
+		if err != nil {
+			t.Fatalf("GetMethodology: %v", err)
+		}
+		ids := make([]string, len(m.Steps))
+		for i, step := range m.Steps {
+			ids[i] = step.ID
+		}
+		return ids
+	}
+
+	firstIDs := stepIDs()
+	firstSteps := countRows(t, s, `SELECT count(*) FROM methodology_step`)
+	firstLinks := countRows(t, s, `SELECT count(*) FROM methodology_step_technique`)
+
+	for run := 2; run <= 3; run++ {
+		if _, err := ImportBundledMethodologies(ctx, s); err != nil {
+			t.Fatalf("import run %d: %v", run, err)
+		}
+		if got := countRows(t, s, `SELECT count(*) FROM methodology_step`); got != firstSteps {
+			t.Errorf("run %d: methodology_step count = %d, want %d", run, got, firstSteps)
+		}
+		if got := countRows(t, s, `SELECT count(*) FROM methodology_step_technique`); got != firstLinks {
+			t.Errorf("run %d: methodology_step_technique count = %d, want %d", run, got, firstLinks)
+		}
+		if got := stepIDs(); !reflect.DeepEqual(got, firstIDs) {
+			t.Errorf("run %d: step ids changed: %v -> %v", run, firstIDs, got)
 		}
 	}
 }

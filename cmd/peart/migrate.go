@@ -61,11 +61,23 @@ func resolveDBPath(dbFlag, configFlag string) (string, error) {
 // as one operator step, because `peart serve` deliberately does not: it only checks
 // store.CheckMigrated and refuses to start otherwise, never mutating the database at boot. migrate
 // is the explicit step that brings a database in line with what its own binary carries, schema and
-// embedded system content alike -- and ImportBundledExecutionPlane is safe to run every time: it is
-// idempotent, and its provenance rule (an `origin: system` row upserts; a copy a user has since
-// edited is left alone) means re-running it after an upgrade never clobbers local changes. Re-running
-// the whole command against an already-current database is still a no-op on the schema half, per
-// store.Migrate's own contract, so this command is always safe to run again.
+// embedded system content alike.
+//
+// ImportBundledExecutionPlane is idempotent and non-destructive, which is a stronger promise than
+// "safe to run every time" and worth stating exactly, since the weaker wording that used to stand
+// here was false: the methodology reimport deleted and reinserted every step, which failed against
+// execution_coverage's own foreign key on any database that had coverage in it (task
+// FIX-REIMPORT-NONDESTRUCTIVE). What holds now is that a system row is reconciled in place, keeping
+// the identity other tables reference -- a methodology step keeps its own id, so the coverage and
+// findings recorded against it stay valid -- and that a copy a user has since edited is skipped
+// entirely, so re-running this after an upgrade never clobbers local changes. The one case it
+// refuses, rather than resolving on its own, is bundled content that drops a step some engagement
+// already has coverage for (store.ErrMethodologyStepInUse): what those coverage rows mean afterwards
+// is a decision about content, not something an import should make silently. That cannot happen
+// within a fixed bundled version, only across one that removes a step.
+//
+// Re-running the whole command against an already-current database is still a no-op on the schema
+// half, per store.Migrate's own contract, so this command is always safe to run again.
 func runMigrate(dbPath string, out, errOut io.Writer) int {
 	db, err := store.Open(dbPath)
 	if err != nil {
