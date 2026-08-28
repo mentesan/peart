@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { assetKindLabels, engagementStatusLabels, testTypeLabels } from "../labels.js";
+import { REPORT_LOCALE_LABELS, assetKindLabels, engagementStatusLabels, testTypeLabels } from "../labels.js";
 import { DEFAULT_TEXTAREA_SIZE_CLASS, applyRememberedHeights, rememberHeightOnResize } from "../textarea-size.js";
 import "./list-state.js";
 import "./import-findings.js";
@@ -736,6 +736,31 @@ export class PeartEngagementDetail extends BaseElement {
     `;
   }
 
+  /**
+   * _reportLocaleOptions is the option list for the report locale select: every locale
+   * internal/report ships a catalogue for (REPORT_LOCALE_LABELS), plus whatever this engagement
+   * already holds when that is something else.
+   *
+   * The extra option exists because report_locale was a free-text field until task LOCALE-PICKER,
+   * so an engagement can hold a value no catalogue answers to -- "pt-br", "portugues". Dropping it
+   * from the list would silently rewrite the engagement's own stored value to whichever option the
+   * browser selected first the next time anyone saved this form, from a field the pentester never
+   * touched. It is offered as-is, labelled by its own value, and the server decides: a case variant
+   * of a supported locale is accepted and stored in the catalogue's own spelling, anything else is
+   * refused as a field error, which is the point at which a wrong value gets noticed instead of
+   * quietly producing an English report.
+   * @param {string} current
+   * @returns {[string, string][]}
+   */
+  _reportLocaleOptions(current) {
+    /** @type {[string, string][]} */
+    const options = Object.entries(REPORT_LOCALE_LABELS);
+    if (current && !options.some(([value]) => value === current)) {
+      return [...options, [current, current]];
+    }
+    return options;
+  }
+
   _renderEditForm() {
     const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
     const statuses = engagementStatusLabels();
@@ -776,7 +801,13 @@ export class PeartEngagementDetail extends BaseElement {
         </div>
         <div class="peart-field peart-field--narrow">
           <label>${this.t("field.reportLocale")}</label>
-          <input name="report_locale" type="text" .value=${e.report_locale}>
+          <select name="report_locale" .value=${e.report_locale}>
+            ${this._reportLocaleOptions(e.report_locale).map(
+              ([value, label]) => html`
+                <option value=${value} ?selected=${value === e.report_locale}>${label}</option>
+              `,
+            )}
+          </select>
         </div>
 
         <div class="peart-form-heading-row">

@@ -128,6 +128,31 @@ export function reportFormatLabels() {
 export const COVERAGE_STATUSES_REQUIRING_REASON = ["not_tested", "not_applicable"];
 
 /**
+ * REPORT_LOCALE_LABELS names every locale internal/report ships a full Labels catalogue for
+ * (internal/report/labels.go's own reportCatalogues), in the locale's own language rather than run
+ * through t(): a language picker names each option the way a reader of that language recognizes it,
+ * whichever catalogue is active right now.
+ *
+ * This is the *report's* locale set, not the interface's. internal/report deliberately does not
+ * import internal/i18n -- "the two must never be confused" -- and the two lists being identical
+ * today is a coincidence, not a coupling; web/js/components/profile.js keeps its own LOCALE_LABELS
+ * for the interface picker for that exact reason. What earns a shared constant here is the second
+ * *report* locale picker: reports-list.js's generate form and engagement-detail.js's own
+ * report_locale field would otherwise be two copies of one list, which is the duplication this
+ * module exists to prevent.
+ *
+ * A free-text field here is a silent English report: ResolveLabels falls back to English for any
+ * locale outside this set, so "pt-br" or "portugues" typed by hand used to render an English
+ * report with no error anywhere. The server refuses an unsupported value now (task LOCALE-PICKER);
+ * this is the half that keeps it from being typed in the first place.
+ * @type {Record<string, string>}
+ */
+export const REPORT_LOCALE_LABELS = {
+  en: "English",
+  "pt-BR": "Português (Brasil)",
+};
+
+/**
  * fieldLabels names every field a finding's editable content can be known by, keyed exactly as
  * internal/domain/revision.go's FindingSnapshot json tags name them -- the same strings
  * POST /findings/{id}/publish's changed_fields lists (domain.Diff's own doc comment: "the sorted

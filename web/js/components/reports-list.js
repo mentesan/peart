@@ -2,24 +2,8 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { reportFormatLabels, reportStatusLabels } from "../labels.js";
+import { REPORT_LOCALE_LABELS, reportFormatLabels, reportStatusLabels } from "../labels.js";
 import "./list-state.js";
-
-/** Display name for each locale the report catalogue itself ships (internal/report/labels.go's own
- * reportCatalogues), shown in that locale's own language rather than run through t() -- the same
- * reasoning and the same two entries as profile.js's own LOCALE_LABELS, kept as a separate constant
- * rather than imported from there: the report's own catalogue is deliberately independent of the
- * interface one (internal/report/labels.go's own doc comment, "this package does not import
- * internal/i18n... the two must never be confused"), and this mirrors that on the frontend rather
- * than coupling the two pages through a shared import for what is, today, a coincidentally identical
- * pair. A free-text input here used to let a pentester type a locale ResolveLabels does not carry a
- * catalogue for (anything but these two silently renders the report in English) -- reported
- * directly.
- * @type {Record<string, string>} */
-const REPORT_LOCALE_LABELS = {
-  en: "English",
-  "pt-BR": "Português (Brasil)",
-};
 
 // POLL_INTERVAL_MS: docs/ux-flows.md section 8's own "a geração é assíncrona e a tela acompanha o
 // progresso" -- api.generateReport's own JSDoc says plainly "poll getGeneratedReport until status is

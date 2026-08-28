@@ -3424,7 +3424,15 @@ components:
           type: array
           items: { type: string }
         timezone: { type: string }
-        report_locale: { type: string }
+        report_locale:
+          type: string
+          description: >
+            Language of the generated report. Must name a locale internal/report ships a full label
+            catalogue for -- "en" or "pt-BR" today -- or the request is refused with a 422 field
+            error on report_locale. Matched case-insensitively, per BCP 47, and stored in the
+            catalogue's own spelling: "pt-br" is accepted and persisted as "pt-BR". Absent or empty
+            leaves the engagement's own default ("en").
+          examples: ["pt-BR"]
         portal_profile_id: { type: string }
         scope_text: { $ref: "#/components/schemas/Markdown" }
         methodology_text: { $ref: "#/components/schemas/Markdown" }

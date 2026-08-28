@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
 )
@@ -87,6 +88,87 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	}
 	if !strings.Contains(pageText, "In progress") {
 		t.Errorf("reloaded summary does not show the updated status: %q", pageText)
+	}
+
+	watcher.Assert(t)
+}
+
+// TestEngagementDetailReportLocaleSelectOverBrowser is task LOCALE-PICKER's own end-to-end proof.
+// The report locale used to be a free-text input, and internal/report's ResolveLabels falls back to
+// English for any locale it ships no catalogue for -- so a typo, or the lower case "pt-br" the
+// technique catalogue itself used to declare, produced an English report and no error anywhere.
+// What is checked here is the whole round trip a pentester actually performs: the field offers the
+// supported locales by name, choosing one saves, and the choice survives a reload from the server.
+func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login): %v", err)
+	}
+
+	const selector = `peart-engagement-detail select[name="report_locale"]`
+	var optionsText string
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-engagement-detail button`, chromedp.ByQuery),
+		chromedp.Click(`peart-engagement-detail button`, chromedp.ByQuery),
+		chromedp.WaitVisible(selector, chromedp.ByQuery),
+		chromedp.Text(selector, &optionsText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open the edit form): %v", err)
+	}
+	for _, want := range []string{"English", "Português (Brasil)"} {
+		if !strings.Contains(optionsText, want) {
+			t.Errorf("report locale options = %q, want them to include %q", optionsText, want)
+		}
+	}
+
+	if err := chromedp.Run(ctx,
+		selectOptionByText(selector, "Português (Brasil)"),
+		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitReady(`peart-engagement-detail h2`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (save the report locale): %v", err)
+	}
+
+	// Asked of the server, from the page, rather than by reloading and reopening the form: what
+	// has to be proven is that the choice reached storage, and a second full page load plus a
+	// second render of the edit form costs more than half of this package's own 60s per-test
+	// budget (BrowserTestTimeout) to prove the same thing one fetch does.
+	var saved string
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`(async () => {
+			const id = new URLSearchParams(location.search).get("id");
+			const res = await fetch("/api/v1/engagements/" + id, { credentials: "same-origin" });
+			if (!res.ok) throw new Error("GET engagement: " + res.status);
+			return (await res.json()).report_locale;
+		})()`, &saved, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read the saved engagement): %v", err)
+	}
+	if saved != "pt-BR" {
+		t.Errorf("stored report_locale = %q, want pt-BR", saved)
 	}
 
 	watcher.Assert(t)

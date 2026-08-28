@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
@@ -594,6 +595,36 @@ func (b engagementBody) toInput() store.EngagementInput {
 	}
 }
 
+// supportedReportLocales mirrors internal/report/labels.go's own reportCatalogues: the locales that
+// package ships a complete Labels catalogue for. It is a literal set here rather than an import of
+// that package's internals, the same choice optionalReportProfileSectionKeys already makes in
+// profile.go for the same reason -- and it is deliberately not i18n.AvailableLocales, which answers
+// a different question (which interface catalogue exists), one internal/report's own doc comment
+// says must never be confused with this one. A third report locale is a code change in both places.
+//
+// ResolveLabels falls back to English for anything outside this set, silently, which is exactly what
+// report_locale being a free-text field used to produce: a pentester typing "portugues" got an
+// English report and no error anywhere.
+var supportedReportLocales = []string{"en", "pt-BR"}
+
+// canonicalReportLocale reports whether locale names a supported report locale, and returns that
+// locale's own canonical spelling.
+//
+// The comparison is case-insensitive because a BCP 47 tag is case-insensitive by specification
+// (RFC 5646 section 2.1.1), but the canonical spelling is what gets stored, because reportCatalogues
+// is an exact-keyed map: "pt-br" is a valid way to name the locale and would pass any honest
+// validation, then miss the catalogue and render English anyway. Accepting the tag and storing the
+// spelling that resolves is what keeps validation and rendering from disagreeing -- task
+// LOCALE-MATCH was this same mismatch one layer down, in technique content.
+func canonicalReportLocale(locale string) (string, bool) {
+	for _, supported := range supportedReportLocales {
+		if strings.EqualFold(locale, supported) {
+			return supported, true
+		}
+	}
+	return "", false
+}
+
 // validate checks the fields EngagementInput requires and, for status, that a value supplied at
 // all is one the schema's CHECK constraint allows -- an empty status is left to
 // store.CreateEngagement's own default, but a non-empty, invalid one is refused here rather than
@@ -609,6 +640,13 @@ func (b engagementBody) validate() []FieldError {
 	if b.Status != "" {
 		if _, err := domain.ParseEngagementStatus(b.Status); err != nil {
 			errs = append(errs, FieldError{Field: "status", Code: "invalid", Message: "status is not a recognized value"})
+		}
+	}
+	if b.ReportLocale != "" {
+		if _, ok := canonicalReportLocale(b.ReportLocale); !ok {
+			errs = append(errs, FieldError{
+				Field: "report_locale", Code: "invalid", Message: "report_locale is not a supported report locale",
+			})
 		}
 	}
 	return errs
@@ -822,6 +860,9 @@ func createEngagementHandler(st *store.Store) http.HandlerFunc {
 			WriteProblem(w, ValidationFailed("validation failed", errs))
 			return
 		}
+		if canonical, ok := canonicalReportLocale(body.ReportLocale); ok {
+			body.ReportLocale = canonical
+		}
 
 		e, err := st.CreateEngagement(r.Context(), body.toInput())
 		if err != nil {
@@ -870,9 +911,22 @@ func updateEngagementHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		in := patch.applyTo(current)
-		if errs := (engagementBody{ClientID: in.ClientID, Title: in.Title, Status: string(in.Status)}).validate(); len(errs) > 0 {
+		// report_locale is validated only when this request actually carried one: an engagement
+		// stored before this field was validated may hold anything, and a PATCH of some other field
+		// must not start failing over a value it never touched. Setting it is what has to be a
+		// supported locale.
+		toValidate := engagementBody{ClientID: in.ClientID, Title: in.Title, Status: string(in.Status)}
+		if patch.ReportLocale != nil {
+			toValidate.ReportLocale = *patch.ReportLocale
+		}
+		if errs := toValidate.validate(); len(errs) > 0 {
 			WriteProblem(w, ValidationFailed("validation failed", errs))
 			return
+		}
+		if patch.ReportLocale != nil {
+			if canonical, ok := canonicalReportLocale(in.ReportLocale); ok {
+				in.ReportLocale = canonical
+			}
 		}
 
 		updated, err := st.UpdateEngagement(r.Context(), engagementID, in)

@@ -534,6 +534,125 @@ func TestListEngagementsIncludesFindingCounters(t *testing.T) {
 	}
 }
 
+// TestEngagementReportLocaleIsValidated is task LOCALE-PICKER's own proof, at the layer that has to
+// hold whether or not the form is what made the request. report_locale used to be free text on both
+// sides, and internal/report's ResolveLabels falls back to English for any locale it has no
+// catalogue for, silently -- so "portugues" was accepted, stored, and produced an English report
+// with nothing anywhere reporting a problem.
+func TestEngagementReportLocaleIsValidated(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	client := mustCreateTestClient(t, st)
+
+	create := func(t *testing.T, locale any) *httptest.ResponseRecorder {
+		t.Helper()
+		body := map[string]any{"client_id": client.ID, "title": "Engagement"}
+		if locale != nil {
+			body["report_locale"] = locale
+		}
+		return doRequest(t, mux, http.MethodPost, "/engagements", &admin, body)
+	}
+
+	tests := []struct {
+		name   string
+		locale any
+		status int
+		stored string
+	}{
+		{"supported locale is accepted as sent", "pt-BR", http.StatusCreated, "pt-BR"},
+		{"english is accepted", "en", http.StatusCreated, "en"},
+		{"case variant is accepted and stored canonically", "pt-br", http.StatusCreated, "pt-BR"},
+		{"absent leaves the store's own default", nil, http.StatusCreated, "en"},
+		{"unsupported locale is refused", "portugues", http.StatusUnprocessableEntity, ""},
+		{"a well-formed tag with no catalogue is refused", "fr", http.StatusUnprocessableEntity, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := create(t, tt.locale)
+			if rec.Code != tt.status {
+				t.Fatalf("status = %d, want %d, body = %s", rec.Code, tt.status, rec.Body.String())
+			}
+			if tt.status == http.StatusUnprocessableEntity {
+				prob := decodeBody[Problem](t, rec)
+				if len(prob.Errors) != 1 || prob.Errors[0].Field != "report_locale" || prob.Errors[0].Code != "invalid" {
+					t.Fatalf("Errors = %+v, want one invalid FieldError on report_locale", prob.Errors)
+				}
+				return
+			}
+			if got := decodeBody[engagementResponse](t, rec); got.ReportLocale != tt.stored {
+				t.Errorf("report_locale = %q, want %q", got.ReportLocale, tt.stored)
+			}
+		})
+	}
+}
+
+// TestUpdateEngagementReportLocaleValidatesOnlyWhatThePatchCarries is the other half, and the one
+// that would bite hardest if it were wrong: an engagement created while report_locale was free text
+// can hold anything, and a PATCH of some unrelated field must not start failing over a value the
+// caller never sent. Setting it is what has to be supported.
+func TestUpdateEngagementReportLocaleValidatesOnlyWhatThePatchCarries(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	e := mustCreateTestEngagement(t, st)
+
+	// Straight through the store, the way a pre-LOCALE-PICKER engagement got one.
+	legacy := storeEngagementWithReportLocale(t, st, e.ID, "portugues")
+	if legacy != "portugues" {
+		t.Fatalf("setup: report_locale = %q, want the legacy value", legacy)
+	}
+
+	rec := doRequest(t, mux, http.MethodPatch, "/engagements/"+e.ID, &admin, map[string]any{
+		"client_id": e.ClientID,
+		"title":     "Renamed, locale untouched",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want the patch to succeed, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeBody[engagementResponse](t, rec); got.ReportLocale != "portugues" {
+		t.Errorf("report_locale = %q, want the legacy value left exactly as it was", got.ReportLocale)
+	}
+
+	rec = doRequest(t, mux, http.MethodPatch, "/engagements/"+e.ID, &admin, map[string]any{
+		"client_id":     e.ClientID,
+		"report_locale": "klingon",
+	})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422 when the patch sets an unsupported locale, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodPatch, "/engagements/"+e.ID, &admin, map[string]any{
+		"client_id":     e.ClientID,
+		"report_locale": "pt-br",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeBody[engagementResponse](t, rec); got.ReportLocale != "pt-BR" {
+		t.Errorf("report_locale = %q, want the canonical spelling internal/report has a catalogue for", got.ReportLocale)
+	}
+}
+
+// storeEngagementWithReportLocale writes locale straight onto the engagement through the store,
+// bypassing the handler's own validation, to stand in for a row created before there was any.
+func storeEngagementWithReportLocale(t *testing.T, st *store.Store, engagementID, locale string) string {
+	t.Helper()
+	current, err := st.GetEngagement(context.Background(), engagementID)
+	if err != nil {
+		t.Fatalf("GetEngagement: %v", err)
+	}
+	in := store.EngagementInput{
+		ClientID: current.ClientID, Title: current.Title, Status: current.Status,
+		Timezone: current.Timezone, ReportLocale: locale,
+	}
+	updated, err := st.UpdateEngagement(context.Background(), engagementID, in)
+	if err != nil {
+		t.Fatalf("UpdateEngagement: %v", err)
+	}
+	return updated.ReportLocale
+}
+
 func TestUpdateEngagementPreservesFieldsNotInThePatch(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)
