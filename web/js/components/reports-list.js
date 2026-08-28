@@ -3,6 +3,7 @@ import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { REPORT_LOCALE_LABELS, reportFormatLabels, reportStatusLabels } from "../labels.js";
+import { renderCrumbs } from "../crumbs.js";
 import "./list-state.js";
 
 // POLL_INTERVAL_MS: docs/ux-flows.md section 8's own "a geração é assíncrona e a tela acompanha o
@@ -338,42 +339,19 @@ export class PeartReportsList extends BaseElement {
   }
 
   /**
-   * Breadcrumb (task REPORTS-POLISH). FIRST INSTANCE OF A REUSABLE PATTERN: every engagement-scoped
-   * screen -- the engagement dashboard, findings, the cockpit -- wants the same trail, so the
-   * classes are named for the pattern and the rendering takes a list of segments rather than
-   * knowing anything about reports. When the second screen needs it, this method and its markup move
-   * to a shared module unchanged; there is deliberately no shared module yet for exactly one caller.
-   *
-   * The last segment is the current page and is not a link, which is what a breadcrumb means; the
-   * ones before it point at the engagement dashboard. A segment whose name has not loaded yet is
-   * simply absent -- half a trail is honest, a placeholder is not.
+   * The trail above the heading. The rendering itself lives in web/js/crumbs.js, shared with every
+   * other engagement-scoped screen; what belongs here is only which segments this page is.
    */
   _renderCrumbs() {
     const engagementHref = "/engagement.html?id=" + encodeURIComponent(this._engagementId);
-    // A segment carries the separator that precedes it, so the trail can read the way it should
-    // rather than the way one hardcoded glyph allows: the client and the engagement are two halves
-    // of one place ("Acme -- Teste de intrusao"), and the slash is what steps down from that place
-    // into the page inside it.
-    /** @type {{label: string, href?: string, sep?: string}[]} */
+    /** @type {import("../crumbs.js").CrumbSegment[]} */
     const segments = [];
     if (this._client) segments.push({ label: this._client.display_name, href: engagementHref });
     if (this._engagement) {
       segments.push({ label: this._engagement.title, href: engagementHref, sep: "—" });
     }
     segments.push({ label: this.t("common.reports"), sep: "/" });
-
-    return html`
-      <nav class="peart-crumbs" aria-label=${this.t("crumbs.label")}>
-        ${segments.map(
-          (segment, i) => html`
-            ${i > 0 ? html`<span class="peart-crumbs-sep" aria-hidden="true">${segment.sep ?? "/"}</span>` : ""}
-            ${segment.href
-              ? html`<a href=${segment.href}>${segment.label}</a>`
-              : html`<span aria-current="page">${segment.label}</span>`}
-          `,
-        )}
-      </nav>
-    `;
+    return renderCrumbs(segments, this.t("crumbs.label"));
   }
 
   /**

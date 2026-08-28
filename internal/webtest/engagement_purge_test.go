@@ -53,7 +53,10 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Pentester),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+target.ID),
-		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
+		// The danger zone lives in the settings drawer now (task ENGAGEMENT-DASH-1), so this has to
+		// open it before counting: a pentester who never opens it would trivially see zero of them,
+		// which would make this pass for a reason that has nothing to do with the role check.
+		OpenEngagementSettings(),
 		chromedp.Sleep(300*time.Millisecond),
 		chromedp.Evaluate(fmt.Sprintf(`document.querySelectorAll(%q).length`, dangerZoneSel), &dangerZoneCountForPentester),
 	); err != nil {
@@ -68,7 +71,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+target.ID),
-		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
+		OpenEngagementSettings(),
 		chromedp.Poll(fmt.Sprintf(`document.querySelector(%q) !== null`, dangerZoneSel), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (admin sees danger zone): %v", err)

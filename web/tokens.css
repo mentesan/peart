@@ -94,6 +94,14 @@
   --color-severity-low: #15803d;
   --color-severity-info: #475569;
 
+  /* White reads on all five severity fills, in both themes, because those five never change with
+     the theme (see the block below this section's own comment): they are dark enough for white at
+     AA in either. Its own token rather than --color-text-on-chrome, which happens to share the
+     value: that one names the header bar, and a severity tile has no reason to move whenever the
+     chrome does. Introduced with the engagement dashboard's severity tiles (task
+     ENGAGEMENT-DASH-1). */
+  --color-text-on-severity: #ffffff;
+
   /* ---------------------------------------------------------------------------------- elevation */
   --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
   --shadow-md: 0 4px 12px rgb(15 23 42 / 0.10);

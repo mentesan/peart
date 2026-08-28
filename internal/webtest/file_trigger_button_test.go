@@ -65,6 +65,7 @@ func TestUploadTriggerButtonsAreFocusableNotLabelsOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		OpenEngagementSettings(),
 		chromedp.WaitReady(`peart-engagement-detail #engagement-cover-image-upload`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (engagement): %v", err)

@@ -1,0 +1,580 @@
+// @ts-check
+import { html } from "lit";
+import { BaseElement } from "../base.js";
+import * as api from "../api.js";
+import { renderCrumbs } from "../crumbs.js";
+import { engagementStatusLabels, severityLabels } from "../labels.js";
+import "./list-state.js";
+import "./engagement-detail.js";
+
+/** SEVERITIES is the fixed order docs/security.md and tokens.css both already commit to. */
+const SEVERITIES = ["critical", "high", "medium", "low", "info"];
+
+/**
+ * PeartEngagementDashboard is what /engagement.html shows: an overview of one engagement, read-only,
+ * that aggregates what the other screens own and links into them.
+ *
+ * The page used to be the editing surface itself (peart-engagement-detail: metadata, narrative
+ * fields, report images, the asset table with its own CRUD, finding import, the danger zone). That
+ * surface is not gone and did not change -- it is rendered, whole and untouched, inside this
+ * element's own Settings drawer (task ENGAGEMENT-DASH-1, first of DASH-1..4, which will later split
+ * that one drawer into focused ones). Hosting it rather than absorbing it is what makes this task
+ * additive: 1162 lines of working editing behaviour keep working, and the dashboard arrives beside
+ * them instead of through them.
+ *
+ * Every number here is read from an endpoint that already exists, and every number that cannot be
+ * read is absent rather than estimated:
+ *
+ *   - Coverage counts execution-coverage rows in a tested status against the full grid the bound
+ *     methodology implies -- every asset times every technique of every step, which is what "could
+ *     have been tested" actually means for an engagement. Coverage is per (asset, step, technique)
+ *     and GET .../execution-coverage takes one asset at a time, so this asks once per asset, which
+ *     is also what gives the per-asset bars their own honest numerators.
+ *   - Findings by severity aggregate GET .../findings, counting each finding once, with
+ *     severity_adjusted taking precedence over severity -- the same effective severity every other
+ *     rollup in this codebase uses. Deliberately not the execution rollup's by_technique severity
+ *     counts: a finding linked to several techniques appears in several of those buckets, and
+ *     summing them would double-count it into a number nobody can reconcile with the findings list.
+ *   - Reports count versions and, separately, delivered ones, where delivered means released
+ *     (released_at), the same meaning task REPORTS-POLISH settled on. No release means "none
+ *     delivered yet", not a date.
+ *   - Team is GET .../members, read-only. EngagementMember carries no role, so none is shown; there
+ *     is no member-management screen in this product yet either, so "manage" opens Settings rather
+ *     than pretending to an editor that does not exist.
+ *
+ * A methodology is optional (GET .../methodology answers 404 until one is bound), so everything
+ * derived from it degrades to "no methodology bound" instead of to zero, which would read as "you
+ * have tested nothing" rather than "there is nothing to test yet".
+ *
+ * Progress bar widths are data, so they are applied through the CSSOM in updated(), never as a
+ * `style=` binding -- the CSP forbids inline style outright, and cockpit.js's own doc comment
+ * explains the same mechanism it uses for the same reason.
+ */
+export class PeartEngagementDashboard extends BaseElement {
+  static properties = {
+    _status: { state: true },
+    _errorMessage: { state: true },
+    _engagement: { state: true },
+    _client: { state: true },
+    _assets: { state: true },
+    _methodology: { state: true },
+    _coverageByAsset: { state: true },
+    _findings: { state: true },
+    _reports: { state: true },
+    _members: { state: true },
+    _settingsMounted: { state: true },
+  };
+
+  constructor() {
+    super();
+    this._engagementId = new URLSearchParams(window.location.search).get("id") ?? "";
+    this._status = "loading";
+    this._errorMessage = "";
+    /** @type {import("../api.js").Engagement | null} */
+    this._engagement = null;
+    /** @type {import("../api.js").Client | null} */
+    this._client = null;
+    /** @type {import("../api.js").Asset[]} */
+    this._assets = [];
+    /** @type {import("../api.js").MethodologyDetail | null} */
+    this._methodology = null;
+    /** @type {Map<string, import("../api.js").ExecutionCoverage[]>} asset id -> its coverage rows. */
+    this._coverageByAsset = new Map();
+    /** @type {import("../api.js").Finding[]} */
+    this._findings = [];
+    /** @type {import("../api.js").GeneratedReport[]} */
+    this._reports = [];
+    /** @type {import("../api.js").EngagementMember[]} */
+    this._members = [];
+    /**
+     * The editing surface is mounted on first open, not on page load. peart-engagement-detail
+     * fetches its own engagement, assets, installation defaults and clone candidates the moment it
+     * connects, and most visits to this screen are someone reading the overview and leaving --
+     * paying for the whole editing surface every time would double what a read costs. Once mounted
+     * it stays mounted, so reopening the drawer is instant and whatever was typed and not saved is
+     * still there.
+     */
+    this._settingsMounted = false;
+  }
+
+  async connectedCallback() {
+    await super.connectedCallback();
+    this._load();
+  }
+
+  /** Applies every progress bar's own width through the CSSOM, cockpit.js's own approach. */
+  updated() {
+    for (const el of /** @type {NodeListOf<HTMLElement>} */ (this.querySelectorAll("[data-progress-pct]"))) {
+      const pct = el.dataset.progressPct ?? "0";
+      if (el.dataset.progressApplied === pct) continue;
+      el.dataset.progressApplied = pct;
+      el.style.setProperty("width", `${pct}%`);
+    }
+  }
+
+  /**
+   * The engagement itself has to load for this screen to mean anything; everything else is a panel
+   * that can be missing. So the first call decides the page's own state and the rest settle
+   * independently, each leaving its own card empty rather than failing the whole overview.
+   */
+  async _load() {
+    if (!this._engagementId) {
+      this._status = "error";
+      this._errorMessage = this.t("dashboard.noEngagementSelected");
+      return;
+    }
+    try {
+      this._engagement = await api.getEngagement(this._engagementId);
+      this._status = "ready";
+    } catch (err) {
+      this._status = "error";
+      this._errorMessage = api.apiErrorMessage(err, this.t("dashboard.loadError"));
+      return;
+    }
+
+    this._loadClient();
+    this._loadFindings();
+    this._loadReports();
+    this._loadMembers();
+    this._loadCoverage();
+  }
+
+  async _loadClient() {
+    try {
+      const engagement = /** @type {import("../api.js").Engagement} */ (this._engagement);
+      this._client = await api.getClient(engagement.client_id);
+    } catch {
+      this._client = null;
+    }
+  }
+
+  async _loadFindings() {
+    try {
+      this._findings = await api.collectAllPages(api.listFindings(this._engagementId));
+    } catch {
+      this._findings = [];
+    }
+  }
+
+  async _loadReports() {
+    try {
+      this._reports = await api.listGeneratedReports(this._engagementId);
+    } catch {
+      this._reports = [];
+    }
+  }
+
+  async _loadMembers() {
+    try {
+      this._members = await api.listEngagementMembers(this._engagementId);
+    } catch {
+      this._members = [];
+    }
+  }
+
+  /**
+   * Assets, the bound methodology and one coverage read per asset. The methodology answering 404 is
+   * the ordinary "nothing bound yet" state, not an error, and leaves the coverage panels saying so.
+   */
+  async _loadCoverage() {
+    try {
+      this._assets = await api.listAssets(this._engagementId);
+    } catch {
+      this._assets = [];
+    }
+    try {
+      this._methodology = await api.getEngagementMethodology(this._engagementId);
+    } catch {
+      this._methodology = null;
+      return;
+    }
+
+    const pairs = await Promise.all(
+      this._assets.map(async (asset) => {
+        try {
+          return /** @type {const} */ ([asset.id, await api.listExecutionCoverage(this._engagementId, {
+            asset_id: asset.id,
+          })]);
+        } catch {
+          return /** @type {const} */ ([asset.id, []]);
+        }
+      }),
+    );
+    this._coverageByAsset = new Map(pairs);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Derived counts. Each returns null where the underlying data does not exist, so a caller renders
+  // "not bound yet" instead of a zero that would read as a measurement.
+  // -------------------------------------------------------------------------------------------
+
+  /** @returns {number} how many techniques one pass over the methodology covers. */
+  _techniquesPerAsset() {
+    if (!this._methodology) return 0;
+    return this._methodology.steps.reduce((total, step) => total + step.techniques.length, 0);
+  }
+
+  /** @param {import("../api.js").ExecutionCoverage[]} rows @returns {number} */
+  _testedIn(rows) {
+    return rows.filter((r) => r.status === "tested_no_finding" || r.status === "tested_with_finding").length;
+  }
+
+  /** @returns {{tested: number, total: number} | null} */
+  _coverage() {
+    const perAsset = this._techniquesPerAsset();
+    if (!this._methodology || perAsset === 0 || this._assets.length === 0) return null;
+    let tested = 0;
+    for (const asset of this._assets) tested += this._testedIn(this._coverageByAsset.get(asset.id) ?? []);
+    return { tested, total: perAsset * this._assets.length };
+  }
+
+  /** @param {import("../api.js").Asset} asset @returns {{tested: number, total: number} | null} */
+  _assetCoverage(asset) {
+    const perAsset = this._techniquesPerAsset();
+    if (perAsset === 0) return null;
+    return { tested: this._testedIn(this._coverageByAsset.get(asset.id) ?? []), total: perAsset };
+  }
+
+  /** @returns {Record<string, number>} each finding counted once, at its effective severity. */
+  _severityCounts() {
+    /** @type {Record<string, number>} */
+    const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    for (const f of this._findings) {
+      const severity = f.severity_adjusted ?? f.severity;
+      if (counts[severity] !== undefined) counts[severity] += 1;
+    }
+    return counts;
+  }
+
+  /** @param {number} tested @param {number} total @returns {number} */
+  _pct(tested, total) {
+    return total === 0 ? 0 : Math.round((tested / total) * 100);
+  }
+
+  _settingsDrawer() {
+    return /** @type {HTMLDialogElement | null} */ (this.querySelector("dialog.peart-drawer"));
+  }
+
+  async _openSettings() {
+    if (!this._settingsMounted) {
+      this._settingsMounted = true;
+      await this.updateComplete;
+    }
+    this._settingsDrawer()?.showModal();
+  }
+
+  _closeSettings() {
+    this._settingsDrawer()?.close();
+  }
+
+  render() {
+    if (this._status === "loading") {
+      return html`<peart-list-state state="loading" message=${this.t("dashboard.loading")}></peart-list-state>`;
+    }
+    if (this._status === "error") {
+      return html`<peart-list-state state="error" message=${this._errorMessage}></peart-list-state>`;
+    }
+    return html`
+      ${this._renderCrumbs()}
+      ${this._renderHero()}
+      ${this._renderKpis()}
+      ${this._renderCards()}
+      ${this._renderSettingsDrawer()}
+    `;
+  }
+
+  _renderCrumbs() {
+    const engagement = /** @type {import("../api.js").Engagement} */ (this._engagement);
+    /** @type {import("../crumbs.js").CrumbSegment[]} */
+    const segments = [{ label: this.t("dashboard.crumbEngagements"), href: "/" }];
+    if (this._client) segments.push({ label: this._client.display_name });
+    segments.push({ label: engagement.title, sep: this._client ? "—" : "/" });
+    return renderCrumbs(segments, this.t("crumbs.label"));
+  }
+
+  _renderHero() {
+    const engagement = /** @type {import("../api.js").Engagement} */ (this._engagement);
+    const statuses = engagementStatusLabels();
+    const window = [engagement.starts_on, engagement.ends_on].filter(Boolean).join(" – ");
+    return html`
+      <header class="peart-hero">
+        <div class="peart-hero-top">
+          <div>
+            <h2>${engagement.title}</h2>
+            <p class="peart-hero-sub">
+              ${this._client ? `${this.t("dashboard.clientLabel")}: ${this._client.display_name}` : ""}
+              ${window ? html`<span class="peart-crumbs-sep" aria-hidden="true">·</span>
+                ${this.t("dashboard.windowLabel")}: ${window}` : ""}
+            </p>
+            <div class="peart-hero-chips">
+              <span class="peart-status-badge peart-status-badge--brand">
+                ${statuses[engagement.status] ?? engagement.status}
+              </span>
+              <span class="peart-report-chip">
+                ${this.t("dashboard.methodologyLabel")}
+                <span class="peart-report-hash">${this._methodology ? this._methodology.title : "—"}</span>
+              </span>
+              <span class="peart-report-chip">
+                ${this.t("reportGenerate.profileSummaryLocale")}
+                <span class="peart-report-hash">${engagement.report_locale}</span>
+              </span>
+              <span class="peart-report-chip">${this._assets.length} ${this._assetWord()}</span>
+            </div>
+          </div>
+          <div class="peart-hero-cta">
+            <a class="peart-button peart-button--primary" href=${this._cockpitHref()}>
+              ${this.t("dashboard.openCockpit")}
+            </a>
+            <a class="peart-button peart-button--secondary" href=${this._reportsHref()}>
+              ${this.t("reportGenerate.generateButton")}
+            </a>
+            <button class="peart-button peart-button--secondary" type="button" @click=${this._openSettings}>
+              ${this.t("dashboard.settingsButton")}
+            </button>
+          </div>
+        </div>
+      </header>
+    `;
+  }
+
+  /** @returns {string} "asset" or "assets", since this catalogue has no plural machinery. */
+  _assetWord() {
+    return this._assets.length === 1 ? this.t("dashboard.assetWord") : this.t("dashboard.assetsLabel");
+  }
+
+  _cockpitHref() {
+    return "/cockpit.html?engagement=" + encodeURIComponent(this._engagementId);
+  }
+
+  _findingsHref() {
+    return "/findings.html?engagement=" + encodeURIComponent(this._engagementId);
+  }
+
+  _reportsHref() {
+    return "/reports.html?engagement=" + encodeURIComponent(this._engagementId);
+  }
+
+  _renderKpis() {
+    const coverage = this._coverage();
+    const counts = this._severityCounts();
+    const severities = severityLabels();
+    const delivered = this._reports.filter((r) => r.released_at).length;
+    return html`
+      <div class="peart-kpis">
+        <div class="peart-kpi">
+          <div class="peart-kpi-label">${this.t("dashboard.kpiCoverage")}</div>
+          ${coverage
+            ? html`
+                <div class="peart-kpi-value">${coverage.tested}<small>/${coverage.total}</small></div>
+                <div
+                  class="peart-progress-track" role="progressbar"
+                  aria-valuenow=${coverage.tested} aria-valuemin="0" aria-valuemax=${coverage.total}
+                  aria-label=${this.t("dashboard.techniquesTested")}
+                >
+                  <i data-progress-pct=${this._pct(coverage.tested, coverage.total)}></i>
+                </div>
+                <div class="peart-kpi-sub">${this.t("dashboard.techniquesTested")}</div>
+              `
+            : html`<div class="peart-kpi-value">—</div>
+                <div class="peart-kpi-sub">${this.t("dashboard.noMethodology")}</div>`}
+        </div>
+        <div class="peart-kpi">
+          <div class="peart-kpi-label">${this.t("dashboard.kpiFindings")}</div>
+          <div class="peart-kpi-value">${this._findings.length}</div>
+          <div class="peart-kpi-sub">
+            ${SEVERITIES.filter((s) => counts[s] > 0)
+              .map((s) => `${counts[s]} ${severities[s]}`)
+              .join(" · ") || this.t("dashboard.noFindings")}
+          </div>
+        </div>
+        <div class="peart-kpi">
+          <div class="peart-kpi-label">${this.t("dashboard.kpiAssets")}</div>
+          <div class="peart-kpi-value">${this._assets.length}</div>
+          <div class="peart-kpi-sub">${this._assets.map((a) => a.name).join(" · ")}</div>
+        </div>
+        <div class="peart-kpi">
+          <div class="peart-kpi-label">${this.t("common.reports")}</div>
+          <div class="peart-kpi-value">${this._reports.length}</div>
+          <div class="peart-kpi-sub">
+            ${delivered > 0
+              ? `${delivered} ${this.t("dashboard.deliveredLabel")}`
+              : this.t("dashboard.noneDelivered")}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  _renderCards() {
+    return html`
+      <div class="peart-card-grid">
+        <div class="peart-card-col">
+          ${this._renderAssetsCard()}
+          ${this._renderFindingsCard()}
+          ${this._renderMethodologyCard()}
+        </div>
+        <div class="peart-card-col">
+          ${this._renderReportsCard()}
+          ${this._renderTeamCard()}
+        </div>
+      </div>
+    `;
+  }
+
+  /** @param {string} title @param {unknown} action @param {unknown} body */
+  _card(title, action, body) {
+    return html`
+      <section class="peart-card">
+        <div class="peart-card-head">
+          <h3>${title}</h3>
+          ${action}
+        </div>
+        <div class="peart-card-body">${body}</div>
+      </section>
+    `;
+  }
+
+  _renderAssetsCard() {
+    const action = html`
+      <button class="peart-button--link" type="button" @click=${this._openSettings}>
+        ${this.t("dashboard.manageAssets")}
+      </button>
+    `;
+    const body = this._assets.length === 0
+      ? html`<p class="peart-card-empty">${this.t("dashboard.noAssets")}</p>`
+      : this._assets.map((asset) => {
+          const coverage = this._assetCoverage(asset);
+          return html`
+            <div class="peart-card-row">
+              <div>
+                <div class="peart-card-row-title">
+                  ${asset.name} <span class="peart-report-chip">${asset.kind}</span>
+                </div>
+                ${coverage
+                  ? html`
+                      <div class="peart-card-row-bar">
+                        <span class="peart-progress-track">
+                          <i data-progress-pct=${this._pct(coverage.tested, coverage.total)}></i>
+                        </span>
+                        <small>${coverage.tested}/${coverage.total}</small>
+                      </div>
+                    `
+                  : ""}
+              </div>
+              <a href="${this._cockpitHref()}&asset=${encodeURIComponent(asset.id)}">
+                ${this.t("dashboard.openInCockpit")}
+              </a>
+            </div>
+          `;
+        });
+    return this._card(this.t("dashboard.cardAssets"), action, body);
+  }
+
+  _renderFindingsCard() {
+    const counts = this._severityCounts();
+    const severities = severityLabels();
+    const action = html`<a href=${this._findingsHref()}>${this.t("dashboard.viewAll")}</a>`;
+    const body = html`
+      <div class="peart-sevtiles">
+        ${SEVERITIES.map(
+          (s) => html`
+            <div class="peart-sevtile peart-sevtile--${s}">
+              <div class="peart-sevtile-count">${counts[s]}</div>
+              <div class="peart-sevtile-label">${severities[s]}</div>
+            </div>
+          `,
+        )}
+      </div>
+    `;
+    return this._card(this.t("dashboard.cardFindings"), action, body);
+  }
+
+  _renderMethodologyCard() {
+    const action = html`<a href=${this._cockpitHref()}>${this.t("dashboard.openCockpit")}</a>`;
+    if (!this._methodology) {
+      return this._card(
+        this.t("dashboard.cardMethodology"), action,
+        html`<p class="peart-card-empty">${this.t("dashboard.noMethodology")}</p>`,
+      );
+    }
+    const assetCount = this._assets.length;
+    const body = this._methodology.steps.map((step) => {
+      const total = step.techniques.length * assetCount;
+      let tested = 0;
+      for (const asset of this._assets) {
+        const rows = this._coverageByAsset.get(asset.id) ?? [];
+        const ids = new Set(step.techniques.map((tech) => tech.technique_id));
+        tested += rows.filter(
+          (r) => r.methodology_step_id === step.id && ids.has(r.technique_id) &&
+            (r.status === "tested_no_finding" || r.status === "tested_with_finding"),
+        ).length;
+      }
+      return html`
+        <div class="peart-card-row peart-card-row--step">
+          <span class="peart-step-pos">${String(step.position).padStart(2, "0")}</span>
+          <span class="peart-step-title">${step.title}</span>
+          <span class="peart-progress-track"><i data-progress-pct=${this._pct(tested, total)}></i></span>
+          <small>${tested}/${total}</small>
+        </div>
+      `;
+    });
+    return this._card(this.t("dashboard.cardMethodology"), action, body);
+  }
+
+  _renderReportsCard() {
+    const action = html`<a href=${this._reportsHref()}>${this.t("dashboard.generateNew")}</a>`;
+    const body = this._reports.length === 0
+      ? html`<p class="peart-card-empty">${this.t("reportGenerate.reportsEmpty")}</p>`
+      : this._reports.slice(0, 3).map(
+          (r) => html`
+            <div class="peart-card-row">
+              <div>
+                <div class="peart-card-row-title">${r.profile_name}</div>
+                <div class="peart-card-row-meta">${r.generated_at.slice(0, 10)} · ${r.locale}</div>
+              </div>
+              <span class="peart-status-badge ${r.released_at ? "peart-status-badge--brand" : ""}">
+                ${r.released_at ? this.t("dashboard.deliveredLabel") : (r.status ?? "")}
+              </span>
+            </div>
+          `,
+        );
+    return this._card(this.t("common.reports"), action, body);
+  }
+
+  _renderTeamCard() {
+    const action = html`
+      <button class="peart-button--link" type="button" @click=${this._openSettings}>
+        ${this.t("dashboard.manage")}
+      </button>
+    `;
+    const body = this._members.length === 0
+      ? html`<p class="peart-card-empty">${this.t("dashboard.noMembers")}</p>`
+      : this._members.map(
+          (m) => html`<div class="peart-card-row"><div class="peart-card-row-title">${m.display_name}</div></div>`,
+        );
+    return this._card(this.t("dashboard.cardTeam"), action, body);
+  }
+
+  /**
+   * The whole editing surface, unchanged, in a drawer. peart-engagement-detail reads the engagement
+   * id from the query string itself and loads on connect, exactly as it did when it was the page --
+   * this element only decides where it renders and when it is visible.
+   */
+  _renderSettingsDrawer() {
+    return html`
+      <dialog class="peart-drawer peart-drawer--wide" aria-labelledby="engagement-settings-title">
+        <header class="peart-drawer-head">
+          <h2 id="engagement-settings-title">${this.t("dashboard.settingsButton")}</h2>
+          <button
+            class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}
+            @click=${this._closeSettings}
+          >&times;</button>
+        </header>
+        <div class="peart-drawer-body">
+          ${this._settingsMounted ? html`<peart-engagement-detail></peart-engagement-detail>` : ""}
+        </div>
+      </dialog>
+    `;
+  }
+}
+customElements.define("peart-engagement-dashboard", PeartEngagementDashboard);

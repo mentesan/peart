@@ -2030,6 +2030,310 @@
   text-decoration: none;
 }
 
+/* Engagement dashboard (task ENGAGEMENT-DASH-1). Hero, KPI tiles and a card grid, all scoped: the
+ * names say what the pieces are (.peart-card, .peart-kpi, .peart-sevtile) so the screens that follow
+ * on the redesign trail can take them, and nothing here reaches a class another screen already
+ * depends on.
+ */
+.peart-hero {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-4) var(--space-6);
+  margin-bottom: var(--space-4);
+}
+
+.peart-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.peart-hero h2 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.01em;
+}
+
+.peart-hero-sub {
+  margin: var(--space-1) 0 var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-hero-chips {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: var(--font-size-xs);
+}
+
+.peart-hero-cta {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+/* An <a> wearing the button's clothes: a:visited (0,1,1) outranks .peart-button--primary (0,1,0),
+   so without stating the colour here a visited "Open cockpit" renders in the visited-link colour on
+   the brand fill, which is what made it read as disabled. */
+.peart-hero-cta .peart-button {
+  text-decoration: none;
+  color: var(--color-text);
+}
+
+.peart-hero-cta .peart-button--primary {
+  color: var(--color-text-on-brand);
+}
+
+/* Four numbers that answer "where is this engagement" at a glance. Auto-fit rather than a fixed four
+   columns: on a narrow window they wrap instead of squeezing a count into an ellipsis. */
+.peart-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.peart-kpi {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-3) var(--space-4);
+}
+
+.peart-kpi-label {
+  font-size: 0.65625rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-faint);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-kpi-value {
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  margin: var(--space-1) 0;
+}
+
+.peart-kpi-value small {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+  color: var(--color-text-muted);
+}
+
+.peart-kpi-sub {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* The determinate sibling of .peart-progress-indeterminate: a real fraction, so it gets a real
+   width -- set through the CSSOM by the component, never as an inline style attribute (CSP). */
+.peart-progress-track {
+  display: block;
+  height: 0.375rem;
+  border-radius: 0.1875rem;
+  background: var(--color-surface-sunk);
+  overflow: hidden;
+  margin: var(--space-2) 0 var(--space-1);
+}
+
+.peart-progress-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-brand);
+}
+
+.peart-card-grid {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.peart-card-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+@media (max-width: 64rem) {
+  .peart-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.peart-card {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.peart-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.peart-card-head h3 {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-card-head a,
+.peart-card-head .peart-button--link {
+  font-size: var(--font-size-xs);
+  color: var(--color-brand-text);
+  text-decoration: none;
+  margin: 0;
+  cursor: pointer;
+}
+
+.peart-card-head a:hover,
+.peart-card-head .peart-button--link:hover {
+  text-decoration: underline;
+}
+
+.peart-card-body {
+  padding: var(--space-3) var(--space-4);
+}
+
+.peart-card-empty {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-sm);
+}
+
+.peart-card-row:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.peart-card-row-title {
+  font-weight: var(--font-weight-medium);
+}
+
+.peart-card-row-meta {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peart-card-row-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peart-card-row-bar .peart-progress-track {
+  width: 8rem;
+  margin: 0;
+}
+
+.peart-card-row--step {
+  display: grid;
+  grid-template-columns: 1.75rem 1fr 6rem auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.peart-card-row--step .peart-progress-track {
+  margin: 0;
+}
+
+.peart-step-pos {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+}
+
+.peart-step-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Severity tiles: the count and the word, on the severity's own token colour. Never colour alone --
+   the number and the label are both there, which is also what makes the tile readable to someone who
+   cannot separate the five hues. */
+.peart-sevtiles {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--space-2);
+}
+
+.peart-sevtile {
+  border-radius: var(--radius);
+  padding: var(--space-2);
+  text-align: center;
+  color: var(--color-text-on-severity);
+}
+
+.peart-sevtile-count {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: 1.1;
+}
+
+.peart-sevtile-label {
+  font-size: 0.625rem;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.peart-sevtile--critical {
+  background: var(--color-severity-critical);
+}
+
+.peart-sevtile--high {
+  background: var(--color-severity-high);
+}
+
+.peart-sevtile--medium {
+  background: var(--color-severity-medium);
+}
+
+.peart-sevtile--low {
+  background: var(--color-severity-low);
+}
+
+.peart-sevtile--info {
+  background: var(--color-severity-info);
+}
+
+/* The settings drawer hosts the whole engagement editing surface, which is a dense two-column form:
+   wider than the base drawer, as a modifier, leaving .peart-drawer itself exactly as every other
+   screen inherits it. */
+.peart-drawer--wide {
+  width: min(56rem, 96vw);
+}
+
 /* Breadcrumb (task REPORTS-POLISH). REUSABLE, and the first instance of it: every engagement-scoped
  * screen shows the same trail -- client, engagement, this page -- so the classes are named for the
  * pattern and carry nothing about reports. A quiet line above the heading: it says where you are,

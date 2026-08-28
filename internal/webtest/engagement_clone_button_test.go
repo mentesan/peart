@@ -52,7 +52,7 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
-		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
+		OpenEngagementSettings(),
 		// _loadSession() (engagement-detail.js) is fire-and-forget, not awaited by
 		// connectedCallback -- the read links above render on the very first paint, independent of
 		// it, so polling for "Duplicate" to actually appear is what waits for _isAdmin's own async
@@ -68,8 +68,15 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 
 	var urlAfterClone string
 	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-engagement-detail .peart-button--secondary"))
 			.find((b) => b.textContent.trim() === "Duplicate").click()`, nil),
+		// Duplicate navigates the browser itself, to the clone's own page with edit=1. That page is
+		// the dashboard now (task ENGAGEMENT-DASH-1), so the editing surface has to be opened again
+		// on the other side -- and the wait for clonedFrom is what makes sure this reopens the
+		// drawer on the clone's page rather than on the source page it is still standing on.
+		WaitForLocationContaining("clonedFrom="),
+		OpenEngagementSettings(),
 		// a[href*="findings.html"] also exists on the source page (the summary view we are still on
 		// right after the click), so waiting on it resolves pre-navigation and Location below can read
 		// the old URL. input[name="title"] only exists once the clone's own edit=1 page has navigated

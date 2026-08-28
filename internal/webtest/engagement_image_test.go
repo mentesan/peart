@@ -38,12 +38,14 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
 		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		OpenEngagementSettings(),
 		chromedp.WaitReady(`peart-engagement-detail #engagement-cover-image-upload`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
 	}
 
 	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
 		chromedp.SetUploadFiles(`peart-engagement-detail #engagement-cover-image-upload`, []string{coverFile}, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail img.installation-settings-preview`, chromedp.ByQuery),
 	); err != nil {
@@ -51,6 +53,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 	}
 
 	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
 		chromedp.WaitReady(`peart-engagement-detail #engagement-header-image-upload`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`peart-engagement-detail #engagement-header-image-upload`, []string{headerFile}, chromedp.ByQuery),
 		chromedp.Poll(
@@ -62,6 +65,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 
 	var position string
 	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
 		selectOptionByText(`peart-engagement-detail #engagement-header-image-position`, "Right"),
 		chromedp.Poll(`document.querySelector("peart-engagement-detail #engagement-header-image-position").value === "right"`, nil),
 		chromedp.Value(`peart-engagement-detail #engagement-header-image-position`, &position, chromedp.ByQuery),
@@ -74,6 +78,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		chromedp.Reload(),
+		OpenEngagementSettings(),
 		chromedp.WaitVisible(`peart-engagement-detail`, chromedp.ByQuery),
 		chromedp.Poll(
 			`document.querySelectorAll("peart-engagement-detail img.installation-settings-preview").length === 2`, nil,
@@ -87,6 +92,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 	// select's own empty-value branch actually sends an explicit null, not merely "left" by
 	// omission.
 	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
 		selectOptionByText(`peart-engagement-detail #engagement-header-image-position`, "Inherit from installation"),
 		chromedp.Poll(`document.querySelector("peart-engagement-detail #engagement-header-image-position").value === ""`, nil),
 	); err != nil {

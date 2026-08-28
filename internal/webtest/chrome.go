@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,4 +132,59 @@ func browserCanReadTemp() bool {
 		return false
 	}
 	return strings.Contains(body, browserProbeContent)
+}
+
+// OpenEngagementSettings opens the engagement dashboard's own Settings drawer, which is where the
+// engagement editing surface lives since task ENGAGEMENT-DASH-1: peart-engagement-detail did not
+// change, but it is now rendered inside a <dialog> that starts closed, so a test that drives editing
+// has to open it the way a person would.
+//
+// Idempotent, and that is not a nicety: a flow that saves, navigates and comes back needs it again,
+// while one that simply continues editing does not, and showModal() on an already-open dialog throws.
+// So it clicks the hero's own Settings button only when the drawer is closed.
+func OpenEngagementSettings() chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		return chromedp.Run(ctx,
+			chromedp.WaitVisible(`peart-engagement-dashboard .peart-hero-cta button`, chromedp.ByQuery),
+			chromedp.Evaluate(`(() => {
+				const drawer = document.querySelector("peart-engagement-dashboard dialog.peart-drawer");
+				if (drawer && !drawer.open) {
+					document.querySelector("peart-engagement-dashboard .peart-hero-cta button").click();
+				}
+				return true;
+			})()`, nil),
+			// Waits for the editing surface's own heading, not merely for its element: it is mounted
+			// when the drawer opens and starts loading only then (peart-engagement-dashboard mounts
+			// it lazily), so the element exists a beat before it has rendered anything to click. A
+			// caller that clicked in that window hit a button the next render replaced.
+			chromedp.WaitVisible(`.peart-drawer[open] peart-engagement-detail h2`, chromedp.ByQuery),
+			// And for its action row: the surface re-renders as its own secondary loads resolve
+			// (installation defaults, clone candidates), so a caller that clicked between the
+			// heading appearing and the buttons settling clicked into a render that was replaced.
+			chromedp.WaitVisible(`.peart-drawer[open] peart-engagement-detail .peart-form-heading-row button,
+				.peart-drawer[open] peart-engagement-detail button`, chromedp.ByQuery),
+		)
+	})
+}
+
+// WaitForLocationContaining waits until the page's own URL contains want, ignoring the errors a
+// navigation in flight produces: an app that navigates itself (the engagement duplicate flow) tears
+// the execution context down under any JS-based poll, so this asks from the Go side and retries
+// rather than treating "inspected target navigated" as a failure.
+func WaitForLocationContaining(want string) chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			var current string
+			if err := chromedp.Location(&current).Do(ctx); err == nil && strings.Contains(current, want) {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		return fmt.Errorf("webtest: url never came to contain %q", want)
+	})
 }

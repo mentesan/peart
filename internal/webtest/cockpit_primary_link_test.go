@@ -33,6 +33,7 @@ func TestEngagementDetailLinksToCockpitOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		OpenEngagementSettings(),
 		chromedp.WaitVisible(linkSelector, chromedp.ByQuery),
 		chromedp.Text(linkSelector, &linkText, chromedp.ByQuery),
 		chromedp.Click(linkSelector, chromedp.ByQuery),

@@ -46,6 +46,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	const newScope = "app.example.com e api.example.com"
 	if err := chromedp.Run(ctx,
 		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		OpenEngagementSettings(),
 		chromedp.WaitVisible(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.Click(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
@@ -61,6 +62,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 
 	var pageText string
 	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
 		chromedp.Text(`peart-engagement-detail`, &pageText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read summary): %v", err)
@@ -80,6 +82,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	}
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(url),
+		OpenEngagementSettings(),
 		chromedp.WaitReady(`peart-engagement-detail h2`, chromedp.ByQuery),
 		chromedp.Poll(headingContainsTextExpr(newTitle), nil),
 		chromedp.Text(`peart-engagement-detail`, &pageText, chromedp.ByQuery),
@@ -129,6 +132,7 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 	var optionsText string
 	if err := chromedp.Run(ctx,
 		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		OpenEngagementSettings(),
 		chromedp.WaitVisible(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.Click(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.WaitVisible(selector, chromedp.ByQuery),
@@ -144,6 +148,7 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		selectOptionByText(selector, "Português (Brasil)"),
+		OpenEngagementSettings(),
 		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitReady(`peart-engagement-detail h2`, chromedp.ByQuery),
 	); err != nil {
@@ -195,6 +200,7 @@ func TestEngagementDetailAssetsTableFollowsHeadingDirectly(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		OpenEngagementSettings(),
 		chromedp.WaitVisible(`peart-engagement-detail table.peart-table`, chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const table = document.querySelector("peart-engagement-detail table.peart-table");
@@ -237,6 +243,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
 		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		OpenEngagementSettings(),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="name"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
@@ -244,6 +251,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 
 	const assetName = "app.example.com"
 	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
 		setInputValue(`peart-engagement-detail input[name="name"]`, assetName),
 		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
 		chromedp.Poll(elementContainsTextExpr("peart-engagement-detail", assetName), nil),
@@ -253,6 +261,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 
 	const editedAssetName = "app2.example.com"
 	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
 		chromedp.Click(`peart-engagement-detail tbody button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail tbody input[name="name"]`, chromedp.ByQuery),
 		setInputValue(`peart-engagement-detail tbody input[name="name"]`, editedAssetName),
@@ -264,6 +273,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 
 	var tableHTML string
 	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
 		chromedp.OuterHTML(`peart-engagement-detail`, &tableHTML, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read table): %v", err)
@@ -277,6 +287,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	// to wire up CDP's own Page.handleJavaScriptDialog for a single, simple yes/no prompt.
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		OpenEngagementSettings(),
 		chromedp.Click(`peart-engagement-detail tbody tr:first-child button:nth-of-type(2)`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.peart-list-state--empty, .peart-list-state[state="empty"]`, chromedp.ByQuery),
 	); err != nil {
