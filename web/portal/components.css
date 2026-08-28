@@ -53,7 +53,7 @@
 /* Login (task 8.14 step 1). */
 
 /* Task PORTAL-LOGIN-EMPTY's own two-column login layout, mirroring the internal surface's own
- * .peart-login-layout (web/components.css) proportions and its 48rem collapse breakpoint exactly --
+ * .peart-login-split (web/components.css) proportions and its collapse breakpoint exactly --
  * not this file's own general 40rem phone breakpoint (below) -- so the two surfaces' login screens
  * feel like the same product, not two different ones that happen to share a stylesheet. The brand
  * side is the wordmark alone, centered, not an illustration: there is no client-facing artwork to

@@ -17,18 +17,16 @@
 </head>
 <body>
 <peart-skip-link></peart-skip-link>
-<header class="app-header">
-<h1><img src="/assets/peart-wordmark-white.png" alt="PEART"></h1>
-</header>
-<main id="main-content" tabindex="-1" class="app-content peart-login-layout">
-<div class="peart-login-art" aria-hidden="true">
-<img src="/assets/peart-login-illustration.png" alt="">
-</div>
-<div class="peart-login-form-col">
+<div class="peart-login-split">
+<peart-login-brand class="peart-login-brand"></peart-login-brand>
+<main id="main-content" tabindex="-1" class="peart-login-form-col">
+<peart-theme-toggle></peart-theme-toggle>
 <peart-login-form></peart-login-form>
-</div>
 </main>
+</div>
 <script type="module" src="/js/components/skip-link.js"></script>
+<script type="module" src="/js/components/login-brand.js"></script>
+<script type="module" src="/js/components/theme-toggle.js"></script>
 <script type="module" src="/js/components/login-form.js"></script>
 </body>
 </html>

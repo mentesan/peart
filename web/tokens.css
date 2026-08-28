@@ -48,6 +48,19 @@
   --color-surface: #f8fafc;
   --color-surface-raised: #ffffff;
   --color-border: #e2e8f0;
+  /* --color-border-strong is --color-border's own darker sibling, for a control the caller types
+     into: an input has to read as an editable box before it is focused, which the hairline that
+     separates two blocks of a card is deliberately too quiet to do (task REDESIGN-LOGIN, the first
+     screen of the redesign trail; it and the two tokens below come from that trail's own palette). */
+  --color-border-strong: #cbd5e1;
+  /* --color-surface-sunk is a recess in a surface, not a raise out of it: the fill of a chip or
+     pill that sits on --color-surface-raised and has to read as part of it, one step back. */
+  --color-surface-sunk: #eef2f7;
+  /* --color-text-faint is one step quieter than --color-text-muted, for an ornament that must not
+     compete with the text beside it -- the icon inside an input, not a label. Not
+     --color-disabled-text, which happens to share this value in light: that one says "you cannot
+     use this", and the two must be free to move apart. */
+  --color-text-faint: #94a3b8;
 
   --color-text: #0f172a;
   --color-text-muted: #64748b;
@@ -99,6 +112,10 @@
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
+  /* 700 is vendored (web/fonts, the eight @font-face rules in shell.css) and was simply never named
+     here, since nothing asked for it before the redesign trail's own display type: a wordmark and a
+     panel heading want the weight the typeface actually ships, not semibold synthesised heavier. */
+  --font-weight-bold: 700;
 
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.875rem;
@@ -157,6 +174,9 @@
     --color-surface: #1e293b;
     --color-surface-raised: #273449;
     --color-border: #334155;
+    --color-border-strong: #3a475f;
+    --color-surface-sunk: #0e1626;
+    --color-text-faint: #6b7a92;
 
     --color-text: #e2e8f0;
     --color-text-muted: #94a3b8;
@@ -188,6 +208,9 @@
   --color-surface: #1e293b;
   --color-surface-raised: #273449;
   --color-border: #334155;
+  --color-border-strong: #3a475f;
+  --color-surface-sunk: #0e1626;
+  --color-text-faint: #6b7a92;
 
   --color-text: #e2e8f0;
   --color-text-muted: #94a3b8;
@@ -210,4 +233,38 @@
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
   --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.55);
+}
+
+/* Brand panel (task REDESIGN-LOGIN, web/login.html's own left column).
+ *
+ * Every value below is deliberately outside the light/dark blocks above and is never redefined by
+ * either: the panel is charcoal in both themes, the way a product's own brand surface stays itself
+ * whichever theme the reader chose. That is also why the charcoal here is its own token instead of
+ * --color-chrome, which the dark theme lifts to #1e293b so the app header separates from a dark
+ * page: this panel has no page behind it to separate from, and lifting it would wash out the whole
+ * composition the panel exists to carry.
+ *
+ * --color-brand-red-lifted is the brand red, lifted for legibility on that charcoal. It is not a
+ * severity colour and must never be read as one: nothing here reports a finding. It is also not the
+ * red the wordmark uses on a light background, which is darker because it does not have to survive
+ * a dark surface.
+ */
+:root {
+  --color-brand-panel: #0f172a;
+  --color-brand-panel-text: #e7ecf4;
+  --color-brand-panel-muted: #9fb0c4;
+  --color-brand-panel-faint: #64748b;
+  --color-brand-panel-hairline: rgb(255 255 255 / 0.10);
+  --color-brand-panel-mark-hairline: rgb(255 255 255 / 0.16);
+  --color-brand-panel-glow: rgb(63 185 196 / 0.10);
+  --color-brand-red-lifted: #e0524f;
+
+  /* The terminal is an ornament (aria-hidden) and its own little scene: a near-black window on the
+     panel's charcoal, with the three colours a real session would print in. */
+  --color-terminal-bg: #0a0f1a;
+  --color-terminal-text: #cbd5e1;
+  --color-terminal-dim: #8595a6;
+  --color-terminal-dot: #33415a;
+  --color-terminal-accent: #3fb9c4;
+  --color-terminal-ok: #4fae64;
 }

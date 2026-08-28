@@ -1832,38 +1832,397 @@
   }
 }
 
-/* Task UI-03's own two-column login layout, internal surface only (web/login.html). The illustration
- * is decorative (aria-hidden, alt=""), so hiding it below 48rem loses nothing a screen reader would
- * have announced; it only ever competes with the form for width on a phone-sized viewport, which is
- * the one place the form has to stay primary.
+/* Login (task REDESIGN-LOGIN, replacing task UI-03's own illustration layout). Two full-height
+ * columns: the brand panel and the form. The panel carries the product's own voice and is the first
+ * thing anyone sees of PEART; the form is what they came to use, so it is the column that survives
+ * when there is no room for both.
+ *
+ * Below 53.75rem (860px) the panel is hidden outright rather than stacked above the form: it is
+ * introduction, not instruction, and on a phone it would push the one thing that matters below the
+ * fold. Its own heading and paragraph are real content, so they are hidden with display:none, which
+ * takes them out of the accessibility tree too -- a screen reader on a narrow viewport gets the same
+ * page a sighted reader does, not a copy of text nobody can see.
  */
-.peart-login-layout {
+.peart-login-split {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-8);
-  align-items: center;
-  max-width: 64rem;
-  margin: 0 auto;
+  grid-template-columns: minmax(0, 44%) 1fr;
+  min-height: 100vh;
+
+  /* The redesign palette, scoped to the one screen the trail has reached so far. These are the same
+     roles tokens.css already defines, at the values the mockup paints them: a page that is a shade
+     off white rather than white, and, in dark, a deeper page with its input surfaces sitting quietly
+     on top instead of a step lighter than everything around them. Scoped rather than global because
+     changing --color-bg in tokens.css repaints every other screen in the product, which is the next
+     screens' own tickets to do deliberately, not this one's to do as a side effect. When the trail
+     reaches them these three blocks move up into tokens.css and this override disappears. */
+  --color-bg: #f4f6f9;
+  --color-surface-raised: #ffffff;
 }
 
-.peart-login-art {
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .peart-login-split {
+    --color-bg: #0b1120;
+    --color-surface-raised: #131b2c;
+    --color-border: #29344a;
+  }
+}
+
+:root[data-theme="dark"] .peart-login-split {
+  --color-bg: #0b1120;
+  --color-surface-raised: #131b2c;
+  --color-border: #29344a;
+}
+
+.peart-login-brand {
+  background: var(--color-brand-panel);
+  color: var(--color-brand-panel-text);
   display: flex;
+  flex-direction: column;
+  padding: 2.5rem 2.875rem;
+  position: relative;
+  overflow: hidden;
+}
+
+/* The teal wash bleeding out of the top-left corner. Decorative, behind everything, and never in
+ * the way of a pointer: the panel's own children raise themselves above it with z-index instead of
+ * it being painted first, since ::after is the only layer that can cover the whole padded box. */
+.peart-login-brand::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 80% at 15% 0%, var(--color-brand-panel-glow), transparent 60%);
+  pointer-events: none;
+}
+
+.peart-login-logo {
+  display: flex;
+  align-items: center;
+  gap: 0.6875rem;
+  position: relative;
+  z-index: 1;
+}
+
+.peart-login-mark {
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 0.5rem;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1px var(--color-brand-panel-mark-hairline);
+}
+
+/* The prompt is one grid item, not two: a bare text node and the <b> beside it would each become
+   their own anonymous item and stack in two rows, which is exactly how ">" and "_" ended up on
+   separate lines the first time this was built. */
+.peart-login-mark > span {
+  font-family: var(--font-mono);
+  font-weight: var(--font-weight-bold);
+  font-size: 1.0625rem;
+  line-height: 1;
+  color: var(--color-text-on-chrome);
+  white-space: nowrap;
+}
+
+.peart-login-mark b,
+.peart-login-wordmark b {
+  color: var(--color-brand-red-lifted);
+  font-weight: inherit;
+}
+
+.peart-login-wordmark {
+  font-weight: var(--font-weight-bold);
+  letter-spacing: 0.04em;
+  font-size: 1.1875rem;
+}
+
+.peart-login-brand-mid {
+  margin-top: auto;
+  margin-bottom: auto;
+  position: relative;
+  z-index: 1;
+}
+
+.peart-login-brand-mid h2 {
+  font-size: 1.625rem;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.015em;
+  line-height: var(--line-height-tight);
+  margin: 0 0 0.75rem;
+  max-width: 16ch;
+  text-wrap: balance;
+}
+
+.peart-login-brand-mid p {
+  color: var(--color-brand-panel-muted);
+  font-size: var(--font-size-sm);
+  max-width: 42ch;
+  margin: 0 0 1.625rem;
+}
+
+.peart-login-terminal {
+  background: var(--color-terminal-bg);
+  border: 1px solid var(--color-brand-panel-hairline);
+  border-radius: 0.625rem;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  overflow: hidden;
+  max-width: 22.5rem;
+  box-shadow: var(--shadow-lg);
+}
+
+.peart-login-terminal-bar {
+  display: flex;
+  gap: 0.375rem;
+  padding: 0.5625rem 0.75rem;
+  border-bottom: 1px solid var(--color-brand-panel-hairline);
+}
+
+.peart-login-terminal-bar i {
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border-radius: 50%;
+  background: var(--color-terminal-dot);
+}
+
+.peart-login-terminal-body {
+  padding: 0.75rem 0.875rem;
+  color: var(--color-terminal-text);
+  line-height: 1.7;
+}
+
+.peart-login-terminal-prompt {
+  color: var(--color-brand-red-lifted);
+}
+
+.peart-login-terminal-arg {
+  color: var(--color-terminal-ok);
+}
+
+.peart-login-terminal-note {
+  color: var(--color-terminal-dim);
+}
+
+.peart-login-cursor {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.9375rem;
+  background: var(--color-terminal-accent);
+  vertical-align: -2px;
+  margin-left: 2px;
+  animation: peart-login-blink 1.1s step-end infinite;
+}
+
+@keyframes peart-login-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.peart-login-brand-foot {
+  position: relative;
+  z-index: 1;
+  color: var(--color-brand-panel-faint);
+  font-size: 0.71875rem;
+  font-family: var(--font-mono);
+}
+
+.peart-login-form-col {
+  display: flex;
+  align-items: center;
   justify-content: center;
+  padding: 2.5rem var(--space-6);
+  position: relative;
+  background: var(--color-bg);
 }
 
-.peart-login-art img {
-  max-width: 100%;
-  height: auto;
+/* The custom elements themselves are this column's flex items, so they are what has to carry the
+ * layout: a width set on the card inside <peart-login-form> would resolve against a host that had
+ * already shrunk to fit its own text. */
+.peart-login-form-col peart-login-form {
+  width: 100%;
+  max-width: 22.5rem;
+}
+
+/* The theme control sits in the form column's own corner rather than in a header, because this page
+ * has no header: the brand panel is the masthead. Positioning the host, not the button, keeps it
+ * out of the column's flex flow entirely -- in flow it is a second item, and the form centres
+ * against the space left over rather than against the column. */
+.peart-login-form-col peart-theme-toggle {
+  position: absolute;
+  top: 1.25rem;
+  right: 1.375rem;
+}
+
+.peart-theme-toggle {
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  border-radius: var(--radius-pill);
+  font: inherit;
+  font-size: 0.78125rem;
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+}
+
+.peart-theme-toggle:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand-text);
+}
+
+/* .peart-setup-card is kept on the login card, not replaced: it is the handle every browser test in
+ * this repository already reaches for to submit a sign-in. What changes is only how it paints --
+ * the mockup's form is not a card at all, it is the column's own content -- so this modifier undoes
+ * the card and the first-administrator setup screen, which shares the base class, keeps its own. */
+.peart-setup-card.peart-login-card {
+  width: 100%;
+  max-width: 22.5rem;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  gap: 0;
+}
+
+.peart-login-card h2 {
+  font-size: 1.375rem;
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.01em;
+  margin: 0 0 var(--space-1);
+}
+
+.peart-login-lead {
+  color: var(--color-text-muted);
+  font-size: 0.84375rem;
+  margin: 0 0 var(--space-6);
+}
+
+.peart-login-card .peart-field {
+  margin-bottom: 0.9375rem;
+}
+
+.peart-login-card .peart-field label {
   display: block;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-muted);
+  margin-bottom: var(--space-2);
 }
 
-@media (max-width: 48rem) {
-  .peart-login-layout {
+/* The bordered box is the wrapper, not the input: the icon and the show/hide control live inside
+ * the same frame as the text, and the frame is what takes the focus ring, so tabbing to the field
+ * outlines the whole control the way a single input would. */
+.peart-login-inbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-raised);
+  border-radius: 0.5625rem;
+  padding: 0 var(--space-3);
+}
+
+.peart-login-inbox:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: 1px;
+  border-color: var(--color-brand);
+}
+
+.peart-login-inbox input {
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  width: 100%;
+  padding: 0.6875rem 0;
+  outline: none;
+}
+
+.peart-login-inbox-icon {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-sm);
+  line-height: 1;
+}
+
+.peart-login-show {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--color-brand-text);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.peart-login-card .peart-button--primary {
+  width: 100%;
+  border-radius: 0.5625rem;
+  padding: var(--space-3);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  margin-top: var(--space-1);
+}
+
+/* The recovery link under the code field: a quiet aside, aligned with the field it belongs to, not
+ * a second button competing with Confirm. It is a <button> because it switches which field the form
+ * shows rather than navigating anywhere, so it inherits a button's own centred, full-width text
+ * until told otherwise. */
+.peart-login-card .peart-button--link {
+  display: inline-block;
+  margin: var(--space-2) 0 0;
+  font-size: var(--font-size-xs);
+  text-align: left;
+  text-decoration: none;
+}
+
+.peart-login-card .peart-button--link:hover {
+  text-decoration: underline;
+}
+
+/* Informative, not a control: it says what the next step will be, which for every active internal
+ * account is the verification code (TOTP is mandatory, store.InternalCredential's own rule). */
+.peart-login-mfa {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-content: center;
+  margin-top: 1.125rem;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peart-login-mfa-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-sunk);
+  border-radius: var(--radius-pill);
+  padding: var(--space-1) 0.6875rem;
+}
+
+.peart-login-mfa-dot {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: var(--color-severity-low);
+}
+
+@media (max-width: 53.75rem) {
+  .peart-login-split {
     grid-template-columns: 1fr;
   }
 
-  .peart-login-art {
+  .peart-login-brand {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peart-login-cursor {
+    animation: none;
   }
 }
 

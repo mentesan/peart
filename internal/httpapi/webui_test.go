@@ -139,6 +139,11 @@ func TestWordmarkServedWithCorrectContentType(t *testing.T) {
 // header must show the white wordmark image, alt="PEART" for the accessible name the <h1> used to
 // carry as plain text, the same "cannot silently drift" spirit TestEveryShellPageLinksFavicon
 // already gives the favicon <link> tags.
+//
+// login.html is the one exemption, and it is checked rather than skipped: task REDESIGN-LOGIN gave
+// that page no header at all, because its own brand panel is the masthead -- so what has to hold
+// there is that the wordmark is still present, set as type in the panel, not that a header nobody
+// removed by accident still exists.
 func TestEveryShellPageHeaderShowsWordmark(t *testing.T) {
 	const wantImg = `<img src="/assets/peart-wordmark-white.png" alt="PEART">`
 	for _, name := range shellPages {
@@ -147,6 +152,15 @@ func TestEveryShellPageHeaderShowsWordmark(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read %s: %v", name, err)
 			}
+			if name == "login.html" {
+				if strings.Contains(string(raw), wantImg) {
+					t.Errorf("login.html carries the header wordmark again; its wordmark belongs to the brand panel")
+				}
+				if !strings.Contains(string(raw), "<peart-login-brand") {
+					t.Error("login.html has neither the header wordmark nor the brand panel that replaced it")
+				}
+				return
+			}
 			if !strings.Contains(string(raw), wantImg) {
 				t.Errorf("%s does not contain %s", name, wantImg)
 			}
@@ -154,10 +168,12 @@ func TestEveryShellPageHeaderShowsWordmark(t *testing.T) {
 	}
 }
 
-// TestLoginIllustrationServedWithCorrectContentType is task UI-03's own required proof: the login
-// illustration web.FS embeds under assets/ (copied from brand/web/illustration/) answers 200 with
-// Content-Type image/png.
-func TestLoginIllustrationServedWithCorrectContentType(t *testing.T) {
+// TestRetiredLoginIllustrationIsGone replaces task UI-03's own pair of illustration guards. The
+// login illustration was login.html's left column until task REDESIGN-LOGIN replaced that column
+// with the brand panel, so the file is no longer embedded and no page may reference it: an <img>
+// pointing at an asset that is not there is a broken image on the first screen anyone sees, and a
+// 480 KB PNG nothing renders is dead weight inside every binary this repository ships.
+func TestRetiredLoginIllustrationIsGone(t *testing.T) {
 	srv := newWebUITestServer(t)
 
 	resp, err := http.Get(srv.URL + "/assets/peart-login-illustration.png")
@@ -165,36 +181,18 @@ func TestLoginIllustrationServedWithCorrectContentType(t *testing.T) {
 		t.Fatalf("GET /assets/peart-login-illustration.png: %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404: the retired illustration is still embedded", resp.StatusCode)
 	}
-	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "image/png") {
-		t.Errorf("Content-Type = %q, want prefix %q", ct, "image/png")
-	}
-}
 
-// TestOnlyLoginPageHasIllustration is task UI-03's own scope guard: the illustration is login.html's
-// alone, decorative (alt=""), never the wordmark's stand-in on any other page -- iterating shellPages
-// keeps this from silently drifting the way TestEveryShellPageHeaderShowsWordmark already guards the
-// wordmark itself.
-func TestOnlyLoginPageHasIllustration(t *testing.T) {
-	const wantImg = `<img src="/assets/peart-login-illustration.png" alt="">`
 	for _, name := range shellPages {
 		t.Run(name, func(t *testing.T) {
 			raw, err := web.FS.ReadFile(name)
 			if err != nil {
 				t.Fatalf("read %s: %v", name, err)
 			}
-			html := string(raw)
-			switch name {
-			case "login.html":
-				if !strings.Contains(html, wantImg) {
-					t.Errorf("login.html does not contain %s", wantImg)
-				}
-			default:
-				if strings.Contains(html, "peart-login-illustration.png") {
-					t.Errorf("%s references the login illustration, want it login.html-only", name)
-				}
+			if strings.Contains(string(raw), "peart-login-illustration.png") {
+				t.Errorf("%s references the retired login illustration", name)
 			}
 		})
 	}

@@ -463,11 +463,20 @@
   "listState.loading": "Carregando...",
   "listState.retry": "Tentar novamente",
 
+  "login.brandFooter": "PEART v1.0 · AGPL-3.0 · conteúdo CC-BY-SA-4.0",
+  "login.brandHeading": "Execução e relatório de pentest, num lugar só.",
+  "login.brandLead": "Metodologia guiada, cobertura por técnica e achados que já nascem do teste. Do reconhecimento ao relatório entregue.",
   "login.heading": "Entrar",
+  "login.hidePassword": "ocultar",
+  "login.lead": "Acesse o console de operação do PEART.",
+  "login.mfaNext": "próximo: código de verificação",
+  "login.mfaProtected": "Protegido por MFA",
   "login.recoveryCodeHint": "Digite um dos códigos de recuperação de uso único salvos ao configurar a autenticação em duas etapas. Cada código funciona só uma vez.",
   "login.recoveryCodeLabel": "Código de recuperação",
+  "login.showPassword": "mostrar",
   "login.totpCodeLabel": "Código do aplicativo autenticador",
   "login.totpHeading": "Código de verificação",
+  "login.totpLead": "Digite o código do seu aplicativo autenticador para concluir a entrada.",
   "login.useAuthenticatorCodeLink": "Usar o código do aplicativo autenticador",
   "login.useRecoveryCodeLink": "Perdi o acesso ao autenticador? Usar código de recuperação",
 
@@ -639,6 +648,8 @@
   "testType.blackBox": "Caixa preta",
   "testType.grayBox": "Caixa cinza",
   "testType.whiteBox": "Caixa branca",
+
+  "theme.label": "Tema",
 
   "userList.avatarRemoveButton": "Remover avatar",
   "userList.avatarUploadButton": "Enviar avatar",

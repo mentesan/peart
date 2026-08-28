@@ -29,6 +29,7 @@ export class PeartLoginForm extends BaseElement {
     _recoveryCode: { state: true },
     _busy: { state: true },
     _error: { state: true },
+    _passwordVisible: { state: true },
   };
 
   constructor() {
@@ -43,6 +44,7 @@ export class PeartLoginForm extends BaseElement {
     this._recoveryCode = "";
     this._busy = false;
     this._error = "";
+    this._passwordVisible = false;
   }
 
   /** @param {SubmitEvent} event */
@@ -98,7 +100,7 @@ export class PeartLoginForm extends BaseElement {
 
   render() {
     return html`
-      <div class="peart-setup-card">
+      <div class="peart-setup-card peart-login-card">
         ${this.formError(this._error)}
         ${this._step === "credentials" ? this._renderCredentialsStep() : this._renderTotpStep()}
       </div>
@@ -130,36 +132,64 @@ export class PeartLoginForm extends BaseElement {
     /** @type {HTMLInputElement | null} */ (this.querySelector(`#${id}`))?.focus();
   }
 
+  /**
+   * Task REDESIGN-LOGIN: the reveal is entirely client-side -- it retypes nothing, sends nothing and
+   * remembers nothing, it only asks the browser to render the field the caller is already looking
+   * at. It exists because a long password typed blind into a screen that answers wrong credentials
+   * with one deliberately uninformative message is a bad place to have a typo.
+   */
+  _togglePasswordVisible() {
+    this._passwordVisible = !this._passwordVisible;
+  }
+
   _renderCredentialsStep() {
     return html`
       <h2>${this.t("login.heading")}</h2>
+      <p class="peart-login-lead">${this.t("login.lead")}</p>
       <form @submit=${this._submitCredentials}>
         <div class="peart-field">
           <label for="login-email">${this.t("common.email")}</label>
-          <input
-            id="login-email" name="email" type="email" required autocomplete="username"
-            .value=${this._email}
-            @input=${(/** @type {InputEvent} */ e) => { this._email = /** @type {HTMLInputElement} */ (e.target).value; }}
-          >
+          <div class="peart-login-inbox">
+            <span class="peart-login-inbox-icon" aria-hidden="true">✉</span>
+            <input
+              id="login-email" name="email" type="email" required autocomplete="username"
+              .value=${this._email}
+              @input=${(/** @type {InputEvent} */ e) => { this._email = /** @type {HTMLInputElement} */ (e.target).value; }}
+            >
+          </div>
         </div>
         <div class="peart-field">
           <label for="login-password">${this.t("common.password")}</label>
-          <input
-            id="login-password" name="password" type="password" required autocomplete="current-password"
-            .value=${this._password}
-            @input=${(/** @type {InputEvent} */ e) => { this._password = /** @type {HTMLInputElement} */ (e.target).value; }}
-          >
+          <div class="peart-login-inbox">
+            <span class="peart-login-inbox-icon" aria-hidden="true">🔒</span>
+            <input
+              id="login-password" name="password" required autocomplete="current-password"
+              type=${this._passwordVisible ? "text" : "password"}
+              .value=${this._password}
+              @input=${(/** @type {InputEvent} */ e) => { this._password = /** @type {HTMLInputElement} */ (e.target).value; }}
+            >
+            <button class="peart-login-show" type="button" @click=${this._togglePasswordVisible}>
+              ${this.t(this._passwordVisible ? "login.hidePassword" : "login.showPassword")}
+            </button>
+          </div>
         </div>
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._busy}>
           ${this.t("common.signIn")}
         </button>
       </form>
+      <p class="peart-login-mfa">
+        <span class="peart-login-mfa-pill">
+          <span class="peart-login-mfa-dot" aria-hidden="true"></span> ${this.t("login.mfaProtected")}
+        </span>
+        <span>${this.t("login.mfaNext")}</span>
+      </p>
     `;
   }
 
   _renderTotpStep() {
     return html`
       <h2>${this.t("login.totpHeading")}</h2>
+      <p class="peart-login-lead">${this.t("login.totpLead")}</p>
       <form @submit=${this._submitTotp}>
         ${this._useRecovery ? this._renderRecoveryCodeField() : this._renderTotpCodeField()}
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._busy}>
@@ -173,11 +203,14 @@ export class PeartLoginForm extends BaseElement {
     return html`
       <div class="peart-field">
         <label for="login-code">${this.t("login.totpCodeLabel")}</label>
-        <input
-          id="login-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required
-          .value=${this._code}
-          @input=${(/** @type {InputEvent} */ e) => { this._code = /** @type {HTMLInputElement} */ (e.target).value; }}
-        >
+        <div class="peart-login-inbox">
+          <span class="peart-login-inbox-icon" aria-hidden="true">🔑</span>
+          <input
+            id="login-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" required
+            .value=${this._code}
+            @input=${(/** @type {InputEvent} */ e) => { this._code = /** @type {HTMLInputElement} */ (e.target).value; }}
+          >
+        </div>
         <button type="button" class="peart-button--link" @click=${this._toggleRecovery}>
           ${this.t("login.useRecoveryCodeLink")}
         </button>
@@ -196,13 +229,16 @@ export class PeartLoginForm extends BaseElement {
           ${this.t("login.recoveryCodeLabel")}
           <span class="peart-field-hint-icon" title=${this.t("login.recoveryCodeHint")}>?</span>
         </label>
-        <input
-          id="login-recovery-code" name="recovery_code" type="text" required
-          .value=${this._recoveryCode}
-          @input=${(/** @type {InputEvent} */ e) => {
-            this._recoveryCode = /** @type {HTMLInputElement} */ (e.target).value;
-          }}
-        >
+        <div class="peart-login-inbox">
+          <span class="peart-login-inbox-icon" aria-hidden="true">🔑</span>
+          <input
+            id="login-recovery-code" name="recovery_code" type="text" required
+            .value=${this._recoveryCode}
+            @input=${(/** @type {InputEvent} */ e) => {
+              this._recoveryCode = /** @type {HTMLInputElement} */ (e.target).value;
+            }}
+          >
+        </div>
         <button type="button" class="peart-button--link" @click=${this._toggleRecovery}>
           ${this.t("login.useAuthenticatorCodeLink")}
         </button>

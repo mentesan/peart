@@ -463,11 +463,20 @@
   "listState.loading": "Loading...",
   "listState.retry": "Try again",
 
+  "login.brandFooter": "PEART v1.0 · AGPL-3.0 · content CC-BY-SA-4.0",
+  "login.brandHeading": "Pentest execution and reporting, in one place.",
+  "login.brandLead": "Guided methodology, coverage by technique and findings born out of the test itself. From reconnaissance to the delivered report.",
   "login.heading": "Sign in",
+  "login.hidePassword": "hide",
+  "login.lead": "Sign in to the PEART operations console.",
+  "login.mfaNext": "next: verification code",
+  "login.mfaProtected": "Protected by MFA",
   "login.recoveryCodeHint": "Enter one of the one-time recovery codes you saved when you set up two-factor authentication. Each code works only once.",
   "login.recoveryCodeLabel": "Recovery code",
+  "login.showPassword": "show",
   "login.totpCodeLabel": "Authenticator app code",
   "login.totpHeading": "Verification code",
+  "login.totpLead": "Enter the code from your authenticator app to finish signing in.",
   "login.useAuthenticatorCodeLink": "Use the authenticator app code instead",
   "login.useRecoveryCodeLink": "Lost access to your authenticator app? Use a recovery code",
 
@@ -639,6 +648,8 @@
   "testType.blackBox": "Black box",
   "testType.grayBox": "Gray box",
   "testType.whiteBox": "White box",
+
+  "theme.label": "Theme",
 
   "userList.avatarRemoveButton": "Remove avatar",
   "userList.avatarUploadButton": "Upload avatar",
