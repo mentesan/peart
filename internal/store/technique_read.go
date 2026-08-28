@@ -185,12 +185,32 @@ type techniqueLocaleContent struct {
 // rather than ErrNotFound when it does not exist: GetTechnique's own fallback needs to distinguish
 // "not there, try the fallback" from a real error, which a wrapped ErrNotFound would not let it do
 // without a fragile errors.Is check against a value this function would have to invent.
+//
+// The locale comparison is COLLATE NOCASE because a BCP 47 tag is case-insensitive by specification
+// (RFC 5646 section 2.1.1: the case conventions are a readability recommendation, never identity).
+// The interface resolves and sends "pt-BR", the form locales/pt-BR.json is named for, while the
+// bundled technique catalogue declared "pt-br"; an exact string match found no row for either
+// spelling of the other and sent all seven fields of every technique to the English fallback, which
+// is what the cockpit was showing. Matching case-insensitively fixes an installation that already
+// has "pt-br" rows without a reimport, and keeps working for whichever spelling a future catalogue
+// or query happens to use.
+//
+// The ORDER BY exists because idx_technique_locale_unique is case-sensitive, so the two spellings
+// can coexist as two rows: an installation that imported the catalogue before it was corrected to
+// "pt-BR" and reimports afterwards gets a second row rather than an update, since the upsert's own
+// conflict target is that same case-sensitive index. NOCASE would then match both and QueryRow
+// would take whichever came first, which is how a stale translation outlives the reimport meant to
+// replace it. The row whose locale matches exactly wins, and locale breaks any remaining tie, so
+// the answer is the requested spelling's own content and it is the same answer every time.
 func queryTechniqueLocale(ctx context.Context, q querier, techniqueID, locale string) (techniqueLocaleContent, bool, error) {
 	var lc techniqueLocaleContent
 	var reqJSON, procJSON, evJSON string
 	err := q.QueryRowContext(ctx, `
 		SELECT objective, requirements, procedure, secure_behavior, evidence, safety, remediation
-		FROM technique_locale WHERE technique_id = ? AND locale = ?`, techniqueID, locale,
+		FROM technique_locale
+		WHERE technique_id = ? AND locale = ? COLLATE NOCASE
+		ORDER BY (locale = ?) DESC, locale
+		LIMIT 1`, techniqueID, locale, locale,
 	).Scan(&lc.Objective, &reqJSON, &procJSON, &lc.SecureBehavior, &evJSON, &lc.Safety, &lc.Remediation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return techniqueLocaleContent{}, false, nil

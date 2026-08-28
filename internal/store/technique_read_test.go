@@ -17,6 +17,96 @@ func newTechniqueLibrary(t *testing.T) *Store {
 	return s
 }
 
+// TestGetTechniqueMatchesLocaleCaseInsensitively is the cockpit bug this fix exists for: the
+// interface resolves "pt-BR", the spelling locales/pt-BR.json is named for, and the bundled
+// catalogue used to declare "pt-br", so an exact match found nothing and served English for all
+// seven fields while a perfectly good translation sat in the database. Both directions are tested,
+// because which spelling is on disk depends on when the installation last imported the catalogue,
+// and the requested spelling is what ServedLocale reports either way -- so the interface never
+// shows its "displayed in" note for a locale it actually got.
+func TestGetTechniqueMatchesLocaleCaseInsensitively(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name      string
+		stored    string
+		requested string
+	}{
+		{"stored lower, requested BCP 47", "pt-br", "pt-BR"},
+		{"stored BCP 47, requested lower", "pt-BR", "pt-br"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStoreWithSchema(t)
+			tech, _, err := s.UpsertTechnique(ctx, TechniqueUpsertInput{
+				ExternalID: "TECH-TEST-001", Title: "Example", AppliesTo: []string{"web"},
+			})
+			if err != nil {
+				t.Fatalf("UpsertTechnique: %v", err)
+			}
+			mustUpsertLocale(t, s, tech.ID, tt.stored, "objetivo em portugues")
+			mustUpsertLocale(t, s, tech.ID, "en", "objective in english")
+
+			got, err := s.GetTechnique(ctx, "TECH-TEST-001", tt.requested)
+			if err != nil {
+				t.Fatalf("GetTechnique %s: %v", tt.requested, err)
+			}
+			if got.Objective != "objetivo em portugues" {
+				t.Errorf("objective = %q, want the stored %q content, not the en fallback", got.Objective, tt.stored)
+			}
+			if got.ServedLocale != tt.requested {
+				t.Errorf("ServedLocale = %q, want %q", got.ServedLocale, tt.requested)
+			}
+		})
+	}
+
+	// Both spellings can coexist as two rows, because idx_technique_locale_unique is case
+	// sensitive: an installation that imported "pt-br" before the catalogue was corrected and
+	// "pt-BR" after holds both. The exact match has to win, or a reimport silently leaves the old
+	// translation being served.
+	t.Run("exact case wins when both spellings exist", func(t *testing.T) {
+		s := newTestStoreWithSchema(t)
+		tech, _, err := s.UpsertTechnique(ctx, TechniqueUpsertInput{
+			ExternalID: "TECH-TEST-002", Title: "Example", AppliesTo: []string{"web"},
+		})
+		if err != nil {
+			t.Fatalf("UpsertTechnique: %v", err)
+		}
+		mustUpsertLocale(t, s, tech.ID, "pt-br", "traducao antiga")
+		mustUpsertLocale(t, s, tech.ID, "pt-BR", "traducao nova")
+
+		// Both spellings are asked for, because index order alone would answer one of them
+		// correctly by accident: "pt-BR" sorts before "pt-br" under the index's own BINARY
+		// collation, so only the request for the lower case row proves the exact match is what
+		// picked it rather than whichever row SQLite reached first.
+		for _, tt := range []struct{ requested, want string }{
+			{"pt-BR", "traducao nova"},
+			{"pt-br", "traducao antiga"},
+		} {
+			got, err := s.GetTechnique(ctx, "TECH-TEST-002", tt.requested)
+			if err != nil {
+				t.Fatalf("GetTechnique %s: %v", tt.requested, err)
+			}
+			if got.Objective != tt.want {
+				t.Errorf("objective for %s = %q, want %q from the exactly matching row",
+					tt.requested, got.Objective, tt.want)
+			}
+		}
+	})
+}
+
+// mustUpsertLocale writes one locale's content for techniqueID, filling only the fields these
+// locale-matching tests read; the other five stay empty on purpose, since what is under test is
+// which row is found, never how its fields are decoded.
+func mustUpsertLocale(t *testing.T, s *Store, techniqueID, locale, objective string) {
+	t.Helper()
+	if err := s.UpsertTechniqueLocale(context.Background(), techniqueID, TechniqueLocaleInput{
+		Locale: locale, Objective: objective,
+	}); err != nil {
+		t.Fatalf("UpsertTechniqueLocale %s: %v", locale, err)
+	}
+}
+
 func TestListTechniques(t *testing.T) {
 	ctx := context.Background()
 	s := newTechniqueLibrary(t)

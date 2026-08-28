@@ -509,9 +509,12 @@ func TestImportBundledTechniques(t *testing.T) {
 		if !ok {
 			t.Fatalf("en locale missing")
 		}
-		ptbr, ok := fetchLocale(t, s, id, "pt-br")
+		// "pt-BR", not "pt-br": fetchLocale matches the stored spelling exactly, on purpose, so
+		// this is also the assertion that the import writes the catalogue's own declared locale
+		// verbatim -- the BCP 47 form the interface asks for (task LOCALE-MATCH).
+		ptbr, ok := fetchLocale(t, s, id, "pt-BR")
 		if !ok {
-			t.Fatalf("pt-br locale missing")
+			t.Fatalf("pt-BR locale missing")
 		}
 
 		if !strings.Contains(en.Objective, "transport security") {

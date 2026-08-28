@@ -1,7 +1,7 @@
 schema: peart.techniques/v1
 family: peart-techniques
 version: "1.0"
-locale: pt-br
+locale: pt-BR
 name: PEART Application Pentest Techniques
 source:
     license: CC-BY-SA-4.0

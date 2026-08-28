@@ -108,24 +108,33 @@ func TestGetTechniqueByID(t *testing.T) {
 	}
 }
 
+// TestGetTechniqueExplicitLocale covers both spellings of the same tag, because this is the request
+// the cockpit actually makes: web/js/i18n.js sets document.documentElement.lang to the resolved
+// locale, "pt-BR", and cockpit.js hands that straight to getTechnique. Serving English for that and
+// Portuguese for "pt-br" is the bug task LOCALE-MATCH fixed, and only an uppercase request through
+// the handler proves it stays fixed at the layer the interface talks to.
 func TestGetTechniqueExplicitLocale(t *testing.T) {
 	st := newTechniqueTestStore(t)
 	mux := newTestMux(t, st)
 	admin := adminActor()
 
-	rec := doRequest(t, mux, http.MethodGet, "/techniques/TECH-CONF-001?locale=pt-br", &admin, nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
-	}
-	got := decodeBody[store.TechniqueDetail](t, rec)
-	if got.ServedLocale != "pt-br" {
-		t.Errorf("served_locale = %q, want pt-br", got.ServedLocale)
-	}
-
 	en := decodeBody[store.TechniqueDetail](t,
 		doRequest(t, mux, http.MethodGet, "/techniques/TECH-CONF-001?locale=en", &admin, nil))
-	if got.Objective == en.Objective {
-		t.Errorf("pt-br and en objectives are identical, want distinct translations")
+
+	for _, locale := range []string{"pt-br", "pt-BR"} {
+		t.Run(locale, func(t *testing.T) {
+			rec := doRequest(t, mux, http.MethodGet, "/techniques/TECH-CONF-001?locale="+locale, &admin, nil)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+			}
+			got := decodeBody[store.TechniqueDetail](t, rec)
+			if got.ServedLocale != locale {
+				t.Errorf("served_locale = %q, want %q", got.ServedLocale, locale)
+			}
+			if got.Objective == en.Objective {
+				t.Errorf("%s and en objectives are identical, want distinct translations", locale)
+			}
+		})
 	}
 }
 
