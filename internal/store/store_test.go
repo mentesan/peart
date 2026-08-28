@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newTestStore(t *testing.T) (*Store, *sql.DB) {
@@ -142,6 +143,35 @@ func TestWithTxPanicReportsRollbackFailure(t *testing.T) {
 			panic("deliberate")
 		})
 	}()
+}
+
+// TestWithTxSurfacesContextCanceledNotErrTxDone is task TXBUG's own required proof: when ctx is
+// canceled mid-transaction, database/sql's own watcher goroutine rolls the transaction back
+// automatically (documented behaviour), so fn's own query fails with context.Canceled and, by the
+// time it returns, the automatic rollback has already run. WithTx's own tx.Rollback() in the error
+// path then hits sql.ErrTxDone -- before this task, errors.Join folded that into the returned
+// error, so a caller (and TestEngagementDetailNarrativeInheritOverrideOverBrowser) saw only
+// "transaction has already been committed or rolled back," never the real cause. The sleep after
+// cancel gives the watcher goroutine a wide, deterministic head start over this function's own
+// Rollback call, so the race this test exists to prove resolves the same way every run.
+func TestWithTxSurfacesContextCanceledNotErrTxDone(t *testing.T) {
+	s, _ := newTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		cancel()
+		time.Sleep(50 * time.Millisecond)
+		_, err := tx.ExecContext(ctx, `INSERT INTO probe (value) VALUES ('a')`)
+		return err
+	})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("WithTx error = %v, want errors.Is(err, context.Canceled)", err)
+	}
+	if strings.Contains(err.Error(), "already been committed or rolled back") {
+		t.Errorf("WithTx error = %q, want the real cause (context canceled) not drowned out by "+
+			"sql.ErrTxDone from the automatic rollback racing this function's own explicit one", err)
+	}
 }
 
 func TestWrapNotFound(t *testing.T) {

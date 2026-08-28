@@ -54,6 +54,18 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	// first .peart-button--primary in document order -- "Create asset" further down is also one, but
 	// document order is what chromedp.Click's own querySelector-based ByQuery resolves to.
 	const editButtonSel = `button.peart-button--primary`
+	// titleInputSel exists only inside _renderEditForm(), never in the summary view or the always-
+	// rendered "Create asset" form (which has its own, differently named fields) -- unlike
+	// editButtonSel, waiting for THIS to disappear is what actually proves _editing flipped back to
+	// false after a save. Task TXBUG: the edit form's own Save button (engagement-detail.js's own
+	// _renderEditForm) shares .peart-button--primary with editButtonSel and stays visible (merely
+	// disabled) for the whole save, so WaitVisible(editButtonSel) right after clicking submit was
+	// already true before the save even started, letting the reload below race ahead of the still
+	// in-flight PATCH and abort it -- the two save cycles' own reloads occasionally hit exactly that,
+	// surfacing as the request's own context canceled deep inside store.UpdateEngagement. Same
+	// selector duplicate_discard_test.go's own dismiss-path WaitNotPresent already establishes for
+	// this identical ambiguity, on the same component.
+	const titleInputSel = `peart-engagement-detail input[name="title"]`
 
 	var hintAfterOpen string
 	if err := chromedp.Run(ctx,
@@ -120,7 +132,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	// which means "inherit," never the installation default's own text baked in.
 	if err := chromedp.Run(ctx,
 		clickClosestFormSubmit(fieldSel),
-		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
+		chromedp.WaitNotPresent(titleInputSel, chromedp.ByQuery),
 		chromedp.Reload(),
 		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
 		chromedp.Click(editButtonSel, chromedp.ByQuery),
@@ -141,7 +153,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		setInputValue(fieldSel, overrideText),
 		clickClosestFormSubmit(fieldSel),
-		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
+		chromedp.WaitNotPresent(titleInputSel, chromedp.ByQuery),
 		chromedp.Reload(),
 		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
 		chromedp.Click(editButtonSel, chromedp.ByQuery),

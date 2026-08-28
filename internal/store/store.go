@@ -75,6 +75,15 @@ var (
 // A panic inside fn rolls back before the panic continues past this function, so a bug in fn can
 // never leave a transaction open or partially applied; if the rollback itself fails while
 // unwinding a panic, that failure is folded into the re-thrown panic value rather than discarded.
+//
+// database/sql itself rolls a transaction back automatically, from a goroutine watching ctx, the
+// moment ctx is canceled -- documented behaviour, not a bug in this function. When that is what
+// happened, fn's own error is context.Canceled (or context.DeadlineExceeded), and the Rollback
+// below runs against a transaction already gone, returning sql.ErrTxDone: a second, misleading
+// error joined onto the first one, drowning out the real cause (task TXBUG) with "transaction has
+// already been committed or rolled back" -- true, but not why fn actually failed. ErrTxDone here
+// is consequently not a rollback failure to report, only confirmation the automatic rollback beat
+// this one to it.
 func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context, tx *sql.Tx) error) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -91,7 +100,10 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context, tx *sql
 	}()
 
 	if err := fn(ctx, tx); err != nil {
-		return errors.Join(fmt.Errorf("store: transaction: %w", err), tx.Rollback())
+		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+			return errors.Join(fmt.Errorf("store: transaction: %w", err), rbErr)
+		}
+		return fmt.Errorf("store: transaction: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {
