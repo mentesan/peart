@@ -69,15 +69,21 @@ func TestReportGenerateFlowFromSubmitToReady(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(".peart-button--primary", chromedp.ByQuery),
-		chromedp.Click(".peart-button--primary", chromedp.ByQuery),
-		chromedp.WaitVisible("table.peart-reports-table", chromedp.ByQuery),
+		// Task REDESIGN-REPORTS: generating happens in a side drawer now. Opening it is part of the
+		// flow, and the drawer closing again once generation is under way is part of what the flow
+		// has to leave behind -- the version it just created is on the page behind it.
+		chromedp.WaitVisible(".peart-page-head .peart-button--primary", chromedp.ByQuery),
+		chromedp.Click(".peart-page-head .peart-button--primary", chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-drawer[open] select[name="profile_id"]`, chromedp.ByQuery),
+		chromedp.Click(`.peart-drawer[open] button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(".peart-drawer[open]", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-report-list .peart-report-card", chromedp.ByQuery),
 		chromedp.Poll(
-			`document.querySelector("table.peart-reports-table tbody tr")?.textContent.includes("Ready")`, nil,
+			`document.querySelector(".peart-report-card")?.textContent.includes("Ready")`, nil,
 			chromedp.WithPollingTimeout(15*time.Second),
 		),
 		chromedp.AttributeValue(
-			`table.peart-reports-table tbody tr a`, "href", &downloadHref, nil, chromedp.ByQuery,
+			`.peart-report-card a.peart-button`, "href", &downloadHref, nil, chromedp.ByQuery,
 		),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -118,15 +124,15 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 	if err := chromedp.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible("table.peart-reports-table", chromedp.ByQuery),
-		chromedp.Click(".peart-reports-table .peart-button--secondary", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-report-list .peart-report-card", chromedp.ByQuery),
+		chromedp.Click(".peart-report-actions button.peart-button--secondary", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-report-release-dialog[open]", chromedp.ByQuery),
 		chromedp.Text(".peart-report-release-dialog .peart-finding-publish-warning", &warningText, chromedp.ByQuery),
 		chromedp.SendKeys("#release-notes", "Fixed the CVSS score on finding 01.", chromedp.ByQuery),
 		chromedp.Click(".peart-report-release-dialog .peart-finding-publish-dialog-actions .peart-button--primary", chromedp.ByQuery),
 		chromedp.WaitNotPresent(".peart-report-release-dialog[open]", chromedp.ByQuery),
 		chromedp.Poll(
-			`document.querySelector("table.peart-reports-table tbody tr")?.textContent.includes("Withdraw")`, nil,
+			`document.querySelector(".peart-report-card")?.textContent.includes("Withdraw")`, nil,
 		),
 		// Task TOAST-3: release now raises a toast too. Dismissed here, before the withdraw phase
 		// below, so it can never visually sit over -- and intercept a click meant for -- the same
@@ -155,9 +161,9 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 
 	if err := chromedp.Run(browserCtx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(".peart-reports-table .peart-button--secondary", chromedp.ByQuery),
+		chromedp.Click(".peart-report-actions button.peart-button--secondary", chromedp.ByQuery),
 		chromedp.Poll(
-			`!document.querySelector("table.peart-reports-table tbody tr")?.textContent.includes("Withdraw")`, nil,
+			`!document.querySelector(".peart-report-card")?.textContent.includes("Withdraw")`, nil,
 		),
 	); err != nil {
 		t.Fatalf("chromedp.Run (withdraw): %v", err)
@@ -192,10 +198,17 @@ func TestReportGenerateShowsUnpublishedChangesWarning(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible("form", chromedp.ByQuery),
-		chromedp.Poll(`document.querySelector("form .peart-finding-publish-warning") !== null`, nil),
-		chromedp.Evaluate(`document.querySelector("form .peart-finding-publish-warning") !== null`, &warningVisible),
-		chromedp.AttributeValue("form .peart-finding-publish-warning a", "href", &linkHref, nil, chromedp.ByQuery),
+		// The warning moved into the generate drawer with task REDESIGN-REPORTS: it is a caution
+		// about what a report would contain, so it belongs where the decision to generate one is
+		// made, not on a page someone opened to check an old version.
+		chromedp.WaitVisible(".peart-page-head .peart-button--primary", chromedp.ByQuery),
+		chromedp.Click(".peart-page-head .peart-button--primary", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-drawer[open]", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-drawer .peart-finding-publish-warning") !== null`, nil),
+		chromedp.Evaluate(`document.querySelector(".peart-drawer .peart-finding-publish-warning") !== null`, &warningVisible),
+		chromedp.AttributeValue(
+			".peart-drawer .peart-finding-publish-warning a", "href", &linkHref, nil, chromedp.ByQuery,
+		),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}

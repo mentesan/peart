@@ -2002,6 +2002,254 @@
   margin: var(--space-1) 0 0;
 }
 
+/* A definition list inside a drawer (task REDESIGN-REPORTS: the report profile summary reuses
+ * .peart-finding-content). That class is laid out for a full-width page column -- a 12rem label
+ * column and the value beside it -- which overflows a 25rem panel, cutting the value off at the
+ * edge. Stacked here, scoped to the drawer, rather than changed there: the finding screens it
+ * belongs to are not this ticket's to repaint. Any drawer that shows a summary gets this for free.
+ */
+.peart-drawer .peart-finding-content {
+  grid-template-columns: 1fr;
+  gap: 0 0;
+}
+
+.peart-drawer .peart-finding-content dt {
+  font-size: var(--font-size-xs);
+  margin-top: var(--space-2);
+}
+
+.peart-drawer .peart-finding-content dd {
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* A download is an anchor, because it navigates to a URL and has to keep working with the middle
+ * button and "save link as"; it just wears the button's own clothes here, and a button-shaped
+ * control does not want the page's link underline on top of it. */
+.peart-report-actions a.peart-button {
+  text-decoration: none;
+}
+
+/* Status badge (task REDESIGN-REPORTS). REUSABLE: named for what a badge says about state, not for
+ * the report that needed it first, so findings, engagements and anything else with a lifecycle can
+ * reach for the same four weights instead of inventing a fifth vocabulary. The word is always
+ * present -- the colour is a second channel, never the only one.
+ */
+.peart-status-badge {
+  display: inline-block;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  color: var(--color-text-muted);
+  background: var(--color-surface-sunk);
+}
+
+.peart-status-badge--positive {
+  color: var(--color-severity-low);
+  background: color-mix(in srgb, var(--color-severity-low) 14%, transparent);
+}
+
+.peart-status-badge--brand {
+  color: var(--color-brand-text);
+  background: var(--color-selected);
+}
+
+.peart-status-badge--danger {
+  color: var(--color-severity-high);
+  background: color-mix(in srgb, var(--color-severity-high) 14%, transparent);
+}
+
+/* Indeterminate progress (task REDESIGN-REPORTS). REUSABLE for any wait whose length nothing knows.
+ * The mockup draws a filled percentage; the backend reports "pending" and nothing else, so a
+ * percentage here would be a number invented to look informative. A bar that says "something is
+ * happening, I cannot tell you how far along" is the honest shape of what is actually known, and it
+ * carries aria-busy rather than aria-valuenow for the same reason.
+ */
+.peart-progress-indeterminate {
+  height: 0.375rem;
+  border-radius: 0.1875rem;
+  background: var(--color-surface-sunk);
+  overflow: hidden;
+}
+
+.peart-progress-indeterminate::after {
+  content: "";
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-brand);
+  animation: peart-progress-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes peart-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peart-progress-indeterminate::after {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
+
+/* Generated report versions (task REDESIGN-REPORTS). A version is a document with provenance --
+ * profile, language, when it was made, how big it is, what its bytes hash to -- and a table of eight
+ * columns made every one of those equally loud while leaving the actions squeezed into the last one.
+ * As a card, the identity leads, the provenance sits under it as metadata, and the state and its
+ * actions own the right edge.
+ *
+ * The hash stays. The mockup's card has no room for it, but sha256 on a pentest report is chain of
+ * custody: it is what lets a client prove months later that the PDF they hold is the PDF that was
+ * released. It reads quietly here, in mono, truncated with the whole value in the title attribute
+ * and selectable -- the same treatment the table gave it, at a lower volume.
+ */
+.peart-report-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.peart-report-card {
+  display: grid;
+  grid-template-columns: 3.5rem 1fr auto;
+  gap: var(--space-4);
+  align-items: center;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-3) var(--space-4);
+}
+
+/* Pure ornament: a document-shaped block so the eye finds the start of each card. It carries no
+ * information (it is not a preview of anything) and is aria-hidden in the markup. */
+.peart-report-cover {
+  width: 3.5rem;
+  height: 4.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-panel);
+  position: relative;
+  overflow: hidden;
+}
+
+.peart-report-cover::before {
+  content: "";
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  top: 0.75rem;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--color-brand);
+}
+
+.peart-report-cover--pending {
+  background: var(--color-surface-sunk);
+  border: 1px dashed var(--color-border-strong);
+}
+
+.peart-report-cover--pending::before {
+  content: none;
+}
+
+.peart-report-title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-report-meta {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  margin-top: var(--space-1);
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.peart-report-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  padding: 0 var(--space-2);
+  color: var(--color-text-muted);
+}
+
+.peart-report-hash {
+  font-family: var(--font-mono);
+  user-select: all;
+}
+
+.peart-report-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  justify-self: end;
+}
+
+.peart-report-actions .peart-button {
+  font-size: var(--font-size-xs);
+  padding: var(--space-1) var(--space-2);
+}
+
+.peart-report-progress {
+  width: 9.375rem;
+}
+
+.peart-report-progress small {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peart-report-error {
+  color: var(--color-severity-high);
+  font-size: var(--font-size-xs);
+  margin-top: var(--space-1);
+}
+
+/* The page head this screen grew with the redesign: what the list is, in a line, and the one action
+ * that creates a new entry in it. .peart-list-toolbar (task REDESIGN-USERS) is the button-only case
+ * of the same idea; this one has something to say on the left. */
+.peart-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-4);
+}
+
+.peart-page-head-sub {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  margin: var(--space-1) 0 0;
+}
+
+@media (max-width: 45rem) {
+  .peart-report-card {
+    grid-template-columns: 1fr;
+  }
+
+  .peart-report-actions {
+    justify-self: start;
+    flex-wrap: wrap;
+  }
+}
+
 /* Roster table and toolbar (task REDESIGN-USERS). .peart-table stays exactly as every other screen
  * still expects it; the new language arrives as a modifier the users screen opts into, so clients,
  * findings and coverage keep the table they were designed against until their own ticket moves them.

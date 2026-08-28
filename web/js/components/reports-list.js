@@ -165,6 +165,7 @@ export class PeartReportsList extends BaseElement {
       });
       this._reports = [report, ...this._reports];
       this._reportsStatus = "ready";
+      this._closeGenerateDrawer();
       // A full queue backlog answers already failed (report.Queue's own doc comment): nothing to
       // poll in that case, the row is already in its terminal state.
       if (report.status === "pending") this._startPolling(report.id);
@@ -211,6 +212,27 @@ export class PeartReportsList extends BaseElement {
     }
     this._pollingIds = stillPending;
     if (stillPending.size === 0) this._stopPolling();
+  }
+
+  /** @returns {HTMLDialogElement | null} */
+  _generateDrawer() {
+    return /** @type {HTMLDialogElement | null} */ (this.querySelector("dialog.peart-drawer"));
+  }
+
+  /**
+   * Task REDESIGN-REPORTS: generating used to be a form standing open above the list, on a screen
+   * whose usual visit is "is the version I released still the current one". It is a side drawer now
+   * -- the same .peart-drawer task REDESIGN-USERS introduced, so focus trapping, Esc and focus
+   * returning to this button are the browser's, not this element's. A stale submit error is cleared
+   * on the way in: it belonged to the attempt that failed, not to the form being opened again.
+   */
+  _openGenerateDrawer() {
+    this._submitError = "";
+    this._generateDrawer()?.showModal();
+  }
+
+  _closeGenerateDrawer() {
+    this._generateDrawer()?.close();
   }
 
   /** @param {string} reportId */
@@ -269,28 +291,62 @@ export class PeartReportsList extends BaseElement {
       return html`<p>${this.t("reportGenerate.noEngagementSelected")}</p>`;
     }
     return html`
-      <h2>${this.t("common.reports")}</h2>
-      <p>
-        <a href="/kit.html?engagement=${encodeURIComponent(this._engagementId)}">
-          ${this.t("kitView.entryLink")}
-        </a>
-      </p>
+      <div class="peart-page-head">
+        <div>
+          <h2>${this.t("common.reports")}</h2>
+          <p class="peart-page-head-sub">${this._renderVersionsSummary()}</p>
+          <p>
+            <a href="/kit.html?engagement=${encodeURIComponent(this._engagementId)}">
+              ${this.t("kitView.entryLink")}
+            </a>
+          </p>
+        </div>
+        <button class="peart-button peart-button--primary" type="button" @click=${this._openGenerateDrawer}>
+          ${this.t("reportGenerate.generateButton")}
+        </button>
+      </div>
       ${this.formError(this._actionError)}
-      ${this._renderGenerateForm()}
-      ${this._renderReportsTable()}
+      ${this._renderGenerateDrawer()}
+      ${this._renderReportsList()}
       ${this._releaseReportId ? this._renderReleaseDialog() : ""}
     `;
   }
 
-  _renderGenerateForm() {
+  /**
+   * The version count and the most recent one, under the heading. Nothing here is computed from
+   * anything the list does not already hold, and the wording picks singular or plural itself: this
+   * catalogue has no plural machinery, and "1 versions" is the kind of small wrongness that makes a
+   * whole screen look unfinished.
+   */
+  _renderVersionsSummary() {
+    const count = this._reports.length;
+    if (count === 0) return this.t("reportGenerate.reportsEmpty");
+    const word = count === 1 ? this.t("reportGenerate.versionWord") : this.t("reportGenerate.versionsWord");
+    const latest = this._reports[0];
+    return `${count} ${word} · ${this.t("reportGenerate.latestLabel")} ${formatTimestamp(latest.generated_at)}`;
+  }
+
+  _renderGenerateDrawer() {
     const formats = reportFormatLabels();
     const selectedProfile = this._profiles.find((p) => p.id === this._selectedProfileId);
     return html`
-      <form class="peart-finding-form peart-admin-create-form" @submit=${(/** @type {SubmitEvent} */ e) => this._submitGenerate(e)}>
-        ${this.formError(this._submitError, "peart-field--wide")}
+      <dialog class="peart-drawer" aria-labelledby="report-generate-drawer-title">
+        <header class="peart-drawer-head">
+          <h2 id="report-generate-drawer-title">${this.t("reportGenerate.generateButton")}</h2>
+          <button
+            class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}
+            @click=${this._closeGenerateDrawer}
+          >&times;</button>
+        </header>
+        <form
+          class="peart-drawer-form"
+          @submit=${(/** @type {SubmitEvent} */ e) => this._submitGenerate(e)}
+        >
+          <div class="peart-drawer-body">
+        ${this.formError(this._submitError)}
         ${this._hasUnpublishedChanges
           ? html`
-              <p class="peart-finding-publish-warning peart-field--wide">
+              <p class="peart-finding-publish-warning">
                 ${this.t("reportGenerate.unpublishedChangesWarning")}
                 <a href="/findings.html?engagement=${encodeURIComponent(this._engagementId)}">
                   ${this.t("reportGenerate.goToFindingsLink")}
@@ -350,18 +406,22 @@ export class PeartReportsList extends BaseElement {
                   )}
                 </select>
               </div>
-              <div class="peart-field peart-field--auto">
-                <label>&nbsp;</label>
-                <button
-                  class="peart-button peart-button--primary" type="submit"
-                  ?disabled=${this._submitting || this._profilesStatus !== "ready"}
-                >
-                  ${this._submitting ? this.t("reportGenerate.generating") : this.t("reportGenerate.generateButton")}
-                </button>
-              </div>
               ${selectedProfile ? this._renderProfileSummary(selectedProfile) : ""}
             `}
-      </form>
+          </div>
+          <footer class="peart-drawer-foot">
+            <button class="peart-button peart-button--secondary" type="button" @click=${this._closeGenerateDrawer}>
+              ${this.t("common.cancel")}
+            </button>
+            <button
+              class="peart-button peart-button--primary" type="submit"
+              ?disabled=${this._submitting || this._profilesStatus !== "ready"}
+            >
+              ${this._submitting ? this.t("reportGenerate.generating") : this.t("reportGenerate.generateButton")}
+            </button>
+          </footer>
+        </form>
+      </dialog>
     `;
   }
 
@@ -370,7 +430,7 @@ export class PeartReportsList extends BaseElement {
   _renderProfileSummary(profile) {
     const sections = (profile.sections ?? []).filter((s) => s.enabled).map((s) => s.key);
     return html`
-      <dl class="peart-finding-content peart-field--wide">
+      <dl class="peart-finding-content">
         <dt>${this.t("reportGenerate.profileSummaryChainMode")}</dt>
         <dd>${profile.chain_mode ?? "—"}</dd>
         <dt>${this.t("reportGenerate.profileSummaryCoverageDetail")}</dt>
@@ -383,7 +443,7 @@ export class PeartReportsList extends BaseElement {
     `;
   }
 
-  _renderReportsTable() {
+  _renderReportsList() {
     const statuses = reportStatusLabels();
     const formats = reportFormatLabels();
     return html`
@@ -402,49 +462,63 @@ export class PeartReportsList extends BaseElement {
         : ""}
       ${this._reportsStatus === "ready"
         ? html`
-            <table class="peart-table peart-reports-table">
-              <thead>
-                <tr>
-                  <th>${this.t("reportGenerate.columnProfile")}</th>
-                  <th>${this.t("reportGenerate.columnFormat")}</th>
-                  <th>${this.t("reportGenerate.columnStatus")}</th>
-                  <th>${this.t("reportGenerate.columnGeneratedAt")}</th>
-                  <th>${this.t("reportGenerate.columnSize")}</th>
-                  <th>${this.t("reportGenerate.columnSha256")}</th>
-                  <th>${this.t("reportGenerate.columnReleased")}</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                ${this._reports.map((r) => this._renderReportRow(r, statuses, formats))}
-              </tbody>
-            </table>
+            <div class="peart-report-list">
+              ${this._reports.map((r) => this._renderReportCard(r, statuses, formats))}
+            </div>
           `
         : ""}
     `;
   }
 
   /**
+   * One generated version, as a card. Every value the eight-column table carried is still here,
+   * including the sha256: a report's hash is chain of custody, not a column that happened to exist,
+   * and it stays truncated-with-the-whole-value-in-title and selectable, the way the table showed
+   * it. The actions stay named buttons for the same reason the roster's did -- Download, Release and
+   * Withdraw are three different, state-dependent things, and hiding them behind a menu glyph this
+   * codebase has no menu component for would be less usable, not cleaner.
+   *
    * @param {import("../api.js").GeneratedReport} r
    * @param {Record<string, string>} statuses
    * @param {Record<string, string>} formats
    */
-  _renderReportRow(r, statuses, formats) {
+  _renderReportCard(r, statuses, formats) {
+    const pending = r.status === "pending";
     return html`
-      <tr>
-        <td>${r.profile_name}</td>
-        <td>${formats[r.format] ?? r.format}</td>
-        <td>
-          ${statuses[r.status] ?? r.status}
-          ${r.status === "failed" ? html`<br><span class="peart-finding-lock-conflict">${this.t("reportGenerate.errorLabel")} ${r.error}</span>` : ""}
-        </td>
-        <td>${formatTimestamp(r.generated_at)}</td>
-        <td>${r.size_bytes != null ? formatSize(r.size_bytes) : "—"}</td>
-        <td>${r.sha256 ? html`<span title=${r.sha256}>${r.sha256.slice(0, 12)}…</span>` : "—"}</td>
-        <td>${r.released_at ? formatTimestamp(r.released_at) : "—"}</td>
-        <td>
+      <article class="peart-report-card">
+        <div class="peart-report-cover ${pending ? "peart-report-cover--pending" : ""}" aria-hidden="true"></div>
+        <div>
+          <div class="peart-report-title">${r.profile_name}</div>
+          <div class="peart-report-meta">
+            <span class="peart-report-chip">${formats[r.format] ?? r.format}</span>
+            <span>${formatTimestamp(r.generated_at)}</span>
+            <span>${r.size_bytes != null ? formatSize(r.size_bytes) : "—"}</span>
+            ${r.sha256
+              ? html`<span class="peart-report-hash" title=${r.sha256}>${r.sha256.slice(0, 12)}…</span>`
+              : ""}
+            ${r.released_at
+              ? html`<span>${this.t("reportGenerate.columnReleased")} ${formatTimestamp(r.released_at)}</span>`
+              : ""}
+          </div>
+          ${r.status === "failed"
+            ? html`<p class="peart-report-error">${this.t("reportGenerate.errorLabel")} ${r.error}</p>`
+            : ""}
+        </div>
+        <div class="peart-report-actions">
+          <span class="peart-status-badge ${this._statusBadgeModifier(r)}">${statuses[r.status] ?? r.status}</span>
+          ${pending
+            ? html`
+                <div class="peart-report-progress">
+                  <div class="peart-progress-indeterminate" role="progressbar" aria-busy="true"
+                    aria-label=${this.t("reportGenerate.generating")}></div>
+                  <small>${this.t("reportGenerate.generating")}</small>
+                </div>
+              `
+            : ""}
           ${r.status === "ready"
-            ? html`<a href=${api.reportDownloadURL(r.id)}>${this.t("common.download")}</a>`
+            ? html`<a class="peart-button peart-button--secondary" href=${api.reportDownloadURL(r.id)}>
+                ${this.t("common.download")}
+              </a>`
             : ""}
           ${r.status === "ready" && !r.released_at && r.format !== "kit"
             ? html`
@@ -466,9 +540,19 @@ export class PeartReportsList extends BaseElement {
                 </button>
               `
             : ""}
-        </td>
-      </tr>
+        </div>
+      </article>
     `;
+  }
+
+  /** Released outranks ready: a released version is the one a client is holding, which is a
+   * different fact about it than the render having finished.
+   * @param {import("../api.js").GeneratedReport} r */
+  _statusBadgeModifier(r) {
+    if (r.status === "failed") return "peart-status-badge--danger";
+    if (r.released_at) return "peart-status-badge--brand";
+    if (r.status === "ready") return "peart-status-badge--positive";
+    return "";
   }
 
   // Reuses finding-publish.js's own CSS classes verbatim (web/components.css): nothing about
