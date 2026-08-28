@@ -23,7 +23,7 @@ func TestEnrollRedeemsInviteAndSignsIn(t *testing.T) {
 	ctx, watcher := newBrowserContext(t)
 
 	_, token, err := auth.CreatePortalAccount(
-		context.Background(), app.Store, auth.DefaultPasswordParams,
+		context.Background(), app.Store, fastTestPasswordParams,
 		"convidado@example.com", "Pessoa Convidada", app.Demo.TenantA.ClientID, time.Now().UTC(),
 	)
 	if err != nil {

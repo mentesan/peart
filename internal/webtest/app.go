@@ -19,6 +19,15 @@ import (
 	"github.com/mentesan/peart/web"
 )
 
+// fastTestPasswordParams is internal/auth/password_test.go's own fastTestParams, duplicated here
+// (that one lives in a _test.go and is not importable): no test in this package or portaltest
+// asserts on Argon2id's real cost, encoded format or timing, only that a real login round-trip
+// works, so auth.DefaultPasswordParams' own memory-hard, production cost (task FAST-HASH-TESTS) was
+// pure overhead paid by every one of them. A test that ever needs the real cost still reaches for
+// auth.DefaultPasswordParams directly, the way internal/httpapi/users.go's own production handlers
+// already do and always should.
+var fastTestPasswordParams = auth.PasswordParams{Time: 1, MemoryKiB: 8 * 1024, Threads: 1, KeyLen: 32, SaltLen: 16}
+
 // App is a real, fully wired PEART internal server -- a real temporary SQLite database, migrated and
 // seeded with demonstration data, every currently implemented route family registered -- ready for a
 // browser test to drive with chromedp. New boots one and registers its own teardown with t.Cleanup;
@@ -89,7 +98,7 @@ func New(t *testing.T) *App {
 	// anything other than 200, redirects to /login.html before the rest of the page ever renders.
 	// Found writing task 14.6's own header unification, when adding that element to more pages
 	// turned a previously invisible gap into failing tests.
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("webtest: new credential checker: %v", err)
 	}
@@ -98,7 +107,7 @@ func New(t *testing.T) *App {
 		t.Fatalf("webtest: new challenge signer: %v", err)
 	}
 	authSvc := httpapi.NewAuthService(
-		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 
 	apiRouter := httpapi.NewRouter()

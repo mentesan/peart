@@ -32,7 +32,7 @@ func newPortalTestHarness(t *testing.T) *portalTestHarness {
 	t.Helper()
 	st, db, readSvc, renditionRoot, reportRoot := newDownloadFixture(t)
 
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("NewCredentialChecker: %v", err)
 	}
@@ -41,7 +41,7 @@ func newPortalTestHarness(t *testing.T) *portalTestHarness {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
 	authSvc := NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 
 	r := NewRouter()
@@ -365,7 +365,7 @@ func TestLogoutIsIdempotentAndRevokesTheCookie(t *testing.T) {
 func (h *portalTestHarness) invitePortalAccount(t *testing.T, clientID, email, displayName string) string {
 	t.Helper()
 	_, token, err := auth.CreatePortalAccount(
-		context.Background(), h.st, auth.DefaultPasswordParams, email, displayName, clientID, time.Now().UTC(),
+		context.Background(), h.st, fastTestPasswordParams, email, displayName, clientID, time.Now().UTC(),
 	)
 	if err != nil {
 		t.Fatalf("CreatePortalAccount: %v", err)

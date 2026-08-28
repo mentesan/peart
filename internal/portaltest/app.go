@@ -22,6 +22,15 @@ import (
 // servers.url, where this harness's top-level mux mounts the API router.
 const apiPrefix = "/portal/api/v1"
 
+// fastTestPasswordParams is internal/auth/password_test.go's own fastTestParams, duplicated here
+// (that one lives in a _test.go and is not importable): no test in this package or webtest asserts
+// on Argon2id's real cost, encoded format or timing, only that a real login round-trip works, so
+// auth.DefaultPasswordParams' own memory-hard, production cost (task FAST-HASH-TESTS) was pure
+// overhead paid by every one of them. A test that ever needs the real cost still reaches for
+// auth.DefaultPasswordParams directly, the way internal/httpapi/users.go's own production handlers
+// already do and always should.
+var fastTestPasswordParams = auth.PasswordParams{Time: 1, MemoryKiB: 8 * 1024, Threads: 1, KeyLen: 32, SaltLen: 16}
+
 // App is a real, fully wired portal server -- a real temporary SQLite database, migrated and
 // seeded with two demonstration client tenants, every route from tasks 8.11-8.14 registered --
 // ready for a browser test to drive with chromedp. New boots one and registers its own teardown
@@ -67,7 +76,7 @@ func New(t *testing.T) *App {
 
 	renditionRoot, reportRoot := t.TempDir(), t.TempDir()
 
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("portaltest: new credential checker: %v", err)
 	}
@@ -76,7 +85,7 @@ func New(t *testing.T) *App {
 		t.Fatalf("portaltest: new challenge signer: %v", err)
 	}
 	authSvc := portal.NewAuthService(
-		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 	readSvc := portal.NewReadService(db, st, renditionRoot, reportRoot)
 

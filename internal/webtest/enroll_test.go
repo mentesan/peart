@@ -35,7 +35,7 @@ func newEnrollTestServer(t *testing.T) (baseURL string, st *store.Store) {
 	}
 	st = store.New(db)
 
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("webtest: new credential checker: %v", err)
 	}
@@ -48,7 +48,7 @@ func newEnrollTestServer(t *testing.T) (baseURL string, st *store.Store) {
 		t.Fatalf("webtest: generate master identity: %v", err)
 	}
 	authSvc := httpapi.NewAuthService(
-		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 
 	apiRouter := httpapi.NewRouter()
@@ -176,7 +176,7 @@ func TestEnrollPasswordResetFlowOverBrowser(t *testing.T) {
 	ctx := context.Background()
 
 	const email = "reset@example.com"
-	passwordHash, err := auth.HashPassword("original password", auth.DefaultPasswordParams)
+	passwordHash, err := auth.HashPassword("original password", fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("webtest: hash password: %v", err)
 	}

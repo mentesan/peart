@@ -172,7 +172,7 @@ func buildTenant(ctx context.Context, st *store.Store, db *sql.DB, renditionRoot
 }
 
 func mustHashPassword(password string) string {
-	hash, err := auth.HashPassword(password, auth.DefaultPasswordParams)
+	hash, err := auth.HashPassword(password, fastTestPasswordParams)
 	if err != nil {
 		panic("portaltest: hash password: " + err.Error())
 	}

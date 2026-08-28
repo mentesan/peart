@@ -64,7 +64,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	ctx := context.Background()
 
 	const email = "admin@example.com"
-	passwordHash, err := auth.HashPassword(loginTestPassword, auth.DefaultPasswordParams)
+	passwordHash, err := auth.HashPassword(loginTestPassword, fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("webtest: hash password: %v", err)
 	}
@@ -114,7 +114,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 		t.Fatalf("webtest: create engagement: %v", err)
 	}
 
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("webtest: new credential checker: %v", err)
 	}
@@ -123,7 +123,7 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 		t.Fatalf("webtest: new challenge signer: %v", err)
 	}
 	authSvc := httpapi.NewAuthService(
-		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 
 	evidenceRoot := t.TempDir()

@@ -39,7 +39,7 @@ func newBootstrapTestServer(t *testing.T) string {
 	}
 	st := store.New(db)
 
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("webtest: new credential checker: %v", err)
 	}
@@ -52,7 +52,7 @@ func newBootstrapTestServer(t *testing.T) string {
 		t.Fatalf("webtest: generate master identity: %v", err)
 	}
 	authSvc := httpapi.NewAuthService(
-		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 
 	apiRouter := httpapi.NewRouter()

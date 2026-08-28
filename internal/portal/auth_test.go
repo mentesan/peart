@@ -182,9 +182,18 @@ func (f *fakeSessionStore) RecordAuditEvent(_ context.Context, in store.AuditEve
 
 var _ PortalSessionStore = (*fakeSessionStore)(nil)
 
+// fastTestPasswordParams is internal/auth/password_test.go's own fastTestParams, duplicated here
+// (that one lives in a _test.go and is not importable): no test in this package asserts on
+// Argon2id's real cost, encoded format or timing, only that a real login round-trip works, so
+// auth.DefaultPasswordParams' own memory-hard, production cost (task FAST-HASH-TESTS) was pure
+// overhead paid by every one of them. A test that ever needs the real cost still reaches for
+// auth.DefaultPasswordParams directly, the way internal/httpapi/users.go's own production handlers
+// already do and always should.
+var fastTestPasswordParams = auth.PasswordParams{Time: 1, MemoryKiB: 8 * 1024, Threads: 1, KeyLen: 32, SaltLen: 16}
+
 func mustHashPassword(t *testing.T, password string) string {
 	t.Helper()
-	h, err := auth.HashPassword(password, auth.DefaultPasswordParams)
+	h, err := auth.HashPassword(password, fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -193,7 +202,7 @@ func mustHashPassword(t *testing.T, password string) string {
 
 func newTestAuthService(t *testing.T, fake *fakeSessionStore) *AuthService {
 	t.Helper()
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("NewCredentialChecker: %v", err)
 	}
@@ -201,7 +210,9 @@ func newTestAuthService(t *testing.T, fake *fakeSessionStore) *AuthService {
 	if err != nil {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
-	return NewAuthService(fake, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false)
+	return NewAuthService(
+		fake, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
+	)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -688,7 +699,7 @@ func TestAuthServiceLoginRoundTripAgainstRealStore(t *testing.T) {
 		}
 	})
 
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("NewCredentialChecker: %v", err)
 	}
@@ -697,7 +708,7 @@ func TestAuthServiceLoginRoundTripAgainstRealStore(t *testing.T) {
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
 	svc := NewAuthService(
-		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 
 	loginTime := time.Now()

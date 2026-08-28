@@ -22,9 +22,19 @@ import (
 )
 
 // testPassword is every test account's password in this file: short enough to keep call sites
-// under this codebase's 120 column limit, long enough that auth.DefaultPasswordParams' own Argon2id
-// hashing is exercising something real.
+// under this codebase's 120 column limit, long enough to exercise real Argon2id hashing.
 const testPassword = "correct horse battery staple"
+
+// fastTestPasswordParams is internal/auth/password_test.go's own fastTestParams, duplicated here
+// (that one lives in a _test.go and is not importable): none of the ~400 tests in this file assert
+// on Argon2id's real cost, encoded format or timing -- every one just needs a password hash it can
+// actually authenticate against, the account-creation and login helpers below hash and check one
+// apiece -- so auth.DefaultPasswordParams' own memory-hard, production cost (task FAST-HASH-TESTS)
+// was pure overhead here, the difference between this package clearing go test's default 600s
+// timeout under -race on a loaded runner and not. A test that ever needs the real cost still reaches
+// for auth.DefaultPasswordParams directly, the way internal/httpapi/users.go's own production
+// handlers already do and always should.
+var fastTestPasswordParams = auth.PasswordParams{Time: 1, MemoryKiB: 8 * 1024, Threads: 1, KeyLen: 32, SaltLen: 16}
 
 // ---------------------------------------------------------------------------------------------
 // ChallengeSigner
@@ -130,7 +140,7 @@ func mustCreateActiveInternalAccount(
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
 
-	passwordHash, err := auth.HashPassword(password, auth.DefaultPasswordParams)
+	passwordHash, err := auth.HashPassword(password, fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -166,7 +176,7 @@ func mustCreateActiveInternalAccountWithRecoveryCode(
 		t.Fatalf("CreateInternalAccount: %v", err)
 	}
 
-	passwordHash, err := auth.HashPassword(password, auth.DefaultPasswordParams)
+	passwordHash, err := auth.HashPassword(password, fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -191,16 +201,17 @@ func mustCreateActiveInternalAccountWithRecoveryCode(
 }
 
 func newTestAuthService(st *store.Store) *AuthService {
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
-		panic(err) // Only fails on invalid params; DefaultPasswordParams is always valid.
+		panic(err) // Only fails on invalid params; fastTestPasswordParams is always valid.
 	}
 	signer, err := NewChallengeSigner()
 	if err != nil {
 		panic(err)
 	}
 	return NewAuthService(
-		st, testMasterIdentity(), checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, testMasterIdentity(), checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts,
+		fastTestPasswordParams, false,
 	)
 }
 
@@ -343,7 +354,7 @@ func TestCompleteTOTPRejectsSecretEncryptedForADifferentMasterIdentity(t *testin
 	st := newTestStore(t)
 	_, secret := mustCreateActiveInternalAccount(t, st, "erin@example.com", "Erin", domain.UserRoleAdmin, testPassword)
 
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("NewCredentialChecker: %v", err)
 	}
@@ -356,7 +367,8 @@ func TestCompleteTOTPRejectsSecretEncryptedForADifferentMasterIdentity(t *testin
 		t.Fatalf("GenerateMasterIdentity: %v", err)
 	}
 	svc := NewAuthService(
-		st, wrongMaster, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		st, wrongMaster, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts,
+		fastTestPasswordParams, false,
 	)
 	now := time.Now()
 

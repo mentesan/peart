@@ -153,7 +153,7 @@ func newIsolationFixture(t *testing.T) (
 	a := buildTenant(t, stStore, rw, "tenant-a")
 	b := buildTenant(t, stStore, rw, "tenant-b")
 
-	checker, err := auth.NewCredentialChecker(auth.DefaultPasswordParams)
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
 	if err != nil {
 		t.Fatalf("NewCredentialChecker: %v", err)
 	}
@@ -162,7 +162,7 @@ func newIsolationFixture(t *testing.T) (
 		t.Fatalf("NewChallengeSigner: %v", err)
 	}
 	as := NewAuthService(
-		stStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, auth.DefaultPasswordParams, false,
+		stStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 
 	a.authenticate(t, as)
