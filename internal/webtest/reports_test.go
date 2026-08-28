@@ -88,7 +88,29 @@ func TestReportGenerateFlowFromSubmitToReady(t *testing.T) {
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
+	// Task REPORTS-POLISH: the breadcrumb names where this screen sits, and the subtitle must not
+	// claim a delivery that has not happened -- this engagement has a generated version and no
+	// released one.
+	var crumbText, subtitleText string
+	if err := chromedp.Run(ctx,
+		chromedp.Text(".peart-crumbs", &crumbText, chromedp.ByQuery),
+		chromedp.Text(".peart-page-head-sub", &subtitleText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read crumbs and subtitle): %v", err)
+	}
 	watcher.Assert(t)
+
+	for _, want := range []string{"Acme", "Teste de intrusão de demonstração", "Reports"} {
+		if !strings.Contains(crumbText, want) {
+			t.Errorf("breadcrumb = %q, want it to contain %q", crumbText, want)
+		}
+	}
+	if !strings.Contains(subtitleText, "no delivery yet") {
+		t.Errorf("subtitle = %q, want it to say there has been no delivery yet", subtitleText)
+	}
+	if strings.Contains(subtitleText, "last delivery") {
+		t.Errorf("subtitle = %q claims a delivery for an engagement that has released nothing", subtitleText)
+	}
 
 	if !strings.Contains(downloadHref, "/api/v1/reports/") || !strings.HasSuffix(downloadHref, "/download") {
 		t.Errorf("download link href = %q, want it to point at /api/v1/reports/{id}/download", downloadHref)
@@ -157,6 +179,23 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 	}
 	if released.ReleaseNotes != "Fixed the CVSS score on finding 01." {
 		t.Errorf("ReleaseNotes = %q, want the text typed into the dialog's own textarea", released.ReleaseNotes)
+	}
+
+	// Task REPORTS-POLISH: with a version released, the subtitle names the delivery -- relative for
+	// reading, absolute for precision -- where before the release it said there had been none. The
+	// relative half is Intl's ("today" for one released a moment ago), so this asserts the fixed
+	// wording around it and the absolute timestamp rather than restating what Intl produces.
+	var subtitleText string
+	if err := chromedp.Run(browserCtx,
+		chromedp.Text(".peart-page-head-sub", &subtitleText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read subtitle after release): %v", err)
+	}
+	if !strings.Contains(subtitleText, "last delivery") {
+		t.Errorf("subtitle = %q, want it to name the delivery once a version is released", subtitleText)
+	}
+	if want := (*released.ReleasedAt)[:10]; !strings.Contains(subtitleText, want) {
+		t.Errorf("subtitle = %q, want it to carry the absolute release date %q", subtitleText, want)
 	}
 
 	if err := chromedp.Run(browserCtx,

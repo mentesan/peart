@@ -2030,6 +2030,40 @@
   text-decoration: none;
 }
 
+/* Breadcrumb (task REPORTS-POLISH). REUSABLE, and the first instance of it: every engagement-scoped
+ * screen shows the same trail -- client, engagement, this page -- so the classes are named for the
+ * pattern and carry nothing about reports. A quiet line above the heading: it says where you are,
+ * which is worth a glance and never worth the attention the heading itself gets.
+ *
+ * The current page is a <span aria-current="page">, not a link, so it neither invites a click that
+ * would reload the page you are on nor lies to a screen reader about being one.
+ */
+.peart-crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  margin-bottom: var(--space-3);
+}
+
+/* Underlined on hover only: a trail of four underlined links above the heading competes with the
+   heading, and the crumb is orientation, not an invitation. */
+.peart-crumbs a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.peart-crumbs a:hover {
+  color: var(--color-brand-text);
+  text-decoration: underline;
+}
+
+.peart-crumbs-sep {
+  color: var(--color-text-faint);
+}
+
 /* Status badge (task REDESIGN-REPORTS). REUSABLE: named for what a badge says about state, not for
  * the report that needed it first, so findings, engagements and anything else with a lifecycle can
  * reach for the same four weights instead of inventing a fifth vocabulary. The word is always

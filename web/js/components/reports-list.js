@@ -57,6 +57,8 @@ export class PeartReportsList extends BaseElement {
     _submitting: { state: true },
     _submitError: { state: true },
     _reports: { state: true },
+    _engagement: { state: true },
+    _client: { state: true },
     _reportsStatus: { state: true },
     _releaseReportId: { state: true },
     _releaseNotes: { state: true },
@@ -79,6 +81,10 @@ export class PeartReportsList extends BaseElement {
     this._hasUnpublishedChanges = null;
     this._submitting = false;
     this._submitError = "";
+    /** @type {import("../api.js").Engagement | null} */
+    this._engagement = null;
+    /** @type {import("../api.js").Client | null} */
+    this._client = null;
     /** @type {import("../api.js").GeneratedReport[]} */
     this._reports = [];
     this._reportsStatus = "loading";
@@ -98,6 +104,7 @@ export class PeartReportsList extends BaseElement {
     if (!this._engagementId) return;
     this._loadProfiles();
     this._loadReports();
+    this._loadCrumbNames();
     this._checkUnpublishedChanges();
   }
 
@@ -115,6 +122,23 @@ export class PeartReportsList extends BaseElement {
     } catch (err) {
       this._profilesStatus = "error";
       this._actionError = api.apiErrorMessage(err, this.t("reportGenerate.profilesLoadError"));
+    }
+  }
+
+  /**
+   * The names the breadcrumb reads: this screen is reached with an engagement id in the query string
+   * and nothing else, so the client and the engagement have to be asked for. Two calls, in the
+   * background, beside everything else this element already loads -- the crumb renders what it has
+   * and fills in when they land, because a report list must not wait on decoration to appear.
+   * Failures are swallowed on purpose for the same reason: a crumb that cannot be built is a crumb
+   * that is not shown, not an error banner over a screen that otherwise works.
+   */
+  async _loadCrumbNames() {
+    try {
+      this._engagement = await api.getEngagement(this._engagementId);
+      this._client = await api.getClient(this._engagement.client_id);
+    } catch {
+      // Left as whatever resolved: the crumb degrades to the segments it has.
     }
   }
 
@@ -291,6 +315,7 @@ export class PeartReportsList extends BaseElement {
       return html`<p>${this.t("reportGenerate.noEngagementSelected")}</p>`;
     }
     return html`
+      ${this._renderCrumbs()}
       <div class="peart-page-head">
         <div>
           <h2>${this.t("common.reports")}</h2>
@@ -313,17 +338,80 @@ export class PeartReportsList extends BaseElement {
   }
 
   /**
-   * The version count and the most recent one, under the heading. Nothing here is computed from
-   * anything the list does not already hold, and the wording picks singular or plural itself: this
-   * catalogue has no plural machinery, and "1 versions" is the kind of small wrongness that makes a
-   * whole screen look unfinished.
+   * Breadcrumb (task REPORTS-POLISH). FIRST INSTANCE OF A REUSABLE PATTERN: every engagement-scoped
+   * screen -- the engagement dashboard, findings, the cockpit -- wants the same trail, so the
+   * classes are named for the pattern and the rendering takes a list of segments rather than
+   * knowing anything about reports. When the second screen needs it, this method and its markup move
+   * to a shared module unchanged; there is deliberately no shared module yet for exactly one caller.
+   *
+   * The last segment is the current page and is not a link, which is what a breadcrumb means; the
+   * ones before it point at the engagement dashboard. A segment whose name has not loaded yet is
+   * simply absent -- half a trail is honest, a placeholder is not.
+   */
+  _renderCrumbs() {
+    const engagementHref = "/engagement.html?id=" + encodeURIComponent(this._engagementId);
+    // A segment carries the separator that precedes it, so the trail can read the way it should
+    // rather than the way one hardcoded glyph allows: the client and the engagement are two halves
+    // of one place ("Acme -- Teste de intrusao"), and the slash is what steps down from that place
+    // into the page inside it.
+    /** @type {{label: string, href?: string, sep?: string}[]} */
+    const segments = [];
+    if (this._client) segments.push({ label: this._client.display_name, href: engagementHref });
+    if (this._engagement) {
+      segments.push({ label: this._engagement.title, href: engagementHref, sep: "—" });
+    }
+    segments.push({ label: this.t("common.reports"), sep: "/" });
+
+    return html`
+      <nav class="peart-crumbs" aria-label=${this.t("crumbs.label")}>
+        ${segments.map(
+          (segment, i) => html`
+            ${i > 0 ? html`<span class="peart-crumbs-sep" aria-hidden="true">${segment.sep ?? "/"}</span>` : ""}
+            ${segment.href
+              ? html`<a href=${segment.href}>${segment.label}</a>`
+              : html`<span aria-current="page">${segment.label}</span>`}
+          `,
+        )}
+      </nav>
+    `;
+  }
+
+  /**
+   * The version count and the last delivery, under the heading.
+   *
+   * "Delivery" is release, not generation: a version becomes something the client holds when it is
+   * released (released_at), and the most recently released version is commonly not the most recently
+   * generated one -- someone generates a draft after delivering. Saying "last delivery" over
+   * generated_at would be wrong in a product where delivering a report has a formal meaning, so this
+   * reads the newest released_at across every version, and says plainly that there has been no
+   * delivery when there has been none rather than dating one that never happened.
+   *
+   * The relative time is Intl.RelativeTimeFormat's, in the interface's own locale, which also gets
+   * plurals and "yesterday"/"today" right in both languages without a table here. The absolute
+   * timestamp stays beside it: relative is how a person reads it, absolute is the precision a report
+   * delivery date deserves.
+   *
+   * The count's own singular and plural are picked here, since this catalogue has no plural
+   * machinery and "1 versions" is the kind of small wrongness that makes a whole screen look
+   * unfinished.
    */
   _renderVersionsSummary() {
     const count = this._reports.length;
     if (count === 0) return this.t("reportGenerate.reportsEmpty");
     const word = count === 1 ? this.t("reportGenerate.versionWord") : this.t("reportGenerate.versionsWord");
-    const latest = this._reports[0];
-    return `${count} ${word} · ${this.t("reportGenerate.latestLabel")} ${formatTimestamp(latest.generated_at)}`;
+    const versions = `${count} ${word}`;
+
+    const delivered = this._reports
+      .map((r) => r.released_at)
+      .filter((/** @type {?string} */ at) => Boolean(at))
+      .sort()
+      .pop();
+    if (!delivered) return `${versions} · ${this.t("reportGenerate.noDeliveryYet")}`;
+
+    const relative = formatRelativeTime(delivered);
+    const absolute = formatTimestamp(delivered);
+    const on = this.t("reportGenerate.deliveredOn");
+    return `${versions} · ${this.t("reportGenerate.lastDeliveryLabel")} ${relative} ${on} ${absolute}`;
   }
 
   _renderGenerateDrawer() {
@@ -596,12 +684,46 @@ export class PeartReportsList extends BaseElement {
 }
 
 // formatTimestamp mirrors findings-list.js's own formatUpdatedAt: an RFC3339 instant condensed to
-// "YYYY-MM-DD HH:MM", plain slicing rather than Intl.DateTimeFormat for the same reason that file
-// gives (web/js/i18n.js exposes no raw locale code to format against, and the ISO order reads
-// unambiguously either way).
+// "YYYY-MM-DD HH:MM", by plain slicing. Not Intl.DateTimeFormat, but no longer for the reason that
+// file gives: web/js/i18n.js does now settle a locale, and web/js/i18n.js's own detectLocale puts it
+// on <html lang> (which is what formatRelativeTime below reads). It stays sliced because an absolute
+// timestamp on a report is a precise value to be read and compared, and ISO order reads
+// unambiguously in every locale, which is exactly what a localised order would give up.
 /** @param {string} iso */
 function formatTimestamp(iso) {
   return iso.slice(0, 16).replace("T", " ");
+}
+
+// formatRelativeTime says how long ago an instant was, in the interface's own language: "6 days
+// ago", "há 6 dias", and "yesterday"/"ontem" or "today"/"hoje" where those read better, all from
+// Intl.RelativeTimeFormat rather than a plural table maintained here. The locale comes from <html
+// lang>, which web/js/i18n.js sets from the session on every page load.
+//
+// The unit is the largest one that still says something true: minutes within the hour, hours within
+// the day, days within the month, then months and years. An instant in the future -- clock skew
+// between a server and a browser is the only way to get one here -- formats as such rather than as a
+// negative number of days ago.
+/** @param {string} iso @returns {string} */
+function formatRelativeTime(iso) {
+  const deltaMs = new Date(iso).getTime() - Date.now();
+  if (Number.isNaN(deltaMs)) return "";
+
+  const minutes = Math.round(deltaMs / 60000);
+  const hours = Math.round(deltaMs / 3600000);
+  const days = Math.round(deltaMs / 86400000);
+  const [value, unit] = Math.abs(minutes) < 60
+    ? [minutes, "minute"]
+    : Math.abs(hours) < 24
+      ? [hours, "hour"]
+      : Math.abs(days) < 30
+        ? [days, "day"]
+        : Math.abs(days) < 365
+          ? [Math.round(days / 30), "month"]
+          : [Math.round(days / 365), "year"];
+
+  const locale = document.documentElement.lang || "en";
+  return new Intl.RelativeTimeFormat(locale, { numeric: "auto" })
+    .format(value, /** @type {Intl.RelativeTimeFormatUnit} */ (unit));
 }
 
 /** @param {number} bytes */
