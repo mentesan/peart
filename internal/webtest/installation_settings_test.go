@@ -30,7 +30,7 @@ func sampleBrandingPNGFile(t *testing.T, name string, width, height int) string 
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatalf("encode sample png: %v", err)
 	}
-	path := filepath.Join(t.TempDir(), name)
+	path := filepath.Join(UploadFixtureDir(t), name)
 	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 		t.Fatalf("write branding file: %v", err)
 	}

@@ -2,6 +2,9 @@ package webtest
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -46,4 +49,86 @@ func RequireChrome(t *testing.T) {
 		t.Skipf("no working Chrome/Chromium found, skipping browser test: %v (see internal/webtest's "+
 			"package doc comment for how to install one locally)", chromeCheckErr)
 	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Upload fixtures
+// ---------------------------------------------------------------------------------------------
+
+// browserProbeContent is what browserCanReadTemp writes and reads back. Distinctive on purpose: a
+// browser that cannot open the file answers with its own error page, not with this string.
+const browserProbeContent = "peart-webtest-file-access-probe"
+
+var (
+	browserReadsTempOnce sync.Once
+	browserReadsTemp     bool
+)
+
+// UploadFixtureDir returns a directory a test can write a file into and then hand to
+// chromedp.SetUploadFiles, knowing the browser under test can actually open it.
+//
+// Normally that is t.TempDir(), and this changes nothing. It exists for the case where it is not:
+// a confined browser -- the snap-packaged Chromium that is the default install on Ubuntu -- runs in
+// its own mount namespace with a private /tmp, so a fixture the Go process wrote to /tmp does not
+// exist as far as that browser is concerned. Nothing about that failure announces itself. The file
+// input accepts the path, the page's own fetch is issued, and the request dies while the body is
+// being read, surfacing in the DevTools protocol as net::ERR_ALPN_NEGOTIATION_FAILED on a plain
+// HTTP connection -- an error about TLS, on a request that was never going to use TLS. The upload
+// then fails, the element the test is waiting for never appears, and the test sits there until its
+// deadline. Every browser test in this package that uploaded a file failed exactly that way, for as
+// long as the machine running them had a snap Chromium (task AVATAR-UPLOAD-TESTS).
+//
+// So the directory is chosen by asking the browser, once per test binary, whether it can read a
+// file out of the Go process's own temporary directory, rather than by guessing at how it was
+// packaged. When it can, this is t.TempDir(). When it cannot, the fixture goes to a directory under
+// the user's home instead, which a confined browser is allowed to read, and which is removed when
+// the test ends.
+func UploadFixtureDir(t *testing.T) string {
+	t.Helper()
+	browserReadsTempOnce.Do(func() { browserReadsTemp = browserCanReadTemp() })
+	if browserReadsTemp {
+		return t.TempDir()
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skipf("browser cannot read %s and this user has no home directory to fall back to: %v", os.TempDir(), err)
+	}
+	dir, err := os.MkdirTemp(home, "peart-webtest-upload")
+	if err != nil {
+		t.Fatalf("webtest: create upload fixture directory in %s: %v", home, err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+// browserCanReadTemp writes a file into the Go process's own temporary directory and asks the
+// browser to open it over file://, which is the same question SetUploadFiles' own caller needs
+// answered and the cheapest way to ask it. A confined browser answers ERR_FILE_NOT_FOUND for a path
+// that plainly exists.
+func browserCanReadTemp() bool {
+	dir, err := os.MkdirTemp("", "peart-webtest-probe")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	path := filepath.Join(dir, "probe.txt")
+	if err := os.WriteFile(path, []byte(browserProbeContent), 0o600); err != nil {
+		return false
+	}
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+
+	var body string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate("file://"+path),
+		chromedp.Evaluate(`document.body ? document.body.innerText : ""`, &body),
+	); err != nil {
+		return false
+	}
+	return strings.Contains(body, browserProbeContent)
 }

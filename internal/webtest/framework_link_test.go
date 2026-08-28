@@ -49,7 +49,7 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)
 
-	catalogueFile := filepath.Join(t.TempDir(), "catalogue.yaml")
+	catalogueFile := filepath.Join(UploadFixtureDir(t), "catalogue.yaml")
 	if err := os.WriteFile(catalogueFile, []byte(minimalCatalogueYAML), 0o600); err != nil {
 		t.Fatalf("write catalogue file: %v", err)
 	}

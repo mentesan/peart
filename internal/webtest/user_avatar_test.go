@@ -30,7 +30,7 @@ func sampleAvatarPNGFile(t *testing.T) string {
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatalf("encode sample png: %v", err)
 	}
-	path := filepath.Join(t.TempDir(), "avatar.png")
+	path := filepath.Join(UploadFixtureDir(t), "avatar.png")
 	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 		t.Fatalf("write avatar file: %v", err)
 	}
