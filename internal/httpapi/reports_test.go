@@ -25,18 +25,7 @@ import (
 // insertRawReportProfile does from inside that package.
 func newReportsTestStore(t *testing.T) (*store.Store, *sql.DB) {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "peart.db"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Errorf("close: %v", err)
-		}
-	})
-	if err := store.Migrate(context.Background(), db); err != nil {
-		t.Fatalf("store.Migrate: %v", err)
-	}
+	db := openMigratedTestDB(t)
 	return store.New(db), db
 }
 

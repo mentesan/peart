@@ -3,31 +3,137 @@ package store
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
+	"github.com/mentesan/peart/migrations"
 )
 
-func newTestStoreWithSchema(t *testing.T) *Store {
+// migratedTemplate is one empty, fully migrated database, built once per test binary and handed out
+// as bytes for every test database below to be written from. Task PROFILE-SLOW-TESTS measured what
+// migrating in place instead cost, per store, on an idle machine: 4.378s under -race against 0.227s
+// without it, of which opening the file and applying the four pragmas is 0.018s -- the whole of it
+// is the twenty migration files' DDL, amplified about twenty times by -race instrumenting
+// modernc.org/sqlite's own pure-Go parser and VDBE. The same measurement rules out the other two
+// candidates: a MEMORY journal with synchronous=OFF saves 0.22s of that 4.378s and an in-memory
+// database saves nothing at all, because file I/O is not what is expensive here. Writing a finished
+// schema and opening it is 0.119s, and this package creates one store per test across some six
+// hundred of them.
+//
+// The file is produced with VACUUM INTO for the reason CLAUDE.md gives for backups: it writes a
+// self-contained database with no -wal companion, so the bytes read back are the whole database and
+// can never be the half of one a copy of a live WAL database would be. internal/httpapi carries its
+// own copy of this: these tests are in package store, so they cannot import a helper package that
+// imports store, and there is no third place for it that both could reach.
+var migratedTemplate = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "peart-store-schema")
+	if err != nil {
+		return nil, fmt.Errorf("create template directory: %w", err)
+	}
+	defer func() {
+		_ = os.RemoveAll(dir)
+	}()
+
+	db, err := Open(filepath.Join(dir, "migrate.db"))
+	if err != nil {
+		return nil, fmt.Errorf("open template: %w", err)
+	}
+	if err := Migrate(context.Background(), db); err != nil {
+		return nil, errors.Join(fmt.Errorf("migrate template: %w", err), db.Close())
+	}
+	vacuumed := filepath.Join(dir, "schema.db")
+	if _, err := db.ExecContext(context.Background(), "VACUUM INTO ?", vacuumed); err != nil {
+		return nil, errors.Join(fmt.Errorf("vacuum template: %w", err), db.Close())
+	}
+	if err := db.Close(); err != nil {
+		return nil, fmt.Errorf("close template: %w", err)
+	}
+
+	schema, err := os.ReadFile(vacuumed)
+	if err != nil {
+		return nil, fmt.Errorf("read template: %w", err)
+	}
+	return schema, nil
+})
+
+// openMigratedTestDB gives one test its own database, already migrated, closed on cleanup. Every
+// caller gets a distinct file under its own t.TempDir: the template is only ever read, never the
+// database any test writes to. A test of the migration runner itself does not come through here --
+// migrate_test.go opens an empty database and calls Migrate for real, which is the only way to test
+// what it tests.
+func openMigratedTestDB(t *testing.T) *sql.DB {
 	t.Helper()
+	schema, err := migratedTemplate()
+	if err != nil {
+		t.Fatalf("migrated template: %v", err)
+	}
 	path := filepath.Join(t.TempDir(), "peart.db")
+	if err := os.WriteFile(path, schema, 0o600); err != nil {
+		t.Fatalf("write database from template: %v", err)
+	}
 	db, err := Open(path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	t.Cleanup(func() { closeT(t, db) })
-	if err := Migrate(context.Background(), db); err != nil {
-		t.Fatalf("Migrate: %v", err)
+	return db
+}
+
+func newTestStoreWithSchema(t *testing.T) *Store {
+	t.Helper()
+	return New(openMigratedTestDB(t))
+}
+
+// TestOpenMigratedTestDBGivesEachCallerAnIndependentMigratedDatabase is migratedTemplate's own
+// required proof, and the reason it hands out bytes rather than a path every test could open: a
+// database written from the template records every embedded migration as applied, exactly as
+// Migrate would have left it, and two databases from the same template share nothing -- a row
+// written to one is invisible to the other. A template handed out by reference instead of by copy
+// would satisfy the first half and silently break every test in this package on the second.
+func TestOpenMigratedTestDBGivesEachCallerAnIndependentMigratedDatabase(t *testing.T) {
+	ctx := context.Background()
+	embedded, err := fs.Glob(migrations.FS, "*.sql")
+	if err != nil {
+		t.Fatalf("glob embedded migrations: %v", err)
 	}
-	return New(db)
+
+	first, second := openMigratedTestDB(t), openMigratedTestDB(t)
+
+	for _, tt := range []struct {
+		name string
+		db   *sql.DB
+	}{{"first", first}, {"second", second}} {
+		t.Run(tt.name+" is migrated", func(t *testing.T) {
+			var applied int
+			if err := tt.db.QueryRowContext(ctx, `SELECT count(*) FROM schema_migration`).Scan(&applied); err != nil {
+				t.Fatalf("count schema_migration: %v", err)
+			}
+			if applied != len(embedded) {
+				t.Errorf("schema_migration rows = %d, want %d (one per embedded migration)", applied, len(embedded))
+			}
+		})
+	}
+
+	mustCreateClient(t, New(first))
+	var others int
+	if err := second.QueryRowContext(ctx, `SELECT count(*) FROM client`).Scan(&others); err != nil {
+		t.Fatalf("count client: %v", err)
+	}
+	if others != 0 {
+		t.Errorf("client rows in the second database = %d, want 0: the two share storage", others)
+	}
 }
 
 func mustCreateClient(t *testing.T, s *Store) Client {
