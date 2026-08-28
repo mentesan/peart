@@ -50,7 +50,11 @@ func TestInvitePortalAccountShowsRawTokenOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`select[name="kind"]`, chromedp.ByQuery),
+		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
+		// before anything can be typed into it.
+		chromedp.WaitVisible(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.Click(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-drawer[open] select[name="kind"]`, chromedp.ByQuery),
 		selectOptionByText(`select[name="kind"]`, "Portal (client)"),
 		chromedp.WaitVisible(`select[name="client_id"]`, chromedp.ByQuery),
 		// The client picker's own <option>s populate asynchronously (_loadClients), the same Lit

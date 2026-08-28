@@ -1695,15 +1695,31 @@
 /* PeartUserList's own single-use link banner (task 10.2): same callout shape as
  * .peart-setup-master-key-warning, since both exist to make a caller notice a value that will
  * never be shown again. */
+/* Task REDESIGN-USERS gave this the same card language as the roster beside it -- a raised surface
+ * with a brand-teal left edge -- instead of the amber hairline box it was. The token is shown once
+ * and never again, so it has to read as something to act on now, not as a warning about something
+ * that went wrong. */
 .peart-pending-link {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--space-4);
   margin-bottom: var(--space-4);
-  background: var(--color-surface);
-  border: 1px solid var(--color-severity-medium);
-  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-brand);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.peart-pending-link p {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-pending-link p:first-child {
+  color: var(--color-text);
 }
 
 .peart-pending-link input {
@@ -1830,6 +1846,279 @@
   .peart-evidence-thumb {
     transition: none;
   }
+}
+
+/* Side drawer (task REDESIGN-USERS). THIS IS A REUSABLE PATTERN -- clients, methodologies, the
+ * library and the finding editor are all expected to host their own forms in one of these, so the
+ * classes below are named for the pattern, never for the users screen that introduced them.
+ *
+ * It is a native <dialog> opened with showModal(), styled as a panel against the right edge, rather
+ * than a positioned <div> with a hand-rolled scrim. That choice is the whole point: the browser
+ * gives focus trapping, Esc to dismiss, inertness of the page behind, the ::backdrop, the top layer
+ * (so no z-index arithmetic against anything else on the page) and focus returning to whatever
+ * opened it -- every one of which a custom overlay would have to reimplement, and reimplement
+ * correctly, on a screen where an administrator invites accounts.
+ *
+ * The markup shape a caller renders:
+ *
+ *   <dialog class="peart-drawer" aria-labelledby="some-id">
+ *     <header class="peart-drawer-head">
+ *       <h2 id="some-id">Title</h2>
+ *       <button class="peart-drawer-close" type="button">x</button>
+ *     </header>
+ *     <form class="peart-drawer-form">
+ *       <div class="peart-drawer-body">   fields   </div>
+ *       <footer class="peart-drawer-foot">   cancel, submit   </footer>
+ *     </form>
+ *   </dialog>
+ *
+ * The body scrolls and the footer stays put, so a long form never pushes its own submit button out
+ * of reach. Without a <form>, .peart-drawer-body and .peart-drawer-foot are simply the dialog's own
+ * direct children instead; the flex chain is written to work either way.
+ */
+.peart-drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: 25rem;
+  max-width: 92vw;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-left: 1px solid var(--color-border);
+  border-radius: 0;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  box-shadow: var(--shadow-lg);
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Only the open dialog is a flex column: setting display on .peart-drawer itself would override the
+   user agent's own `dialog:not([open]) { display: none }` and leave a closed drawer painted over
+   the page. */
+.peart-drawer[open] {
+  display: flex;
+}
+
+.peart-drawer::backdrop {
+  background: rgb(8 12 20 / 50%);
+}
+
+.peart-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.peart-drawer-head h2 {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-bold);
+}
+
+.peart-drawer-close {
+  border: none;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xl);
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+}
+
+.peart-drawer-close:hover {
+  color: var(--color-text);
+}
+
+.peart-drawer-form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.peart-drawer-body {
+  padding: var(--space-4) var(--space-6);
+  overflow: auto;
+  flex: 1;
+}
+
+.peart-drawer-foot {
+  padding: var(--space-3) var(--space-6);
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* The form language the redesign trail is standardising on, scoped to the drawer for now: a quiet
+ * uppercase-weight label above a full-width control that takes a teal ring on focus, help text
+ * under it, and an error state on the control itself rather than only in a message beside it.
+ * .peart-field is shared with every older screen in the app, so these rules stay inside
+ * .peart-drawer until the trail reaches those screens -- repainting them from here would be a
+ * redesign nobody reviewed. */
+.peart-drawer .peart-field {
+  display: block;
+  margin-bottom: var(--space-4);
+}
+
+.peart-drawer .peart-field label {
+  display: block;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-muted);
+  margin-bottom: var(--space-1);
+}
+
+.peart-drawer .peart-field input,
+.peart-drawer .peart-field select,
+.peart-drawer .peart-field textarea {
+  width: 100%;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+}
+
+.peart-drawer .peart-field input:focus,
+.peart-drawer .peart-field select:focus,
+.peart-drawer .peart-field textarea:focus {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: 1px;
+  border-color: var(--color-brand);
+}
+
+.peart-drawer .peart-field-help {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+  margin: var(--space-1) 0 0;
+}
+
+/* Roster table and toolbar (task REDESIGN-USERS). .peart-table stays exactly as every other screen
+ * still expects it; the new language arrives as a modifier the users screen opts into, so clients,
+ * findings and coverage keep the table they were designed against until their own ticket moves them.
+ * A card around the table, a recessed header row in small uppercase, and a hover that follows the
+ * pointer down the roster -- the same shape the mockup draws, expressed in this codebase's tokens.
+ */
+.peart-list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.peart-table--card {
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+  background: var(--color-surface-raised);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.peart-table--card th {
+  background: var(--color-surface-sunk);
+  color: var(--color-text-faint);
+  font-size: 0.65625rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: var(--space-2) var(--space-4);
+}
+
+.peart-table--card td {
+  padding: var(--space-3) var(--space-4);
+  vertical-align: middle;
+}
+
+.peart-table--card tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.peart-table--card tbody tr:hover {
+  background: var(--color-surface-sunk);
+}
+
+/* Row actions inside the roster card: the same four buttons, said quietly. An administration table
+ * shows every action on every row, so at full button weight the roster reads as a wall of controls
+ * rather than a list of people -- which is what the mockup's own single kebab is reacting to. The
+ * buttons stay buttons (each one is a distinct, named action, and a menu would hide them behind an
+ * extra click and a popup this codebase has no pattern for yet); they simply stop shouting. */
+.peart-table--card .peart-user-row-actions .peart-button {
+  font-size: var(--font-size-xs);
+  padding: var(--space-1) var(--space-2);
+}
+
+/* The avatar an account has not uploaded: its initials, so every row starts with something at the
+ * same size and shape and the column does not jump between rows that have a picture and rows that
+ * do not. Token colours, not one derived from the name: a per-user hue would be decoration carrying
+ * no information, and this product spends colour on severity and status. */
+.peart-avatar-initials {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  flex: none;
+}
+
+/* Role, as a chip rather than bare text: on a roster the eye scans this column for one value, and a
+ * pill is a shape to scan for, not a word to read. --color-selected is the brand's own wash, the
+ * same one a selected row already uses, so this reads as "of the product" instead of introducing a
+ * colour whose only job is to be different. */
+.peart-role-badge {
+  display: inline-block;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  color: var(--color-brand-text);
+  background: var(--color-selected);
+}
+
+.peart-role-badge--muted {
+  color: var(--color-text-muted);
+  background: var(--color-surface-sunk);
+}
+
+/* Active/inactive, said twice: a dot carrying the colour and the word beside it carrying the
+ * meaning, so the state never rests on colour alone (docs/security.md's own accessibility line for
+ * severity applies to every status this product paints). */
+.peart-status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.peart-status-dot::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.peart-status-dot--active {
+  color: var(--color-severity-low);
+}
+
+.peart-status-dot--inactive {
+  color: var(--color-text-faint);
 }
 
 /* Login (task REDESIGN-LOGIN, replacing task UI-03's own illustration layout). Two full-height

@@ -76,6 +76,7 @@
   "common.allFeminine": "All",
   "common.allMasculine": "All",
   "common.apply": "Apply",
+  "common.cancel": "Cancel",
   "common.clearFilters": "Clear filters",
   "common.close": "Close",
   "common.confirm": "Confirm",
@@ -651,6 +652,7 @@
 
   "theme.label": "Theme",
 
+  "userList.addUserButton": "Add user",
   "userList.avatarRemoveButton": "Remove avatar",
   "userList.avatarUploadButton": "Upload avatar",
   "userList.clientLabel": "Client",

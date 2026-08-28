@@ -63,7 +63,11 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
+		// before anything can be typed into it.
+		chromedp.WaitVisible(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.Click(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-drawer[open] input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, "segunda@example.com"),
 		setInputValue(`input[name="display_name"]`, secondPersonName),
 		chromedp.Click(`peart-user-list button[type="submit"]`, chromedp.ByQuery),

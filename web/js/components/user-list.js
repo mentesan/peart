@@ -50,6 +50,21 @@ import "./list-state.js";
  * deliberately untouched -- both already show the resulting link/token in _renderPendingLink, and a
  * toast on top of that banner would say nothing the banner does not already say more usefully.
  */
+/**
+ * initials is the roster's own stand-in for an account with no uploaded avatar: at most two letters,
+ * from the first and last word of the name as written. aria-hidden where it renders -- the row
+ * already carries the full name in the next cell, and "AD" read aloud before "Administradora" is
+ * noise, not information.
+ * @param {string} name
+ * @returns {string}
+ */
+function initials(name) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "";
+  const letters = words.length === 1 ? [words[0][0]] : [words[0][0], words[words.length - 1][0]];
+  return letters.join("").toUpperCase();
+}
+
 export class PeartUserList extends BaseElement {
   static properties = {
     _status: { state: true },
@@ -141,12 +156,35 @@ export class PeartUserList extends BaseElement {
         this._setPendingLink(this.t("userList.enrolmentLinkLabel"), result.enrolment_token);
       }
       await this._load();
+      this._closeInviteDrawer();
       this.notify(this.t("common.createdToast"));
     } catch (err) {
       this._inviteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._inviting = false;
     }
+  }
+
+  /** @returns {HTMLDialogElement | null} */
+  _inviteDrawer() {
+    return /** @type {HTMLDialogElement | null} */ (this.querySelector("dialog.peart-drawer"));
+  }
+
+  /**
+   * Task REDESIGN-USERS: the invite form used to sit open on the page at all times, above a roster
+   * an administrator comes here to read far more often than to add to it. It now lives in a side
+   * drawer -- a native <dialog> opened modally, so the focus trap, Esc, and focus returning to this
+   * button are the browser's job rather than this element's (.peart-drawer's own comment in
+   * components.css explains the pattern). A stale error from a previous attempt is cleared on the
+   * way in: it belongs to the submission that failed, not to the form being opened again.
+   */
+  _openInviteDrawer() {
+    this._inviteError = "";
+    this._inviteDrawer()?.showModal();
+  }
+
+  _closeInviteDrawer() {
+    this._inviteDrawer()?.close();
   }
 
   /** @param {string} label @param {string} token */
@@ -264,7 +302,12 @@ export class PeartUserList extends BaseElement {
   render() {
     return html`
       ${this._pendingLink ? this._renderPendingLink() : ""}
-      ${this._renderInviteForm()}
+      <div class="peart-list-toolbar">
+        <button class="peart-button peart-button--primary" type="button" @click=${this._openInviteDrawer}>
+          ${this.t("userList.addUserButton")}
+        </button>
+      </div>
+      ${this._renderInviteDrawer()}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("userList.loading")}></peart-list-state>`
         : ""}
@@ -308,15 +351,23 @@ export class PeartUserList extends BaseElement {
     `;
   }
 
-  _renderInviteForm() {
+  _renderInviteDrawer() {
     const pentesterLabel = this.t("userList.rolePentester");
     const adminLabel = this.t("userList.roleAdmin");
     const isClient = this._kind === "client";
     return html`
-      <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitInvite}>
-        <h3 class="peart-field--wide">${this.t("userList.inviteHeading")}</h3>
-        ${this.formError(this._inviteError, "peart-field--wide")}
-        <div class="peart-field peart-field--auto">
+      <dialog class="peart-drawer" aria-labelledby="user-invite-drawer-title">
+        <header class="peart-drawer-head">
+          <h2 id="user-invite-drawer-title">${this.t("userList.inviteHeading")}</h2>
+          <button
+            class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}
+            @click=${this._closeInviteDrawer}
+          >&times;</button>
+        </header>
+        <form class="peart-drawer-form" @submit=${this._submitInvite}>
+          <div class="peart-drawer-body">
+        ${this.formError(this._inviteError)}
+        <div class="peart-field">
           <label for="user-kind">${this.t("userList.kindLabel")}</label>
           <select
             id="user-kind" name="kind"
@@ -329,9 +380,11 @@ export class PeartUserList extends BaseElement {
         <div class="peart-field">
           <label for="user-email">${this.t("common.email")}</label>
           <input
-            id="user-email" name="email" type="email" required
+            id="user-email" name="email" type="email" required autofocus
             .value=${this._email}
-            @input=${(/** @type {InputEvent} */ e) => { this._email = /** @type {HTMLInputElement} */ (e.target).value; }}
+            @input=${(/** @type {InputEvent} */ e) => {
+              this._email = /** @type {HTMLInputElement} */ (e.target).value;
+            }}
           >
         </div>
         <div class="peart-field">
@@ -345,20 +398,24 @@ export class PeartUserList extends BaseElement {
           >
         </div>
         ${isClient ? this._renderClientPicker() : this._renderRolePicker(pentesterLabel, adminLabel)}
-        <div class="peart-field peart-field--auto">
-          <label>&nbsp;</label>
-          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._inviting}>
-            ${this.t("userList.inviteButton")}
-          </button>
-        </div>
-      </form>
+          </div>
+          <footer class="peart-drawer-foot">
+            <button class="peart-button peart-button--secondary" type="button" @click=${this._closeInviteDrawer}>
+              ${this.t("common.cancel")}
+            </button>
+            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._inviting}>
+              ${this.t("userList.inviteButton")}
+            </button>
+          </footer>
+        </form>
+      </dialog>
     `;
   }
 
   /** @param {string} pentesterLabel @param {string} adminLabel */
   _renderRolePicker(pentesterLabel, adminLabel) {
     return html`
-      <div class="peart-field peart-field--auto">
+      <div class="peart-field">
         <label for="user-role">${this.t("userList.roleLabel")}</label>
         <select
           id="user-role" name="role"
@@ -373,7 +430,7 @@ export class PeartUserList extends BaseElement {
 
   _renderClientPicker() {
     return html`
-      <div class="peart-field peart-field--auto">
+      <div class="peart-field">
         <label for="user-client">${this.t("userList.clientLabel")}</label>
         <select
           id="user-client" name="client_id" required
@@ -391,7 +448,7 @@ export class PeartUserList extends BaseElement {
   _renderTable() {
     return html`
       ${this.formError(this._rowActionError)}
-      <table class="peart-table">
+      <table class="peart-table peart-table--card">
         <thead>
           <tr>
             <th></th>
@@ -409,8 +466,18 @@ export class PeartUserList extends BaseElement {
                 <td>${this._renderAvatarCell(u)}</td>
                 <td>${u.display_name}</td>
                 <td>${u.email}</td>
-                <td>${u.role === "admin" ? this.t("userList.roleAdmin") : this.t("userList.rolePentester")}</td>
-                <td>${u.is_active ? this.t("clientList.activeLabel") : this.t("clientList.inactiveLabel")}</td>
+                <td>
+                  <span class="peart-role-badge ${u.role === "admin" ? "" : "peart-role-badge--muted"}">
+                    ${u.role === "admin" ? this.t("userList.roleAdmin") : this.t("userList.rolePentester")}
+                  </span>
+                </td>
+                <td>
+                  <span
+                    class="peart-status-dot ${u.is_active ? "peart-status-dot--active" : "peart-status-dot--inactive"}"
+                  >
+                    ${u.is_active ? this.t("clientList.activeLabel") : this.t("clientList.inactiveLabel")}
+                  </span>
+                </td>
                 <td>
                   <div class="peart-user-row-actions">
                     <button
@@ -466,7 +533,7 @@ export class PeartUserList extends BaseElement {
             src="${api.userAvatarURL(u.id)}?v=${this._avatarBust}"
             alt=""
           >`
-        : ""}
+        : html`<span class="peart-avatar-initials" aria-hidden="true">${initials(u.display_name)}</span>`}
       <input
         id=${inputId} type="file" accept="image/*" hidden
         @change=${(/** @type {Event} */ e) => this._uploadAvatar(u.id, e)}

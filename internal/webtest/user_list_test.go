@@ -52,10 +52,18 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	const invitedEmail = "convidado@example.com"
 	const invitedName = "Pessoa Convidada"
 	var inviteLink string
+	var drawerOpenBefore, drawerOpenAfterClick bool
 	if err := chromedp.Run(ctx,
 		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
+		// before anything can be typed into it -- and that it starts closed is half of why the
+		// drawer exists, the roster being what this screen is for.
+		chromedp.WaitVisible(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector("peart-user-list dialog.peart-drawer[open]")`, &drawerOpenBefore),
+		chromedp.Click(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-drawer[open] input[name="email"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector("peart-user-list dialog.peart-drawer[open]")`, &drawerOpenAfterClick),
 		setInputValue(`input[name="email"]`, invitedEmail),
 		setInputValue(`input[name="display_name"]`, invitedName),
 		selectOptionByText(`select[name="role"]`, "Pentester"),
@@ -65,8 +73,26 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	); err != nil {
 		t.Fatalf("chromedp.Run (invite user): %v", err)
 	}
+	if drawerOpenBefore {
+		t.Error("the invite drawer is open before anyone asked for it; the roster is what this screen opens on")
+	}
+	if !drawerOpenAfterClick {
+		t.Error(`"Add user" did not open the invite drawer`)
+	}
 	if !strings.Contains(inviteLink, "/enroll.html?token=") {
 		t.Fatalf("invite link = %q, want it to contain /enroll.html?token=", inviteLink)
+	}
+
+	// A successful invite closes the drawer: the token banner it produces is on the page behind it,
+	// and a drawer left open would hide the one thing the administrator now has to copy.
+	var drawerOpenAfterInvite bool
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`!!document.querySelector("peart-user-list dialog.peart-drawer[open]")`, &drawerOpenAfterInvite),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read drawer state): %v", err)
+	}
+	if drawerOpenAfterInvite {
+		t.Error("the invite drawer is still open after a successful invite, over the token it just produced")
 	}
 
 	var userListHTML string
@@ -174,7 +200,11 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 
 	const invitedEmail = "descartavel@example.com"
 	if err := chromedp.Run(ctx,
-		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
+		// before anything can be typed into it.
+		chromedp.WaitVisible(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.Click(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-drawer[open] input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, invitedEmail),
 		setInputValue(`input[name="display_name"]`, "Descartável"),
 		selectOptionByText(`select[name="role"]`, "Pentester"),
