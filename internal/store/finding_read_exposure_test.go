@@ -29,30 +29,25 @@ func TestGetFindingExposesTechniqueOrigin(t *testing.T) {
 	if got.OriginStepID == nil || *got.OriginStepID != f.stepID {
 		t.Errorf("OriginStepID = %v, want %s", got.OriginStepID, f.stepID)
 	}
-	if got.TechniqueSnapshot == nil || *got.TechniqueSnapshot == "" {
-		t.Fatalf("TechniqueSnapshot is nil or empty")
+	// What the frozen technique_snapshot used to assert here is now a live link, which is task
+	// FINAL-1's whole point: the finding records which technique it answers to, and the technique's
+	// own text is read where it is shown rather than copied into the finding on the day.
+	links, err := f.s.ListFindingTechniques(ctx, findingID)
+	if err != nil {
+		t.Fatalf("ListFindingTechniques: %v", err)
 	}
-	if got.TechniqueSnapshotParsed == nil {
-		t.Fatalf("TechniqueSnapshotParsed is nil")
+	if len(links) != 1 {
+		t.Fatalf("links = %d, want the one this finding was created from", len(links))
 	}
-	if got.TechniqueSnapshotParsed.ExternalID != f.externalID {
-		t.Errorf("TechniqueSnapshotParsed.ExternalID = %q, want %q", got.TechniqueSnapshotParsed.ExternalID, f.externalID)
+	if links[0].TechniqueID != f.techniqueID || links[0].MethodologyStepID != f.stepID {
+		t.Errorf("primary link = (%s, %s), want (%s, %s)",
+			links[0].TechniqueID, links[0].MethodologyStepID, f.techniqueID, f.stepID)
 	}
-	if len(got.TechniqueSnapshotParsed.Requirements) == 0 {
-		t.Errorf("TechniqueSnapshotParsed.Requirements is empty")
+	if links[0].Position != 0 {
+		t.Errorf("primary link position = %d, want 0", links[0].Position)
 	}
-
-	// The parsed value must decode to exactly what was written -- byte for byte the same JSON,
-	// re-parsed, must produce a struct equal to what GetTechnique itself would have produced at
-	// creation time. Compared here against a fresh direct read of the raw column, not against
-	// GetTechnique, since the technique could in principle have changed since creation (it has not
-	// in this test, but the point of TechniqueSnapshotParsed is that it would not matter either way).
-	var rawFromColumn string
-	if err := f.s.db.QueryRowContext(ctx, `SELECT technique_snapshot FROM finding WHERE id = ?`, findingID).Scan(&rawFromColumn); err != nil {
-		t.Fatalf("query raw technique_snapshot: %v", err)
-	}
-	if rawFromColumn != *got.TechniqueSnapshot {
-		t.Errorf("GetFinding's own raw snapshot differs from the column: %q vs %q", *got.TechniqueSnapshot, rawFromColumn)
+	if links[0].TechniqueExternalID != f.externalID {
+		t.Errorf("link technique external id = %q, want %q", links[0].TechniqueExternalID, f.externalID)
 	}
 }
 
@@ -75,11 +70,12 @@ func TestGetFindingWithoutTechniqueOriginReadsZeroed(t *testing.T) {
 	if got.OriginStepID != nil {
 		t.Errorf("OriginStepID = %v, want nil", got.OriginStepID)
 	}
-	if got.TechniqueSnapshot != nil {
-		t.Errorf("TechniqueSnapshot = %v, want nil", got.TechniqueSnapshot)
+	links, err := s.ListFindingTechniques(ctx, created.ID)
+	if err != nil {
+		t.Fatalf("ListFindingTechniques: %v", err)
 	}
-	if got.TechniqueSnapshotParsed != nil {
-		t.Errorf("TechniqueSnapshotParsed = %v, want nil", got.TechniqueSnapshotParsed)
+	if len(links) != 0 {
+		t.Errorf("links = %d, want none for a finding raised outside the execution plane", len(links))
 	}
 }
 
@@ -117,15 +113,12 @@ func TestListFindingsExposesTechniqueOriginForAMix(t *testing.T) {
 	if fromTechnique.OriginStepID == nil || *fromTechnique.OriginStepID != f.stepID {
 		t.Errorf("list item OriginStepID = %v, want %s", fromTechnique.OriginStepID, f.stepID)
 	}
-	if fromTechnique.TechniqueSnapshotParsed == nil {
-		t.Errorf("list item TechniqueSnapshotParsed is nil")
-	}
 
 	ordinary, ok := byID[plain.ID]
 	if !ok {
 		t.Fatalf("finding %s not found in list", plain.ID)
 	}
-	if ordinary.OriginTechniqueID != nil || ordinary.OriginStepID != nil || ordinary.TechniqueSnapshot != nil || ordinary.TechniqueSnapshotParsed != nil {
+	if ordinary.OriginTechniqueID != nil || ordinary.OriginStepID != nil {
 		t.Errorf("ordinary finding has non-nil origin fields: %+v", ordinary)
 	}
 

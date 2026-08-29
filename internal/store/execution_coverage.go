@@ -159,41 +159,54 @@ type ExecutionRollup struct {
 	BySeverity map[domain.Severity]int
 }
 
-// ExecutionFindingRollup aggregates engagementID's own findings by origin_step_id and by
-// origin_technique_id, optionally narrowed to one assetID (empty means every asset), each into its
-// own map keyed by the origin id. Severity is resolved the same "SeverityAdjusted when present,
-// Severity otherwise" precedence every other severity rollup in this codebase already applies
-// (internal/report/model.go's own buildFindingsSummary, the matrix's own row colouring) -- not a
-// new field, the finding's own effective one.
+// ExecutionFindingRollup aggregates engagementID's own findings by methodology step and by
+// technique, optionally narrowed to one assetID (empty means every asset), each into its own map.
+// Severity is resolved the same "SeverityAdjusted when present, Severity otherwise" precedence every
+// other severity rollup in this codebase already applies (internal/report/model.go's own
+// buildFindingsSummary, the matrix's own row colouring) -- not a new field, the finding's own
+// effective one.
 //
-// A finding with neither origin_step_id nor origin_technique_id set contributes to neither map. A
-// finding with only one of the two set contributes to that one map alone: the two aggregations are
-// independent, not a single join that would require both.
+// It counts links, not origins (task FINAL-1). A finding used to name one technique, the one it was
+// born from, so counting origin_technique_id was the same as counting what it covered; a finding now
+// links every technique it satisfies, and counting the birth column would leave every technique
+// after the first showing zero findings on a cockpit that has them. A finding linked to two
+// techniques therefore counts once under each -- and once, not twice, under a single technique it
+// happens to link through two different steps, since each of those is its own cell.
+//
+// A finding with no links contributes to neither map.
 func (s *Store) ExecutionFindingRollup(ctx context.Context, engagementID, assetID string) (byStep, byTechnique map[string]ExecutionRollup, err error) {
-	byStep, err = rollupFindingsByOrigin(ctx, s.db, "origin_step_id", engagementID, assetID)
+	byStep, err = rollupFindingsByLink(ctx, s.db, "ft.methodology_step_id", engagementID, assetID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("store: execution finding rollup of engagement %s: %w", engagementID, err)
 	}
-	byTechnique, err = rollupFindingsByOrigin(ctx, s.db, "origin_technique_id", engagementID, assetID)
+	byTechnique, err = rollupFindingsByLink(ctx, s.db, "ft.technique_id", engagementID, assetID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("store: execution finding rollup of engagement %s: %w", engagementID, err)
 	}
 	return byStep, byTechnique, nil
 }
 
-// rollupFindingsByOrigin is ExecutionFindingRollup's own shared implementation for both of its
-// maps. originColumn is always exactly "origin_step_id" or "origin_technique_id", one of two fixed,
+// rollupFindingsByLink is ExecutionFindingRollup's own shared implementation for both of its maps.
+// groupColumn is always exactly "ft.methodology_step_id" or "ft.technique_id", one of two fixed,
 // code-authored literals selected by the two call sites in this file, never external input -- the
-// same pattern listTestCases' own activeFilter already uses for a column name that has to be part
-// of the query text rather than a bound parameter.
-func rollupFindingsByOrigin(ctx context.Context, q querier, originColumn, engagementID, assetID string) (result map[string]ExecutionRollup, err error) {
+// same pattern listTestCases' own activeFilter already uses for a column name that has to be part of
+// the query text rather than a bound parameter.
+//
+// DISTINCT on the finding: a finding linked to the same technique through two steps appears twice in
+// the join, and counting it twice under that technique would report more findings than the
+// engagement has.
+func rollupFindingsByLink(
+	ctx context.Context, q querier, groupColumn, engagementID, assetID string,
+) (result map[string]ExecutionRollup, err error) {
 	query := `
-		SELECT ` + originColumn + `, severity, severity_adjusted FROM finding
-		WHERE engagement_id = ? AND ` + originColumn + ` IS NOT NULL
-		  AND (? = '' OR asset_id = ?)`
+		SELECT DISTINCT ` + groupColumn + `, f.id, f.severity, f.severity_adjusted
+		FROM finding_technique ft
+		JOIN finding f ON f.id = ft.finding_id
+		WHERE f.engagement_id = ?
+		  AND (? = '' OR f.asset_id = ?)`
 	rows, err := q.QueryContext(ctx, query, engagementID, assetID, assetID)
 	if err != nil {
-		return nil, fmt.Errorf("roll up findings by %s: %w", originColumn, err)
+		return nil, fmt.Errorf("roll up findings by %s: %w", groupColumn, err)
 	}
 	defer func() {
 		err = errors.Join(err, rows.Close())
@@ -201,26 +214,26 @@ func rollupFindingsByOrigin(ctx context.Context, q querier, originColumn, engage
 
 	result = make(map[string]ExecutionRollup)
 	for rows.Next() {
-		var originID, severity string
+		var groupID, findingID, severity string
 		var severityAdjusted sql.NullString
-		if err := rows.Scan(&originID, &severity, &severityAdjusted); err != nil {
-			return nil, fmt.Errorf("scan finding rolled up by %s: %w", originColumn, err)
+		if err := rows.Scan(&groupID, &findingID, &severity, &severityAdjusted); err != nil {
+			return nil, fmt.Errorf("scan finding rolled up by %s: %w", groupColumn, err)
 		}
 		effective := domain.Severity(severity)
 		if severityAdjusted.Valid && severityAdjusted.String != "" {
 			effective = domain.Severity(severityAdjusted.String)
 		}
 
-		r := result[originID]
+		r := result[groupID]
 		if r.BySeverity == nil {
 			r.BySeverity = make(map[domain.Severity]int)
 		}
 		r.Total++
 		r.BySeverity[effective]++
-		result[originID] = r
+		result[groupID] = r
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("roll up findings by %s: %w", originColumn, err)
+		return nil, fmt.Errorf("roll up findings by %s: %w", groupColumn, err)
 	}
 	return result, nil
 }

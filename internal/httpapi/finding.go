@@ -114,15 +114,17 @@ type findingResponse struct {
 	ObjectionDraft        string  `json:"objection_draft"`
 	PresentationNotes     string  `json:"presentation_notes"`
 	OriginTestCaseID      *string `json:"origin_test_case_id"`
-	// OriginTechniqueID, OriginStepID and TechniqueSnapshot are nil for a finding that did not come
-	// from a technique (store.CreateFindingFromTechnique, task FINDING-FROM-TECHNIQUE); populated
-	// straight from store.Finding's own fields of the same name (task FINDING-READ-EXPOSURE) once a
-	// finding is created that way. TechniqueSnapshot serializes the parsed store.TechniqueDetail
-	// object, not the raw JSON string store.Finding.TechniqueSnapshot itself carries: a caller of
-	// this API wants the structured content ready to render, not a JSON string to parse itself.
+	// OriginTechniqueID and OriginStepID are nil for a finding that did not come from a technique
+	// (store.CreateFindingFromTechnique, task FINDING-FROM-TECHNIQUE); populated straight from
+	// store.Finding's own fields of the same name once a finding is created that way. They are
+	// provenance -- where this finding was born -- and task FINAL-1 moved "what it covers" to the
+	// finding's own technique links, which a later route in that series exposes.
+	//
+	// technique_snapshot used to sit here, carrying the technique's content frozen at creation. It
+	// is gone with the column: the techniques a finding covers are read live now, so a frozen copy
+	// is a second, silently ageing answer to a question that has a current one.
 	OriginTechniqueID  *string                 `json:"origin_technique_id"`
 	OriginStepID       *string                 `json:"origin_step_id"`
-	TechniqueSnapshot  *store.TechniqueDetail  `json:"technique_snapshot"`
 	LibraryItemID      *string                 `json:"library_item_id"`
 	LibraryItemVersion *int                    `json:"library_item_version"`
 	Mappings           []domain.FindingMapping `json:"mappings"`
@@ -251,7 +253,6 @@ func newFindingResponse(ctx context.Context, st *store.Store, f store.Finding) (
 		OriginTestCaseID:       f.OriginTestCaseID,
 		OriginTechniqueID:      f.OriginTechniqueID,
 		OriginStepID:           f.OriginStepID,
-		TechniqueSnapshot:      f.TechniqueSnapshotParsed,
 		LibraryItemID:          f.LibraryItemID,
 		LibraryItemVersion:     f.LibraryItemVersion,
 		Mappings:               mappings,

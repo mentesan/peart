@@ -31,9 +31,9 @@ func TestCreateFindingFromTechnique(t *testing.T) {
 	if got.OriginStepID == nil || *got.OriginStepID != f.stepID {
 		t.Errorf("origin_step_id = %v, want %s", got.OriginStepID, f.stepID)
 	}
-	if got.TechniqueSnapshot == nil || got.TechniqueSnapshot.Title == "" {
-		t.Errorf("technique_snapshot = %+v, want a populated snapshot", got.TechniqueSnapshot)
-	}
+	// technique_snapshot is gone from this response with task FINAL-1: the finding records which
+	// technique it covers, as a link, and that technique's own text is read live where it is shown.
+	// The link itself is store-level here; the route that exposes it is FINAL-2's.
 
 	listRec := doRequest(t, f.mux, http.MethodGet,
 		"/engagements/"+f.engagementID+"/execution-coverage?asset_id="+f.assetID, &f.admin, nil)

@@ -662,8 +662,8 @@ func TestCockpitExecutionRequiresReasonForNotApplicable(t *testing.T) {
 // acceptance line: opening "Criar achado desta técnica" on a technique with no coverage yet
 // pre-fills the form's own title from app.Store.BuildFindingDefaultsFromTechnique -- never a
 // literal string -- resolved in the engagement's own report locale, exactly what
-// CreateFindingFromTechnique itself would freeze into technique_snapshot if the form were submitted
-// unedited. Picking a severity and creating writes a finding with technique_snapshot frozen and both
+// CreateFindingFromTechnique itself would prefill the finding with if the form were submitted
+// unedited. Picking a severity and creating writes a finding linked to the technique and with both
 // origin ids set, in the same transaction that flips the (asset, step, technique) coverage row to
 // tested_with_finding -- reflected, with no reload, by the navigator's own dot and finding-count
 // badge (UI-4's own refetch-and-rebuild, unlike _commitCoverage's single-row merge).
@@ -750,8 +750,14 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 	if finding.OriginStepID == nil || *finding.OriginStepID != f.stepID {
 		t.Errorf("finding.OriginStepID = %v, want %q", finding.OriginStepID, f.stepID)
 	}
-	if finding.TechniqueSnapshot == nil || *finding.TechniqueSnapshot == "" {
-		t.Error("finding.TechniqueSnapshot is nil/empty, want it frozen at creation")
+	// The frozen snapshot this used to assert is a live link now (task FINAL-1): what the finding
+	// records is which technique it covers, not what that technique said on the day.
+	links, err := app.Store.ListFindingTechniques(ctx, findingID)
+	if err != nil {
+		t.Fatalf("ListFindingTechniques(%s): %v", findingID, err)
+	}
+	if len(links) != 1 || links[0].TechniqueID != target || links[0].MethodologyStepID != f.stepID {
+		t.Errorf("links = %+v, want the technique and step it was created from", links)
 	}
 	if finding.Severity != domain.SeverityMedium {
 		t.Errorf("finding.Severity = %q, want %q", finding.Severity, domain.SeverityMedium)

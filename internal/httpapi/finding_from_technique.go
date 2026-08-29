@@ -30,13 +30,14 @@ type findingFromTechniqueBody struct {
 
 // createFindingFromTechniqueHandler serves POST .../findings/from-technique: creates a finding
 // through store.CreateFindingFromTechnique, which resolves the engagement's own report_locale,
-// freezes technique_snapshot, sets origin_technique_id and origin_step_id, and marks the
+// links the technique as the finding's primary one, sets origin_technique_id and origin_step_id
+// as the record of where it was born, and marks the
 // (asset, step, technique) row tested_with_finding in execution_coverage, all in one transaction --
 // no reason is required for that write, tested_with_finding being one of the two statuses
 // requireReasonForStatus never asks one for. The store method returns only the new finding's own
 // id; this handler reads it back with the same GetFinding call GET /findings/{findingId} uses
 // before building the response, so the 201 body is the same full Finding shape every other create
-// route already returns, technique_snapshot and the two origin ids included.
+// route already returns, the two origin ids included.
 func createFindingFromTechniqueHandler(st *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, prob, ok := requireRole(r)
@@ -120,7 +121,7 @@ func newFindingDefaultsResponse(in store.FindingInput) findingDefaultsResponse {
 // findingFromTechniqueDefaultsHandler serves GET .../findings/from-technique/defaults: the fields
 // a "new finding" form can pre-fill from technique_ref, resolved in the engagement's own
 // report_locale (requireEngagement's own store.Engagement.ReportLocale) so what the pentester sees
-// matches what CreateFindingFromTechnique would freeze into technique_snapshot if the form were
+// matches what CreateFindingFromTechnique would fill the new finding with if the form were
 // submitted unchanged. technique_ref is required, refused with a field-level 422 before the store
 // is ever called; a ref that resolves to no technique is a 404, the same store.ErrNotFound mapping
 // every other technique lookup in this package already gets.

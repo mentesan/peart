@@ -197,18 +197,19 @@ func TestExecutionFindingRollup(t *testing.T) {
 	f3 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F3 no origin", Severity: domain.SeverityLow})
 	f4 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F4 adjusted", Severity: domain.SeverityMedium})
 
-	setOrigin := func(findingID, stepID, techniqueID string) {
+	// Links, not origins: task FINAL-1 made the rollup count what a finding covers rather than where
+	// it was born, because a finding now covers as many techniques as the pentester links it to and
+	// counting the birth column would leave every technique after the first reading zero.
+	link := func(findingID, techniqueID, stepID string) {
 		t.Helper()
-		if _, err := f.s.db.ExecContext(ctx,
-			`UPDATE finding SET origin_step_id = ?, origin_technique_id = ? WHERE id = ?`, stepID, techniqueID, findingID,
-		); err != nil {
-			t.Fatalf("set origin of finding %s: %v", findingID, err)
+		if _, err := f.s.LinkTechnique(ctx, findingID, techniqueID, stepID); err != nil {
+			t.Fatalf("LinkTechnique(%s): %v", findingID, err)
 		}
 	}
-	setOrigin(f1.ID, confStep.ID, confTechnique)
-	setOrigin(f2.ID, confStep.ID, confTechnique)
-	setOrigin(f4.ID, authnStep.ID, authnTechnique)
-	// f3 keeps no origin, deliberately.
+	link(f1.ID, confTechnique, confStep.ID)
+	link(f2.ID, confTechnique, confStep.ID)
+	link(f4.ID, authnTechnique, authnStep.ID)
+	// f3 is linked to nothing, deliberately.
 
 	// f4's effective severity is its adjustment (critical), not its base one (medium).
 	if _, err := f.s.db.ExecContext(ctx,

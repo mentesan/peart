@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -114,11 +114,10 @@ func TestCreateFindingFromTechnique(t *testing.T) {
 	}
 
 	var originTechniqueID, originStepID sql.NullString
-	var snapshot sql.NullString
 	var title string
 	if err := f.s.db.QueryRowContext(ctx,
-		`SELECT title, origin_technique_id, origin_step_id, technique_snapshot FROM finding WHERE id = ?`, findingID,
-	).Scan(&title, &originTechniqueID, &originStepID, &snapshot); err != nil {
+		`SELECT title, origin_technique_id, origin_step_id FROM finding WHERE id = ?`, findingID,
+	).Scan(&title, &originTechniqueID, &originStepID); err != nil {
 		t.Fatalf("query finding: %v", err)
 	}
 	if title != "Weak transport security" {
@@ -130,18 +129,17 @@ func TestCreateFindingFromTechnique(t *testing.T) {
 	if !originStepID.Valid || originStepID.String != f.stepID {
 		t.Errorf("origin_step_id = %v, want %s", originStepID, f.stepID)
 	}
-	if !snapshot.Valid || snapshot.String == "" {
-		t.Fatalf("technique_snapshot is empty")
+	// The primary link, which is what task FINAL-1 replaced the frozen technique_snapshot with: the
+	// finding says which technique it answers to, and that technique's own text is read live.
+	links, err := f.s.ListFindingTechniques(ctx, findingID)
+	if err != nil {
+		t.Fatalf("ListFindingTechniques: %v", err)
 	}
-	var detail TechniqueDetail
-	if err := json.Unmarshal([]byte(snapshot.String), &detail); err != nil {
-		t.Fatalf("decode technique_snapshot: %v", err)
+	if len(links) != 1 || links[0].TechniqueID != f.techniqueID || links[0].MethodologyStepID != f.stepID {
+		t.Fatalf("links = %+v, want exactly the technique and step it was created from", links)
 	}
-	if detail.ExternalID != f.externalID {
-		t.Errorf("snapshot external_id = %q, want %q", detail.ExternalID, f.externalID)
-	}
-	if len(detail.Requirements) == 0 || detail.Objective == "" {
-		t.Errorf("snapshot content looks incomplete: %+v", detail)
+	if links[0].Position != 0 {
+		t.Errorf("link position = %d, want 0 (the primary link)", links[0].Position)
 	}
 
 	coverage, err := f.s.GetExecutionCoverage(ctx, f.engagementID, "")
@@ -165,31 +163,28 @@ func TestCreateFindingFromTechnique(t *testing.T) {
 	}
 }
 
-// TestCreateFindingFromTechniqueSnapshotIsImmutable proves the technique_snapshot frozen at
-// creation is untouched by a later edit to the technique itself -- byte for byte, not just "still
-// present."
-func TestCreateFindingFromTechniqueSnapshotIsImmutable(t *testing.T) {
+// TestCreateFindingFromTechniqueKeepsContentWhenTheTechniqueChanges is what replaced this file's own
+// snapshot-immutability test when task FINAL-1 retired technique_snapshot. The guarantee moved but
+// did not weaken: the finding's own content is authored, sovereign and untouched by anything that
+// happens to the technique afterwards, and the link keeps naming that technique so the editor can
+// show its current text as a live suggestion instead of a copy made on the day.
+func TestCreateFindingFromTechniqueKeepsContentWhenTheTechniqueChanges(t *testing.T) {
 	ctx := context.Background()
 	f := setupFindingFromTechniqueFixture(t)
 
 	findingID, err := f.s.CreateFindingFromTechnique(ctx, f.engagementID, f.assetID, f.stepID, f.techniqueID,
-		FindingInput{Title: "Weak transport security", Severity: domain.SeverityMedium}, &f.userID)
+		FindingInput{
+			Title: "Weak transport security", Severity: domain.SeverityMedium,
+			TechnicalDescription: "The server negotiates TLS 1.0.",
+		}, &f.userID)
 	if err != nil {
 		t.Fatalf("CreateFindingFromTechnique: %v", err)
 	}
 
-	readSnapshot := func() string {
-		t.Helper()
-		var snapshot string
-		if err := f.s.db.QueryRowContext(ctx,
-			`SELECT technique_snapshot FROM finding WHERE id = ?`, findingID,
-		).Scan(&snapshot); err != nil {
-			t.Fatalf("query snapshot: %v", err)
-		}
-		return snapshot
+	before, err := f.s.GetFinding(ctx, f.engagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding before: %v", err)
 	}
-
-	before := readSnapshot()
 
 	// Edit the technique after the finding was created: title, objective and a reference all change.
 	if _, err := f.s.db.ExecContext(ctx,
@@ -208,12 +203,24 @@ func TestCreateFindingFromTechniqueSnapshotIsImmutable(t *testing.T) {
 		t.Fatalf("edit technique references: %v", err)
 	}
 
-	after := readSnapshot()
-	if before != after {
-		t.Errorf("technique_snapshot changed after editing the technique:\nbefore=%s\nafter=%s", before, after)
+	after, err := f.s.GetFinding(ctx, f.engagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding after: %v", err)
 	}
-	if strings.Contains(after, "Edited after the finding was created") {
-		t.Errorf("snapshot picked up the technique's later edit")
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("the finding changed when the technique was edited:\nbefore=%+v\nafter=%+v", before, after)
+	}
+
+	links, err := f.s.ListFindingTechniques(ctx, findingID)
+	if err != nil {
+		t.Fatalf("ListFindingTechniques: %v", err)
+	}
+	if len(links) != 1 || links[0].TechniqueID != f.techniqueID {
+		t.Fatalf("links = %+v, want the same technique still linked", links)
+	}
+	if links[0].TechniqueTitle != "Edited after the finding was created" {
+		t.Errorf("link technique title = %q, want the technique's current title: the link is a live "+
+			"reference, not a copy", links[0].TechniqueTitle)
 	}
 }
 

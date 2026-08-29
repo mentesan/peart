@@ -2104,9 +2104,9 @@ paths:
       tags: [findings]
       summary: Create a finding from a technique
       description: |
-        Freezes technique_id's own content, in the engagement's own report_locale, into
-        technique_snapshot, and sets origin_technique_id/origin_step_id on the new finding.
-        Also marks (asset_id, methodology_step_id, technique_id) tested_with_finding in
+        Creates the finding, links it to technique_id under methodology_step_id as its primary
+        technique link, and sets origin_technique_id/origin_step_id as the record of where it was
+        born. Also marks (asset_id, methodology_step_id, technique_id) tested_with_finding in
         execution-coverage, in the same transaction.
       requestBody:
         required: true
@@ -3868,13 +3868,6 @@ components:
               type: [string, "null"]
               readOnly: true
               description: Set only for a finding created via POST .../findings/from-technique.
-            technique_snapshot:
-              allOf: [{ $ref: "#/components/schemas/Technique" }]
-              nullable: true
-              readOnly: true
-              description: |
-                The technique's own content, frozen at the moment this finding was created from it.
-                Null for a finding that did not come from a technique.
             library_item_id: { type: [string, "null"], readOnly: true }
             library_item_version: { type: [integer, "null"], readOnly: true }
             mappings:

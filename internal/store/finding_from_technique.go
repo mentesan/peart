@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -54,16 +53,15 @@ func formatTechniqueReferences(refs []TechniqueReference) string {
 // CreateFindingFromTechnique creates a new finding in engagementID, scoped to assetID, raised from
 // techniqueID within methodologyStepID, in one transaction:
 //
-//  1. resolves techniqueID's own content in the engagement's own report locale
-//     (engagement.report_locale -- the locale the eventual report actually renders in, independent
-//     of whatever locale a pentester's own interface happens to be showing at the moment) and
-//     freezes it as technique_snapshot: a JSON, immutable point-in-time copy (store.TechniqueDetail,
-//     marshalled), the same "freeze what produced this, because it may change later" reasoning
-//     finding_revision.snapshot already applies for a published finding (ADR 0006);
-//  2. creates the finding through newFindingFromInput, the exact construction CreateFinding itself
+//  1. creates the finding through newFindingFromInput, the exact construction CreateFinding itself
 //     uses, so in prevails over nothing -- every field it sets is what gets written -- with
-//     origin_technique_id, origin_step_id and technique_snapshot added on top, the three fields
-//     FindingInput has no room for since an ordinary caller must never be able to fabricate them;
+//     origin_technique_id and origin_step_id added on top, the two fields FindingInput has no room
+//     for since an ordinary caller must never be able to fabricate them;
+//  2. links it to techniqueID under methodologyStepID as its primary link (finding_technique,
+//     position 0). Task FINAL-1 replaced the frozen technique_snapshot this step used to write with
+//     that link: the technique's own text is read live where it is shown, and what the finding
+//     records is which technique it answers to, not what that technique said on the day. The origin
+//     columns stay beside the link as provenance -- born here, currently covering these;
 //  3. marks (engagementID, assetID, methodologyStepID, techniqueID) tested_with_finding in
 //     execution_coverage, attributed to createdBy. An empty reason is valid for this status --
 //     requireReasonForStatus only ever requires one for not_tested and not_applicable -- so this
@@ -80,19 +78,18 @@ func (s *Store) CreateFindingFromTechnique(
 			return err
 		}
 
-		locale, err := engagementReportLocale(ctx, tx, engagementID)
+		// An unknown technique is a 404 for the caller, not a foreign-key failure surfacing as a 500.
+		// This check used to be implicit: the step that resolved the technique's content for the
+		// snapshot failed with ErrNotFound first. Task FINAL-1 removed that step, so the check is
+		// explicit now rather than gone.
+		var exists int
+		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM technique WHERE id = ?`, techniqueID).Scan(&exists)
 		if err != nil {
-			return err
+			return fmt.Errorf("look up technique %s: %w", techniqueID, err)
 		}
-		detail, err := getTechniqueDetail(ctx, tx, s, techniqueID, locale)
-		if err != nil {
-			return fmt.Errorf("resolve technique %s: %w", techniqueID, err)
+		if exists == 0 {
+			return fmt.Errorf("technique %s: %w", techniqueID, ErrNotFound)
 		}
-		snapshot, err := json.Marshal(detail)
-		if err != nil {
-			return fmt.Errorf("encode technique snapshot of %s: %w", techniqueID, err)
-		}
-		snapshotText := string(snapshot)
 
 		seq, code, err := nextFindingSeq(ctx, tx, engagementID)
 		if err != nil {
@@ -105,13 +102,23 @@ func (s *Store) CreateFindingFromTechnique(
 		f := newFindingFromInput(s, engagementID, in, createdBy, seq, code, time.Now().UTC())
 		f.OriginTechniqueID = &techniqueID
 		f.OriginStepID = &methodologyStepID
-		f.TechniqueSnapshot = &snapshotText
 
 		if err := insertFinding(ctx, tx, f); err != nil {
 			return err
 		}
 		if err := replaceFindingMappings(ctx, tx, s, f.ID, f.Mappings); err != nil {
 			return err
+		}
+
+		// The finding's first link, which is what says what it covers from here on. The origin
+		// columns above stay as the record of where it was born (task FINAL-1): one is history and
+		// never changes, the other is the living list the pentester edits.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO finding_technique (id, finding_id, technique_id, methodology_step_id, position, created_at)
+			VALUES (?, ?, ?, ?, 0, ?)`,
+			s.ids.NewULID(time.Now().UTC()), f.ID, techniqueID, methodologyStepID, f.CreatedAt,
+		); err != nil {
+			return fmt.Errorf("link technique %s to the new finding: %w", techniqueID, err)
 		}
 
 		if _, err := upsertExecutionCoverage(ctx, tx, s, engagementID, assetID, methodologyStepID, techniqueID,
@@ -127,17 +134,4 @@ func (s *Store) CreateFindingFromTechnique(
 		return "", fmt.Errorf("store: create finding from technique %s in engagement %s: %w", techniqueID, engagementID, err)
 	}
 	return findingID, nil
-}
-
-// engagementReportLocale reads engagementID's own report_locale, the locale
-// CreateFindingFromTechnique resolves a technique's content in for its snapshot.
-func engagementReportLocale(ctx context.Context, q querier, engagementID string) (string, error) {
-	var locale string
-	err := q.QueryRowContext(ctx,
-		`SELECT report_locale FROM engagement WHERE id = ?`, engagementID,
-	).Scan(&locale)
-	if err != nil {
-		return "", fmt.Errorf("read report_locale of engagement %s: %w", engagementID, wrapNotFound(err))
-	}
-	return locale, nil
 }
