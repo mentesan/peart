@@ -283,6 +283,7 @@ func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
 	httpapi.RegisterAuthRoutes(apiRouter, deps.authSvc, locales.FS)
 	httpapi.RegisterEngagementRoutes(apiRouter, deps.st, deps.evidenceRoot, deps.renditionRoot, deps.reportRoot)
 	httpapi.RegisterFindingRoutes(apiRouter, deps.st, deps.evidenceRoot)
+	httpapi.RegisterFindingTechniqueRoutes(apiRouter, deps.st)
 	httpapi.RegisterFindingLockRoutes(apiRouter, deps.st)
 	httpapi.RegisterPublishRoutes(apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot)
 	httpapi.RegisterRetestRoutes(apiRouter, deps.st)

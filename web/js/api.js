@@ -1891,6 +1891,56 @@ export function deleteFinding(findingId) {
 }
 
 /**
+ * @typedef {Object} FindingTechnique
+ * @property {string} id
+ * @property {string} technique_id
+ * @property {string} technique_external_id
+ * @property {string} technique_title
+ * @property {string} methodology_step_id
+ * @property {string} step_title
+ * @property {number} step_position
+ * @property {number} position 0 is the primary link; the rest are references, in the finding's own
+ *   order.
+ */
+
+/**
+ * The techniques a finding satisfies, in the finding's own order (task FINAL-2). Every link carries
+ * its technique's and step's own names, so a caller rendering the list needs nothing else.
+ * @param {string} findingId @returns {Promise<FindingTechnique[]>}
+ */
+export function listFindingTechniques(findingId) {
+  return request("GET", `/findings/${seg(findingId)}/techniques`);
+}
+
+/**
+ * Links a technique to a finding, under the methodology step it was run from, and marks that
+ * coverage cell tested_with_finding. Never touches the finding's own content.
+ *
+ * Rejects with a 409 ApiError when the finding already links that technique under that step, and
+ * with a 422 when the step does not run that technique in this engagement's methodology -- a link
+ * names a coverage cell, and the server refuses to create one the plan does not have.
+ * @param {string} findingId
+ * @param {{technique_id: string, methodology_step_id: string}} input
+ * @returns {Promise<FindingTechnique>}
+ */
+export function linkFindingTechnique(findingId, input) {
+  return request("POST", `/findings/${seg(findingId)}/techniques`, { body: input });
+}
+
+/**
+ * Unlinks one technique, closing the gap in the order so whatever was next becomes primary. The
+ * step is required because the same technique can be linked under two steps, so a technique alone
+ * does not name a link.
+ * @param {string} findingId @param {string} techniqueId @param {string} methodologyStepId
+ * @returns {Promise<void>}
+ */
+export function unlinkFindingTechnique(findingId, techniqueId, methodologyStepId) {
+  return request("DELETE", `/findings/${seg(findingId)}/techniques/${seg(techniqueId)}`, {
+    query: { methodology_step_id: methodologyStepId },
+  });
+}
+
+/**
  * Acquires the lock, or renews it if the caller already holds it. First editor wins; an expired
  * lock is treated as absent and taken over. When another user holds a live lock, the rejected
  * promise carries an ApiError whose status is 409 and whose holder_display_name/holder_since

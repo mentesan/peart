@@ -2409,6 +2409,88 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Mapping" }
 
+  /findings/{findingId}/techniques:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    get:
+      tags: [findings]
+      summary: List the techniques this finding satisfies
+      description: |
+        In the finding's own order: position 0 is the primary link, whose technique leads in the
+        editor, and the rest are references.
+      responses:
+        "200":
+          description: The finding's technique links, in position order
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FindingTechnique" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [findings]
+      summary: Link a technique to this finding
+      description: |
+        Appends the link after the finding's existing ones, or makes it the primary link when the
+        finding has none, and marks (asset, methodology step, technique) tested_with_finding in
+        execution-coverage. Never touches the finding's own content.
+
+        The pair is validated against the methodology the engagement adopted: a technique that the
+        named step does not run is refused with 422, because a link names a coverage cell and a cell
+        outside the plan is a row nobody could reconcile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [technique_id, methodology_step_id]
+              properties:
+                technique_id: { type: string }
+                methodology_step_id: { type: string }
+      responses:
+        "201":
+          description: The link that was created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FindingTechnique" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The finding already links that technique under that step
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /findings/{findingId}/techniques/{techniqueId}:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+      - name: techniqueId
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [findings]
+      summary: Unlink a technique from this finding
+      description: |
+        Removes one link and closes the gap it left, so whatever was next becomes primary. The
+        finding's own content is untouched -- there is no per-technique content to carry over.
+        Reverts the coverage cell to tested_no_finding only when this was the last finding on it, and
+        only from tested_with_finding: a not_tested or not_applicable someone recorded, with the
+        reason those require, is left alone.
+
+        methodology_step_id is required: the same technique can be linked under two steps, so a
+        technique alone does not name a link.
+      parameters:
+        - name: methodology_step_id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: Unlinked }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   # ------------------------------------------------------------------ retests
 
   /findings/{findingId}/retests:
@@ -4002,6 +4084,25 @@ components:
         taxonomy: { type: string, enum: [cwe, owasp, capec, other] }
         code: { type: string }
         label: { type: string }
+
+    FindingTechnique:
+      type: object
+      description: |
+        One technique a finding satisfies, under the methodology step it was run from. The step is
+        part of the identity, not decoration: coverage is a cell per (asset, step, technique) and one
+        technique can appear in several steps, so the same technique linked under two steps is two
+        links lighting two cells.
+      properties:
+        id: { type: string }
+        technique_id: { type: string }
+        technique_external_id: { type: string }
+        technique_title: { type: string }
+        methodology_step_id: { type: string }
+        step_title: { type: string }
+        step_position: { type: integer }
+        position:
+          type: integer
+          description: 0 is the primary link; the rest are references, in the finding's own order.
 
     Retest:
       type: object

@@ -115,6 +115,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterAuthRoutes(apiRouter, authSvc, locales.FS)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, evidenceRoot, renditionRoot, reportRoot)
 	httpapi.RegisterFindingRoutes(apiRouter, st, evidenceRoot)
+	httpapi.RegisterFindingTechniqueRoutes(apiRouter, st)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)
 	httpapi.RegisterPublishRoutes(apiRouter, st, master, evidenceRoot, renditionRoot)
 	httpapi.RegisterRetestRoutes(apiRouter, st)

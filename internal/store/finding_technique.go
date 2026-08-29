@@ -277,3 +277,29 @@ func revertCoverageIfLastFinding(
 	}
 	return nil
 }
+
+// EngagementStepHasTechnique reports whether (methodologyStepID, techniqueID) is a real pair in the
+// methodology engagementID adopted: the step belongs to that methodology, and the technique is one
+// the step runs.
+//
+// A link lights the coverage cell it names, and a cell only means something when the methodology has
+// it. Linking a technique to a step it does not belong to would write a coverage row for a cell that
+// exists nowhere in the plan -- a number the cockpit could never show and nobody could reconcile --
+// so the pair is checked before the link is made, on the server, whatever the interface offered.
+func (s *Store) EngagementStepHasTechnique(
+	ctx context.Context, engagementID, methodologyStepID, techniqueID string,
+) (bool, error) {
+	var found int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT count(*)
+		FROM methodology_step_technique mst
+		JOIN methodology_step ms ON ms.id = mst.methodology_step_id
+		JOIN engagement_methodology em ON em.methodology_id = ms.methodology_id
+		WHERE em.engagement_id = ? AND mst.methodology_step_id = ? AND mst.technique_id = ?`,
+		engagementID, methodologyStepID, techniqueID,
+	).Scan(&found)
+	if err != nil {
+		return false, fmt.Errorf("store: check step %s runs technique %s: %w", methodologyStepID, techniqueID, err)
+	}
+	return found > 0, nil
+}
