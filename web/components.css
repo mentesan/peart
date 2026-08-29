@@ -2365,6 +2365,108 @@
   width: min(56rem, 96vw);
 }
 
+/* Composition tabs (task FINAL-3a). A finding can satisfy several techniques, and the four fields a
+ * technique has an opinion about get one tab per linked technique: the first is the finding's own
+ * content, editable, and the rest are what each other technique currently says, read-only, with a
+ * button that copies it in. Named for the pattern -- the cockpit will want the same shape.
+ *
+ * The reference panels are quieter than the editable one on purpose. What the pentester wrote is the
+ * document; what a technique says is a suggestion sitting beside it.
+ */
+.peart-compose-tabs {
+  display: flex;
+  gap: var(--space-1);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-1);
+}
+
+.peart-compose-tab {
+  border: 1px solid var(--color-border);
+  border-bottom: none;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  cursor: pointer;
+}
+
+.peart-compose-tab--active {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-weight: var(--font-weight-semibold);
+  border-color: var(--color-brand);
+}
+
+.peart-compose-tab-role {
+  color: var(--color-brand-text);
+  font-weight: var(--font-weight-normal);
+}
+
+.peart-compose-reference {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-sunk);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.peart-compose-reference-text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-compose-copy {
+  font-size: var(--font-size-xs);
+  padding: var(--space-1) var(--space-2);
+}
+
+/* The list of techniques a finding satisfies, and the control that adds one. */
+.peart-finding-techniques {
+  margin: var(--space-4) 0;
+}
+
+.peart-finding-techniques h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.peart-finding-technique-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.peart-finding-technique-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: var(--font-size-sm);
+}
+
+.peart-finding-technique-add {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.peart-finding-technique-add .peart-field {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
 /* Breadcrumb (task REPORTS-POLISH). REUSABLE, and the first instance of it: every engagement-scoped
  * screen shows the same trail -- client, engagement, this page -- so the classes are named for the
  * pattern and carry nothing about reports. A quiet line above the heading: it says where you are,
