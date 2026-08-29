@@ -51,7 +51,7 @@ func TestEngagementDetailAssetDeleteCascadesDraftFindingsOverBrowser(t *testing.
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagement.ID),
-		OpenEngagementSettings(),
+		OpenEngagementAssets(),
 		chromedp.WaitVisible(`peart-engagement-detail tbody button`, chromedp.ByQuery),
 
 		// window.confirm blocks chromedp's own event loop until answered; capturing the message it
@@ -124,7 +124,7 @@ func TestEngagementDetailAssetDeleteBlockedByPublishedFindingOverBrowser(t *test
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagement.ID),
-		OpenEngagementSettings(),
+		OpenEngagementAssets(),
 		chromedp.WaitVisible(`peart-engagement-detail tbody button`, chromedp.ByQuery),
 
 		// window.alert blocks the event loop the same way window.confirm does; capturing its message

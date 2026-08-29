@@ -2327,6 +2327,37 @@
   background: var(--color-severity-info);
 }
 
+/* A form built for a page, inside a panel (task ENGAGEMENT-DASH-2). .peart-admin-create-form packs
+ * its fields into a flex row that wraps -- right for a full-width page, wrong for a drawer: a flex
+ * item's own min-width is its content by default, so a <select> with long option text or a textarea
+ * at its default size refuses to shrink and the row runs past the panel's edge instead of wrapping.
+ * That is what made the new-asset form spill out of the engagement drawer.
+ *
+ * Inside a drawer each field takes its own row and is allowed to shrink. Scoped to .peart-drawer,
+ * not to the assets screen: it is the panel that is narrow, so any drawer hosting a form written for
+ * a page inherits the fix.
+ */
+.peart-drawer .peart-admin-create-form > .peart-field,
+.peart-drawer .peart-finding-form > .peart-field {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+/* box-sizing: border-box, and this is the actual reason the new-asset form spilled out of the panel:
+   this stylesheet never sets it anywhere (web/portal/components.css does, for itself), so a control
+   is sized content-box and a full-width one is really 100% plus its own padding and border -- about
+   18px past the edge of whatever holds it. On a page nobody notices; in a 56rem panel it is a
+   visible spill. Scoped to the drawer rather than fixed globally: making every control in the
+   product border-box is a change that has to be looked at on every screen, which is a ticket of its
+   own, not a side effect of this one. */
+.peart-drawer .peart-field input,
+.peart-drawer .peart-field select,
+.peart-drawer .peart-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+}
+
 /* The settings drawer hosts the whole engagement editing surface, which is a dense two-column form:
    wider than the base drawer, as a modifier, leaving .peart-drawer itself exactly as every other
    screen inherits it. */

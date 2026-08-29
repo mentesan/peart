@@ -62,7 +62,7 @@ export class PeartEngagementDashboard extends BaseElement {
     _findings: { state: true },
     _reports: { state: true },
     _members: { state: true },
-    _settingsMounted: { state: true },
+    _mountedSections: { state: true },
   };
 
   constructor() {
@@ -87,14 +87,14 @@ export class PeartEngagementDashboard extends BaseElement {
     /** @type {import("../api.js").EngagementMember[]} */
     this._members = [];
     /**
-     * The editing surface is mounted on first open, not on page load. peart-engagement-detail
-     * fetches its own engagement, assets, installation defaults and clone candidates the moment it
-     * connects, and most visits to this screen are someone reading the overview and leaving --
-     * paying for the whole editing surface every time would double what a read costs. Once mounted
-     * it stays mounted, so reopening the drawer is instant and whatever was typed and not saved is
-     * still there.
+     * Which drawers have been opened at least once. Each mounts its own peart-engagement-detail on
+     * first open, never on page load: that element fetches its engagement, assets, installation
+     * defaults and clone candidates the moment it connects, and most visits here are someone
+     * reading the overview and leaving. Once mounted it stays mounted, so reopening is instant and
+     * anything typed and not saved is still there.
+     * @type {Set<string>}
      */
-    this._settingsMounted = false;
+    this._mountedSections = new Set();
   }
 
   async connectedCallback() {
@@ -251,20 +251,23 @@ export class PeartEngagementDashboard extends BaseElement {
     return total === 0 ? 0 : Math.round((tested / total) * 100);
   }
 
-  _settingsDrawer() {
-    return /** @type {HTMLDialogElement | null} */ (this.querySelector("dialog.peart-drawer"));
+  /** @param {string} section */
+  _drawer(section) {
+    return /** @type {HTMLDialogElement | null} */ (this.querySelector(`dialog[data-section="${section}"]`));
   }
 
-  async _openSettings() {
-    if (!this._settingsMounted) {
-      this._settingsMounted = true;
+  /** @param {string} section */
+  async _openDrawer(section) {
+    if (!this._mountedSections.has(section)) {
+      this._mountedSections = new Set([...this._mountedSections, section]);
       await this.updateComplete;
     }
-    this._settingsDrawer()?.showModal();
+    this._drawer(section)?.showModal();
   }
 
-  _closeSettings() {
-    this._settingsDrawer()?.close();
+  /** @param {string} section */
+  _closeDrawer(section) {
+    this._drawer(section)?.close();
   }
 
   render() {
@@ -279,7 +282,7 @@ export class PeartEngagementDashboard extends BaseElement {
       ${this._renderHero()}
       ${this._renderKpis()}
       ${this._renderCards()}
-      ${this._renderSettingsDrawer()}
+      ${this._renderDrawers()}
     `;
   }
 
@@ -328,7 +331,16 @@ export class PeartEngagementDashboard extends BaseElement {
             <a class="peart-button peart-button--secondary" href=${this._reportsHref()}>
               ${this.t("reportGenerate.generateButton")}
             </a>
-            <button class="peart-button peart-button--secondary" type="button" @click=${this._openSettings}>
+            <button
+              class="peart-button peart-button--secondary" type="button" data-drawer="edit"
+              @click=${() => this._openDrawer("edit")}
+            >
+              ${this.t("dashboard.editButton")}
+            </button>
+            <button
+              class="peart-button peart-button--secondary" type="button" data-drawer="settings"
+              @click=${() => this._openDrawer("settings")}
+            >
               ${this.t("dashboard.settingsButton")}
             </button>
           </div>
@@ -436,7 +448,10 @@ export class PeartEngagementDashboard extends BaseElement {
 
   _renderAssetsCard() {
     const action = html`
-      <button class="peart-button--link" type="button" @click=${this._openSettings}>
+      <button
+        class="peart-button--link" type="button" data-drawer="assets"
+        @click=${() => this._openDrawer("assets")}
+      >
         ${this.t("dashboard.manageAssets")}
       </button>
     `;
@@ -543,7 +558,10 @@ export class PeartEngagementDashboard extends BaseElement {
 
   _renderTeamCard() {
     const action = html`
-      <button class="peart-button--link" type="button" @click=${this._openSettings}>
+      <button
+        class="peart-button--link" type="button" data-drawer="settings"
+        @click=${() => this._openDrawer("settings")}
+      >
         ${this.t("dashboard.manage")}
       </button>
     `;
@@ -556,25 +574,45 @@ export class PeartEngagementDashboard extends BaseElement {
   }
 
   /**
-   * The whole editing surface, unchanged, in a drawer. peart-engagement-detail reads the engagement
-   * id from the query string itself and loads on connect, exactly as it did when it was the page --
-   * this element only decides where it renders and when it is visible.
+   * Three drawers over the same editing surface, each asking it for one section (task
+   * ENGAGEMENT-DASH-2). The surface itself did not move or change: peart-engagement-detail renders
+   * the section it is told to, and each drawer mounts its own instance on first open.
+   *
+   * They are separate instances rather than one instance re-pointed, because a drawer that is open
+   * is the only one anyone is looking at, and each reloads its own data when it mounts -- there is
+   * no shared state between them to keep in step, and nothing to invalidate when one of them saves.
    */
-  _renderSettingsDrawer() {
+  _renderDrawers() {
     return html`
-      <dialog class="peart-drawer peart-drawer--wide" aria-labelledby="engagement-settings-title">
+      ${this._renderDrawer("edit", this.t("dashboard.editDrawerTitle"), true)}
+      ${this._renderDrawer("assets", this.t("dashboard.assetsDrawerTitle"), true)}
+      ${this._renderDrawer("settings", this.t("dashboard.settingsButton"), true)}
+    `;
+  }
+
+  /** @param {string} section @param {string} title @param {boolean} wide */
+  _renderDrawer(section, title, wide) {
+    const titleId = `engagement-drawer-title-${section}`;
+    return html`
+      <dialog
+        class="peart-drawer ${wide ? "peart-drawer--wide" : ""} peart-drawer--${section}"
+        data-section=${section} aria-labelledby=${titleId}
+      >
         <header class="peart-drawer-head">
-          <h2 id="engagement-settings-title">${this.t("dashboard.settingsButton")}</h2>
+          <h2 id=${titleId}>${title}</h2>
           <button
             class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}
-            @click=${this._closeSettings}
+            @click=${() => this._closeDrawer(section)}
           >&times;</button>
         </header>
         <div class="peart-drawer-body">
-          ${this._settingsMounted ? html`<peart-engagement-detail></peart-engagement-detail>` : ""}
+          ${this._mountedSections.has(section)
+            ? html`<peart-engagement-detail section=${section}></peart-engagement-detail>`
+            : ""}
         </div>
       </dialog>
     `;
   }
+
 }
 customElements.define("peart-engagement-dashboard", PeartEngagementDashboard);

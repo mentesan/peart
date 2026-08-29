@@ -23,7 +23,7 @@ func cloneEngagementViaUI(t *testing.T, ctx context.Context, baseURL, sourceID s
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(baseURL+"/engagement.html?id="+sourceID),
 		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
-		OpenEngagementSettings(),
+		OpenEngagementEdit(),
 		chromedp.Poll(`Array.from(document.querySelectorAll("peart-engagement-detail .peart-button--secondary"))
 			.some((b) => b.textContent.trim() === "Duplicate")`, nil),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-engagement-detail .peart-button--secondary"))
@@ -33,7 +33,7 @@ func cloneEngagementViaUI(t *testing.T, ctx context.Context, baseURL, sourceID s
 		// on the other side -- and the wait for clonedFrom is what makes sure this reopens the
 		// drawer on the clone's page rather than on the source page it is still standing on.
 		WaitForLocationContaining("clonedFrom="),
-		OpenEngagementSettings(),
+		OpenEngagementEdit(),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		chromedp.Location(&urlAfterClone),
 	); err != nil {
@@ -134,7 +134,7 @@ func TestEngagementDetailSavingClonedEngagementClearsDiscardContextOverBrowser(t
 
 	const newTitle = "Clone renomeado e salvo"
 	if err := chromedp.Run(ctx,
-		OpenEngagementSettings(),
+		OpenEngagementEdit(),
 		setInputValue(`peart-engagement-detail input[name="title"]`, newTitle),
 		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitReady(`peart-engagement-detail h2`, chromedp.ByQuery),
@@ -148,7 +148,7 @@ func TestEngagementDetailSavingClonedEngagementClearsDiscardContextOverBrowser(t
 	// already relies on) and read the cancel button back.
 	var buttonText string
 	if err := chromedp.Run(ctx,
-		OpenEngagementSettings(),
+		OpenEngagementEdit(),
 		chromedp.Click(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
 		chromedp.Text(cancelOrDiscardButtonSel, &buttonText, chromedp.ByQuery),
@@ -191,7 +191,7 @@ func TestEngagementDetailNormalEditCancelDoesNotPurgeOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+target.ID),
-		OpenEngagementSettings(),
+		OpenEngagementEdit(),
 		chromedp.WaitVisible(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.Click(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
@@ -205,7 +205,7 @@ func TestEngagementDetailNormalEditCancelDoesNotPurgeOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		chromedp.Click(cancelOrDiscardButtonSel, chromedp.ByQuery),
-		OpenEngagementSettings(),
+		OpenEngagementEdit(),
 		chromedp.WaitNotPresent(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (dismiss): %v", err)

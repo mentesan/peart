@@ -56,6 +56,9 @@ func TestEngagementDashboardShowsRealCountsAndOpensSettings(t *testing.T) {
 		// rather than reading whichever paint happened to be current.
 		chromedp.Poll(`document.querySelectorAll(".peart-kpi")[2].querySelector(".peart-kpi-value")
 			.textContent.trim() === "1"`, nil),
+		// The client's name is its own request too, and the crumb renders the segments it has: without
+		// waiting, this reads a trail that is correct but not yet complete.
+		chromedp.Poll(`document.querySelector(".peart-crumbs").textContent.includes("Acme")`, nil),
 		chromedp.Evaluate(`(() => {
 			const kpis = Array.from(document.querySelectorAll(".peart-kpi"));
 			const value = (i) => kpis[i].querySelector(".peart-kpi-value").textContent.trim();
@@ -120,9 +123,13 @@ func TestEngagementDashboardShowsRealCountsAndOpensSettings(t *testing.T) {
 	const newTitle = "Renomeado pelo drawer"
 	var headingAfterSave string
 	if err := chromedp.Run(ctx,
-		OpenEngagementSettings(),
+		OpenEngagementEdit(),
 		// By its own text, not by position: the editing surface re-renders as its secondary loads
-		// resolve, and "the first button in there" is only stable once they have.
+		// resolve, and "the first button in there" is only stable once they have. Edit itself is one
+		// of those -- it renders only once _loadSession answers administrator -- so this waits for it
+		// to exist before reaching for it.
+		chromedp.Poll(`Array.from(document.querySelectorAll(".peart-drawer[open] peart-engagement-detail button"))
+			.some((b) => b.textContent.trim() === "Edit")`, nil),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-drawer[open] peart-engagement-detail button"))
 			.find((b) => b.textContent.trim() === "Edit").click()`, nil),
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="title"]`, chromedp.ByQuery),
@@ -136,6 +143,99 @@ func TestEngagementDashboardShowsRealCountsAndOpensSettings(t *testing.T) {
 	}
 	if strings.TrimSpace(headingAfterSave) != newTitle {
 		t.Errorf("heading after saving through the drawer = %q, want %q", headingAfterSave, newTitle)
+	}
+
+	watcher.Assert(t)
+}
+
+// TestEngagementDrawersAreFocusedAndFitTheirPanel is task ENGAGEMENT-DASH-2's own proof. Three
+// things have to hold at once: each trigger opens its own drawer and not the others; each drawer
+// shows only its own section of the editing surface (the metadata form is not in the assets drawer,
+// the danger zone is not in the metadata one); and the form inside fits, which is the regression
+// this fixes -- the new-asset form used to run past the panel's right edge, because this stylesheet
+// sets no box-sizing and a full-width control is really 100% plus its own padding.
+func TestEngagementDrawersAreFocusedAndFitTheirPanel(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".peart-kpis", chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open dashboard): %v", err)
+	}
+
+	// contentOf reports what one drawer holds, and whether it fits: which sections rendered, and
+	// whether its own body scrolls sideways.
+	contentOf := func(t *testing.T, section string) (fields string, overflows bool, openDrawers int) {
+		t.Helper()
+		var state struct {
+			Fields      string `json:"fields"`
+			Overflows   bool   `json:"overflows"`
+			OpenDrawers int    `json:"openDrawers"`
+		}
+		if err := chromedp.Run(ctx,
+			OpenEngagementDrawer(section),
+			chromedp.Evaluate(`(() => {
+				const drawer = document.querySelector("dialog.peart-drawer[open]");
+				const body = drawer.querySelector(".peart-drawer-body");
+				return {
+					fields: Array.from(drawer.querySelectorAll("input[name], textarea[name], .peart-danger-zone"))
+						.map((el) => el.getAttribute("name") ?? "danger-zone").join(","),
+					overflows: body.scrollWidth > body.clientWidth + 1,
+					openDrawers: document.querySelectorAll("dialog.peart-drawer[open]").length,
+				};
+			})()`, &state),
+		); err != nil {
+			t.Fatalf("chromedp.Run (read %s drawer): %v", section, err)
+		}
+		return state.Fields, state.Overflows, state.OpenDrawers
+	}
+
+	assetFields, assetOverflow, openCount := contentOf(t, "assets")
+	if !strings.Contains(assetFields, "name") {
+		t.Errorf("assets drawer fields = %q, want the new-asset form in it", assetFields)
+	}
+	if strings.Contains(assetFields, "danger-zone") || strings.Contains(assetFields, "title") {
+		t.Errorf("assets drawer fields = %q, want only the asset material", assetFields)
+	}
+	if assetOverflow {
+		t.Error("the assets drawer's own body scrolls sideways: the form does not fit the panel")
+	}
+	if openCount != 1 {
+		t.Errorf("open drawers = %d, want exactly the one that was asked for", openCount)
+	}
+
+	// Closing before the next one, since these are three dialogs over the same surface and only one
+	// is ever meant to be modal at a time.
+	if err := chromedp.Run(ctx, chromedp.Click(`dialog.peart-drawer[open] .peart-drawer-close`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`dialog.peart-drawer[open]`, chromedp.ByQuery)); err != nil {
+		t.Fatalf("chromedp.Run (close assets drawer): %v", err)
+	}
+
+	// The danger zone appears only once _loadSession resolves and says administrator, which is
+	// fire-and-forget inside the editing surface -- so this waits for it rather than reading whatever
+	// the first paint after opening happened to hold.
+	if err := chromedp.Run(ctx,
+		OpenEngagementSettings(),
+		chromedp.Poll(`document.querySelector("dialog.peart-drawer[open] .peart-danger-zone") !== null`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (wait for the danger zone): %v", err)
+	}
+	settingsFields, settingsOverflow, _ := contentOf(t, "settings")
+	if !strings.Contains(settingsFields, "danger-zone") {
+		t.Errorf("settings drawer = %q, want the danger zone in it", settingsFields)
+	}
+	if settingsOverflow {
+		t.Error("the settings drawer's own body scrolls sideways")
 	}
 
 	watcher.Assert(t)

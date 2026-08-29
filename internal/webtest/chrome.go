@@ -134,38 +134,48 @@ func browserCanReadTemp() bool {
 	return strings.Contains(body, browserProbeContent)
 }
 
-// OpenEngagementSettings opens the engagement dashboard's own Settings drawer, which is where the
-// engagement editing surface lives since task ENGAGEMENT-DASH-1: peart-engagement-detail did not
-// change, but it is now rendered inside a <dialog> that starts closed, so a test that drives editing
-// has to open it the way a person would.
+// OpenEngagementDrawer opens one of the engagement dashboard's own focused drawers -- "edit",
+// "assets" or "settings" -- which is where the engagement editing surface lives since tasks
+// ENGAGEMENT-DASH-1 and DASH-2: peart-engagement-detail did not change, but it renders one section
+// of itself per drawer, and every drawer starts closed. A test that drives editing has to open the
+// one that holds what it is about, the way a person would.
 //
 // Idempotent, and that is not a nicety: a flow that saves, navigates and comes back needs it again,
-// while one that simply continues editing does not, and showModal() on an already-open dialog throws.
-// So it clicks the hero's own Settings button only when the drawer is closed.
-func OpenEngagementSettings() chromedp.Action {
+// while one that simply continues editing does not, and showModal() on an already-open dialog
+// throws. So it clicks only when that drawer is closed.
+func OpenEngagementDrawer(section string) chromedp.Action {
+	// The dashboard marks each trigger with data-drawer, so this names the control the way the
+	// screen does instead of counting buttons in a row that may grow one.
+	trigger := fmt.Sprintf(`peart-engagement-dashboard [data-drawer=%q]`, section)
+	drawer := fmt.Sprintf(`dialog[data-section=%q]`, section)
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
-			chromedp.WaitVisible(`peart-engagement-dashboard .peart-hero-cta button`, chromedp.ByQuery),
-			chromedp.Evaluate(`(() => {
-				const drawer = document.querySelector("peart-engagement-dashboard dialog.peart-drawer");
-				if (drawer && !drawer.open) {
-					document.querySelector("peart-engagement-dashboard .peart-hero-cta button").click();
-				}
+			chromedp.WaitVisible(trigger, chromedp.ByQuery),
+			// Both selectors go in as Go-quoted strings: writing them inline would put quotes inside
+			// an already-quoted JS string and produce a syntax error rather than a selector.
+			chromedp.Evaluate(fmt.Sprintf(`(() => {
+				const drawer = document.querySelector(%q);
+				if (drawer && !drawer.open) document.querySelector(%q).click();
 				return true;
-			})()`, nil),
-			// Waits for the editing surface's own heading, not merely for its element: it is mounted
-			// when the drawer opens and starts loading only then (peart-engagement-dashboard mounts
-			// it lazily), so the element exists a beat before it has rendered anything to click. A
-			// caller that clicked in that window hit a button the next render replaced.
-			chromedp.WaitVisible(`.peart-drawer[open] peart-engagement-detail h2`, chromedp.ByQuery),
-			// And for its action row: the surface re-renders as its own secondary loads resolve
-			// (installation defaults, clone candidates), so a caller that clicked between the
-			// heading appearing and the buttons settling clicked into a render that was replaced.
-			chromedp.WaitVisible(`.peart-drawer[open] peart-engagement-detail .peart-form-heading-row button,
-				.peart-drawer[open] peart-engagement-detail button`, chromedp.ByQuery),
+			})()`, drawer, trigger), nil),
+			// Waits for the surface's own content, not merely for its element: it is mounted when the
+			// drawer opens and starts loading only then, so the element exists a beat before it has
+			// rendered anything to click. A caller that clicked in that window hit a button the next
+			// render replaced.
+			chromedp.WaitVisible(drawer+`[open] peart-engagement-detail h2, `+
+				drawer+`[open] peart-engagement-detail h3`, chromedp.ByQuery),
 		)
 	})
 }
+
+// OpenEngagementEdit opens the drawer holding the engagement's own metadata and narrative fields.
+func OpenEngagementEdit() chromedp.Action { return OpenEngagementDrawer("edit") }
+
+// OpenEngagementAssets opens the drawer holding the asset table and the form that adds one.
+func OpenEngagementAssets() chromedp.Action { return OpenEngagementDrawer("assets") }
+
+// OpenEngagementSettings opens the drawer holding report images, finding import and the danger zone.
+func OpenEngagementSettings() chromedp.Action { return OpenEngagementDrawer("settings") }
 
 // WaitForLocationContaining waits until the page's own URL contains want, ignoring the errors a
 // navigation in flight produces: an app that navigates itself (the engagement duplicate flow) tears

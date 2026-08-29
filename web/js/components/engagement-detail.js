@@ -104,6 +104,12 @@ function narrativeField(key) {
  */
 export class PeartEngagementDetail extends BaseElement {
   static properties = {
+    /**
+     * Which part of this surface to render: "edit", "assets", "settings", or "all" (the default).
+     * An attribute, not state, because the caller decides it in markup and never changes it after --
+     * the same way this element already reads its engagement id from the URL rather than being told.
+     */
+    section: { type: String },
     _status: { state: true },
     _engagement: { state: true },
     _editing: { state: true },
@@ -137,6 +143,8 @@ export class PeartEngagementDetail extends BaseElement {
 
   constructor() {
     super();
+    /** @type {"all"|"edit"|"assets"|"settings"} */
+    this.section = "all";
     this._status = "loading";
     /** @type {import("../api.js").Engagement | null} */
     this._engagement = null;
@@ -478,6 +486,20 @@ export class PeartEngagementDetail extends BaseElement {
     return findings.map((f) => `${f.display_id} — ${f.title}`).join("\n");
   }
 
+  /**
+   * Task ENGAGEMENT-DASH-2: this element renders one section of itself, chosen by the `section`
+   * attribute, so the dashboard can host it three times -- once per focused drawer -- instead of
+   * once as a single drawer holding everything at once.
+   *
+   * Nothing about what this element *does* changed. Every handler, every load, every piece of state
+   * is exactly where it was; the switch below only decides which of the blocks this method already
+   * emitted is emitted this time. That is deliberately the cheapest possible way to split the
+   * surface: moving the metadata form, the asset CRUD and the danger zone into three components
+   * would move a thousand lines of working behaviour to gain the same three drawers.
+   *
+   * "all" stays the default and renders exactly what this method rendered before, so an element
+   * mounted without the attribute behaves as it always did.
+   */
   render() {
     if (this._status === "loading") {
       return html`<peart-list-state state="loading" message=${this.t("engagementEdit.loading")}></peart-list-state>`;
@@ -485,12 +507,34 @@ export class PeartEngagementDetail extends BaseElement {
     if (this._status === "error" || !this._engagement) {
       return html`<peart-list-state state="error" message=${this.t("engagementEdit.loadError")}></peart-list-state>`;
     }
+    switch (this.section) {
+      case "edit":
+        return this._renderEditSection();
+      case "assets":
+        return this._renderAssetsSection();
+      case "settings":
+        return this._renderSettingsSection();
+      default:
+        return html`
+          ${this._renderEditSection()}
+          ${this._renderAssetsSection()}
+          ${this._renderSettingsSection()}
+        `;
+    }
+  }
+
+  /** The engagement's own identity and metadata: title, the clone notice, and summary or edit form. */
+  _renderEditSection() {
     return html`
-      <h2>${this._engagement.title}</h2>
+      <h2>${/** @type {import("../api.js").Engagement} */ (this._engagement).title}</h2>
       ${this._clonedFromId ? html`<p class="peart-clone-notice">${this.t("engagementEdit.clonedNotice")}</p>` : ""}
       ${this._editing ? this._renderEditForm() : this._renderSummary()}
-      <h3>${this.t("engagementEdit.reportImagesHeading")}</h3>
-      ${this._renderReportImages()}
+    `;
+  }
+
+  /** Scope: the assets in it, and the form that adds one. */
+  _renderAssetsSection() {
+    return html`
       <h3>${this.t("engagementEdit.assetsHeading")}</h3>
       ${this._assetsStatus === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("engagementEdit.assetsLoading")}></peart-list-state>`
@@ -507,6 +551,14 @@ export class PeartEngagementDetail extends BaseElement {
         : ""}
       ${this._assetsStatus === "ready" ? this._renderAssetsTable() : ""}
       ${this._renderCreateAssetForm()}
+    `;
+  }
+
+  /** The rarely-touched and the irreversible, together and out of the everyday path. */
+  _renderSettingsSection() {
+    return html`
+      <h3>${this.t("engagementEdit.reportImagesHeading")}</h3>
+      ${this._renderReportImages()}
       ${this._isAdmin
         ? html`
             <h3>${this.t("importFindings.heading")}</h3>

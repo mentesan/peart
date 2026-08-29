@@ -188,6 +188,7 @@
   "cvss.uiRequiredDesc": "Um usuário além do atacante precisa realizar alguma ação antes (ex.: abrir um arquivo, clicar em um link).",
 
   "dashboard.assetWord": "asset",
+  "dashboard.assetsDrawerTitle": "Assets",
   "dashboard.assetsLabel": "assets",
   "dashboard.cardAssets": "Assets e cobertura",
   "dashboard.cardFindings": "Achados por severidade",
@@ -196,6 +197,8 @@
   "dashboard.clientLabel": "Cliente",
   "dashboard.crumbEngagements": "Engajamentos",
   "dashboard.deliveredLabel": "entregue",
+  "dashboard.editButton": "Editar",
+  "dashboard.editDrawerTitle": "Editar engajamento",
   "dashboard.generateNew": "gerar novo",
   "dashboard.kpiAssets": "Assets",
   "dashboard.kpiCoverage": "Cobertura",
