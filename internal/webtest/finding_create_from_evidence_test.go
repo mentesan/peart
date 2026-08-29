@@ -32,6 +32,7 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
@@ -136,6 +137,7 @@ func TestCreateFindingFromHTMLClipboardPasteOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteHTMLImageExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
@@ -167,6 +169,7 @@ func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &rowCountBefore),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),

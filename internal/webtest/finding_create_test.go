@@ -47,7 +47,7 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
-
+		OpenFindingCreate(),
 		// No asset exists yet on this engagement: the asset creation form must be what shows first,
 		// never the finding form with an empty, unusable asset picker.
 		chromedp.WaitVisible(`input[name="name"]`, chromedp.ByQuery),
@@ -115,6 +115,7 @@ func TestNewAssetNameFieldOpensAssetFormOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitVisible(`#finding-new-asset-name`, chromedp.ByQuery),
 		setInputValue(`#finding-new-asset-name`, assetName),
 		chromedp.Evaluate(`document.querySelector('#finding-new-asset-name')
@@ -153,6 +154,7 @@ func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
 		setInputValue(`#finding-title`, findingTitle),
 
@@ -207,6 +209,7 @@ func TestCreateFormContentFieldsPersistOnSubmitOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
 		setInputValue(`#finding-title`, findingTitle),
 		setInputValue(`textarea[name="executive_summary"]`, summary),

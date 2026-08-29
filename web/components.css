@@ -2378,6 +2378,15 @@
   width: min(72rem, 96vw);
 }
 
+/* The findings list's own action row (task FINAL-3b). findings.html names itself in the chrome
+   header, so this row carries no heading of its own the way .peart-page-head does on reports.html --
+   only the primary action, on the right, where that pattern puts it. */
+.peart-findings-head {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-3);
+}
+
 /* The evidence heading separates two surfaces that were separate elements on the page this replaced.
    Without it the annotator reads as part of the last field of the editor above it. */
 .peart-drawer--finding .peart-drawer-body > h3 {

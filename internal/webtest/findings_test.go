@@ -242,11 +242,12 @@ func TestFindingsListExpandRowShowsEvidence(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-preview", chromedp.ByQuery),
 		// Not .peart-findings-toggle-edit anywhere in this test: this is the read-only expand path.
 		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
-		// Scoped to .peart-findings-expanded-row, not document-wide: findings.html also always mounts
-		// <peart-finding-create> below the table, whose own _renderEvidenceArea deliberately reuses
-		// .peart-evidence-paste-zone verbatim (finding-create.js's own doc comment says so) for a
-		// finding that does not exist yet -- an unscoped query would find that one too and report a
-		// false positive here.
+		// Scoped to .peart-findings-expanded-row, not document-wide: the paste zone is not unique on
+		// this page -- peart-finding-create's own _renderEvidenceArea reuses .peart-evidence-paste-zone
+		// verbatim (finding-create.js's own doc comment says so) for a finding that does not exist
+		// yet. That form is inside the drawer since task FINAL-3b rather than standing below the
+		// table, so an unscoped query no longer finds it while the drawer is closed -- but scoping is
+		// what makes this assertion say what it means, not an accident of what happens to be mounted.
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-paste-zone").length`, &pasteZoneCount),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-annotate").length`, &annotateButtonCount),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-expanded-row .peart-evidence-delete").length`, &deleteButtonCount),

@@ -1,6 +1,7 @@
 // @ts-check
 import { html } from "lit";
 import { BaseElement } from "../base.js";
+import "./finding-create.js";
 import "./finding-editor.js";
 import "./finding-publish.js";
 import "./evidence-annotator.js";
@@ -14,6 +15,11 @@ import "./evidence-annotator.js";
  * which is two frames around the same element and two places for that frame to drift. This component
  * is the frame; both callers mount it and neither describes it.
  *
+ * It also holds creation. A finding being written for the first time is the same activity as a
+ * finding being edited, and it used to happen on a different surface with a different shape -- a
+ * form standing permanently below the table, with its own asset bootstrap and library picker. That
+ * scaffolding is what peart-finding-create is for and it is kept whole; only its frame changed.
+ *
  * The editor itself is unchanged. It manages its own lock, dirty tracking, saving, composition tabs
  * and dialogs exactly as it did; this only decides where it renders and when it is visible.
  *
@@ -25,6 +31,8 @@ import "./evidence-annotator.js";
 export class PeartFindingDrawer extends BaseElement {
   static properties = {
     findingId: { type: String, attribute: "finding-id" },
+    engagementId: { type: String, attribute: "engagement-id" },
+    creating: { type: Boolean },
     autoEdit: { type: Boolean, attribute: "auto-edit" },
     openOnLoad: { type: Boolean, attribute: "open-on-load" },
     highlightFields: { type: String, attribute: "highlight-fields" },
@@ -33,13 +41,15 @@ export class PeartFindingDrawer extends BaseElement {
   constructor() {
     super();
     this.findingId = "";
+    this.engagementId = "";
+    this.creating = false;
     this.autoEdit = false;
     this.openOnLoad = false;
     this.highlightFields = "";
   }
 
   async firstUpdated() {
-    if (this.openOnLoad && this.findingId) await this.open();
+    if (this.openOnLoad && (this.findingId || this.creating)) await this.open();
   }
 
   /** @returns {HTMLDialogElement | null} */
@@ -77,28 +87,44 @@ export class PeartFindingDrawer extends BaseElement {
   }
 
   render() {
-    if (!this.findingId) return html``;
+    if (!this.findingId && !this.creating) return html``;
     return html`
       <dialog class="peart-drawer peart-drawer--wide peart-drawer--finding" aria-labelledby="finding-drawer-title"
         @close=${this._onClose}>
         <header class="peart-drawer-head">
-          <h2 id="finding-drawer-title">${this.t("findingEditor.drawerTitle")}</h2>
+          <h2 id="finding-drawer-title">
+            ${this.creating ? this.t("findingCreate.heading") : this.t("findingEditor.drawerTitle")}
+          </h2>
           <button
             class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}
             @click=${this.close}
           >&times;</button>
         </header>
         <div class="peart-drawer-body">
-          <peart-finding-editor
-            finding-id=${this.findingId}
-            ?auto-edit=${this.autoEdit}
-            highlight-fields=${this.highlightFields}
-          ></peart-finding-editor>
-          <h3>${this.t("common.evidence")}</h3>
-          <peart-evidence-annotator finding-id=${this.findingId}></peart-evidence-annotator>
-          <peart-finding-publish finding-id=${this.findingId}></peart-finding-publish>
+          ${this.creating ? this._renderCreate() : this._renderEditor()}
         </div>
       </dialog>
+    `;
+  }
+
+  /** The creation scaffolding, unchanged: peart-finding-create carries the asset bootstrap, the
+   * library item picker, the origin test case picker and the paste zone, and reads ?asset= and
+   * ?test_case= from the URL itself, so the coverage screen's own "create a finding from this test
+   * case" link still lands with both already chosen. */
+  _renderCreate() {
+    return html`<peart-finding-create engagement-id=${this.engagementId}></peart-finding-create>`;
+  }
+
+  _renderEditor() {
+    return html`
+      <peart-finding-editor
+        finding-id=${this.findingId}
+        ?auto-edit=${this.autoEdit}
+        highlight-fields=${this.highlightFields}
+      ></peart-finding-editor>
+      <h3>${this.t("common.evidence")}</h3>
+      <peart-evidence-annotator finding-id=${this.findingId}></peart-evidence-annotator>
+      <peart-finding-publish finding-id=${this.findingId}></peart-finding-publish>
     `;
   }
 }

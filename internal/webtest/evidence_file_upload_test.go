@@ -69,6 +69,7 @@ func TestEvidenceFileUploadInFindingCreateOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitReady("peart-finding-create #evidence-file-input-create", chromedp.ByQuery),
 		chromedp.SetUploadFiles("peart-finding-create #evidence-file-input-create", []string{evidenceFile}, chromedp.ByQuery),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-thumb", chromedp.ByQuery),

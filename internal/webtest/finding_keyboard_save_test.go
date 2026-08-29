@@ -107,6 +107,7 @@ func TestCreateFindingCtrlEnterFromTextareaOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
 		setInputValue(`#finding-title`, findingTitle),
 		dispatchModifierEnter(`textarea[name="technical_description"]`, false),

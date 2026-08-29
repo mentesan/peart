@@ -143,6 +143,7 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitVisible("peart-finding-create .peart-cvss-summary", chromedp.ByQuery),
 		chromedp.Click("peart-finding-create .peart-cvss-summary", chromedp.ByQuery),
 		chromedp.WaitVisible("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),

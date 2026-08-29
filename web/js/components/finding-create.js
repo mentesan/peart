@@ -623,7 +623,9 @@ export class PeartFindingCreate extends BaseElement {
     if (!this.engagementId) return "";
     return html`
       <div>
-        <h3>${this.t("findingCreate.heading")}</h3>
+        <!-- No heading of its own since task FINAL-3b: this form is mounted inside the finding
+             drawer, whose own head already names it. Two headings one above the other was the first
+             thing the drawer made visible about this surface. -->
         ${this.formError(this._error)}
         ${this._showAssetForm && this._assets.length === 0 ? this._renderAssetForm() : this._renderFindingForm()}
         <!-- Not nested inside _renderFindingForm's own <form>: peart-library-item-dialog.js carries

@@ -48,7 +48,12 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	var assetSelectValue, testCaseSelectText string
 	if err := chromedp.Run(ctx,
 		chromedp.Click(createFindingLinkSelector, chromedp.ByQuery),
-		chromedp.WaitVisible(`select[name="origin_test_case_id"]`, chromedp.ByQuery),
+		// No OpenFindingCreate() here on purpose, and that is half of what this test proves since
+		// task FINAL-3b: the create form is behind a button now, and arriving with ?asset= and
+		// ?test_case= has to open it on its own, or this link would land one step short of the
+		// context it carries.
+		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] select[name="origin_test_case_id"]`,
+			chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('select[name="asset_id"]').value`, &assetSelectValue),
 		chromedp.Evaluate(
 			`document.querySelector('select[name="origin_test_case_id"]').selectedOptions[0].textContent`,

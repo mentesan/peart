@@ -107,6 +107,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`a[href^="/findings.html?engagement="]`, chromedp.ByQuery),
 		chromedp.Click(`a[href^="/findings.html?engagement="]`, chromedp.ByQuery),
+		OpenFindingCreate(),
 		chromedp.WaitVisible(`input[name="name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="name"]`, "app.example.com"),
 		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),

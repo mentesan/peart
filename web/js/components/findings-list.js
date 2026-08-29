@@ -74,6 +74,7 @@ export class PeartFindingsList extends BaseElement {
     _expandedLoadingIds: { state: true },
     _expandedErrors: { state: true },
     _editingId: { state: true },
+    _creating: { state: true },
     _publishingIds: { state: true },
     _rowActionError: { state: true },
     _deletingIds: { state: true },
@@ -105,6 +106,9 @@ export class PeartFindingsList extends BaseElement {
     this._expandedErrors = new Map();
     /** @type {Set<string>} */
     this._editingId = "";
+    // Whether the drawer is open on a finding that does not exist yet (task FINAL-3b). Creating and
+    // editing are the same activity in the same frame; they differ only in what the drawer mounts.
+    this._creating = false;
     // Fase 21's own "coloque a funcionalidade de publicar dentro da tabela": which rows currently
     // have a <peart-finding-publish> mounted, lazily, so an idle draft row carries no dialog markup
     // at all until the "Rascunho" state cell is actually clicked. Fase 23's own follow-up turned that
@@ -130,9 +134,15 @@ export class PeartFindingsList extends BaseElement {
     // away, outside render(), so it needs the same catalog-ready guarantee BaseElement gives
     // render() itself -- see BaseElement.connectedCallback's own doc comment.
     await super.connectedCallback();
+    const params = new URLSearchParams(location.search);
     if (!this.engagementId) {
-      this.engagementId = new URLSearchParams(location.search).get("engagement") || "";
+      this.engagementId = params.get("engagement") || "";
     }
+    // coverage-matrix.js's own "create a finding from this test case" links here with ?asset= and
+    // ?test_case= set, and the create form -- which reads both itself -- is behind a button since
+    // task FINAL-3b. Arriving with that context and having to press "New finding" to see it applied
+    // would make the link land one step short of what it promises, so the drawer opens on arrival.
+    if (params.get("test_case") || params.get("asset")) this._creating = true;
     this._reload();
     // finding-create.js dispatches this at document level (composed: true) once its own embedded
     // editor for a newly created finding is dismissed (task 15.6's follow-up): a reload is what
@@ -346,6 +356,7 @@ export class PeartFindingsList extends BaseElement {
    * @param {string} id */
   async _openEditor(id) {
     this._expandedIds = this._without(this._expandedIds, id);
+    this._creating = false;
     this._editingId = id;
     await this.updateComplete;
     /** @type {import("./finding-drawer.js").PeartFindingDrawer | null} */
@@ -359,6 +370,14 @@ export class PeartFindingsList extends BaseElement {
   _onEditorClosed() {
     const id = this._editingId;
     this._editingId = "";
+    // Creating always reloads: the drawer may have been closed after any number of findings were
+    // created in it, and _onFindingCreated's own reload for each of those raced with the drawer
+    // being open over the table it was rebuilding.
+    if (this._creating) {
+      this._creating = false;
+      this._reload();
+      return;
+    }
     if (!id) return;
     const content = new Map(this._expandedContent);
     content.delete(id);
@@ -461,6 +480,14 @@ export class PeartFindingsList extends BaseElement {
 
   render() {
     return html`
+      <div class="peart-findings-head">
+        <button
+          class="peart-button peart-button--primary peart-findings-new" type="button"
+          @click=${this._openCreate}
+        >
+          ${this.t("findingCreate.heading")}
+        </button>
+      </div>
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("findingsList.loadingFindings")}></peart-list-state>`
         : ""}
@@ -486,7 +513,30 @@ export class PeartFindingsList extends BaseElement {
           </peart-list-state>`
         : ""}
       ${this._status === "ready" ? this._renderTable() : ""}
+      ${this._editingId || this._creating
+        ? html`
+            <peart-finding-drawer
+              finding-id=${this._editingId} engagement-id=${this.engagementId}
+              ?creating=${this._creating} ?auto-edit=${!this._creating}
+              ?open-on-load=${this._creating}
+              highlight-fields=${(this._highlightFieldsByFindingId.get(this._editingId) ?? []).join(",")}
+              @peart-finding-drawer-closed=${this._onEditorClosed}
+            ></peart-finding-drawer>
+          `
+        : ""}
     `;
+  }
+
+  /** Opens the drawer on a finding that does not exist yet. The same drawer the rows open: what the
+   * pentester is doing is writing a finding either way, and the two used to be different surfaces
+   * on the same screen -- a table with an editor over it, and a permanent form below it. */
+  async _openCreate() {
+    this._editingId = "";
+    this._creating = true;
+    await this.updateComplete;
+    /** @type {import("./finding-drawer.js").PeartFindingDrawer | null} */
+    const drawer = this.querySelector("peart-finding-drawer");
+    await drawer?.open();
   }
 
   _renderTable() {
@@ -608,15 +658,6 @@ export class PeartFindingsList extends BaseElement {
           >
             ${this.t("common.loadMore")}
           </button>`
-        : ""}
-      ${this._editingId
-        ? html`
-            <peart-finding-drawer
-              finding-id=${this._editingId} auto-edit
-              highlight-fields=${(this._highlightFieldsByFindingId.get(this._editingId) ?? []).join(",")}
-              @peart-finding-drawer-closed=${this._onEditorClosed}
-            ></peart-finding-drawer>
-          `
         : ""}
     `;
   }

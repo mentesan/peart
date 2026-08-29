@@ -42,6 +42,7 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
 		chromedp.WaitVisible(`peart-finding-create input#finding-title`, chromedp.ByQuery),
 		setInputValue(`peart-finding-create input#finding-title`, title),
 		// A real blur, not just the input event setInputValue already fired: _onTitleBlur is what

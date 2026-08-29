@@ -235,3 +235,26 @@ func CloseFindingDrawer() chromedp.Action {
 		)
 	})
 }
+
+// OpenFindingCreate opens the drawer a finding is created in. Since task FINAL-3b findings.html does
+// not carry a permanent create form below the table any more: creating and editing are the same
+// activity in the same drawer, reached from the list's own "New finding" action.
+//
+// Idempotent, for the same reason OpenEngagementDrawer is: the coverage screen's own link into
+// findings.html?asset=&test_case= opens this drawer on arrival, and showModal() on an already-open
+// dialog throws.
+func OpenFindingCreate() chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		return chromedp.Run(ctx,
+			chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),
+			chromedp.Evaluate(`(() => {
+				const drawer = document.querySelector("dialog.peart-drawer--finding");
+				if (!drawer || !drawer.open) document.querySelector(".peart-findings-new").click();
+				return true;
+			})()`, nil),
+			// The form itself, not merely the element: peart-finding-create loads assets, library
+			// items and test cases before it renders anything to fill in.
+			chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-create form`, chromedp.ByQuery),
+		)
+	})
+}
