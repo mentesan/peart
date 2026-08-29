@@ -2365,6 +2365,27 @@
   width: min(56rem, 96vw);
 }
 
+/* The finding drawer (task FINAL-3b) is wider than the wide drawer. What it holds is not a form with
+   a dozen fields: it is the whole finding -- the editor with its tiered fields and composition tabs,
+   the evidence gallery under it and the publish panel -- which is the densest surface in the product
+   and used to have a whole page to itself. At 56rem the three-column tiers collapse to one and the
+   evidence thumbnails stack; the extra width is what keeps the editor looking like the editor rather
+   than like a form that was squeezed into a sidebar.
+
+   Still a modifier, still on top of .peart-drawer, so the drawer's own behaviour (the top-layer
+   modal, the scrolling body, the close control) is identical to every other drawer on the product. */
+.peart-drawer--finding {
+  width: min(72rem, 96vw);
+}
+
+/* The evidence heading separates two surfaces that were separate elements on the page this replaced.
+   Without it the annotator reads as part of the last field of the editor above it. */
+.peart-drawer--finding .peart-drawer-body > h3 {
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
 /* Composition tabs (task FINAL-3a). A finding can satisfy several techniques, and the four fields a
  * technique has an opinion about get one tab per linked technique: the first is the finding's own
  * content, editable, and the rest are what each other technique currently says, read-only, with a

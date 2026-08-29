@@ -42,19 +42,11 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	rowButtonExpr := func(text, label string) string {
-		return fmt.Sprintf(`Array.from(
-			Array.from(document.querySelectorAll("table.peart-table tbody tr"))
-				.find((tr) => tr.textContent.includes(%q))
-				?.querySelectorAll("button") ?? []
-		).find((b) => b.textContent.trim() === %q)`, text, label)
-	}
-
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
-		chromedp.Evaluate(rowButtonExpr("— high", "Edit")+".click()", nil),
+		OpenFindingEditor("— high"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
 		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
@@ -225,19 +217,11 @@ func TestFindingEditorCvssNonV31VectorStaysFreeText(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	rowButtonExpr := func(text, label string) string {
-		return fmt.Sprintf(`Array.from(
-			Array.from(document.querySelectorAll("table.peart-table tbody tr"))
-				.find((tr) => tr.textContent.includes(%q))
-				?.querySelectorAll("button") ?? []
-		).find((b) => b.textContent.trim() === %q)`, text, label)
-	}
-
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
-		chromedp.Evaluate(rowButtonExpr("— low", "Edit")+".click()", nil),
+		OpenFindingEditor("— low"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
 		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
@@ -251,10 +235,9 @@ func TestFindingEditorCvssNonV31VectorStaysFreeText(t *testing.T) {
 		chromedp.WaitNotPresent("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
 		chromedp.Click("peart-finding-editor .peart-finding-save", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
-		chromedp.Evaluate(rowButtonExpr("— low", "Close")+".click()", nil),
+		CloseFindingDrawer(),
 		chromedp.WaitNotPresent("peart-finding-editor", chromedp.ByQuery),
-		chromedp.Poll(`!!(`+rowButtonExpr("— low", "Edit")+`)`, nil),
-		chromedp.Evaluate(rowButtonExpr("— low", "Edit")+".click()", nil),
+		OpenFindingEditor("— low"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
 		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),

@@ -7,6 +7,7 @@ import { classLabels, publicationLabels, severityLabels, verificationLabels } fr
 import { renderFindingContentSections, renderFindingPentesterOnlySection } from "./finding-content-preview.js";
 import "./severity-badge.js";
 import "./list-state.js";
+import "./finding-drawer.js";
 import "./evidence-annotator.js";
 import "./finding-publish.js";
 
@@ -72,7 +73,7 @@ export class PeartFindingsList extends BaseElement {
     _expandedContent: { state: true },
     _expandedLoadingIds: { state: true },
     _expandedErrors: { state: true },
-    _editingIds: { state: true },
+    _editingId: { state: true },
     _publishingIds: { state: true },
     _rowActionError: { state: true },
     _deletingIds: { state: true },
@@ -103,7 +104,7 @@ export class PeartFindingsList extends BaseElement {
     /** @type {Map<string, string>} */
     this._expandedErrors = new Map();
     /** @type {Set<string>} */
-    this._editingIds = new Set();
+    this._editingId = "";
     // Fase 21's own "coloque a funcionalidade de publicar dentro da tabela": which rows currently
     // have a <peart-finding-publish> mounted, lazily, so an idle draft row carries no dialog markup
     // at all until the "Rascunho" state cell is actually clicked. Fase 23's own follow-up turned that
@@ -119,7 +120,7 @@ export class PeartFindingsList extends BaseElement {
     // (that element does not exist yet when the event fires, so it cannot hear it directly the way
     // finding.html's own standalone mount does -- see finding-editor.js's own highlight-fields doc
     // comment). Not reactive state of its own: whichever render reads it always follows an
-    // _editingIds change that already triggers one.
+    // _editingId change that already triggers one.
     /** @type {Map<string, string[]>} */
     this._highlightFieldsByFindingId = new Map();
   }
@@ -167,7 +168,7 @@ export class PeartFindingsList extends BaseElement {
     // finding-publish.js's own doc comment on this event: a publish refused for a missing required
     // field, reported directly as leaving the pentester stuck reading one error sentence with no
     // direct path to the field itself. Drops the (now redundant) publish dialog and opens the same
-    // row straight into edit -- _toggleEditRow's own "auto-edit, no separate Editar click in
+    // row straight into edit -- _openEditor's own "auto-edit, no separate Editar click in
     // between" shape, just triggered here instead of a click -- with highlight-fields carrying which
     // ones to highlight to the fresh <peart-finding-editor> this mounts.
     this._onPublishIncomplete = (/** @type {CustomEvent<{findingId: string, missingFields: string[]}>} */ event) => {
@@ -175,7 +176,7 @@ export class PeartFindingsList extends BaseElement {
       if (!findingId || !this._items.some((f) => f.id === findingId)) return;
       this._publishingIds = this._without(this._publishingIds, findingId);
       this._highlightFieldsByFindingId.set(findingId, event.detail.missingFields ?? []);
-      this._editingIds = new Set([...this._editingIds, findingId]);
+      this._openEditor(findingId);
     };
     document.addEventListener("peart-publish-incomplete", this._onPublishIncomplete);
   }
@@ -307,13 +308,13 @@ export class PeartFindingsList extends BaseElement {
       this._expandedIds = this._without(this._expandedIds, id);
       return;
     }
-    // A row shows at most one of Expand/Edit's own sub-rows at a time (render()'s own priority
-    // order): opening this one closes whichever the other this id was already in, rather than
-    // leaving it set with nothing on screen to show for it -- Fase 21's own fix for the bug that
-    // left "Recolher" stuck showing (and unable to actually collapse) after editing closed with this
-    // id still silently expanded underneath. Publish (Fase 23) is no longer one of these: it is a
-    // modal dialog now, not a sub-row, so it never competes with either for the same row space.
-    this._editingIds = this._without(this._editingIds, id);
+    // A row is either expanded or being edited, never both: opening this one drops the editor if it
+    // was on this id, rather than leaving it set with nothing on screen to show for it -- Fase 21's
+    // own fix for the bug that left "Recolher" stuck showing (and unable to actually collapse) after
+    // editing closed with this id still silently expanded underneath. Since FINAL-3b the editor is a
+    // drawer rather than a sub-row, so what this prevents is a row expanded behind the drawer, not
+    // two sub-rows fighting over the same row space.
+    if (this._editingId === id) this._editingId = "";
     this._expandedIds = new Set([...this._expandedIds, id]);
     if (this._expandedContent.has(id)) return;
 
@@ -329,47 +330,41 @@ export class PeartFindingsList extends BaseElement {
     }
   }
 
-  /** Opens or closes an inline <peart-finding-editor auto-edit> in place of id's own row (Fase 21
-   * passes auto-edit so this, like a freshly created finding, goes straight to the editable form --
-   * no separate read-only view and its own "Editar" button in between, "todo o processo de novo,
-   * editar deve ser o mais parecido possível"). The editor manages lock acquisition, saving and
-   * dirty tracking entirely by itself (it is the exact same element finding.html mounts standalone),
-   * so embedding it here needs nothing new from it. Closing reloads the whole list -- the one thing
-   * this wrapper does own -- since the outer table row's own title/severity/state cells are
-   * FindingSummary fields the embedded editor's own internal state never updates, and a stale row
-   * after a real edit would be a worse bug than the navigation task 15.6 removed.
+  /**
+   * Opens the finding drawer on id (task FINAL-3b). This used to expand an inline sub-row holding
+   * the editor; the editor now lives in the shared side drawer, which is the one frame both this
+   * list and the deep link put it in -- peart-finding-drawer's own doc comment explains why there is
+   * only one.
+   *
+   * auto-edit is passed for the same reason the sub-row passed it: someone who clicked Edit on a row
+   * asked to edit, and a read-only view with its own second Edit button in between is a step nobody
+   * asked for.
+   *
+   * Closing reloads the list. The row's own title, severity and state cells come from
+   * FindingSummary, which the embedded editor never updates, and a stale row after a real edit would
+   * be worse than the reload.
    * @param {string} id */
-  async _toggleEditRow(id) {
-    if (this._editingIds.has(id)) {
-      // Reported directly, the same gap as finding-create.js's own submit flow: an unsaved
-      // annotation drawn in this row's own <peart-evidence-annotator> (a sibling of
-      // <peart-finding-editor> below, not its child -- neither one can reach the other's own DOM,
-      // only this element renders both) is discarded the moment this closes the row, since that
-      // unmounts the annotator with the shapes still only in its own memory. Bails out on a failed
-      // save (saveIfDirty's own doc comment covers why it throws) so the row -- and the annotator's
-      // own now-visible _saveError -- stays open instead of closing over still-unsaved work.
-      /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
-      const annotator = this.querySelector(`peart-evidence-annotator[finding-id="${id}"]`);
-      try {
-        await annotator?.saveIfDirty();
-      } catch {
-        return;
-      }
-      this._editingIds = this._without(this._editingIds, id);
-      // _expandedContent's own cache (task 13.2's "collapsing and reopening the same row never
-      // refetches") is exactly wrong the moment editing just changed the very row it cached: without
-      // dropping the entry here, expanding this id afterwards would show whatever it looked like
-      // before this edit, not what was just saved -- the real bug behind "mesmo com os itens
-      // preenchidos não aparece nada na expansão" when what got filled in was added just now.
-      const content = new Map(this._expandedContent);
-      content.delete(id);
-      this._expandedContent = content;
-      this._highlightFieldsByFindingId.delete(id);
-      this._reload();
-      return;
-    }
+  async _openEditor(id) {
     this._expandedIds = this._without(this._expandedIds, id);
-    this._editingIds = new Set([...this._editingIds, id]);
+    this._editingId = id;
+    await this.updateComplete;
+    /** @type {import("./finding-drawer.js").PeartFindingDrawer | null} */
+    const drawer = this.querySelector("peart-finding-drawer");
+    await drawer?.open();
+  }
+
+  /** The drawer closed: drop the cached expansion of the row it edited (task 13.2's own cache is
+   * exactly wrong once an edit changed the row it cached) and reload, so the table shows what was
+   * just saved. */
+  _onEditorClosed() {
+    const id = this._editingId;
+    this._editingId = "";
+    if (!id) return;
+    const content = new Map(this._expandedContent);
+    content.delete(id);
+    this._expandedContent = content;
+    this._highlightFieldsByFindingId.delete(id);
+    this._reload();
   }
 
   /** Fase 21's own "coloque a funcionalidade de publicar dentro da tabela no campo Rascunho": the
@@ -553,10 +548,10 @@ export class PeartFindingsList extends BaseElement {
                   </button>
                   <button
                     type="button" class="peart-button peart-button--secondary peart-findings-toggle-edit"
-                    aria-expanded=${this._editingIds.has(f.id)}
-                    @click=${() => this._toggleEditRow(f.id)}
+                    aria-haspopup="dialog"
+                    @click=${() => this._openEditor(f.id)}
                   >
-                    ${this._editingIds.has(f.id) ? this.t("common.close") : this.t("common.edit")}
+                    ${this.t("common.edit")}
                   </button>
                 </td>
                 <td>${f.display_id}</td>
@@ -600,22 +595,7 @@ export class PeartFindingsList extends BaseElement {
                     : ""}
                 </td>
               </tr>
-              ${this._editingIds.has(f.id)
-                ? html`
-                    <tr class="peart-findings-expanded-row">
-                      <td colspan="9">
-                        <peart-finding-editor
-                          finding-id=${f.id} auto-edit
-                          highlight-fields=${(this._highlightFieldsByFindingId.get(f.id) ?? []).join(",")}
-                        ></peart-finding-editor>
-                        <h4>${this.t("common.evidence")}</h4>
-                        <peart-evidence-annotator finding-id=${f.id}></peart-evidence-annotator>
-                      </td>
-                    </tr>
-                  `
-                : this._expandedIds.has(f.id)
-                ? this._renderExpandedRow(f.id)
-                : ""}
+              ${this._expandedIds.has(f.id) ? this._renderExpandedRow(f.id) : ""}
             `,
           )}
         </tbody>
@@ -628,6 +608,15 @@ export class PeartFindingsList extends BaseElement {
           >
             ${this.t("common.loadMore")}
           </button>`
+        : ""}
+      ${this._editingId
+        ? html`
+            <peart-finding-drawer
+              finding-id=${this._editingId} auto-edit
+              highlight-fields=${(this._highlightFieldsByFindingId.get(this._editingId) ?? []).join(",")}
+              @peart-finding-drawer-closed=${this._onEditorClosed}
+            ></peart-finding-drawer>
+          `
         : ""}
     `;
   }

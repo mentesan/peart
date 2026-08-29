@@ -198,3 +198,40 @@ func WaitForLocationContaining(want string) chromedp.Action {
 		return fmt.Errorf("webtest: url never came to contain %q", want)
 	})
 }
+
+// OpenFindingEditor opens the drawer a finding is edited in, by clicking the Edit button on the row
+// whose text contains rowText. Since task FINAL-3b the editor is not a sub-row of the findings table
+// any more; it lives in a drawer both the list and the deep link mount, so a test that drives editing
+// has to open it the way a person does.
+//
+// The row is found by its own text and the button by its own label rather than by position, because
+// the action cell has grown a button more than once and a positional selector silently starts
+// clicking the wrong one when it does.
+func OpenFindingEditor(rowText string) chromedp.Action {
+	expr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
+			.find((tr) => tr.textContent.includes(%q))
+			?.querySelectorAll("button") ?? []
+	).find((b) => b.textContent.trim() === "Edit")`, rowText)
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		return chromedp.Run(ctx,
+			chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+			// Existence first, then the click: the row is looked up while the list may still be
+			// reloading, and calling .click() on the find()'s own undefined throws instead of waiting.
+			chromedp.Poll(`!!(`+expr+`)`, nil),
+			chromedp.Evaluate(expr+".click()", nil),
+			chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-editor`, chromedp.ByQuery),
+		)
+	})
+}
+
+// CloseFindingDrawer closes the finding drawer through its own close control and waits for the editor
+// to be gone, which is also when the list behind it has finished reloading.
+func CloseFindingDrawer() chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		return chromedp.Run(ctx,
+			chromedp.Click(`dialog.peart-drawer--finding[open] .peart-drawer-close`, chromedp.ByQuery),
+			chromedp.WaitNotPresent(`dialog.peart-drawer--finding[open]`, chromedp.ByQuery),
+		)
+	})
+}

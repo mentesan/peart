@@ -223,11 +223,11 @@ func TestFindingsListExpandRowShowsEvidence(t *testing.T) {
 		t.Fatalf("chromedp.Run (attach evidence): %v", err)
 	}
 
-	// Matched by its own row's text, the same reasoning TestEditFindingInlineOverBrowser's own
-	// editButtonExpr gives: five findings are seeded, one per severity, only the "low" one is the
-	// row the evidence above was actually attached to, and (per the rest of this file's own
-	// convention of matching on "— low") it is also the one guaranteed to still show in the
-	// default "recent" view -- unlike "critical", seeded first and so the one RECENT_LIMIT hides.
+	// Matched by its own row's text, the same reasoning OpenFindingEditor's own comment gives: five
+	// findings are seeded, one per severity, only the "low" one is the row the evidence above was
+	// actually attached to, and (per the rest of this file's own convention of matching on "— low")
+	// it is also the one guaranteed to still show in the default "recent" view -- unlike "critical",
+	// seeded first and so the one RECENT_LIMIT hides.
 	expandButtonExpr := fmt.Sprintf(`Array.from(
 		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
 			.find((tr) => tr.textContent.includes(%q))
@@ -365,14 +365,14 @@ func TestFindingsListMissingEngagementShowsError(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestEditFindingInlineOverBrowser is task 15.6's own required proof: opening a finding for editing
-// from the list used to always navigate to finding.html; clicking a row's own Edit button now mounts
-// the exact same <peart-finding-editor> element inline, in place of that row, and saving a change
-// through it never leaves findings.html at all. Closing the inline editor reloads the list, which is
-// what actually proves the edit reached the server -- the row's own title cell, a FindingSummary
-// field the embedded editor's internal state never touches directly, only updates through that
-// reload.
-func TestEditFindingInlineOverBrowser(t *testing.T) {
+// TestEditFindingInDrawerOverBrowser is task 15.6's own proof, carried forward to the frame task
+// FINAL-3b gave the editor: opening a finding for editing from the list used to navigate to
+// finding.html, then briefly lived as a sub-row of the table, and now opens the same
+// <peart-finding-editor> element in a drawer over the list -- and saving a change through it still
+// never leaves findings.html at all. Closing the drawer reloads the list, which is what actually
+// proves the edit reached the server: the row's own title cell is a FindingSummary field the
+// editor's internal state never touches directly, and only updates through that reload.
+func TestEditFindingInDrawerOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
@@ -382,14 +382,6 @@ func TestEditFindingInlineOverBrowser(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-
-	// Matched by its own row's text, not a positional selector: each row carries both an Edit and
-	// an Expand/Collapse button, and their own order must never matter to which one this finds.
-	editButtonExpr := fmt.Sprintf(`Array.from(
-		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
-			.find((tr) => tr.textContent.includes(%q))
-			.querySelectorAll("button")
-	).find((b) => b.textContent.trim() === %q)`, "— low", "Edit")
 
 	// Fase 21's own "ao clicar em Editar... elimine esse passo": the table's own Edit button now
 	// passes auto-edit straight through to <peart-finding-editor>, so the editable form -- not the
@@ -401,22 +393,21 @@ func TestEditFindingInlineOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
-		chromedp.Evaluate(editButtonExpr+".click()", nil),
-		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
+		OpenFindingEditor("— low"),
+		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-editor input[name="title"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("peart-finding-editor .peart-finding-edit").length`, &readOnlyEditButtonCount),
 		chromedp.Location(&locationAfterOpen),
 	); err != nil {
-		t.Fatalf("chromedp.Run (open inline editor): %v", err)
+		t.Fatalf("chromedp.Run (open the editor drawer): %v", err)
 	}
 	if !strings.HasPrefix(locationAfterOpen, app.BaseURL()+"/findings.html") {
-		t.Errorf("location after opening the inline editor = %q, want to stay on findings.html", locationAfterOpen)
+		t.Errorf("location after opening the editor drawer = %q, want to stay on findings.html", locationAfterOpen)
 	}
 	if readOnlyEditButtonCount != 0 {
 		t.Errorf("peart-finding-editor still shows %d .peart-finding-edit button(s); clicking the table's own Edit should go straight to the editable form", readOnlyEditButtonCount)
 	}
 
-	const newTitle = "Título editado inline pelo teste"
+	const newTitle = "Título editado no drawer pelo teste"
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const input = document.querySelector('peart-finding-editor input[name="title"]');
@@ -429,36 +420,23 @@ func TestEditFindingInlineOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (edit and save): %v", err)
 	}
 
-	if err := chromedp.Run(ctx,
-		chromedp.Click("peart-finding-editor .peart-finding-stop-editing", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-findings-toggle-edit", chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run (finish editing): %v", err)
-	}
-
-	// Matched by its own text, not a positional selector, the same reasoning editButtonExpr's own
-	// comment gives: "Close" now sits where "Edit" did on the same row.
-	closeButtonExpr := fmt.Sprintf(`Array.from(
-		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
-			.find((tr) => tr.textContent.includes(%q))
-			.querySelectorAll("button")
-	).find((b) => b.textContent.trim() === %q)`, "— low", "Close")
-
 	var tableHTML string
+	var editorStillPresent bool
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(closeButtonExpr+".click()", nil),
+		CloseFindingDrawer(),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("table.peart-table")?.textContent.includes(%q)`, newTitle,
 		), nil),
 		chromedp.OuterHTML("table.peart-table", &tableHTML, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector("peart-finding-editor")`, &editorStillPresent),
 	); err != nil {
-		t.Fatalf("chromedp.Run (close inline editor): %v", err)
+		t.Fatalf("chromedp.Run (close the editor drawer): %v", err)
 	}
 	if !strings.Contains(tableHTML, newTitle) {
-		t.Errorf("table does not show the edited title %q after closing the inline editor:\n%s", newTitle, tableHTML)
+		t.Errorf("table does not show the edited title %q after closing the drawer:\n%s", newTitle, tableHTML)
 	}
-	if strings.Contains(tableHTML, "peart-finding-editor") {
-		t.Error("inline editor is still present after closing it")
+	if editorStillPresent {
+		t.Error("the editor is still mounted after the drawer closed")
 	}
 	watcher.Assert(t)
 }
@@ -466,7 +444,7 @@ func TestEditFindingInlineOverBrowser(t *testing.T) {
 // TestFindingsListExpandThenEditClosesExpandOverBrowser is Fase 21's own required proof for "quando
 // clica em editar o botão de expandir se mantém e não é possível 'Recolher' novamente": a row's own
 // Expand and Edit sub-views are mutually exclusive now (_toggleExpand/_toggleEditRow both clear the
-// other id's own Set before setting their own) -- expanding a row, then editing the same row, must
+// other's own state before setting their own) -- expanding a row, then editing the same row, must
 // leave no trace of the expanded read-only view behind once editing closes again.
 func TestFindingsListExpandThenEditClosesExpandOverBrowser(t *testing.T) {
 	RequireChrome(t)
@@ -480,7 +458,7 @@ func TestFindingsListExpandThenEditClosesExpandOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	// Optional chaining throughout: this is also used inside a chromedp.Poll predicate below, which
-	// evaluates it repeatedly while _toggleEditRow's own _reload() is still in flight and the table
+	// evaluates it repeatedly while the list's own _reload() is still in flight and the table
 	// (render()'s own ternary) is briefly absent altogether -- a plain .querySelectorAll on the
 	// find()'s own undefined would throw on every one of those ticks instead of just yielding false.
 	rowButtonExpr := func(text, label string) string {
@@ -499,16 +477,15 @@ func TestFindingsListExpandThenEditClosesExpandOverBrowser(t *testing.T) {
 		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
 		chromedp.Evaluate(rowButtonExpr("— low", "Expand")+".click()", nil),
 		chromedp.WaitVisible(".peart-finding-preview", chromedp.ByQuery),
-		// Editing the same row must take over the sub-row and drop the expanded read-only content --
-		// the bug being fixed here left it reachable underneath once editing closed.
-		chromedp.Evaluate(rowButtonExpr("— low", "Edit")+".click()", nil),
-		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
+		// Editing the same row must collapse the expanded read-only content -- the bug being fixed
+		// here left it reachable underneath once editing closed.
+		OpenFindingEditor("— low"),
+		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-editor input[name="title"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector(".peart-finding-preview")`, &contentReadOnlyPresent),
-		chromedp.Evaluate(rowButtonExpr("— low", "Close")+".click()", nil),
-		// Close's own _toggleEditRow calls _reload(): the table is briefly absent altogether while
-		// _status is "loading" (render()'s own ternary), so the row this test keeps looking up by its
-		// own text has to be waited for again, not assumed still there the instant the editor itself
-		// is gone.
+		CloseFindingDrawer(),
+		// Closing calls _reload(): the table is briefly absent altogether while _status is "loading"
+		// (render()'s own ternary), so the row this test keeps looking up by its own text has to be
+		// waited for again, not assumed still there the instant the editor itself is gone.
 		chromedp.WaitNotPresent("peart-finding-editor", chromedp.ByQuery),
 		chromedp.Poll(`!!(`+rowButtonExpr("— low", "Expand")+`)`, nil),
 		chromedp.Evaluate(rowButtonExpr("— low", "Expand")+".textContent.trim()", &expandButtonLabelAfterEdit),
@@ -824,8 +801,9 @@ func TestFindingsListExpandDropsStaleCacheAfterEditOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-finding-preview", chromedp.ByQuery),
 		chromedp.Evaluate(rowButtonExpr("— low", "Collapse")+".click()", nil),
 		chromedp.WaitNotPresent(".peart-finding-preview", chromedp.ByQuery),
-		chromedp.Evaluate(rowButtonExpr("— low", "Edit")+".click()", nil),
-		chromedp.WaitVisible(`peart-finding-editor textarea[name="executive_summary"]`, chromedp.ByQuery),
+		OpenFindingEditor("— low"),
+		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-editor textarea[name="executive_summary"]`,
+			chromedp.ByQuery),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const el = document.querySelector('peart-finding-editor textarea[name="executive_summary"]');
 			el.value = %q;
@@ -833,7 +811,7 @@ func TestFindingsListExpandDropsStaleCacheAfterEditOverBrowser(t *testing.T) {
 		})()`, newSummary), nil),
 		chromedp.Click("peart-finding-editor .peart-finding-save", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
-		chromedp.Evaluate(rowButtonExpr("— low", "Close")+".click()", nil),
+		CloseFindingDrawer(),
 		chromedp.WaitNotPresent("peart-finding-editor", chromedp.ByQuery),
 		chromedp.Poll(`!!(`+rowButtonExpr("— low", "Expand")+`)`, nil),
 		chromedp.Evaluate(rowButtonExpr("— low", "Expand")+".click()", nil),
