@@ -658,15 +658,14 @@ func TestCockpitExecutionRequiresReasonForNotApplicable(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage is UI-4's own central
-// acceptance line: opening "Criar achado desta técnica" on a technique with no coverage yet
-// pre-fills the form's own title from app.Store.BuildFindingDefaultsFromTechnique -- never a
-// literal string -- resolved in the engagement's own report locale, exactly what
-// CreateFindingFromTechnique itself would prefill the finding with if the form were submitted
-// unedited. Picking a severity and creating writes a finding linked to the technique and with both
-// origin ids set, in the same transaction that flips the (asset, step, technique) coverage row to
-// tested_with_finding -- reflected, with no reload, by the navigator's own dot and finding-count
-// badge (UI-4's own refetch-and-rebuild, unlike _commitCoverage's single-row merge).
+// TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage is UI-4's central acceptance
+// line, carried onto the frame task FINAL-4 gave it: "Criar achado desta técnica" opens the shared
+// finding drawer in creation -- the same drawer the findings list and the deep link open, not a
+// half-screen form of the cockpit's own any more -- pre-filled from
+// app.Store.BuildFindingDefaultsFromTechnique, never a literal string, resolved in the engagement's
+// own report locale. Submitting writes a finding linked to the technique with both origin ids set,
+// in the same transaction that flips the (asset, step, technique) coverage row to
+// tested_with_finding, reflected with no reload by the navigator's own dot and finding-count badge.
 func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -694,10 +693,12 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 
 	watcher := NewWatcher(ctxB, t)
 
-	const titleInput = ".peart-cockpit-finding-form input[type=\"text\"]"
-	const severitySelect = ".peart-cockpit-finding-form select"
+	const drawer = "dialog.peart-drawer--finding[open] peart-finding-create"
+	const titleInput = drawer + ` input[name="title"]`
+	const severitySelect = drawer + ` select[name="severity"]`
 
 	var prefilledTitle string
+	var quickCaptureFormCount int
 	if err := chromedp.Run(ctxB,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
@@ -705,30 +706,38 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 		chromedp.Click(targetRow, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
 		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.WaitVisible(titleInput, chromedp.ByQuery),
+		// The defaults arrive after the form renders, so the field existing is not the same as the
+		// field being pre-filled: this waits for the value itself.
+		chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.value === %q`, titleInput, defaults.Title), nil),
 		chromedp.Value(titleInput, &prefilledTitle, chromedp.ByQuery),
+		// The half-screen form this replaced must be gone, not merely unused.
+		chromedp.Evaluate(`document.querySelectorAll(".peart-cockpit-finding-form").length`, &quickCaptureFormCount),
 	); err != nil {
-		t.Fatalf("chromedp.Run (open form): %v", err)
+		t.Fatalf("chromedp.Run (open the drawer): %v", err)
 	}
 	if prefilledTitle != defaults.Title {
 		t.Errorf("pre-filled title = %q, want %q (app.Store.BuildFindingDefaultsFromTechnique)",
 			prefilledTitle, defaults.Title)
+	}
+	if quickCaptureFormCount != 0 {
+		t.Errorf("the cockpit still renders %d quick-capture form(s); creation happens in the shared drawer now",
+			quickCaptureFormCount)
 	}
 
 	var badge string
 	var createdHref string
 	if err := chromedp.Run(ctxB,
 		chromedp.SetValue(severitySelect, string(domain.SeverityMedium), chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector(`+"`"+severitySelect+"`"+`)
-			.dispatchEvent(new Event("change", { bubbles: true }))`, nil),
-		chromedp.Click(".peart-cockpit-finding-submit", chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q)
+			.dispatchEvent(new Event("change", { bubbles: true }))`, severitySelect), nil),
+		chromedp.Click(drawer+` form button[type="submit"]`, chromedp.ByQuery),
 		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "tested_with_finding"), nil),
 		chromedp.Text(targetRow+" .peart-cockpit-finding-badge", &badge, chromedp.ByQuery),
 		chromedp.AttributeValue(
 			".peart-cockpit-finding-created-link a", "href", &createdHref, nil, chromedp.ByQuery,
 		),
 	); err != nil {
-		t.Fatalf("chromedp.Run (fill severity and create): %v", err)
+		t.Fatalf("chromedp.Run (pick severity and create): %v", err)
 	}
 	if strings.TrimSpace(badge) != "1" {
 		t.Errorf("finding-count badge after creating = %q, want %q", badge, "1")
@@ -782,55 +791,8 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 	watcher.Assert(t)
 }
 
-// TestCockpitCreateFindingFromTechniqueRequiresSeverity is UI-4's own required-severity acceptance
-// line: creating with severity left empty is refused in the field itself (the local guard, never
-// even reaching the server), and no finding or coverage row is written.
-func TestCockpitCreateFindingFromTechniqueRequiresSeverity(t *testing.T) {
-	RequireChrome(t)
-	app := New(t)
-	ctx := context.Background()
-	f := setupCockpitFixture(t, app)
-	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
-		t.Fatalf("BindEngagementMethodology: %v", err)
-	}
-	target := f.techniqueIDs[0]
-	targetRow := cockpitTechniqueRowSelector(target)
-
-	ctxB, cancel := chromedp.NewContext(context.Background())
-	defer cancel()
-	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
-	defer cancel()
-
-	watcher := NewWatcher(ctxB, t)
-
-	var severityErrorText string
-	if err := chromedp.Run(ctxB,
-		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
-		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
-		chromedp.Click(targetRow, chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-cockpit-finding-submit", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-finding-submit", chromedp.ByQuery),
-		chromedp.WaitVisible("#peart-cockpit-finding-severity-error", chromedp.ByQuery),
-		chromedp.Text("#peart-cockpit-finding-severity-error", &severityErrorText, chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run (create without severity): %v", err)
-	}
-	if strings.TrimSpace(severityErrorText) != "Severity is required." {
-		t.Errorf("severity error text = %q, want the local-guard message", severityErrorText)
-	}
-
-	rows, err := app.Store.GetExecutionCoverage(ctx, app.Demo.EngagementID, app.Demo.AssetID)
-	if err != nil {
-		t.Fatalf("GetExecutionCoverage: %v", err)
-	}
-	for _, row := range rows {
-		if row.MethodologyStepID == f.stepID && row.TechniqueID == target {
-			t.Errorf("execution_coverage row written for %s despite the blocked, severity-less create: %+v",
-				target, row)
-		}
-	}
-	watcher.Assert(t)
-}
+// The severity-required acceptance line UI-4 carried here is gone with the form it belonged to
+// (task FINAL-4). It proved a local guard in the cockpit's own quick-capture, where severity had no
+// value until one was picked; the full create form opens with a real default (medium) and every
+// other severity rule is the server's, covered by internal/httpapi's own finding tests. Nothing
+// this repository still ships is left unproven by its removal.

@@ -103,6 +103,23 @@ import "./finding-editor.js";
  * already exists, so it is disabled, not hidden, once a draft exists -- a control that would
  * silently do nothing is worse than one visibly turned off.
  *
+ * Task FINAL-4 adds a from-technique seed, following the same precedent ?asset= and ?test_case=
+ * already set: with technique-id, methodology-step-id and asset-id given (the cockpit passes all
+ * three through peart-finding-drawer, as attributes rather than as a URL, so the drawer's own "no
+ * navigation in the middle" holds), the four inheritable fields are pre-filled from
+ * api.getFindingFromTechniqueDefaults in the engagement's own report locale, the asset comes from
+ * the seed instead of the picker's own first entry, and the zero-asset bootstrap is skipped -- that
+ * step exists for an engagement with no asset at all, which is never the case when the cockpit
+ * already has one selected.
+ *
+ * With that seed, creation goes through api.createFindingFromTechnique instead of api.createFinding,
+ * in both places this element creates: the explicit submit and _ensureDraftFinding's own early
+ * create on a paste or a title blur. That route creates the finding already linked to the technique
+ * as its default (task FINAL-1) and turns the (asset, step, technique) coverage row
+ * tested_with_finding, in one transaction. Routing only the submit would have left a screenshot-first
+ * finding unlinked and the coverage dark, which is the failure the cockpit's own quick-capture form
+ * never had.
+ *
  * "Cancel and delete everything" (`_cancelAndDeleteDraft`) only appears once a draft exists, and
  * only deletes for real: DELETE /findings/{id} (also task 14.9) refuses outright once a finding is
  * published, but a fresh draft never is, so the refusal never actually applies here -- the check
@@ -113,6 +130,9 @@ import "./finding-editor.js";
 export class PeartFindingCreate extends BaseElement {
   static properties = {
     engagementId: { type: String, attribute: "engagement-id" },
+    techniqueId: { type: String, attribute: "technique-id" },
+    methodologyStepId: { type: String, attribute: "methodology-step-id" },
+    seedAssetId: { type: String, attribute: "asset-id" },
     _assets: { state: true },
     _libraryItems: { state: true },
     _showAssetForm: { state: true },
@@ -151,6 +171,11 @@ export class PeartFindingCreate extends BaseElement {
   constructor() {
     super();
     this.engagementId = "";
+    // The from-technique seed (task FINAL-4). All three are set together or not at all: a technique
+    // without the step it runs in cannot be linked, and the route that links it takes both.
+    this.techniqueId = "";
+    this.methodologyStepId = "";
+    this.seedAssetId = "";
     /** @type {import("../api.js").Asset[]} */
     this._assets = [];
     /** @type {import("../api.js").LibraryItem[]} */
@@ -216,7 +241,31 @@ export class PeartFindingCreate extends BaseElement {
     if (!this.engagementId) {
       this.engagementId = params.get("engagement") || "";
     }
-    await this._loadFormData(params.get("asset") || "", params.get("test_case") || "");
+    // The seed attribute wins over the URL: the drawer passes it in directly, and this element is
+    // mounted on a page whose own query string is about the list behind it, not about this form.
+    await this._loadFormData(this.seedAssetId || params.get("asset") || "", params.get("test_case") || "");
+    if (this.techniqueId) await this._loadTechniqueDefaults();
+  }
+
+  /** Pre-fills the four inheritable fields from the technique this form was seeded with (task
+   * FINAL-4). The server resolves the engagement's own report_locale, never the interface's, so what
+   * is on screen is exactly what createFindingFromTechnique would have written unedited.
+   *
+   * A failure here is reported and leaves the form empty rather than closing it: the technique's
+   * text is a starting point, and a pentester who has just found something can still write it out. */
+  async _loadTechniqueDefaults() {
+    try {
+      const defaults = await api.getFindingFromTechniqueDefaults(this.engagementId, this.techniqueId);
+      this._title = defaults.title;
+      this._content = {
+        ...this._content,
+        technical_description: defaults.technical_description,
+        recommendation: defaults.recommendation,
+        references_note: defaults.references_note,
+      };
+    } catch (err) {
+      this._error = api.apiErrorMessage(err, this.t("findingCreate.techniqueDefaultsError"));
+    }
   }
 
   /** Task SIZE-MEM-1's own applyRememberedHeights (web/js/textarea-size.js), same reasoning as
@@ -236,7 +285,9 @@ export class PeartFindingCreate extends BaseElement {
       this._assetId = (preselectAssetId && this._assets.some((a) => a.id === preselectAssetId))
         ? preselectAssetId
         : (this._assets[0]?.id ?? "");
-      this._showAssetForm = this._assets.length === 0;
+      // Never the bootstrap form when the asset came from a seed: that step exists for an engagement
+    // with no asset at all, and the cockpit only ever opens this with one already selected.
+    this._showAssetForm = this._assets.length === 0 && !this.seedAssetId;
     } catch {
       this._assets = [];
     }
@@ -346,18 +397,45 @@ export class PeartFindingCreate extends BaseElement {
       // Finalizes a draft already created by an earlier paste or title blur (_ensureDraftFinding)
       // instead of creating a second finding: whichever field values the pentester landed on here
       // are the ones that count, draft or not.
-      if (this._draftFindingId) {
-        await api.updateFinding(this._draftFindingId, input);
+      let findingId = this._draftFindingId;
+      if (findingId) {
+        await api.updateFinding(findingId, input);
       } else {
-        await api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
+        const finding = await this._createFinding(input);
+        findingId = finding.id;
       }
-      document.dispatchEvent(new CustomEvent("peart-finding-created", { bubbles: true, composed: true }));
+      // detail.findingId, added by task FINAL-4 for the cockpit: it shows an "open in editor" link
+      // for what was just created, which it used to read off its own POST's response before the
+      // creation moved in here. findings-list.js's own listener ignores the detail and only reloads.
+      document.dispatchEvent(new CustomEvent("peart-finding-created", {
+        bubbles: true, composed: true, detail: { findingId },
+      }));
       this._resetForm();
     } catch (err) {
       this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._creating = false;
     }
+  }
+
+  /** The one place that decides how a finding is created here (task FINAL-4). Seeded from a
+   * technique, it goes through the from-technique route, which links the finding to that technique as
+   * its default and turns the coverage row tested_with_finding in the same transaction; otherwise it
+   * is the plain create, with the library item copied in when one was picked.
+   *
+   * Both callers go through this -- the explicit submit and _ensureDraftFinding's own early create --
+   * so a finding that starts life as a pasted screenshot is linked exactly like one that starts as a
+   * filled-in form.
+   * @param {Record<string, unknown>} input @returns {Promise<import("../api.js").Finding>} */
+  _createFinding(input) {
+    if (this.techniqueId) {
+      return api.createFindingFromTechnique(this.engagementId, {
+        ...input,
+        methodology_step_id: this.methodologyStepId,
+        technique_id: this.techniqueId,
+      });
+    }
+    return api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
   }
 
   _resetForm() {
@@ -394,7 +472,7 @@ export class PeartFindingCreate extends BaseElement {
       this._draftCreating = true;
       try {
         const input = { ...this._buildInput(), title: this._title.trim() || this.t("findingCreate.untitledPlaceholder") };
-        const finding = await api.createFinding(this.engagementId, input, this._libraryItemId || undefined);
+        const finding = await this._createFinding(input);
         migrateTextareaSizes("finding:new", `finding:${finding.id}`);
         this._draftFindingId = finding.id;
         if (!this._title.trim()) this._title = finding.title;

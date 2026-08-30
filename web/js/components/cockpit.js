@@ -3,7 +3,8 @@ import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { coverageStatusLabels, fieldLabels, severityLabels } from "../labels.js";
+import { coverageStatusLabels } from "../labels.js";
+import "./finding-drawer.js";
 import "./list-state.js";
 
 /** @param {string} stepId @param {string} techniqueId @returns {string} */
@@ -96,20 +97,20 @@ function safeHref(url) {
  * render idempotent: a bar whose own percentage has not changed since the last render is never
  * touched again.
  *
- * Task UI-4 closes the cycle the execution panel opened: "Criar achado desta técnica" is a
- * quick-capture form, not the full editor -- title, a required severity (no server default, unlike
- * class), and the three pre-fillable content fields, nothing else. Opening it calls
- * api.getFindingFromTechniqueDefaults for the selected technique, in the interface's own locale-
- * agnostic contract (the server resolves the engagement's own report_locale, never the interface's,
- * so what the pentester edits is exactly what CreateFindingFromTechnique would freeze into
- * technique_snapshot if submitted unchanged). Its own draft state (_creatingFinding, _findingForm,
- * _findingDefaultsStatus, _findingFieldErrors) resets in the same _loadTechniqueDetail funnel every
- * other panel's draft state already resets in -- see above.
+ * Task UI-4 closed the cycle the execution panel opened: "Criar achado desta técnica". It was a
+ * quick-capture form embedded in the right panel -- title, severity and three content fields, half
+ * of a finding on half a screen. Task FINAL-4 replaced it with the drawer every other screen creates
+ * and edits findings in: this element mounts peart-finding-drawer in creation, seeded with the
+ * selected technique, the step it runs in and the cockpit's own asset, and the full editor's form is
+ * what opens. Nothing about a finding is written here any more -- peart-finding-create owns that,
+ * through api.createFindingFromTechnique, which links the finding to the technique as its default
+ * and turns the coverage row tested_with_finding in one transaction.
  *
- * A created finding's own response carries the Finding, not the updated coverage row or rollup
- * count -- unlike _commitCoverage's single-row merge, _reloadCoverageAndRollup (shared with _load's
- * own initial fetch) refetches both wholesale and rebuilds _coverageByKey and
- * _findingCountByTechniqueId from scratch, so the navigator's dot and badge catch up with no reload.
+ * What this element still owns is the consequence: peart-finding-created (dispatched at document
+ * level by the create form) triggers _reloadCoverageAndRollup, which refetches coverage and the
+ * rollup wholesale and rebuilds _coverageByKey and _findingCountByTechniqueId from scratch -- unlike
+ * _commitCoverage's own single-row merge -- so the navigator's dot and badge catch up with no
+ * reload, exactly as they did when the form lived here.
  *
  * @element peart-cockpit
  * @attr {string} engagement-id
@@ -138,12 +139,6 @@ export class PeartCockpit extends BaseElement {
     _coverageError: { state: true },
     _reasonError: { state: true },
     _creatingFinding: { state: true },
-    _findingDefaultsStatus: { state: true },
-    _findingDefaultsError: { state: true },
-    _findingForm: { state: true },
-    _findingSaving: { state: true },
-    _findingError: { state: true },
-    _findingFieldErrors: { state: true },
     _createdFindingId: { state: true },
   };
 
@@ -183,26 +178,13 @@ export class PeartCockpit extends BaseElement {
     this._coverageSaving = false;
     this._coverageError = "";
     this._reasonError = "";
+    // Whether the finding drawer is open on the selected technique (task FINAL-4). The form itself,
+    // its defaults fetch and its validation all live in peart-finding-create now.
     this._creatingFinding = false;
-    // "idle" until _openCreateFinding fires; "loading" while its own GET is in flight; "ready" once
-    // _findingForm is pre-filled; "error" (e.g. the technique_ref 404s) shows _findingDefaultsError
-    // instead of the form.
-    this._findingDefaultsStatus = "idle";
-    this._findingDefaultsError = "";
-    /** @type {{title: string, severity: string, technical_description: string, recommendation: string,
-     *   references_note: string} | null} */
-    this._findingForm = null;
-    this._findingSaving = false;
-    this._findingError = "";
-    /** @type {import("../api.js").FieldError[]} */
-    this._findingFieldErrors = [];
-    // Set once _createFinding succeeds, for the optional "open in editor" link -- cleared by the
-    // same _loadTechniqueDetail reset every other draft field is, so it never survives a technique
-    // switch and points at the wrong finding.
+    // Set from peart-finding-created, for the optional "open in editor" link -- cleared by the same
+    // _loadTechniqueDetail reset every other draft field is, so it never survives a technique switch
+    // and points at the wrong finding.
     this._createdFindingId = "";
-    // Same discard-superseded-response guard as _detailSeq (see this class's own top doc comment),
-    // for the finding-creation defaults fetch, which can outlive the technique it was fetched for.
-    this._findingDefaultsSeq = 0;
     this._onPopState = this._onPopState.bind(this);
     /** @type {Map<string, import("../api.js").ExecutionCoverage>} */
     this._coverageByKey = new Map();
@@ -218,6 +200,11 @@ export class PeartCockpit extends BaseElement {
     // itself -- see BaseElement.connectedCallback's own doc comment.
     await super.connectedCallback();
     window.addEventListener("popstate", this._onPopState);
+    // Document level, the same custom-event bus findings-list.js already listens on: the create form
+    // that dispatches this is inside the drawer this element mounts, but the event is what every
+    // other screen already reacts to, and reacting to it the same way keeps one contract.
+    this._onFindingCreated = this._onFindingCreated.bind(this);
+    document.addEventListener("peart-finding-created", this._onFindingCreated);
     const params = new URLSearchParams(location.search);
     if (!this.engagementId) this.engagementId = params.get("engagement") || "";
     if (!this.assetId) this.assetId = params.get("asset") || "";
@@ -229,6 +216,7 @@ export class PeartCockpit extends BaseElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     window.removeEventListener("popstate", this._onPopState);
+    document.removeEventListener("peart-finding-created", this._onFindingCreated);
   }
 
   /** Re-reads step/technique from the URL and reloads the detail pane whenever the browser's own
@@ -408,16 +396,7 @@ export class PeartCockpit extends BaseElement {
     this._coverageError = "";
     this._reasonError = "";
     this._creatingFinding = false;
-    this._findingDefaultsStatus = "idle";
-    this._findingDefaultsError = "";
-    this._findingForm = null;
-    this._findingSaving = false;
-    this._findingError = "";
-    this._findingFieldErrors = [];
     this._createdFindingId = "";
-    // Discards any defaults GET still in flight for the technique being switched away from -- see
-    // this class's own top doc comment and _openCreateFinding's own use of this counter.
-    this._findingDefaultsSeq++;
     if (!this._selectedTechniqueId) {
       this._detailStatus = "idle";
       return;
@@ -782,26 +761,13 @@ export class PeartCockpit extends BaseElement {
     `;
   }
 
-  /** Renders the "create finding from this technique" gesture below the status control (task UI-4):
-   * the opening button when the form is closed, the defaults fetch's own loading/error state while
-   * it is opening, or the quick-capture form itself once _findingForm is pre-filled. A finding
-   * created for the currently selected technique in this same session also gets an "open in editor"
-   * link here, so the pentester can deepen it (risk, CVSS, evidence, the rest) without hunting for
-   * it in the findings list. */
+  /** Renders the "create finding from this technique" gesture below the status control: the button
+   * that opens the shared finding drawer in creation, seeded with this technique (task FINAL-4,
+   * which replaced the quick-capture form that used to render here), plus the drawer itself while it
+   * is open. A finding created for the currently selected technique in this same session also gets
+   * an "open in editor" link, so the pentester can come back to it without hunting for it in the
+   * findings list. */
   _renderFindingCreate() {
-    return html`
-      ${this._creatingFinding ? this._renderFindingCreateBody() : this._renderFindingCreateButton()}
-      ${this._createdFindingId
-        ? html`
-            <p class="peart-cockpit-finding-created-link">
-              <a class="peart-button" href="/finding.html?id=${this._createdFindingId}">${this.t("common.edit")}</a>
-            </p>
-          `
-        : ""}
-    `;
-  }
-
-  _renderFindingCreateButton() {
     return html`
       <button
         type="button"
@@ -810,211 +776,69 @@ export class PeartCockpit extends BaseElement {
       >
         ${this.t("cockpit.finding.create")}
       </button>
+      ${this._createdFindingId
+        ? html`
+            <p class="peart-cockpit-finding-created-link">
+              <a class="peart-button" href="/finding.html?id=${this._createdFindingId}">${this.t("common.edit")}</a>
+            </p>
+          `
+        : ""}
+      ${this._creatingFinding
+        ? html`
+            <peart-finding-drawer
+              creating open-on-load
+              engagement-id=${this.engagementId}
+              asset-id=${this.assetId}
+              technique-id=${this._selectedTechniqueId}
+              methodology-step-id=${this._selectedStepId}
+              @peart-finding-drawer-closed=${this._onFindingDrawerClosed}
+            ></peart-finding-drawer>
+          `
+        : ""}
     `;
   }
 
-  _renderFindingCreateBody() {
-    if (this._findingDefaultsStatus === "loading") {
-      return html`<peart-list-state state="loading"></peart-list-state>`;
-    }
-    if (this._findingDefaultsStatus === "error") {
-      return html`
-        <peart-list-state state="error" message=${this._findingDefaultsError} @peart-retry=${this._openCreateFinding}>
-        </peart-list-state>
-      `;
-    }
-    return this._renderFindingForm();
-  }
-
-  /** The quick-capture form itself: title, a required severity (no server default, unlike class,
-   * which stays at "vulnerability" and is not exposed here), and the three pre-filled content
-   * fields. asset_id is shown as read-only context (this.assetId, the cockpit's own scope), never a
-   * picker -- choosing a different asset, class, CVSS and the rest of a finding's content stay the
-   * full editor's own job; see this class's own top doc comment. */
-  _renderFindingForm() {
-    const form = /** @type {NonNullable<typeof this._findingForm>} */ (this._findingForm);
-    const fields = fieldLabels();
-    const severityError = this._findingFieldError("severity");
-    const severityErrorID = "peart-cockpit-finding-severity-error";
-    return html`
-      <div class="peart-cockpit-finding-form">
-        <p class="peart-cockpit-finding-context">${fields.asset_id}: <code>${this.assetId}</code></p>
-        <label class="peart-field">
-          <span>${fields.title}</span>
-          <input
-            type="text"
-            .value=${form.title}
-            @input=${(/** @type {Event} */ e) =>
-              this._setFindingField("title", /** @type {HTMLInputElement} */ (e.target).value)}
-          />
-        </label>
-        <label class="peart-field">
-          <span>${fields.severity} *</span>
-          <select
-            aria-required="true"
-            aria-invalid=${severityError ? "true" : nothing}
-            aria-describedby=${severityError ? severityErrorID : nothing}
-            @change=${(/** @type {Event} */ e) =>
-              this._setFindingField("severity", /** @type {HTMLSelectElement} */ (e.target).value)}
-          >
-            <option value="" ?selected=${!form.severity}>—</option>
-            ${Object.entries(severityLabels()).map(
-              ([value, label]) => html`<option value=${value} ?selected=${form.severity === value}>${label}</option>`,
-            )}
-          </select>
-          ${severityError
-            ? html`<p id=${severityErrorID} class="peart-field-error" role="alert">${severityError}</p>`
-            : ""}
-        </label>
-        <label class="peart-field">
-          <span>${fields.technical_description}</span>
-          <textarea
-            .value=${form.technical_description}
-            @input=${(/** @type {Event} */ e) =>
-              this._setFindingField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
-          ></textarea>
-        </label>
-        <label class="peart-field">
-          <span>${fields.recommendation}</span>
-          <textarea
-            .value=${form.recommendation}
-            @input=${(/** @type {Event} */ e) =>
-              this._setFindingField("recommendation", /** @type {HTMLTextAreaElement} */ (e.target).value)}
-          ></textarea>
-        </label>
-        <label class="peart-field">
-          <span>${fields.references_note}</span>
-          <textarea
-            .value=${form.references_note}
-            @input=${(/** @type {Event} */ e) =>
-              this._setFindingField("references_note", /** @type {HTMLTextAreaElement} */ (e.target).value)}
-          ></textarea>
-        </label>
-        ${this._findingError ? html`<p class="peart-field-error" role="alert">${this._findingError}</p>` : ""}
-        <div class="peart-cockpit-finding-actions">
-          <button
-            type="button"
-            class="peart-button peart-button--primary peart-cockpit-finding-submit"
-            ?disabled=${this._findingSaving}
-            @click=${this._createFinding}
-          >
-            ${this._findingSaving ? this.t("cockpit.finding.creating") : this.t("cockpit.finding.create")}
-          </button>
-          <button
-            type="button"
-            class="peart-button peart-cockpit-finding-cancel"
-            ?disabled=${this._findingSaving}
-            @click=${this._cancelCreateFinding}
-          >
-            ${this.t("cockpit.finding.cancel")}
-          </button>
-        </div>
-      </div>
-    `;
-  }
-
-  /** Opens the quick-capture form and loads its own pre-fill defaults from the selected technique
-   * (this._selectedTechniqueId, a valid technique_ref on its own), in the engagement's own report
-   * locale -- see this class's own top doc comment. Guarded by _findingDefaultsSeq the same way
-   * _loadTechniqueDetail guards _detail with _detailSeq: a switch away from this technique, or a
-   * second open, must never let a stale response overwrite the form of whatever is current by then. */
+  /** Opens the shared drawer in creation on the selected technique. Everything the form needs is an
+   * attribute rather than a URL parameter: the drawer opens over the cockpit without navigating, so
+   * the technique the pentester is standing on is still selected behind it when it closes. */
   async _openCreateFinding() {
-    this._creatingFinding = true;
-    this._findingDefaultsStatus = "loading";
-    this._findingDefaultsError = "";
-    this._findingError = "";
-    this._findingFieldErrors = [];
     this._createdFindingId = "";
-    const seq = ++this._findingDefaultsSeq;
-    try {
-      const defaults = await api.getFindingFromTechniqueDefaults(this.engagementId, this._selectedTechniqueId);
-      if (seq !== this._findingDefaultsSeq) return; // superseded; discard.
-      this._findingForm = {
-        title: defaults.title,
-        severity: "",
-        technical_description: defaults.technical_description,
-        recommendation: defaults.recommendation,
-        references_note: defaults.references_note,
-      };
-      this._findingDefaultsStatus = "ready";
-    } catch (err) {
-      if (seq !== this._findingDefaultsSeq) return;
-      this._findingDefaultsStatus = "error";
-      this._findingDefaultsError = api.apiErrorMessage(err, this.t("cockpit.finding.loadDefaultsError"));
-    }
+    this._creatingFinding = true;
+    await this.updateComplete;
+    /** @type {import("./finding-drawer.js").PeartFindingDrawer | null} */
+    const drawer = this.querySelector("peart-finding-drawer");
+    await drawer?.open();
   }
 
-  /** Closes the quick-capture form without creating anything -- _findingDefaultsSeq still advances
-   * (via the increment below) so a defaults GET still in flight from the form just closed can never
-   * land on whatever the pentester opens next. */
-  _cancelCreateFinding() {
-    this._findingDefaultsSeq++;
+  /** Closing the drawer only unmounts it. The coverage and the rollup were already refreshed by
+   * _onFindingCreated, if anything was created at all -- closing with nothing created must not cost
+   * two GETs. */
+  _onFindingDrawerClosed() {
     this._creatingFinding = false;
-    this._findingDefaultsStatus = "idle";
-    this._findingDefaultsError = "";
-    this._findingForm = null;
-    this._findingError = "";
-    this._findingFieldErrors = [];
-  }
-
-  /** @param {string} key @param {string} value */
-  _setFindingField(key, value) {
-    this._findingForm = { ...this._findingForm, [key]: value };
-  }
-
-  /** @param {string} key */
-  _findingFieldError(key) {
-    const found = this._findingFieldErrors.find((e) => e.field === key);
-    return found ? (found.message ?? "") : "";
   }
 
   /**
-   * Local guard: an empty severity blocks before ever calling the server, the same shape
-   * _commitCoverage's own reason-required guard already takes for the same reason -- the server
-   * (validateFindingInput's own required-severity check) is still the actual source of truth, so any
-   * 422 it returns (methodology_step_id, technique_id or any finding field included) is mapped onto
-   * its own field the same way, never a generic toast.
+   * peart-finding-created, dispatched at document level by the create form inside the drawer. The
+   * finding was written by api.createFindingFromTechnique, which also turned the (asset, step,
+   * technique) coverage row tested_with_finding, so what has to catch up here is coverage and the
+   * rollup -- refetched wholesale by _reloadCoverageAndRollup, see its own doc comment for why this
+   * is never a single-row merge. No page reload: the navigator's own dot and badge simply re-render.
    *
-   * On success, _reloadCoverageAndRollup refetches coverage and the rollup wholesale and rebuilds
-   * both maps -- see that method's own doc comment for why this is never a single-row merge the way
-   * _commitCoverage's own success path is. The form then closes and _createdFindingId is set for the
-   * optional "open in editor" link, so the pentester can deepen the finding without leaving to search
-   * the findings list for it.
+   * The drawer closes on success. The finding exists and is linked; a pentester who wants to keep
+   * refining it has the "open in editor" link this leaves behind, which is the same shape the
+   * quick-capture form ended on.
+   * @param {CustomEvent<{findingId?: string}>} event
    */
-  async _createFinding() {
-    if (!this._findingForm.severity) {
-      this._findingFieldErrors = [
-        { field: "severity", code: "required", message: this.t("cockpit.finding.severityRequired") },
-      ];
-      return;
-    }
-    this._findingFieldErrors = [];
-    this._findingError = "";
-    this._findingSaving = true;
+  async _onFindingCreated(event) {
+    this._createdFindingId = event.detail?.findingId ?? "";
+    this._creatingFinding = false;
     try {
-      const finding = await api.createFindingFromTechnique(this.engagementId, {
-        asset_id: this.assetId,
-        title: this._findingForm.title,
-        severity: /** @type {import("../api.js").Severity} */ (this._findingForm.severity),
-        technical_description: this._findingForm.technical_description,
-        recommendation: this._findingForm.recommendation,
-        references_note: this._findingForm.references_note,
-        methodology_step_id: this._selectedStepId,
-        technique_id: this._selectedTechniqueId,
-      });
       await this._reloadCoverageAndRollup();
-      this._creatingFinding = false;
-      this._findingDefaultsStatus = "idle";
-      this._findingForm = null;
-      this._createdFindingId = finding.id;
-      this.notify(this.t("cockpit.finding.created"));
-      this.requestUpdate();
     } catch (err) {
-      this._findingFieldErrors = err instanceof api.ApiError ? err.errors : [];
-      this._findingError = api.apiErrorMessage(err, this.t("cockpit.finding.createError"));
-    } finally {
-      this._findingSaving = false;
+      this._coverageError = api.apiErrorMessage(err, this.t("cockpit.loadError"));
     }
+    this.notify(this.t("cockpit.finding.created"));
+    this.requestUpdate();
   }
 
   /** A status that never requires a reason commits immediately, on click -- the fast path, one click

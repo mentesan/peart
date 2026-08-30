@@ -33,6 +33,9 @@ export class PeartFindingDrawer extends BaseElement {
     findingId: { type: String, attribute: "finding-id" },
     engagementId: { type: String, attribute: "engagement-id" },
     creating: { type: Boolean },
+    techniqueId: { type: String, attribute: "technique-id" },
+    methodologyStepId: { type: String, attribute: "methodology-step-id" },
+    assetId: { type: String, attribute: "asset-id" },
     autoEdit: { type: Boolean, attribute: "auto-edit" },
     openOnLoad: { type: Boolean, attribute: "open-on-load" },
     highlightFields: { type: String, attribute: "highlight-fields" },
@@ -43,6 +46,11 @@ export class PeartFindingDrawer extends BaseElement {
     this.findingId = "";
     this.engagementId = "";
     this.creating = false;
+    // Passed straight through to peart-finding-create when the cockpit opens this on a technique
+    // (task FINAL-4); empty everywhere else, which is the plain creation this already did.
+    this.techniqueId = "";
+    this.methodologyStepId = "";
+    this.assetId = "";
     this.autoEdit = false;
     this.openOnLoad = false;
     this.highlightFields = "";
@@ -110,9 +118,18 @@ export class PeartFindingDrawer extends BaseElement {
   /** The creation scaffolding, unchanged: peart-finding-create carries the asset bootstrap, the
    * library item picker, the origin test case picker and the paste zone, and reads ?asset= and
    * ?test_case= from the URL itself, so the coverage screen's own "create a finding from this test
-   * case" link still lands with both already chosen. */
+   * case" link still lands with both already chosen. Task FINAL-4 adds the from-technique seed the
+   * cockpit passes through here: the technique, the step it runs in and the asset already selected
+   * there, as attributes rather than a URL, so opening this still never navigates. */
   _renderCreate() {
-    return html`<peart-finding-create engagement-id=${this.engagementId}></peart-finding-create>`;
+    return html`
+      <peart-finding-create
+        engagement-id=${this.engagementId}
+        technique-id=${this.techniqueId}
+        methodology-step-id=${this.methodologyStepId}
+        asset-id=${this.assetId}
+      ></peart-finding-create>
+    `;
   }
 
   _renderEditor() {
