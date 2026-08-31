@@ -253,7 +253,7 @@ export function renderEvidenceCard(model, actions) {
             aria-expanded=${!model.collapsed}
             @click=${actions.onToggleHide}
           >
-            ${model.collapsed ? t("evidenceAnnotator.showButton") : t("evidenceAnnotator.hideShortButton")}
+            ${model.collapsed ? t("evidenceAnnotator.showShortButton") : t("evidenceAnnotator.hideShortButton")}
           </button>
         </div>
         <input id=${actions.fileInputId} type="file" accept="image/*" hidden @change=${actions.onFileChange} />

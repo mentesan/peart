@@ -313,6 +313,7 @@
   "evidenceAnnotator.saveError": "Não foi possível salvar as anotações.",
   "evidenceAnnotator.shapeCount": "{n} formas",
   "evidenceAnnotator.showButton": "Mostrar evidências",
+  "evidenceAnnotator.showShortButton": "Mostrar",
   "evidenceAnnotator.sideBySideButton": "Lado a lado",
   "evidenceAnnotator.stackButton": "Empilhar",
   "evidenceAnnotator.textPrompt": "Texto da anotação:",

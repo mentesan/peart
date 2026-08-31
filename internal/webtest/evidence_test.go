@@ -781,8 +781,9 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 
 // TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation is the required proof
 // for the new finding screen's own reported layout: the paste zone lives in
-// .peart-finding-create-actions-evidence, between "Cancelar e apagar tudo" and "Novo ativo" (the
-// vacant space that row's own space-between already left), and once something is pasted, the
+// the rail's own evidence card, which is where task EDITOR-RAIL-UNIFY put the one paste zone this
+// screen has (there were two, with a duplicated file-input id between them), and once something is
+// pasted, the
 // annotation view (picker + canvas) appears directly below Recommendation, not in its own separate,
 // full-width spot further down the form.
 func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(t *testing.T) {
@@ -802,7 +803,8 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
-		chromedp.WaitVisible("peart-finding-create .peart-finding-create-actions-evidence .peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.WaitVisible(
+			"peart-finding-create .peart-finding-evidence-card .peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),

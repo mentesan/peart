@@ -239,3 +239,77 @@ func TestFindingTechniquesVisibleWhileCreatingOverBrowser(t *testing.T) {
 		}
 	}
 }
+
+// TestFindingCreateRendersTheSharedRail is task EDITOR-RAIL-UNIFY's own acceptance line: the creation
+// screen and the editor draw the same rail, from the same functions.
+//
+// It asserts what was actually missing on the new-finding screen -- the mappings card, the evidence
+// card, and the disposition's publication and verification rows -- rather than that some markup
+// exists: those three were absent precisely because that rail was a hand-mirrored copy that had
+// fallen behind. It also pins the two controls the mockup asked for, both of which have to carry
+// their colour through a class since this product's CSP forbids an inline style.
+func TestFindingCreateRendersTheSharedRailOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	const create = "dialog.peart-drawer--finding[open] peart-finding-create"
+	var hasMappings, hasEvidence, hasPublication, hasVerification bool
+	var activePillClass, submittedSeverity string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(cockpitTechniqueRowSelector(f.techniqueIDs[0]), chromedp.ByQuery),
+		chromedp.Click(cockpitTechniqueRowSelector(f.techniqueIDs[0]), chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
+		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		chromedp.WaitVisible(create+" .peart-finding-rail", chromedp.ByQuery),
+		// Seeded from a technique, so the mappings card has that technique's own mappings to show.
+		chromedp.Poll(`document.querySelectorAll("`+create+` .peart-finding-mapping-chip").length > 0`, nil),
+		chromedp.Evaluate(`!!document.querySelector("`+create+` .peart-finding-mapping-chip")`, &hasMappings),
+		chromedp.Evaluate(`!!document.querySelector("`+create+` .peart-finding-evidence-card .peart-evidence-paste-zone")`,
+			&hasEvidence),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll("`+create+` .peart-card-row-meta"))
+			.some((el) => el.textContent.trim() === "State")`, &hasPublication),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll("`+create+` .peart-card-row-meta"))
+			.some((el) => el.textContent.trim() === "Verification")`, &hasVerification),
+		PickSeverity(create, "high"),
+		chromedp.Evaluate(`document.querySelector("`+create+` .peart-sevpick-btn[aria-checked='true']").className`,
+			&activePillClass),
+		chromedp.Evaluate(`document.querySelector('`+create+` .peart-sevpick input[name="severity"]').value`,
+			&submittedSeverity),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !hasMappings {
+		t.Error("the creation rail has no mappings card; it renders the shared one now")
+	}
+	if !hasEvidence {
+		t.Error("the creation rail has no evidence card")
+	}
+	if !hasPublication || !hasVerification {
+		t.Errorf("disposition rows: publication=%v verification=%v, want both -- the old creation rail had neither",
+			hasPublication, hasVerification)
+	}
+	if !strings.Contains(activePillClass, "peart-sevpick-btn--high") || !strings.Contains(activePillClass, "is-on") {
+		t.Errorf("active severity pill class = %q, want the high pill marked on: the colour rides a class",
+			activePillClass)
+	}
+	if submittedSeverity != "high" {
+		t.Errorf("hidden severity input = %q, want %q: the pills changed the control, not the submission",
+			submittedSeverity, "high")
+	}
+}

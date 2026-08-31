@@ -139,6 +139,12 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
+	// The severity the form will submit: the hidden input the pill control carries, which is the same
+	// name the <select> it replaced used (task EDITOR-RAIL-UNIFY).
+	const severityValueExpr = `document.querySelector(
+		'peart-finding-create .peart-sevpick input[name="severity"]'
+	).value`
+
 	var severityAfterCvss string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
@@ -159,7 +165,7 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 		chromedp.Poll(`document.querySelector('peart-finding-create .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
 		chromedp.Click("peart-finding-create .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
 		chromedp.WaitNotPresent("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
-		chromedp.Value(`peart-finding-create select[name="severity"]`, &severityAfterCvss, chromedp.ByQuery),
+		chromedp.Evaluate(severityValueExpr, &severityAfterCvss),
 	); err != nil {
 		t.Fatalf("chromedp.Run (complete CVSS picker): %v", err)
 	}
@@ -169,9 +175,10 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 
 	var severityAfterManualPick string
 	if err := chromedp.Run(ctx,
-		chromedp.SetValue(`peart-finding-create select[name="severity"]`, "low", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector('peart-finding-create select[name="severity"]').dispatchEvent(new Event("change", { bubbles: true }))`, nil),
-		chromedp.Value(`peart-finding-create select[name="severity"]`, &severityAfterManualPick, chromedp.ByQuery),
+		// The pill control since task EDITOR-RAIL-UNIFY. It runs the same _setSeverity the select ran,
+		// which is what marks the pick as the pentester's own and stops the CVSS suggestion.
+		PickSeverity("peart-finding-create", "low"),
+		chromedp.Evaluate(severityValueExpr, &severityAfterManualPick),
 	); err != nil {
 		t.Fatalf("chromedp.Run (manually pick severity): %v", err)
 	}
@@ -190,7 +197,7 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 		chromedp.Poll(`document.querySelector('peart-finding-create .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
 		chromedp.Click("peart-finding-create .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
 		chromedp.WaitNotPresent("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
-		chromedp.Value(`peart-finding-create select[name="severity"]`, &severityAfterSecondCvssChange, chromedp.ByQuery),
+		chromedp.Evaluate(severityValueExpr, &severityAfterSecondCvssChange),
 	); err != nil {
 		t.Fatalf("chromedp.Run (change CVSS again after manual severity pick): %v", err)
 	}

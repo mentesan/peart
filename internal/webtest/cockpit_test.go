@@ -695,7 +695,6 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 
 	const drawer = "dialog.peart-drawer--finding[open] peart-finding-create"
 	const titleInput = drawer + ` input[name="title"]`
-	const severitySelect = drawer + ` select[name="severity"]`
 
 	var prefilledTitle string
 	var quickCaptureFormCount int
@@ -727,9 +726,9 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 	var badge string
 	var createdHref string
 	if err := chromedp.Run(ctxB,
-		chromedp.SetValue(severitySelect, string(domain.SeverityMedium), chromedp.ByQuery),
-		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q)
-			.dispatchEvent(new Event("change", { bubbles: true }))`, severitySelect), nil),
+		// The severity pill control (task EDITOR-RAIL-UNIFY); the hidden input under it is what the
+		// form submits, so what reaches the server is unchanged.
+		PickSeverity(drawer, string(domain.SeverityMedium)),
 		chromedp.Click(drawer+` form button[type="submit"]`, chromedp.ByQuery),
 		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "tested_with_finding"), nil),
 		chromedp.Text(targetRow+" .peart-cockpit-finding-badge", &badge, chromedp.ByQuery),

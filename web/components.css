@@ -2741,9 +2741,13 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   outline-offset: var(--focus-ring-offset);
 }
 
+/* White, not --color-text-on-brand: that token flips to near-black in the dark theme because it is
+   paired with the brand teal, and near-black on a dark severity fill is unreadable.
+   --color-text-on-chrome is #ffffff in both themes, which is exactly the pairing the severity tokens
+   document themselves as AA against. */
 .peart-sevpick-btn.is-on {
   border-color: transparent;
-  color: var(--color-text-on-brand);
+  color: var(--color-text-on-chrome);
 }
 
 .peart-sevpick-btn--critical.is-on {
@@ -2874,16 +2878,17 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
 
 /* The title is the finding's own name, not a form field among twelve: it reads as the heading it is
    and only shows its border when it is being typed in. */
-.peart-finding-field-title input {
+.peart-finding-field-title > input {
   border: 1px solid transparent;
+  padding: var(--space-1) var(--space-2);
   background: none;
   font-size: 1.375rem;
   font-weight: 700;
-  padding: var(--space-1) var(--space-2);
 }
 
 .peart-finding-field-title input:hover,
 .peart-finding-field-title input:focus {
+  box-shadow: none;
   border-color: var(--color-border-strong);
   background: var(--color-surface-raised);
 }
@@ -2933,19 +2938,52 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   gap: var(--space-2);
 }
 
-/* The score, in the severity's own colour, large and monospaced: it is the one number on this card a
-   reader scans for. It is the button that opens the CVSS dialog, not a second copy beside it. The
-   word is on the severity control right above, so the colour here is reinforcement, never the only
-   channel. */
+/* The score, large and monospaced, carrying the severity's own colour: it is the one number on this
+   card a reader scans for, and it is the button that opens the CVSS dialog rather than a second copy
+   beside it.
+
+   The colour is the fill, not the text, and that is a deliberate departure from the mockup, which
+   paints the number itself. Measured against this theme's own dark card surface, every severity
+   colour fails as text -- critical 1.55:1, high 2.40, info 2.05, medium and low 3.09 -- while white
+   on each of those fills is what the severity tokens document themselves as AA for, in both themes.
+   The mockup's intent (a big number wearing its severity) survives; the contrast criterion of this
+   task would not have. */
 .peart-finding-rail .peart-cvss-summary {
   border: none;
-  background: none;
-  padding: 0;
+  padding: 0.05rem 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunk);
+  color: var(--color-text);
   cursor: pointer;
   font-family: var(--font-mono);
   font-size: 1.25rem;
   font-weight: var(--font-weight-semibold);
   text-align: right;
+}
+
+.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--critical {
+  background: var(--color-severity-critical);
+  color: var(--color-text-on-chrome);
+}
+
+.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--high {
+  background: var(--color-severity-high);
+  color: var(--color-text-on-chrome);
+}
+
+.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--medium {
+  background: var(--color-severity-medium);
+  color: var(--color-text-on-chrome);
+}
+
+.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--low {
+  background: var(--color-severity-low);
+  color: var(--color-text-on-chrome);
+}
+
+.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--info {
+  background: var(--color-severity-info);
+  color: var(--color-text-on-chrome);
 }
 
 .peart-finding-cvss-score--critical {

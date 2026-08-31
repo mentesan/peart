@@ -26,6 +26,12 @@ import {
   severityFromCvssScore,
 } from "../cvss.js";
 import "./evidence-annotator.js";
+import {
+  renderDispositionCard,
+  renderEvidenceCard,
+  renderMappingsCard,
+  renderSeverityCard,
+} from "./finding-rail.js";
 import "./finding-techniques.js";
 import "./library-item-dialog.js";
 // finding-editor.js's own customElements.define("peart-finding-editor", ...) needs a real import to
@@ -164,6 +170,8 @@ export class PeartFindingCreate extends BaseElement {
     _draftFindingId: { state: true },
     _draftCreating: { state: true },
     _evidenceCollapsed: { state: true },
+    _evidenceItems: { state: true },
+    _techniqueMappings: { state: true },
     _pasteUploading: { state: true },
     _pasteError: { state: true },
     _deletingDraft: { state: true },
@@ -229,8 +237,15 @@ export class PeartFindingCreate extends BaseElement {
      * _ensureDraftFinding's own de-duplication, never read by render(). */
     this._draftCreatingPromise = null;
     // Collapsed by default, matching evidence-annotator.js's own writable-mount default before this
-    // element took over owning it -- see this element's own _renderEvidenceToggleAndPaste doc comment.
+    // element took over owning it -- the rail's own evidence card controls it from outside now.
     this._evidenceCollapsed = true;
+    /** What the annotator says is attached, mirrored for the rail's evidence card.
+     * @type {import("../api.js").Evidence[]} */
+    this._evidenceItems = [];
+    /** Every mapping of every technique this finding will cover, for the rail's mappings card. Live
+     * from the catalogue, never stored: a mapping belongs to the technique.
+     * @type {import("../api.js").TechniqueMappingView[]} */
+    this._techniqueMappings = [];
     this._pasteUploading = false;
     this._pasteError = "";
     this._deletingDraft = false;
@@ -239,6 +254,17 @@ export class PeartFindingCreate extends BaseElement {
 
   async connectedCallback() {
     await super.connectedCallback();
+    // The rail's evidence and mappings cards mirror what two other elements own -- the annotator's own
+    // item list and peart-finding-techniques' own links -- through the events both already announce.
+    this._onEvidenceItems = (/** @type {CustomEvent<{findingId: string, items: import("../api.js").Evidence[]}>} */ event) => {
+      if (!this._draftFindingId || event.detail?.findingId !== this._draftFindingId) return;
+      this._evidenceItems = event.detail.items ?? [];
+    };
+    document.addEventListener("peart-evidence-items-changed", this._onEvidenceItems);
+    this._onTechniquesChanged = (/** @type {CustomEvent<{links: import("../api.js").FindingTechnique[]}>} */ event) => {
+      this._loadTechniqueMappings((event.detail?.links ?? []).map((link) => link.technique_id));
+    };
+    this.addEventListener("peart-finding-techniques-changed", this._onTechniquesChanged);
     const params = new URLSearchParams(location.search);
     if (!this.engagementId) {
       this.engagementId = params.get("engagement") || "";
@@ -246,7 +272,37 @@ export class PeartFindingCreate extends BaseElement {
     // The seed attribute wins over the URL: the drawer passes it in directly, and this element is
     // mounted on a page whose own query string is about the list behind it, not about this form.
     await this._loadFormData(this.seedAssetId || params.get("asset") || "", params.get("test_case") || "");
-    if (this.techniqueId) await this._loadTechniqueDefaults();
+    if (this.techniqueId) {
+      await this._loadTechniqueDefaults();
+      // Before the finding exists there are no links to announce, and the technique it is seeded from
+      // is what it will cover: its mappings are the honest content of the card until then.
+      await this._loadTechniqueMappings([this.techniqueId]);
+    }
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    document.removeEventListener("peart-evidence-items-changed", this._onEvidenceItems);
+    this.removeEventListener("peart-finding-techniques-changed", this._onTechniquesChanged);
+  }
+
+  /** Reads each technique's own mappings from the catalogue for the rail's card. Failures leave the
+   * card empty: mappings are context beside a finding being written, never something it waits on.
+   * @param {string[]} techniqueIds */
+  async _loadTechniqueMappings(techniqueIds) {
+    if (techniqueIds.length === 0) {
+      this._techniqueMappings = [];
+      return;
+    }
+    const results = await Promise.all(techniqueIds.map(async (id) => {
+      try {
+        const detail = await api.getTechnique(id, document.documentElement.lang);
+        return detail.mappings ?? [];
+      } catch {
+        return [];
+      }
+    }));
+    this._techniqueMappings = results.flat();
   }
 
   /** Pre-fills the four inheritable fields from the technique this form was seeded with (task
@@ -770,18 +826,13 @@ export class PeartFindingCreate extends BaseElement {
     dialog?.close();
   }
 
-  /** Mirrors finding-editor.js's own _renderCvssField -- see that method's own doc comment for why
-   * the row shows only the score, a native <dialog> carrying the picker (or the free-text
-   * override) and each metric's own full name and chosen description.
+  /** The CVSS dialog, carrying the picker (or the free-text override) and each metric's own full name
+   * and chosen description. The summary button that opens it comes from the shared rail since task
+   * EDITOR-RAIL-UNIFY, the same as the editor's.
    * @param {Record<string, string>} fields */
-  _renderCvssField(fields) {
+  _renderCvssDialog(fields) {
     const freeText = this._cvssIsFreeText;
-    const scoreDisplay = this._cvssScore !== "" && this._cvssScore != null ? String(this._cvssScore) : "—";
     return html`
-      <div class="peart-field peart-cvss-field">
-        <span>${this.t("field.cvssShort")}</span>
-        <button type="button" class="peart-cvss-summary" @click=${this._openCvssDialog}>${scoreDisplay}</button>
-      </div>
       <dialog class="peart-cvss-dialog">
         <h3>${fields.cvss_vector}</h3>
         <p class="peart-cvss-dialog-toggle">
@@ -897,62 +948,63 @@ export class PeartFindingCreate extends BaseElement {
    * library item to copy from, or creates an asset on the spot.
    * @param {Record<string, string>} fields
    */
+  /**
+   * The rail, from the shared helpers (task EDITOR-RAIL-UNIFY) plus the two cards only creation has.
+   *
+   * Before this, creation drew a rail of its own: a bare severity select, a disposition missing its
+   * publication and verification rows, no mappings and no evidence. Every one of those was a
+   * hand-mirrored copy that had fallen behind the editor's, which is exactly why they are function
+   * calls now. Asset and Library stay here because they exist only while a finding is being created.
+   *
+   * The publication and verification rows read "draft" and the initial verification status because
+   * that is what a finding being created actually is -- not a placeholder, the real initial state.
+   * @param {Record<string, string>} fields
+   */
   _renderCreateRail(fields) {
-    const severities = severityLabels();
-    const classes = classLabels();
     return html`
       <aside class="peart-finding-rail">
-        <section class="peart-card">
-          <div class="peart-card-head"><h3>${fields.severity}</h3></div>
-          <div class="peart-card-body">
-            <div class="peart-field">
-              <label for="finding-severity">${this.t("field.severity")}</label>
-              <select
-                id="finding-severity" name="severity"
-                @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
-              >
-                ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
-              </select>
-            </div>
-            ${this._findingClass === "vulnerability" ? this._renderCvssField(fields) : ""}
-          </div>
-        </section>
+        ${renderSeverityCard({
+          severity: this._severity,
+          cvssScore: this._cvssScore,
+          cvssVector: this._cvssVector,
+          isVulnerability: this._findingClass === "vulnerability",
+        }, {
+          onSeverity: (value) => this._setSeverity(value),
+          onOpenCvss: this._openCvssDialog,
+        })}
+        ${this._findingClass === "vulnerability" ? this._renderCvssDialog(fields) : ""}
+        ${renderDispositionCard({
+          findingClass: this._findingClass,
+          remediationDueDays: this._remediationDueDays,
+          publicationState: "draft",
+          verificationStatus: "open",
+        }, {
+          onClass: (value) => { this._findingClass = value; },
+          onRemediationDays: (value) => { this._remediationDueDays = value; },
+        })}
+        ${renderMappingsCard({ mappings: this._techniqueMappings })}
+        ${renderEvidenceCard({
+          thumbs: this._evidenceItems
+            .filter((item) => item.kind === "image")
+            .map((item) => ({
+              id: item.id, src: api.evidenceContentURL(item.id), alt: item.original_filename || item.kind,
+            })),
+          pasteBusy: this._pasteUploading,
+          pasteError: this._pasteError,
+          collapsed: this._evidenceCollapsed,
+        }, {
+          onPaste: this._handlePaste,
+          onChooseFile: this._openEvidenceFilePicker,
+          onToggleHide: () => { this._evidenceCollapsed = !this._evidenceCollapsed; },
+          fileInputId: "evidence-file-input-create",
+          onFileChange: this._handleEvidenceFileChange,
+        })}
 
-        <section class="peart-card">
-          <div class="peart-card-head"><h3>${this.t("findingEditor.dispositionCard")}</h3></div>
-          <div class="peart-card-body">
-            <div class="peart-field">
-              <label for="finding-class">${this.t("field.class")}</label>
-              <select
-                id="finding-class" name="class"
-                @change=${(/** @type {Event} */ e) => {
-                  this._findingClass = /** @type {HTMLSelectElement} */ (e.target).value;
-                }}
-              >
-                ${Object.entries(classes).map(
-                  ([value, label]) => this._renderEnumOption(value, label, this._findingClass),
-                )}
-              </select>
-            </div>
-            <div class="peart-field">
-              <label for="finding-remediation-due-days">
-                ${this.t("field.remediationDueDaysShort")}
-                <span class="peart-field-hint-icon" title=${this.t("field.remediationDueDaysHint")}>?</span>
-              </label>
-              <input
-                id="finding-remediation-due-days" name="remediation_due_days" type="number"
-                .value=${this._remediationDueDays}
-                @input=${(/** @type {InputEvent} */ e) => { this._remediationDueDays = /** @type {HTMLInputElement} */ (e.target).value; }}
-              >
-            </div>
-          </div>
-        </section>
-
-        <section class="peart-card">
+        <section class="peart-card peart-finding-rail-card">
           <div class="peart-card-head"><h3>${this.t("field.assetId")}</h3></div>
           <div class="peart-card-body">
-            <div class="peart-field">
-              <label for="finding-asset">${this.t("field.assetId")}</label>
+            <label class="peart-field" for="finding-asset">
+              <span>${this.t("field.assetId")}</span>
               <select
                 id="finding-asset" name="asset_id" required
                 @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
@@ -961,9 +1013,9 @@ export class PeartFindingCreate extends BaseElement {
                   (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
                 )}
               </select>
-            </div>
-            <div class="peart-field peart-new-asset-field">
-              <label for="finding-new-asset-name">${this.t("findingCreate.newAssetButton")}</label>
+            </label>
+            <label class="peart-field peart-new-asset-field" for="finding-new-asset-name">
+              <span>${this.t("findingCreate.newAssetButton")}</span>
               <input
                 id="finding-new-asset-name" type="text"
                 placeholder=${this.t("findingCreate.newAssetNamePlaceholder")}
@@ -979,21 +1031,21 @@ export class PeartFindingCreate extends BaseElement {
                   if (this._assetName.trim()) this._showAssetForm = true;
                 }}
               >
-              ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
-            </div>
+            </label>
+            ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
           </div>
         </section>
 
-        <section class="peart-card">
+        <section class="peart-card peart-finding-rail-card">
           <div class="peart-card-head"><h3>${this.t("findingCreate.libraryItemLabel")}</h3></div>
           <div class="peart-card-body">
-            <div class="peart-field">
-              <label for="finding-library-item">
+            <label class="peart-field" for="finding-library-item">
+              <span>
                 ${this.t("findingCreate.libraryItemLabel")}
                 ${this._draftFindingId
                   ? html`<span class="peart-field-hint-icon peart-field-hint-icon--warning" title=${this.t("findingCreate.libraryItemLockedHint")}>?</span>`
                   : ""}
-              </label>
+              </span>
               <select
                 id="finding-library-item" name="library_item_id"
                 ?disabled=${!!this._draftFindingId}
@@ -1004,7 +1056,7 @@ export class PeartFindingCreate extends BaseElement {
                 <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
                 ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
               </select>
-            </div>
+            </label>
             <div class="peart-finding-add-to-library">
               <button
                 type="button" class="peart-button peart-button--secondary peart-library-item-add-button"
@@ -1293,7 +1345,7 @@ export class PeartFindingCreate extends BaseElement {
           <!-- The asset picker and the "new asset" field moved into the rail with the rest of what a
                finding is (task EDITOR-REDESIGN); the evidence controls stay in this row, where the
                annotator they reveal renders directly below. -->
-          <div class="peart-finding-create-actions-evidence">${this._renderEvidenceToggleAndPaste()}</div>
+
         </div>
         ${this._renderEvidenceAnnotator()}
       </form>
@@ -1301,7 +1353,7 @@ export class PeartFindingCreate extends BaseElement {
   }
 
   /** Mounted full width, directly below the action row that carries the compact paste zone
-   * (_renderEvidenceToggleAndPaste) -- reported directly as broken when this instead lived inside
+   * (the rail's evidence card) -- reported directly as broken when this instead lived inside
    * the narrow left-hand primary column, right below Recommendation: peart-evidence-annotator's own
    * picker-plus-canvas split is wide, built for a full-width spot, and squeezed that column's own
    * two-column layout. That earlier fix moved it out of the nested column but, .peart-finding-form
@@ -1322,45 +1374,5 @@ export class PeartFindingCreate extends BaseElement {
     ></peart-evidence-annotator>`;
   }
 
-  /** The show/hide toggle and the paste zone, compact, for the action row: reported directly as too
-   * large in its own former full-width spot. Works identically before or after a draft finding
-   * exists -- _handlePaste below branches on that the same way _ensureDraftFinding's other callers
-   * already do -- so this single control is always present, never swapped for a lookalike the way
-   * the evidence area itself used to be. */
-  _renderEvidenceToggleAndPaste() {
-    return html`
-      <button
-        type="button"
-        class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
-        aria-expanded=${!this._evidenceCollapsed}
-        @click=${() => { this._evidenceCollapsed = !this._evidenceCollapsed; }}
-      >
-        ${this._evidenceCollapsed ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
-      </button>
-      <div
-        class="peart-evidence-paste-zone"
-        tabindex="0"
-        @paste=${this._handlePaste}
-      >
-        ${this._pasteUploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
-      </div>
-      <button
-        type="button"
-        class="peart-button peart-button--secondary"
-        ?disabled=${this._pasteUploading}
-        @click=${this._openEvidenceFilePicker}
-      >
-        ${this.t("evidenceAnnotator.chooseFileButton")}
-      </button>
-      <input
-        id="evidence-file-input-create"
-        type="file"
-        accept="image/*"
-        hidden
-        @change=${this._handleEvidenceFileChange}
-      />
-      ${this._pasteError ? html`<p class="peart-field-error" role="alert">${this._pasteError}</p>` : ""}
-    `;
-  }
 }
 customElements.define("peart-finding-create", PeartFindingCreate);
