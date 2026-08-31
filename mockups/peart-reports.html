@@ -1,0 +1,228 @@
+<title>Relatórios do Engajamento</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root{
+    color-scheme:light;
+    --bg:#f4f6f9; --surface:#ffffff; --raised:#ffffff; --sunk:#eef2f7;
+    --border:#e2e8f0; --border-strong:#cbd5e1;
+    --text:#0f172a; --muted:#64748b; --faint:#94a3b8;
+    --chrome:#0f172a; --on-chrome:#ffffff;
+    --accent:#0c6f78; --accent-text:#0a5960; --accent-wash:#d3ecef; --on-accent:#ffffff;
+    --brand-red:#b91c1c;
+    --sev-crit:#7f1d1d; --sev-high:#b91c1c; --sev-med:#b45309; --sev-low:#15803d; --sev-info:#475569;
+    --sh-sm:0 1px 2px rgb(15 23 42/.06); --sh-md:0 4px 14px rgb(15 23 42/.08); --sh-lg:0 18px 44px rgb(15 23 42/.18);
+    --font-sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Consolas,monospace;
+    --r:10px; --r-sm:7px; --r-pill:9999px; font-synthesis:none;
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0b1120; --surface:#131b2c; --raised:#1a2438; --sunk:#0e1626;
+    --border:#29344a; --border-strong:#3a475f; --text:#e7ecf4; --muted:#9aa8bd; --faint:#6b7a92;
+    --chrome:#131b2c; --accent:#3fb9c4; --accent-text:#79d3db; --accent-wash:#103a41; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.45); --sh-md:0 6px 18px rgb(0 0 0/.5); --sh-lg:0 20px 50px rgb(0 0 0/.6);
+  }}
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --bg:#0b1120; --surface:#131b2c; --raised:#1a2438; --sunk:#0e1626;
+    --border:#29344a; --border-strong:#3a475f; --text:#e7ecf4; --muted:#9aa8bd; --faint:#6b7a92;
+    --chrome:#131b2c; --accent:#3fb9c4; --accent-text:#79d3db; --accent-wash:#103a41; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.45); --sh-md:0 6px 18px rgb(0 0 0/.5); --sh-lg:0 20px 50px rgb(0 0 0/.6);
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-sans);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;}
+  .mono{font-family:var(--font-mono);}
+
+  .chrome{display:flex;align-items:center;gap:14px;background:var(--chrome);color:var(--on-chrome);padding:11px 22px;}
+  .mark{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgb(255 255 255/.14);flex:none;}
+  .mark span{font-family:var(--font-mono);font-weight:700;font-size:12px;color:#fff;} .mark span b{color:var(--brand-red);}
+  .wm{font-weight:700;letter-spacing:.03em;font-size:15px;} .wm b{color:var(--brand-red);}
+  .chrome .nav{display:flex;gap:4px;margin-left:14px;}
+  .chrome .nav a{color:#cbd5e1;font-size:13px;padding:6px 11px;border-radius:var(--r-sm);text-decoration:none;}
+  .chrome .nav a.on{background:rgb(255 255 255/.10);color:#fff;font-weight:600;}
+  .chrome .right{margin-left:auto;display:flex;align-items:center;gap:12px;}
+  .idbtn{width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:12px;font-weight:700;}
+  .tbtn{border:1px solid rgb(255 255 255/.18);background:transparent;color:#cbd5e1;border-radius:var(--r-pill);font:inherit;font-size:12.5px;padding:5px 12px;cursor:pointer;}
+
+  .wrap{max-width:1040px;margin:0 auto;padding:20px 22px 64px;}
+  .crumbs{font-size:12.5px;color:var(--muted);margin:0 0 12px;} .crumbs .sep{color:var(--faint);margin:0 7px;}
+  .phead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:16px;flex-wrap:wrap;}
+  .phead h1{margin:0;font-size:21px;font-weight:700;letter-spacing:-.01em;}
+  .phead .sub{font-size:13px;color:var(--muted);margin-top:3px;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-size:13px;font-weight:600;border-radius:9px;padding:9px 15px;cursor:pointer;border:1px solid transparent;}
+  .btn.primary{background:var(--accent);color:var(--on-accent);} .btn.primary:hover{filter:brightness(1.07);}
+  .btn.ghost{background:transparent;color:var(--accent-text);border-color:var(--border-strong);font-weight:500;} .btn.ghost:hover{border-color:var(--accent);}
+  .btn.sm{padding:6px 11px;font-size:12px;}
+
+  .list{display:flex;flex-direction:column;gap:12px;}
+  .rep{display:grid;grid-template-columns:56px 1fr auto;gap:16px;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--sh-sm);padding:14px 16px;}
+  .cover{width:56px;height:72px;border-radius:6px;background:linear-gradient(160deg,#1b2437,#0f172a);position:relative;overflow:hidden;flex:none;box-shadow:0 2px 8px rgb(0 0 0/.2);}
+  .cover::before{content:"";position:absolute;left:8px;right:8px;top:12px;height:3px;background:var(--accent);border-radius:2px;}
+  .cover::after{content:"PEART";position:absolute;left:8px;bottom:9px;font-family:var(--font-mono);font-size:8px;letter-spacing:.1em;color:#8595a6;}
+  .cover.pending{background:var(--sunk);box-shadow:none;border:1px dashed var(--border-strong);}
+  .cover.pending::before,.cover.pending::after{content:none;}
+  .rep .ti{font-size:14.5px;font-weight:600;}
+  .rep .me{font-size:12px;color:var(--muted);margin-top:3px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+  .chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;border:1px solid var(--border-strong);border-radius:var(--r-pill);padding:1px 8px;color:var(--muted);}
+  .chip .mono{color:var(--text);}
+  .badge{font-size:10.5px;font-weight:600;padding:2px 9px;border-radius:var(--r-pill);white-space:nowrap;}
+  .badge.ready{color:var(--sev-low);background:color-mix(in srgb,var(--sev-low) 14%,transparent);}
+  .badge.queued{color:var(--muted);background:var(--sunk);}
+  .badge.rendering{color:var(--accent-text);background:var(--accent-wash);}
+  .badge.delivered{color:var(--accent-text);background:var(--accent-wash);}
+  .rep .act{display:flex;align-items:center;gap:8px;justify-self:end;}
+  .prog{width:150px;}
+  .prog .track{height:6px;border-radius:3px;background:var(--sunk);overflow:hidden;}
+  .prog .track i{display:block;height:100%;background:var(--accent);}
+  .prog small{font-size:11px;color:var(--muted);}
+  .kebab{color:var(--faint);cursor:pointer;font-weight:700;padding:0 4px;}
+
+  /* drawer (padrão de formulário) */
+  .scrim{position:fixed;inset:0;background:rgb(8 12 20/.5);opacity:0;pointer-events:none;transition:opacity .18s;z-index:40;}
+  .scrim.on{opacity:1;pointer-events:auto;}
+  .drawer{position:fixed;top:0;right:0;height:100%;width:410px;max-width:92vw;background:var(--surface);border-left:1px solid var(--border);box-shadow:var(--sh-lg);z-index:50;transform:translateX(100%);transition:transform .2s ease;display:flex;flex-direction:column;}
+  .drawer.on{transform:none;}
+  .dhead{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border);}
+  .dhead h2{margin:0;font-size:16px;font-weight:700;} .x{border:none;background:none;color:var(--muted);font-size:20px;cursor:pointer;}
+  .dbody{padding:18px 20px;overflow:auto;flex:1;} .dfoot{padding:14px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:9px;}
+  .field{margin-bottom:15px;}
+  .field label{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:5px;}
+  .field .help{font-size:11.5px;color:var(--faint);margin-top:5px;}
+  .select{width:100%;border:1px solid var(--border-strong);background:var(--raised);color:var(--text);font:inherit;font-size:13.5px;border-radius:8px;padding:9px 11px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 16px) 55%,calc(100% - 11px) 55%;background-size:5px 5px;background-repeat:no-repeat;}
+  .seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--r-pill);overflow:hidden;}
+  .seg button{border:none;background:var(--raised);color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;padding:7px 16px;cursor:pointer;}
+  .seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent);}
+  .switchrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--border);}
+  .switchrow .sl{font-size:13px;font-weight:500;} .switchrow .sh{font-size:11.5px;color:var(--faint);max-width:26ch;}
+  .switch{width:38px;height:22px;border-radius:var(--r-pill);background:var(--border-strong);position:relative;cursor:pointer;flex:none;}
+  .switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgb(0 0 0/.3);}
+  .switch[aria-checked="true"]{background:var(--accent);} .switch[aria-checked="true"]::after{left:18px;}
+
+  @media (max-width:720px){
+    .chrome .nav{display:none;}
+    .rep{grid-template-columns:1fr;}
+    .rep .act,.prog{justify-self:start;}
+    .drawer{width:100%;}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
+</style>
+
+<div class="chrome">
+  <span class="mark"><span>&gt;<b>_</b></span></span>
+  <span class="wm">PE<b>A</b>RT</span>
+  <nav class="nav">
+    <a href="#">Engajamentos</a><a href="#">Cockpit</a><a href="#">Achados</a><a href="#" class="on">Relatórios</a>
+  </nav>
+  <div class="right"><button class="tbtn" id="themeBtn" type="button">◐ Tema</button><span class="idbtn">FA</span></div>
+</div>
+
+<div class="wrap">
+  <div class="crumbs">Acme Corp — Web App Pentest<span class="sep">/</span>Relatórios</div>
+  <div class="phead">
+    <div><h1>Relatórios</h1><div class="sub">3 versões · última entrega há 6 dias</div></div>
+    <button class="btn primary" id="openBtn">＋ Gerar relatório</button>
+  </div>
+
+  <div class="list">
+    <!-- rendering -->
+    <div class="rep">
+      <div class="cover pending"></div>
+      <div>
+        <div class="ti">Relatório final v3</div>
+        <div class="me">
+          <span class="chip mono">pt-br</span>
+          <span class="chip">perfil <span class="mono">Acme</span></span>
+          <span>iniciado há 40s</span>
+        </div>
+      </div>
+      <div class="act">
+        <span class="badge rendering">Renderizando</span>
+        <div class="prog"><div class="track"><i style="width:62%"></i></div><small>62% · gerando PDF</small></div>
+      </div>
+    </div>
+
+    <!-- ready -->
+    <div class="rep">
+      <div class="cover"></div>
+      <div>
+        <div class="ti">Relatório parcial v2</div>
+        <div class="me">
+          <span class="chip mono">pt-br</span>
+          <span class="chip">perfil <span class="mono">Acme</span></span>
+          <span>26 ago 2026 · 2,4 MB · 7 achados</span>
+        </div>
+      </div>
+      <div class="act">
+        <span class="badge ready">Pronto</span>
+        <button class="btn ghost sm">Abrir</button>
+        <button class="btn primary sm">Baixar PDF</button>
+        <span class="kebab">⋯</span>
+      </div>
+    </div>
+
+    <!-- delivered -->
+    <div class="rep">
+      <div class="cover"></div>
+      <div>
+        <div class="ti">Relatório parcial v1</div>
+        <div class="me">
+          <span class="chip mono">en</span>
+          <span class="chip">perfil <span class="mono">Acme</span></span>
+          <span>19 ago 2026 · 1,9 MB</span>
+        </div>
+      </div>
+      <div class="act">
+        <span class="badge delivered">Entregue</span>
+        <button class="btn ghost sm">Abrir</button>
+        <button class="btn ghost sm">Baixar PDF</button>
+        <span class="kebab">⋯</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- generate drawer -->
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Gerar relatório">
+  <div class="dhead"><h2>Gerar relatório</h2><button class="x" id="closeBtn" aria-label="Fechar">×</button></div>
+  <div class="dbody">
+    <div class="field">
+      <label>Perfil de relatório</label>
+      <select class="select"><option>Acme (marca do cliente)</option><option>Padrão PEART</option></select>
+      <div class="help">Define capa, cabeçalho, cores e seções do documento.</div>
+    </div>
+    <div class="field">
+      <label>Idioma do relatório</label>
+      <select class="select"><option>Português (pt-br)</option><option>Inglês (en)</option></select>
+      <div class="help">Os achados são congelados no idioma do relatório.</div>
+    </div>
+    <div class="field">
+      <label>Severidade mínima</label>
+      <select class="select"><option>Todas</option><option>Baixo e acima</option><option>Médio e acima</option><option>Alto e acima</option></select>
+    </div>
+    <div class="field">
+      <label>Tipo</label><br>
+      <div class="seg" role="group"><button aria-pressed="false">Rascunho</button><button aria-pressed="true">Final</button></div>
+    </div>
+    <div class="switchrow"><div><div class="sl">Incluir resumo de cobertura</div><div class="sh">Completude por framework (WSTG/ASVS), derivada do plano de execução</div></div><div class="switch" role="switch" aria-checked="true"></div></div>
+    <div class="switchrow"><div><div class="sl">Incluir cadeias de ataque</div><div class="sh">Encadeamento de achados relacionados</div></div><div class="switch" role="switch" aria-checked="true"></div></div>
+    <div class="switchrow"><div><div class="sl">Anexar evidências</div><div class="sh">Capturas e trechos anexados a cada achado</div></div><div class="switch" role="switch" aria-checked="true"></div></div>
+  </div>
+  <div class="dfoot"><button class="btn ghost" id="cancelBtn">Cancelar</button><button class="btn primary">Gerar relatório</button></div>
+</aside>
+
+<script>
+  (function(){
+    var b=document.getElementById('themeBtn');
+    function cur(){var s=document.documentElement.getAttribute('data-theme');return s||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');}
+    b.onclick=function(){document.documentElement.setAttribute('data-theme',cur()==='dark'?'light':'dark');};
+    var dr=document.getElementById('drawer'),sc=document.getElementById('scrim');
+    function open(){dr.classList.add('on');sc.classList.add('on');} function close(){dr.classList.remove('on');sc.classList.remove('on');}
+    document.getElementById('openBtn').onclick=open;document.getElementById('closeBtn').onclick=close;document.getElementById('cancelBtn').onclick=close;sc.onclick=close;
+    document.querySelectorAll('.switch').forEach(function(s){s.onclick=function(){s.setAttribute('aria-checked',s.getAttribute('aria-checked')==='true'?'false':'true');};});
+    document.querySelectorAll('.seg button').forEach(function(x){x.onclick=function(){x.parentElement.querySelectorAll('button').forEach(function(y){y.setAttribute('aria-pressed','false');});x.setAttribute('aria-pressed','true');};});
+    setTimeout(open,350);
+  })();
+</script>

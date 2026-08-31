@@ -1,0 +1,337 @@
+<title>Achados PEART</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root{
+    color-scheme:light;
+    --bg:#f4f6f9; --surface:#ffffff; --raised:#ffffff; --sunk:#eef2f7;
+    --border:#e2e8f0; --border-strong:#cbd5e1;
+    --text:#0f172a; --muted:#64748b; --faint:#94a3b8;
+    --chrome:#0f172a; --on-chrome:#ffffff;
+    --accent:#0c6f78; --accent-text:#0a5960; --accent-wash:#d3ecef; --on-accent:#ffffff;
+    --brand-red:#b91c1c;
+    --sev-crit:#7f1d1d; --sev-high:#b91c1c; --sev-med:#b45309; --sev-low:#15803d; --sev-info:#475569;
+    --sh-sm:0 1px 2px rgb(15 23 42/.06); --sh-md:0 4px 14px rgb(15 23 42/.08); --sh-lg:0 14px 38px rgb(15 23 42/.12);
+    --font-sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Consolas,monospace;
+    --r:10px; --r-sm:7px; --r-pill:9999px; font-synthesis:none;
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0b1120; --surface:#131b2c; --raised:#1a2438; --sunk:#0e1626;
+    --border:#29344a; --border-strong:#3a475f; --text:#e7ecf4; --muted:#9aa8bd; --faint:#6b7a92;
+    --chrome:#131b2c; --accent:#3fb9c4; --accent-text:#79d3db; --accent-wash:#103a41; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.45); --sh-md:0 6px 18px rgb(0 0 0/.5); --sh-lg:0 16px 40px rgb(0 0 0/.55);
+  }}
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --bg:#0b1120; --surface:#131b2c; --raised:#1a2438; --sunk:#0e1626;
+    --border:#29344a; --border-strong:#3a475f; --text:#e7ecf4; --muted:#9aa8bd; --faint:#6b7a92;
+    --chrome:#131b2c; --accent:#3fb9c4; --accent-text:#79d3db; --accent-wash:#103a41; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.45); --sh-md:0 6px 18px rgb(0 0 0/.5); --sh-lg:0 16px 40px rgb(0 0 0/.55);
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-sans);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;}
+  .mono{font-family:var(--font-mono);}
+  a{color:var(--accent-text);text-decoration:none;}
+
+  .chrome{display:flex;align-items:center;gap:14px;background:var(--chrome);color:var(--on-chrome);padding:11px 22px;}
+  .mark{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgb(255 255 255/.14);flex:none;}
+  .mark span{font-family:var(--font-mono);font-weight:700;font-size:12px;color:#fff;}
+  .mark span b{color:var(--brand-red);}
+  .wm{font-weight:700;letter-spacing:.03em;font-size:15px;} .wm b{color:var(--brand-red);}
+  .chrome .nav{display:flex;gap:4px;margin-left:14px;}
+  .chrome .nav a{color:#cbd5e1;font-size:13px;padding:6px 11px;border-radius:var(--r-sm);}
+  .chrome .nav a.on{background:rgb(255 255 255/.10);color:#fff;font-weight:600;}
+  .chrome .nav a:hover{color:#fff;}
+  .chrome .right{margin-left:auto;display:flex;align-items:center;gap:12px;}
+  .idbtn{width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:12px;font-weight:700;}
+  .tbtn{border:1px solid rgb(255 255 255/.18);background:transparent;color:#cbd5e1;border-radius:var(--r-pill);font:inherit;font-size:12.5px;padding:5px 12px;cursor:pointer;}
+  .tbtn:hover{color:#fff;}
+
+  .wrap{max-width:1200px;margin:0 auto;padding:20px 22px 64px;}
+  .crumbs{font-size:12.5px;color:var(--muted);margin:0 0 12px;}
+  .crumbs .sep{color:var(--faint);margin:0 7px;}
+
+  .switchbar{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap;}
+  .tabs{display:inline-flex;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-pill);padding:3px;}
+  .tabs button{border:none;background:none;font:inherit;font-size:13px;font-weight:600;color:var(--muted);padding:7px 16px;border-radius:var(--r-pill);cursor:pointer;}
+  .tabs button[aria-selected="true"]{background:var(--accent);color:var(--on-accent);}
+  .grow{flex:1;}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-size:13px;font-weight:600;border-radius:9px;padding:9px 15px;cursor:pointer;border:1px solid transparent;}
+  .btn.primary{background:var(--accent);color:var(--on-accent);} .btn.primary:hover{filter:brightness(1.07);}
+  .btn.ghost{background:transparent;color:var(--accent-text);border-color:var(--border-strong);font-weight:500;} .btn.ghost:hover{border-color:var(--accent);}
+
+  .view{display:none;} .view.on{display:block;}
+
+  /* ===== LIST ===== */
+  .filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;}
+  .sel{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border-strong);background:var(--surface);border-radius:8px;padding:7px 11px;font-size:12.5px;color:var(--muted);cursor:pointer;}
+  .sel b{color:var(--text);font-weight:600;}
+  .search{flex:1;min-width:180px;display:flex;align-items:center;gap:8px;border:1px solid var(--border-strong);background:var(--surface);border-radius:8px;padding:7px 11px;color:var(--faint);font-size:13px;}
+  .search input{border:none;background:none;font:inherit;color:var(--text);width:100%;outline:none;}
+
+  .tablecard{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--sh-sm);overflow:hidden;}
+  .thead,.trow{display:grid;grid-template-columns:4px 1fr 150px 120px 110px 92px;gap:14px;align-items:center;}
+  .thead{padding:10px 18px;background:var(--sunk);border-bottom:1px solid var(--border);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:600;}
+  .trow{padding:12px 18px;border-top:1px solid var(--border);cursor:pointer;}
+  .trow:hover{background:var(--sunk);}
+  .stripe{align-self:stretch;border-radius:3px;min-height:30px;}
+  .trow .tt{font-size:13.5px;font-weight:600;}
+  .trow .tm{font-size:11px;color:var(--faint);margin-top:1px;}
+  .cellmuted{font-size:12.5px;color:var(--muted);}
+  .kind{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);border:1px solid var(--border-strong);border-radius:5px;padding:1px 6px;}
+  .sevtag{font-family:var(--font-mono);font-size:10px;font-weight:700;padding:2px 7px;border-radius:5px;color:#fff;justify-self:start;}
+  .badge{font-size:10.5px;font-weight:600;padding:2px 9px;border-radius:var(--r-pill);white-space:nowrap;}
+  .badge.open{color:var(--sev-high);background:color-mix(in srgb,var(--sev-high) 13%,transparent);}
+  .badge.conf{color:var(--accent-text);background:var(--accent-wash);}
+  .badge.pub{color:var(--sev-low);background:color-mix(in srgb,var(--sev-low) 14%,transparent);}
+  .badge.draft{color:var(--muted);background:var(--sunk);}
+  .summary{display:flex;gap:8px;margin-bottom:14px;}
+  .sTile{flex:0 0 auto;display:flex;align-items:center;gap:7px;border:1px solid var(--border);background:var(--surface);border-radius:var(--r-pill);padding:5px 12px;font-size:12.5px;color:var(--muted);}
+  .sDot{width:9px;height:9px;border-radius:2px;}
+  .sTile b{color:var(--text);font-variant-numeric:tabular-nums;}
+
+  /* ===== EDITOR ===== */
+  .ehead{display:flex;align-items:flex-start;gap:14px;margin-bottom:16px;flex-wrap:wrap;}
+  .ehead h1{margin:0 0 5px;font-size:20px;font-weight:700;letter-spacing:-.01em;}
+  .ehead .sub{font-size:12.5px;color:var(--muted);display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .prov{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--accent-text);background:var(--accent-wash);border-radius:var(--r-pill);padding:3px 10px;}
+  .ehead .actions{margin-left:auto;display:flex;gap:8px;}
+
+  .egrid{display:grid;grid-template-columns:1.5fr 1fr;gap:18px;}
+  .ecol{display:flex;flex-direction:column;gap:16px;}
+  .fld{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--sh-sm);padding:14px 16px;}
+  .fld h3{margin:0 0 8px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);font-weight:600;}
+  .fld p{margin:0;font-size:13.5px;color:var(--text);max-width:70ch;}
+  .fld .ph{color:var(--faint);}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--sh-sm);overflow:hidden;}
+  .card-h{padding:11px 15px;border-bottom:1px solid var(--border);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);font-weight:600;}
+  .card-b{padding:13px 15px;}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--border);font-size:13px;}
+  .row:first-child{border-top:none;}
+  .row .k{color:var(--muted);font-size:12px;}
+  .seg{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;}
+  .seg button{border:1px solid var(--border-strong);background:var(--raised);color:var(--muted);font:inherit;font-size:10.5px;font-weight:600;border-radius:6px;padding:6px 2px;cursor:pointer;text-align:center;}
+  .seg button[aria-pressed="true"]{color:#fff;border-color:transparent;}
+  .seg button.crit[aria-pressed="true"]{background:var(--sev-crit);}
+  .seg button.high[aria-pressed="true"]{background:var(--sev-high);}
+  .seg button.med[aria-pressed="true"]{background:var(--sev-med);}
+  .seg button.low[aria-pressed="true"]{background:var(--sev-low);}
+  .seg button.info[aria-pressed="true"]{background:var(--sev-info);}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;}
+  .chip{font-family:var(--font-mono);font-size:11px;border:1px solid var(--border-strong);background:var(--sunk);border-radius:6px;padding:3px 8px;color:var(--muted);}
+  .chip b{color:var(--text);} .chip.w b{color:var(--accent-text);}
+  .ev{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+  .ev div{aspect-ratio:4/3;border-radius:var(--r-sm);background:var(--sunk);border:1px solid var(--border);display:grid;place-items:center;color:var(--faint);font-size:11px;}
+  .cvss{display:flex;align-items:baseline;gap:8px;}
+  .cvss .score{font-size:22px;font-weight:700;color:var(--sev-high);font-variant-numeric:tabular-nums;}
+  .cvss .vec{font-family:var(--font-mono);font-size:10.5px;color:var(--muted);}
+
+  @media (max-width:900px){
+    .egrid{grid-template-columns:1fr;}
+    .thead{display:none;}
+    .trow{grid-template-columns:4px 1fr auto;gap:10px;}
+    .trow .cellmuted,.trow .kind,.trow .badge{display:none;}
+    .chrome .nav{display:none;}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
+</style>
+
+<div class="chrome">
+  <span class="mark"><span>&gt;<b>_</b></span></span>
+  <span class="wm">PE<b>A</b>RT</span>
+  <nav class="nav">
+    <a href="#">Engajamentos</a><a href="#">Painel</a><a href="#">Cockpit</a>
+    <a href="#" class="on">Achados</a><a href="#">Relatórios</a>
+  </nav>
+  <div class="right"><button class="tbtn" id="themeBtn" type="button">◐ Tema</button><span class="idbtn">FA</span></div>
+</div>
+
+<div class="wrap">
+  <div class="crumbs"><a href="#">Acme Corp — Web App Pentest</a><span class="sep">/</span>Achados</div>
+
+  <div class="switchbar">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="t-list" aria-selected="true">Lista</button>
+      <button role="tab" id="t-edit" aria-selected="false">Editor</button>
+    </div>
+    <span class="grow"></span>
+    <button class="btn ghost">Importar de outro engajamento</button>
+    <button class="btn primary">＋ Novo achado</button>
+  </div>
+
+  <!-- ===== LIST ===== -->
+  <section class="view on" id="v-list">
+    <div class="summary">
+      <span class="sTile"><span class="sDot" style="background:var(--sev-crit)"></span><b>1</b> Crítico</span>
+      <span class="sTile"><span class="sDot" style="background:var(--sev-high)"></span><b>2</b> Alto</span>
+      <span class="sTile"><span class="sDot" style="background:var(--sev-med)"></span><b>3</b> Médio</span>
+      <span class="sTile"><span class="sDot" style="background:var(--sev-low)"></span><b>1</b> Baixo</span>
+      <span class="sTile"><span class="sDot" style="background:var(--sev-info)"></span><b>0</b> Info</span>
+    </div>
+    <div class="filters">
+      <span class="sel">Severidade <b>Todas</b> ▾</span>
+      <span class="sel">Status <b>Todos</b> ▾</span>
+      <span class="sel">Asset <b>Todos</b> ▾</span>
+      <span class="sel">Classe <b>Todas</b> ▾</span>
+      <span class="search">🔎 <input placeholder="Buscar por título, técnica ou CWE…"></span>
+    </div>
+
+    <div class="tablecard">
+      <div class="thead"><span></span><span>Achado</span><span>Técnica · asset</span><span>Classe</span><span>Status</span><span>Sev.</span></div>
+
+      <div class="trow">
+        <span class="stripe" style="background:var(--sev-crit)"></span>
+        <div><div class="tt">SQLi autenticada no relatório de pedidos</div><div class="tm mono">CWE-89 · atualizado há 2h</div></div>
+        <div class="cellmuted mono">TECH-INPV-001 · app.acme.com</div>
+        <div><span class="kind">Vuln</span></div>
+        <div><span class="badge conf">Confirmado</span></div>
+        <span class="sevtag" style="background:var(--sev-crit)">CRIT</span>
+      </div>
+
+      <div class="trow">
+        <span class="stripe" style="background:var(--sev-high)"></span>
+        <div><div class="tt">SQLi em /search (param q)</div><div class="tm mono">CWE-89 · atualizado há 20min</div></div>
+        <div class="cellmuted mono">TECH-INPV-001 · app.acme.com</div>
+        <div><span class="kind">Vuln</span></div>
+        <div><span class="badge open">Aberto</span></div>
+        <span class="sevtag" style="background:var(--sev-high)">HIGH</span>
+      </div>
+
+      <div class="trow">
+        <span class="stripe" style="background:var(--sev-high)"></span>
+        <div><div class="tt">XSS refletido no parâmetro de retorno</div><div class="tm mono">CWE-79 · atualizado ontem</div></div>
+        <div class="cellmuted mono">TECH-INPV-002 · app.acme.com</div>
+        <div><span class="kind">Vuln</span></div>
+        <div><span class="badge open">Aberto</span></div>
+        <span class="sevtag" style="background:var(--sev-high)">HIGH</span>
+      </div>
+
+      <div class="trow">
+        <span class="stripe" style="background:var(--sev-med)"></span>
+        <div><div class="tt">CORS permissivo com credenciais</div><div class="tm mono">CWE-346 · atualizado ontem</div></div>
+        <div class="cellmuted mono">TECH-CONF-002 · api.acme.com</div>
+        <div><span class="kind">Vuln</span></div>
+        <div><span class="badge pub">Publicado</span></div>
+        <span class="sevtag" style="background:var(--sev-med)">MED</span>
+      </div>
+
+      <div class="trow">
+        <span class="stripe" style="background:var(--sev-med)"></span>
+        <div><div class="tt">Cookie de sessão sem SameSite</div><div class="tm mono">CWE-1275 · atualizado há 3 dias</div></div>
+        <div class="cellmuted mono">TECH-CONF-001 · app.acme.com</div>
+        <div><span class="kind">Vuln</span></div>
+        <div><span class="badge pub">Publicado</span></div>
+        <span class="sevtag" style="background:var(--sev-med)">MED</span>
+      </div>
+
+      <div class="trow">
+        <span class="stripe" style="background:var(--sev-low)"></span>
+        <div><div class="tt">Divulgação de versão no header Server</div><div class="tm mono">CWE-200 · atualizado há 4 dias</div></div>
+        <div class="cellmuted mono">TECH-INFO-003 · app.acme.com</div>
+        <div><span class="kind">Obs</span></div>
+        <div><span class="badge draft">Rascunho</span></div>
+        <span class="sevtag" style="background:var(--sev-low)">LOW</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== EDITOR ===== -->
+  <section class="view" id="v-edit">
+    <div class="ehead">
+      <div>
+        <h1>SQLi em /search (param q)</h1>
+        <div class="sub">
+          <span class="prov">◈ criado a partir de <span class="mono">TECH-INPV-001</span> · snapshot pt-br</span>
+          <span>app.acme.com</span>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn ghost">Pré-visualizar</button>
+        <button class="btn primary">Salvar</button>
+      </div>
+    </div>
+
+    <div class="egrid">
+      <div class="ecol">
+        <div class="fld">
+          <h3>Resumo executivo</h3>
+          <p>Um parâmetro de busca não sanitizado permite injeção de SQL na aplicação de pedidos, expondo dados de clientes e possibilitando manipulação de registros. Impacto direto sobre confidencialidade e integridade dos dados do negócio.</p>
+        </div>
+        <div class="fld">
+          <h3>Descrição técnica</h3>
+          <p>O parâmetro <span class="mono">q</span> do endpoint <span class="mono">/search</span> é concatenado diretamente na cláusula WHERE. Um par booleano <span class="mono">' OR '1'='1</span> versus <span class="mono">' OR '1'='2</span> produz respostas distintas, confirmando a injeção sem extração de dados além da prova mínima. Consultas parametrizadas não são usadas neste caminho.</p>
+        </div>
+        <div class="fld">
+          <h3>Recomendação</h3>
+          <p>Usar consultas parametrizadas ou prepared statements em todo o caminho de busca, restringir a construção dinâmica de SQL e aplicar menor privilégio à conta de banco da aplicação.</p>
+        </div>
+        <div class="fld">
+          <h3>Passos de exploração</h3>
+          <p class="ph">Registre aqui a sequência reproduzível, começando pela requisição de linha de base…</p>
+        </div>
+      </div>
+
+      <div class="ecol">
+        <div class="card">
+          <div class="card-h">Severidade</div>
+          <div class="card-b">
+            <div class="seg" role="group" aria-label="Severidade">
+              <button class="crit" aria-pressed="false">Crít</button>
+              <button class="high" aria-pressed="true">Alto</button>
+              <button class="med" aria-pressed="false">Méd</button>
+              <button class="low" aria-pressed="false">Baixo</button>
+              <button class="info" aria-pressed="false">Info</button>
+            </div>
+            <div class="row"><span class="k">Severidade ajustada</span><span>—</span></div>
+            <div class="row"><span class="k">CVSS</span><span class="cvss"><span class="score" style="color:var(--sev-high)">7.5</span><span class="vec">AV:N/AC:L/PR:N/UI:N</span></span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">Disposição</div>
+          <div class="card-b">
+            <div class="row"><span class="k">Status</span><span class="badge open">Aberto</span></div>
+            <div class="row"><span class="k">Prazo de remediação</span><span>14 dias</span></div>
+            <div class="row"><span class="k">Publicação</span><span class="badge draft">Rascunho</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">Mapeamentos (do snapshot)</div>
+          <div class="card-b">
+            <div class="chips">
+              <span class="chip w"><b>WSTG-INPV-05</b></span>
+              <span class="chip"><b>ASVS V1.2.4</b></span>
+              <span class="chip"><b>CWE-89</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">Evidências</div>
+          <div class="card-b">
+            <div class="ev"><div>req/resp</div><div>diff booleano</div><div>＋ colar</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  (function(){
+    var tl=document.getElementById('t-list'),te=document.getElementById('t-edit');
+    var vl=document.getElementById('v-list'),ve=document.getElementById('v-edit');
+    function pick(edit){tl.setAttribute('aria-selected',String(!edit));te.setAttribute('aria-selected',String(edit));vl.classList.toggle('on',!edit);ve.classList.toggle('on',edit);}
+    tl.onclick=function(){pick(false);};te.onclick=function(){pick(true);};
+    document.querySelectorAll('.trow').forEach(function(r){r.onclick=function(){pick(true);window.scrollTo({top:0,behavior:'smooth'});};});
+    var b=document.getElementById('themeBtn');
+    function cur(){var s=document.documentElement.getAttribute('data-theme');return s||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');}
+    b.onclick=function(){document.documentElement.setAttribute('data-theme',cur()==='dark'?'light':'dark');};
+    // severity segmented demo
+    document.querySelectorAll('.seg button').forEach(function(x){x.onclick=function(){x.parentElement.querySelectorAll('button').forEach(function(y){y.setAttribute('aria-pressed','false');});x.setAttribute('aria-pressed','true');};});
+  })();
+</script>

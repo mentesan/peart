@@ -1,0 +1,184 @@
+<title>Portal de Resultados</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root{
+    color-scheme:light;
+    --bg:#f6f8fb; --surface:#ffffff; --sunk:#f0f4f8;
+    --border:#e6ebf1; --border-strong:#d3dbe4;
+    --text:#152030; --muted:#5c6b7d; --faint:#93a1b1;
+    --accent:#0c6f78; --accent-text:#0a5960; --accent-wash:#dceff1; --on-accent:#ffffff;
+    --brand-red:#b91c1c;
+    --sev-crit:#7f1d1d; --sev-high:#b91c1c; --sev-med:#b45309; --sev-low:#15803d; --sev-info:#475569;
+    --sh-sm:0 1px 2px rgb(21 32 48/.05); --sh-md:0 6px 20px rgb(21 32 48/.07); --sh-lg:0 16px 44px rgb(21 32 48/.10);
+    --font-sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Consolas,monospace;
+    --r:12px; --r-sm:8px; --r-pill:9999px; font-synthesis:none;
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0c1320; --surface:#141d2d; --sunk:#0f1826;
+    --border:#243044; --border-strong:#33425a; --text:#e8eef6; --muted:#9fadbf; --faint:#6c7c90;
+    --accent:#3fb9c4; --accent-text:#7fd0d8; --accent-wash:#123840; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.4); --sh-md:0 6px 20px rgb(0 0 0/.45); --sh-lg:0 18px 48px rgb(0 0 0/.55);
+  }}
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --bg:#0c1320; --surface:#141d2d; --sunk:#0f1826;
+    --border:#243044; --border-strong:#33425a; --text:#e8eef6; --muted:#9fadbf; --faint:#6c7c90;
+    --accent:#3fb9c4; --accent-text:#7fd0d8; --accent-wash:#123840; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.4); --sh-md:0 6px 20px rgb(0 0 0/.45); --sh-lg:0 18px 48px rgb(0 0 0/.55);
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-sans);font-size:15.5px;line-height:1.6;-webkit-font-smoothing:antialiased;}
+  .mono{font-family:var(--font-mono);}
+
+  /* calm light header — client-facing, not operator chrome */
+  .top{background:var(--surface);border-bottom:1px solid var(--border);}
+  .topin{max-width:960px;margin:0 auto;display:flex;align-items:center;gap:14px;padding:14px 24px;}
+  .clogo{width:34px;height:34px;border-radius:8px;background:#1f3a5f;color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px;flex:none;}
+  .cname{font-weight:600;font-size:15px;} .csub{font-size:11.5px;color:var(--faint);}
+  .by{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:11.5px;color:var(--faint);}
+  .by .pe{font-family:var(--font-mono);font-weight:700;color:var(--muted);} .by .pe b{color:var(--brand-red);}
+  .tbtn{border:1px solid var(--border-strong);background:var(--surface);color:var(--muted);border-radius:var(--r-pill);font:inherit;font-size:12px;padding:5px 11px;cursor:pointer;}
+  .idc{width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:11.5px;font-weight:700;}
+
+  .wrap{max-width:960px;margin:0 auto;padding:30px 24px 72px;}
+
+  /* hero: reassurance + report */
+  .hero{display:grid;grid-template-columns:1fr 288px;gap:22px;align-items:end;margin-bottom:26px;}
+  .intro h1{margin:0 0 6px;font-size:25px;font-weight:700;letter-spacing:-.015em;}
+  .intro .sub{color:var(--muted);font-size:14.5px;margin:0 0 18px;max-width:52ch;}
+  .postu{display:flex;gap:10px;flex-wrap:wrap;}
+  .pcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:12px 15px;min-width:96px;}
+  .pcard .n{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;}
+  .pcard .k{font-size:11px;color:var(--muted);margin-top:4px;display:flex;align-items:center;gap:6px;}
+  .sq{width:9px;height:9px;border-radius:2px;}
+  .repbox{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh-md);padding:15px;display:flex;flex-direction:column;gap:11px;}
+  .cover{width:100%;height:74px;border-radius:8px;background:linear-gradient(160deg,#1b2437,#0f172a);position:relative;overflow:hidden;}
+  .cover::before{content:"";position:absolute;left:14px;right:14px;top:16px;height:3px;background:var(--accent);border-radius:2px;}
+  .cover::after{content:"PEART · Acme Corporation";position:absolute;left:14px;bottom:11px;font-family:var(--font-mono);font-size:9px;letter-spacing:.08em;color:#8595a6;}
+  .repbox .rt{font-size:14px;font-weight:600;} .repbox .rm{font-size:12px;color:var(--muted);}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-size:13.5px;font-weight:600;border-radius:9px;padding:10px 16px;cursor:pointer;border:1px solid transparent;width:100%;}
+  .btn.primary{background:var(--accent);color:var(--on-accent);} .btn.primary:hover{filter:brightness(1.06);}
+
+  /* section */
+  .sec-h{display:flex;align-items:baseline;justify-content:space-between;margin:6px 0 14px;}
+  .sec-h h2{font-size:16px;font-weight:700;margin:0;}
+  .sec-h .note{font-size:12.5px;color:var(--faint);}
+
+  /* findings — reading mode */
+  .fcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);box-shadow:var(--sh-sm);margin-bottom:12px;overflow:hidden;}
+  .fh{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;padding:16px 18px;cursor:pointer;}
+  .sevtag{font-family:var(--font-mono);font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:6px;color:#fff;white-space:nowrap;}
+  .fh .tt{font-size:15.5px;font-weight:600;}
+  .fh .tm{font-size:12.5px;color:var(--muted);margin-top:2px;}
+  .stbadge{font-size:11px;font-weight:600;padding:3px 11px;border-radius:var(--r-pill);white-space:nowrap;}
+  .stbadge.open{color:var(--sev-high);background:color-mix(in srgb,var(--sev-high) 12%,transparent);}
+  .stbadge.rem{color:var(--sev-low);background:color-mix(in srgb,var(--sev-low) 13%,transparent);}
+  .fbody{padding:2px 18px 20px;border-top:1px solid var(--border);}
+  .fbody h4{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);font-weight:600;margin:16px 0 6px;}
+  .fbody p{margin:0;font-size:14.5px;max-width:70ch;}
+  .evrow{display:flex;gap:10px;margin-top:8px;}
+  .evrow div{width:110px;height:74px;border-radius:8px;background:var(--sunk);border:1px solid var(--border);display:grid;place-items:center;color:var(--faint);font-size:11px;}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
+  .chip{font-family:var(--font-mono);font-size:11px;border:1px solid var(--border-strong);background:var(--sunk);border-radius:6px;padding:3px 8px;color:var(--muted);}
+  .collapsed .fbody{display:none;}
+  .caret{color:var(--faint);font-size:12px;}
+
+  @media (max-width:760px){
+    .hero{grid-template-columns:1fr;}
+    .fh{grid-template-columns:auto 1fr;} .fh .stbadge{display:none;}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
+</style>
+
+<div class="top">
+  <div class="topin">
+    <span class="clogo">AC</span>
+    <div><div class="cname">Acme Corporation</div><div class="csub">Portal de segurança</div></div>
+    <div class="by">
+      <span class="pe">PE<b>A</b>RT</span>
+      <button class="tbtn" id="themeBtn" type="button">◐ Tema</button>
+      <span class="idc">JS</span>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+  <!-- HERO -->
+  <div class="hero">
+    <div class="intro">
+      <h1>Web App Pentest — Resultados</h1>
+      <p class="sub">Avaliação de segurança conduzida entre 18 e 29 de agosto de 2026 sobre app.acme.com e api.acme.com. Abaixo, a postura atual e os achados. O relatório completo está disponível para download.</p>
+      <div class="postu">
+        <div class="pcard"><div class="n" style="color:var(--sev-crit)">1</div><div class="k"><span class="sq" style="background:var(--sev-crit)"></span>Crítico</div></div>
+        <div class="pcard"><div class="n" style="color:var(--sev-high)">2</div><div class="k"><span class="sq" style="background:var(--sev-high)"></span>Alto</div></div>
+        <div class="pcard"><div class="n" style="color:var(--sev-med)">3</div><div class="k"><span class="sq" style="background:var(--sev-med)"></span>Médio</div></div>
+        <div class="pcard"><div class="n">2</div><div class="k"><span class="sq" style="background:var(--sev-low)"></span>Remediados</div></div>
+      </div>
+    </div>
+    <div class="repbox">
+      <div class="cover"></div>
+      <div><div class="rt">Relatório final v2</div><div class="rm">pt-br · 2,4 MB · 26 ago 2026</div></div>
+      <button class="btn primary">↓ Baixar relatório (PDF)</button>
+    </div>
+  </div>
+
+  <!-- FINDINGS (reading) -->
+  <div class="sec-h"><h2>Achados</h2><span class="note">7 achados · ordenados por severidade</span></div>
+
+  <div class="fcard">
+    <div class="fh">
+      <span class="sevtag" style="background:var(--sev-crit)">CRÍTICO</span>
+      <div><div class="tt">Injeção de SQL autenticada no relatório de pedidos</div><div class="tm">app.acme.com · confirmado</div></div>
+      <span class="stbadge open">Aberto</span>
+    </div>
+    <div class="fbody">
+      <h4>Resumo</h4>
+      <p>Um parâmetro não sanitizado permite injeção de SQL na aplicação de pedidos, expondo dados de clientes e possibilitando manipulação de registros. Impacto direto sobre a confidencialidade e a integridade dos dados do negócio.</p>
+      <h4>Recomendação</h4>
+      <p>Usar consultas parametrizadas em todo o caminho afetado, restringir a construção dinâmica de SQL e aplicar menor privilégio à conta de banco da aplicação.</p>
+      <h4>Evidências</h4>
+      <div class="evrow"><div>requisição</div><div>resposta</div></div>
+      <div class="chips"><span class="chip">CWE-89</span><span class="chip">WSTG-INPV-05</span></div>
+    </div>
+  </div>
+
+  <div class="fcard collapsed">
+    <div class="fh">
+      <span class="sevtag" style="background:var(--sev-high)">ALTO</span>
+      <div><div class="tt">Injeção de SQL em /search (parâmetro q)</div><div class="tm">app.acme.com · aberto</div><div class="caret">ver detalhes ▾</div></div>
+      <span class="stbadge open">Aberto</span>
+    </div>
+    <div class="fbody"><h4>Resumo</h4><p>Parâmetro de busca vulnerável a injeção booleana, confirmado sem extração de dados além da prova mínima.</p></div>
+  </div>
+
+  <div class="fcard collapsed">
+    <div class="fh">
+      <span class="sevtag" style="background:var(--sev-high)">ALTO</span>
+      <div><div class="tt">XSS refletido no parâmetro de retorno</div><div class="tm">app.acme.com · aberto</div><div class="caret">ver detalhes ▾</div></div>
+      <span class="stbadge open">Aberto</span>
+    </div>
+    <div class="fbody"><h4>Resumo</h4><p>Entrada refletida sem codificação de saída apropriada ao contexto, permitindo execução de script no navegador da vítima.</p></div>
+  </div>
+
+  <div class="fcard collapsed">
+    <div class="fh">
+      <span class="sevtag" style="background:var(--sev-med)">MÉDIO</span>
+      <div><div class="tt">CORS permissivo com credenciais</div><div class="tm">api.acme.com · remediado</div><div class="caret">ver detalhes ▾</div></div>
+      <span class="stbadge rem">Remediado</span>
+    </div>
+    <div class="fbody"><h4>Resumo</h4><p>Política de CORS permitia origem não confiável com credenciais. Corrigido e reconfirmado nesta janela.</p></div>
+  </div>
+</div>
+
+<script>
+  (function(){
+    var b=document.getElementById('themeBtn');
+    function cur(){var s=document.documentElement.getAttribute('data-theme');return s||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');}
+    b.onclick=function(){document.documentElement.setAttribute('data-theme',cur()==='dark'?'light':'dark');};
+    document.querySelectorAll('.fcard').forEach(function(c){c.querySelector('.fh').onclick=function(){c.classList.toggle('collapsed');};});
+  })();
+</script>

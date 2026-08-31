@@ -1,0 +1,572 @@
+<title>PEART Execution Cockpit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --ground: #eef1f5;
+    --surface: #ffffff;
+    --surface-2: #f5f7fa;
+    --surface-sunk: #e9edf2;
+    --ink: #10151c;
+    --ink-2: #47525f;
+    --ink-3: #6b7784;
+    --line: #d8dee6;
+    --line-strong: #c2cad4;
+    --accent: #0e7c86;
+    --accent-ink: #0a5960;
+    --accent-wash: #dceef0;
+    /* semantic — coverage statuses */
+    --st-untested: #8a97a6;
+    --st-clean: #2f9e57;
+    --st-finding: #c8791b;
+    --st-na: #7c8794;
+    /* semantic — severity */
+    --sev-crit: #b3261e;
+    --sev-high: #d9730d;
+    --sev-med: #c19513;
+    --sev-low: #3a7d44;
+    --sev-info: #5a6b7a;
+    --shadow: 0 1px 2px rgba(16,21,28,.06), 0 8px 24px rgba(16,21,28,.06);
+    --radius: 10px;
+    font-synthesis: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0b0e13;
+      --surface: #131923;
+      --surface-2: #0f141d;
+      --surface-sunk: #0c1017;
+      --ink: #e7ecf2;
+      --ink-2: #a4b0be;
+      --ink-3: #74818f;
+      --line: #232c39;
+      --line-strong: #33404f;
+      --accent: #3fb9c4;
+      --accent-ink: #7fd6dd;
+      --accent-wash: #10333a;
+      --st-untested: #667281;
+      --st-clean: #45b872;
+      --st-finding: #e0932e;
+      --st-na: #6a7583;
+      --sev-crit: #e5484d;
+      --sev-high: #f0883e;
+      --sev-med: #d8b23a;
+      --sev-low: #4fae64;
+      --sev-info: #8595a6;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #0b0e13;
+    --surface: #131923;
+    --surface-2: #0f141d;
+    --surface-sunk: #0c1017;
+    --ink: #e7ecf2;
+    --ink-2: #a4b0be;
+    --ink-3: #74818f;
+    --line: #232c39;
+    --line-strong: #33404f;
+    --accent: #3fb9c4;
+    --accent-ink: #7fd6dd;
+    --accent-wash: #10333a;
+    --st-untested: #667281;
+    --st-clean: #45b872;
+    --st-finding: #e0932e;
+    --st-na: #6a7583;
+    --sev-crit: #e5484d;
+    --sev-high: #f0883e;
+    --sev-med: #d8b23a;
+    --sev-low: #4fae64;
+    --sev-info: #8595a6;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 28px 20px 64px; }
+
+  /* ---------- intro ---------- */
+  .lede { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 20px; flex-wrap: wrap; }
+  .lede h1 { font-size: 22px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 4px; text-wrap: balance; }
+  .lede p { margin: 0; color: var(--ink-2); max-width: 60ch; font-size: 14px; }
+  .eyebrow { font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 6px; }
+  .toggle {
+    flex: none; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2);
+    border-radius: 999px; padding: 7px 14px; font: inherit; font-size: 13px; cursor: pointer; display: inline-flex; gap: 7px; align-items: center;
+  }
+  .toggle:hover { border-color: var(--accent); color: var(--accent-ink); }
+  .toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- app frame ---------- */
+  .app {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  /* top command bar */
+  .topbar {
+    display: grid; grid-template-columns: 1.1fr 1fr auto; gap: 20px; align-items: center;
+    padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2);
+  }
+  .crumb { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .dot-brand { width: 22px; height: 22px; border-radius: 6px; background: linear-gradient(135deg, var(--accent), var(--accent-ink)); flex: none; }
+  .crumb b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crumb .sub { font-size: 11.5px; color: var(--ink-3); }
+  .selectish {
+    display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line-strong); background: var(--surface);
+    border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--ink-2);
+  }
+  .selectish .mono { color: var(--ink); font-size: 12px; }
+  .chev { color: var(--ink-3); }
+  .rollup { display: flex; align-items: center; gap: 14px; justify-self: end; }
+  .metric { text-align: right; }
+  .metric .n { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .metric .l { font-size: 10.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .07em; }
+  .sevbar { display: flex; height: 22px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); min-width: 132px; }
+  .sevbar span { display: block; }
+
+  /* three-pane */
+  .cockpit { display: grid; grid-template-columns: 288px minmax(0,1fr) 330px; height: 620px; }
+  .pane { min-height: 0; overflow: auto; }
+  .pane + .pane { border-left: 1px solid var(--line); }
+  .pane-head {
+    position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line);
+    padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .pane-head h2 { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin: 0; font-weight: 600; }
+
+  /* left: methodology tree */
+  .nav { padding: 6px 0 14px; }
+  .step { border-bottom: 1px solid var(--line); }
+  .step-head { display: grid; grid-template-columns: auto 1fr auto; gap: 9px; align-items: center; padding: 9px 12px; cursor: default; }
+  .pos { font-family: "IBM Plex Mono", monospace; font-size: 11px; color: var(--ink-3); background: var(--surface-sunk); border-radius: 5px; padding: 2px 6px; font-weight: 600; }
+  .step-head b { font-size: 12.5px; font-weight: 600; }
+  .prog { display: flex; align-items: center; gap: 6px; }
+  .prog .track { width: 42px; height: 5px; border-radius: 3px; background: var(--surface-sunk); overflow: hidden; }
+  .prog .fill { height: 100%; background: var(--accent); }
+  .prog small { font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .techs { list-style: none; margin: 0; padding: 2px 0 8px; }
+  .tech {
+    display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px; align-items: center;
+    padding: 6px 12px 6px 14px; cursor: pointer; border-left: 2px solid transparent; width: 100%; text-align: left; background: none; border-top: none; border-right: none; border-bottom: none; color: inherit; font: inherit;
+  }
+  .tech:hover { background: var(--surface-2); }
+  .tech[aria-current="true"] { background: var(--accent-wash); border-left-color: var(--accent); }
+  .tech .code { font-family: "IBM Plex Mono", monospace; font-size: 11px; color: var(--ink-3); }
+  .tech .tt { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tech[aria-current="true"] .tt { color: var(--accent-ink); font-weight: 600; }
+  .sdot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .sdot.untested { background: transparent; border: 1.5px solid var(--st-untested); }
+  .sdot.clean { background: var(--st-clean); }
+  .sdot.finding { background: var(--st-finding); }
+  .sdot.na { background: transparent; border: 1.5px dashed var(--st-na); }
+  .fbadge { font-family: "IBM Plex Mono", monospace; font-size: 10px; font-weight: 600; color: var(--st-finding); background: color-mix(in srgb, var(--st-finding) 16%, transparent); border-radius: 5px; padding: 1px 5px; }
+
+  /* center: technique detail */
+  .detail { padding: 0 0 24px; }
+  .det-head { padding: 16px 20px 14px; border-bottom: 1px solid var(--line); }
+  .det-head .code { font-family: "IBM Plex Mono", monospace; font-size: 12px; color: var(--accent-ink); font-weight: 600; }
+  .det-head h3 { margin: 4px 0 8px; font-size: 19px; font-weight: 700; letter-spacing: -.01em; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tag { font-size: 11px; border: 1px solid var(--line-strong); border-radius: 999px; padding: 2px 9px; color: var(--ink-2); }
+  .tag.locale { color: var(--ink-3); border-style: dashed; }
+  .field { padding: 14px 20px 0; }
+  .field h4 { margin: 0 0 5px; font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+  .field p { margin: 0; color: var(--ink); font-size: 13.5px; max-width: 68ch; }
+  .field ol, .field ul { margin: 0; padding-left: 18px; color: var(--ink); font-size: 13.5px; max-width: 68ch; }
+  .field li { margin: 3px 0; }
+  .field.split { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-family: "IBM Plex Mono", monospace; font-size: 11px; border-radius: 6px; padding: 3px 8px; border: 1px solid var(--line-strong); color: var(--ink-2); background: var(--surface-2); }
+  .chip b { color: var(--ink); font-weight: 600; }
+  .chip.wstg b { color: var(--accent-ink); }
+  .refs a { color: var(--accent-ink); text-decoration: none; font-size: 13px; border-bottom: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+  .refs a:hover { border-bottom-color: var(--accent); }
+
+  /* right: execution rail */
+  .rail { padding: 14px 14px 22px; display: flex; flex-direction: column; gap: 16px; }
+  .card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); padding: 12px; }
+  .card h4 { margin: 0 0 9px; font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .seg button {
+    display: flex; align-items: center; gap: 7px; text-align: left; font: inherit; font-size: 12px; cursor: pointer;
+    border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2); border-radius: 8px; padding: 8px 9px;
+  }
+  .seg button:hover { border-color: var(--line-strong); background: var(--surface-sunk); }
+  .seg button[aria-pressed="true"] { border-color: currentColor; }
+  .seg button.untested[aria-pressed="true"] { color: var(--st-untested); background: color-mix(in srgb, var(--st-untested) 12%, var(--surface)); }
+  .seg button.clean[aria-pressed="true"] { color: var(--st-clean); background: color-mix(in srgb, var(--st-clean) 12%, var(--surface)); }
+  .seg button.finding[aria-pressed="true"] { color: var(--st-finding); background: color-mix(in srgb, var(--st-finding) 14%, var(--surface)); }
+  .seg button.na[aria-pressed="true"] { color: var(--st-na); background: color-mix(in srgb, var(--st-na) 12%, var(--surface)); }
+  .reason { margin-top: 10px; }
+  .reason label { font-size: 11px; color: var(--ink-3); display: flex; gap: 6px; align-items: center; }
+  .req { color: var(--sev-high); font-family: "IBM Plex Mono", monospace; font-size: 10px; }
+  .reason textarea { width: 100%; margin-top: 5px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; padding: 7px 9px; resize: vertical; min-height: 42px; }
+  .reason textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .fitem { display: grid; grid-template-columns: auto 1fr auto; gap: 9px; align-items: center; padding: 8px 2px; border-top: 1px solid var(--line); }
+  .fitem:first-of-type { border-top: none; }
+  .sevstripe { width: 4px; align-self: stretch; border-radius: 3px; min-height: 26px; }
+  .fitem .ft { font-size: 12.5px; font-weight: 500; }
+  .fitem .fm { font-size: 11px; color: var(--ink-3); }
+  .sevtag { font-family: "IBM Plex Mono", monospace; font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 5px; }
+  .cta {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+    background: var(--accent); color: #fff; border: none; border-radius: 9px; padding: 10px 12px;
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  :root[data-theme="dark"] .cta, :root:not([data-theme="light"]) .cta { color: #06171a; }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .cta { color: #fff; } }
+  .cta:hover { filter: brightness(1.06); }
+  .cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hint { font-size: 11px; color: var(--ink-3); margin: 8px 2px 0; }
+
+  /* ---------- explanation ---------- */
+  .read { margin-top: 40px; }
+  .read h2 { font-size: 16px; margin: 0 0 4px; }
+  .read .sub { color: var(--ink-2); font-size: 13.5px; margin: 0 0 18px; max-width: 70ch; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .note { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 14px 15px; }
+  .note h3 { margin: 0 0 8px; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+  .note h3 .k { font-family: "IBM Plex Mono", monospace; font-size: 10px; color: var(--accent-ink); background: var(--accent-wash); border-radius: 5px; padding: 2px 6px; }
+  .note p { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-2); }
+  .note ul { margin: 0; padding-left: 16px; font-size: 12.5px; color: var(--ink-2); }
+  .note li { margin: 4px 0; }
+  .note code { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; background: var(--surface-sunk); border-radius: 4px; padding: 1px 5px; color: var(--ink); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  .leg { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-2); }
+  .decide { margin-top: 22px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--radius); background: var(--surface); padding: 16px 18px; }
+  .decide h3 { margin: 0 0 10px; font-size: 13.5px; }
+  .decide ol { margin: 0; padding-left: 20px; font-size: 13px; color: var(--ink); }
+  .decide li { margin: 8px 0; }
+  .decide li b { font-weight: 600; }
+  .decide li span { color: var(--ink-2); }
+
+  @media (max-width: 1080px) {
+    .cockpit { grid-template-columns: 1fr; height: auto; }
+    .pane { max-height: 340px; }
+    .pane + .pane { border-left: none; border-top: 1px solid var(--line); }
+    .cockpit .pane:nth-child(2) { max-height: none; }
+    .topbar { grid-template-columns: 1fr; gap: 12px; }
+    .rollup { justify-self: start; }
+    .grid3 { grid-template-columns: 1fr; }
+    .field.split { grid-template-columns: 1fr; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <div class="lede">
+    <div>
+      <p class="eyebrow">PEART · pilar de execução · wireframe</p>
+      <h1>Cockpit de execução guiada</h1>
+      <p>Proposta de layout para a tela de cobertura reconstruída: a metodologia do engajamento em ordem de execução à esquerda, a técnica selecionada no centro, e o registro de execução com achado embutido à direita. Dados reais da base consolidada (99 técnicas).</p>
+    </div>
+    <button class="toggle" id="themeBtn" type="button" aria-label="Alternar tema">◐ Tema</button>
+  </div>
+
+  <div class="app">
+    <!-- command bar -->
+    <div class="topbar">
+      <div class="crumb">
+        <span class="dot-brand" aria-hidden="true"></span>
+        <div style="min-width:0">
+          <b>Acme Corp — Web App Pentest</b>
+          <div class="sub">engajamento aberto · report locale <span class="mono">pt-br</span></div>
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+        <span class="selectish">Asset <span class="mono">app.acme.com</span> <span class="chev">▾</span></span>
+        <span class="selectish">Metodologia <span class="mono">PEART Web Baseline 1.0</span> <span class="chev">▾</span></span>
+      </div>
+      <div class="rollup">
+        <div class="metric"><div class="n">34<span style="color:var(--ink-3);font-weight:500">/99</span></div><div class="l">testadas</div></div>
+        <div class="metric"><div class="n">7</div><div class="l">achados</div></div>
+        <div class="sevbar" title="1 crítico · 2 altos · 3 médios · 1 baixo" aria-label="severidade dos achados">
+          <span style="flex:1;background:var(--sev-crit)"></span>
+          <span style="flex:2;background:var(--sev-high)"></span>
+          <span style="flex:3;background:var(--sev-med)"></span>
+          <span style="flex:1;background:var(--sev-low)"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- three panes -->
+    <div class="cockpit">
+
+      <!-- LEFT: methodology navigator -->
+      <div class="pane">
+        <div class="pane-head"><h2>Metodologia · ordem de execução</h2></div>
+        <div class="nav">
+
+          <div class="step">
+            <div class="step-head">
+              <span class="pos">01</span><b>Reconnaissance and mapping</b>
+              <span class="prog"><span class="track"><span class="fill" style="width:100%"></span></span><small>5/5</small></span>
+            </div>
+            <ul class="techs">
+              <li><button class="tech" data-t="info1"><span class="sdot clean"></span><span class="code">INFO-001</span><span class="tt">Application Information Disclosure</span><span></span></button></li>
+              <li><button class="tech" data-t="info2"><span class="sdot clean"></span><span class="code">INFO-002</span><span class="tt">Passive Public-Source Discovery</span><span></span></button></li>
+              <li><button class="tech" data-t="errh"><span class="sdot na"></span><span class="code">ERRH-001</span><span class="tt">Stack Trace &amp; Error Disclosure</span><span></span></button></li>
+            </ul>
+          </div>
+
+          <div class="step">
+            <div class="step-head">
+              <span class="pos">07</span><b>Input handling</b>
+              <span class="prog"><span class="track"><span class="fill" style="width:35%"></span></span><small>8/23</small></span>
+            </div>
+            <ul class="techs">
+              <li><button class="tech" data-t="sqli" aria-current="true"><span class="sdot finding"></span><span class="code">INPV-001</span><span class="tt">SQL Injection Testing</span><span class="fbadge">1</span></button></li>
+              <li><button class="tech" data-t="xss"><span class="sdot finding"></span><span class="code">INPV-002</span><span class="tt">Cross-Site Scripting Context</span><span class="fbadge">2</span></button></li>
+              <li><button class="tech" data-t="cmd"><span class="sdot clean"></span><span class="code">INPV-003</span><span class="tt">OS Command Injection</span><span></span></button></li>
+              <li><button class="tech" data-t="ssti"><span class="sdot untested"></span><span class="code">INPV-004</span><span class="tt">Server-Side Template Injection</span><span></span></button></li>
+              <li><button class="tech" data-t="ssrf"><span class="sdot untested"></span><span class="code">SSRF-001</span><span class="tt">Server-Side Request Forgery</span><span></span></button></li>
+              <li><button class="tech" data-t="file"><span class="sdot na"></span><span class="code">FILE-001</span><span class="tt">File Upload Validation</span><span></span></button></li>
+            </ul>
+          </div>
+
+          <div class="step">
+            <div class="step-head">
+              <span class="pos">10</span><b>API specific</b>
+              <span class="prog"><span class="track"><span class="fill" style="width:9%"></span></span><small>1/11</small></span>
+            </div>
+            <ul class="techs">
+              <li><button class="tech" data-t="graphql"><span class="sdot untested"></span><span class="code">GRAPHQL-003</span><span class="tt">GraphQL Query Complexity</span><span></span></button></li>
+              <li><button class="tech" data-t="webhook"><span class="sdot untested"></span><span class="code">WEBHOOK-001</span><span class="tt">Webhook Authenticity</span><span></span></button></li>
+            </ul>
+          </div>
+
+        </div>
+      </div>
+
+      <!-- CENTER: technique detail -->
+      <div class="pane">
+        <div class="pane-head"><h2>Técnica</h2><span class="tag locale">served_locale <b class="mono" style="margin-left:4px">pt-br</b></span></div>
+        <div class="detail" id="detail">
+          <div class="det-head">
+            <span class="code">TECH-INPV-001</span>
+            <h3>SQL Injection Testing</h3>
+            <div class="tags">
+              <span class="tag">web</span><span class="tag">rest_api</span><span class="tag">graphql</span>
+            </div>
+          </div>
+          <div class="field">
+            <h4>Objetivo</h4>
+            <p>Determinar se uma entrada não confiável pode alterar a estrutura ou o comportamento de uma instrução SQL no servidor.</p>
+          </div>
+          <div class="field split">
+            <div>
+              <h4>Requisitos</h4>
+              <ul>
+                <li>Pontos de entrada que alcançam armazenamento ou funções de consulta</li>
+                <li>Proxy de interceptação ou cliente HTTP</li>
+                <li>Permissão para teste de injeção controlado</li>
+              </ul>
+            </div>
+            <div>
+              <h4>Evidência</h4>
+              <ul>
+                <li>Requisição e resposta de linha de base</li>
+                <li>Pares de requisições com diferença de comportamento controlada</li>
+                <li>Status, corpo, erro ou medições de tempo</li>
+              </ul>
+            </div>
+          </div>
+          <div class="field">
+            <h4>Procedimento</h4>
+            <ol>
+              <li>Capturar uma requisição de linha de base válida e sua resposta para a entrada selecionada.</li>
+              <li>Introduzir caracteres sensíveis à sintaxe, uma entrada por vez, observando erros ou diferenças de comportamento.</li>
+              <li>Testar condições booleanas com pares de expressões verdadeira e falsa.</li>
+              <li>Quando apropriado, testar condições baseadas em tempo com atraso mínimo.</li>
+              <li>Parar após demonstrar influência sobre a consulta sem extrair dados desnecessários.</li>
+            </ol>
+          </div>
+          <div class="field">
+            <h4>Comportamento seguro</h4>
+            <p>A entrada é tratada como dado por meio de consultas parametrizadas ou APIs seguras equivalentes, sem alterações de estrutura, erros de banco ou anomalias dependentes de condição.</p>
+          </div>
+          <div class="field split">
+            <div>
+              <h4>Cuidados</h4>
+              <p>Evitar instruções destrutivas, modificação de dados, grandes conjuntos de resultados, atrasos prolongados ou extração além da prova mínima.</p>
+            </div>
+            <div>
+              <h4>Remediação</h4>
+              <p>Usar consultas parametrizadas ou prepared statements, restringir a construção dinâmica e aplicar menor privilégio às contas de banco.</p>
+            </div>
+          </div>
+          <div class="field">
+            <h4>Mapeamentos</h4>
+            <div class="chips">
+              <span class="chip wstg"><b>WSTG-INPV-05</b> Testing for SQL Injection</span>
+              <span class="chip"><b>ASVS V1.2.4</b></span>
+              <span class="chip"><b>CWE-89</b> SQL Command Neutralization</span>
+            </div>
+          </div>
+          <div class="field refs">
+            <h4>Referências</h4>
+            <a href="#">SQL Injection Prevention Cheat Sheet — OWASP</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT: execution + findings -->
+      <div class="pane">
+        <div class="pane-head"><h2>Execução · app.acme.com</h2></div>
+        <div class="rail">
+          <div class="card">
+            <h4>Status de cobertura</h4>
+            <div class="seg" role="group" aria-label="Status de execução desta técnica neste passo">
+              <button type="button" class="untested" aria-pressed="false"><span class="sdot untested"></span>Não testado</button>
+              <button type="button" class="clean" aria-pressed="false"><span class="sdot clean"></span>Sem achado</button>
+              <button type="button" class="finding" aria-pressed="true"><span class="sdot finding"></span>Com achado</button>
+              <button type="button" class="na" aria-pressed="false"><span class="sdot na"></span>N/A</button>
+            </div>
+            <div class="reason">
+              <label>Justificativa <span class="req">obrigatória p/ N/A e Não testado</span></label>
+              <textarea placeholder="Opcional para este status…"></textarea>
+            </div>
+          </div>
+
+          <div class="card">
+            <h4>Achados desta técnica</h4>
+            <div class="fitem">
+              <span class="sevstripe" style="background:var(--sev-high)"></span>
+              <div><div class="ft">SQLi em /search (param q)</div><div class="fm mono">origin_technique · snapshot pt-br</div></div>
+              <span class="sevtag" style="color:var(--sev-high);background:color-mix(in srgb,var(--sev-high) 15%,transparent)">HIGH</span>
+            </div>
+            <button class="cta" type="button" style="margin-top:12px">＋ Criar achado a partir desta técnica</button>
+            <p class="hint">Pré-preenche classe, severidade e descrição a partir do snapshot da técnica no locale do engajamento.</p>
+          </div>
+
+          <div class="card">
+            <h4>Rollup deste passo</h4>
+            <div style="display:flex;gap:14px">
+              <div class="metric" style="text-align:left"><div class="n">8<span style="color:var(--ink-3);font-weight:500">/23</span></div><div class="l">testadas</div></div>
+              <div class="metric" style="text-align:left"><div class="n" style="color:var(--st-finding)">3</div><div class="l">c/ achado</div></div>
+              <div class="metric" style="text-align:left"><div class="n">4</div><div class="l">achados</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- reading the cockpit -->
+  <div class="read">
+    <div class="legend" aria-label="Legenda de status">
+      <span class="leg"><span class="sdot untested"></span> Não testado</span>
+      <span class="leg"><span class="sdot clean"></span> Testado, sem achado</span>
+      <span class="leg"><span class="sdot finding"></span> Testado, com achado</span>
+      <span class="leg"><span class="sdot na"></span> Não aplicável</span>
+      <span class="leg" style="margin-left:auto"><span style="width:10px;height:10px;background:var(--sev-high);border-radius:2px;display:inline-block"></span> severidade separada do status</span>
+    </div>
+
+    <h2>Como o cockpit se liga ao que já existe</h2>
+    <p class="sub">Cada painel consome um endpoint que já está no plano dos cinco commits. A ordenação de engajamento vem do store (ORDER BY position); os handlers só preservam.</p>
+    <div class="grid3">
+      <div class="note">
+        <h3><span class="k">esquerda</span> Navegador</h3>
+        <p>Metodologia vinculada ao engajamento, passos em ordem de execução, técnicas com status e badge de achados.</p>
+        <ul>
+          <li><code>GET /engagements/{id}/methodology</code></li>
+          <li><code>GET .../execution-coverage?asset_id</code></li>
+          <li>A mesma técnica pode aparecer em passos distintos; cada <code>(passo, técnica)</code> tem status próprio.</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3><span class="k">centro</span> Detalhe</h3>
+        <p>Os 7 campos traduzíveis da técnica no locale pedido, com fallback reportado em <code>served_locale</code>.</p>
+        <ul>
+          <li><code>GET /techniques/{ref}?locale</code></li>
+          <li>Spine congelada: title, applies_to, references, mappings iguais em todo locale.</li>
+          <li>Chips resolvem WSTG/ASVS pelo catálogo embarcado.</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3><span class="k">direita</span> Execução</h3>
+        <p>Status por <code>(engagement, asset, step, technique)</code> e achado embutido a partir do snapshot da técnica.</p>
+        <ul>
+          <li><code>PUT .../execution-coverage</code></li>
+          <li><code>POST .../findings/from-technique</code></li>
+          <li><code>GET .../execution-rollup?asset_id</code></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="decide">
+      <h3>Decisões que mudam o layout — quero seu voto</h3>
+      <ol>
+        <li><b>Escopo por asset.</b> <span>A cobertura é por (engajamento, asset). Proponho um seletor de asset no topo, com o cockpit inteiro escopado ao asset atual, e o rollup do topo agregando todos. Alternativa: uma coluna por asset. Prefiro a primeira pela simplicidade e por caber no MPA.</span></li>
+        <li><b>Três painéis vs. mestre-detalhe.</b> <span>Em telas estreitas, os três painéis viram acordeão empilhado. Em desktop, mantenho os três fixos. Se preferir, o detalhe da técnica pode abrir como painel deslizante sobre a lista, liberando largura.</span></li>
+        <li><b>Achado embutido: painel lateral ou página.</b> <span>Proponho o formulário de achado abrindo no lugar do detalhe (mesma URL, <code>?technique=…&amp;new_finding=1</code>), preservando o contexto do passo. Alternativa: navegar para a tela de achados existente já pré-preenchida.</span></li>
+        <li><b>Progresso.</b> <span>Barra por passo + contador global no topo. Vale expor também "% do engajamento coberto" como número único, ou é ruído?</span></li>
+      </ol>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var btn = document.getElementById('themeBtn');
+    function current() {
+      var s = document.documentElement.getAttribute('data-theme');
+      if (s) return s;
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    btn.addEventListener('click', function () {
+      var next = current() === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+    });
+
+    // technique selection demo — swaps the center detail among a few samples
+    var data = {
+      sqli: null, // current default already in DOM
+      xss: {
+        code: 'TECH-INPV-002', title: 'Cross-Site Scripting Context Testing', applies: ['web'],
+        objective: 'Determinar se uma entrada controlada pelo atacante alcança um contexto de navegador executável sem codificação de saída apropriada ao contexto.',
+        wstg: 'WSTG-INPV-01', asvs: 'ASVS V1.2.1', cwe: 'CWE-79', cwet: 'Web Page Generation Neutralization'
+      },
+      ssti: {
+        code: 'TECH-INPV-004', title: 'Server-Side Template Injection Testing', applies: ['web','rest_api','graphql'],
+        objective: 'Determinar se uma entrada controlada pelo atacante é avaliada como sintaxe de template no servidor em vez de renderizada apenas como dado.',
+        wstg: 'WSTG-INPV-18', asvs: 'ASVS V1.3.7', cwe: 'CWE-1336', cwet: 'Template Engine Neutralization'
+      },
+      ssrf: {
+        code: 'TECH-SSRF-001', title: 'Server-Side Request Forgery Testing', applies: ['web','rest_api','graphql'],
+        objective: 'Determinar se uma entrada controlada pelo atacante pode fazer o servidor iniciar requisições a destinos internos, locais, de metadados de nuvem ou arbitrários.',
+        wstg: 'WSTG-INPV-19', asvs: 'ASVS V1.3.6', cwe: 'CWE-918', cwet: 'Server-Side Request Forgery'
+      }
+    };
+    var detail = document.getElementById('detail');
+    document.querySelectorAll('.tech').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.querySelectorAll('.tech').forEach(function (x) { x.setAttribute('aria-current', 'false'); });
+        b.setAttribute('aria-current', 'true');
+        var d = data[b.getAttribute('data-t')];
+        if (!d) return; // samples without a full body keep the current detail
+        var head = detail.querySelector('.det-head');
+        head.querySelector('.code').textContent = d.code;
+        head.querySelector('h3').textContent = d.title;
+        head.querySelector('.tags').innerHTML = d.applies.map(function (a) { return '<span class="tag">' + a + '</span>'; }).join('');
+        detail.querySelector('.field p').textContent = d.objective;
+        var chips = detail.querySelector('.chips');
+        chips.innerHTML =
+          '<span class="chip wstg"><b>' + d.wstg + '</b></span>' +
+          '<span class="chip"><b>' + d.asvs + '</b></span>' +
+          '<span class="chip"><b>' + d.cwe + '</b> ' + d.cwet + '</span>';
+      });
+    });
+  })();
+</script>

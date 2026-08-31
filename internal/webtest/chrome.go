@@ -277,3 +277,25 @@ func CloseEvidenceDrawer() chromedp.Action {
 		)
 	})
 }
+
+// PickSeverity chooses a severity on the pill control the finding rail carries since task
+// EDITOR-RAIL-UNIFY. The pills replaced a <select> in the visible layer only: a hidden input under
+// the same name still carries the value into the form, which is why nothing about submitting changed.
+//
+// scope narrows it to one surface (the creation form and the editor can both be on screen at once,
+// inside the same drawer); pass "" for whichever one is alone on the page.
+func PickSeverity(scope, severity string) chromedp.Action {
+	selector := strings.TrimSpace(scope + ` .peart-sevpick-btn[data-severity="` + severity + `"]`)
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		return chromedp.Run(ctx,
+			chromedp.WaitVisible(selector, chromedp.ByQuery),
+			chromedp.Click(selector, chromedp.ByQuery),
+			// The hidden input is what the form submits, so waiting on it is waiting for the pick to
+			// have actually landed rather than for a class to have been painted.
+			chromedp.Poll(fmt.Sprintf(
+				`document.querySelector(%q)?.value === %q`,
+				strings.TrimSpace(scope+` .peart-sevpick input[name="severity"]`), severity,
+			), nil),
+		)
+	})
+}

@@ -1,0 +1,418 @@
+<title>Matriz ou Cockpit</title>
+<style>
+  /* ---- PEART real tokens (web/tokens.css) ---- */
+  :root {
+    color-scheme: light;
+    --color-brand: #1d4ed8;
+    --color-brand-text: #1d4ed8;
+    --color-chrome: #0f172a;
+    --color-text-on-chrome: #ffffff;
+    --color-bg: #ffffff;
+    --color-surface: #f8fafc;
+    --color-surface-raised: #ffffff;
+    --color-border: #e2e8f0;
+    --color-text: #0f172a;
+    --color-text-muted: #64748b;
+    --color-hover: #f1f5f9;
+    --color-active: #e2e8f0;
+    --color-selected: #dbeafe;
+    --color-info-bg: #eff6ff;
+    --color-focus-ring: #2563eb;
+    --sev-crit: #7f1d1d;
+    --sev-high: #b91c1c;
+    --sev-med: #b45309;
+    --sev-low: #15803d;
+    --sev-info: #475569;
+    --shadow-sm: 0 1px 2px rgb(15 23 42 / .06);
+    --shadow-md: 0 4px 12px rgb(15 23 42 / .10);
+    --shadow-lg: 0 12px 32px rgb(15 23 42 / .16);
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Consolas, Menlo, monospace;
+    --radius: .375rem;
+    --radius-pill: 9999px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --color-brand: #2563eb; --color-brand-text: #60a5fa; --color-chrome: #1e293b;
+      --color-bg: #0f172a; --color-surface: #1e293b; --color-surface-raised: #273449; --color-border: #334155;
+      --color-text: #e2e8f0; --color-text-muted: #94a3b8; --color-hover: #334155; --color-active: #475569;
+      --color-selected: #1e3a8a; --color-info-bg: #172554; --color-focus-ring: #60a5fa;
+      --shadow-sm: 0 1px 2px rgb(0 0 0 / .4); --shadow-md: 0 4px 12px rgb(0 0 0 / .5); --shadow-lg: 0 12px 32px rgb(0 0 0 / .55);
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --color-brand: #2563eb; --color-brand-text: #60a5fa; --color-chrome: #1e293b;
+    --color-bg: #0f172a; --color-surface: #1e293b; --color-surface-raised: #273449; --color-border: #334155;
+    --color-text: #e2e8f0; --color-text-muted: #94a3b8; --color-hover: #334155; --color-active: #475569;
+    --color-selected: #1e3a8a; --color-info-bg: #172554; --color-focus-ring: #60a5fa;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / .4); --shadow-md: 0 4px 12px rgb(0 0 0 / .5); --shadow-lg: 0 12px 32px rgb(0 0 0 / .55);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--color-bg); color: var(--color-text); font-family: var(--font-sans); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  .mono { font-family: var(--font-mono); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 20px 64px; }
+
+  .lede { margin-bottom: 18px; }
+  .eyebrow { font-family: var(--font-mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--color-brand-text); margin: 0 0 6px; }
+  .lede h1 { font-size: 22px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 4px; }
+  .lede p { margin: 0; color: var(--color-text-muted); max-width: 66ch; font-size: 14px; }
+
+  .switch { display: flex; align-items: center; gap: 10px; margin: 18px 0 14px; flex-wrap: wrap; }
+  .tabs { display: inline-flex; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-pill); padding: 3px; }
+  .tabs button { border: none; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--color-text-muted); padding: 7px 16px; border-radius: var(--radius-pill); cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--color-brand); color: var(--color-text-on-chrome); }
+  .tabs button:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
+  .switch .spacer { flex: 1; }
+  .themebtn { border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text-muted); border-radius: var(--radius-pill); padding: 7px 13px; font: inherit; font-size: 13px; cursor: pointer; }
+  .themebtn:hover { border-color: var(--color-brand); color: var(--color-brand-text); }
+  .verdict { font-size: 13px; color: var(--color-text-muted); }
+  .verdict b { color: var(--color-text); }
+
+  /* ---- app frame (shared) ---- */
+  .app { background: var(--color-surface-raised); border: 1px solid var(--color-border); border-radius: 12px; box-shadow: var(--shadow-md); overflow: hidden; }
+  .chrome { display: flex; align-items: center; gap: 12px; background: var(--color-chrome); color: var(--color-text-on-chrome); padding: 10px 16px; }
+  .chrome .mark { width: 20px; height: 20px; border-radius: 5px; background: linear-gradient(135deg, #3b82f6, #1d4ed8); flex: none; }
+  .chrome .wm { font-weight: 700; letter-spacing: .02em; font-size: 14px; }
+  .chrome .pg { color: #cbd5e1; font-size: 13px; }
+  .chrome .right { margin-left: auto; display: flex; gap: 14px; align-items: center; color: #cbd5e1; font-size: 12.5px; }
+
+  .view { display: none; }
+  .view.on { display: block; }
+
+  /* ================= CURRENT: coverage matrix ================= */
+  .matrix { padding: 16px 18px 24px; }
+  .mbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--color-border); background: var(--color-surface); border-radius: var(--radius); padding: 6px 10px; font-size: 12.5px; color: var(--color-text-muted); }
+  .pill b { color: var(--color-text); }
+  .counts { margin-left: auto; display: flex; gap: 12px; font-size: 12.5px; color: var(--color-text-muted); }
+  .counts b { color: var(--color-text); font-variant-numeric: tabular-nums; }
+  .fwtitle { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--color-text-muted); margin: 18px 0 6px; font-weight: 700; }
+  .cat { border: 1px solid var(--color-border); border-radius: var(--radius); margin-bottom: 10px; overflow: hidden; }
+  .cathead { display: flex; align-items: center; gap: 10px; background: var(--color-surface); padding: 8px 12px; border-bottom: 1px solid var(--color-border); }
+  .cathead b { font-size: 13px; }
+  .cathead .bulk { margin-left: auto; display: flex; gap: 6px; align-items: center; font-size: 11.5px; color: var(--color-text-muted); }
+  .cathead select, .row select { font: inherit; font-size: 12.5px; border: 1px solid var(--color-border); border-radius: 6px; padding: 4px 8px; background: var(--color-surface-raised); color: var(--color-text); }
+  .row { display: grid; grid-template-columns: 118px 1fr 168px 1fr; gap: 12px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--color-border); }
+  .row:first-of-type { border-top: none; }
+  .row .code { font-family: var(--font-mono); font-size: 12px; color: var(--color-text-muted); }
+  .row .name { font-size: 13px; }
+  .row input[type=text] { font: inherit; font-size: 12.5px; border: 1px solid var(--color-border); border-radius: 6px; padding: 5px 8px; background: var(--color-surface-raised); color: var(--color-text); width: 100%; }
+  .row input::placeholder { color: var(--color-text-muted); }
+  .flag { margin-top: 14px; font-size: 12.5px; color: var(--color-text-muted); border-left: 3px solid var(--sev-med); background: var(--color-info-bg); padding: 8px 12px; border-radius: 0 var(--radius) var(--radius) 0; }
+
+  /* ================= COCKPIT ================= */
+  .topbar { display: grid; grid-template-columns: 1.1fr 1fr auto; gap: 16px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--color-border); background: var(--color-surface); }
+  .crumb { display: flex; flex-direction: column; min-width: 0; }
+  .crumb b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crumb .s { font-size: 11px; color: var(--color-text-muted); }
+  .sel { display: inline-flex; gap: 7px; align-items: center; border: 1px solid var(--color-border); background: var(--color-surface-raised); border-radius: 7px; padding: 5px 9px; font-size: 12px; color: var(--color-text-muted); }
+  .sel .mono { color: var(--color-text); font-size: 11.5px; }
+  .rollup { justify-self: end; display: flex; gap: 12px; align-items: center; }
+  .metric { text-align: right; } .metric .n { font-weight: 700; font-variant-numeric: tabular-nums; } .metric .l { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--color-text-muted); }
+  .sevbar { display: flex; height: 20px; min-width: 120px; border: 1px solid var(--color-border); border-radius: 5px; overflow: hidden; }
+
+  .cockpit { display: grid; grid-template-columns: 276px minmax(0,1fr) 316px; height: 560px; }
+  .pane { min-height: 0; overflow: auto; } .pane + .pane { border-left: 1px solid var(--color-border); }
+  .ph { position: sticky; top: 0; background: var(--color-surface-raised); border-bottom: 1px solid var(--color-border); padding: 9px 13px; z-index: 2; }
+  .ph h2 { margin: 0; font-size: 10.5px; letter-spacing: .09em; text-transform: uppercase; color: var(--color-text-muted); font-weight: 700; }
+
+  .step { border-bottom: 1px solid var(--color-border); }
+  .sh { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; padding: 8px 12px; }
+  .pos { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--color-text-muted); background: var(--color-active); border-radius: 5px; padding: 2px 6px; }
+  .sh b { font-size: 12px; }
+  .trk { width: 40px; height: 5px; border-radius: 3px; background: var(--color-active); overflow: hidden; } .trk i { display: block; height: 100%; background: var(--color-brand); }
+  .techs { list-style: none; margin: 0; padding: 2px 0 6px; }
+  .tech { display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px; align-items: center; width: 100%; text-align: left; border: none; background: none; font: inherit; color: inherit; padding: 6px 12px 6px 14px; border-left: 2px solid transparent; cursor: pointer; }
+  .tech:hover { background: var(--color-hover); }
+  .tech[aria-current="true"] { background: var(--color-selected); border-left-color: var(--color-brand); }
+  .tech .c { font-family: var(--font-mono); font-size: 11px; color: var(--color-text-muted); }
+  .tech .t { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tech[aria-current="true"] .t { color: var(--color-brand-text); font-weight: 600; }
+  .sdot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+  .sdot.u { border: 1.5px solid var(--color-text-muted); } .sdot.c { background: var(--sev-low); } .sdot.f { background: var(--sev-med); } .sdot.n { border: 1.5px dashed var(--color-text-muted); }
+  .fb { font-family: var(--font-mono); font-size: 10px; font-weight: 700; color: var(--sev-med); background: color-mix(in srgb, var(--sev-med) 15%, transparent); border-radius: 5px; padding: 1px 5px; }
+
+  .dhead { padding: 15px 18px 12px; border-bottom: 1px solid var(--color-border); }
+  .dhead .c { font-family: var(--font-mono); font-size: 12px; color: var(--color-brand-text); font-weight: 600; }
+  .dhead h3 { margin: 4px 0 8px; font-size: 18px; font-weight: 700; }
+  .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tag { font-size: 11px; border: 1px solid var(--color-border); border-radius: var(--radius-pill); padding: 2px 9px; color: var(--color-text-muted); }
+  .field { padding: 13px 18px 0; }
+  .field h4 { margin: 0 0 5px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-muted); font-weight: 700; }
+  .field p, .field ol { margin: 0; font-size: 13px; max-width: 66ch; } .field ol { padding-left: 18px; } .field li { margin: 3px 0; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-family: var(--font-mono); font-size: 11px; border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 6px; padding: 3px 8px; color: var(--color-text-muted); }
+  .chip b { color: var(--color-text); } .chip.w b { color: var(--color-brand-text); }
+
+  .rail { padding: 13px; display: flex; flex-direction: column; gap: 14px; }
+  .card { border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); padding: 12px; }
+  .card h4 { margin: 0 0 9px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--color-text-muted); font-weight: 700; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .seg button { display: flex; align-items: center; gap: 7px; text-align: left; font: inherit; font-size: 12px; cursor: pointer; border: 1px solid var(--color-border); background: var(--color-surface-raised); color: var(--color-text-muted); border-radius: 7px; padding: 7px 9px; }
+  .seg button.f[aria-pressed="true"] { color: var(--sev-med); border-color: var(--sev-med); background: color-mix(in srgb, var(--sev-med) 12%, var(--color-surface-raised)); }
+  .reason { margin-top: 10px; } .reason label { font-size: 11px; color: var(--color-text-muted); }
+  .reason textarea { width: 100%; margin-top: 5px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface-raised); color: var(--color-text); font: inherit; font-size: 12.5px; padding: 7px 9px; min-height: 40px; resize: vertical; }
+  .fitem { display: grid; grid-template-columns: 4px 1fr auto; gap: 9px; align-items: center; }
+  .stripe { align-self: stretch; border-radius: 3px; min-height: 26px; }
+  .fitem .ft { font-size: 12.5px; font-weight: 500; } .fitem .fm { font-size: 11px; color: var(--color-text-muted); }
+  .sevtag { font-family: var(--font-mono); font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 5px; }
+  .cta { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 12px; background: var(--color-brand); color: var(--color-text-on-chrome); border: none; border-radius: 8px; padding: 10px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .cta:hover { filter: brightness(1.08); }
+  .hint { font-size: 11px; color: var(--color-text-muted); margin: 8px 2px 0; }
+
+  /* ---- compare table ---- */
+  .compare { margin-top: 34px; }
+  .compare h2 { font-size: 16px; margin: 0 0 12px; }
+  .ctable { width: 100%; border-collapse: collapse; font-size: 13px; border: 1px solid var(--color-border); border-radius: var(--radius); overflow: hidden; }
+  .ctable th, .ctable td { text-align: left; padding: 10px 13px; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+  .ctable thead th { background: var(--color-surface); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-muted); }
+  .ctable td:first-child { color: var(--color-text-muted); width: 22%; font-weight: 600; }
+  .ctable .now { color: var(--color-text); }
+  .ctable .next { color: var(--color-text); }
+  .ctable tr:last-child td { border-bottom: none; }
+  .tick { color: var(--sev-low); font-weight: 700; }
+
+  .decide { margin-top: 22px; border: 1px solid var(--color-border); border-left: 3px solid var(--color-brand); border-radius: var(--radius); background: var(--color-surface-raised); padding: 15px 17px; }
+  .decide h3 { margin: 0 0 8px; font-size: 13.5px; }
+  .decide p { margin: 0; font-size: 13px; color: var(--color-text-muted); max-width: 74ch; }
+  .decide p b { color: var(--color-text); }
+
+  @media (max-width: 1040px) {
+    .cockpit { grid-template-columns: 1fr; height: auto; } .pane { max-height: 320px; } .pane + .pane { border-left: none; border-top: 1px solid var(--color-border); }
+    .cockpit .pane:nth-child(2) { max-height: none; }
+    .topbar { grid-template-columns: 1fr; } .rollup { justify-self: start; }
+    .row { grid-template-columns: 96px 1fr; } .row .rstatus, .row .rreason { grid-column: 1 / -1; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <div class="lede">
+    <p class="eyebrow">PEART · cobertura · A/B</p>
+    <h1>Matriz ou Cockpit</h1>
+    <p>A tela de cobertura de hoje ao lado da proposta, ambas nas cores e na tipografia reais do PEART. Alterne com o toggle. A matriz atual é reprodução fiel do comportamento do <span class="mono">peart-coverage-matrix</span> (agrupada por framework e categoria, ordenada por código, alfabética).</p>
+  </div>
+
+  <div class="switch">
+    <div class="tabs" role="tablist" aria-label="Escolher visão">
+      <button role="tab" id="tab-now" aria-selected="true" aria-controls="v-now">Atual · matriz</button>
+      <button role="tab" id="tab-next" aria-selected="false" aria-controls="v-next">Proposta · cockpit</button>
+    </div>
+    <span class="verdict" id="verdict"><b>Atual:</b> checklist de framework, plano, alfabético.</span>
+    <span class="spacer"></span>
+    <button class="themebtn" id="themeBtn" type="button">◐ Tema</button>
+  </div>
+
+  <!-- ===================== CURRENT ===================== -->
+  <section class="view on" id="v-now" role="tabpanel" aria-labelledby="tab-now">
+    <div class="app">
+      <div class="chrome">
+        <span class="mark" aria-hidden="true"></span><span class="wm">PEART</span><span class="pg">· Cobertura</span>
+        <span class="right"><span>Acme Corp — Web App Pentest</span></span>
+      </div>
+      <div class="matrix">
+        <div class="mbar">
+          <span class="pill">Asset <b class="mono">app.acme.com</b> ▾</span>
+          <span class="pill">Framework <b>Todos</b> ▾</span>
+          <span class="pill">Status <b>Todos</b> ▾</span>
+          <span class="counts"><span><b>34</b> testados</span><span><b>65</b> não testados</span><span><b>7</b> com achado</span></span>
+        </div>
+
+        <div class="fwtitle">OWASP WSTG 4.2</div>
+
+        <div class="cat">
+          <div class="cathead"><b>Authentication Testing</b><span class="bulk">aplicar em massa <select><option>—</option><option>Não testado</option><option>Sem achado</option><option>Com achado</option><option>N/A</option></select></span></div>
+          <div class="row"><span class="code">WSTG-ATHN-01</span><span class="name">Credentials Transported over Encrypted Channel</span><span class="rstatus"><select><option>Sem achado</option><option>Não testado</option><option>Com achado</option><option>N/A</option></select></span><span class="rreason"><input type="text" placeholder="Justificativa…"></span></div>
+          <div class="row"><span class="code">WSTG-ATHN-02</span><span class="name">Default Credentials</span><span class="rstatus"><select><option>Não testado</option><option>Sem achado</option><option>Com achado</option><option>N/A</option></select></span><span class="rreason"><input type="text" placeholder="Justificativa…"></span></div>
+          <div class="row"><span class="code">WSTG-ATHN-03</span><span class="name">Weak Lock Out Mechanism</span><span class="rstatus"><select><option>Não testado</option><option>Sem achado</option><option>Com achado</option><option>N/A</option></select></span><span class="rreason"><input type="text" placeholder="Justificativa…"></span></div>
+        </div>
+
+        <div class="cat">
+          <div class="cathead"><b>Configuration and Deployment Management Testing</b><span class="bulk">aplicar em massa <select><option>—</option><option>Não testado</option><option>Sem achado</option><option>Com achado</option><option>N/A</option></select></span></div>
+          <div class="row"><span class="code">WSTG-CONF-01</span><span class="name">Network Infrastructure Configuration</span><span class="rstatus"><select><option>N/A</option><option>Não testado</option><option>Sem achado</option><option>Com achado</option></select></span><span class="rreason"><input type="text" value="Fora de escopo (infra gerenciada)"></span></div>
+          <div class="row"><span class="code">WSTG-CONF-07</span><span class="name">HTTP Strict Transport Security</span><span class="rstatus"><select><option>Sem achado</option><option>Não testado</option><option>Com achado</option><option>N/A</option></select></span><span class="rreason"><input type="text" placeholder="Justificativa…"></span></div>
+        </div>
+
+        <div class="cat">
+          <div class="cathead"><b>Information Gathering</b><span class="bulk">aplicar em massa <select><option>—</option><option>Não testado</option><option>Sem achado</option><option>Com achado</option><option>N/A</option></select></span></div>
+          <div class="row"><span class="code">WSTG-INFO-02</span><span class="name">Fingerprint Web Server</span><span class="rstatus"><select><option>Sem achado</option><option>Não testado</option><option>Com achado</option><option>N/A</option></select></span><span class="rreason"><input type="text" placeholder="Justificativa…"></span></div>
+          <div class="row"><span class="code">WSTG-INFO-05</span><span class="name">Review Web Page Content for Information Leakage</span><span class="rstatus"><select><option>Não testado</option><option>Sem achado</option><option>Com achado</option><option>N/A</option></select></span><span class="rreason"><input type="text" placeholder="Justificativa…"></span></div>
+        </div>
+
+        <div class="cat">
+          <div class="cathead"><b>Input Validation Testing</b><span class="bulk">aplicar em massa <select><option>—</option><option>Não testado</option><option>Sem achado</option><option>Com achado</option><option>N/A</option></select></span></div>
+          <div class="row"><span class="code">WSTG-INPV-01</span><span class="name">Reflected Cross Site Scripting</span><span class="rstatus"><select><option>Com achado</option><option>Não testado</option><option>Sem achado</option><option>N/A</option></select></span><span class="rreason"><input type="text" placeholder="Justificativa…"></span></div>
+          <div class="row"><span class="code">WSTG-INPV-05</span><span class="name">Testing for SQL Injection</span><span class="rstatus"><select><option>Com achado</option><option>Não testado</option><option>Sem achado</option><option>N/A</option></select></span><span class="rreason"><input type="text" placeholder="Justificativa…"></span></div>
+        </div>
+
+        <div class="flag">A ordem é alfabética por categoria e por código do teste, não a ordem em que o pentest acontece. Não há procedimento, nem detalhe da técnica, nem criação de achado a partir daqui: cada linha é código, status e justificativa.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== COCKPIT ===================== -->
+  <section class="view" id="v-next" role="tabpanel" aria-labelledby="tab-next">
+    <div class="app">
+      <div class="chrome">
+        <span class="mark" aria-hidden="true"></span><span class="wm">PEART</span><span class="pg">· Cockpit de execução</span>
+      </div>
+      <div class="topbar">
+        <div class="crumb"><b>Acme Corp — Web App Pentest</b><span class="s">report locale <span class="mono">pt-br</span></span></div>
+        <div style="display:flex;gap:9px;flex-wrap:wrap">
+          <span class="sel">Asset <span class="mono">app.acme.com</span> ▾</span>
+          <span class="sel">Metodologia <span class="mono">Web Baseline 1.0</span> ▾</span>
+        </div>
+        <div class="rollup">
+          <div class="metric"><div class="n">34<span style="color:var(--color-text-muted);font-weight:500">/99</span></div><div class="l">testadas</div></div>
+          <div class="sevbar" title="1 crítico · 2 altos · 3 médios · 1 baixo">
+            <span style="flex:1;background:var(--sev-crit)"></span><span style="flex:2;background:var(--sev-high)"></span><span style="flex:3;background:var(--sev-med)"></span><span style="flex:1;background:var(--sev-low)"></span>
+          </div>
+        </div>
+      </div>
+      <div class="cockpit">
+        <!-- nav -->
+        <div class="pane">
+          <div class="ph"><h2>Metodologia · ordem de execução</h2></div>
+          <div class="step">
+            <div class="sh"><span class="pos">01</span><b>Reconnaissance and mapping</b><span class="trk"><i style="width:100%"></i></span></div>
+            <ul class="techs">
+              <li><button class="tech" data-t="info"><span class="sdot c"></span><span class="c">INFO-001</span><span class="t">Application Information Disclosure</span><span></span></button></li>
+              <li><button class="tech" data-t="errh"><span class="sdot n"></span><span class="c">ERRH-001</span><span class="t">Stack Trace &amp; Error Disclosure</span><span></span></button></li>
+            </ul>
+          </div>
+          <div class="step">
+            <div class="sh"><span class="pos">07</span><b>Input handling</b><span class="trk"><i style="width:35%"></i></span></div>
+            <ul class="techs">
+              <li><button class="tech" data-t="sqli" aria-current="true"><span class="sdot f"></span><span class="c">INPV-001</span><span class="t">SQL Injection Testing</span><span class="fb">1</span></button></li>
+              <li><button class="tech" data-t="xss"><span class="sdot f"></span><span class="c">INPV-002</span><span class="t">Cross-Site Scripting Context</span><span class="fb">2</span></button></li>
+              <li><button class="tech" data-t="ssti"><span class="sdot u"></span><span class="c">INPV-004</span><span class="t">Server-Side Template Injection</span><span></span></button></li>
+              <li><button class="tech" data-t="ssrf"><span class="sdot u"></span><span class="c">SSRF-001</span><span class="t">Server-Side Request Forgery</span><span></span></button></li>
+            </ul>
+          </div>
+          <div class="step">
+            <div class="sh"><span class="pos">10</span><b>API specific</b><span class="trk"><i style="width:9%"></i></span></div>
+            <ul class="techs">
+              <li><button class="tech" data-t="gql"><span class="sdot u"></span><span class="c">GRAPHQL-003</span><span class="t">GraphQL Query Complexity</span><span></span></button></li>
+            </ul>
+          </div>
+        </div>
+        <!-- detail -->
+        <div class="pane">
+          <div class="ph"><h2>Técnica</h2></div>
+          <div id="detail">
+            <div class="dhead">
+              <span class="c">TECH-INPV-001</span><h3>SQL Injection Testing</h3>
+              <div class="tags"><span class="tag">web</span><span class="tag">rest_api</span><span class="tag">graphql</span></div>
+            </div>
+            <div class="field"><h4>Objetivo</h4><p>Determinar se uma entrada não confiável pode alterar a estrutura ou o comportamento de uma instrução SQL no servidor.</p></div>
+            <div class="field"><h4>Procedimento</h4><ol>
+              <li>Capturar uma requisição de linha de base válida e sua resposta.</li>
+              <li>Introduzir caracteres sensíveis à sintaxe, uma entrada por vez.</li>
+              <li>Testar condições booleanas com pares verdadeira e falsa.</li>
+              <li>Parar após demonstrar influência sobre a consulta sem extrair dados.</li>
+            </ol></div>
+            <div class="field"><h4>Mapeamentos</h4><div class="chips">
+              <span class="chip w"><b>WSTG-INPV-05</b> Testing for SQL Injection</span>
+              <span class="chip"><b>ASVS V1.2.4</b></span>
+              <span class="chip"><b>CWE-89</b></span>
+            </div></div>
+          </div>
+        </div>
+        <!-- rail -->
+        <div class="pane">
+          <div class="ph"><h2>Execução · app.acme.com</h2></div>
+          <div class="rail">
+            <div class="card">
+              <h4>Status de cobertura</h4>
+              <div class="seg" role="group">
+                <button type="button" aria-pressed="false"><span class="sdot u"></span>Não testado</button>
+                <button type="button" aria-pressed="false"><span class="sdot c"></span>Sem achado</button>
+                <button type="button" class="f" aria-pressed="true"><span class="sdot f"></span>Com achado</button>
+                <button type="button" aria-pressed="false"><span class="sdot n"></span>N/A</button>
+              </div>
+              <div class="reason"><label>Justificativa (obrigatória p/ N/A e Não testado)</label><textarea placeholder="Opcional para este status…"></textarea></div>
+            </div>
+            <div class="card">
+              <h4>Achados desta técnica</h4>
+              <div class="fitem"><span class="stripe" style="background:var(--sev-high)"></span><div><div class="ft">SQLi em /search (param q)</div><div class="fm mono">origin_technique · snapshot pt-br</div></div><span class="sevtag" style="color:var(--sev-high);background:color-mix(in srgb,var(--sev-high) 14%,transparent)">HIGH</span></div>
+              <button class="cta" type="button">＋ Criar achado a partir desta técnica</button>
+              <p class="hint">Pré-preenche classe, severidade e descrição pelo snapshot da técnica no locale do engajamento.</p>
+            </div>
+            <div class="card">
+              <h4>Rollup do passo</h4>
+              <div style="display:flex;gap:16px">
+                <div class="metric" style="text-align:left"><div class="n">8<span style="color:var(--color-text-muted);font-weight:500">/23</span></div><div class="l">testadas</div></div>
+                <div class="metric" style="text-align:left"><div class="n" style="color:var(--sev-med)">3</div><div class="l">c/ achado</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== COMPARE ===================== -->
+  <div class="compare">
+    <h2>O que muda, linha a linha</h2>
+    <table class="ctable">
+      <thead><tr><th>Dimensão</th><th>Atual · matriz de cobertura</th><th>Proposta · cockpit</th></tr></thead>
+      <tbody>
+        <tr><td>Organização</td><td class="now">Framework → categoria → test case</td><td class="next">Engajamento → metodologia → passo → técnica</td></tr>
+        <tr><td>Ordem</td><td class="now">Alfabética (código do teste)</td><td class="next"><span class="tick">✓</span> Ordem de execução (posição do passo)</td></tr>
+        <tr><td>O que a linha mostra</td><td class="now">Código, dropdown de status, justificativa</td><td class="next">Técnica com os 7 campos: objetivo, procedimento, remediação, mapeamentos</td></tr>
+        <tr><td>Guia de teste</td><td class="now">Nenhum; o testador já precisa saber o que fazer</td><td class="next"><span class="tick">✓</span> Procedimento e cuidados na própria tela</td></tr>
+        <tr><td>Achado</td><td class="now">Feito em outra tela, do zero</td><td class="next"><span class="tick">✓</span> Embutido, pré-preenchido pelo snapshot da técnica</td></tr>
+        <tr><td>Progresso</td><td class="now">Contagem por status</td><td class="next">Rollup por passo e por técnica, com severidade</td></tr>
+        <tr><td>Plano de dados</td><td class="now">Checklist (framework/test_case)</td><td class="next">Execução (methodology/technique), passos independentes</td></tr>
+      </tbody>
+    </table>
+
+    <div class="decide">
+      <h3>A pergunta de produto por trás do A/B</h3>
+      <p>Os dois não são a mesma tela reordenada: a matriz atual é o <b>plano de checklist</b> (cobri cada teste do framework?) e o cockpit é o <b>plano de execução</b> (o que faço, em que ordem, o que achei). A decisão real é se o cockpit <b>substitui</b> a matriz ou se os dois <b>coexistem</b>, a matriz sobrevivendo como visão de completude de framework para o relatório. Minha recomendação, alinhada ao KISS do PEART: o cockpit vira a tela primária de trabalho, e a cobertura de framework passa a ser derivada, exibida como um resumo no relatório, não como uma segunda tela de operação.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var tn = document.getElementById('tab-now'), tx = document.getElementById('tab-next');
+    var vn = document.getElementById('v-now'), vx = document.getElementById('v-next');
+    var verdict = document.getElementById('verdict');
+    function pick(next) {
+      tn.setAttribute('aria-selected', String(!next)); tx.setAttribute('aria-selected', String(next));
+      vn.classList.toggle('on', !next); vx.classList.toggle('on', next);
+      verdict.innerHTML = next
+        ? '<b>Cockpit:</b> execução guiada, ordem de engajamento, achado embutido.'
+        : '<b>Atual:</b> checklist de framework, plano, alfabético.';
+    }
+    tn.addEventListener('click', function () { pick(false); });
+    tx.addEventListener('click', function () { pick(true); });
+
+    var btn = document.getElementById('themeBtn');
+    function cur() { var s = document.documentElement.getAttribute('data-theme'); return s || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+    btn.addEventListener('click', function () { document.documentElement.setAttribute('data-theme', cur() === 'dark' ? 'light' : 'dark'); });
+
+    var data = {
+      xss: { code: 'TECH-INPV-002', title: 'Cross-Site Scripting Context Testing', applies: ['web'], obj: 'Determinar se uma entrada controlada pelo atacante alcança um contexto de navegador executável sem codificação de saída apropriada ao contexto.', w: 'WSTG-INPV-01', a: 'ASVS V1.2.1', c: 'CWE-79' },
+      ssti: { code: 'TECH-INPV-004', title: 'Server-Side Template Injection Testing', applies: ['web','rest_api','graphql'], obj: 'Determinar se uma entrada controlada pelo atacante é avaliada como sintaxe de template no servidor em vez de renderizada apenas como dado.', w: 'WSTG-INPV-18', a: 'ASVS V1.3.7', c: 'CWE-1336' },
+      ssrf: { code: 'TECH-SSRF-001', title: 'Server-Side Request Forgery Testing', applies: ['web','rest_api','graphql'], obj: 'Determinar se uma entrada controlada pelo atacante pode fazer o servidor iniciar requisições a destinos internos, locais ou de metadados de nuvem.', w: 'WSTG-INPV-19', a: 'ASVS V1.3.6', c: 'CWE-918' },
+      info: { code: 'TECH-INFO-001', title: 'Application Information Disclosure Testing', applies: ['web','rest_api','graphql'], obj: 'Determinar se respostas, erros ou endpoints operacionais divulgam segredos ou informação interna que ajudem materialmente um atacante.', w: 'WSTG-INFO-05', a: 'ASVS V13.4.2', c: 'CWE-200' }
+    };
+    var detail = document.getElementById('detail');
+    document.querySelectorAll('.tech').forEach(function (b) {
+      b.addEventListener('click', function () {
+        document.querySelectorAll('.tech').forEach(function (x) { x.setAttribute('aria-current', 'false'); });
+        b.setAttribute('aria-current', 'true');
+        var d = data[b.getAttribute('data-t')]; if (!d) return;
+        detail.querySelector('.dhead .c').textContent = d.code;
+        detail.querySelector('.dhead h3').textContent = d.title;
+        detail.querySelector('.tags').innerHTML = d.applies.map(function (a) { return '<span class="tag">' + a + '</span>'; }).join('');
+        detail.querySelector('.field p').textContent = d.obj;
+        detail.querySelector('.chips').innerHTML = '<span class="chip w"><b>' + d.w + '</b></span><span class="chip"><b>' + d.a + '</b></span><span class="chip"><b>' + d.c + '</b></span>';
+      });
+    });
+  })();
+</script>

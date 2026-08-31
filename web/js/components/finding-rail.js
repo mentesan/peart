@@ -1,0 +1,264 @@
+// @ts-check
+import { html, nothing } from "lit";
+import { classLabels, publicationLabels, severityLabels, verificationLabels } from "../labels.js";
+import { t } from "../i18n.js";
+
+/**
+ * The finding rail: one implementation of the panel beside a finding's prose -- its severity, its
+ * disposition, the live mappings of the techniques it covers, and its evidence.
+ *
+ * Why a module of render functions rather than an element or a method on either component: creation
+ * and editing hold genuinely different state (the creation form has no finding id until it submits,
+ * and carries a new-asset sub-form and a library picker; the editor holds a _form over a finding that
+ * already exists), so neither can host the other. What they can share is the markup. Each function
+ * here takes a small view model and the callbacks that act on it, and knows nothing about either
+ * component.
+ *
+ * This exists because the two surfaces had drifted for the third time -- fields, then the rail. The
+ * creation screen was still showing an older rail with no mappings card, no evidence card and a
+ * disposition missing half its rows, because that markup was mirrored by hand. Mirrored markup drifts;
+ * a shared function cannot.
+ *
+ * Nothing here holds state or calls an endpoint. Every value arrives as a parameter and every action
+ * leaves through a callback, so both hosts keep the handlers, the validation and the lifecycle they
+ * already had.
+ */
+
+/** @typedef {"critical"|"high"|"medium"|"low"|"info"} Severity */
+
+/**
+ * The severity picker as pills rather than a select (mockups/peart-finding-editor.html).
+ *
+ * The active pill is filled with its own severity colour through a class per severity, never an
+ * inline style: this product's CSP forbids the style attribute outright, so a colour computed into
+ * markup would render in a test and be dropped in a real browser.
+ *
+ * A hidden input carries the value under the name the form and the tests already use, so what is
+ * submitted, and what a selector like `[name="severity"]` finds, is unchanged by the control above it
+ * becoming a set of buttons.
+ *
+ * @param {string} current
+ * @param {(value: string) => void} onPick
+ * @param {{name?: string, disabled?: boolean}} [config]
+ */
+export function renderSeverityPills(current, onPick, config = {}) {
+  const { name = "severity", disabled = false } = config;
+  const labels = severityLabels();
+  return html`
+    <div class="peart-sevpick" role="radiogroup" aria-label=${t("field.severity")}>
+      ${Object.entries(labels).map(
+        ([value, label]) => html`
+          <button
+            type="button"
+            role="radio"
+            aria-checked=${current === value ? "true" : "false"}
+            data-severity=${value}
+            ?disabled=${disabled}
+            class="peart-sevpick-btn peart-sevpick-btn--${value} ${current === value ? "is-on" : ""}"
+            @click=${() => onPick(value)}
+          >
+            ${label}
+          </button>
+        `,
+      )}
+      <input type="hidden" name=${name} .value=${current} />
+    </div>
+  `;
+}
+
+/**
+ * The severity card: the pills, and for a vulnerability the CVSS score and vector.
+ *
+ * The score is the control that opens the CVSS dialog, shown large and monospaced in the severity's
+ * own colour -- one value in one place, rather than a readout beside the button that edits it. The
+ * dialog itself stays with whichever component owns it: this only renders the summary.
+ *
+ * @param {{severity: string, cvssScore: number|string|null|undefined, cvssVector: string|null|undefined,
+ *   isVulnerability: boolean}} model
+ * @param {{onSeverity: (value: string) => void, onOpenCvss: () => void, severityName?: string}} actions
+ */
+export function renderSeverityCard(model, actions) {
+  const scoreDisplay = model.cvssScore !== "" && model.cvssScore != null ? String(model.cvssScore) : "—";
+  return html`
+    <section class="peart-card peart-finding-rail-card">
+      <div class="peart-card-head"><h3>${t("field.severity")}</h3></div>
+      <div class="peart-card-body">
+        ${renderSeverityPills(model.severity, actions.onSeverity, { name: actions.severityName })}
+        ${model.isVulnerability
+          ? html`
+              <div class="peart-card-row">
+                <span class="peart-card-row-meta">${t("field.cvssShort")}</span>
+                <button
+                  type="button"
+                  class="peart-cvss-summary peart-finding-cvss-score--${model.severity}"
+                  @click=${actions.onOpenCvss}
+                >${scoreDisplay}</button>
+              </div>
+              ${model.cvssVector
+                ? html`<code class="peart-finding-cvss-vector">${model.cvssVector}</code>`
+                : ""}
+            `
+          : ""}
+      </div>
+    </section>
+  `;
+}
+
+/**
+ * The disposition card: what kind of finding this is, how long the client has, and where it stands.
+ *
+ * Publication and verification are read-only rows here because they are not the pentester's to type:
+ * publication is what publishing did, verification is what the retest service derived. A finding that
+ * does not exist yet still has both -- a draft, never verified -- and saying so is not inventing
+ * anything, it is the state a new finding is actually in.
+ *
+ * The server's own field error on the remediation window travels with it: the editor links it to the
+ * input by id (aria-invalid, aria-describedby) and shows it under the control, which is a behaviour
+ * with a test behind it and is not the rail's to drop.
+ *
+ * @param {{findingClass: string, remediationDueDays: number|string|null|undefined,
+ *   publicationState: string, verificationStatus: string, dueDaysError?: string}} model
+ * @param {{onClass: (value: string) => void, onRemediationDays: (value: string) => void,
+ *   dueDaysId?: string, dueDaysErrorId?: string}} actions
+ */
+export function renderDispositionCard(model, actions) {
+  const dueID = actions.dueDaysId ?? "finding-remediation-due-days";
+  const dueError = model.dueDaysError ?? "";
+  const dueErrorID = actions.dueDaysErrorId ?? `${dueID}-error`;
+  return html`
+    <section class="peart-card peart-finding-rail-card">
+      <div class="peart-card-head"><h3>${t("findingEditor.dispositionCard")}</h3></div>
+      <div class="peart-card-body">
+        <label class="peart-field">
+          <span>${t("field.class")}</span>
+          <select
+            name="class"
+            @change=${(/** @type {Event} */ e) => actions.onClass(/** @type {HTMLSelectElement} */ (e.target).value)}
+          >
+            ${Object.entries(classLabels()).map(
+              ([value, label]) => html`<option value=${value} ?selected=${model.findingClass === value}>${label}</option>`,
+            )}
+          </select>
+        </label>
+        <label class="peart-field" for=${dueID}>
+          <span>
+            ${t("field.remediationDueDaysShort")}
+            <span class="peart-field-hint-icon" title=${t("field.remediationDueDaysHint")}>?</span>
+          </span>
+          <input
+            id=${dueID} name="remediation_due_days" type="number"
+            .value=${model.remediationDueDays == null ? "" : String(model.remediationDueDays)}
+            aria-invalid=${dueError ? "true" : nothing}
+            aria-describedby=${dueError ? dueErrorID : nothing}
+            @input=${(/** @type {Event} */ e) =>
+              actions.onRemediationDays(/** @type {HTMLInputElement} */ (e.target).value)}
+          />
+          ${dueError ? html`<span class="peart-field-error" id=${dueErrorID}>${dueError}</span>` : ""}
+        </label>
+        <div class="peart-card-row">
+          <span class="peart-card-row-meta">${t("findingsList.stateLabel")}</span>
+          <span class="peart-status-badge ${model.publicationState === "draft" ? "" : "peart-status-badge--positive"}">
+            ${publicationLabels()[model.publicationState] ?? model.publicationState}
+          </span>
+        </div>
+        <div class="peart-card-row">
+          <span class="peart-card-row-meta">${t("findingEditor.verificationRow")}</span>
+          <span class="peart-status-badge">
+            ${verificationLabels()[model.verificationStatus] ?? model.verificationStatus}
+          </span>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+/**
+ * Every mapping of every technique this finding covers, as one set of chips.
+ *
+ * Live, and said to be live: a mapping belongs to the technique, not to the finding, so what shows
+ * here is what the catalogue says today rather than what it said when the finding was written -- the
+ * same reasoning task FINAL-1 applied when it replaced the frozen technique snapshot with a link.
+ *
+ * @param {{mappings: Array<{framework: string, code: string, display_title?: string}>}} model
+ */
+export function renderMappingsCard(model) {
+  /** @type {Map<string, {framework: string, code: string, display_title?: string}>} */
+  const byCode = new Map();
+  for (const mapping of model.mappings) {
+    byCode.set(`${mapping.framework} ${mapping.code}`, mapping);
+  }
+  return html`
+    <section class="peart-card peart-finding-rail-card">
+      <div class="peart-card-head"><h3>${t("cockpit.detail.mappings")}</h3></div>
+      <div class="peart-card-body">
+        ${byCode.size === 0
+          ? html`<p class="peart-card-empty">${t("findingEditor.noMappings")}</p>`
+          : html`
+              <div class="peart-finding-mapping-chips">
+                ${[...byCode.values()].map(
+                  (mapping) => html`<span class="peart-finding-mapping-chip" title=${mapping.display_title ?? nothing}>
+                    <b>${mapping.framework} ${mapping.code}</b>
+                  </span>`,
+                )}
+              </div>
+              <p class="peart-finding-mappings-live">${t("findingEditor.mappingsAreLive")}</p>
+            `}
+      </div>
+    </section>
+  `;
+}
+
+/**
+ * The evidence card: what is already attached, and the invitation to attach more.
+ *
+ * The paste zone is the primary gesture -- docs/ux-flows.md section 4 calls pasting "o caminho
+ * principal" -- so it gets the width, and the two secondary controls share one line under it. Both
+ * are still here: attaching a file is the keyboard and screen-reader path, and hiding puts the fuller
+ * list away.
+ *
+ * @param {{thumbs: Array<{id: string, src: string, alt: string}>, pasteBusy: boolean,
+ *   pasteError?: string, collapsed: boolean}} model
+ * @param {{onPaste: (event: ClipboardEvent) => void, onChooseFile: () => void, onToggleHide: () => void,
+ *   fileInputId: string, onFileChange: (event: Event) => void}} actions
+ */
+export function renderEvidenceCard(model, actions) {
+  return html`
+    <section class="peart-card peart-finding-rail-card">
+      <div class="peart-card-head"><h3>${t("common.evidence")}</h3></div>
+      <div class="peart-card-body peart-finding-evidence-card">
+        ${model.thumbs.length === 0
+          ? ""
+          : html`
+              <div class="peart-finding-evidence-thumbs">
+                ${model.thumbs.map(
+                  (thumb) => html`<img class="peart-evidence-thumb" src=${thumb.src} alt=${thumb.alt}>`,
+                )}
+              </div>
+            `}
+        <div class="peart-evidence-paste-zone" tabindex="0" @paste=${actions.onPaste}>
+          ${model.pasteBusy ? t("evidenceAnnotator.uploading") : t("evidenceAnnotator.pasteHint")}
+        </div>
+        <div class="peart-finding-evidence-actions">
+          <button
+            type="button"
+            class="peart-button peart-button--secondary"
+            ?disabled=${model.pasteBusy}
+            @click=${actions.onChooseFile}
+          >
+            ${t("evidenceAnnotator.attachButton")}
+          </button>
+          <button
+            type="button"
+            class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
+            aria-expanded=${!model.collapsed}
+            @click=${actions.onToggleHide}
+          >
+            ${model.collapsed ? t("evidenceAnnotator.showButton") : t("evidenceAnnotator.hideShortButton")}
+          </button>
+        </div>
+        <input id=${actions.fileInputId} type="file" accept="image/*" hidden @change=${actions.onFileChange} />
+        ${model.pasteError ? html`<p class="peart-field-error" role="alert">${model.pasteError}</p>` : ""}
+      </div>
+    </section>
+  `;
+}

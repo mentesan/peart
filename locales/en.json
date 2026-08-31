@@ -294,6 +294,7 @@
 
   "evidenceAnnotator.annotateButton": "Annotate",
   "evidenceAnnotator.annotatedBadge": "Annotated",
+  "evidenceAnnotator.attachButton": "Attach",
   "evidenceAnnotator.captureCounter": "capture {n} of {total}",
   "evidenceAnnotator.chooseFileButton": "Attach a file",
   "evidenceAnnotator.colorLabel": "Colour",
@@ -301,6 +302,7 @@
   "evidenceAnnotator.deleteConfirm": "Delete this evidence permanently, annotations included? This cannot be undone.",
   "evidenceAnnotator.empty": "No evidence attached yet.",
   "evidenceAnnotator.hideButton": "Hide evidence",
+  "evidenceAnnotator.hideShortButton": "Hide",
   "evidenceAnnotator.imageLoadError": "Could not load the image.",
   "evidenceAnnotator.loadError": "Could not load the evidence.",
   "evidenceAnnotator.loading": "Loading evidence...",

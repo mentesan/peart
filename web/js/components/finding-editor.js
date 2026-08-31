@@ -17,6 +17,12 @@ import {
   DEFAULT_REMEDIATION_DUE_DAYS,
   EXTRA_FIELD_TIER1_COUNT,
 } from "./finding-fields.js";
+import {
+  renderDispositionCard,
+  renderEvidenceCard,
+  renderMappingsCard,
+  renderSeverityCard,
+} from "./finding-rail.js";
 import { renderFindingContentSections, renderFindingPentesterOnlySection } from "./finding-content-preview.js";
 import { extractPastedImageFile } from "../evidence-paste.js";
 import { DEFAULT_TEXTAREA_SIZE_CLASS, applyRememberedHeights, rememberHeightOnResize } from "../textarea-size.js";
@@ -362,24 +368,6 @@ export class PeartFindingEditor extends BaseElement {
    * keeping the actual <peart-evidence-annotator> sibling's own collapsed state in sync through
    * _findEvidenceAnnotator and updated() (above) -- in both views alike, since viewing evidence
    * never required edit mode even before this. */
-  /** The thumbnails of what is already attached, at the top of the evidence card. Images only: they
-   * are the only kind with anything to show at this size, and the full list under the editor names
-   * every other kind in words. */
-  _renderEvidenceThumbs() {
-    const images = this._evidenceItems.filter((item) => item.kind === "image");
-    if (images.length === 0) return "";
-    return html`
-      <div class="peart-finding-evidence-thumbs">
-        ${images.map(
-          (item) => html`<img
-            class="peart-evidence-thumb" src=${api.evidenceContentURL(item.id)}
-            alt=${item.original_filename || item.kind}
-          >`,
-        )}
-      </div>
-    `;
-  }
-
   _renderEvidenceToggleButton() {
     return html`
       <button
@@ -390,28 +378,6 @@ export class PeartFindingEditor extends BaseElement {
       >
         ${this._evidenceCollapsed ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
       </button>
-    `;
-  }
-
-  /** The paste zone alone, compact -- see _renderEvidenceToggleButton's own doc comment for why it
-   * split from the toggle button, and for why the read-only view never renders this half at all.
-   * Reaches the actual <peart-evidence-annotator> sibling through _findEvidenceAnnotator to act on a
-   * paste. */
-  _renderEvidencePasteZone() {
-    return html`
-      <div class="peart-evidence-paste-zone" tabindex="0" @paste=${this._handleEvidencePaste}>
-        ${this._evidencePasteUploading ? this.t("evidenceAnnotator.uploading") : this.t("evidenceAnnotator.pasteHint")}
-      </div>
-      <button
-        type="button"
-        class="peart-button peart-button--secondary"
-        ?disabled=${this._evidencePasteUploading}
-        @click=${this._openEvidenceFilePicker}
-      >
-        ${this.t("evidenceAnnotator.chooseFileButton")}
-      </button>
-      <input id="evidence-file-input" type="file" accept="image/*" hidden @change=${this._handleEvidenceFileChange} />
-      ${this._evidencePasteError ? html`<p class="peart-field-error" role="alert">${this._evidencePasteError}</p>` : ""}
     `;
   }
 
@@ -776,7 +742,7 @@ export class PeartFindingEditor extends BaseElement {
     return parseCvssV31Vector(/** @type {string} */ (this._form.cvss_vector ?? "")) !== null;
   }
 
-  /** The single source of truth _renderCvssField, the cvss_score readonly check, and
+  /** The single source of truth the CVSS dialog, the cvss_score readonly check, and
    * _toggleCvssFreeText's own "currently shown" all read -- kept as one getter so the tri-state
    * expression (explicit choice, else parses-or-not default) is never repeated with a risk of the
    * three copies drifting apart. */
@@ -1214,95 +1180,53 @@ export class PeartFindingEditor extends BaseElement {
   _renderRail(fields) {
     return html`
       <aside class="peart-finding-rail">
-        <section class="peart-card">
-          <div class="peart-card-head"><h3>${fields.severity}</h3></div>
-          <div class="peart-card-body">
-            ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
-            ${this._form.class === "vulnerability" ? this._renderCvssField(fields) : ""}
-            ${this._form.class === "vulnerability" ? this._renderCvssReadout() : ""}
-          </div>
-        </section>
-
-        <section class="peart-card">
-          <div class="peart-card-head"><h3>${this.t("findingEditor.dispositionCard")}</h3></div>
-          <div class="peart-card-body">
-            ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
-            ${this._renderInput("remediation_due_days", this.t("field.remediationDueDaysShort"), {
-              type: "number", hint: this.t("field.remediationDueDaysHint"),
-            })}
-            <div class="peart-card-row">
-              <span class="peart-card-row-meta">${this.t("findingsList.stateLabel")}</span>
-              <span class="peart-status-badge ${
-                this._finding.publication_state === "draft" ? "" : "peart-status-badge--positive"
-              }">${publicationLabels()[this._finding.publication_state] ?? this._finding.publication_state}</span>
-            </div>
-            <div class="peart-card-row">
-              <span class="peart-card-row-meta">${this.t("findingEditor.verificationRow")}</span>
-              <span class="peart-status-badge">
-                ${verificationLabels()[this._finding.verification_status] ?? this._finding.verification_status}
-              </span>
-            </div>
-          </div>
-        </section>
-
-        ${this._renderMappingsCard()}
-
-        <section class="peart-card">
-          <div class="peart-card-head"><h3>${this.t("common.evidence")}</h3></div>
-          <div class="peart-card-body peart-finding-evidence-card">
-            ${this._renderEvidenceThumbs()}
-            ${this._renderEvidencePasteZone()}
-            ${this._renderEvidenceToggleButton()}
-          </div>
-        </section>
+        ${renderSeverityCard({
+          severity: /** @type {string} */ (this._form.severity),
+          cvssScore: /** @type {number|string|null} */ (this._form.cvss_score),
+          cvssVector: /** @type {string|null} */ (this._form.cvss_vector),
+          isVulnerability: this._form.class === "vulnerability",
+        }, {
+          onSeverity: (value) => this._setField("severity", value),
+          onOpenCvss: this._openCvssDialog,
+        })}
+        ${this._form.class === "vulnerability" ? this._renderCvssDialog(fields) : ""}
+        ${renderDispositionCard({
+          findingClass: /** @type {string} */ (this._form.class),
+          remediationDueDays: /** @type {number|string|null} */ (this._form.remediation_due_days),
+          publicationState: this._finding.publication_state,
+          verificationStatus: this._finding.verification_status,
+          dueDaysError: this._fieldError("remediation_due_days"),
+        }, {
+          onClass: (value) => this._setField("class", value),
+          onRemediationDays: (value) => this._setField("remediation_due_days", value),
+          dueDaysId: `field-${this.findingId}-remediation_due_days`,
+          dueDaysErrorId: `field-error-${this.findingId}-remediation_due_days`,
+        })}
+        ${renderMappingsCard({ mappings: this._allTechniqueMappings() })}
+        ${renderEvidenceCard({
+          thumbs: this._evidenceItems
+            .filter((item) => item.kind === "image")
+            .map((item) => ({
+              id: item.id, src: api.evidenceContentURL(item.id), alt: item.original_filename || item.kind,
+            })),
+          pasteBusy: this._evidencePasteUploading,
+          pasteError: this._evidencePasteError,
+          collapsed: this._evidenceCollapsed,
+        }, {
+          onPaste: this._handleEvidencePaste,
+          onChooseFile: this._openEvidenceFilePicker,
+          onToggleHide: () => { this._evidenceCollapsed = !this._evidenceCollapsed; },
+          fileInputId: "evidence-file-input",
+          onFileChange: this._handleEvidenceFileChange,
+        })}
       </aside>
     `;
   }
 
-  /** The vector under the score, small and monospaced, as the mockup shows it. The score itself is
-   * the summary button above -- which the rail styles large and in the severity's own colour -- so it
-   * is not repeated here: one value, one place on the screen. */
-  _renderCvssReadout() {
-    const vector = this._form.cvss_vector;
-    if (!vector) return "";
-    return html`<code class="peart-finding-cvss-vector">${vector}</code>`;
-  }
-
-  /**
-   * Every mapping of every technique this finding covers, as one set. Live, and said to be live: a
-   * mapping belongs to the technique, not to the finding, so what shows here is what the catalogue
-   * says today rather than what it said when the finding was written -- the same reasoning task
-   * FINAL-1 applied when it replaced the frozen technique snapshot with a link.
-   *
-   * Nothing here is stored on the finding, and this card writes nothing.
-   */
-  _renderMappingsCard() {
-    /** @type {Map<string, {framework: string, code: string, title: string}>} */
-    const byCode = new Map();
-    for (const mappings of this._techniqueMappings.values()) {
-      for (const mapping of mappings) {
-        byCode.set(`${mapping.framework} ${mapping.code}`, mapping);
-      }
-    }
-    return html`
-      <section class="peart-card">
-        <div class="peart-card-head"><h3>${this.t("cockpit.detail.mappings")}</h3></div>
-        <div class="peart-card-body">
-          ${byCode.size === 0
-            ? html`<p class="peart-card-empty">${this.t("findingEditor.noMappings")}</p>`
-            : html`
-                <div class="peart-finding-mapping-chips">
-                  ${[...byCode.values()].map(
-                    (mapping) => html`<span class="peart-report-chip" title=${mapping.display_title ?? ""}>
-                      ${mapping.framework} ${mapping.code}
-                    </span>`,
-                  )}
-                </div>
-                <p class="peart-finding-mappings-live">${this.t("findingEditor.mappingsAreLive")}</p>
-              `}
-        </div>
-      </section>
-    `;
+  /** Every mapping of every linked technique, flattened -- the rail's own card unions them by code.
+   * @returns {import("../api.js").TechniqueMappingView[]} */
+  _allTechniqueMappings() {
+    return [...this._techniqueMappings.values()].flat();
   }
 
   /** Fase 22's own CVSS vector picker: "criar um esquema listando as possibilidades de cada vetor
@@ -1314,25 +1238,15 @@ export class PeartFindingEditor extends BaseElement {
    * the toggle link lets the pentester override that default explicitly, in both directions.
    * @param {Record<string, string>} fields */
   /** Fase 22's own follow-up: "manter no achado somente o campo CVSS e ao clicar em cima dele
-   * abrir um popup". The row now shows only the score (a button, not an input -- clicking it opens
-   * the dialog rather than typing directly into it); the dialog carries everything the inline row
-   * used to (the picker or the free-text override, its own toggle) plus, since a dialog has the
+   * abrir um popup". The summary button that opens this lives in the shared rail since task
+   * EDITOR-RAIL-UNIFY (web/js/components/finding-rail.js); what stays here is the dialog itself,
+   * which carries everything the inline row used to (the picker or the free-text override, its own toggle) plus, since a dialog has the
    * room a dense metadata row never did, each metric's own full name as its label and the chosen
    * option's own full sentence as visible text underneath it -- "coloque também as descrições dos
    * campos" -- not just a hover tooltip. @param {Record<string, string>} fields */
-  _renderCvssField(fields) {
+  _renderCvssDialog(fields) {
     const freeText = this._cvssIsFreeText;
-    const score = this._form.cvss_score;
-    const scoreDisplay = score !== "" && score != null ? String(score) : "—";
     return html`
-      <div class="peart-field peart-cvss-field">
-        <span>${this.t("field.cvssShort")}</span>
-        <button
-          type="button"
-          class="peart-cvss-summary peart-finding-cvss-score--${this._form.severity}"
-          @click=${this._openCvssDialog}
-        >${scoreDisplay}</button>
-      </div>
       <dialog class="peart-cvss-dialog">
         <h3>${fields.cvss_vector}</h3>
         <p class="peart-cvss-dialog-toggle">

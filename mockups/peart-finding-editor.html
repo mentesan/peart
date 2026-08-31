@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PEART — Editor de achado</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root{
+    --bg:#f4f6f9; --surface:#ffffff; --raised:#ffffff; --sunk:#eef2f7;
+    --border:#e2e8f0; --border-strong:#cbd5e1;
+    --text:#0f172a; --muted:#64748b; --faint:#94a3b8;
+    --chrome:#0f172a; --on-chrome:#ffffff;
+    --accent:#0c6f78; --accent-text:#0a5960; --accent-wash:#d3ecef; --on-accent:#ffffff;
+    --brand-red:#b91c1c;
+    --sev-crit:#7f1d1d; --sev-high:#b91c1c; --sev-med:#b45309; --sev-low:#15803d; --sev-info:#475569;
+    --sh-sm:0 1px 2px rgb(15 23 42/.06); --sh-md:0 4px 14px rgb(15 23 42/.08); --sh-lg:0 14px 38px rgb(15 23 42/.12);
+    --font-sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Consolas,monospace;
+    --r:10px; --r-sm:7px; --r-pill:9999px; font-synthesis:none;
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    --bg:#0b1120; --surface:#131b2c; --raised:#1a2438; --sunk:#0e1626;
+    --border:#29344a; --border-strong:#3a475f; --text:#e7ecf4; --muted:#9aa8bd; --faint:#6b7a92;
+    --chrome:#131b2c; --accent:#3fb9c4; --accent-text:#79d3db; --accent-wash:#103a41; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.45); --sh-md:0 6px 18px rgb(0 0 0/.5); --sh-lg:0 16px 40px rgb(0 0 0/.55);
+  }}
+  :root[data-theme="dark"]{
+    --bg:#0b1120; --surface:#131b2c; --raised:#1a2438; --sunk:#0e1626;
+    --border:#29344a; --border-strong:#3a475f; --text:#e7ecf4; --muted:#9aa8bd; --faint:#6b7a92;
+    --chrome:#131b2c; --accent:#3fb9c4; --accent-text:#79d3db; --accent-wash:#103a41; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.45); --sh-md:0 6px 18px rgb(0 0 0/.5); --sh-lg:0 16px 40px rgb(0 0 0/.55);
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-sans);font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;}
+  .mono{font-family:var(--font-mono);}
+  h1,h2,h3,h4{margin:0;font-weight:600;}
+
+  /* Simulated page behind the drawer */
+  .backdrop{position:fixed;inset:0;background:rgb(15 23 42/.42);}
+  .page-hint{position:fixed;top:20px;left:24px;color:#fff;font-size:12.5px;opacity:.8;}
+  .page-hint b{font-family:var(--font-mono);}
+
+  /* Drawer: the finding editor surface (72rem), right-anchored, full height */
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:min(1080px,96vw);background:var(--bg);
+    box-shadow:var(--sh-lg);display:flex;flex-direction:column;border-left:1px solid var(--border);}
+  .dhead{display:flex;align-items:center;gap:14px;padding:14px 20px;background:var(--surface);
+    border-bottom:1px solid var(--border);position:sticky;top:0;z-index:2;}
+  .dhead .crumbs{font-size:12px;color:var(--muted);}
+  .dhead h2{font-size:15px;}
+  .dhead .grow{flex:1;}
+  .lock{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--accent-text);
+    background:var(--accent-wash);border-radius:var(--r-pill);padding:4px 10px;font-weight:500;}
+  .x{border:1px solid var(--border-strong);background:var(--surface);color:var(--muted);width:32px;height:32px;
+    border-radius:8px;cursor:pointer;font-size:16px;}
+
+  .dbody{flex:1;overflow:auto;padding:22px 24px;}
+  .grid{display:grid;grid-template-columns:1fr 320px;gap:22px;align-items:start;max-width:1000px;margin:0 auto;}
+  @media (max-width:900px){.grid{grid-template-columns:1fr;}}
+
+  /* Finding identity header */
+  .fhead{display:flex;align-items:flex-start;gap:12px;margin-bottom:6px;}
+  .fid{font-family:var(--font-mono);font-size:12px;color:var(--muted);border:1px solid var(--border);
+    border-radius:6px;padding:3px 8px;white-space:nowrap;margin-top:4px;}
+  .ftitle{flex:1;}
+  .ftitle input{width:100%;border:none;background:none;font:inherit;font-size:22px;font-weight:700;color:var(--text);padding:2px 0;}
+  .ftitle input:focus{outline:none;}
+
+  /* Top row: identity + Técnicas side by side, to raise the structure and use the width */
+  .top{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap;margin-bottom:16px;}
+  .top .fhead{flex:1 1 340px;margin:0;}
+  .top .tech-band{flex:1 1 300px;}
+
+  /* Técnicas — first-class multi-link section, compact (no heavy card chrome) */
+  .tech-band{margin:0;}
+  .tech-band .th{display:flex;align-items:baseline;gap:8px;margin-bottom:8px;flex-wrap:wrap;}
+  .tech-band .th h3{font-size:13px;letter-spacing:.02em;text-transform:uppercase;color:var(--muted);}
+  .tech-band .th .hint{font-size:12px;color:var(--faint);}
+  .tech-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}
+  .tchip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border-strong);
+    background:var(--sunk);border-radius:var(--r-pill);padding:6px 6px 6px 12px;font-size:13px;}
+  .tchip .code{font-family:var(--font-mono);font-size:11.5px;color:var(--muted);}
+  .tchip.primary{border-color:var(--accent);background:var(--accent-wash);color:var(--accent-text);}
+  .tchip.primary .code{color:var(--accent-text);}
+  .tchip .star{font-size:11px;font-weight:600;}
+  .tchip .rm{border:none;background:none;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;
+    width:22px;height:22px;border-radius:var(--r-pill);}
+  .tchip .rm:hover{background:rgb(127 29 29/.1);color:var(--sev-high);}
+  .tadd{display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--border-strong);background:none;
+    color:var(--accent-text);border-radius:var(--r-pill);padding:6px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;}
+  .tstep{font-size:11.5px;color:var(--faint);margin-left:2px;}
+
+  /* Content field with composition tabs */
+  .field{margin-bottom:20px;}
+  .flabel{display:flex;align-items:center;gap:10px;margin-bottom:7px;}
+  .flabel h4{font-size:13px;letter-spacing:.02em;text-transform:uppercase;color:var(--muted);}
+  .req{color:var(--sev-high);font-size:12px;}
+  .tabs{display:inline-flex;gap:2px;background:var(--sunk);border:1px solid var(--border);border-radius:8px;padding:3px;}
+  .tabs button{border:none;background:none;font:inherit;font-size:12px;font-weight:600;color:var(--muted);
+    padding:4px 11px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:5px;}
+  .tabs button.on{background:var(--surface);color:var(--text);box-shadow:var(--sh-sm);}
+  .tabs button .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);}
+  .tabs button.ref .dot{background:var(--faint);}
+  textarea,.box{width:100%;border:1px solid var(--border-strong);background:var(--surface);border-radius:8px;
+    padding:11px 13px;font:inherit;font-size:14.5px;color:var(--text);resize:vertical;line-height:1.55;}
+  textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash);}
+  .ref-panel{border:1px solid var(--border);border-radius:8px;background:var(--sunk);overflow:hidden;}
+  .ref-panel .rp-head{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);
+    font-size:12px;color:var(--muted);}
+  .ref-panel .rp-head .grow{flex:1;}
+  .ref-panel .copy{border:1px solid var(--accent);background:none;color:var(--accent-text);border-radius:var(--r-pill);
+    padding:4px 12px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;}
+  .ref-panel .rp-body{padding:11px 13px;font-size:14px;color:var(--muted);line-height:1.55;}
+  .extra-toggle{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--border);background:var(--surface);
+    color:var(--muted);border-radius:8px;padding:8px 14px;font:inherit;font-size:13px;cursor:pointer;margin-top:4px;}
+
+  /* Side rail cards */
+  .rail{display:flex;flex-direction:column;gap:16px;}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--sh-sm);overflow:hidden;}
+  .card-h{padding:11px 15px;border-bottom:1px solid var(--border);font-size:12px;letter-spacing:.03em;
+    text-transform:uppercase;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:8px;}
+  .card-b{padding:13px 15px;}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;font-size:13.5px;}
+  .row .k{color:var(--muted);}
+  .row select,.row .mini{border:1px solid var(--border-strong);background:var(--surface);border-radius:7px;
+    padding:5px 9px;font:inherit;font-size:13px;color:var(--text);}
+  .sevpick{display:flex;gap:6px;flex-wrap:wrap;}
+  .sevpick button{border:1px solid var(--border);background:var(--surface);border-radius:var(--r-pill);
+    padding:4px 11px;font:inherit;font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;}
+  .sevpick button.on{color:#fff;border-color:transparent;}
+  .cvss{font-family:var(--font-mono);}
+  .cvss .score{font-size:20px;font-weight:600;}
+  .badge{display:inline-flex;align-items:center;gap:5px;border-radius:var(--r-pill);padding:3px 10px;font-size:12px;font-weight:600;}
+  .badge.draft{background:#fff7ed;color:#9a3412;border:1px solid #fdba74;}
+  .badge.open{background:var(--sunk);color:var(--muted);border:1px solid var(--border-strong);}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;}
+  .chip{border:1px solid var(--border-strong);background:var(--sunk);border-radius:6px;padding:3px 8px;font-size:11.5px;}
+  .chip b{font-family:var(--font-mono);font-weight:600;}
+  .maplive{font-size:11.5px;color:var(--faint);margin-top:8px;}
+  .ev-drop{border:1px dashed var(--border-strong);border-radius:8px;padding:16px;text-align:center;color:var(--faint);font-size:12.5px;}
+  .ev-thumb{display:flex;gap:8px;margin-bottom:10px;}
+  .ev-thumb div{width:52px;height:40px;border-radius:6px;background:var(--sunk);border:1px solid var(--border);}
+
+  /* Footer actions */
+  .dfoot{display:flex;align-items:center;gap:10px;padding:13px 24px;background:var(--surface);
+    border-top:1px solid var(--border);position:sticky;bottom:0;}
+  .dfoot .grow{flex:1;font-size:12.5px;color:var(--faint);}
+  .btn{border:1px solid var(--border-strong);background:var(--surface);color:var(--text);border-radius:8px;
+    padding:9px 18px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;}
+  .btn.primary{background:var(--accent);border-color:transparent;color:var(--on-accent);}
+  .btn.ghost{border:none;background:none;color:var(--muted);}
+</style>
+</head>
+<body>
+<div class="backdrop"></div>
+<div class="page-hint">Cockpit · técnica <b>WSTG-INPV-05</b> por trás — o editor abre como drawer, sem tirar o pentester do contexto</div>
+
+<aside class="drawer" aria-label="Editar achado">
+  <div class="dhead">
+    <div>
+      <div class="crumbs">Acme Corp — Web App Pentest / Achados</div>
+      <h2>Editar achado</h2>
+    </div>
+    <div class="grow"></div>
+    <span class="lock">● você está editando</span>
+    <button class="x" aria-label="Fechar">×</button>
+  </div>
+
+  <div class="dbody">
+    <div class="grid">
+      <!-- MAIN COLUMN -->
+      <div class="main">
+        <!-- Identidade e Técnicas lado a lado, no topo, para levantar a estrutura -->
+        <div class="top">
+        <div class="fhead">
+          <span class="fid">2026-014-07</span>
+          <div class="ftitle">
+            <input value="SQL Injection no parâmetro q de /search" aria-label="Título">
+          </div>
+        </div>
+
+        <!-- Técnicas: multivínculo como cidadão de primeira classe -->
+        <div class="tech-band">
+          <div class="th">
+            <h3>Técnicas que este achado cobre</h3>
+            <span class="hint">a primeira é a principal — governa qual aba é editável</span>
+          </div>
+          <div class="tech-chips">
+            <span class="tchip primary">
+              <span class="star">★ principal</span>
+              <span>SQL Injection Testing</span>
+              <span class="code">WSTG-INPV-05</span>
+              <span class="tstep">· passo 4</span>
+              <button class="rm" aria-label="Remover">×</button>
+            </span>
+            <span class="tchip">
+              <span>Testing for Bypassing Authorization</span>
+              <span class="code">WSTG-ATHZ-02</span>
+              <span class="tstep">· passo 6</span>
+              <button class="rm" aria-label="Remover">×</button>
+            </span>
+            <button class="tadd">＋ Vincular técnica</button>
+          </div>
+        </div>
+        </div><!-- /.top -->
+
+        <!-- 1. Descrição técnica — herdável, com abas de composição (aba editável ativa) -->
+        <div class="field">
+          <div class="flabel">
+            <h4>Descrição técnica</h4><span class="req">obrigatório</span>
+            <div class="tabs" role="tablist">
+              <button class="on" role="tab" aria-selected="true"><span class="dot"></span> Sua versão</button>
+              <button class="ref" role="tab" aria-selected="false"><span class="dot"></span> Ref · ATHZ-02</button>
+            </div>
+          </div>
+          <textarea rows="4" aria-label="Descrição técnica — sua versão">O endpoint GET /search reflete o parâmetro q direto na cláusula WHERE. Um payload com aspa simples e UNION SELECT extrai colunas de usuarios, confirmando injeção baseada em erro e em união.</textarea>
+        </div>
+
+        <!-- 2. Resumo executivo — autoral, sem aba -->
+        <div class="field">
+          <div class="flabel"><h4>Resumo executivo</h4></div>
+          <textarea rows="2" aria-label="Resumo executivo">Falha crítica de injeção de SQL no buscador permite ler e alterar dados de qualquer usuário sem autenticação.</textarea>
+        </div>
+
+        <!-- 3. Risco — autoral, sem aba -->
+        <div class="field">
+          <div class="flabel"><h4>Risco</h4></div>
+          <textarea rows="2" aria-label="Risco">Um atacante não autenticado lê e altera dados de qualquer usuário, com exposição de credenciais e potencial pivô para o banco inteiro.</textarea>
+        </div>
+
+        <!-- 4. Recomendação — herdável, mostrando a aba de referência aberta (só leitura + copiar) -->
+        <div class="field">
+          <div class="flabel">
+            <h4>Recomendação</h4><span class="req">obrigatório</span>
+            <div class="tabs" role="tablist">
+              <button class="ref" role="tab" aria-selected="false"><span class="dot"></span> Sua versão</button>
+              <button class="on ref" role="tab" aria-selected="true"><span class="dot"></span> Ref · ATHZ-02</button>
+            </div>
+          </div>
+          <div class="ref-panel">
+            <div class="rp-head">
+              <span>Sugestão viva de <b>Testing for Bypassing Authorization</b> (referência, só leitura)</span>
+              <span class="grow"></span>
+              <button class="copy">Copiar para a sua versão</button>
+            </div>
+            <div class="rp-body">Aplique controle de acesso server-side em cada objeto, verificando a titularidade antes de responder. Não confie em identificadores previsíveis nem em checagens client-side.</div>
+          </div>
+        </div>
+
+        <button class="extra-toggle">▾ Campos extra (referências, passos de exploração, notas de apresentação…)</button>
+      </div>
+
+      <!-- SIDE RAIL -->
+      <div class="rail">
+        <div class="card">
+          <div class="card-h">Severidade</div>
+          <div class="card-b">
+            <div class="sevpick">
+              <button style="background:var(--sev-crit)" class="on">Crítico</button>
+              <button>Alto</button><button>Médio</button><button>Baixo</button><button>Info</button>
+            </div>
+            <div class="row"><span class="k">Ajuste</span><span class="mono">— nenhum</span></div>
+            <div class="row"><span class="k">CVSS</span>
+              <span class="cvss"><span class="score" style="color:var(--sev-crit)">9.8</span></span>
+            </div>
+            <div class="row"><span class="k mono" style="font-size:11.5px">AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">Disposição</div>
+          <div class="card-b">
+            <div class="row"><span class="k">Status</span><span class="badge open">Aberto</span></div>
+            <div class="row"><span class="k">Prazo de remediação</span><span>15 dias</span></div>
+            <div class="row"><span class="k">Publicação</span><span class="badge draft">Rascunho</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">Mapeamentos</div>
+          <div class="card-b">
+            <div class="chips">
+              <span class="chip"><b>WSTG-INPV-05</b></span>
+              <span class="chip"><b>ASVS V5.3.4</b></span>
+              <span class="chip"><b>CWE-89</b></span>
+              <span class="chip"><b>WSTG-ATHZ-02</b></span>
+              <span class="chip"><b>CWE-639</b></span>
+            </div>
+            <div class="maplive">vivos, unidos das técnicas vinculadas — não um retrato congelado</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">Evidências</div>
+          <div class="card-b">
+            <div class="ev-thumb"><div></div><div></div></div>
+            <div class="ev-drop">Cole um print (Ctrl+V) ou solte um arquivo</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="dfoot">
+    <span class="grow">Salvo há 2 min · lock renovado</span>
+    <button class="btn ghost">Descartar</button>
+    <button class="btn">Publicar…</button>
+    <button class="btn primary">Salvar</button>
+  </div>
+</aside>
+</body>
+</html>

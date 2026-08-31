@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PEART — Marcação de evidência</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root{
+    --bg:#f4f6f9; --surface:#ffffff; --raised:#ffffff; --sunk:#eef2f7;
+    --border:#e2e8f0; --border-strong:#cbd5e1;
+    --text:#0f172a; --muted:#64748b; --faint:#94a3b8;
+    --chrome:#0f172a; --on-chrome:#ffffff;
+    --accent:#0c6f78; --accent-text:#0a5960; --accent-wash:#d3ecef; --on-accent:#ffffff;
+    --brand-red:#b91c1c;
+    --sev-crit:#7f1d1d; --sev-high:#b91c1c; --sev-med:#b45309; --sev-low:#15803d; --sev-info:#475569;
+    --sh-sm:0 1px 2px rgb(15 23 42/.06); --sh-md:0 4px 14px rgb(15 23 42/.08); --sh-lg:0 14px 38px rgb(15 23 42/.12);
+    --font-sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --font-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Consolas,monospace;
+    --r:10px; --r-sm:7px; --r-pill:9999px; font-synthesis:none;
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    --bg:#0b1120; --surface:#131b2c; --raised:#1a2438; --sunk:#0e1626;
+    --border:#29344a; --border-strong:#3a475f; --text:#e7ecf4; --muted:#9aa8bd; --faint:#6b7a92;
+    --chrome:#131b2c; --accent:#3fb9c4; --accent-text:#79d3db; --accent-wash:#103a41; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.45); --sh-md:0 6px 18px rgb(0 0 0/.5); --sh-lg:0 16px 40px rgb(0 0 0/.55);
+  }}
+  :root[data-theme="dark"]{
+    --bg:#0b1120; --surface:#131b2c; --raised:#1a2438; --sunk:#0e1626;
+    --border:#29344a; --border-strong:#3a475f; --text:#e7ecf4; --muted:#9aa8bd; --faint:#6b7a92;
+    --chrome:#131b2c; --accent:#3fb9c4; --accent-text:#79d3db; --accent-wash:#103a41; --on-accent:#06171a;
+    --sh-sm:0 1px 2px rgb(0 0 0/.45); --sh-md:0 6px 18px rgb(0 0 0/.5); --sh-lg:0 16px 40px rgb(0 0 0/.55);
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-sans);font-size:15px;line-height:1.5;
+    -webkit-font-smoothing:antialiased;min-height:100vh;}
+  .mono{font-family:var(--font-mono);}
+  h2,h3,h4{margin:0;font-weight:600;}
+
+  /* Opens over the finding drawer, and is itself a drawer: a screenshot pasted in the editor opens
+     the marking screen sliding in from the right (não um modal central). */
+  .backdrop{position:fixed;inset:0;background:rgb(15 23 42/.42);}
+  .page-hint{position:fixed;top:20px;left:24px;color:#fff;font-size:12.5px;opacity:.85;}
+  .modal{position:fixed;top:0;right:0;bottom:0;width:min(780px,96vw);height:100vh;background:var(--surface);
+    border-left:1px solid var(--border);box-shadow:var(--sh-lg);overflow:hidden;display:flex;flex-direction:column;}
+  .mhead{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--border);}
+  .mhead h2{font-size:15px;}
+  .mhead .sub{font-size:12px;color:var(--faint);}
+  .mhead .grow{flex:1;}
+  .x{border:1px solid var(--border-strong);background:var(--surface);color:var(--muted);width:30px;height:30px;
+    border-radius:8px;cursor:pointer;font-size:15px;}
+
+  /* Toolbar */
+  .toolbar{display:flex;align-items:center;gap:6px;padding:10px 16px;border-bottom:1px solid var(--border);
+    background:var(--sunk);flex-wrap:wrap;}
+  .tool{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border-strong);background:var(--surface);
+    color:var(--muted);border-radius:8px;padding:7px 12px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;}
+  .tool.on{border-color:var(--accent);background:var(--accent-wash);color:var(--accent-text);}
+  .tool .ic{width:15px;height:15px;display:inline-block;}
+  .tool.redact.on{border-color:#111;background:#1114;color:var(--text);}
+  .sep{width:1px;height:24px;background:var(--border-strong);margin:0 4px;}
+  .colors{display:inline-flex;gap:5px;align-items:center;}
+  .sw{width:20px;height:20px;border-radius:50%;border:2px solid var(--surface);box-shadow:0 0 0 1px var(--border-strong);cursor:pointer;}
+  .sw.on{box-shadow:0 0 0 2px var(--accent);}
+  .grow{flex:1;}
+  .tbtn{border:1px solid var(--border-strong);background:var(--surface);color:var(--muted);border-radius:8px;
+    padding:7px 12px;font:inherit;font-size:13px;cursor:pointer;}
+
+  /* Canvas: the pasted screenshot with shapes drawn over it */
+  .stage{padding:18px;background:repeating-conic-gradient(var(--sunk) 0% 25%, transparent 0% 50%) 50%/18px 18px;}
+  .canvas{position:relative;border-radius:8px;overflow:hidden;box-shadow:var(--sh-md);}
+  .shot{display:block;width:100%;background:#0f1830;color:#cfe0ef;font-family:var(--font-mono);font-size:12.5px;line-height:1.7;}
+  .shot .bar{display:flex;align-items:center;gap:6px;padding:8px 12px;background:#1c2740;color:#93a4bd;font-size:11px;}
+  .shot .bar i{width:10px;height:10px;border-radius:50%;}
+  .shot .body{padding:14px 16px;}
+  .shot .req{color:#7fd1c4;} .shot .k{color:#e6a15b;} .shot .v{color:#cfe0ef;} .shot .err{color:#f0808a;}
+
+  /* Annotations laid over the shot */
+  .an{position:absolute;pointer-events:none;}
+  .an.rect{border:2.5px solid #ff3b30;border-radius:3px;}
+  .an.redact{background:#000;} /* tarja: opaca, destrutiva na publicação */
+  .an.redact::after{content:"tarja";position:absolute;right:4px;top:50%;transform:translateY(-50%);
+    font-family:var(--font-mono);font-size:9px;color:#fff8;letter-spacing:.1em;}
+  .an.arrow{width:90px;height:2.5px;background:#ff3b30;transform-origin:left center;}
+  .an.arrow::after{content:"";position:absolute;right:-1px;top:-4px;border-left:10px solid #ff3b30;
+    border-top:5px solid transparent;border-bottom:5px solid transparent;}
+  .an.text{background:#ff3b30;color:#fff;font-family:var(--font-sans);font-size:11px;font-weight:600;
+    padding:2px 7px;border-radius:5px;white-space:nowrap;}
+
+  /* Caption + note + footer */
+  .below{padding:14px 18px 0;}
+  .cap{width:100%;border:1px solid var(--border-strong);background:var(--surface);border-radius:8px;
+    padding:9px 12px;font:inherit;font-size:14px;color:var(--text);}
+  .cap:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash);}
+  .note{display:flex;gap:9px;align-items:flex-start;margin:12px 0 2px;padding:10px 13px;border-radius:8px;
+    background:var(--accent-wash);color:var(--accent-text);font-size:12.5px;line-height:1.5;}
+  .note b{font-weight:600;}
+  .note .ic{flex:none;margin-top:1px;}
+  .mfoot{display:flex;align-items:center;gap:10px;padding:14px 18px;border-top:1px solid var(--border);margin-top:14px;}
+  .mfoot .hint{flex:1;font-size:12px;color:var(--faint);}
+  .btn{border:1px solid var(--border-strong);background:var(--surface);color:var(--text);border-radius:8px;
+    padding:9px 18px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;}
+  .btn.primary{background:var(--accent);border-color:transparent;color:var(--on-accent);}
+  .btn.ghost{border:none;background:none;color:var(--muted);}
+</style>
+</head>
+<body>
+<div class="backdrop"></div>
+<div class="page-hint">Editor do achado por trás — colar um print (Ctrl+V) abre esta marcação como drawer</div>
+<div class="modal" role="dialog" aria-label="Marcar evidência">
+  <div class="mhead">
+    <div>
+      <h2>Marcar evidência</h2>
+      <div class="sub">colado do clipboard · captura 2 de 3 · achado 2026-014-07</div>
+    </div>
+    <div class="grow"></div>
+    <button class="x" aria-label="Fechar">×</button>
+  </div>
+
+  <div class="toolbar" role="toolbar" aria-label="Ferramentas de marcação">
+    <button class="tool on"><span class="ic" aria-hidden="true">▭</span> Retângulo</button>
+    <button class="tool"><span class="ic" aria-hidden="true">↗</span> Seta</button>
+    <button class="tool"><span class="ic" aria-hidden="true">T</span> Texto</button>
+    <button class="tool redact"><span class="ic" aria-hidden="true">▮</span> Tarja</button>
+    <span class="sep" aria-hidden="true"></span>
+    <span class="colors" role="radiogroup" aria-label="Cor">
+      <span class="sw on" style="background:#ff3b30" title="Vermelho"></span>
+      <span class="sw" style="background:#ffb020" title="Âmbar"></span>
+      <span class="sw" style="background:#12b886" title="Verde"></span>
+      <span class="sw" style="background:#3b82f6" title="Azul"></span>
+      <span class="sw" style="background:#111827" title="Preto"></span>
+    </span>
+    <span class="sep" aria-hidden="true"></span>
+    <button class="tbtn">↶ Desfazer</button>
+    <span class="grow"></span>
+    <span class="sub mono" style="font-size:11px;color:var(--faint)">arraste na imagem para desenhar</span>
+  </div>
+
+  <div class="stage">
+    <div class="canvas">
+      <div class="shot" aria-label="Captura de tela anotada">
+        <div class="bar"><i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i>
+          <span style="margin-left:8px">https://app.acme.com/search?q=' UNION SELECT username,password,3 FROM usuarios--</span></div>
+        <div class="body">
+<span class="req">GET</span> /search?q=' UNION SELECT username,password,3 FROM usuarios--<br>
+<span class="k">HTTP/1.1</span> <span class="v">200 OK</span><br>
+<br>
+&lt;tr&gt;&lt;td&gt;<span class="v">admin</span>&lt;/td&gt;&lt;td&gt;<span class="err">$2b$12$K8xQ2.5eR9fVn0oZpLmWq</span>&lt;/td&gt;&lt;td&gt;3&lt;/td&gt;&lt;/tr&gt;<br>
+&lt;tr&gt;&lt;td&gt;<span class="v">fabio</span>&lt;/td&gt;&lt;td&gt;<span class="err">$2b$12$aB3dEf6gHiJkLmN0pQrSt</span>&lt;/td&gt;&lt;td&gt;3&lt;/td&gt;&lt;/tr&gt;<br>
+&lt;!-- 214 linhas retornadas --&gt;
+        </div>
+      </div>
+      <!-- shapes drawn over the shot -->
+      <div class="an text" style="left:14px;top:44px">payload de injeção na URL</div>
+      <div class="an arrow" style="left:196px;top:64px;transform:rotate(24deg)"></div>
+      <div class="an rect" style="left:12px;top:120px;width:520px;height:46px"></div>
+      <div class="an redact" style="left:150px;top:122px;width:196px;height:20px"></div>
+      <div class="an redact" style="left:150px;top:146px;width:196px;height:20px"></div>
+    </div>
+  </div>
+
+  <div class="below">
+    <input class="cap" placeholder="Legenda (opcional): o que esta captura prova" value="A união extrai username e hash de todos os usuários; hashes tarjados na entrega.">
+    <div class="note">
+      <span class="ic" aria-hidden="true">🛡</span>
+      <span><b>Retângulo</b> destaca por cima, o pixel continua lá. <b>Tarja</b> é diferente: na publicação ela é
+        achatada de forma <b>destrutiva</b> na versão entregue ao cliente, o dado sob a tarja some do arquivo,
+        não fica uma camada preta removível por cima do segredo. Use tarja para credencial, token e PII.</span>
+    </div>
+  </div>
+
+  <div class="mfoot">
+    <span class="hint">5 formas · desfazer guarda os últimos 20 passos</span>
+    <button class="btn ghost">Cancelar</button>
+    <button class="btn primary">Salvar evidência</button>
+  </div>
+</div>
+</body>
+</html>

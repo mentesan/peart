@@ -734,10 +734,12 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	// The two evidence controls, in the card that holds them, in the order the mockup draws: the
-	// toggle first, then the zone it reveals into.
-	const orderExpr = `Array.from(document.querySelectorAll(".peart-finding-evidence-card > *"))
-		.map((el) => ["peart-evidence-toggle-hidden", "peart-evidence-paste-zone"]
+	// The card leads with the paste zone -- the primary gesture -- and puts attach and hide on one
+	// line under it (task EDITOR-RAIL-UNIFY compacted them), so this reads the card's own order with
+	// that row flattened in.
+	const orderExpr = `Array.from(document.querySelectorAll(
+		".peart-finding-evidence-card > *, .peart-finding-evidence-actions > *"
+	)).map((el) => ["peart-evidence-paste-zone", "peart-evidence-toggle-hidden"]
 			.find((cls) => el.classList.contains(cls)))
 		.filter(Boolean)`
 

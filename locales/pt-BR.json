@@ -294,6 +294,7 @@
 
   "evidenceAnnotator.annotateButton": "Anotar",
   "evidenceAnnotator.annotatedBadge": "Anotada",
+  "evidenceAnnotator.attachButton": "Anexar",
   "evidenceAnnotator.captureCounter": "captura {n} de {total}",
   "evidenceAnnotator.chooseFileButton": "Anexar um arquivo",
   "evidenceAnnotator.colorLabel": "Cor",
@@ -301,6 +302,7 @@
   "evidenceAnnotator.deleteConfirm": "Excluir esta evidência permanentemente, anotações incluídas? Não pode ser desfeito.",
   "evidenceAnnotator.empty": "Nenhuma evidência anexada ainda.",
   "evidenceAnnotator.hideButton": "Esconder evidências",
+  "evidenceAnnotator.hideShortButton": "Esconder",
   "evidenceAnnotator.imageLoadError": "Não foi possível carregar a imagem.",
   "evidenceAnnotator.loadError": "Não foi possível carregar a evidência.",
   "evidenceAnnotator.loading": "Carregando evidências...",

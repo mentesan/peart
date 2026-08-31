@@ -579,8 +579,10 @@ func TestFindingEditorSeverityChangeOverwritesRemediationDueDays(t *testing.T) {
 			input.value = "3";
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, nil),
-		chromedp.SetValue(`select[name="severity"]`, "info", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector('select[name="severity"]').dispatchEvent(new Event("change", { bubbles: true }))`, nil),
+		// The pill control since task EDITOR-RAIL-UNIFY; the hidden input under it still carries the
+		// value, and _setField still rewrites the window on every severity change, which is the
+		// behaviour this test is about.
+		PickSeverity("peart-finding-editor", "info"),
 		chromedp.Value(`input[name="remediation_due_days"]`, &valueAfterSeverityChange, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
