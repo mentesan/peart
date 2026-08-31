@@ -796,3 +796,73 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 // value until one was picked; the full create form opens with a real default (medium) and every
 // other severity rule is the server's, covered by internal/httpapi's own finding tests. Nothing
 // this repository still ships is left unproven by its removal.
+
+// TestCockpitFixedShellScrollsInsideEachPanelOverBrowser is task FINAL-5a's own acceptance line: the
+// cockpit is a screen, not a document. The bundled methodology has far more steps than fit on one
+// screen, and before this the navigator simply made the page taller -- the execution panel ended up
+// below the fold, kilometres under the technique it belonged to, and the page grew a scrollbar that
+// moved all three panels at once.
+//
+// Three things together are what "fixed shell" means, and each is asserted separately because each
+// can break on its own: the page itself does not scroll, the cockpit's own box ends inside the
+// viewport, and the navigator scrolls within itself -- proven by actually moving it, not merely by
+// comparing two numbers a stale layout could also satisfy.
+func TestCockpitFixedShellScrollsInsideEachPanelOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var documentOverflow, navigatorOverflow, cockpitBottomOverflow float64
+	var navigatorScrolledTo float64
+	if err := chromedp.Run(ctxB,
+		// A desktop viewport on purpose: the fixed shell is desktop behaviour, and below the shared
+		// 900px breakpoint the page deliberately goes back to being a document.
+		chromedp.EmulateViewport(1280, 800),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(".peart-cockpit-navigator", chromedp.ByQuery),
+		chromedp.Evaluate(`document.documentElement.scrollHeight - window.innerHeight`, &documentOverflow),
+		chromedp.Evaluate(`(() => {
+			const nav = document.querySelector(".peart-cockpit-navigator");
+			return nav.scrollHeight - nav.clientHeight;
+		})()`, &navigatorOverflow),
+		chromedp.Evaluate(`document.querySelector(".peart-cockpit").getBoundingClientRect().bottom - window.innerHeight`,
+			&cockpitBottomOverflow),
+		chromedp.Evaluate(`(() => {
+			const nav = document.querySelector(".peart-cockpit-navigator");
+			nav.scrollTop = 200;
+			return nav.scrollTop;
+		})()`, &navigatorScrolledTo),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	// A pixel of slack throughout: sub-pixel layout rounding is not a broken shell.
+	if documentOverflow > 1 {
+		t.Errorf("document scrolls %.0fpx past the viewport; the cockpit page must not grow one", documentOverflow)
+	}
+	if cockpitBottomOverflow > 1 {
+		t.Errorf("the cockpit's own box ends %.0fpx below the viewport; it must fit the screen it is on",
+			cockpitBottomOverflow)
+	}
+	if navigatorOverflow <= 0 {
+		t.Fatalf("the navigator has no overflow of its own (%.0fpx): the fixture is not tall enough to prove anything",
+			navigatorOverflow)
+	}
+	if navigatorScrolledTo <= 0 {
+		t.Errorf("the navigator did not scroll inside itself (scrollTop = %.0f after asking for 200)",
+			navigatorScrolledTo)
+	}
+}

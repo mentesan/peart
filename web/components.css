@@ -3562,8 +3562,25 @@
 .peart-cockpit {
   display: grid;
   grid-template-columns: minmax(260px, 1fr) minmax(320px, 2fr) minmax(240px, 1fr);
-  align-items: start;
+  /* stretch, not start (task FINAL-5a): the panels are the height of the screen they share, so each
+     one owns a scrollbar of its own instead of all three ending wherever their content happens to.
+     min-height: 0 is what lets this grid be shorter than its own tallest column -- the shell's own
+     chain, in web/shell.css, explains why every link needs it. */
+  align-items: stretch;
+  min-height: 0;
+  flex: 1;
   gap: var(--space-4);
+}
+
+/* Each panel scrolls inside itself. No min-height: 0 here, unlike every other link in the chain, and
+   that is not an oversight: a box whose overflow is not visible already has an automatic minimum size
+   of zero in that axis, so overflow-y alone is what lets a navigator of forty steps be shorter than
+   its own content. Removing overflow-y leaves the panel unscrollable and the test says so; adding the
+   min-height back changes nothing, which is why it is not here. */
+.peart-cockpit-navigator,
+.peart-cockpit-detail,
+.peart-cockpit-execution {
+  overflow-y: auto;
 }
 
 @media (max-width: 900px) {

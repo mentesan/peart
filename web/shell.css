@@ -318,6 +318,68 @@ body {
   padding-top: var(--space-3);
 }
 
+/* Task FINAL-5a: the cockpit is a screen, not a document. Every other page this shell wraps grows
+   downwards and is read by scrolling the document; the cockpit is three panels the pentester works
+   across at once, and a methodology of forty steps used to stretch the page until the execution
+   panel sat kilometres below the technique it belonged to.
+
+   The fixed frame is opted into by the page, not imposed by the shell: cockpit.html is the one page
+   that carries app-page--fixed on <html> and app-content--cockpit on its <main>. Everything else
+   keeps document scrolling exactly as it was, which is what the shared .app-content rule above is
+   for.
+
+   The chain matters more than any single rule here. Each link is a flex column that fills its parent
+   and is allowed to be shorter than its own content (min-height: 0) -- without that on every link,
+   the innermost panel measures itself against its content instead of against the viewport, and
+   nothing scrolls anywhere. border-box on the <main>: its own padding would otherwise be added on
+   top of the height flex just handed it, and the last panel's bottom edge would fall off screen by
+   exactly that much. */
+.app-page--fixed {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app-page--fixed body {
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-content--cockpit {
+  box-sizing: border-box;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-content--cockpit > peart-cockpit {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The fixed screen is a desktop behaviour. Narrow, the three panels are already stacked in one
+   column (components.css's own breakpoint, the same 900px), and pinning that stack to the viewport
+   height would put three scroll containers inside one screenful -- each one a few centimetres tall,
+   all fighting the page's own scroll. So the page goes back to being a document. */
+@media (max-width: 900px) {
+  .app-page--fixed,
+  .app-page--fixed body {
+    height: auto;
+    overflow: visible;
+    display: block;
+  }
+
+  .app-content--cockpit,
+  .app-content--cockpit > peart-cockpit {
+    display: block;
+    min-height: 0;
+  }
+}
+
 :focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
