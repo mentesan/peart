@@ -805,3 +805,54 @@ func TestDeleteFindingOverBrowser(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// TestFindingEditorShowsOneTitleWhileEditing is task EDITOR-RAIL-UNIFY's own proof for the
+// duplication the side-by-side caught: while editing, the finding's name was on screen twice -- once
+// as a heading and again in the field that holds it. The editable field is the title now, with the
+// display_id as a chip beside it, exactly as the mockup draws it.
+//
+// The read-only view keeps its heading and is deliberately not covered here: there is no editable
+// field on that screen, so the heading is the only title it has.
+func TestFindingEditorShowsOneTitleWhileEditingOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["high"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var headings int
+	var chipText, titleValue string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll("peart-finding-editor .peart-finding-header h2").length`, &headings),
+		chromedp.Text("peart-finding-editor .peart-finding-id-chip", &chipText, chromedp.ByQuery),
+		chromedp.Value(`peart-finding-editor input[name="title"]`, &titleValue, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if headings != 0 {
+		t.Errorf("%d headings in the editor's own header while editing, want none: the field below is the title",
+			headings)
+	}
+	finding, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if strings.TrimSpace(chipText) != finding.DisplayID {
+		t.Errorf("id chip = %q, want the finding's own display_id %q", chipText, finding.DisplayID)
+	}
+	if titleValue != finding.Title {
+		t.Errorf("title field = %q, want %q", titleValue, finding.Title)
+	}
+}

@@ -1044,8 +1044,11 @@ export class PeartFindingEditor extends BaseElement {
   _renderEditor() {
     const fields = fieldLabels();
     return html`
+      <!-- No heading here while editing (task EDITOR-RAIL-UNIFY): the editable title below is the
+           finding's own name, and printing it again above the field that holds it was the same
+           sentence twice. The read-only view keeps its heading, where it is the only title there is.
+           The display_id moved to a chip beside the input, as the mockup draws it. -->
       <div class="peart-finding-header">
-        <h2>${this._finding.display_id} — ${this._form.title || this._finding.title}</h2>
         ${this._renderMeta({
           severity: /** @type {string} */ (this._form.severity), severityAdjusted: null,
           cls: /** @type {string} */ (this._form.class),
@@ -1159,13 +1162,16 @@ export class PeartFindingEditor extends BaseElement {
    * only at publication. */
   _renderTitleControl() {
     return html`
-      <input
-        id=${`field-${this.findingId}-title`}
-        type="text" name="title" required
-        .value=${this._form.title ?? ""}
-        @input=${(/** @type {Event} */ e) =>
-          this._setField("title", /** @type {HTMLInputElement} */ (e.target).value)}
-      />
+      <div class="peart-finding-title-row">
+        <span class="peart-finding-id-chip">${this._finding.display_id}</span>
+        <input
+          id=${`field-${this.findingId}-title`}
+          type="text" name="title" required
+          .value=${this._form.title ?? ""}
+          @input=${(/** @type {Event} */ e) =>
+            this._setField("title", /** @type {HTMLInputElement} */ (e.target).value)}
+        />
+      </div>
     `;
   }
 

@@ -2852,6 +2852,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
    the look. */
 .peart-finding-field > input,
 .peart-finding-field > textarea,
+.peart-finding-title-row > input,
 .peart-compose-panel > textarea,
 .peart-compose-panel > input {
   width: 100%;
@@ -2869,6 +2870,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
 
 .peart-finding-field > input:focus,
 .peart-finding-field > textarea:focus,
+.peart-finding-title-row > input:focus,
 .peart-compose-panel > textarea:focus,
 .peart-compose-panel > input:focus {
   outline: none;
@@ -2878,6 +2880,32 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
 
 /* The title is the finding's own name, not a form field among twelve: it reads as the heading it is
    and only shows its border when it is being typed in. */
+/* The finding's own id, as the quiet mono chip the mockup draws, beside the title it belongs to
+   rather than printed into a heading above it. */
+.peart-finding-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.peart-finding-title-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.peart-finding-id-chip {
+  flex-shrink: 0;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.375rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.peart-finding-field-title .peart-finding-title-row > input,
 .peart-finding-field-title > input {
   border: 1px solid transparent;
   padding: var(--space-1) var(--space-2);
