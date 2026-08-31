@@ -866,3 +866,113 @@ func TestCockpitFixedShellScrollsInsideEachPanelOverBrowser(t *testing.T) {
 			navigatorScrolledTo)
 	}
 }
+
+// TestCockpitVisualStructureOverBrowser is task FINAL-5b's own acceptance line, reduced to what can
+// be asserted rather than looked at: the head carries the trail and a severity bar whose segments
+// are the real distribution of the asset's own findings, each pane carries a sticky head, and the
+// execution rail is three cards.
+//
+// The severity bar is the part worth a test of its own. It is the one number on this screen that
+// could have been drawn to look informative without being true, and it is counted from the findings
+// list -- each finding once, at its effective severity -- rather than summed out of the execution
+// rollup, where a finding linked to two techniques sits in two buckets.
+func TestCockpitVisualStructureOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	// A dedicated asset, so the seeded demo findings (on the demo asset) cannot be what the bar
+	// happens to show: everything counted below was created here.
+	asset, err := app.Store.CreateAsset(ctx, app.Demo.EngagementID, store.AssetInput{
+		Name: "cockpit-5b.example.com", Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	target := f.techniqueIDs[0]
+	var firstFindingID string
+	for _, severity := range []domain.Severity{domain.SeverityHigh, domain.SeverityHigh, domain.SeverityLow} {
+		id, err := app.Store.CreateFindingFromTechnique(
+			ctx, app.Demo.EngagementID, asset.ID, f.stepID, target,
+			store.FindingInput{AssetID: asset.ID, Title: "Cockpit 5b " + string(severity), Severity: severity},
+			&app.Demo.Admin.UserID,
+		)
+		if err != nil {
+			t.Fatalf("CreateFindingFromTechnique: %v", err)
+		}
+		if firstFindingID == "" {
+			firstFindingID = id
+		}
+	}
+	// One of the three covers a second technique as well (task FINAL-1's own multivínculo), which is
+	// what makes this fixture able to tell the two possible sources apart: the execution rollup now
+	// holds four finding-technique rows for three findings, so a severity bar summed out of it would
+	// report four and give every segment the wrong share. The assertions below are the real three.
+	if _, err := app.Store.LinkTechnique(ctx, firstFindingID, f.techniqueIDs[1], f.stepID); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var crumbText string
+	var stickyHeads, cardCount int
+	var severityShares []float64
+	var severityClasses []string
+	if err := chromedp.Run(ctxB,
+		chromedp.EmulateViewport(1440, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+asset.ID),
+		chromedp.WaitVisible(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-head .peart-crumbs", chromedp.ByQuery),
+		chromedp.Text(".peart-cockpit-head .peart-crumbs", &crumbText, chromedp.ByQuery),
+		// The bar's own segments, once the CSSOM pass has applied them -- data-progress-applied is
+		// what updated() stamps, so polling on it waits for the real thing rather than for a frame.
+		chromedp.Poll(`document.querySelectorAll(".peart-cockpit-sevbar-part[data-progress-applied]").length > 0`, nil),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-cockpit-sevbar-part"))
+			.map((el) => parseFloat(el.style.width))`, &severityShares),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-cockpit-sevbar-part"))
+			.map((el) => el.className.replace("peart-cockpit-sevbar-part ", ""))`, &severityClasses),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-cockpit-pane-head"))
+			.filter((el) => getComputedStyle(el).position === "sticky").length`, &stickyHeads),
+		chromedp.Click(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-execution .peart-card", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-cockpit-execution .peart-card").length`, &cardCount),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !strings.Contains(crumbText, "Cockpit") {
+		t.Errorf("breadcrumb = %q, want it to end on the cockpit itself", crumbText)
+	}
+	if stickyHeads != 3 {
+		t.Errorf("%d sticky pane heads, want 3 -- one per scrolling panel", stickyHeads)
+	}
+	if cardCount != 3 {
+		t.Errorf("%d cards in the execution rail, want 3 (coverage, findings, step rollup)", cardCount)
+	}
+	// Two high and one low, and nothing else: the seeded demo findings belong to another asset.
+	wantShares := []float64{67, 33}
+	wantClasses := []string{"peart-cockpit-sevbar-part--high", "peart-cockpit-sevbar-part--low"}
+	if len(severityShares) != len(wantShares) {
+		t.Fatalf("severity bar has %d segments (%v, %v), want %d for two high and one low",
+			len(severityShares), severityClasses, severityShares, len(wantShares))
+	}
+	for i := range wantShares {
+		if severityClasses[i] != wantClasses[i] {
+			t.Errorf("segment %d class = %q, want %q", i, severityClasses[i], wantClasses[i])
+		}
+		if severityShares[i] != wantShares[i] {
+			t.Errorf("segment %d width = %.0f%%, want %.0f%% (its real share of three findings)",
+				i, severityShares[i], wantShares[i])
+		}
+	}
+}

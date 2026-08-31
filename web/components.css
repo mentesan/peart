@@ -3595,12 +3595,174 @@
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
+}
+
+/* The pane head (task FINAL-5b), sticky at the top of the panel it belongs to. This is what task
+   FINAL-5a deliberately left for here: the panels only started scrolling inside themselves in 5a, and
+   a heading that scrolls away with its own list is only a problem once the list scrolls at all.
+
+   The padding that used to sit on the panel now sits on the head and the body instead. On the panel
+   it would have left a gap above the sticky head for content to slide through -- the head has to
+   start at the panel's own top edge to cover what passes under it, and its own background is what
+   does the covering. */
+.peart-cockpit-pane-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.peart-cockpit-pane-head h2 {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.peart-cockpit-pane-body {
   padding: var(--space-4);
 }
 
-.peart-cockpit-panel-title {
-  margin: 0 0 var(--space-3);
+/* served_locale, in the detail pane's own head: dashed, quieter than a real chip, because it is a
+   statement about the text below rather than a property of the technique -- what the catalogue could
+   answer with, not what the pentester chose. */
+.peart-cockpit-locale-tag {
+  flex-shrink: 0;
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.peart-cockpit-locale-tag code {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+}
+
+/* The command bar above the three panes: the trail, who this engagement is, and where it stands.
+   A row on a wide screen, wrapping to a stack when there is no room, and never growing tall enough
+   to matter -- every pixel it takes is a pixel the three panels below it do not have. */
+.peart-cockpit-head {
+  flex-shrink: 0;
+  margin-bottom: var(--space-3);
+}
+
+.peart-cockpit-head .peart-crumbs {
+  margin-bottom: var(--space-2);
+}
+
+.peart-cockpit-head-main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.peart-cockpit-head-identity h2 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+}
+
+.peart-cockpit-head-sub {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.peart-cockpit-head-sub code {
+  font-family: var(--font-mono);
+}
+
+.peart-cockpit-head-rollup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.peart-cockpit-metrics {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.peart-cockpit-metric {
+  display: flex;
+  flex-direction: column;
+}
+
+.peart-cockpit-metric-value {
   font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.peart-cockpit-metric-value--finding {
+  color: var(--color-severity-medium);
+}
+
+.peart-cockpit-metric-total {
+  color: var(--color-text-muted);
+  font-weight: 400;
+}
+
+.peart-cockpit-metric-label {
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+/* The severity bar. Each segment's own width is data (a share of a real count) and therefore arrives
+   through the CSSOM, exactly like .peart-cockpit-progress-bar above and for the same CSP reason --
+   cockpit.js's own doc comment carries the full reasoning. The 0% default below is the pre-JS state,
+   never a value anyone reads as information. */
+.peart-cockpit-sevbar {
+  display: flex;
+  overflow: hidden;
+  min-width: 8rem;
+  height: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.peart-cockpit-sevbar-part {
+  width: 0%;
+}
+
+.peart-cockpit-sevbar-part--critical {
+  background: var(--color-severity-critical);
+}
+
+.peart-cockpit-sevbar-part--high {
+  background: var(--color-severity-high);
+}
+
+.peart-cockpit-sevbar-part--medium {
+  background: var(--color-severity-medium);
+}
+
+.peart-cockpit-sevbar-part--low {
+  background: var(--color-severity-low);
+}
+
+.peart-cockpit-sevbar-part--info {
+  background: var(--color-severity-info);
+}
+
+.peart-cockpit-sevbar-empty {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
 }
 
 .peart-cockpit-placeholder {
@@ -3627,14 +3789,24 @@
 .peart-cockpit-step-count {
   flex-shrink: 0;
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
+}
+
+/* The step number as a chip rather than a loose numeral: at the size the navigator runs, a bare
+   digit beside a bold title reads as part of the title. */
+.peart-cockpit-step-position {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunk);
+  font-family: var(--font-mono);
+  font-weight: var(--font-weight-semibold);
 }
 
 .peart-cockpit-step-title {
   flex: 1;
   margin: 0;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .peart-cockpit-progress {
@@ -3766,22 +3938,29 @@
    _renderDetailReady and its helpers). Static layout, no data-driven value anywhere in this block --
    unlike .peart-cockpit-progress-bar above, nothing here is ever touched through the CSSOM, so a
    `style=` binding creeping back in here would be a real regression, not a missed optimisation. */
+/* The identity block of a technique, stacked: its code, then its name, then what it applies to and
+   where it came from. Read top to bottom rather than as one long line, and closed by a rule, so the
+   prose sections below start against something. */
 .peart-cockpit-detail-header {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
+  padding-bottom: var(--space-3);
   margin-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.peart-cockpit-detail-header .peart-cockpit-technique-id {
+  color: var(--color-brand-text);
+  font-weight: var(--font-weight-semibold);
 }
 
 .peart-cockpit-detail-title {
-  margin: 0;
+  margin: var(--space-1) 0 var(--space-2);
   font-size: var(--font-size-lg);
 }
 
 .peart-cockpit-detail-meta {
-  margin: 0 0 var(--space-2);
+  margin: var(--space-2) 0 0;
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
 }
 
 .peart-cockpit-detail-chips {
@@ -3811,10 +3990,22 @@
   margin-top: var(--space-4);
 }
 
+/* The same quiet, letter-spaced caps the pane heads use: a section label here names a field of the
+   catalogue, and none of them should compete with the technique's own name above. */
 .peart-cockpit-detail-section h4 {
   margin: 0 0 var(--space-1);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--color-text-muted);
+}
+
+/* Measure, not width: prose past roughly seventy characters costs the reader the start of the next
+   line, and the centre pane is wide enough to run well past that. */
+.peart-cockpit-detail-section p,
+.peart-cockpit-detail-section li {
+  max-width: 68ch;
 }
 
 .peart-cockpit-detail-section p,
@@ -3850,14 +4041,31 @@
 /* Task UI-3: the right pane, execution status (web/js/components/cockpit.js's own _renderExecution).
    Static layout like the detail pane above it -- no CSSOM here either, nothing in this block is ever
    data-driven. */
-.peart-cockpit-status-control {
+/* The right pane is three cards since task FINAL-5b, in the shared .peart-card the reports and the
+   engagement dashboard already use. Only the stacking is the cockpit's own. */
+.peart-cockpit-execution .peart-cockpit-pane-body {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.peart-cockpit-card {
+  background: var(--color-surface);
+}
+
+/* Two columns rather than a wrapping row: four statuses in a 330px rail read as a grid of choices,
+   where a wrapped row reads as a sentence that ran out of space. */
+.peart-cockpit-status-control {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: var(--space-2);
   margin-bottom: var(--space-3);
 }
 
 .peart-cockpit-status-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -3865,6 +4073,7 @@
   color: var(--color-text);
   font: inherit;
   font-size: var(--font-size-sm);
+  text-align: left;
   cursor: pointer;
 }
 
@@ -3877,11 +4086,28 @@
   outline-offset: var(--focus-ring-offset);
 }
 
+/* The active status wears its own colour, the same one its dot already carries in the navigator, so
+   the segmented control and the tree speak one language instead of two. The word is always there;
+   the colour is the second channel, never the only one. */
 .peart-cockpit-status-option--active {
-  border-color: var(--color-brand);
-  background: var(--color-selected);
-  color: var(--color-brand-text);
+  border-color: currentcolor;
   font-weight: 600;
+}
+
+.peart-cockpit-status-option--not_tested.peart-cockpit-status-option--active,
+.peart-cockpit-status-option--not_applicable.peart-cockpit-status-option--active {
+  color: var(--color-text);
+  background: var(--color-surface-sunk);
+}
+
+.peart-cockpit-status-option--tested_no_finding.peart-cockpit-status-option--active {
+  color: var(--color-severity-low);
+  background: color-mix(in srgb, var(--color-severity-low) 12%, var(--color-surface-raised));
+}
+
+.peart-cockpit-status-option--tested_with_finding.peart-cockpit-status-option--active {
+  color: var(--color-severity-medium);
+  background: color-mix(in srgb, var(--color-severity-medium) 14%, var(--color-surface-raised));
 }
 
 .peart-cockpit-status-option:disabled {
@@ -3914,4 +4140,64 @@
 
 .peart-cockpit-finding-created-link {
   margin-top: var(--space-2);
+}
+
+/* The findings card's own severity tags: the same five tokens the sevbar and the badges use, as a
+   tinted label rather than a solid fill, because here the number is beside the word and the colour
+   only has to group them. */
+.peart-cockpit-sevtags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.peart-cockpit-sevtag {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-cockpit-sevtag--critical {
+  color: var(--color-severity-critical);
+  background: color-mix(in srgb, var(--color-severity-critical) 14%, transparent);
+}
+
+.peart-cockpit-sevtag--high {
+  color: var(--color-severity-high);
+  background: color-mix(in srgb, var(--color-severity-high) 14%, transparent);
+}
+
+.peart-cockpit-sevtag--medium {
+  color: var(--color-severity-medium);
+  background: color-mix(in srgb, var(--color-severity-medium) 14%, transparent);
+}
+
+.peart-cockpit-sevtag--low {
+  color: var(--color-severity-low);
+  background: color-mix(in srgb, var(--color-severity-low) 14%, transparent);
+}
+
+.peart-cockpit-sevtag--info {
+  color: var(--color-severity-info);
+  background: color-mix(in srgb, var(--color-severity-info) 14%, transparent);
+}
+
+.peart-cockpit-technique-findings-count {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.peart-cockpit-finding-open {
+  width: 100%;
+}
+
+/* What the button will do, in the pentester's own terms, right under it: the pre-fill is the whole
+   reason to create a finding from here rather than from the findings list. */
+.peart-cockpit-hint {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
 }

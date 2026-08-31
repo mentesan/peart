@@ -3,7 +3,8 @@ import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { coverageStatusLabels } from "../labels.js";
+import { coverageStatusLabels, engagementStatusLabels, severityLabels } from "../labels.js";
+import { renderCrumbs } from "../crumbs.js";
 import "./finding-drawer.js";
 import "./list-state.js";
 
@@ -140,6 +141,9 @@ export class PeartCockpit extends BaseElement {
     _reasonError: { state: true },
     _creatingFinding: { state: true },
     _createdFindingId: { state: true },
+    _engagement: { state: true },
+    _client: { state: true },
+    _severityCounts: { state: true },
   };
 
   constructor() {
@@ -186,6 +190,19 @@ export class PeartCockpit extends BaseElement {
     // and points at the wrong finding.
     this._createdFindingId = "";
     this._onPopState = this._onPopState.bind(this);
+    // The head's own trail and identity line (task FINAL-5b). Both are labels, not data the cockpit
+    // works on: a failure to read either leaves the head reading "Cockpit" and changes nothing else.
+    /** @type {import("../api.js").Engagement | null} */
+    this._engagement = null;
+    /** @type {import("../api.js").Client | null} */
+    this._client = null;
+    /** Each finding counted once, at its effective severity -- see _loadFindingSeverities.
+     * @type {Record<string, number>} */
+    this._severityCounts = {};
+    /** @type {Map<string, import("../api.js").ExecutionRollupEntry>} */
+    this._rollupByStepId = new Map();
+    /** @type {Map<string, import("../api.js").ExecutionRollupEntry>} */
+    this._rollupByTechniqueId = new Map();
     /** @type {Map<string, import("../api.js").ExecutionCoverage>} */
     this._coverageByKey = new Map();
     /** @type {Map<string, number>} */
@@ -278,6 +295,12 @@ export class PeartCockpit extends BaseElement {
     const methodologyPromise = api.getEngagementMethodology(this.engagementId);
     const coverageAndRollupPromise = this._reloadCoverageAndRollup();
     const techniquesPromise = api.listTechniques(document.documentElement.lang);
+    // The head's own trail, identity line and severity bar (task FINAL-5b). Fired here with the
+    // rest, and never awaited by anything that matters: each one resolves into a label, and the
+    // screen is fully usable while they are still in flight or if they never arrive at all.
+    const headPromise = this._loadHead();
+
+    headPromise.catch(() => {});
 
     /** @type {import("../api.js").MethodologyDetail} */
     let methodology;
@@ -338,6 +361,59 @@ export class PeartCockpit extends BaseElement {
     this._findingCountByTechniqueId = new Map(
       Object.entries(rollup.by_technique ?? {}).map(([id, entry]) => [id, entry.total]),
     );
+    // The entries themselves, kept since task FINAL-5b for the execution panel's own two rollup
+    // cards: within one technique (or one step) the server counts each finding once, which is what
+    // makes these numbers safe to show -- see _loadFindingSeverities for why the head's own severity
+    // bar cannot be a sum of them.
+    this._rollupByTechniqueId = new Map(Object.entries(rollup.by_technique ?? {}));
+    this._rollupByStepId = new Map(Object.entries(rollup.by_step ?? {}));
+  }
+
+  /**
+   * The head's own severity bar, counted the way engagement-dashboard.js counts it and for the
+   * reason its own doc comment gives: each finding once, at its effective severity, straight from
+   * the findings list. Never a sum of the execution rollup's by_severity buckets -- a finding linked
+   * to several techniques sits in several of those, and adding them up produces a number nobody can
+   * reconcile with the findings list itself.
+   *
+   * Scoped to this cockpit's own asset, which is what the whole screen is scoped to.
+   */
+  /** The head's labels: the engagement (its title, state and report locale), its client (the first
+   * crumb) and the severity bar. Every one of them is decoration around the cockpit's own work, so a
+   * failure anywhere here is swallowed on purpose -- the head degrades to what it does know. */
+  async _loadHead() {
+    // _load only lists assets when it has to pick one itself; the head names the asset it is scoped
+    // to, so the list is needed either way. Cheap, and never blocking: this whole method is labels.
+    if (this._assets.length === 0) {
+      try {
+        this._assets = await api.listAssets(this.engagementId);
+      } catch {
+        // The execution head reads "Execution" alone.
+      }
+    }
+    try {
+      this._engagement = await api.getEngagement(this.engagementId);
+      this._client = await api.getClient(this._engagement.client_id);
+    } catch {
+      // Crumb falls back to the cockpit's own label alone; see _renderCrumbs.
+    }
+    await this._loadFindingSeverities();
+  }
+
+  async _loadFindingSeverities() {
+    /** @type {Record<string, number>} */
+    const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    try {
+      const findings = await api.collectAllPages(api.listFindings(this.engagementId, { asset_id: this.assetId }));
+      for (const finding of findings) {
+        const severity = finding.severity_adjusted ?? finding.severity;
+        if (counts[severity] !== undefined) counts[severity] += 1;
+      }
+    } catch {
+      // A head that cannot count findings shows its empty state, which is also what zero findings
+      // looks like. Nothing else on the screen depends on this.
+    }
+    this._severityCounts = counts;
   }
 
   /** @param {string} stepId @param {string} techniqueId @returns {string} */
@@ -482,19 +558,140 @@ export class PeartCockpit extends BaseElement {
   _renderShell() {
     const methodology = /** @type {import("../api.js").MethodologyDetail} */ (this._methodology);
     return html`
+      ${this._renderHead()}
       <div class="peart-cockpit">
         <nav class="peart-cockpit-navigator" aria-label=${this.t("cockpit.navigatorTitle")}>
-          <h2 class="peart-cockpit-panel-title">${this.t("cockpit.navigatorTitle")}</h2>
-          ${methodology.steps.length === 0
-            ? html`<p class="peart-cockpit-placeholder">${this.t("cockpit.methodologyEmpty")}</p>`
-            : repeat(methodology.steps, (step) => step.id, (step) => this._renderStep(step))}
+          <div class="peart-cockpit-pane-head">
+            <h2>${this.t("cockpit.navigatorTitle")} · ${this.t("cockpit.navigatorOrder")}</h2>
+          </div>
+          <div class="peart-cockpit-pane-body">
+            ${methodology.steps.length === 0
+              ? html`<p class="peart-cockpit-placeholder">${this.t("cockpit.methodologyEmpty")}</p>`
+              : repeat(methodology.steps, (step) => step.id, (step) => this._renderStep(step))}
+          </div>
         </nav>
         <section class="peart-cockpit-detail" aria-label=${this.t("cockpit.detailTitle")}>
-          ${this._renderDetail()}
+          <div class="peart-cockpit-pane-head">
+            <h2>${this.t("cockpit.detailTitle")}</h2>
+            ${this._detailStatus === "ready" && this._detail
+              ? html`<span class="peart-cockpit-locale-tag">
+                  ${this.t("cockpit.servedLocale")} <code>${this._detail.served_locale}</code>
+                </span>`
+              : ""}
+          </div>
+          <div class="peart-cockpit-pane-body">${this._renderDetail()}</div>
         </section>
         <aside class="peart-cockpit-execution" aria-label=${this.t("cockpit.executionTitle")}>
-          ${this._renderExecution()}
+          <div class="peart-cockpit-pane-head">
+            <h2>${this.t("cockpit.executionTitle")}${this._assetName() ? html` · ${this._assetName()}` : ""}</h2>
+          </div>
+          <div class="peart-cockpit-pane-body">${this._renderExecution()}</div>
         </aside>
+      </div>
+    `;
+  }
+
+  /** @returns {string} the selected asset's own name, or "" while the list has not arrived. */
+  _assetName() {
+    return this._assets.find((asset) => asset.id === this.assetId)?.name ?? "";
+  }
+
+  /** The command bar above the three panes: where this is (the trail and the engagement's own
+   * identity line) and where the engagement stands (how much of the methodology has been executed on
+   * this asset, and what has been found on it). Everything in it is measured, never illustrative --
+   * see _renderSeverityBar for the one number that could have been faked and is not. */
+  _renderHead() {
+    const engagement = this._engagement;
+    return html`
+      <header class="peart-cockpit-head">
+        ${this._renderCrumbs()}
+        <div class="peart-cockpit-head-main">
+          <div class="peart-cockpit-head-identity">
+            <h2>${engagement ? engagement.title : this.t("pageTitle.cockpit")}</h2>
+            ${engagement
+              ? html`<p class="peart-cockpit-head-sub">
+                  ${engagementStatusLabels()[engagement.status] ?? engagement.status}
+                  ·
+                  ${this.t("cockpit.reportLocale")} <code>${engagement.report_locale}</code>
+                </p>`
+              : ""}
+          </div>
+          ${this._renderHeadRollup()}
+        </div>
+      </header>
+    `;
+  }
+
+  _renderCrumbs() {
+    const segments = [];
+    if (this._client && this._engagement) {
+      const href = `/engagement.html?id=${encodeURIComponent(this._engagement.id)}`;
+      segments.push({ label: this._client.display_name, href });
+      segments.push({ label: this._engagement.title, href, sep: "—" });
+    }
+    segments.push({ label: this.t("pageTitle.cockpit"), sep: "/" });
+    return renderCrumbs(segments, this.t("crumbs.label"));
+  }
+
+  /** Tested-of-total across the whole bound methodology on this asset, the finding count, and the
+   * severity bar. The first two are counted here from what the screen already holds -- the same
+   * _stepProgress every step header in the navigator uses, summed -- so the head can never disagree
+   * with the panel below it. */
+  _renderHeadRollup() {
+    const methodology = this._methodology;
+    let tested = 0;
+    let total = 0;
+    for (const step of methodology?.steps ?? []) {
+      const progress = this._stepProgress(step);
+      tested += progress.tested;
+      total += progress.total;
+    }
+    const findings = Object.values(this._severityCounts).reduce((sum, n) => sum + n, 0);
+    return html`
+      <div class="peart-cockpit-head-rollup">
+        <div class="peart-cockpit-metric">
+          <span class="peart-cockpit-metric-value">
+            ${tested}<span class="peart-cockpit-metric-total">/${total}</span>
+          </span>
+          <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.tested")}</span>
+        </div>
+        <div class="peart-cockpit-metric">
+          <span class="peart-cockpit-metric-value">${findings}</span>
+          <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.findings")}</span>
+        </div>
+        ${this._renderSeverityBar(this._severityCounts)}
+      </div>
+    `;
+  }
+
+  /**
+   * The distribution of findings by severity, as proportional segments. Each segment's own width is
+   * a real share of a real count, applied through the CSSOM by updated() (data-progress-pct, the
+   * same mechanism and the same CSP reason as the navigator's progress bars), never a `style=`
+   * binding and never a shape drawn to look busy.
+   *
+   * Zero findings renders a sentence saying so rather than an empty or a placeholder bar: a bar with
+   * nothing behind it is the one thing a severity distribution must never be.
+   * @param {Record<string, number>} counts
+   */
+  _renderSeverityBar(counts) {
+    const severities = severityLabels();
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+    if (total === 0) {
+      return html`<p class="peart-cockpit-sevbar-empty">${this.t("cockpit.noFindingsYet")}</p>`;
+    }
+    const present = Object.entries(counts).filter(([, n]) => n > 0);
+    const label = present.map(([severity, n]) => `${n} ${severities[severity] ?? severity}`).join(", ");
+    return html`
+      <div class="peart-cockpit-sevbar" role="img" aria-label=${label} title=${label}>
+        ${present.map(
+          ([severity, n]) => html`
+            <span
+              class="peart-cockpit-sevbar-part peart-cockpit-sevbar-part--${severity}"
+              data-progress-pct=${Math.round((n / total) * 100)}
+            ></span>
+          `,
+        )}
       </div>
     `;
   }
@@ -576,27 +773,22 @@ export class PeartCockpit extends BaseElement {
 
   /** @param {import("../api.js").TechniqueDetail} detail */
   _renderDetailReady(detail) {
-    const requestedLocale = document.documentElement.lang;
+    // No served-locale line here since task FINAL-5b: the pane head above carries it as a tag, on
+    // every technique rather than only on a mismatch, which is the honest version of the same fact --
+    // what the reader is looking at is always served in some locale.
     return html`
       <header class="peart-cockpit-detail-header">
         <code class="peart-cockpit-technique-id">${detail.external_id}</code>
         <h3 class="peart-cockpit-detail-title">${detail.title}</h3>
+        ${detail.applies_to.length > 0
+          ? html`
+              <div class="peart-cockpit-detail-chips">
+                ${detail.applies_to.map((tag) => html`<span class="peart-cockpit-detail-chip">${tag}</span>`)}
+              </div>
+            `
+          : ""}
+        <p class="peart-cockpit-detail-meta">${this.t("cockpit.detail.origin")}: ${detail.origin}</p>
       </header>
-      ${detail.applies_to.length > 0
-        ? html`
-            <div class="peart-cockpit-detail-chips">
-              ${detail.applies_to.map((tag) => html`<span class="peart-cockpit-detail-chip">${tag}</span>`)}
-            </div>
-          `
-        : ""}
-      <p class="peart-cockpit-detail-meta">${this.t("cockpit.detail.origin")}: ${detail.origin}</p>
-      ${detail.served_locale !== requestedLocale
-        ? html`
-            <p class="peart-cockpit-detail-meta">
-              ${this.t("cockpit.detail.servedLocaleNote").replace("{locale}", detail.served_locale)}
-            </p>
-          `
-        : ""}
       ${this._renderDetailProse("objective", this.t("cockpit.detail.objective"), detail.objective)}
       ${this._renderDetailList("requirements", this.t("cockpit.detail.requirements"), detail.requirements, false)}
       ${this._renderDetailList("procedure", this.t("cockpit.detail.procedure"), detail.procedure, true)}
@@ -709,6 +901,9 @@ export class PeartCockpit extends BaseElement {
     const reasonValue = this._pendingReason !== null ? this._pendingReason : (row?.reason ?? "");
     const statuses = coverageStatusLabels();
     return html`
+      <section class="peart-card peart-cockpit-card">
+        <div class="peart-card-head"><h3>${this.t("cockpit.execution.coverageCard")}</h3></div>
+        <div class="peart-card-body">
       <div class="peart-cockpit-status-control" role="radiogroup" aria-label=${this.t("cockpit.executionTitle")}>
         ${Object.entries(statuses).map(
           ([status, label]) => html`
@@ -717,12 +912,13 @@ export class PeartCockpit extends BaseElement {
               role="radio"
               data-status=${status}
               aria-checked=${activeStatus === status ? "true" : "false"}
-              class="peart-cockpit-status-option ${
+              class="peart-cockpit-status-option peart-cockpit-status-option--${status} ${
                 activeStatus === status ? "peart-cockpit-status-option--active" : ""
               }"
               ?disabled=${this._coverageSaving}
               @click=${() => this._onStatusClick(status)}
             >
+              <span class="peart-cockpit-status-dot peart-cockpit-status-dot--${status}" aria-hidden="true"></span>
               ${label}
             </button>
           `,
@@ -757,32 +953,106 @@ export class PeartCockpit extends BaseElement {
           `
         : ""}
       ${this._coverageError ? html`<p class="peart-field-error" role="alert">${this._coverageError}</p>` : ""}
+        </div>
+      </section>
       ${this._renderFindingCreate()}
+      ${this._renderStepRollup()}
     `;
   }
 
-  /** Renders the "create finding from this technique" gesture below the status control: the button
-   * that opens the shared finding drawer in creation, seeded with this technique (task FINAL-4,
-   * which replaced the quick-capture form that used to render here), plus the drawer itself while it
-   * is open. A finding created for the currently selected technique in this same session also gets
-   * an "open in editor" link, so the pentester can come back to it without hunting for it in the
-   * findings list. */
-  _renderFindingCreate() {
+  /** The step this technique runs in, counted the way the navigator counts it (tested of total) plus
+   * the findings the server rolled up for the step itself. Not a sum of its techniques: within one
+   * step the server counts each finding once, and adding technique buckets up would count a finding
+   * that covers two of them twice. */
+  _renderStepRollup() {
+    const step = this._methodology?.steps.find((candidate) => candidate.id === this._selectedStepId);
+    if (!step) return "";
+    const { tested, total } = this._stepProgress(step);
+    const withFinding = step.techniques.filter(
+      (technique) => this._statusFor(step.id, technique.technique_id) === "tested_with_finding",
+    ).length;
+    const findings = this._rollupByStepId.get(step.id)?.total ?? 0;
     return html`
-      <button
-        type="button"
-        class="peart-button peart-button--primary peart-cockpit-finding-open"
-        @click=${this._openCreateFinding}
-      >
-        ${this.t("cockpit.finding.create")}
-      </button>
-      ${this._createdFindingId
-        ? html`
-            <p class="peart-cockpit-finding-created-link">
-              <a class="peart-button" href="/finding.html?id=${this._createdFindingId}">${this.t("common.edit")}</a>
-            </p>
-          `
-        : ""}
+      <section class="peart-card peart-cockpit-card">
+        <div class="peart-card-head"><h3>${this.t("cockpit.execution.stepRollupCard")}</h3></div>
+        <div class="peart-card-body">
+          <div class="peart-cockpit-metrics">
+            <div class="peart-cockpit-metric">
+              <span class="peart-cockpit-metric-value">
+                ${tested}<span class="peart-cockpit-metric-total">/${total}</span>
+              </span>
+              <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.tested")}</span>
+            </div>
+            <div class="peart-cockpit-metric">
+              <span class="peart-cockpit-metric-value peart-cockpit-metric-value--finding">${withFinding}</span>
+              <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.withFinding")}</span>
+            </div>
+            <div class="peart-cockpit-metric">
+              <span class="peart-cockpit-metric-value">${findings}</span>
+              <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.findings")}</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  /** The findings card: what this technique has already produced on this asset, and the gesture that
+   * adds another. The count and its severity breakdown come from the execution rollup's own
+   * by_technique entry, where the server counts each finding once per technique -- safe to show as
+   * it stands, unlike a sum across techniques (see _loadFindingSeverities).
+   *
+   * The list of findings themselves is deliberately not here: nothing in this codebase reads back
+   * "the findings linked to this technique", and inventing a fetch for a card would be a data change
+   * in a task that is a visual one. What is shown is what is known.
+   *
+   * A finding created for the currently selected technique in this same session also gets an "open
+   * in editor" link, so the pentester can come back to it without hunting for it in the findings
+   * list (task FINAL-4, unchanged here). */
+  _renderFindingCreate() {
+    const entry = this._rollupByTechniqueId.get(this._selectedTechniqueId);
+    const counts = entry?.by_severity ?? {};
+    const total = entry?.total ?? 0;
+    const severities = severityLabels();
+    return html`
+      <section class="peart-card peart-cockpit-card">
+        <div class="peart-card-head"><h3>${this.t("cockpit.execution.findingsCard")}</h3></div>
+        <div class="peart-card-body">
+          ${total === 0
+            ? html`<p class="peart-card-empty">${this.t("cockpit.noFindingsForTechnique")}</p>`
+            : html`
+                <p class="peart-cockpit-technique-findings-count">
+                  ${total} ${this.t("cockpit.metric.findings")}
+                </p>
+                <div class="peart-cockpit-sevtags">
+                  ${Object.entries(counts)
+                    .filter(([, n]) => n > 0)
+                    .map(
+                      ([severity, n]) => html`
+                        <span class="peart-cockpit-sevtag peart-cockpit-sevtag--${severity}">
+                          ${severities[severity] ?? severity} ${n}
+                        </span>
+                      `,
+                    )}
+                </div>
+              `}
+          <button
+            type="button"
+            class="peart-button peart-button--primary peart-cockpit-finding-open"
+            @click=${this._openCreateFinding}
+          >
+            ${this.t("cockpit.finding.create")}
+          </button>
+          <p class="peart-cockpit-hint">${this.t("cockpit.finding.createHint")}</p>
+          ${this._createdFindingId
+            ? html`
+                <p class="peart-cockpit-finding-created-link">
+                  <a class="peart-button" href="/finding.html?id=${this._createdFindingId}">${this.t("common.edit")}</a>
+                </p>
+              `
+            : ""}
+        </div>
+      </section>
       ${this._creatingFinding
         ? html`
             <peart-finding-drawer
@@ -837,6 +1107,9 @@ export class PeartCockpit extends BaseElement {
     } catch (err) {
       this._coverageError = api.apiErrorMessage(err, this.t("cockpit.loadError"));
     }
+    // The head's own severity bar counts the same finding that just changed the coverage, and it is
+    // counted from the findings list rather than from the rollup, so it needs its own refresh.
+    await this._loadFindingSeverities();
     this.notify(this.t("cockpit.finding.created"));
     this.requestUpdate();
   }
