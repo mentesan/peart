@@ -516,6 +516,14 @@ export class PeartFindingCreate extends BaseElement {
     this._error = "";
   }
 
+  /** Linking a technique is real input, so it creates the finding the same way a pasted screenshot or
+   * a typed title does (task MULTILINK-CREATE): peart-finding-techniques has no finding to link to on
+   * this screen until something makes one, and it asks through this rather than creating anything
+   * itself. Seeded from a technique, _ensureDraftFinding goes through createFindingFromTechnique, so
+   * the seeded technique is already the primary link and the one being added lands after it.
+   * @returns {Promise<string>} */
+  _ensureFindingForLink = () => this._ensureDraftFinding();
+
   /** Creates the underlying finding on first real input (a pasted screenshot or a typed title,
    * whichever comes first), idempotently: a second caller while one is already in flight -- title
    * blur and an immediate paste can land close enough together to overlap, since blur fires this
@@ -1296,6 +1304,7 @@ export class PeartFindingCreate extends BaseElement {
         class="peart-field--wide"
         finding-id=${this._draftFindingId} engagement-id=${this.engagementId}
         seed-technique-id=${this.techniqueId} seed-step-id=${this.methodologyStepId}
+        .ensureFinding=${this._ensureFindingForLink}
       ></peart-finding-techniques>
       <form class="peart-finding-form peart-finding-grid" @submit=${this._submitFinding} @keydown=${this._onCreateKeydown}>
         <div class="peart-finding-main peart-primary-fields-flex">

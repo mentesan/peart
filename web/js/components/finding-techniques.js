@@ -37,12 +37,17 @@ export class PeartFindingTechniques extends BaseElement {
     engagementId: { type: String, attribute: "engagement-id" },
     seedTechniqueId: { type: String, attribute: "seed-technique-id" },
     seedStepId: { type: String, attribute: "seed-step-id" },
+    /** Set by a host whose finding may not exist yet: returns the id of a finding to link to,
+     * creating one if it has to, or "" if it could not. See _linkTechnique.
+     * @type {(() => Promise<string>) | null} */
+    ensureFinding: { attribute: false },
     _links: { state: true },
     _seedLabel: { state: true },
     _linkPairs: { state: true },
     _selectedPair: { state: true },
     _linkError: { state: true },
     _linkBusy: { state: true },
+    _adding: { state: true },
   };
 
   constructor() {
@@ -51,6 +56,8 @@ export class PeartFindingTechniques extends BaseElement {
     this.engagementId = "";
     this.seedTechniqueId = "";
     this.seedStepId = "";
+    /** @type {(() => Promise<string>) | null} */
+    this.ensureFinding = null;
     /** @type {import("../api.js").FindingTechnique[]} */
     this._links = [];
     this._seedLabel = "";
@@ -60,19 +67,27 @@ export class PeartFindingTechniques extends BaseElement {
     this._selectedPair = "";
     this._linkError = "";
     this._linkBusy = false;
+    this._adding = false;
   }
 
   async connectedCallback() {
     await super.connectedCallback();
     this._refresh();
+    // The pairs a link may name come from the engagement's own methodology, never from the finding
+    // (task MULTILINK-CREATE). They used to be loaded from inside _loadLinks, which meant they only
+    // existed once a finding did -- so on the creation screen the picker had nothing to offer and did
+    // not render at all, and whether it ever appeared depended on some unrelated gesture having
+    // created a draft by accident. Nothing about them needs a finding.
+    this._loadLinkPairs();
   }
 
   /** @param {Map<string, unknown>} changed */
   updated(changed) {
-    // The create surface mounts this before the finding exists and hands it the id the moment
-    // _ensureDraftFinding produces one; that is a property change, not a fresh mount, so the load
-    // has to follow the property rather than only connectedCallback.
+    // The create surface mounts this before the finding exists and hands it the id the moment a draft
+    // is produced; that is a property change, not a fresh mount, so the load has to follow the
+    // property rather than only connectedCallback.
     if (changed.has("findingId") || changed.has("seedTechniqueId")) this._refresh();
+    if (changed.has("engagementId")) this._loadLinkPairs();
   }
 
   _refresh() {
@@ -100,7 +115,6 @@ export class PeartFindingTechniques extends BaseElement {
       return;
     }
     this._announce();
-    this._loadLinkPairs();
   }
 
   _announce() {
@@ -182,11 +196,23 @@ export class PeartFindingTechniques extends BaseElement {
     this._linkBusy = true;
     this._linkError = "";
     try {
-      await api.linkFindingTechnique(this.findingId, {
+      // On the creation screen the finding does not exist until something real is written, and adding
+      // a technique is something real (task MULTILINK-CREATE). The host owns that decision -- it is
+      // the one that knows how a draft is made, and for a seeded creation that route links the seeded
+      // technique as the primary one -- so this asks rather than creating anything itself. The editor
+      // passes no callback: there, the finding is already the thing being edited.
+      let findingId = this.findingId;
+      if (!findingId && this.ensureFinding) findingId = await this.ensureFinding();
+      if (!findingId) return;
+      await api.linkFindingTechnique(findingId, {
         technique_id: pair.technique_id,
         methodology_step_id: pair.methodology_step_id,
       });
       this._selectedPair = "";
+      this._adding = false;
+      // The host reflects the new id back through the attribute, but this element is the one that
+      // just created the link and should not wait a render to show it.
+      this.findingId = findingId;
       await this._loadLinks();
     } catch (err) {
       const status = /** @type {{status?: number}} */ (err)?.status;
@@ -219,7 +245,16 @@ export class PeartFindingTechniques extends BaseElement {
 
   render() {
     const linked = new Set(this._links.map((l) => `${l.technique_id}:${l.methodology_step_id}`));
-    const available = this.findingId ? this._linkPairs.filter((p) => !linked.has(p.key)) : [];
+    // Not gated on findingId any more: on the creation screen there is no finding yet and linking is
+    // exactly the gesture that should be able to bring one into being.
+    //
+    // The seeded pair is filtered out along with the real links while there is no finding: creating
+    // from a technique links that technique first, so offering it here would be offering the one
+    // choice guaranteed to come back 409 -- a refusal the pentester did nothing to earn.
+    const seedKey = `${this.seedTechniqueId}:${this.seedStepId}`;
+    const available = this._linkPairs.filter(
+      (p) => !linked.has(p.key) && !(!this.findingId && this.seedTechniqueId && p.key === seedKey),
+    );
     return html`
       <section class="peart-finding-techniques">
         <div class="peart-finding-techniques-head">
@@ -277,6 +312,16 @@ export class PeartFindingTechniques extends BaseElement {
 
   /** @param {{technique_title: string, step_title: string, key: string}[]} available */
   _renderAdd(available) {
+    if (!this._adding) {
+      return html`
+        <button
+          type="button" class="peart-finding-technique-add-toggle"
+          @click=${() => { this._adding = true; }}
+        >
+          ${this.t("findingEditor.linkTechniqueAction")}
+        </button>
+      `;
+    }
     return html`
       <div class="peart-finding-technique-add">
         <label class="peart-field">

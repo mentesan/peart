@@ -3173,6 +3173,33 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-severity-high);
 }
 
+/* The dashed pill that opens the picker (task MULTILINK-CREATE). It is present whenever there is a
+   pair left to offer, including before the finding exists -- which is the whole point: on the
+   creation screen the picker used to render only if some unrelated gesture had already produced a
+   draft, so linking a second technique looked impossible. Dashed, because adding a link is an
+   invitation rather than one of the finding's own actions. */
+.peart-finding-technique-add-toggle {
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-brand-text);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  padding: 0.25rem 0.7rem;
+  margin-top: var(--space-2);
+  cursor: pointer;
+}
+
+.peart-finding-technique-add-toggle:hover {
+  border-color: var(--color-brand);
+}
+
+.peart-finding-technique-add-toggle:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
 .peart-finding-technique-add {
   display: flex;
   align-items: flex-end;

@@ -425,6 +425,7 @@
   "findingEditor.finishEditing": "Finish editing",
   "findingEditor.hasContentIndicator": "Has content",
   "findingEditor.linkTechnique": "Link",
+  "findingEditor.linkTechniqueAction": "＋ Link a technique",
   "findingEditor.loadError": "Could not load the finding.",
   "findingEditor.loading": "Loading finding...",
   "findingEditor.lockAcquireError": "Could not acquire the edit lock.",

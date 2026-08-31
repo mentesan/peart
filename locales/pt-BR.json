@@ -425,6 +425,7 @@
   "findingEditor.finishEditing": "Concluir edição",
   "findingEditor.hasContentIndicator": "Com conteúdo",
   "findingEditor.linkTechnique": "Vincular",
+  "findingEditor.linkTechniqueAction": "＋ Vincular técnica",
   "findingEditor.loadError": "Não foi possível carregar o achado.",
   "findingEditor.loading": "Carregando achado...",
   "findingEditor.lockAcquireError": "Não foi possível adquirir a trava de edição.",

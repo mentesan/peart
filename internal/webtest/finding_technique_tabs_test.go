@@ -64,8 +64,12 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 	var tabsAfterLink int
 	var referenceText, recommendationAfterCopy string
 	if err := chromedp.Run(browserCtx,
-		// The picker's own options come from the engagement's methodology, fetched after the links
-		// themselves, so the control exists before it has anything to offer.
+		// The picker is behind its own dashed button since task MULTILINK-CREATE -- what has to be
+		// present before a finding exists is the affordance, not a select nobody asked for yet.
+		chromedp.WaitVisible(".peart-finding-technique-add-toggle", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-technique-add-toggle", chromedp.ByQuery),
+		// The options come from the engagement's own methodology, so the control can exist a beat
+		// before it has anything to offer.
 		chromedp.Poll(`(() => {
 			const select = document.querySelector("select[name='link_technique']");
 			return !!select && select.options.length > 1;
@@ -311,5 +315,101 @@ func TestFindingCreateRendersTheSharedRailOverBrowser(t *testing.T) {
 	if submittedSeverity != "high" {
 		t.Errorf("hidden severity input = %q, want %q: the pills changed the control, not the submission",
 			submittedSeverity, "high")
+	}
+}
+
+// TestFindingCreateLinksASecondTechniqueBeforeSavingOverBrowser is task MULTILINK-CREATE's own proof,
+// for something reported three times: on the new-finding screen there was no way to link a second
+// technique.
+//
+// It was not a layout problem. The pairs a link may name were loaded from inside the link list, which
+// only ran once a finding existed, and the picker rendered only when there were pairs -- so on a
+// screen whose finding does not exist yet, the control was absent, and whether it ever appeared
+// depended on some unrelated gesture (blurring the title, pasting a screenshot) having produced a
+// draft by accident.
+//
+// So this drives exactly that: open the creation drawer, touch nothing else, and link. The affordance
+// has to be there with no finding behind it, using it has to bring the finding into being, and the
+// seeded technique has to stay the primary one with the newly linked one after it.
+func TestFindingCreateLinksASecondTechniqueBeforeSavingOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	seeded := f.techniqueIDs[0]
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	const create = "dialog.peart-drawer--finding[open] peart-finding-create"
+	var toggleBeforeAnyDraft bool
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(cockpitTechniqueRowSelector(seeded), chromedp.ByQuery),
+		chromedp.Click(cockpitTechniqueRowSelector(seeded), chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
+		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		chromedp.WaitVisible(create+" peart-finding-techniques", chromedp.ByQuery),
+		// Nothing has been typed, pasted or blurred, so no draft exists: the element's own finding-id
+		// is still empty and the affordance still has to be there.
+		chromedp.Poll(`!!document.querySelector("`+create+` .peart-finding-technique-add-toggle")`, nil),
+		chromedp.Evaluate(`document.querySelector("`+create+` peart-finding-techniques").findingId === ""`,
+			&toggleBeforeAnyDraft),
+		chromedp.Click(create+" .peart-finding-technique-add-toggle", chromedp.ByQuery),
+		chromedp.Poll(`(() => {
+			const select = document.querySelector("`+create+` select[name='link_technique']");
+			return !!select && select.options.length > 1;
+		})()`, nil),
+		chromedp.Evaluate(`(() => {
+			const select = document.querySelector("`+create+` select[name='link_technique']");
+			select.value = select.options[1].value;
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		})()`, nil),
+		chromedp.Click(create+" .peart-finding-technique-add button", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelectorAll("`+create+` .peart-finding-technique-list li").length === 2`, nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !toggleBeforeAnyDraft {
+		t.Error("the creation form already had a draft finding; this test means to link without one")
+	}
+
+	// The link went through the server, on a finding the link itself created.
+	findings, err := app.Store.ListFindings(ctx, app.Demo.EngagementID, store.FindingFilter{}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	var draftID string
+	for _, finding := range findings {
+		if finding.AssetID == app.Demo.AssetID && finding.OriginTechniqueID != nil && *finding.OriginTechniqueID == seeded {
+			draftID = finding.ID
+		}
+	}
+	if draftID == "" {
+		t.Fatal("no finding was created by linking a technique")
+	}
+	links, err := app.Store.ListFindingTechniques(ctx, draftID)
+	if err != nil {
+		t.Fatalf("ListFindingTechniques: %v", err)
+	}
+	if len(links) != 2 {
+		t.Fatalf("links = %+v, want the seeded technique plus the one just linked", links)
+	}
+	if links[0].TechniqueID != seeded {
+		t.Errorf("primary link = %q, want the seeded technique %q: creating from a technique links it first",
+			links[0].TechniqueID, seeded)
+	}
+	if links[1].TechniqueID == seeded {
+		t.Errorf("second link = %q, want a different technique from the seeded one", links[1].TechniqueID)
 	}
 }
