@@ -1537,29 +1537,20 @@
    mockups/peart-evidence-annotator.html). A native <dialog> shown with showModal(), like every other
    modal here: the top layer is what puts it over the drawer, and the focus trap and Escape come
    with it rather than being rebuilt. */
-.peart-evidence-modal {
-  width: min(60rem, 94vw);
-  max-height: 92vh;
-  padding: 0;
-  overflow: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  color: var(--color-text);
-  box-shadow: var(--shadow-lg);
-}
-
-.peart-evidence-modal::backdrop {
-  background: rgb(15 23 42 / 0.42);
+/* The annotator is a side drawer over the finding drawer (task EDITOR-ADJUST), not a centred modal:
+   marking up a capture is part of writing the finding, and a box in the middle of the screen read as
+   leaving it. It inherits .peart-drawer whole -- the right-anchored full-height panel, the scrolling
+   body, the close control -- and only sets its own width, the way .peart-drawer--finding does. */
+/* dialog.peart-evidence-drawer, not the bare class: .peart-drawer's own width comes later in this
+   file, and two single-class selectors are settled by order, so a plain modifier here would lose. */
+dialog.peart-evidence-drawer {
+  width: min(49rem, 96vw);
+  display: flex;
+  flex-direction: column;
 }
 
 .peart-evidence-modal-head {
-  display: flex;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
 }
 
 .peart-evidence-modal-head h2 {
@@ -1646,22 +1637,25 @@
 /* Inside the modal the captures are a strip to pick from, not a gallery: the canvas is what the
    pentester came here for, so the picker gets a fixed narrow column and the drawing surface takes
    the rest. */
-.peart-evidence-modal .peart-evidence-annotate-split {
+dialog.peart-evidence-drawer .peart-evidence-annotate-split {
   gap: var(--space-3);
   padding: var(--space-4);
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
 }
 
-.peart-evidence-modal .peart-evidence-picker {
+dialog.peart-evidence-drawer .peart-evidence-picker {
   flex: 0 0 5.5rem;
   max-height: 60vh;
   overflow-y: auto;
 }
 
-.peart-evidence-modal .peart-evidence-picker-thumb {
+dialog.peart-evidence-drawer .peart-evidence-picker-thumb {
   width: 100%;
 }
 
-.peart-evidence-modal .peart-evidence-canvas-wrap {
+dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   max-width: none;
   border: none;
   padding: 0;
@@ -1774,6 +1768,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  flex-wrap: wrap;
 }
 
 /* First administrator setup (task 9.20, docs/ux-flows.md section 3). Card and error styles mirror
@@ -2521,6 +2516,21 @@
   width: min(72rem, 96vw);
 }
 
+/* Figure and ground (task EDITOR-ADJUST). Everything on this surface was the same colour, so a
+   textarea and the space around it read as one flat sheet. The drawer's body is the ground now --
+   the page colour, which is the sunk one in both themes -- and the things you act on (the fields,
+   the rail's cards) sit on the raised surface above it. Tokens only: the two colours already exist
+   and already carry their own dark-theme values. */
+.peart-drawer--finding .peart-drawer-body {
+  background: var(--color-bg);
+}
+
+.peart-drawer--finding .peart-finding-field input,
+.peart-drawer--finding .peart-finding-field textarea,
+.peart-drawer--finding .peart-finding-field select {
+  background: var(--color-surface-raised);
+}
+
 /* The findings list's own action row (task FINAL-3b). findings.html names itself in the chrome
    header, so this row carries no heading of its own the way .peart-page-head does on reports.html --
    only the primary action, on the right, where that pattern puts it. */
@@ -2636,7 +2646,23 @@
 .peart-finding-main {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Identity beside techniques, wrapping to a stack when there is no room for both (task
+   EDITOR-ADJUST). Both halves are allowed to be narrower than their content -- min-width: 0 on a
+   flex item is what stops the widest child, here the technique picker, from pushing the row past the
+   column and into the rail. */
+.peart-finding-top {
+  display: flex;
+  align-items: flex-start;
   gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.peart-finding-top > * {
+  flex: 1 1 20rem;
   min-width: 0;
 }
 
@@ -2664,7 +2690,8 @@
 .peart-finding-field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .peart-finding-field-head {
@@ -2752,6 +2779,73 @@
   gap: var(--space-2);
 }
 
+/* The rail's rows read label then value, as the mockup draws them. */
+.peart-finding-rail .peart-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* The score, in the severity's own colour, large and monospaced: it is the one number on this card a
+   reader scans for. It is the button that opens the CVSS dialog, not a second copy beside it. The
+   word is on the severity control right above, so the colour here is reinforcement, never the only
+   channel. */
+.peart-finding-rail .peart-cvss-summary {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  text-align: left;
+}
+
+.peart-finding-cvss-score--critical {
+  color: var(--color-severity-critical);
+}
+
+.peart-finding-cvss-score--high {
+  color: var(--color-severity-high);
+}
+
+.peart-finding-cvss-score--medium {
+  color: var(--color-severity-medium);
+}
+
+.peart-finding-cvss-score--low {
+  color: var(--color-severity-low);
+}
+
+.peart-finding-cvss-score--info {
+  color: var(--color-severity-info);
+}
+
+.peart-finding-cvss-vector {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.peart-finding-evidence-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.peart-finding-evidence-thumbs .peart-evidence-thumb {
+  width: 3.25rem;
+  height: 2.5rem;
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+/* The paste zone is the card's own invitation, so it looks like one: dashed, quiet, the whole width
+   of the card. */
+.peart-finding-evidence-card .peart-evidence-paste-zone {
+  border-style: dashed;
+  text-align: center;
+}
+
 .peart-finding-mapping-chips {
   display: flex;
   flex-wrap: wrap;
@@ -2768,12 +2862,12 @@
    at the bottom of it (task EDITOR-REDESIGN): it is the first thing about a finding that the report
    depends on, and it used to be the last thing on the screen. */
 /* The list of techniques a finding satisfies, and the control that adds one. */
+/* A compact section, not a card (task EDITOR-ADJUST): it sits beside the title now, and a bordered
+   box there competed with the identity it belongs to instead of supporting it. min-width: 0 all the
+   way down so nothing here can push the main column into the rail -- the picker's own select is the
+   widest thing on this surface and was doing exactly that. */
 .peart-finding-techniques {
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-sm);
+  min-width: 0;
 }
 
 .peart-finding-techniques-head {
@@ -2814,6 +2908,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  max-width: 100%;
+  white-space: nowrap;
   padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-pill);
@@ -2832,9 +2928,28 @@
   font-weight: var(--font-weight-semibold);
 }
 
+/* The step gives way before the technique's own name does: it is context, and the name is what the
+   chip is for. Both truncate rather than wrapping, so a chip is always one line tall. */
 .peart-finding-tchip-step {
+  flex: 0 4 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: var(--font-size-xs);
   color: var(--color-text-faint);
+}
+
+/* The technique's own name is the part that gives if the chip runs out of room: the code beside it
+   identifies it exactly, and the full name is in the picker and the detail pane. */
+.peart-finding-tchip-title {
+  flex: 0 1 auto;
+  min-width: 6rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.peart-finding-tchip .peart-report-chip {
+  flex-shrink: 0;
 }
 
 .peart-finding-tchip-remove {
@@ -2858,13 +2973,30 @@
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .peart-finding-technique-add .peart-field {
-  flex: 1 1 18rem;
+  flex: 1 1 12rem;
   min-width: 0;
+}
+
+.peart-finding-technique-add select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* The dashed pill the mockup draws: adding a link is an invitation, not one of the finding's own
+   actions, so it does not wear a filled button's weight. */
+.peart-finding-technique-add .peart-button {
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-brand-text);
+  white-space: nowrap;
 }
 
 /* Breadcrumb (task REPORTS-POLISH). REUSABLE, and the first instance of it: every engagement-scoped

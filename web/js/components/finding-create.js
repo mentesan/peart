@@ -601,10 +601,14 @@ export class PeartFindingCreate extends BaseElement {
       } else {
         const findingId = await this._ensureDraftFinding();
         if (!findingId) return;
-        await api.uploadEvidence(findingId, file);
+        const created = await api.uploadEvidence(findingId, file);
         await this.updateComplete;
         /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
-        (this.querySelector("peart-evidence-annotator"))?.reload();
+        const annotator = this.querySelector("peart-evidence-annotator");
+        await annotator?.reload();
+        // ...and open what was just pasted for marking, which the other branch gets for free from
+        // uploadFile's own select (task EDITOR-ADJUST: a paste opens the markup surface, always).
+        annotator?.openEvidence(created.id);
       }
       this._evidenceCollapsed = false;
     } catch (err) {

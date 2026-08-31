@@ -153,10 +153,11 @@ export class PeartEvidenceAnnotator extends BaseElement {
 
   updated() {
     this._redrawCanvas();
-    // A native <dialog> shown with showModal(), like every other modal in this product: the top
-    // layer is what puts it over the finding drawer it opens from, and it brings the focus trap and
-    // Escape with it. Idempotent by the open check -- showModal() on an open dialog throws.
-    const dialog = /** @type {HTMLDialogElement | null} */ (this.querySelector("dialog.peart-evidence-modal"));
+    // A native <dialog> shown with showModal(), like every other drawer in this product, and a side
+    // panel rather than a centred modal (task EDITOR-ADJUST): it opens over the finding drawer, which
+    // the top layer stacks for free, and it brings the focus trap and Escape with it. Idempotent by
+    // the open check -- showModal() on an open dialog throws.
+    const dialog = /** @type {HTMLDialogElement | null} */ (this.querySelector("dialog.peart-evidence-drawer"));
     if (dialog && !dialog.open) dialog.showModal();
   }
 
@@ -181,6 +182,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     try {
       this._items = await api.listEvidence(this.findingId);
       this._status = "ready";
+      this._announceItems();
     } catch (err) {
       this._status = "error";
       this._errorMessage = api.apiErrorMessage(err, this.t("evidenceAnnotator.loadError"));
@@ -199,8 +201,31 @@ export class PeartEvidenceAnnotator extends BaseElement {
   async uploadFile(file) {
     const created = await api.uploadEvidence(this.findingId, file);
     this._items = [...this._items, created];
+    this._announceItems();
     if (created.kind === "image") this._selectEvidence(created);
     return created;
+  }
+
+  /** Public: opens one already-uploaded item for marking. The creation form's own first paste has to
+   * upload directly (this element has not mounted yet at that point, see finding-create.js's own
+   * _uploadEvidenceFile) and then asks for the item it just created, so that a paste opens the markup
+   * surface there exactly as it does everywhere else -- task EDITOR-ADJUST's own flow point.
+   * @param {string} evidenceId @returns {boolean} whether the item was found and opened */
+  openEvidence(evidenceId) {
+    const item = this._items.find((candidate) => candidate.id === evidenceId);
+    if (!item || item.kind !== "image") return false;
+    this._selectEvidence(item);
+    return true;
+  }
+
+  /** Says what this finding currently has attached, for a host that shows it somewhere else -- the
+   * editor's own evidence card puts the thumbnails in its rail (task EDITOR-ADJUST). The list is this
+   * element's to own; the card only mirrors it, the same shape peart-finding-techniques uses for the
+   * technique links. */
+  _announceItems() {
+    this.dispatchEvent(new CustomEvent("peart-evidence-items-changed", {
+      bubbles: true, composed: true, detail: { findingId: this.findingId, items: this._items },
+    }));
   }
 
   /** @param {import("../api.js").Evidence} item */
@@ -243,6 +268,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     try {
       await api.deleteEvidence(item.id);
       this._items = this._items.filter((i) => i.id !== item.id);
+      this._announceItems();
       if (this._selectedId === item.id) this._closeCanvas();
     } catch (err) {
       this._errorMessage = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
@@ -476,10 +502,15 @@ export class PeartEvidenceAnnotator extends BaseElement {
       ${this.readonly ? this._renderReadonlyToggle() : ""}
       ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
 
+      <!-- Outside the collapsed guard (task EDITOR-ADJUST): collapsed means the item list is put
+           away, not that marking up is forbidden. Pasting a screenshot selects it for marking, and
+           with this inside the guard the drawer opened and vanished on any host that mounts this
+           element collapsed -- the creation form, and the list's own edit row. -->
+      ${this._renderAnnotationArea()}
+
       ${this.collapsed
         ? ""
         : html`
-            ${this._renderAnnotationArea()}
             ${this._items.length === 0
               ? html`<peart-list-state state="empty" message=${this.t("evidenceAnnotator.empty")}></peart-list-state>`
               : html`
@@ -557,8 +588,11 @@ export class PeartEvidenceAnnotator extends BaseElement {
     const imageItems = this._items.filter((item) => item.kind === "image");
     const index = imageItems.findIndex((item) => item.id === this._selectedId);
     return html`
-      <dialog class="peart-evidence-modal" aria-labelledby="evidence-modal-title" @close=${this._closeCanvas}>
-        <header class="peart-evidence-modal-head">
+      <dialog
+        class="peart-drawer peart-evidence-drawer" aria-labelledby="evidence-modal-title"
+        @close=${this._closeCanvas}
+      >
+        <header class="peart-drawer-head peart-evidence-modal-head">
           <div>
             <h2 id="evidence-modal-title">${this.t("evidenceAnnotator.modalTitle")}</h2>
             <p class="peart-evidence-modal-sub">

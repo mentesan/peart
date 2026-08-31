@@ -449,6 +449,7 @@
   "findingEditor.techniqueUnlinkError": "Não foi possível desvincular a técnica.",
   "findingEditor.techniquesHeading": "Técnicas",
   "findingEditor.unlinkTechnique": "remover",
+  "findingEditor.verificationRow": "Verificação",
   "findingEditor.yourVersion": "Sua versão",
   "findingPublish.changedFieldsLabel": "Campos alterados:",
   "findingPublish.error": "Não foi possível publicar.",

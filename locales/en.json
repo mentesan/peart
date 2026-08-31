@@ -449,6 +449,7 @@
   "findingEditor.techniqueUnlinkError": "Could not unlink the technique.",
   "findingEditor.techniquesHeading": "Techniques",
   "findingEditor.unlinkTechnique": "remove",
+  "findingEditor.verificationRow": "Verification",
   "findingEditor.yourVersion": "Your version",
   "findingPublish.changedFieldsLabel": "Changed fields:",
   "findingPublish.error": "Could not publish.",

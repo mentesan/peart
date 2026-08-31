@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/runtime"
@@ -236,7 +237,7 @@ func TestEvidenceAnnotatorDeleteOverBrowser(t *testing.T) {
 		}),
 		// Pasting opens the annotation modal on what was just pasted; the item list, and its delete
 		// control, are behind it.
-		CloseEvidenceModal(),
+		CloseEvidenceDrawer(),
 		chromedp.WaitVisible(".peart-evidence-delete", chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		chromedp.Click(".peart-evidence-delete", chromedp.ByQuery),
@@ -495,7 +496,7 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 			return p.WithAwaitPromise(true)
 		}),
 		chromedp.Poll(`document.querySelectorAll(".peart-evidence-item").length === 2`, nil),
-		CloseEvidenceModal(),
+		CloseEvidenceDrawer(),
 		chromedp.WaitVisible(".peart-evidence-toggle-layout", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-list").className`, &defaultClass),
 		chromedp.Click(".peart-evidence-toggle-layout", chromedp.ByQuery),
@@ -761,7 +762,9 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	wantOrder := []string{"peart-evidence-toggle-hidden", "peart-evidence-paste-zone"}
+	// Paste zone first, then the toggle that reveals the fuller list: the card leads with the
+	// invitation, which is what task EDITOR-ADJUST's own mockup card puts under the thumbnails.
+	wantOrder := []string{"peart-evidence-paste-zone", "peart-evidence-toggle-hidden"}
 	if len(order) != len(wantOrder) {
 		t.Fatalf("evidence card contents = %v, want %v", order, wantOrder)
 	}
@@ -906,9 +909,10 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestEvidenceAnnotatorModalToolbar is task EDITOR-REDESIGN's own proof for the annotator's new frame
-// (mockups/peart-evidence-annotator.html): marking up a capture happens in a modal over the finding,
-// and its toolbar offers exactly the four tools the shape model has -- rectangle, arrow, text and
+// TestEvidenceAnnotatorDrawerToolbar is task EDITOR-REDESIGN's own proof for the annotator's new
+// frame (mockups/peart-evidence-annotator.html), carried onto the side drawer EDITOR-ADJUST made of
+// it: marking up a capture happens over the finding, and the toolbar offers exactly the four tools
+// the shape model has -- rectangle, arrow, text and
 // redaction, the last one still its own tool and not a styled rectangle.
 //
 // The redaction's own type is proved separately and deliberately, by
@@ -919,7 +923,7 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 // the model but no route writes it (api.js declares updateEvidence, internal/httpapi registers no
 // PATCH /evidence/{id}, and the call answers 405), so a caption editor needs a route this task may
 // not add.
-func TestEvidenceAnnotatorModalToolbar(t *testing.T) {
+func TestEvidenceAnnotatorDrawerToolbar(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 	findingID := app.Demo.FindingID["medium"]
@@ -942,10 +946,10 @@ func TestEvidenceAnnotatorModalToolbar(t *testing.T) {
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
-		chromedp.WaitVisible(`dialog.peart-evidence-modal[open] .peart-evidence-canvas`, chromedp.ByQuery),
-		chromedp.Evaluate(`!!document.querySelector("dialog.peart-evidence-modal[open]")`, &modalOpen),
+		chromedp.WaitVisible(`dialog.peart-evidence-drawer[open] .peart-evidence-canvas`, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector("dialog.peart-evidence-drawer[open]")`, &modalOpen),
 		chromedp.Evaluate(`Array.from(
-			document.querySelectorAll("dialog.peart-evidence-modal .peart-evidence-toolbar .peart-evidence-tool")
+			document.querySelectorAll("dialog.peart-evidence-drawer .peart-evidence-toolbar .peart-evidence-tool")
 		).map((el) => ["rect", "arrow", "text", "redaction"]
 			.find((tool) => el.classList.contains("peart-evidence-tool-" + tool)))
 			.filter(Boolean)`, &tools),
@@ -955,7 +959,7 @@ func TestEvidenceAnnotatorModalToolbar(t *testing.T) {
 	watcher.Assert(t)
 
 	if !modalOpen {
-		t.Error("the annotator did not open as a modal over the finding")
+		t.Error("the annotator did not open over the finding")
 	}
 	wantTools := []string{"rect", "arrow", "text", "redaction"}
 	if len(tools) != len(wantTools) {
@@ -966,5 +970,112 @@ func TestEvidenceAnnotatorModalToolbar(t *testing.T) {
 			t.Errorf("toolbar tools = %v, want %v", tools, wantTools)
 			break
 		}
+	}
+}
+
+// TestEvidencePasteOpensAnnotatorDrawer is task EDITOR-ADJUST's own proof for the one flow point it
+// carries: pasting a screenshot opens the markup surface, and that surface is a side drawer over the
+// finding rather than a box in the middle of the screen.
+//
+// It drives the creation form deliberately, not the editor: that is the host that mounts the
+// annotator collapsed, and with the markup area inside the collapsed guard the drawer opened and
+// vanished in the same frame -- the reported "ela ou não abre, ou abre e some".
+func TestEvidencePasteOpensAnnotatorDrawer(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var isDrawer, anchoredRight bool
+	var tools []string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
+		chromedp.WaitVisible(`peart-finding-create .peart-evidence-paste-zone`, chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		// Open, and still open a beat later: the failure this guards against was it opening and being
+		// unmounted by the very next render.
+		chromedp.WaitVisible(`dialog.peart-evidence-drawer[open] .peart-evidence-canvas`, chromedp.ByQuery),
+		chromedp.Sleep(750*time.Millisecond),
+		chromedp.Evaluate(`!!document.querySelector("dialog.peart-evidence-drawer[open]")`, &isDrawer),
+		// A side panel, not a centred modal: it reaches the right edge and runs the full height.
+		chromedp.Evaluate(`(() => {
+			const el = document.querySelector("dialog.peart-evidence-drawer[open]");
+			if (!el) return false;
+			const r = el.getBoundingClientRect();
+			return Math.abs(r.right - window.innerWidth) <= 2 && r.height >= window.innerHeight - 2;
+		})()`, &anchoredRight),
+		chromedp.Evaluate(`Array.from(
+			document.querySelectorAll("dialog.peart-evidence-drawer .peart-evidence-toolbar .peart-evidence-tool")
+		).map((el) => ["rect", "arrow", "text", "redaction"]
+			.find((tool) => el.classList.contains("peart-evidence-tool-" + tool)))
+			.filter(Boolean)`, &tools),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !isDrawer {
+		t.Error("pasting a screenshot did not leave the annotator open")
+	}
+	if !anchoredRight {
+		t.Error("the annotator is not anchored to the right edge at full height; it must be a side drawer")
+	}
+	wantTools := []string{"rect", "arrow", "text", "redaction"}
+	if len(tools) != len(wantTools) {
+		t.Fatalf("toolbar tools = %v, want %v", tools, wantTools)
+	}
+}
+
+// TestFindingEditorMainColumnContainsItsContent is task EDITOR-ADJUST's own proof for the reported
+// overflow: the technique picker's own "Link" button was crossing out of the main column and over the
+// side rail. The cause is the one CSS trap this layout keeps setting -- a grid or flex item refuses to
+// shrink below its content unless min-width: 0 says it may -- so this measures containment rather
+// than any single declaration: nothing the main column renders may extend past its own box.
+func TestFindingEditorMainColumnContainsItsContent(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["high"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var overflowing []string
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 950),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-finding-main textarea[name="technical_description"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const main = document.querySelector(".peart-finding-main");
+			const bounds = main.getBoundingClientRect();
+			return Array.from(main.querySelectorAll("button, select, input, textarea, .peart-finding-techniques"))
+				.filter((el) => {
+					const r = el.getBoundingClientRect();
+					return r.width > 0 && r.right > bounds.right + 1;
+				})
+				.map((el) => el.className || el.tagName);
+		})()`, &overflowing),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if len(overflowing) != 0 {
+		t.Errorf("these elements extend past the main column and into the rail: %v", overflowing)
 	}
 }

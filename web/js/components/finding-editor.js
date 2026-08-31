@@ -111,6 +111,7 @@ export class PeartFindingEditor extends BaseElement {
     _highlightFields: { state: true },
     _links: { state: true },
     _techniqueMappings: { state: true },
+    _evidenceItems: { state: true },
     _references: { state: true },
     _activeTabs: { state: true },
   };
@@ -137,6 +138,10 @@ export class PeartFindingEditor extends BaseElement {
      * own mappings card. Never stored on the finding: a mapping belongs to the technique.
      * @type {Map<string, import("../api.js").TechniqueMappingView[]>} */
     this._techniqueMappings = new Map();
+    /** What the annotator says this finding has attached, mirrored for the rail's evidence card. The
+     * list belongs to peart-evidence-annotator; this only shows it.
+     * @type {import("../api.js").Evidence[]} */
+    this._evidenceItems = [];
     /**
      * technique id -> that technique's own current text for the four inheritable fields, read live
      * (api.getFindingFromTechniqueDefaults). Live is the point: the technique_snapshot this replaced
@@ -228,6 +233,14 @@ export class PeartFindingEditor extends BaseElement {
     // publish component having to know anything about this one's internal state.
     this._onPublished = () => this._load();
     document.addEventListener("peart-published", this._onPublished);
+    // The evidence card in the rail mirrors the annotator's own list (task EDITOR-ADJUST). Document
+    // level, filtered by finding id: the annotator is a sibling this element does not render, and it
+    // is mounted by whatever hosts them both.
+    this._onEvidenceItems = (/** @type {CustomEvent<{findingId: string, items: import("../api.js").Evidence[]}>} */ event) => {
+      if (event.detail?.findingId !== this.findingId) return;
+      this._evidenceItems = event.detail.items ?? [];
+    };
+    document.addEventListener("peart-evidence-items-changed", this._onEvidenceItems);
     // finding-publish.js's own doc comment on this event: a standalone mount (finding.html) is
     // already on the page, so unlike findings-list.js's own freshly-mounted-per-failure case it can
     // hear this directly instead of needing highlight-fields passed in at mount time. Opens edit mode
@@ -248,6 +261,7 @@ export class PeartFindingEditor extends BaseElement {
     if (this._highlightTimer) clearTimeout(this._highlightTimer);
     if (this._onPublished) {
       document.removeEventListener("peart-published", this._onPublished);
+    document.removeEventListener("peart-evidence-items-changed", this._onEvidenceItems);
     }
     if (this._onPublishIncomplete) {
       document.removeEventListener("peart-publish-incomplete", this._onPublishIncomplete);
@@ -348,6 +362,24 @@ export class PeartFindingEditor extends BaseElement {
    * keeping the actual <peart-evidence-annotator> sibling's own collapsed state in sync through
    * _findEvidenceAnnotator and updated() (above) -- in both views alike, since viewing evidence
    * never required edit mode even before this. */
+  /** The thumbnails of what is already attached, at the top of the evidence card. Images only: they
+   * are the only kind with anything to show at this size, and the full list under the editor names
+   * every other kind in words. */
+  _renderEvidenceThumbs() {
+    const images = this._evidenceItems.filter((item) => item.kind === "image");
+    if (images.length === 0) return "";
+    return html`
+      <div class="peart-finding-evidence-thumbs">
+        ${images.map(
+          (item) => html`<img
+            class="peart-evidence-thumb" src=${api.evidenceContentURL(item.id)}
+            alt=${item.original_filename || item.kind}
+          >`,
+        )}
+      </div>
+    `;
+  }
+
   _renderEvidenceToggleButton() {
     return html`
       <button
@@ -1065,8 +1097,13 @@ export class PeartFindingEditor extends BaseElement {
         @keydown=${this._onEditorKeydown}
       >
         <div class="peart-finding-main peart-primary-fields-flex">
-          ${this._renderTechniquesSection()}
-          ${this._renderField("title", fields.title, this._renderTitleControl(), "peart-finding-field-title")}
+          <!-- Identity and techniques share the top row rather than stacking (task EDITOR-ADJUST):
+               what this finding is called and what it covers are one statement, and stacking them
+               pushed every field below the fold before a word was written. -->
+          <div class="peart-finding-top">
+            ${this._renderField("title", fields.title, this._renderTitleControl(), "peart-finding-field-title")}
+            ${this._renderTechniquesSection()}
+          </div>
           ${this._renderField("technical_description", fields.technical_description,
             this._renderTextareaControl("technical_description"))}
           ${this._renderField("executive_summary", fields.executive_summary,
@@ -1182,6 +1219,7 @@ export class PeartFindingEditor extends BaseElement {
           <div class="peart-card-body">
             ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
             ${this._form.class === "vulnerability" ? this._renderCvssField(fields) : ""}
+            ${this._form.class === "vulnerability" ? this._renderCvssReadout() : ""}
           </div>
         </section>
 
@@ -1198,6 +1236,12 @@ export class PeartFindingEditor extends BaseElement {
                 this._finding.publication_state === "draft" ? "" : "peart-status-badge--positive"
               }">${publicationLabels()[this._finding.publication_state] ?? this._finding.publication_state}</span>
             </div>
+            <div class="peart-card-row">
+              <span class="peart-card-row-meta">${this.t("findingEditor.verificationRow")}</span>
+              <span class="peart-status-badge">
+                ${verificationLabels()[this._finding.verification_status] ?? this._finding.verification_status}
+              </span>
+            </div>
           </div>
         </section>
 
@@ -1206,12 +1250,22 @@ export class PeartFindingEditor extends BaseElement {
         <section class="peart-card">
           <div class="peart-card-head"><h3>${this.t("common.evidence")}</h3></div>
           <div class="peart-card-body peart-finding-evidence-card">
-            ${this._renderEvidenceToggleButton()}
+            ${this._renderEvidenceThumbs()}
             ${this._renderEvidencePasteZone()}
+            ${this._renderEvidenceToggleButton()}
           </div>
         </section>
       </aside>
     `;
+  }
+
+  /** The vector under the score, small and monospaced, as the mockup shows it. The score itself is
+   * the summary button above -- which the rail styles large and in the severity's own colour -- so it
+   * is not repeated here: one value, one place on the screen. */
+  _renderCvssReadout() {
+    const vector = this._form.cvss_vector;
+    if (!vector) return "";
+    return html`<code class="peart-finding-cvss-vector">${vector}</code>`;
   }
 
   /**
@@ -1273,7 +1327,11 @@ export class PeartFindingEditor extends BaseElement {
     return html`
       <div class="peart-field peart-cvss-field">
         <span>${this.t("field.cvssShort")}</span>
-        <button type="button" class="peart-cvss-summary" @click=${this._openCvssDialog}>${scoreDisplay}</button>
+        <button
+          type="button"
+          class="peart-cvss-summary peart-finding-cvss-score--${this._form.severity}"
+          @click=${this._openCvssDialog}
+        >${scoreDisplay}</button>
       </div>
       <dialog class="peart-cvss-dialog">
         <h3>${fields.cvss_vector}</h3>

@@ -59,6 +59,9 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 	const realTitle = "Reflected XSS in the search box"
 	var finalURL, titleAfterSubmit string
 	if err := chromedp.Run(ctx,
+		// The paste opened the markup drawer over the form (task EDITOR-ADJUST); finishing the finding
+		// means coming back out of it first, which is also what a person does.
+		CloseEvidenceDrawer(),
 		setInputValue(`input[name="title"]`, realTitle),
 		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
 		// Fase 23's own rework: submitting resets the form immediately, no intermediate screen to

@@ -259,21 +259,21 @@ func OpenFindingCreate() chromedp.Action {
 	})
 }
 
-// CloseEvidenceModal closes the annotation modal the annotator opens on a capture. Since task
-// EDITOR-REDESIGN, marking up evidence happens in a modal over the finding rather than in a block
-// under it, and pasting a screenshot opens it on what was just pasted -- so a test that pastes and
-// then wants the item list behind it has to close the modal the way a person would.
+// CloseEvidenceDrawer closes the annotation drawer the annotator opens on a capture. Since task
+// EDITOR-REDESIGN marking up evidence happens over the finding rather than in a block under it --
+// a side drawer since EDITOR-ADJUST -- and pasting a screenshot opens it on what was just pasted, so
+// a test that pastes and then wants the item list behind it has to close it the way a person would.
 //
 // Idempotent: nothing to close is not an error, since not every paste path leaves it open.
-func CloseEvidenceModal() chromedp.Action {
+func CloseEvidenceDrawer() chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
 			chromedp.Evaluate(`(() => {
-				const dialog = document.querySelector("dialog.peart-evidence-modal[open]");
+				const dialog = document.querySelector("dialog.peart-evidence-drawer[open]");
 				if (dialog) dialog.querySelector(".peart-drawer-close").click();
 				return true;
 			})()`, nil),
-			chromedp.WaitNotPresent(`dialog.peart-evidence-modal[open]`, chromedp.ByQuery),
+			chromedp.WaitNotPresent(`dialog.peart-evidence-drawer[open]`, chromedp.ByQuery),
 		)
 	})
 }
