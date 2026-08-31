@@ -1,0 +1,309 @@
+// @ts-check
+import { html } from "lit";
+import { BaseElement } from "../base.js";
+import * as api from "../api.js";
+
+/**
+ * PeartFindingTechniques is "which techniques this finding covers", as one element mounted wherever a
+ * finding is being worked on (task EDITOR-REDESIGN).
+ *
+ * It used to be a private section of finding-editor.js, which meant it existed while editing an
+ * existing finding and nowhere else -- in particular not while creating one, including the cockpit's
+ * own create-from-technique, where the finding is linked to a technique the moment it exists and the
+ * interface said nothing about it. Reported directly: "o multivínculo não é descobrível". Being an
+ * element rather than a method is what lets both surfaces show the identical thing, which is the same
+ * reason peart-finding-drawer exists.
+ *
+ * The links themselves are the server's (tasks FINAL-1 and FINAL-2): listed in the finding's own
+ * order, where the first is the primary, added and removed one at a time, and never carrying content
+ * of their own. Nothing here writes a finding's text.
+ *
+ * Before the finding exists there is nothing to list and nothing to link -- creation reaches this
+ * element with an empty finding-id. It then shows the technique the creation was seeded from, if it
+ * was seeded from one, so a pentester creating from the cockpit can see what the finding will answer
+ * to; the picker itself appears once the finding does.
+ *
+ * @element peart-finding-techniques
+ * @attr {string} finding-id
+ * @attr {string} engagement-id
+ * @attr {string} seed-technique-id
+ * @attr {string} seed-step-id
+ * @fires peart-finding-techniques-changed detail: {links} -- what the finding covers right now, for a
+ *   host that composes from the same list (finding-editor.js's own tabs).
+ */
+export class PeartFindingTechniques extends BaseElement {
+  static properties = {
+    findingId: { type: String, attribute: "finding-id" },
+    engagementId: { type: String, attribute: "engagement-id" },
+    seedTechniqueId: { type: String, attribute: "seed-technique-id" },
+    seedStepId: { type: String, attribute: "seed-step-id" },
+    _links: { state: true },
+    _seedLabel: { state: true },
+    _linkPairs: { state: true },
+    _selectedPair: { state: true },
+    _linkError: { state: true },
+    _linkBusy: { state: true },
+  };
+
+  constructor() {
+    super();
+    this.findingId = "";
+    this.engagementId = "";
+    this.seedTechniqueId = "";
+    this.seedStepId = "";
+    /** @type {import("../api.js").FindingTechnique[]} */
+    this._links = [];
+    this._seedLabel = "";
+    /** @type {{technique_id: string, technique_title: string, methodology_step_id: string,
+     *   step_title: string, key: string}[]} */
+    this._linkPairs = [];
+    this._selectedPair = "";
+    this._linkError = "";
+    this._linkBusy = false;
+  }
+
+  async connectedCallback() {
+    await super.connectedCallback();
+    this._refresh();
+  }
+
+  /** @param {Map<string, unknown>} changed */
+  updated(changed) {
+    // The create surface mounts this before the finding exists and hands it the id the moment
+    // _ensureDraftFinding produces one; that is a property change, not a fresh mount, so the load
+    // has to follow the property rather than only connectedCallback.
+    if (changed.has("findingId") || changed.has("seedTechniqueId")) this._refresh();
+  }
+
+  _refresh() {
+    if (this.findingId) {
+      this._loadLinks();
+      return;
+    }
+    this._links = [];
+    this._loadSeedLabel();
+  }
+
+  /**
+   * The finding's own technique links, in the finding's own order.
+   *
+   * Failures leave the section empty rather than failing whatever hosts it: the links are an addition
+   * to a screen whose job is writing a finding, and a finding must stay writable when they cannot
+   * load.
+   */
+  async _loadLinks() {
+    try {
+      this._links = await api.listFindingTechniques(this.findingId);
+    } catch {
+      this._links = [];
+      this._announce();
+      return;
+    }
+    this._announce();
+    this._loadLinkPairs();
+  }
+
+  _announce() {
+    this.dispatchEvent(new CustomEvent("peart-finding-techniques-changed", {
+      bubbles: true, composed: true, detail: { links: this._links },
+    }));
+  }
+
+  /** The seeded technique's own name, for the one case where there is no finding to ask: creation
+   * from the cockpit, where what the finding will cover is already decided.
+   *
+   * The raw id is never shown while this is in flight, and never shown if it fails either: an opaque
+   * ULID in a chip tells the pentester nothing, so the row says the technique is loading and then
+   * says which one it is. */
+  async _loadSeedLabel() {
+    this._seedLabel = "";
+    if (!this.seedTechniqueId) return;
+    try {
+      const technique = await api.getTechnique(this.seedTechniqueId, document.documentElement.lang);
+      this._seedLabel = `${technique.external_id} — ${technique.title}`;
+    } catch {
+      this._seedLabel = "";
+    }
+  }
+
+  /**
+   * Every (step, technique) pair the engagement's adopted methodology has, which is the only thing a
+   * link may name -- the server refuses anything else (task FINAL-2), and offering only real pairs is
+   * how the picker agrees with that instead of finding out by being refused.
+   */
+  async _loadLinkPairs() {
+    if (!this.engagementId) {
+      this._linkPairs = [];
+      return;
+    }
+    try {
+      const methodology = await api.getEngagementMethodology(this.engagementId);
+      // A step names its techniques by id and external id only, so the titles come from the technique
+      // list itself -- one call, not one per pair.
+      const titles = new Map();
+      try {
+        for (const technique of await api.listTechniques()) {
+          titles.set(technique.id, technique.title);
+        }
+      } catch {
+        // Falls back to the external id below, which still identifies the technique.
+      }
+      const pairs = [];
+      for (const step of methodology.steps) {
+        for (const technique of step.techniques) {
+          pairs.push({
+            technique_id: technique.technique_id,
+            technique_title: titles.get(technique.technique_id) ?? technique.external_id,
+            methodology_step_id: step.id,
+            step_title: step.title,
+            key: `${technique.technique_id}:${step.id}`,
+          });
+        }
+      }
+      this._linkPairs = pairs;
+    } catch {
+      // No methodology bound, or it could not be read: the section still lists what is linked and
+      // still unlinks; there is simply nothing to offer adding.
+      this._linkPairs = [];
+    }
+  }
+
+  /**
+   * Links the technique the picker is showing. Never touches the finding's own content: a link says
+   * which technique this finding answers to, and what it says is the pentester's, written once.
+   *
+   * The two refusals the route can give are both about this request and both said plainly: the
+   * finding already links that technique under that step (409), or the step does not run it in this
+   * engagement's methodology (422 on technique_id).
+   */
+  async _linkTechnique() {
+    const pair = this._linkPairs.find((p) => p.key === this._selectedPair);
+    if (!pair) return;
+    this._linkBusy = true;
+    this._linkError = "";
+    try {
+      await api.linkFindingTechnique(this.findingId, {
+        technique_id: pair.technique_id,
+        methodology_step_id: pair.methodology_step_id,
+      });
+      this._selectedPair = "";
+      await this._loadLinks();
+    } catch (err) {
+      const status = /** @type {{status?: number}} */ (err)?.status;
+      this._linkError = status === 409
+        ? this.t("findingEditor.techniqueAlreadyLinked")
+        : api.apiErrorMessage(err, this.t("findingEditor.techniqueLinkError"));
+    } finally {
+      this._linkBusy = false;
+    }
+  }
+
+  /**
+   * Unlinks one technique. Removing the primary one promotes the next -- the store renumbers, and the
+   * finding's content stays exactly as it was, because there was never any content per technique to
+   * carry over.
+   * @param {import("../api.js").FindingTechnique} link
+   */
+  async _unlinkTechnique(link) {
+    this._linkBusy = true;
+    this._linkError = "";
+    try {
+      await api.unlinkFindingTechnique(this.findingId, link.technique_id, link.methodology_step_id);
+      await this._loadLinks();
+    } catch (err) {
+      this._linkError = api.apiErrorMessage(err, this.t("findingEditor.techniqueUnlinkError"));
+    } finally {
+      this._linkBusy = false;
+    }
+  }
+
+  render() {
+    const linked = new Set(this._links.map((l) => `${l.technique_id}:${l.methodology_step_id}`));
+    const available = this.findingId ? this._linkPairs.filter((p) => !linked.has(p.key)) : [];
+    return html`
+      <section class="peart-finding-techniques">
+        <h3>${this.t("findingEditor.techniquesHeading")}</h3>
+        ${this._linkError ? html`<p class="peart-finding-lock-conflict">${this._linkError}</p>` : ""}
+        ${this._links.length > 0 ? this._renderLinks() : this._renderNothingLinked()}
+        ${available.length === 0 ? "" : this._renderAdd(available)}
+      </section>
+    `;
+  }
+
+  _renderLinks() {
+    return html`
+      <ul class="peart-finding-technique-list">
+        ${this._links.map(
+          (link, i) => html`
+            <li>
+              <span class="peart-report-chip">${link.technique_external_id}</span>
+              <span>${link.technique_title}</span>
+              <span class="peart-card-row-meta">${link.step_title}</span>
+              ${i === 0
+                ? html`<span class="peart-status-badge peart-status-badge--brand">
+                    ${this.t("findingEditor.primaryTechnique")}</span>`
+                : ""}
+              <button
+                type="button" class="peart-button--link" ?disabled=${this._linkBusy}
+                @click=${() => this._unlinkTechnique(link)}
+              >
+                ${this.t("findingEditor.unlinkTechnique")}
+              </button>
+            </li>
+          `,
+        )}
+      </ul>
+    `;
+  }
+
+  /** Nothing linked yet, which before the finding exists is not the same sentence: a creation seeded
+   * from a technique already knows what it will cover, and saying "none" there would be wrong by the
+   * time anyone finished reading it. */
+  _renderNothingLinked() {
+    if (!this.findingId && this.seedTechniqueId) {
+      return html`
+        <ul class="peart-finding-technique-list">
+          <li>
+            <span class="peart-report-chip">${this._seedLabel || this.t("cockpit.detailLoading")}</span>
+            <span class="peart-status-badge peart-status-badge--brand">
+              ${this.t("findingEditor.primaryTechnique")}</span>
+            <span class="peart-card-row-meta">${this.t("findingTechniques.linkedOnCreate")}</span>
+          </li>
+        </ul>
+      `;
+    }
+    return html`<p class="peart-card-empty">${this.t("findingEditor.noTechniques")}</p>`;
+  }
+
+  /** @param {{technique_title: string, step_title: string, key: string}[]} available */
+  _renderAdd(available) {
+    return html`
+      <div class="peart-finding-technique-add">
+        <label class="peart-field">
+          <span>${this.t("findingEditor.addTechnique")}</span>
+          <select
+            name="link_technique" .value=${this._selectedPair}
+            @change=${(/** @type {Event} */ e) => {
+              this._selectedPair = /** @type {HTMLSelectElement} */ (e.target).value;
+            }}
+          >
+            <option value=""></option>
+            ${available.map(
+              (pair) => html`<option value=${pair.key}>
+                ${pair.technique_title} — ${pair.step_title}
+              </option>`,
+            )}
+          </select>
+        </label>
+        <button
+          type="button" class="peart-button peart-button--secondary"
+          ?disabled=${this._linkBusy || this._selectedPair === ""}
+          @click=${this._linkTechnique}
+        >
+          ${this.t("findingEditor.linkTechnique")}
+        </button>
+      </div>
+    `;
+  }
+}
+customElements.define("peart-finding-techniques", PeartFindingTechniques);

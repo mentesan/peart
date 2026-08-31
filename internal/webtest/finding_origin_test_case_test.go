@@ -52,6 +52,12 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 		// task FINAL-3b: the create form is behind a button now, and arriving with ?asset= and
 		// ?test_case= has to open it on its own, or this link would land one step short of the
 		// context it carries.
+		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-create form`, chromedp.ByQuery),
+		// Behind "Campos extra" since task EDITOR-REDESIGN: origin_test_case_id is an optional
+		// reference to a framework's own test case, and it left the primary block precisely so it
+		// would stop being read as a statement about the technique links, which have their own
+		// section. The preselection it carries still has to survive being one click away.
+		chromedp.Click(`peart-finding-create .peart-finding-toggle-extra-fields`, chromedp.ByQuery),
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] select[name="origin_test_case_id"]`,
 			chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('select[name="asset_id"]').value`, &assetSelectValue),

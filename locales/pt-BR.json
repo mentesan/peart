@@ -382,8 +382,8 @@
   "findingCreate.newAssetHeading": "Novo ativo",
   "findingCreate.newAssetNamePlaceholder": "Digite um nome para criar um",
   "findingCreate.noLibraryItem": "Achado em branco",
-  "findingCreate.noOriginTestCase": "Não vinculado a um passo da metodologia (opcional)",
-  "findingCreate.originTestCaseLabel": "Passo da metodologia",
+  "findingCreate.noOriginTestCase": "Nenhum",
+  "findingCreate.originTestCaseLabel": "Caso de teste de origem (framework, opcional)",
   "findingCreate.techniqueDefaultsError": "Não foi possível carregar os valores padrão da técnica.",
   "findingCreate.untitledPlaceholder": "Achado sem título",
 
@@ -424,7 +424,7 @@
   "findingEditor.neverPublished": "Nunca publicado",
   "findingEditor.noTechniques": "Nenhuma técnica vinculada a este achado ainda.",
   "findingEditor.noneSelected": "Nenhum achado selecionado.",
-  "findingEditor.originTestCasePrefix": "A partir do passo da metodologia:",
+  "findingEditor.originTestCasePrefix": "Caso de teste de origem:",
   "findingEditor.primaryTechnique": "principal",
   "findingEditor.referenceEmpty": "Esta técnica não diz nada para este campo.",
   "findingEditor.referenceLoading": "Carregando o que esta técnica diz...",
@@ -445,6 +445,7 @@
   "findingPublish.publishing": "Publicando...",
   "findingPublish.unchanged": "Nenhuma alteração de conteúdo; nenhuma revisão nova foi criada.",
 
+  "findingTechniques.linkedOnCreate": "Vinculada quando o achado for criado",
   "findingsList.collapseButton": "Recolher",
   "findingsList.emptyFiltered": "Nenhum achado encontrado para os filtros atuais.",
   "findingsList.expandButton": "Expandir",

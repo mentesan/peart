@@ -21,6 +21,12 @@
 // tier 1 and into tier 2 as an automatic consequence of tier grouping being a plain slice of this
 // array, not a hand-curated membership list.
 //
+// The first four are in the order they are shown, changed by task EDITOR-REDESIGN on the operator's
+// own reading order: technical description first (what was found), then executive summary (what it
+// means to the client), then risk, then recommendation. Only those four moved among themselves --
+// the same five names still sit before index 5, so tier 1 and tier 2 keep exactly the members they
+// had, which is what makes this a display change and not a regrouping.
+//
 // risk (task FIELD-RISK) is inserted at index 2, between technical_description and recommendation --
 // not appended -- because finding-editor.js's and finding-create.js's own primary block is a
 // hand-written two-column layout, not a generic slice of this array (it renders
@@ -32,8 +38,8 @@
 // sliding into tier1, which would otherwise render it a second time (once by the hand-written primary
 // layout, once by the tier1 loop) the moment a new field pushed it past index 2.
 export const CONTENT_FIELD_KEYS = [
-  "executive_summary",
   "technical_description",
+  "executive_summary",
   "risk",
   "recommendation",
   "references_note",

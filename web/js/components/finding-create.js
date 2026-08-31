@@ -25,6 +25,7 @@ import {
   severityFromCvssScore,
 } from "../cvss.js";
 import "./evidence-annotator.js";
+import "./finding-techniques.js";
 import "./library-item-dialog.js";
 // finding-editor.js's own customElements.define("peart-finding-editor", ...) needs a real import to
 // run at all -- findings.html only ever loads finding-create.js and findings-list.js as <script
@@ -940,6 +941,7 @@ export class PeartFindingCreate extends BaseElement {
     const { tier1Keys, tier2Keys, showTier1, showTier2 } = this._extraFieldsState;
     if (!showTier1) return "";
     return html`
+      ${this._renderOriginTestCaseField()}
       <div class="peart-field--wide peart-extra-fields-tier1">
         ${tier1Keys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
       </div>
@@ -950,6 +952,35 @@ export class PeartFindingCreate extends BaseElement {
             </div>
           `
         : ""}
+    `;
+  }
+
+  /**
+   * origin_test_case_id, an optional reference to a test case of an adopted framework. It sits with
+   * the extra fields since task EDITOR-REDESIGN rather than in the primary block, and it no longer
+   * says "methodology step": both changes are the same reported confusion. The word "step" is taken
+   * -- an execution step is what a technique link names, and a finding created from a technique is
+   * linked to one -- so a field that said "not tied to a methodology step" beside a finding that was
+   * tied to one read as a contradiction. It names what it actually is instead, and the technique
+   * links have a section of their own above.
+   */
+  _renderOriginTestCaseField() {
+    if (this._testCases.length === 0) return "";
+    return html`
+      <div class="peart-field peart-field--wide peart-finding-origin-test-case">
+        <label for="finding-origin-test-case">${this.t("findingCreate.originTestCaseLabel")}</label>
+        <select
+          id="finding-origin-test-case" name="origin_test_case_id"
+          @change=${(/** @type {Event} */ e) => {
+            this._originTestCaseId = /** @type {HTMLSelectElement} */ (e.target).value;
+          }}
+        >
+          <option value="" ?selected=${this._originTestCaseId === ""}>
+            ${this.t("findingCreate.noOriginTestCase")}
+          </option>
+          ${this._testCases.map((c) => this._renderTestCaseOption(c, this._originTestCaseId))}
+        </select>
+      </div>
     `;
   }
 
@@ -1061,6 +1092,14 @@ export class PeartFindingCreate extends BaseElement {
     const classes = classLabels();
     const fields = fieldLabels();
     return html`
+      <!-- The same element the editor mounts (task EDITOR-REDESIGN): what this finding will cover is
+           part of writing it, not something that appears only after it exists. Before the draft
+           exists it shows the technique the creation was seeded from; the picker follows the id. -->
+      <peart-finding-techniques
+        class="peart-field--wide"
+        finding-id=${this._draftFindingId} engagement-id=${this.engagementId}
+        seed-technique-id=${this.techniqueId} seed-step-id=${this.methodologyStepId}
+      ></peart-finding-techniques>
       <form class="peart-finding-form" @submit=${this._submitFinding} @keydown=${this._onCreateKeydown}>
         <div class="peart-field--wide peart-primary-fields-flex">
           <div class="peart-primary-col">
@@ -1074,31 +1113,13 @@ export class PeartFindingCreate extends BaseElement {
               >
             </div>
             ${this._renderContentTextarea("technical_description", fields.technical_description, true)}
-            ${this._renderContentTextarea("risk", fields.risk)}
             ${this._renderContentTextarea("executive_summary", fields.executive_summary)}
           </div>
           <div class="peart-primary-col">
+            ${this._renderContentTextarea("risk", fields.risk)}
             ${this._renderContentTextarea("recommendation", fields.recommendation)}
             ${this._renderContentTextarea("references_note", fields.references_note, true)}
             <div class="peart-finding-meta-row peart-finding-methodology-row">
-              ${this._testCases.length > 0
-                ? html`
-                    <div class="peart-field">
-                      <label for="finding-origin-test-case">${this.t("findingCreate.originTestCaseLabel")}</label>
-                      <select
-                        id="finding-origin-test-case" name="origin_test_case_id"
-                        @change=${(/** @type {Event} */ e) => {
-                          this._originTestCaseId = /** @type {HTMLSelectElement} */ (e.target).value;
-                        }}
-                      >
-                        <option value="" ?selected=${this._originTestCaseId === ""}>
-                          ${this.t("findingCreate.noOriginTestCase")}
-                        </option>
-                        ${this._testCases.map((c) => this._renderTestCaseOption(c, this._originTestCaseId))}
-                      </select>
-                    </div>
-                  `
-                : ""}
               <div class="peart-field">
                 <label for="finding-library-item">
                   ${this.t("findingCreate.libraryItemLabel")}

@@ -382,8 +382,8 @@
   "findingCreate.newAssetHeading": "New asset",
   "findingCreate.newAssetNamePlaceholder": "Type a name to create one",
   "findingCreate.noLibraryItem": "Blank finding",
-  "findingCreate.noOriginTestCase": "Not tied to a methodology step (optional)",
-  "findingCreate.originTestCaseLabel": "Methodology step",
+  "findingCreate.noOriginTestCase": "None",
+  "findingCreate.originTestCaseLabel": "Origin test case (framework, optional)",
   "findingCreate.techniqueDefaultsError": "Could not load the technique's defaults.",
   "findingCreate.untitledPlaceholder": "Untitled finding",
 
@@ -424,7 +424,7 @@
   "findingEditor.neverPublished": "Never published",
   "findingEditor.noTechniques": "No technique linked to this finding yet.",
   "findingEditor.noneSelected": "No finding selected.",
-  "findingEditor.originTestCasePrefix": "From methodology step:",
+  "findingEditor.originTestCasePrefix": "Origin test case:",
   "findingEditor.primaryTechnique": "primary",
   "findingEditor.referenceEmpty": "This technique says nothing for this field.",
   "findingEditor.referenceLoading": "Loading what this technique says...",
@@ -445,6 +445,7 @@
   "findingPublish.publishing": "Publishing...",
   "findingPublish.unchanged": "No content change; no new revision was created.",
 
+  "findingTechniques.linkedOnCreate": "Linked when the finding is created",
   "findingsList.collapseButton": "Collapse",
   "findingsList.emptyFiltered": "No finding found for the current filters.",
   "findingsList.expandButton": "Expand",

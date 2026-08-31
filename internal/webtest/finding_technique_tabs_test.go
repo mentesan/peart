@@ -151,3 +151,91 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 
 	watcher.Assert(t)
 }
+
+// TestFindingTechniquesVisibleWhileCreatingOverBrowser is task EDITOR-REDESIGN's own answer to the
+// reported "o multivínculo não é descobrível na interface": the section that says which techniques a
+// finding covers used to be a private part of the editor, so it existed while editing an existing
+// finding and nowhere else -- least of all in the cockpit's own create-from-technique, where the
+// finding is linked the moment it exists and the screen said nothing about it.
+//
+// One element now, mounted by both surfaces. This drives the creation path from the cockpit and
+// asserts three things it could not assert before: the section is there before the finding exists, it
+// names the technique the creation was seeded from, and once the finding is created the same section
+// on the editor shows that technique as the primary link.
+func TestFindingTechniquesVisibleWhileCreatingOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	target := f.techniqueIDs[0]
+
+	ctxB, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	const section = `dialog.peart-drawer--finding[open] peart-finding-techniques`
+	var seedText, primaryBadge string
+	var originTestCaseInPrimary int
+	var fieldOrder []string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
+		chromedp.Click(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
+		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		// The chip is rendered before the technique's own name has been read back, so this waits for
+		// the name rather than for the element -- the same distinction the cockpit's own prefill test
+		// makes, and for the same reason.
+		chromedp.Poll(`document.querySelector("`+section+` .peart-report-chip")?.textContent.includes("TECH-")`, nil),
+		chromedp.Text(section, &seedText, chromedp.ByQuery),
+		chromedp.Text(section+" .peart-status-badge", &primaryBadge, chromedp.ByQuery),
+		// The optional framework test case is not in the primary block any more, which is the other
+		// half of the same report: a field reading "not tied to a methodology step" beside a finding
+		// that is tied to a technique read as a contradiction.
+		chromedp.Evaluate(
+			`document.querySelectorAll('.peart-primary-fields-flex select[name="origin_test_case_id"]').length`,
+			&originTestCaseInPrimary),
+		// The four always-visible content fields, in the order task EDITOR-REDESIGN fixed: what was
+		// found, what it means, the risk, what to do about it.
+		chromedp.Evaluate(`Array.from(
+			document.querySelectorAll('.peart-primary-fields-flex textarea[name]')
+		).map((el) => el.name).filter((name) => ["technical_description", "executive_summary", "risk",
+			"recommendation"].includes(name))`, &fieldOrder),
+	); err != nil {
+		t.Fatalf("chromedp.Run (create from the cockpit): %v", err)
+	}
+	watcher.Assert(t)
+
+	technique, err := app.Store.GetTechnique(ctx, target, "en")
+	if err != nil {
+		t.Fatalf("GetTechnique: %v", err)
+	}
+	if !strings.Contains(seedText, technique.ExternalID) {
+		t.Errorf("techniques section while creating = %q, want it to name the seeded technique %q",
+			seedText, technique.ExternalID)
+	}
+	if strings.TrimSpace(primaryBadge) == "" {
+		t.Error("the seeded technique carries no primary badge; the section must say it is the primary one")
+	}
+	if originTestCaseInPrimary != 0 {
+		t.Errorf("origin_test_case_id still renders in the primary block (%d times); it belongs with the extra fields",
+			originTestCaseInPrimary)
+	}
+	wantOrder := []string{"technical_description", "executive_summary", "risk", "recommendation"}
+	if len(fieldOrder) != len(wantOrder) {
+		t.Fatalf("primary content fields = %v, want exactly %v", fieldOrder, wantOrder)
+	}
+	for i := range wantOrder {
+		if fieldOrder[i] != wantOrder[i] {
+			t.Errorf("primary content field %d = %q, want %q (order fixed by EDITOR-REDESIGN)",
+				i, fieldOrder[i], wantOrder[i])
+		}
+	}
+}

@@ -21,6 +21,7 @@ import { extractPastedImageFile } from "../evidence-paste.js";
 import { DEFAULT_TEXTAREA_SIZE_CLASS, applyRememberedHeights, rememberHeightOnResize } from "../textarea-size.js";
 import "./severity-badge.js";
 import "./list-state.js";
+import "./finding-techniques.js";
 import "./library-item-dialog.js";
 
 // LOCK_RENEWAL_INTERVAL_MS must stay comfortably under internal/httpapi/lock.go's findingLockTTL
@@ -108,10 +109,6 @@ export class PeartFindingEditor extends BaseElement {
     _links: { state: true },
     _references: { state: true },
     _activeTabs: { state: true },
-    _linkError: { state: true },
-    _linkBusy: { state: true },
-    _linkPairs: { state: true },
-    _selectedPair: { state: true },
   };
 
   constructor() {
@@ -143,13 +140,9 @@ export class PeartFindingEditor extends BaseElement {
     /** field key -> which tab is showing, as an index into _links.
      * @type {Map<string, number>} */
     this._activeTabs = new Map();
-    this._linkError = "";
-    this._linkBusy = false;
     /** @type {{technique_id: string, technique_title: string, methodology_step_id: string,
      *   step_title: string, key: string}[]} every (step, technique) pair the engagement's own
      *   methodology has, which is what a link is allowed to name. */
-    this._linkPairs = [];
-    this._selectedPair = "";
     /** @type {Set<string>} */
     this._highlightFields = new Set();
     /** @type {ReturnType<typeof setTimeout> | null} */
@@ -397,7 +390,6 @@ export class PeartFindingEditor extends BaseElement {
       this._errorMessage = api.apiErrorMessage(err, this.t("findingEditor.loadError"));
       return;
     }
-    this._loadLinks();
     this._originTestCase = null;
     if (this._finding.origin_test_case_id) {
       await this._resolveOriginTestCase(this._finding.engagement_id, this._finding.origin_test_case_id);
@@ -409,23 +401,19 @@ export class PeartFindingEditor extends BaseElement {
   }
 
   /**
-   * The finding's own technique links, plus the live text of every one that is not the primary link
-   * -- the primary one's text is not shown as a reference because it is already the finding's own
-   * content, which is exactly what the editable tab holds.
+   * The live text of every linked technique that is not the primary one -- the primary one's text is
+   * not shown as a reference because it is already the finding's own content, which is exactly what
+   * the editable tab holds.
    *
-   * Failures leave the section empty rather than failing the editor: the links are an addition to a
-   * screen whose job is editing a finding, and a finding must stay editable when they cannot load.
+   * peart-finding-techniques owns the links now (task EDITOR-REDESIGN) and announces them whenever
+   * they change; this element keeps them only for the composition tabs, which show what each linked
+   * technique currently says beside what the pentester wrote.
+   * @param {CustomEvent<{links: import("../api.js").FindingTechnique[]}>} event
    */
-  async _loadLinks() {
-    try {
-      this._links = await api.listFindingTechniques(this.findingId);
-    } catch {
-      this._links = [];
-      return;
-    }
+  async _onLinksChanged(event) {
+    this._links = event.detail?.links ?? [];
     this._activeTabs = new Map();
     await Promise.all(this._links.slice(1).map((link) => this._loadReference(link)));
-    this._loadLinkPairs();
   }
 
   /** @param {import("../api.js").FindingTechnique} link */
@@ -440,96 +428,6 @@ export class PeartFindingEditor extends BaseElement {
     } catch {
       // A reference that cannot be read simply has no panel content; the tab still says which
       // technique it is, which is the part that comes from the link itself.
-    }
-  }
-
-  /**
-   * Every (step, technique) pair the engagement's adopted methodology has, which is the only thing a
-   * link may name -- the server refuses anything else (task FINAL-2), and offering only real pairs is
-   * how the picker agrees with that instead of finding out by being refused.
-   */
-  async _loadLinkPairs() {
-    try {
-      const methodology = await api.getEngagementMethodology(
-        /** @type {import("../api.js").Finding} */ (this._finding).engagement_id,
-      );
-      // A step names its techniques by id and external id only, so the titles come from the
-      // technique list itself -- one call, not one per pair.
-      const titles = new Map();
-      try {
-        for (const technique of await api.listTechniques()) {
-          titles.set(technique.id, technique.title);
-        }
-      } catch {
-        // Falls back to the external id below, which still identifies the technique.
-      }
-      const pairs = [];
-      for (const step of methodology.steps) {
-        for (const technique of step.techniques) {
-          pairs.push({
-            technique_id: technique.technique_id,
-            technique_title: titles.get(technique.technique_id) ?? technique.external_id,
-            methodology_step_id: step.id,
-            step_title: step.title,
-            key: `${technique.technique_id}:${step.id}`,
-          });
-        }
-      }
-      this._linkPairs = pairs;
-    } catch {
-      // No methodology bound, or it could not be read: the section still lists what is linked and
-      // still unlinks; there is simply nothing to offer adding.
-      this._linkPairs = [];
-    }
-  }
-
-  /**
-   * Links the technique the picker is showing. Never touches the finding's own content: a link says
-   * which technique this finding answers to, and what it says is the pentester's, written once.
-   *
-   * The two refusals the route can give are both about this request and both said plainly: the
-   * finding already links that technique under that step (409), or the step does not run it in this
-   * engagement's methodology (422 on technique_id).
-   */
-  async _linkTechnique() {
-    const pair = this._linkPairs.find((p) => p.key === this._selectedPair);
-    if (!pair) return;
-    this._linkBusy = true;
-    this._linkError = "";
-    try {
-      await api.linkFindingTechnique(this.findingId, {
-        technique_id: pair.technique_id,
-        methodology_step_id: pair.methodology_step_id,
-      });
-      this._selectedPair = "";
-      await this._loadLinks();
-    } catch (err) {
-      const status = /** @type {{status?: number}} */ (err)?.status;
-      this._linkError = status === 409
-        ? this.t("findingEditor.techniqueAlreadyLinked")
-        : api.apiErrorMessage(err, this.t("findingEditor.techniqueLinkError"));
-    } finally {
-      this._linkBusy = false;
-    }
-  }
-
-  /**
-   * Unlinks one technique. Removing the primary one promotes the next -- the store renumbers, and
-   * the finding's content stays exactly as it was, because there was never any content per technique
-   * to carry over.
-   * @param {import("../api.js").FindingTechnique} link
-   */
-  async _unlinkTechnique(link) {
-    this._linkBusy = true;
-    this._linkError = "";
-    try {
-      await api.unlinkFindingTechnique(this.findingId, link.technique_id, link.methodology_step_id);
-      this._references = new Map([...this._references].filter(([id]) => id !== link.technique_id));
-      await this._loadLinks();
-    } catch (err) {
-      this._linkError = api.apiErrorMessage(err, this.t("findingEditor.techniqueUnlinkError"));
-    } finally {
-      this._linkBusy = false;
     }
   }
 
@@ -646,68 +544,16 @@ export class PeartFindingEditor extends BaseElement {
    * reading even when nobody holds the lock, and the store forbids nothing here -- what the lock
    * protects is content, and linking never writes content.
    */
+  /** The section is peart-finding-techniques since task EDITOR-REDESIGN: one element, mounted here
+   * and by the creation form, so the same finding shows the same links wherever it is being worked
+   * on. This element only listens, for its own tabs. */
   _renderTechniquesSection() {
-    const linked = new Set(this._links.map((l) => `${l.technique_id}:${l.methodology_step_id}`));
-    const available = this._linkPairs.filter((p) => !linked.has(p.key));
+    const engagementId = /** @type {import("../api.js").Finding} */ (this._finding)?.engagement_id ?? "";
     return html`
-      <section class="peart-finding-techniques">
-        <h3>${this.t("findingEditor.techniquesHeading")}</h3>
-        ${this._linkError ? html`<p class="peart-finding-lock-conflict">${this._linkError}</p>` : ""}
-        ${this._links.length === 0
-          ? html`<p class="peart-card-empty">${this.t("findingEditor.noTechniques")}</p>`
-          : html`
-              <ul class="peart-finding-technique-list">
-                ${this._links.map(
-                  (link, i) => html`
-                    <li>
-                      <span class="peart-report-chip">${link.technique_external_id}</span>
-                      <span>${link.technique_title}</span>
-                      <span class="peart-card-row-meta">${link.step_title}</span>
-                      ${i === 0
-                        ? html`<span class="peart-status-badge peart-status-badge--brand">
-                            ${this.t("findingEditor.primaryTechnique")}</span>`
-                        : ""}
-                      <button
-                        type="button" class="peart-button--link" ?disabled=${this._linkBusy}
-                        @click=${() => this._unlinkTechnique(link)}
-                      >
-                        ${this.t("findingEditor.unlinkTechnique")}
-                      </button>
-                    </li>
-                  `,
-                )}
-              </ul>
-            `}
-        ${available.length === 0
-          ? ""
-          : html`
-              <div class="peart-finding-technique-add">
-                <label class="peart-field">
-                  <span>${this.t("findingEditor.addTechnique")}</span>
-                  <select
-                    name="link_technique" .value=${this._selectedPair}
-                    @change=${(/** @type {Event} */ e) => {
-                      this._selectedPair = /** @type {HTMLSelectElement} */ (e.target).value;
-                    }}
-                  >
-                    <option value=""></option>
-                    ${available.map(
-                      (pair) => html`<option value=${pair.key}>
-                        ${pair.technique_title} — ${pair.step_title}
-                      </option>`,
-                    )}
-                  </select>
-                </label>
-                <button
-                  type="button" class="peart-button peart-button--secondary"
-                  ?disabled=${this._linkBusy || this._selectedPair === ""}
-                  @click=${this._linkTechnique}
-                >
-                  ${this.t("findingEditor.linkTechnique")}
-                </button>
-              </div>
-            `}
-      </section>
+      <peart-finding-techniques
+        finding-id=${this.findingId} engagement-id=${engagementId}
+        @peart-finding-techniques-changed=${this._onLinksChanged}
+      ></peart-finding-techniques>
     `;
   }
 
@@ -1203,16 +1049,16 @@ export class PeartFindingEditor extends BaseElement {
                 ></textarea>
               `)}
             </label>
-            <label class="peart-field ${this._highlightFields.has("risk") ? "peart-field--highlight" : ""}">
-              <span>${fields.risk}</span>
-              ${this._renderTextareaControl("risk")}
-            </label>
             <label class="peart-field ${this._highlightFields.has("executive_summary") ? "peart-field--highlight" : ""}">
               <span>${fields.executive_summary}</span>
               ${this._renderTextareaControl("executive_summary")}
             </label>
           </div>
           <div class="peart-primary-col">
+            <label class="peart-field ${this._highlightFields.has("risk") ? "peart-field--highlight" : ""}">
+              <span>${fields.risk}</span>
+              ${this._renderTextareaControl("risk")}
+            </label>
             <label class="peart-field ${this._highlightFields.has("recommendation") ? "peart-field--highlight" : ""}">
               <span>${fields.recommendation}</span>
               ${this._withComposeTabs("recommendation", this._renderTextareaControl("recommendation"))}
