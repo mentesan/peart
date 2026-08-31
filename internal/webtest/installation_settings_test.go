@@ -70,7 +70,7 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 	}
 
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		DesktopViewport(),
 		chromedp.Click(`a[href="/settings.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
 		chromedp.WaitReady(`peart-installation-settings #cover-image-upload`, chromedp.ByQuery),

@@ -17,10 +17,13 @@
 </head>
 <body>
 <peart-skip-link></peart-skip-link>
-<header class="app-header">
-<h1><img src="/assets/peart-wordmark-white.png" alt="PEART"></h1>
-<span class="app-header-title">Components</span>
+<aside class="app-sidebar" aria-label="PEART">
 <peart-nav></peart-nav>
+</aside>
+<div class="app-frame">
+<header class="app-topbar">
+<peart-nav-burger></peart-nav-burger>
+<span class="app-topbar-title">Components</span>
 </header>
 <main id="main-content" tabindex="-1" class="app-content components-gallery">
 
@@ -72,8 +75,10 @@ Create the first item
 </section>
 
 </main>
+</div>
 <script type="module" src="/js/components/skip-link.js"></script>
 <script type="module" src="/js/components/nav-menu.js"></script>
+<script type="module" src="/js/components/nav-burger.js"></script>
 <script type="module" src="/js/pages/components.js"></script>
 </body>
 </html>

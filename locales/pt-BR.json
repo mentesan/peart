@@ -595,7 +595,10 @@
   "methodologies.testCasesLoading": "Carregando casos de teste...",
   "methodologies.versionLabel": "Versão",
 
+  "nav.administration": "Administração",
   "nav.clients": "Clientes",
+  "nav.collapse": "Recolher menu",
+  "nav.expand": "Expandir menu",
   "nav.library": "Biblioteca",
   "nav.methodologies": "Metodologias",
   "nav.panel": "Painel",

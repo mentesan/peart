@@ -299,3 +299,13 @@ func PickSeverity(scope, severity string) chromedp.Action {
 		)
 	})
 }
+
+// DesktopViewport sizes the browser above the shell's own 900px breakpoint, where the navigation
+// sidebar is a column rather than a drawer (task REDESIGN-NAV).
+//
+// A test that reaches another screen by clicking a sidebar link needs it: chromedp's default window
+// is narrower than that breakpoint, so without it the sidebar is off canvas and the click lands on
+// nothing. Tests that drive the drawer itself set their own narrow viewport instead.
+func DesktopViewport() chromedp.Action {
+	return chromedp.EmulateViewport(1280, 800)
+}

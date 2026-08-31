@@ -48,7 +48,7 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 	const bundledName = "PEART Web Baseline"
 	var pageText string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		DesktopViewport(),
 		chromedp.Click(`a[href="/methodologies.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-framework-list table`, chromedp.ByQuery),
 		chromedp.Text(`peart-framework-list`, &pageText, chromedp.ByQuery),
@@ -101,6 +101,7 @@ func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	const bundledName = "PEART Web Baseline"
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -110,7 +111,6 @@ func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/methodologies.html"]`, chromedp.ByQuery),
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/methodologies.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-framework-list table`, chromedp.ByQuery),
 		chromedp.Evaluate(bundledImportButtonExpr(bundledName)+".click()", nil),

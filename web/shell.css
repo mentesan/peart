@@ -81,13 +81,18 @@ body {
   margin: 0;
 }
 
+/* index.html and enroll.html carry no app navigation -- one is the bootstrap redirect, the other the
+   enrolment flow, and neither has a session to navigate with. They keep the simple charcoal bar the
+   whole product used before the sidebar, and they are the only two pages that do. Their <body> is a
+   plain block, not the two-column grid below, which is why this rule undoes it for them. */
+body:not(:has(.app-sidebar)) {
+  display: block;
+}
+
 .app-header {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  /* Condensed again in task 17.6, on top of task 14.6's own pass: --space-3, not --space-2 -- a
-     header this dense holds every day, not only a screenshot, still needs a comfortable click
-     target for the identity/sign-out row and the nav toggle, not just the tightest box that fits. */
   padding: var(--space-3) var(--space-6);
   background: var(--color-chrome);
   color: var(--color-text-on-chrome);
@@ -99,29 +104,408 @@ body {
   font-weight: 600;
 }
 
-/* The header's own h1 (task UI-02) wraps the white wordmark image, not "PEART" as text, but stays
- * an <h1> for the same reason it always did: the accessible name comes from the image's own
- * alt="PEART", never a visual difference of opinion with the DOM. height is fixed and less than
- * the header's own line-height at --font-size-lg (1.125rem * 1.5 = 1.6875rem) so replacing the
- * text with an image never grows .app-header's own height, the exact regression task 14.6/17.6's
- * condensed header exists to keep from happening again.
- */
+/* The wordmark image, fixed at less than the header's own line height so replacing the text with an
+   image never grows the bar (the regression tasks 14.6 and 17.6 exist to keep from happening). */
 .app-header h1 img {
   display: block;
   height: 1.5rem;
   width: auto;
 }
 
-/* The current screen's own title (task 14.6), read together with h1 as "PEART -- Findings", the
- * same pairing every page's own <title> tag already uses. Condensed onto the header's one row
- * instead of a second <h2> inside <main>, which used to cost a full line of vertical space before
- * any real content appeared -- the acceptance criterion this task exists for is fitting the whole
- * header on a laptop screen (~1366x768-800) without it.
- */
-.app-header-title {
-  font-size: var(--font-size-lg);
-  font-weight: 400;
-  opacity: 0.85;
+/* The application shell (task REDESIGN-NAV, mockups/peart-app-shell.html): a charcoal sidebar down
+   the left, and a column beside it holding a thin top bar over the page's own content. It replaces a
+   charcoal header bar across the top with a retractable panel hanging off it -- five links and an
+   identity block crowding the same row as the page title was the "otimizar espaço" complaint that
+   panel already existed to answer, and a sidebar answers it by not being in that row at all.
+
+   Two columns, by grid, so the frame's width follows the rail's without either measuring the other.
+   The transition is on the grid track alone: nothing inside either column animates. */
+body {
+  display: grid;
+  grid-template-columns: 15rem 1fr;
+  min-height: 100vh;
+  transition: grid-template-columns 0.18s ease;
+}
+
+.app--nav-collapsed body {
+  grid-template-columns: 4rem 1fr;
+}
+
+/* The sidebar's own palette, scoped to it rather than global: this column is charcoal in both
+   themes, so it needs text and icon values that read on charcoal specifically, and no other surface
+   in the product should inherit them. The teal here is the elevated one -- the same value
+   --color-brand takes in the dark theme -- because the light theme's deeper teal disappears against
+   charcoal. Same precedent, same reason, as the login panel's own elevated red. */
+.app-sidebar {
+  --nav-text: #cbd5e1;
+  --nav-muted: #8595ad;
+  --nav-icon: #9aa8bd;
+  --nav-hover: rgb(255 255 255 / 6%);
+  --nav-active-bg: rgb(63 185 196 / 15%);
+  --nav-active-bar: #3fb9c4;
+  --nav-active-text: #ffffff;
+
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--color-chrome);
+  border-right: 1px solid rgb(255 255 255 / 6%);
+}
+
+/* Both of these are element wrappers around content that belongs to something else: peart-nav draws
+   the sidebar's own brand and list, and peart-skip-link holds one absolutely positioned anchor. Left
+   as ordinary boxes they would each take a grid cell of their own -- which is what put the sidebar in
+   the frame's column and left an empty strip where the sidebar should be. */
+.app-sidebar peart-nav,
+body > peart-skip-link {
+  display: contents;
+}
+
+.app-sidebar-brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  flex: none;
+}
+
+.app-sidebar-mark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-on-chrome);
+}
+
+/* The cursor is the one spot of colour in the mark, elevated so it reads on charcoal. */
+.app-sidebar-cursor {
+  color: #e0524f;
+}
+
+.app-sidebar-wordmark {
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--color-text-on-chrome);
+  white-space: nowrap;
+}
+
+.app-sidebar-collapse {
+  margin-left: auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--nav-muted);
+  cursor: pointer;
+}
+
+.app-sidebar-collapse:hover {
+  background: var(--nav-hover);
+  color: var(--color-text-on-chrome);
+}
+
+.app-sidebar-collapse svg {
+  width: 1.0625rem;
+  height: 1.0625rem;
+  transition: transform 0.18s ease;
+}
+
+.app-nav {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) 0.625rem;
+}
+
+.app-nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.625rem;
+  border-radius: var(--radius);
+  color: var(--nav-text);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.app-nav-item svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+  color: var(--nav-icon);
+}
+
+.app-nav-item:hover {
+  background: var(--nav-hover);
+}
+
+/* The current page: a teal bar at the rail's edge, a wash behind the row, and white text. The word
+   is always there, so the colour is the second channel and the bar the third. */
+.app-nav-item.is-on {
+  background: var(--nav-active-bg);
+  color: var(--nav-active-text);
+}
+
+.app-nav-item.is-on svg {
+  color: var(--nav-active-bar);
+}
+
+.app-nav-item.is-on::before {
+  content: "";
+  position: absolute;
+  left: -0.625rem;
+  top: 0.375rem;
+  bottom: 0.375rem;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--nav-active-bar);
+}
+
+.app-nav-section {
+  padding: 0.875rem 0.625rem 0.375rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nav-muted);
+  white-space: nowrap;
+}
+
+/* The account block, at the foot of the rail. Its element is still the session guard for every
+   protected page (see header-identity.js); only where it sits and what it draws changed. */
+.app-header-identity {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-top: 1px solid rgb(255 255 255 / 7%);
+}
+
+.app-account {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: var(--space-1);
+  border-radius: var(--radius);
+  color: var(--color-text-on-chrome);
+  text-decoration: none;
+  min-width: 0;
+}
+
+.app-account:hover {
+  background: var(--nav-hover);
+}
+
+.app-account-avatar {
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: rgb(63 185 196 / 20%);
+  color: #cfeef1;
+  font-size: 0.8rem;
+  font-weight: var(--font-weight-semibold);
+}
+
+.app-account-who {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-account-name {
+  font-size: 0.8rem;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-on-chrome);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-account-role {
+  font-size: 0.7rem;
+  color: var(--nav-muted);
+  white-space: nowrap;
+}
+
+.app-account-signout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--nav-text);
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.4rem 0.625rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.app-account-signout:hover {
+  background: var(--nav-hover);
+  border-color: rgb(255 255 255 / 22%);
+}
+
+/* Collapsed: the rail of icons. Everything that was a word is hidden and lives on as the title
+   attribute each control already carries, so hovering still says what a thing is. */
+.app--nav-collapsed .app-sidebar-brand {
+  justify-content: center;
+  padding: var(--space-4) 0 var(--space-3);
+}
+
+.app--nav-collapsed .app-sidebar-wordmark {
+  display: none;
+}
+
+.app--nav-collapsed .app-sidebar-collapse {
+  position: absolute;
+  top: var(--space-4);
+  right: 0.375rem;
+  margin: 0;
+}
+
+.app--nav-collapsed .app-sidebar-collapse svg {
+  transform: rotate(180deg);
+}
+
+.app--nav-collapsed .app-nav {
+  align-items: center;
+  padding: var(--space-2) 0.5rem;
+}
+
+.app--nav-collapsed .app-nav-item {
+  justify-content: center;
+  gap: 0;
+  width: 2.75rem;
+  padding: 0.625rem;
+}
+
+.app--nav-collapsed .app-nav-item-label {
+  display: none;
+}
+
+.app--nav-collapsed .app-nav-item.is-on::before {
+  left: -0.5rem;
+}
+
+/* The section label becomes the divider it was always standing in for. */
+.app--nav-collapsed .app-nav-section {
+  width: 100%;
+  height: 1px;
+  padding: 0;
+  margin: var(--space-2) 0;
+  overflow: hidden;
+  color: transparent;
+  background: rgb(255 255 255 / 8%);
+}
+
+.app--nav-collapsed .app-header-identity {
+  align-items: center;
+  padding: 0.625rem 0.5rem;
+}
+
+.app--nav-collapsed .app-account {
+  justify-content: center;
+  padding: var(--space-1) 0;
+}
+
+.app--nav-collapsed .app-account-who {
+  display: none;
+}
+
+.app--nav-collapsed .app-account-signout {
+  width: 2.5rem;
+  padding: 0.4rem;
+  gap: 0;
+}
+
+/* Collapsed, the button is its icon and its own title; the word would only be a clipped fragment in
+   a rail this narrow, and a fragment is worse than a tooltip. */
+.app--nav-collapsed .app-account-signout-label {
+  display: none;
+}
+
+.app-account-signout svg {
+  width: 0.9375rem;
+  height: 0.9375rem;
+  flex: none;
+}
+
+/* Collapsed, the brand is the control that brings the rail back. The mark and the chevron would sit
+   on top of each other in 4rem, so the one that does something stays. */
+.app--nav-collapsed .app-sidebar-mark {
+  display: none;
+}
+
+.app--nav-collapsed .app-sidebar-collapse {
+  position: static;
+  margin: 0 auto;
+}
+
+/* The main column: the top bar, then whatever the page is. */
+.app-frame {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.app-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.app-topbar-title {
+  font-size: 1rem;
+  font-weight: var(--font-weight-semibold);
+}
+
+.app-burger {
+  display: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.app-burger svg {
+  width: 1.125rem;
+  height: 1.125rem;
 }
 
 /* findings-list.js's own header filter row (task 15.5, extended by task 16.3), portalled here via
@@ -153,7 +537,7 @@ body {
 
 .app-header-filters button:hover,
 .app-header-filters button:focus-visible {
-  border-color: var(--color-text-on-chrome);
+  border-color: var(--color-border-strong);
 }
 
 /* Task TONAL-SEVERITY replaces the old five-solid-blocks-dimmed-by-opacity look with an outline
@@ -167,127 +551,64 @@ body {
   border: 1.5px solid transparent;
 }
 
+/* The bar is a light surface since task REDESIGN-NAV, not the charcoal header these were written
+   for: an inactive chip's own label and the two selects took their colour from
+   --color-text-on-chrome, which is white, and went invisible the moment the bar stopped being dark. */
 .app-header-filters button:not([aria-pressed="true"]) .peart-severity-badge {
   background: transparent;
   border-color: var(--peart-sev);
-  color: var(--color-text-on-chrome);
+  color: var(--color-text);
 }
 
 .app-header-filter-select {
-  background: rgb(255 255 255 / 15%);
-  color: var(--color-text-on-chrome);
-  border: 1px solid rgb(255 255 255 / 35%);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius);
   padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-sm);
 }
 
-.app-header-filter-select option {
-  color: var(--color-text);
-}
 
-.app-header-right {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  /* Pushes this group to the far end of .app-header regardless of how many titled elements sit
-   * before it (h1 alone, or h1 plus .app-header-title): the same reasoning a flex layout with a
-   * variable number of leading children always needs over justify-content: space-between, which
-   * only ever has two ends to split between, not one fixed one and one variable-width group. */
-  margin-left: auto;
-}
+/* Narrow: the sidebar is a drawer rather than a column, opened by the burger in the top bar. The
+   collapse control goes away with it -- a rail of icons and an off-canvas drawer are answers to two
+   different problems, and offering both here would be offering a preference that does nothing. */
+@media (max-width: 900px) {
+  body,
+  .app--nav-collapsed body {
+    grid-template-columns: 1fr;
+  }
 
-.app-header-identity {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  font-size: var(--font-size-sm);
-}
+  .app-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 60;
+    width: 15rem;
+    height: 100vh;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
 
-/* .app-nav (task 15.5) is a retractable panel, not a horizontal link row: on a laptop screen five
- * links plus the identity block left the header crowded, the exact "otimizar espaço" complaint a
- * prior round of feedback already raised for this same header. .app-nav-toggle is the only part of
- * it that lives in the header's own horizontal flow; the panel itself is position: fixed, so it
- * costs no header width at all until opened.
- */
-.app-nav-toggle {
-  position: relative;
-  /* Above .app-nav (z-index: 50): open or closed, this button stays reachable at the same spot in
-   * the header, so closing the panel is always a second click on the same control, not only Escape
-   * or a click on the backdrop -- the panel would otherwise render directly on top of it once open. */
-  z-index: 60;
-  color: var(--color-text-on-chrome);
-  background: none;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-  font: inherit;
-  font-size: var(--font-size-lg);
-  line-height: 1;
-  cursor: pointer;
-  padding: var(--space-1) var(--space-3);
-}
+  .app--nav-open .app-sidebar {
+    transform: translateX(0);
+  }
 
-.app-nav-toggle:hover,
-.app-nav-toggle:focus-visible {
-  border-color: var(--color-text-on-chrome);
-}
+  .app-nav-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgb(15 23 42 / 45%);
+  }
 
-.app-nav-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.4);
-  z-index: 40;
-}
+  .app-burger {
+    display: inline-flex;
+  }
 
-.app-nav {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 16rem;
-  max-width: 85vw;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-6) var(--space-4);
-  background: var(--color-chrome);
-  box-shadow: -0.25rem 0 1rem rgba(15, 23, 42, 0.3);
-  transform: translateX(100%);
-  z-index: 50;
-}
-
-.app-nav--open {
-  transform: translateX(0);
-}
-
-.app-nav a,
-.app-header-identity a,
-.app-header-identity button {
-  color: var(--color-text-on-chrome);
-  text-decoration: none;
-  background: none;
-  border: none;
-  font: inherit;
-  cursor: pointer;
-  padding: 0;
-}
-
-.app-nav a {
-  padding: var(--space-2) 0;
-}
-
-.app-nav a[aria-current="page"] {
-  font-weight: 600;
-  text-decoration: underline;
-}
-
-.app-nav a:hover,
-.app-nav a:focus-visible,
-.app-header-identity a:hover,
-.app-header-identity a:focus-visible,
-.app-header-identity button:hover,
-.app-header-identity button:focus-visible {
-  text-decoration: underline;
+  .app-sidebar-collapse {
+    display: none;
+  }
 }
 
 .app-content {
@@ -298,9 +619,9 @@ body {
    the engagement panel, or a link inside a finding's own Markdown content) had no color rule of its
    own and fell back to the browser default (#0000EE unvisited, #551A8B visited) -- poor contrast on
    a dark background, the visited color especially. Scoped to .app-content specifically, not a bare
-   `a` rule: .app-nav a and .app-header-identity a already get their own themed color above, from
-   selectors more specific than a plain `a` would be, and both sit on the brand background, not
-   .app-content's own -- a bare `a` rule here would repaint them too. Only color changes; text-
+   `a` rule: the sidebar's own links get their colour from .app-nav-item and .app-account above, from
+   selectors more specific than a plain `a` would be, and both sit on charcoal rather than on
+   .app-content's own surface -- a bare `a` rule here would repaint them too. Only color changes; text-
    decoration, hover and focus keep the browser default, unrequested and untouched. */
 .app-content a {
   color: var(--color-brand-text);
@@ -339,11 +660,16 @@ body {
   overflow: hidden;
 }
 
+/* The body is the two-column shell now, not a stack of header and main, so the chain runs through
+   the frame rather than straight down the page (task REDESIGN-NAV). The sidebar simply takes the full
+   height; sticky means nothing under overflow: hidden, and nothing here depends on it. */
 .app-page--fixed body {
   height: 100%;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
+}
+
+.app-page--fixed .app-frame {
+  min-height: 0;
 }
 
 .app-content--cockpit {
@@ -370,7 +696,6 @@ body {
   .app-page--fixed body {
     height: auto;
     overflow: visible;
-    display: block;
   }
 
   .app-content--cockpit,

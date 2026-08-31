@@ -17,19 +17,22 @@
 </head>
 <body>
 <peart-skip-link></peart-skip-link>
-<header class="app-header">
-<h1><img src="/assets/peart-wordmark-white.png" alt="PEART"></h1>
-<peart-header-title class="app-header-title" key="pageTitle.cockpit"></peart-header-title>
-<div class="app-header-right">
+<aside class="app-sidebar" aria-label="PEART">
 <peart-nav></peart-nav>
 <peart-header-identity></peart-header-identity>
-</div>
+</aside>
+<div class="app-frame">
+<header class="app-topbar">
+<peart-nav-burger></peart-nav-burger>
+<peart-header-title class="app-topbar-title" key="pageTitle.cockpit"></peart-header-title>
 </header>
 <main id="main-content" tabindex="-1" class="app-content app-content--cockpit">
 <peart-cockpit></peart-cockpit>
 </main>
+</div>
 <script type="module" src="/js/components/skip-link.js"></script>
 <script type="module" src="/js/components/nav-menu.js"></script>
+<script type="module" src="/js/components/nav-burger.js"></script>
 <script type="module" src="/js/components/header-title.js"></script>
 <script type="module" src="/js/components/header-identity.js"></script>
 <script type="module" src="/js/components/cockpit.js"></script>

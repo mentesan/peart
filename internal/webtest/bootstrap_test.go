@@ -175,10 +175,10 @@ func TestAdminSetupFullFlowOverBrowser(t *testing.T) {
 		chromedp.Click(".peart-setup-card button.peart-button--primary", chromedp.ByQuery),
 
 		// docs/ux-flows.md section 3 step 6: redirected to the panel, already authenticated -- no
-		// second login. Waiting on the header, present on every page including this bare shell, is
-		// what proves the navigation actually completed rather than racing the test's own assertions
-		// against a page still mid-unload.
-		chromedp.WaitVisible(".app-header", chromedp.ByQuery),
+		// second login. Waiting on the sidebar (task REDESIGN-NAV put the navigation there, and the
+		// panel builds it only once a session exists) is what proves the navigation actually
+		// completed rather than racing the test's own assertions against a page still mid-unload.
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (totp and recovery steps): %v", err)
 	}

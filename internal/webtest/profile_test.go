@@ -44,6 +44,7 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 
 	const newPassword = "a different correct horse battery staple"
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Click(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="current_password"]`, chromedp.ByQuery),
 		setInputValue(`input[name="current_password"]`, admin.Password),
@@ -60,6 +61,7 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 	// page displayed a success message.
 	code2 := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Click(`.app-header-identity button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -96,6 +98,7 @@ func TestChangeOwnLocaleOverBrowser(t *testing.T) {
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -151,6 +154,7 @@ func TestUploadAndRemoveOwnAvatarFromProfileOverBrowser(t *testing.T) {
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),

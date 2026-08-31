@@ -51,7 +51,7 @@ func TestEditClientOverBrowser(t *testing.T) {
 	const newName = "Acme Consultoria Renomeada"
 	const newNotes = "Cliente reativado após revisão de contrato."
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		DesktopViewport(),
 		chromedp.Click(`a[href="/clients.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible("peart-client-list table tbody tr button", chromedp.ByQuery),
 		chromedp.Click("peart-client-list table tbody tr button", chromedp.ByQuery),
@@ -119,6 +119,7 @@ func TestDeleteClientOverBrowser(t *testing.T) {
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -128,7 +129,6 @@ func TestDeleteClientOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/clients.html"]`, chromedp.ByQuery),
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/clients.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)

@@ -54,7 +54,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	var inviteLink string
 	var drawerOpenBefore, drawerOpenAfterClick bool
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		DesktopViewport(),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
 		// before anything can be typed into it -- and that it starts closed is half of why the
@@ -183,6 +183,7 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -192,7 +193,6 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
@@ -258,6 +258,7 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -267,7 +268,6 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible("peart-user-list table", chromedp.ByQuery),
 	); err != nil {
@@ -326,6 +326,7 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -335,7 +336,6 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible("peart-user-list table", chromedp.ByQuery),
 	); err != nil {
@@ -403,6 +403,7 @@ func TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser(t *testing.T)
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	var state userRowActionsState
 	if err := chromedp.Run(ctx,
+		DesktopViewport(),
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
@@ -412,7 +413,6 @@ func TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser(t *testing.T)
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible("peart-user-list .peart-user-row-actions", chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {

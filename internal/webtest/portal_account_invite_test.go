@@ -48,7 +48,7 @@ func TestInvitePortalAccountShowsRawTokenOverBrowser(t *testing.T) {
 	const invitedName = "Contato do Cliente"
 	var pendingToken string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		DesktopViewport(),
 		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
 		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
 		// before anything can be typed into it.

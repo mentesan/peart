@@ -67,12 +67,15 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 
 	const clientDisplayName = "Nova Cliente Ltda"
 	if err := chromedp.Run(ctx,
-		// The link itself is opened first: task 15.5's own retractable nav panel keeps its links
-		// translateX(100%) off-screen until the toggle button is clicked, so a click on the link
-		// alone -- the "menu presente e navegável" acceptance criterion this test exists for, not
-		// just a page that happens to work if loaded directly -- has nothing to land on otherwise.
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		DesktopViewport(),
+		// Clicked in the sidebar, which is simply there since task REDESIGN-NAV -- no gesture stands
+		// between a caller and a link any more, which is the "menu presente e navegável" criterion
+		// this test exists for.
 		chromedp.Click(`a[href="/clients.html"]`, chromedp.ByQuery),
+		// The URL first, from the Go side: a click that navigates tears down the execution context a
+		// DOM-side wait polls in, and this repository has been bitten by that twice (see
+		// WaitForLocationContaining's own doc comment). Wait for the new page, then for its content.
+		WaitForLocationContaining("/clients.html"),
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="display_name"]`, clientDisplayName),
 		setInputValue(`input[name="legal_name"]`, "Nova Cliente Ltda ME"),
@@ -98,7 +101,6 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	const engagementTitle = "Teste de intrusão interna"
 	var panelHTML string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`select[name="client_id"]`, chromedp.ByQuery),
 		selectOptionByText(`select[name="client_id"]`, clientDisplayName),
@@ -124,13 +126,15 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestNavDrawerOpensAndClosesOverBrowser is task 15.5's own proof for the retractable panel itself,
-// not just that a link inside it still navigates once opened (every other test above and elsewhere
-// that clicks a nav link already exercises that half). Covers the toggle button's own open/close
-// state and both ways to dismiss it without navigating: Escape and clicking the backdrop.
-func TestNavDrawerOpensAndClosesOverBrowser(t *testing.T) {
+// TestNavSidebarStatesOverBrowser is task REDESIGN-NAV's own proof for the two states the sidebar
+// has, which are deliberately not the same control: collapsing is a desktop preference remembered
+// per browser, and the drawer is a narrow-screen gesture that is never remembered.
+//
+// The retractable top panel this replaced had one control for one state, and that is what the test
+// it replaces covered.
+func TestNavSidebarStatesOverBrowser(t *testing.T) {
 	RequireChrome(t)
-	baseURL, account := newLoginTestServer(t)
+	app := New(t)
 
 	ctx, cancel := chromedp.NewContext(context.Background())
 	defer cancel()
@@ -139,64 +143,133 @@ func TestNavDrawerOpensAndClosesOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	code := auth.GenerateTOTP(account.TOTPSecret, time.Now())
+	// The sidebar is simply there: no gesture stands between a caller and a navigation link.
+	var collapsedAtRest, collapsedAfterClick, rememberedAfterReload bool
+	var currentHref string
 	if err := chromedp.Run(ctx,
-		chromedp.Navigate(baseURL+"/"),
-		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
-		setInputValue(`input[name="email"]`, account.Email),
-		setInputValue(`input[name="password"]`, account.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
-		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(".app-nav-toggle", chromedp.ByQuery),
+		DesktopViewport(),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/clients.html"),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-collapsed")`, &collapsedAtRest),
+		chromedp.Click(".app-sidebar-collapse", chromedp.ByQuery),
+		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-collapsed")`, &collapsedAfterClick),
+		// Remembered per browser, which is what makes it a preference rather than a toggle: the class
+		// is back before anything upgrades, applied by the shell itself from storage.
+		chromedp.Reload(),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-collapsed")`, &rememberedAfterReload),
+		chromedp.Evaluate(`document.querySelector('.app-nav-item[aria-current="page"]')?.getAttribute("href") ?? ""`,
+			&currentHref),
 	); err != nil {
-		t.Fatalf("chromedp.Run (login): %v", err)
+		t.Fatalf("chromedp.Run (collapse): %v", err)
+	}
+	if collapsedAtRest {
+		t.Error("the rail starts collapsed; it must start expanded until someone asks otherwise")
+	}
+	if !collapsedAfterClick {
+		t.Error("clicking collapse did not collapse the rail")
+	}
+	if !rememberedAfterReload {
+		t.Error("the collapsed rail was not remembered across a reload")
+	}
+	if currentHref != "/clients.html" {
+		t.Errorf("current item = %q, want the page being shown: aria-current follows the path", currentHref)
 	}
 
-	var expandedAfterOpen, expandedAfterEscape string
-	if err := chromedp.Run(ctx,
-		chromedp.AttributeValue(".app-nav-toggle", "aria-expanded", &expandedAfterOpen, nil, chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run (read initial aria-expanded): %v", err)
-	}
-	if expandedAfterOpen != "false" {
-		t.Errorf("aria-expanded before ever opening = %q, want false", expandedAfterOpen)
-	}
+	// Narrow: the sidebar is a drawer the burger opens and Escape closes. Its own browser context,
+	// because the viewport is a property of the whole session and this half is about the other one.
+	narrowCtx, cancelNarrow := chromedp.NewContext(context.Background())
+	defer cancelNarrow()
+	narrowCtx, cancelNarrowTimeout := context.WithTimeout(narrowCtx, BrowserTestTimeout)
+	defer cancelNarrowTimeout()
 
-	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
-		chromedp.WaitVisible(".app-nav--open", chromedp.ByQuery),
-		chromedp.WaitVisible(".app-nav-backdrop", chromedp.ByQuery),
-		chromedp.AttributeValue(".app-nav-toggle", "aria-expanded", &expandedAfterOpen, nil, chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run (open): %v", err)
-	}
-	if expandedAfterOpen != "true" {
-		t.Errorf("aria-expanded after opening = %q, want true", expandedAfterOpen)
-	}
+	narrowWatcher := NewWatcher(narrowCtx, t)
 
-	// Escape closes it without navigating anywhere.
-	if err := chromedp.Run(ctx,
+	var openAfterBurger, openAfterEscape bool
+	if err := chromedp.Run(narrowCtx,
+		chromedp.EmulateViewport(720, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/clients.html"),
+		chromedp.WaitVisible(".app-burger", chromedp.ByQuery),
+		chromedp.Click(".app-burger", chromedp.ByQuery),
+		chromedp.WaitVisible(".app-nav-scrim", chromedp.ByQuery),
+		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-open")`, &openAfterBurger),
 		chromedp.KeyEvent(kb.Escape),
-		chromedp.WaitNotPresent(".app-nav--open", chromedp.ByQuery),
-		chromedp.AttributeValue(".app-nav-toggle", "aria-expanded", &expandedAfterEscape, nil, chromedp.ByQuery),
+		chromedp.WaitNotPresent(".app-nav-scrim", chromedp.ByQuery),
+		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-open")`, &openAfterEscape),
 	); err != nil {
-		t.Fatalf("chromedp.Run (escape): %v", err)
+		t.Fatalf("chromedp.Run (drawer): %v", err)
 	}
-	if expandedAfterEscape != "false" {
-		t.Errorf("aria-expanded after Escape = %q, want false", expandedAfterEscape)
+	if !openAfterBurger {
+		t.Error("the burger did not open the drawer")
 	}
-
-	// Clicking the backdrop closes it too.
-	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
-		chromedp.WaitVisible(".app-nav-backdrop", chromedp.ByQuery),
-		chromedp.Click(".app-nav-backdrop", chromedp.ByQuery),
-		chromedp.WaitNotPresent(".app-nav--open", chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run (backdrop click): %v", err)
+	if openAfterEscape {
+		t.Error("Escape did not close the drawer")
 	}
 
 	watcher.Assert(t)
+	narrowWatcher.Assert(t)
+}
+
+// TestNavSidebarItemsAndAdminGateOverBrowser is task REDESIGN-NAV's own proof that the sidebar
+// carries the same navigation the retractable panel did, under the same rule: the two admin screens
+// are there for an administrator and absent for a pentester.
+//
+// The gate itself is the server's -- GET /users and the settings routes are AdminOnly -- so what this
+// covers is that the interface agrees with it instead of offering a link that answers 403.
+func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	read := func(t *testing.T, user DemoUser) []string {
+		t.Helper()
+		ctx, cancel := chromedp.NewContext(context.Background())
+		defer cancel()
+		ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+		defer cancel()
+
+		watcher := NewWatcher(ctx, t)
+
+		var hrefs []string
+		if err := chromedp.Run(ctx,
+			DesktopViewport(),
+			LoginAs(app.BaseURL(), user),
+			chromedp.Navigate(app.BaseURL()+"/clients.html"),
+			chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+			// The admin items arrive with the session fetch, a beat after the first four, so this waits
+			// for the list to settle rather than reading whichever render happened to be current.
+			chromedp.Sleep(1500*time.Millisecond),
+			chromedp.Evaluate(`Array.from(document.querySelectorAll(".app-sidebar .app-nav-item"))
+				.map((a) => a.getAttribute("href"))`, &hrefs),
+		); err != nil {
+			t.Fatalf("chromedp.Run: %v", err)
+		}
+		watcher.Assert(t)
+		return hrefs
+	}
+
+	adminItems := read(t, app.Demo.Admin)
+	wantAdmin := []string{"/", "/clients.html", "/methodologies.html", "/library.html", "/users.html", "/settings.html"}
+	if len(adminItems) != len(wantAdmin) {
+		t.Fatalf("admin sidebar items = %v, want %v", adminItems, wantAdmin)
+	}
+	for i := range wantAdmin {
+		if adminItems[i] != wantAdmin[i] {
+			t.Errorf("admin sidebar items = %v, want %v", adminItems, wantAdmin)
+			break
+		}
+	}
+
+	pentesterItems := read(t, app.Demo.Pentester)
+	wantPentester := []string{"/", "/clients.html", "/methodologies.html", "/library.html"}
+	if len(pentesterItems) != len(wantPentester) {
+		t.Fatalf("pentester sidebar items = %v, want %v (no admin screens)", pentesterItems, wantPentester)
+	}
+	for i := range wantPentester {
+		if pentesterItems[i] != wantPentester[i] {
+			t.Errorf("pentester sidebar items = %v, want %v", pentesterItems, wantPentester)
+			break
+		}
+	}
 }

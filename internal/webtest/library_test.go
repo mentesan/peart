@@ -52,7 +52,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 
 	const originalTitle = "Reflected XSS in search box"
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		DesktopViewport(),
 		chromedp.Click(`a[href="/library.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`input[name="title"]`, originalTitle),

@@ -78,7 +78,7 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 
 	var frameworkListHTML string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
+		DesktopViewport(),
 		chromedp.Click(`a[href="/methodologies.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="catalogue"]`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`input[name="catalogue"]`, []string{catalogueFile}, chromedp.ByQuery),
@@ -99,7 +99,6 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 
 	var checkedAfterSave bool
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".app-nav-toggle", chromedp.ByQuery),
 		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
 		chromedp.Click(`peart-engagement-panel tbody button`, chromedp.ByQuery),

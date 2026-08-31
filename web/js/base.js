@@ -2,12 +2,17 @@
 import { html, LitElement } from "lit";
 import { ensureCatalogLoaded, t } from "./i18n.js";
 import { applyStoredTheme } from "./theme.js";
+import { applyStoredNavState } from "./nav-state.js";
 
 // Applied at import time, before any component renders: every page loads at least one component,
 // so this is the one place a stored theme preference (task REDESIGN-LOGIN) reaches every screen
 // without each page's own <head> having to remember to ask for it. Without a stored preference it
 // does nothing at all, leaving the reader's own system setting in charge, which is the default.
 applyStoredTheme();
+
+// Same reasoning, same moment: the navigation rail's own collapsed preference (task REDESIGN-NAV)
+// has to be on the document before the shell paints, or every page flashes a wide rail first.
+applyStoredNavState();
 
 // toasterMountPromise is notify()'s own module-level singleton guard (task TOAST-1): every
 // BaseElement subclass shares this one module, so a plain variable here -- not a class field -- is

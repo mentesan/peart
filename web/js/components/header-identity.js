@@ -1,5 +1,5 @@
 // @ts-check
-import { html } from "lit";
+import { html, svg } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 
@@ -18,6 +18,11 @@ import * as api from "../api.js";
  * change): the header already knows a session exists by the time it renders anything at all, so
  * this is the one place in the interface that already has "the caller's own identity" in hand
  * without a second fetch, the natural place to lead from.
+ *
+ * Task REDESIGN-NAV moves it to the foot of the sidebar and gives it the account block the mockup
+ * draws -- initials, name, role, sign out. What it does did not change: it is still the session
+ * guard, still redirects when there is none, and the name still leads to profile.html. Collapsed,
+ * only the avatar shows; the name stays as the link's own title so the tooltip still says who.
  *
  * index.html (task 9.21) is the one page that must not mount this unconditionally: it only does so
  * once GET /auth/bootstrap has already reported an administrator exists, since this element's own
@@ -63,12 +68,41 @@ export class PeartHeaderIdentity extends BaseElement {
     }
   }
 
+  /** The initials shown when there is no room for a name: the first letter of the first two words,
+   * which is what a display name gives whether it is "Fabio Almeida" or a single handle.
+   * @param {string} name */
+  _initials(name) {
+    return name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((word) => word[0].toUpperCase())
+      .join("");
+  }
+
   render() {
     if (!this._session) return html``;
+    const name = this._session.display_name;
+    const role = this._session.role === "admin" ? this.t("userList.roleAdmin") : this.t("userList.rolePentester");
     return html`
       <div class="app-header-identity">
-        <a href="/profile.html">${this._session.display_name}</a>
-        <button type="button" @click=${this._logout}>${this.t("common.signOut")}</button>
+        <a class="app-account" href="/profile.html" title=${name}>
+          <span class="app-account-avatar" aria-hidden="true">${this._initials(name)}</span>
+          <span class="app-account-who">
+            <span class="app-account-name">${name}</span>
+            <span class="app-account-role">${role}</span>
+          </span>
+        </a>
+        <button
+          type="button" class="app-account-signout"
+          title=${this.t("common.signOut")} aria-label=${this.t("common.signOut")}
+          @click=${this._logout}
+        >
+          ${svg`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+          ><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>`}
+          <span class="app-account-signout-label">${this.t("common.signOut")}</span>
+        </button>
       </div>
     `;
   }

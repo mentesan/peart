@@ -17,11 +17,13 @@
 </head>
 <body>
 <peart-skip-link></peart-skip-link>
-<header class="app-header">
-<h1><img src="/assets/peart-wordmark-white.png" alt="PEART"></h1>
-<div class="app-header-right"></div>
-</header>
+<!-- The shell's own two columns are assembled by /js/pages/index.js, not written here: this page is
+     both the first-boot setup flow (no session, so nothing that guards one may mount) and, once an
+     administrator exists, the panel. The sidebar appears only in the second case. -->
+<div class="app-frame">
+<header class="app-topbar"></header>
 <main id="main-content" tabindex="-1" class="app-content"></main>
+</div>
 <script type="module" src="/js/components/skip-link.js"></script>
 <script type="module" src="/js/pages/index.js"></script>
 </body>
