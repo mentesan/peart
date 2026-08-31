@@ -709,14 +709,15 @@ func TestEvidenceAnnotationSplitComesBeforeTheFullerList(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestFindingEditorEvidenceToggleAndPasteInActionsRow is the required proof for the edit screen's
-// own reported layout: "Mostrar evidências" sits inside .peart-finding-actions, the same row as
-// Save/Concluir edição/Adicionar à biblioteca/Excluir, with the paste zone right after it in that
-// same row -- not evidence-annotator.js's own former full-width block above everything else.
-// Pasting through it must reach the real peart-evidence-annotator sibling (matched by finding-id,
-// not a fixed DOM position -- see finding-editor.js's own _findEvidenceAnnotator doc comment) and
-// reveal it, even though this element does not render that sibling itself.
-func TestFindingEditorEvidenceToggleAndPasteInActionsRow(t *testing.T) {
+// TestFindingEditorEvidenceToggleAndPasteInRailCard is what the old "in the actions row" proof
+// became when task EDITOR-REDESIGN moved the editor to the mockup's own two columns: the evidence
+// toggle and the paste zone are a card in the side rail, together, and the actions row is a footer
+// carrying what acts on the finding as a whole. What has not changed, and is the half of this test
+// that was always the point, is that pasting into that zone reaches the real
+// peart-evidence-annotator sibling -- matched by finding-id, not by a fixed DOM position, see
+// finding-editor.js's own _findEvidenceAnnotator doc comment -- and reveals it, even though this
+// element does not render that sibling itself.
+func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 	findingID := app.Demo.FindingID["high"]
@@ -728,15 +729,11 @@ func TestFindingEditorEvidenceToggleAndPasteInActionsRow(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	// One marker class per item, in the exact order reported: "Campos extra, Mostrar evidências,
-	// Adicionar à biblioteca, Cole aqui..., Salvar, Concluir edição." Excluir is not part of that
-	// list (the demo's own "high" finding is never a draft anyway, so it never renders here), kept
-	// out of this assertion rather than guessed at.
-	const orderExpr = `Array.from(document.querySelectorAll(".peart-finding-actions > *"))
-		.map((el) => [
-			"peart-finding-toggle-extra-fields", "peart-evidence-toggle-hidden", "peart-library-item-add-button",
-			"peart-evidence-paste-zone", "peart-finding-save", "peart-finding-stop-editing",
-		].find((cls) => el.classList.contains(cls)))
+	// The two evidence controls, in the card that holds them, in the order the mockup draws: the
+	// toggle first, then the zone it reveals into.
+	const orderExpr = `Array.from(document.querySelectorAll(".peart-finding-evidence-card > *"))
+		.map((el) => ["peart-evidence-toggle-hidden", "peart-evidence-paste-zone"]
+			.find((cls) => el.classList.contains(cls)))
 		.filter(Boolean)`
 
 	var order []string
@@ -750,6 +747,7 @@ func TestFindingEditorEvidenceToggleAndPasteInActionsRow(t *testing.T) {
 		// click above has actually finished the async transition into edit mode.
 		// .peart-finding-save only ever renders while editing.
 		chromedp.WaitVisible(".peart-finding-actions .peart-finding-save", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-evidence-card .peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(orderExpr, &order),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
@@ -759,16 +757,13 @@ func TestFindingEditorEvidenceToggleAndPasteInActionsRow(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	wantOrder := []string{
-		"peart-finding-toggle-extra-fields", "peart-evidence-toggle-hidden", "peart-library-item-add-button",
-		"peart-evidence-paste-zone", "peart-finding-save", "peart-finding-stop-editing",
-	}
+	wantOrder := []string{"peart-evidence-toggle-hidden", "peart-evidence-paste-zone"}
 	if len(order) != len(wantOrder) {
-		t.Fatalf("actions row order = %v, want %v", order, wantOrder)
+		t.Fatalf("evidence card contents = %v, want %v", order, wantOrder)
 	}
 	for i, want := range wantOrder {
 		if order[i] != want {
-			t.Errorf("actions row order = %v, want %v", order, wantOrder)
+			t.Errorf("evidence card contents = %v, want %v", order, wantOrder)
 			break
 		}
 	}
@@ -803,11 +798,12 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 			return p.WithAwaitPromise(true)
 		}),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-item", chromedp.ByQuery),
-		// Reported directly as broken: mounted inside the narrow left-hand primary column (the same
-		// one Recommendation's own <label> sits in), the wide picker-plus-canvas split squeezed that
-		// column's two-column layout. It must not be there anymore.
+		// Reported directly as broken: mounted inside the narrow column that holds Recommendation, the
+		// wide picker-plus-canvas split squeezed that column's own layout. It must not be there
+		// anymore -- the column is .peart-finding-main since task EDITOR-REDESIGN, which is the same
+		// column and the same requirement.
 		chromedp.Evaluate(`document.querySelector('peart-finding-create textarea[name="recommendation"]')
-			.closest(".peart-primary-col").contains(document.querySelector("peart-finding-create peart-evidence-annotator"))`,
+			.closest(".peart-finding-main").contains(document.querySelector("peart-finding-create peart-evidence-annotator"))`,
 			&annotatorInsideRecommendationColumn),
 		// The DOM order this component actually renders in instead: full width, directly after the
 		// action row that carries the compact paste zone.

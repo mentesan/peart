@@ -13,6 +13,7 @@ import {
 import {
   ALWAYS_VISIBLE_CONTENT_FIELD_COUNT,
   CONTENT_FIELD_KEYS,
+  PUBLISH_REQUIRED_FIELDS,
   DEFAULT_REMEDIATION_DUE_DAYS,
   EXTRA_FIELD_TIER1_COUNT,
 } from "./finding-fields.js";
@@ -79,6 +80,8 @@ const HIGHLIGHT_DURATION_MS = 6000;
  */
 const COMPOSABLE_FIELDS = new Set(["title", "technical_description", "recommendation", "references_note"]);
 
+
+
 export class PeartFindingEditor extends BaseElement {
   static properties = {
     findingId: { type: String, attribute: "finding-id" },
@@ -107,6 +110,7 @@ export class PeartFindingEditor extends BaseElement {
     _currentUserId: { state: true },
     _highlightFields: { state: true },
     _links: { state: true },
+    _techniqueMappings: { state: true },
     _references: { state: true },
     _activeTabs: { state: true },
   };
@@ -129,6 +133,10 @@ export class PeartFindingEditor extends BaseElement {
      * @type {import("../api.js").FindingTechnique[]}
      */
     this._links = [];
+    /** technique id -> that technique's own mappings, read live from the catalogue for the rail's
+     * own mappings card. Never stored on the finding: a mapping belongs to the technique.
+     * @type {Map<string, import("../api.js").TechniqueMappingView[]>} */
+    this._techniqueMappings = new Map();
     /**
      * technique id -> that technique's own current text for the four inheritable fields, read live
      * (api.getFindingFromTechniqueDefaults). Live is the point: the technique_snapshot this replaced
@@ -413,7 +421,23 @@ export class PeartFindingEditor extends BaseElement {
   async _onLinksChanged(event) {
     this._links = event.detail?.links ?? [];
     this._activeTabs = new Map();
-    await Promise.all(this._links.slice(1).map((link) => this._loadReference(link)));
+    await Promise.all([
+      ...this._links.slice(1).map((link) => this._loadReference(link)),
+      ...this._links.map((link) => this._loadTechniqueMappings(link)),
+    ]);
+  }
+
+  /** One linked technique's own mappings, for the rail's mappings card. Live by construction: this
+   * asks the catalogue every time the links change, rather than reading anything the finding stored.
+   * @param {import("../api.js").FindingTechnique} link */
+  async _loadTechniqueMappings(link) {
+    if (this._techniqueMappings.has(link.technique_id)) return;
+    try {
+      const detail = await api.getTechnique(link.technique_id, document.documentElement.lang);
+      this._techniqueMappings = new Map([...this._techniqueMappings, [link.technique_id, detail.mappings ?? []]]);
+    } catch {
+      // A technique whose detail cannot be read contributes no chips. The card still shows the rest.
+    }
   }
 
   /** @param {import("../api.js").FindingTechnique} link */
@@ -458,43 +482,53 @@ export class PeartFindingEditor extends BaseElement {
    *
    * @param {string} key @param {unknown} control the editable field, rendered by the caller
    */
-  _withComposeTabs(key, control) {
-    if (this._links.length < 2) return control;
-    const active = this._activeTabs.get(key) ?? 0;
-    const tabID = (/** @type {number} */ i) => `compose-${this.findingId}-${key}-${i}`;
-    const panelID = (/** @type {number} */ i) => `compose-panel-${this.findingId}-${key}-${i}`;
+  /** The tab strip alone: it lives on the field's own label row now (task EDITOR-REDESIGN), beside
+   * the label rather than above the control.
+   * @param {string} key @param {number} active */
+  _renderComposeTabs(key, active) {
     return html`
-      <div class="peart-compose">
-        <div
-          class="peart-compose-tabs" role="tablist" aria-label=${this.t("findingEditor.composeTabsLabel")}
-          @keydown=${(/** @type {KeyboardEvent} */ e) => this._onTabKeydown(e, key, active)}
-        >
-          ${this._links.map(
-            (link, i) => html`
-              <button
-                type="button" role="tab" id=${tabID(i)} aria-controls=${panelID(i)}
-                aria-selected=${i === active ? "true" : "false"} tabindex=${i === active ? "0" : "-1"}
-                class="peart-compose-tab ${i === active ? "peart-compose-tab--active" : ""}"
-                @click=${() => this._selectTab(key, i)}
-              >
-                ${i === 0
-                  ? html`${link.technique_external_id} <span class="peart-compose-tab-role">
-                      ${this.t("findingEditor.primaryTechnique")}</span>`
-                  : link.technique_external_id}
-              </button>
-            `,
-          )}
-        </div>
-        ${this._links.map((link, i) =>
-          i === active
-            ? html`
-                <div role="tabpanel" id=${panelID(i)} aria-labelledby=${tabID(i)} class="peart-compose-panel">
-                  ${i === 0 ? control : this._renderReferencePanel(key, link)}
-                </div>
-              `
-            : "",
+      <div
+        class="peart-compose-tabs" role="tablist" aria-label=${this.t("findingEditor.composeTabsLabel")}
+        @keydown=${(/** @type {KeyboardEvent} */ e) => this._onTabKeydown(e, key, active)}
+      >
+        ${this._links.map(
+          (link, i) => html`
+            <button
+              type="button" role="tab" id=${`compose-${this.findingId}-${key}-${i}`}
+              aria-controls=${`compose-panel-${this.findingId}-${key}-${i}`}
+              aria-selected=${i === active ? "true" : "false"} tabindex=${i === active ? "0" : "-1"}
+              class="peart-compose-tab ${i === active ? "peart-compose-tab--active" : ""}"
+              @click=${() => this._selectTab(key, i)}
+            >
+              <span class="peart-compose-tab-dot" aria-hidden="true"></span>
+              ${i === 0
+                ? this.t("findingEditor.yourVersion")
+                : html`${this.t("findingEditor.referenceTabPrefix")} ${link.technique_external_id}`}
+            </button>
+          `,
         )}
       </div>
+    `;
+  }
+
+  /** The panel the active tab shows: the editable control on the first tab, a read-only reference on
+   * every other. Only the active one is in the DOM, which is what keeps a field with five tabs the
+   * height of a field with none.
+   * @param {string} key @param {number} active @param {unknown} control */
+  _renderComposePanel(key, active, control) {
+    return html`
+      ${this._links.map((link, i) =>
+        i === active
+          ? html`
+              <div
+                role="tabpanel" id=${`compose-panel-${this.findingId}-${key}-${i}`}
+                aria-labelledby=${`compose-${this.findingId}-${key}-${i}`} class="peart-compose-panel"
+              >
+                ${i === 0 ? control : this._renderReferencePanel(key, link)}
+              </div>
+            `
+          : "",
+      )}
     `;
   }
 
@@ -999,6 +1033,16 @@ export class PeartFindingEditor extends BaseElement {
    * one becoming interactive. Reusing _renderMeta here (fed live severity/class/remediation_due_days
    * off _form, since those three are directly editable right below) is what keeps it, unbroken,
    * through that transition. */
+  /**
+   * The editable form, laid out as mockups/peart-finding-editor.html draws it (task
+   * EDITOR-REDESIGN): the finding's own identity, the techniques it covers, and the four fields that
+   * carry the report, down the main column; everything that is a property rather than prose -- its
+   * severity, its disposition, the live mappings of its techniques, its evidence -- in a rail beside
+   * them; and the actions in a footer that stays put while the body scrolls.
+   *
+   * Nothing here changed what a control does. The severity select is the same select, the CVSS
+   * button opens the same dialog, Save saves the same way: this is where they sit, not what they are.
+   */
   _renderEditor() {
     const fields = fieldLabels();
     return html`
@@ -1014,92 +1058,39 @@ export class PeartFindingEditor extends BaseElement {
 
       ${this._saveError ? html`<p class="peart-finding-lock-conflict">${this._saveError}</p>` : ""}
       ${this._deleteError ? html`<p class="peart-finding-lock-conflict">${this._deleteError}</p>` : ""}
-      ${this._renderTechniquesSection()}
 
       <form
-        class="peart-finding-form"
+        class="peart-finding-form peart-finding-grid"
         @submit=${(/** @type {Event} */ e) => e.preventDefault()}
         @keydown=${this._onEditorKeydown}
       >
-        <div class="peart-field--wide peart-primary-fields-flex">
-          <div class="peart-primary-col">
-            <label class="peart-field ${this._highlightFields.has("title") ? "peart-field--highlight" : ""}">
-              <span>${fields.title} *</span>
-              ${this._withComposeTabs("title", html`
-                <input
-                  type="text" name="title" required
-                  .value=${this._form.title ?? ""}
-                  @input=${(/** @type {Event} */ e) =>
-                    this._setField("title", /** @type {HTMLInputElement} */ (e.target).value)}
-                />
-              `)}
-            </label>
-            <label class="peart-field peart-primary-techdesc ${this._highlightFields.has("technical_description") ? "peart-field--highlight" : ""}">
-              <span>${fields.technical_description}</span>
-              ${this._withComposeTabs("technical_description", html`
-                <textarea
-                  class=${DEFAULT_TEXTAREA_SIZE_CLASS}
-                  data-size-key="finding:${this.findingId}:technical_description"
-                  name="technical_description"
-                  .value=${this._form.technical_description ?? ""}
-                  @input=${(/** @type {Event} */ e) =>
-                    this._setField("technical_description", /** @type {HTMLTextAreaElement} */ (e.target).value)}
-                  @mouseup=${(/** @type {MouseEvent} */ e) =>
-                    rememberHeightOnResize(e, `finding:${this.findingId}:technical_description`)}
-                ></textarea>
-              `)}
-            </label>
-            <label class="peart-field ${this._highlightFields.has("executive_summary") ? "peart-field--highlight" : ""}">
-              <span>${fields.executive_summary}</span>
-              ${this._renderTextareaControl("executive_summary")}
-            </label>
-          </div>
-          <div class="peart-primary-col">
-            <label class="peart-field ${this._highlightFields.has("risk") ? "peart-field--highlight" : ""}">
-              <span>${fields.risk}</span>
-              ${this._renderTextareaControl("risk")}
-            </label>
-            <label class="peart-field ${this._highlightFields.has("recommendation") ? "peart-field--highlight" : ""}">
-              <span>${fields.recommendation}</span>
-              ${this._withComposeTabs("recommendation", this._renderTextareaControl("recommendation"))}
-            </label>
-            ${this._renderTextarea("references_note", fields.references_note, true)}
-            <div class="peart-finding-meta-row peart-primary-meta1">
-              ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
-              ${this._form.class === "vulnerability" ? this._renderCvssField(fields) : ""}
-              ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
-              ${this._renderInput("remediation_due_days", this.t("field.remediationDueDaysShort"), {
-                type: "number", hint: this.t("field.remediationDueDaysHint"),
-              })}
-            </div>
-          </div>
+        <div class="peart-finding-main peart-primary-fields-flex">
+          ${this._renderTechniquesSection()}
+          ${this._renderField("title", fields.title, this._renderTitleControl(), "peart-finding-field-title")}
+          ${this._renderField("technical_description", fields.technical_description,
+            this._renderTextareaControl("technical_description"))}
+          ${this._renderField("executive_summary", fields.executive_summary,
+            this._renderTextareaControl("executive_summary"))}
+          ${this._renderField("risk", fields.risk, this._renderTextareaControl("risk"))}
+          ${this._renderField("recommendation", fields.recommendation,
+            this._renderTextareaControl("recommendation"))}
+          <!-- references_note stays always-visible rather than moving into the extras with the rest:
+               that was reported and settled before this task, and finding-create.js keeps it visible
+               too, so hiding it here would have split the two surfaces again. -->
+          ${this._renderField("references_note", fields.references_note,
+            this._renderTextareaControl("references_note"))}
+          ${this._renderExtraFieldsToggleButton()}
+          ${this._renderExtraFieldsContent(fields)}
         </div>
-        ${this._renderExtraFieldsContent(fields)}
+        ${this._renderRail(fields)}
       </form>
 
       <div class="peart-finding-actions">
-        ${this._renderExtraFieldsToggleButton()}
-        ${this._renderEvidenceToggleButton()}
+        <span class="peart-finding-actions-status">
+          ${this._isDirty ? this.t("findingEditor.dirty") : this.t("findingEditor.clean")}
+        </span>
         <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>
           ${this.t("library.addFromFindingButton")}
-        </button>
-        ${this._renderEvidencePasteZone()}
-        <button
-          type="button"
-          class="peart-button peart-button--primary peart-finding-save"
-          title="Ctrl+Enter"
-          ?disabled=${this._saving}
-          @click=${this._save}
-        >
-          ${this._saving ? this.t("common.saving") : this.t("common.save")}
-        </button>
-        <button
-          type="button"
-          class="peart-button peart-button--secondary peart-finding-stop-editing"
-          ?disabled=${this._saving}
-          @click=${this._stopEditing}
-        >
-          ${this.t("findingEditor.finishEditing")}
         </button>
         ${this._finding.publication_state === "draft"
           ? html`
@@ -1111,7 +1102,152 @@ export class PeartFindingEditor extends BaseElement {
               </button>
             `
           : ""}
+        <button
+          type="button"
+          class="peart-button peart-button--secondary peart-finding-stop-editing"
+          ?disabled=${this._saving}
+          @click=${this._stopEditing}
+        >
+          ${this.t("findingEditor.finishEditing")}
+        </button>
+        <button
+          type="button"
+          class="peart-button peart-button--primary peart-finding-save"
+          title="Ctrl+Enter"
+          ?disabled=${this._saving}
+          @click=${this._save}
+        >
+          ${this._saving ? this.t("common.saving") : this.t("common.save")}
+        </button>
       </div>
+    `;
+  }
+
+  /**
+   * One content field: its label, whether it is required before this finding may be published, its
+   * composition tabs when it has any, and the control itself.
+   *
+   * The tab strip sits on the label row rather than above the control, which is what the mockup
+   * draws and what keeps a field with tabs the same height as one without. .peart-compose still
+   * wraps the whole field, so a control can still find its own field with closest().
+   *
+   * @param {string} key @param {string} label @param {unknown} control @param {string} [extraClass]
+   */
+  _renderField(key, label, control, extraClass = "") {
+    const tabbed = COMPOSABLE_FIELDS.has(key) && this._links.length >= 2;
+    const active = this._activeTabs.get(key) ?? 0;
+    const highlight = this._highlightFields.has(key) ? "peart-field--highlight" : "";
+    return html`
+      <div class="peart-finding-field peart-field ${extraClass} ${tabbed ? "peart-compose" : ""} ${highlight}">
+        <div class="peart-finding-field-head">
+          <h4><label for=${`field-${this.findingId}-${key}`}>${label}</label></h4>
+          ${PUBLISH_REQUIRED_FIELDS.has(key)
+            ? html`<span class="peart-finding-req">${this.t("findingEditor.requiredToPublish")}</span>`
+            : ""}
+          ${tabbed ? this._renderComposeTabs(key, active) : ""}
+        </div>
+        ${tabbed ? this._renderComposePanel(key, active, control) : control}
+      </div>
+    `;
+  }
+
+  /** The title is an input rather than a textarea, and the only field with a real required
+   * attribute: the server refuses a finding without one at all, where the other three are refused
+   * only at publication. */
+  _renderTitleControl() {
+    return html`
+      <input
+        id=${`field-${this.findingId}-title`}
+        type="text" name="title" required
+        .value=${this._form.title ?? ""}
+        @input=${(/** @type {Event} */ e) =>
+          this._setField("title", /** @type {HTMLInputElement} */ (e.target).value)}
+      />
+    `;
+  }
+
+  /**
+   * The rail: what this finding is, beside what it says. Severity and its CVSS, the disposition and
+   * the windows around it, the live mappings of every technique it covers, and its evidence.
+   *
+   * Every control in here is the one that used to sit in the dense metadata row -- moved, not
+   * rebuilt -- so what a test clicks and what the server receives are unchanged.
+   * @param {Record<string, string>} fields
+   */
+  _renderRail(fields) {
+    return html`
+      <aside class="peart-finding-rail">
+        <section class="peart-card">
+          <div class="peart-card-head"><h3>${fields.severity}</h3></div>
+          <div class="peart-card-body">
+            ${this._renderSelect("severity", fields.severity, severityLabels(), { required: true })}
+            ${this._form.class === "vulnerability" ? this._renderCvssField(fields) : ""}
+          </div>
+        </section>
+
+        <section class="peart-card">
+          <div class="peart-card-head"><h3>${this.t("findingEditor.dispositionCard")}</h3></div>
+          <div class="peart-card-body">
+            ${this._renderSelect("class", fields.class, classLabels(), { required: true })}
+            ${this._renderInput("remediation_due_days", this.t("field.remediationDueDaysShort"), {
+              type: "number", hint: this.t("field.remediationDueDaysHint"),
+            })}
+            <div class="peart-card-row">
+              <span class="peart-card-row-meta">${this.t("findingsList.stateLabel")}</span>
+              <span class="peart-status-badge ${
+                this._finding.publication_state === "draft" ? "" : "peart-status-badge--positive"
+              }">${publicationLabels()[this._finding.publication_state] ?? this._finding.publication_state}</span>
+            </div>
+          </div>
+        </section>
+
+        ${this._renderMappingsCard()}
+
+        <section class="peart-card">
+          <div class="peart-card-head"><h3>${this.t("common.evidence")}</h3></div>
+          <div class="peart-card-body peart-finding-evidence-card">
+            ${this._renderEvidenceToggleButton()}
+            ${this._renderEvidencePasteZone()}
+          </div>
+        </section>
+      </aside>
+    `;
+  }
+
+  /**
+   * Every mapping of every technique this finding covers, as one set. Live, and said to be live: a
+   * mapping belongs to the technique, not to the finding, so what shows here is what the catalogue
+   * says today rather than what it said when the finding was written -- the same reasoning task
+   * FINAL-1 applied when it replaced the frozen technique snapshot with a link.
+   *
+   * Nothing here is stored on the finding, and this card writes nothing.
+   */
+  _renderMappingsCard() {
+    /** @type {Map<string, {framework: string, code: string, title: string}>} */
+    const byCode = new Map();
+    for (const mappings of this._techniqueMappings.values()) {
+      for (const mapping of mappings) {
+        byCode.set(`${mapping.framework} ${mapping.code}`, mapping);
+      }
+    }
+    return html`
+      <section class="peart-card">
+        <div class="peart-card-head"><h3>${this.t("cockpit.detail.mappings")}</h3></div>
+        <div class="peart-card-body">
+          ${byCode.size === 0
+            ? html`<p class="peart-card-empty">${this.t("findingEditor.noMappings")}</p>`
+            : html`
+                <div class="peart-finding-mapping-chips">
+                  ${[...byCode.values()].map(
+                    (mapping) => html`<span class="peart-report-chip" title=${mapping.display_title ?? ""}>
+                      ${mapping.framework} ${mapping.code}
+                    </span>`,
+                  )}
+                </div>
+                <p class="peart-finding-mappings-live">${this.t("findingEditor.mappingsAreLive")}</p>
+              `}
+        </div>
+      </section>
     `;
   }
 
@@ -1222,22 +1358,6 @@ export class PeartFindingEditor extends BaseElement {
     `;
   }
 
-  /** fillRemaining mirrors finding-create.js's own _renderContentTextarea parameter of the same
-   * name: references_note is this form's own equivalent of .peart-primary-techdesc, the one field in
-   * the right column that absorbs whatever .peart-primary-fields-flex's own align-items: stretch
-   * leaves once the two columns are forced to match the taller one's height.
-   * @param {string} key @param {string} label @param {boolean} [fillRemaining] */
-  _renderTextarea(key, label, fillRemaining = false) {
-    return html`
-      <label class="peart-field ${fillRemaining ? "peart-primary-fill-remaining" : ""}">
-        <span>${label}</span>
-        ${COMPOSABLE_FIELDS.has(key)
-          ? this._withComposeTabs(key, this._renderTextareaControl(key))
-          : this._renderTextareaControl(key)}
-      </label>
-    `;
-  }
-
   /** @param {string} key */
   _renderTextareaControl(key) {
     const storageKey = `finding:${this.findingId}:${key}`;
@@ -1245,6 +1365,7 @@ export class PeartFindingEditor extends BaseElement {
     const errorID = `field-error-${this.findingId}-${key}`;
     return html`
       <textarea
+        id=${`field-${this.findingId}-${key}`}
         class=${DEFAULT_TEXTAREA_SIZE_CLASS}
         data-size-key=${storageKey}
         name=${key}
@@ -1316,7 +1437,7 @@ export class PeartFindingEditor extends BaseElement {
     return showTier1
       ? html`
           <div class="peart-field--wide peart-extra-fields-tier1">
-            ${tier1Keys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
+            ${tier1Keys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key)))}
           </div>
           <div class="peart-field--wide">
             <button
@@ -1332,7 +1453,7 @@ export class PeartFindingEditor extends BaseElement {
           ${showTier2
             ? html`
                 <div class="peart-field--wide peart-extra-fields-tier2">
-                  ${tier2Keys.map((key) => this._renderTextarea(key, fields[key] ?? key))}
+                  ${tier2Keys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key)))}
                 </div>
               `
             : ""}

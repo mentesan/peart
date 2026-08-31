@@ -462,10 +462,12 @@ func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 		chromedp.Evaluate(`document.querySelector('textarea[name="references_note"]') !== null`, &referencesVisible),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="technical_description"]')).resize`, &techdescResize),
 		// The DOM order this component actually renders in, not just "both present somewhere":
-		// references_note's own <label> has to be recommendation's very next sibling, in the right
-		// column.
+		// references_note's own field has to be recommendation's very next sibling. A field is a
+		// <div class="peart-finding-field"> since task EDITOR-REDESIGN, not a <label>: the label row
+		// carries the composition tabs beside the label, and a <label> wrapping its own tab strip
+		// would hand every tab click to the control instead.
 		chromedp.Evaluate(`document.querySelector('textarea[name="recommendation"]')
-			.closest("label").nextElementSibling
+			.closest(".peart-finding-field").nextElementSibling
 			?.querySelector('textarea[name="references_note"]') !== null`, &referencesFollowsRecommendation),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

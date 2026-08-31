@@ -222,7 +222,10 @@ export class PeartFindingTechniques extends BaseElement {
     const available = this.findingId ? this._linkPairs.filter((p) => !linked.has(p.key)) : [];
     return html`
       <section class="peart-finding-techniques">
-        <h3>${this.t("findingEditor.techniquesHeading")}</h3>
+        <div class="peart-finding-techniques-head">
+          <h3>${this.t("findingEditor.techniquesHeading")}</h3>
+          <span class="peart-finding-techniques-hint">${this.t("findingTechniques.primaryHint")}</span>
+        </div>
         ${this._linkError ? html`<p class="peart-finding-lock-conflict">${this._linkError}</p>` : ""}
         ${this._links.length > 0 ? this._renderLinks() : this._renderNothingLinked()}
         ${available.length === 0 ? "" : this._renderAdd(available)}
@@ -235,20 +238,18 @@ export class PeartFindingTechniques extends BaseElement {
       <ul class="peart-finding-technique-list">
         ${this._links.map(
           (link, i) => html`
-            <li>
-              <span class="peart-report-chip">${link.technique_external_id}</span>
-              <span>${link.technique_title}</span>
-              <span class="peart-card-row-meta">${link.step_title}</span>
+            <li class="peart-finding-tchip ${i === 0 ? "peart-finding-tchip--primary" : ""}">
               ${i === 0
-                ? html`<span class="peart-status-badge peart-status-badge--brand">
-                    ${this.t("findingEditor.primaryTechnique")}</span>`
+                ? html`<span class="peart-finding-tchip-star">★ ${this.t("findingEditor.primaryTechnique")}</span>`
                 : ""}
+              <span class="peart-finding-tchip-title">${link.technique_title}</span>
+              <span class="peart-report-chip">${link.technique_external_id}</span>
+              <span class="peart-finding-tchip-step">· ${link.step_title}</span>
               <button
-                type="button" class="peart-button--link" ?disabled=${this._linkBusy}
+                type="button" class="peart-finding-tchip-remove" ?disabled=${this._linkBusy}
+                aria-label="${this.t("findingEditor.unlinkTechnique")}: ${link.technique_title}"
                 @click=${() => this._unlinkTechnique(link)}
-              >
-                ${this.t("findingEditor.unlinkTechnique")}
-              </button>
+              >&times;</button>
             </li>
           `,
         )}
@@ -263,11 +264,10 @@ export class PeartFindingTechniques extends BaseElement {
     if (!this.findingId && this.seedTechniqueId) {
       return html`
         <ul class="peart-finding-technique-list">
-          <li>
+          <li class="peart-finding-tchip peart-finding-tchip--primary">
+            <span class="peart-finding-tchip-star">★ ${this.t("findingEditor.primaryTechnique")}</span>
             <span class="peart-report-chip">${this._seedLabel || this.t("cockpit.detailLoading")}</span>
-            <span class="peart-status-badge peart-status-badge--brand">
-              ${this.t("findingEditor.primaryTechnique")}</span>
-            <span class="peart-card-row-meta">${this.t("findingTechniques.linkedOnCreate")}</span>
+            <span class="peart-finding-tchip-step">· ${this.t("findingTechniques.linkedOnCreate")}</span>
           </li>
         </ul>
       `;

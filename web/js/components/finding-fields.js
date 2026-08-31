@@ -80,3 +80,13 @@ export const DEFAULT_REMEDIATION_DUE_DAYS = {
   low: 60,
   info: 90,
 };
+
+// PUBLISH_REQUIRED_FIELDS mirrors domain.FindingSnapshot.Validate (internal/domain/revision.go)
+// exactly: the four a finding must carry before it may be published. Both the editor and the
+// creation form mark them, so the refusal is not the first time anyone hears about it -- and they
+// mark nothing else, because a "required" with no rule behind it teaches people to ignore the ones
+// that have one. Here rather than in either component for the same reason CONTENT_FIELD_KEYS is
+// here: one list, or the two surfaces drift.
+export const PUBLISH_REQUIRED_FIELDS = new Set([
+  "title", "executive_summary", "technical_description", "recommendation",
+]);

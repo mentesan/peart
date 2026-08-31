@@ -195,7 +195,7 @@ func TestFindingTechniquesVisibleWhileCreatingOverBrowser(t *testing.T) {
 		// makes, and for the same reason.
 		chromedp.Poll(`document.querySelector("`+section+` .peart-report-chip")?.textContent.includes("TECH-")`, nil),
 		chromedp.Text(section, &seedText, chromedp.ByQuery),
-		chromedp.Text(section+" .peart-status-badge", &primaryBadge, chromedp.ByQuery),
+		chromedp.Text(section+" .peart-finding-tchip-star", &primaryBadge, chromedp.ByQuery),
 		// The optional framework test case is not in the primary block any more, which is the other
 		// half of the same report: a field reading "not tied to a methodology step" beside a finding
 		// that is tied to a technique read as a contradiction.

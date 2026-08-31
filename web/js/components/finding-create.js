@@ -8,6 +8,7 @@ import {
   CONTENT_FIELD_KEYS,
   DEFAULT_REMEDIATION_DUE_DAYS,
   EXTRA_FIELD_TIER1_COUNT,
+  PUBLISH_REQUIRED_FIELDS,
 } from "./finding-fields.js";
 import { extractPastedImageFile } from "../evidence-paste.js";
 import {
@@ -859,12 +860,22 @@ export class PeartFindingCreate extends BaseElement {
    * before a draft exists yet -- _ensureDraftFinding's own migrateTextareaSizes call below is what
    * carries a size dragged before that point over to the real id, rather than losing it.
    * @param {string} key @param {string} label @param {boolean} [fillRemaining] */
-  _renderContentTextarea(key, label, fillRemaining = false) {
+  /** One content field, in the shape finding-editor.js renders one (task EDITOR-REDESIGN): a label
+   * row that also carries whether publication needs this field, then the control. The two surfaces
+   * describe a field the same way now, which is the whole point of the mockup having one editor.
+   * @param {string} key @param {string} label */
+  _renderContentTextarea(key, label) {
     const storageKey = `finding:${this._draftFindingId || "new"}:${key}`;
     return html`
-      <label class="peart-field ${fillRemaining ? "peart-primary-fill-remaining" : ""}">
-        <span>${label}</span>
+      <div class="peart-finding-field peart-field">
+        <div class="peart-finding-field-head">
+          <h4><label for=${`create-field-${key}`}>${label}</label></h4>
+          ${PUBLISH_REQUIRED_FIELDS.has(key)
+            ? html`<span class="peart-finding-req">${this.t("findingEditor.requiredToPublish")}</span>`
+            : ""}
+        </div>
         <textarea
+          id=${`create-field-${key}`}
           class=${DEFAULT_TEXTAREA_SIZE_CLASS}
           data-size-key=${storageKey}
           name=${key}
@@ -872,7 +883,136 @@ export class PeartFindingCreate extends BaseElement {
           @input=${(/** @type {Event} */ e) => this._setContentField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
           @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, storageKey)}
         ></textarea>
-      </label>
+      </div>
+    `;
+  }
+
+  /**
+   * The rail: everything about the finding that is not its prose, in the cards the mockup draws --
+   * plus the two this surface has and the editor does not, since only creation picks an asset, a
+   * library item to copy from, or creates an asset on the spot.
+   * @param {Record<string, string>} fields
+   */
+  _renderCreateRail(fields) {
+    const severities = severityLabels();
+    const classes = classLabels();
+    return html`
+      <aside class="peart-finding-rail">
+        <section class="peart-card">
+          <div class="peart-card-head"><h3>${fields.severity}</h3></div>
+          <div class="peart-card-body">
+            <div class="peart-field">
+              <label for="finding-severity">${this.t("field.severity")}</label>
+              <select
+                id="finding-severity" name="severity"
+                @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
+              >
+                ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
+              </select>
+            </div>
+            ${this._findingClass === "vulnerability" ? this._renderCvssField(fields) : ""}
+          </div>
+        </section>
+
+        <section class="peart-card">
+          <div class="peart-card-head"><h3>${this.t("findingEditor.dispositionCard")}</h3></div>
+          <div class="peart-card-body">
+            <div class="peart-field">
+              <label for="finding-class">${this.t("field.class")}</label>
+              <select
+                id="finding-class" name="class"
+                @change=${(/** @type {Event} */ e) => {
+                  this._findingClass = /** @type {HTMLSelectElement} */ (e.target).value;
+                }}
+              >
+                ${Object.entries(classes).map(
+                  ([value, label]) => this._renderEnumOption(value, label, this._findingClass),
+                )}
+              </select>
+            </div>
+            <div class="peart-field">
+              <label for="finding-remediation-due-days">
+                ${this.t("field.remediationDueDaysShort")}
+                <span class="peart-field-hint-icon" title=${this.t("field.remediationDueDaysHint")}>?</span>
+              </label>
+              <input
+                id="finding-remediation-due-days" name="remediation_due_days" type="number"
+                .value=${this._remediationDueDays}
+                @input=${(/** @type {InputEvent} */ e) => { this._remediationDueDays = /** @type {HTMLInputElement} */ (e.target).value; }}
+              >
+            </div>
+          </div>
+        </section>
+
+        <section class="peart-card">
+          <div class="peart-card-head"><h3>${this.t("field.assetId")}</h3></div>
+          <div class="peart-card-body">
+            <div class="peart-field">
+              <label for="finding-asset">${this.t("field.assetId")}</label>
+              <select
+                id="finding-asset" name="asset_id" required
+                @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
+              >
+                ${this._assets.map(
+                  (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
+                )}
+              </select>
+            </div>
+            <div class="peart-field peart-new-asset-field">
+              <label for="finding-new-asset-name">${this.t("findingCreate.newAssetButton")}</label>
+              <input
+                id="finding-new-asset-name" type="text"
+                placeholder=${this.t("findingCreate.newAssetNamePlaceholder")}
+                .value=${this._assetName}
+                ?readonly=${this._showAssetForm}
+                @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
+                @keydown=${(/** @type {KeyboardEvent} */ e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  if (this._assetName.trim()) this._showAssetForm = true;
+                }}
+                @blur=${() => {
+                  if (this._assetName.trim()) this._showAssetForm = true;
+                }}
+              >
+              ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
+            </div>
+          </div>
+        </section>
+
+        <section class="peart-card">
+          <div class="peart-card-head"><h3>${this.t("findingCreate.libraryItemLabel")}</h3></div>
+          <div class="peart-card-body">
+            <div class="peart-field">
+              <label for="finding-library-item">
+                ${this.t("findingCreate.libraryItemLabel")}
+                ${this._draftFindingId
+                  ? html`<span class="peart-field-hint-icon peart-field-hint-icon--warning" title=${this.t("findingCreate.libraryItemLockedHint")}>?</span>`
+                  : ""}
+              </label>
+              <select
+                id="finding-library-item" name="library_item_id"
+                ?disabled=${!!this._draftFindingId}
+                @change=${(/** @type {Event} */ e) => {
+                  this._libraryItemId = /** @type {HTMLSelectElement} */ (e.target).value;
+                }}
+              >
+                <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
+                ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
+              </select>
+            </div>
+            <div class="peart-finding-add-to-library">
+              <button
+                type="button" class="peart-button peart-button--secondary peart-library-item-add-button"
+                @click=${this._openLibraryItemDialog}
+              >
+                ${this.t("findingCreate.addToLibraryButton")}
+              </button>
+              <span class="peart-field-hint-icon" title=${this.t("findingCreate.addToLibraryHint")}>?</span>
+            </div>
+          </div>
+        </section>
+      </aside>
     `;
   }
 
@@ -1100,104 +1240,28 @@ export class PeartFindingCreate extends BaseElement {
         finding-id=${this._draftFindingId} engagement-id=${this.engagementId}
         seed-technique-id=${this.techniqueId} seed-step-id=${this.methodologyStepId}
       ></peart-finding-techniques>
-      <form class="peart-finding-form" @submit=${this._submitFinding} @keydown=${this._onCreateKeydown}>
-        <div class="peart-field--wide peart-primary-fields-flex">
-          <div class="peart-primary-col">
-            <div class="peart-field">
-              <label for="finding-title">${fields.title} *</label>
-              <input
-                id="finding-title" name="title" type="text" required
-                .value=${this._title}
-                @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
-                @blur=${this._onTitleBlur}
-              >
+      <form class="peart-finding-form peart-finding-grid" @submit=${this._submitFinding} @keydown=${this._onCreateKeydown}>
+        <div class="peart-finding-main peart-primary-fields-flex">
+          <div class="peart-finding-field peart-field peart-finding-field-title">
+            <div class="peart-finding-field-head">
+              <h4><label for="finding-title">${fields.title}</label></h4>
+              <span class="peart-finding-req">${this.t("findingEditor.requiredToPublish")}</span>
             </div>
-            ${this._renderContentTextarea("technical_description", fields.technical_description, true)}
-            ${this._renderContentTextarea("executive_summary", fields.executive_summary)}
+            <input
+              id="finding-title" name="title" type="text" required
+              .value=${this._title}
+              @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
+              @blur=${this._onTitleBlur}
+            >
           </div>
-          <div class="peart-primary-col">
-            ${this._renderContentTextarea("risk", fields.risk)}
-            ${this._renderContentTextarea("recommendation", fields.recommendation)}
-            ${this._renderContentTextarea("references_note", fields.references_note, true)}
-            <div class="peart-finding-meta-row peart-finding-methodology-row">
-              <div class="peart-field">
-                <label for="finding-library-item">
-                  ${this.t("findingCreate.libraryItemLabel")}
-                  ${this._draftFindingId
-                    ? html`<span class="peart-field-hint-icon peart-field-hint-icon--warning" title=${this.t("findingCreate.libraryItemLockedHint")}>?</span>`
-                    : ""}
-                </label>
-                <select
-                  id="finding-library-item" name="library_item_id"
-                  ?disabled=${!!this._draftFindingId}
-                  @change=${(/** @type {Event} */ e) => {
-                    this._libraryItemId = /** @type {HTMLSelectElement} */ (e.target).value;
-                  }}
-                >
-                  <option value="" ?selected=${this._libraryItemId === ""}>${this.t("findingCreate.noLibraryItem")}</option>
-                  ${this._libraryItems.map((item) => this._renderLibraryItemOption(item, this._libraryItemId))}
-                </select>
-              </div>
-              <div class="peart-finding-add-to-library">
-                <button
-                  type="button" class="peart-button peart-button--secondary peart-library-item-add-button"
-                  @click=${this._openLibraryItemDialog}
-                >
-                  ${this.t("findingCreate.addToLibraryButton")}
-                </button>
-                <span class="peart-field-hint-icon" title=${this.t("findingCreate.addToLibraryHint")}>?</span>
-              </div>
-            </div>
-            <div class="peart-finding-meta-row peart-primary-meta1">
-              <div class="peart-field">
-                <label for="finding-asset">${this.t("field.assetId")}</label>
-                <select
-                  id="finding-asset" name="asset_id" required
-                  @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
-                >
-                  ${this._assets.map(
-                    (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
-                  )}
-                </select>
-              </div>
-              <div class="peart-field">
-                <label for="finding-class">${this.t("field.class")}</label>
-                <select
-                  id="finding-class" name="class"
-                  @change=${(/** @type {Event} */ e) => {
-                    this._findingClass = /** @type {HTMLSelectElement} */ (e.target).value;
-                  }}
-                >
-                  ${Object.entries(classes).map(
-                    ([value, label]) => this._renderEnumOption(value, label, this._findingClass),
-                  )}
-                </select>
-              </div>
-              ${this._findingClass === "vulnerability" ? this._renderCvssField(fields) : ""}
-              <div class="peart-field">
-                <label for="finding-severity">${this.t("field.severity")}</label>
-                <select
-                  id="finding-severity" name="severity"
-                  @change=${(/** @type {Event} */ e) => this._setSeverity(/** @type {HTMLSelectElement} */ (e.target).value)}
-                >
-                  ${Object.entries(severities).map(([value, label]) => this._renderEnumOption(value, label, this._severity))}
-                </select>
-              </div>
-              <div class="peart-field">
-                <label for="finding-remediation-due-days">
-                  ${this.t("field.remediationDueDaysShort")}
-                  <span class="peart-field-hint-icon" title=${this.t("field.remediationDueDaysHint")}>?</span>
-                </label>
-                <input
-                  id="finding-remediation-due-days" name="remediation_due_days" type="number"
-                  .value=${this._remediationDueDays}
-                  @input=${(/** @type {InputEvent} */ e) => { this._remediationDueDays = /** @type {HTMLInputElement} */ (e.target).value; }}
-                >
-              </div>
-            </div>
-          </div>
+          ${this._renderContentTextarea("technical_description", fields.technical_description)}
+          ${this._renderContentTextarea("executive_summary", fields.executive_summary)}
+          ${this._renderContentTextarea("risk", fields.risk)}
+          ${this._renderContentTextarea("recommendation", fields.recommendation)}
+          ${this._renderContentTextarea("references_note", fields.references_note)}
+          ${this._renderExtraFieldsContent()}
         </div>
-        ${this._renderExtraFieldsContent()}
+        ${this._renderCreateRail(fields)}
         <div class="peart-field--wide peart-finding-create-actions">
           <div class="peart-finding-create-actions-left">
             ${this.formError(this._deleteError)}
@@ -1222,26 +1286,10 @@ export class PeartFindingCreate extends BaseElement {
                 : ""}
             </div>
           </div>
+          <!-- The asset picker and the "new asset" field moved into the rail with the rest of what a
+               finding is (task EDITOR-REDESIGN); the evidence controls stay in this row, where the
+               annotator they reveal renders directly below. -->
           <div class="peart-finding-create-actions-evidence">${this._renderEvidenceToggleAndPaste()}</div>
-          <div class="peart-field peart-new-asset-field">
-            <label for="finding-new-asset-name">${this.t("findingCreate.newAssetButton")}</label>
-            <input
-              id="finding-new-asset-name" type="text"
-              placeholder=${this.t("findingCreate.newAssetNamePlaceholder")}
-              .value=${this._assetName}
-              ?readonly=${this._showAssetForm}
-              @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
-              @keydown=${(/** @type {KeyboardEvent} */ e) => {
-                if (e.key !== "Enter") return;
-                e.preventDefault();
-                if (this._assetName.trim()) this._showAssetForm = true;
-              }}
-              @blur=${() => {
-                if (this._assetName.trim()) this._showAssetForm = true;
-              }}
-            >
-            ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
-          </div>
         </div>
         ${this._renderEvidenceAnnotator()}
       </form>

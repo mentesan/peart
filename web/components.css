@@ -2395,43 +2395,58 @@
   border-top: 1px solid var(--color-border);
 }
 
-/* Composition tabs (task FINAL-3a). A finding can satisfy several techniques, and the four fields a
- * technique has an opinion about get one tab per linked technique: the first is the finding's own
- * content, editable, and the rest are what each other technique currently says, read-only, with a
- * button that copies it in. Named for the pattern -- the cockpit will want the same shape.
+/* Composition tabs (task FINAL-3a, restyled to the mockup by EDITOR-REDESIGN). A finding can satisfy
+ * several techniques, and the four fields a technique has an opinion about get one tab per linked
+ * technique: the first is the finding's own content, editable, and the rest are what each other
+ * technique currently says, read-only, with a button that copies it in.
  *
- * The reference panels are quieter than the editable one on purpose. What the pentester wrote is the
- * document; what a technique says is a suggestion sitting beside it.
+ * A segmented pill group sitting on the field's own label row, not a folder tab above the control:
+ * what switches here is which version of one field you are reading, which is a control, not a
+ * change of place. The reference panels stay quieter than the editable one -- what the pentester
+ * wrote is the document; what a technique says is a suggestion sitting beside it.
  */
 .peart-compose-tabs {
-  display: flex;
-  gap: var(--space-1);
-  flex-wrap: wrap;
-  margin-bottom: var(--space-1);
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-sunk);
 }
 
 .peart-compose-tab {
-  border: 1px solid var(--color-border);
-  border-bottom: none;
-  background: var(--color-surface);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
   color: var(--color-text-muted);
   font: inherit;
   font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
   padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   cursor: pointer;
 }
 
 .peart-compose-tab--active {
   background: var(--color-surface-raised);
   color: var(--color-text);
-  font-weight: var(--font-weight-semibold);
-  border-color: var(--color-brand);
+  box-shadow: var(--shadow-sm);
 }
 
-.peart-compose-tab-role {
-  color: var(--color-brand-text);
-  font-weight: var(--font-weight-normal);
+/* The dot says which kind of tab this is without a second word: the pentester's own version carries
+   the brand colour, a technique's reference carries the muted one. Colour is never the only
+   channel -- the label already says "Your version" or "Ref · <technique>". */
+.peart-compose-tab-dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background: var(--color-text-faint);
+}
+
+.peart-compose-tab:first-child .peart-compose-tab-dot {
+  background: var(--color-brand);
 }
 
 .peart-compose-reference {
@@ -2457,14 +2472,187 @@
   padding: var(--space-1) var(--space-2);
 }
 
+/* The editor's own two columns (task EDITOR-REDESIGN, mockups/peart-finding-editor.html): the
+   finding's prose down the main column, everything that is a property of the finding rather than
+   prose in a rail beside it. Below the drawer's own breakpoint the rail simply follows the main
+   column, since a 320px rail beside a 320px column is two cramped columns instead of one readable
+   one. */
+.peart-finding-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .peart-finding-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.peart-finding-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.peart-finding-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.peart-finding-rail .peart-card-head h3 {
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.peart-finding-rail .peart-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* One content field: label row (label, whether publication needs it, its tabs), then the control. */
+.peart-finding-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.peart-finding-field-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.peart-finding-field-head h4 {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+/* Said in words, and only on the four fields that really are refused at publication (see
+   finding-editor.js's own PUBLISH_REQUIRED_FIELDS): a marker with no rule behind it teaches people
+   to ignore the ones that have one. */
+.peart-finding-req {
+  font-size: var(--font-size-xs);
+  color: var(--color-severity-high);
+}
+
+.peart-finding-field > input,
+.peart-finding-field > textarea,
+.peart-compose-panel > textarea,
+.peart-compose-panel > input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* The title is the finding's own name, not a form field among twelve: it reads as the heading it is
+   and only shows its border when it is being typed in. */
+.peart-finding-field-title input {
+  border: 1px solid transparent;
+  background: none;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  padding: var(--space-1) var(--space-2);
+}
+
+.peart-finding-field-title input:hover,
+.peart-finding-field-title input:focus {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-raised);
+}
+
+/* The action row is a footer: it stays where it is while the body of the drawer scrolls, so Save is
+   never something to go looking for at the end of a long finding. */
+.peart-finding-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+/* The footer floats over whatever is at the bottom of the scrollport, which is what "sticky" means
+   and is fine to look at -- but a control scrolled to precisely that edge would land underneath it,
+   for a keyboard tab as much as for a test's own scroll-into-view. The scroll margin is what keeps
+   the browser from parking a control there. */
+.peart-finding-main button,
+.peart-finding-main input,
+.peart-finding-main textarea,
+.peart-finding-main select {
+  scroll-margin-bottom: 5rem;
+}
+
+.peart-finding-actions-status {
+  flex: 1;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peart-finding-evidence-card {
+  gap: var(--space-2);
+}
+
+.peart-finding-mapping-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.peart-finding-mappings-live {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+}
+
+/* The techniques a finding covers, as a band of chips at the top of the editor rather than a list
+   at the bottom of it (task EDITOR-REDESIGN): it is the first thing about a finding that the report
+   depends on, and it used to be the last thing on the screen. */
 /* The list of techniques a finding satisfies, and the control that adds one. */
 .peart-finding-techniques {
-  margin: var(--space-4) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-sm);
+}
+
+.peart-finding-techniques-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-2);
 }
 
 .peart-finding-techniques h3 {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-sm);
+  margin: 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.peart-finding-techniques-hint {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
 }
 
 .peart-finding-technique-list {
@@ -2472,16 +2660,55 @@
   margin: 0;
   padding: 0;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
-.peart-finding-technique-list li {
-  display: flex;
+/* Each link is one chip, and the primary one wears the brand colour plus a star: which technique
+   governs the editable tab is a fact the pentester needs at a glance, and it is said twice -- the
+   star and the word, never the colour alone. */
+.peart-finding-tchip {
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  flex-wrap: wrap;
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sunk);
   font-size: var(--font-size-sm);
+}
+
+.peart-finding-tchip--primary {
+  border-color: var(--color-brand);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+}
+
+.peart-finding-tchip-star {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-finding-tchip-step {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+}
+
+.peart-finding-tchip-remove {
+  width: 1.375rem;
+  height: 1.375rem;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.peart-finding-tchip-remove:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-severity-high) 12%, transparent);
+  color: var(--color-severity-high);
 }
 
 .peart-finding-technique-add {
