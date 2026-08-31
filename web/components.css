@@ -1090,19 +1090,10 @@
 /* New Finding's own submit row (task 17.4): "Create finding" (plus "Cancel", when a draft exists)
    on one side, the "type a name to create an asset" field on the opposite side -- the same row,
    not a separate one the New Asset trigger used to occupy under the Asset select. */
+/* The creation footer is .peart-finding-actions now (task EDITOR-ADJUST-3), so it is sticky and laid
+   out exactly like the editor's; what stays here is only what this one form still needs. */
 .peart-finding-create-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: var(--space-4);
-}
-
-.peart-finding-create-actions-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  justify-content: flex-end;
 }
 
 
@@ -2965,7 +2956,11 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
 .peart-finding-main button,
 .peart-finding-main input,
 .peart-finding-main textarea,
-.peart-finding-main select {
+.peart-finding-main select,
+.peart-finding-rail button,
+.peart-finding-rail input,
+.peart-finding-rail textarea,
+.peart-finding-rail select {
   scroll-margin-bottom: 5rem;
 }
 

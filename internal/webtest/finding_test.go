@@ -856,3 +856,43 @@ func TestFindingEditorShowsOneTitleWhileEditingOverBrowser(t *testing.T) {
 		t.Errorf("title field = %q, want %q", titleValue, finding.Title)
 	}
 }
+
+// TestFindingCreateHasTheSameStickyFooterOverBrowser is task EDITOR-ADJUST-3's own footer point: the
+// editor's actions were sticky and the creation form's were not, so on the new-finding screen "Create
+// finding" scrolled away with the form. Both screens use the same footer class now, which is what
+// makes them behave the same rather than look alike.
+func TestFindingCreateHasTheSameStickyFooterOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var position, submitLabel string
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 950),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
+		chromedp.WaitVisible("peart-finding-create .peart-finding-actions", chromedp.ByQuery),
+		chromedp.Evaluate(`getComputedStyle(
+			document.querySelector("peart-finding-create .peart-finding-actions")
+		).position`, &position),
+		chromedp.Text(`peart-finding-create .peart-finding-actions button[type="submit"]`, &submitLabel,
+			chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if position != "sticky" {
+		t.Errorf("creation footer position = %q, want sticky -- the same footer the editor has", position)
+	}
+	if strings.TrimSpace(submitLabel) == "" {
+		t.Error("the creation footer carries no submit button")
+	}
+}

@@ -1319,30 +1319,30 @@ export class PeartFindingCreate extends BaseElement {
           ${this._renderExtraFieldsContent()}
         </div>
         ${this._renderCreateRail(fields)}
-        <div class="peart-field--wide peart-finding-create-actions">
-          <div class="peart-finding-create-actions-left">
-            ${this.formError(this._deleteError)}
-            <div class="peart-finding-create-actions-buttons">
-              ${this._renderExtraFieldsToggleButtons()}
-              <button
-                class="peart-button peart-button--primary" type="submit" title="Ctrl+Enter"
-                ?disabled=${this._creating}
-              >
-                ${this.t("findingCreate.createButton")}
-              </button>
-              ${this._draftFindingId
-                ? html`
-                    <button
-                      class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
-                      ?disabled=${this._deletingDraft}
-                      @click=${this._cancelAndDeleteDraft}
-                    >
-                      ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
-                    </button>
-                  `
-                : ""}
-            </div>
-          </div>
+        <!-- The same footer the editor has, by the same class (task EDITOR-ADJUST-3): it stays at the
+             bottom of the drawer while the form scrolls, so "Create finding" is never something to go
+             looking for at the end of a long one. -->
+        <div class="peart-field--wide peart-finding-actions peart-finding-create-actions">
+          ${this.formError(this._deleteError)}
+          ${this._renderExtraFieldsToggleButtons()}
+          <span class="peart-finding-actions-status"></span>
+          ${this._draftFindingId
+            ? html`
+                <button
+                  class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
+                  ?disabled=${this._deletingDraft}
+                  @click=${this._cancelAndDeleteDraft}
+                >
+                  ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
+                </button>
+              `
+            : ""}
+          <button
+            class="peart-button peart-button--primary" type="submit" title="Ctrl+Enter"
+            ?disabled=${this._creating}
+          >
+            ${this.t("findingCreate.createButton")}
+          </button>
         </div>
         ${this._renderEvidenceAnnotator()}
       </form>
