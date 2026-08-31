@@ -614,9 +614,10 @@ export class PeartFindingCreate extends BaseElement {
    * ever picked Severity themselves on this finding; _setSeverity is the one thing that flips it,
    * permanently, for the rest of this creation. docs/prd.md section 4.1 ("CVSS é documental... nunca
    * sobrescreve a severidade automaticamente") is why this stays scoped to the moment a value is
-   * merely a placeholder nobody chose yet, and why finding-editor.js's own copy of this method,
-   * editing a finding whose stored severity already IS somebody's real choice, does not get this
-   * behavior at all. */
+   * merely a placeholder nobody chose yet. finding-editor.js's own copy derives too since task
+   * EDITOR-ADJUST-3, but on a narrower rule -- see its own _deriveSeverityFromCvss: there, editing
+   * the CVSS is the gesture that hands the decision to the score, and a finding merely opened never
+   * has its stored severity touched. */
   _setCvssMetric(key, value) {
     this._cvssDraft = { ...this._cvssDraft, [key]: value };
     this._cvssVector = buildCvssV31Vector(this._cvssDraft) ?? "";
@@ -1342,10 +1343,6 @@ export class PeartFindingCreate extends BaseElement {
                 : ""}
             </div>
           </div>
-          <!-- The asset picker and the "new asset" field moved into the rail with the rest of what a
-               finding is (task EDITOR-REDESIGN); the evidence controls stay in this row, where the
-               annotator they reveal renders directly below. -->
-
         </div>
         ${this._renderEvidenceAnnotator()}
       </form>

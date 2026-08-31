@@ -102,6 +102,23 @@
      ENGAGEMENT-DASH-1). */
   --color-text-on-severity: #ffffff;
 
+  /* The same five, for when a severity is the TEXT rather than the fill (a CVSS score written in its
+     own severity's colour, a count coloured by what it counts). This is a different contrast problem
+     from the fills above and needs its own answer: the five values are dark by design, which is what
+     makes white read on them, and that is exactly what makes them fail as text once the surface
+     behind them turns dark. Measured on --color-surface in the dark theme, the base five give
+     critical 1.55:1, info 2.05, high 2.40, medium and low 3.09 -- all below AA.
+
+     In the light theme these are the base values, which pass on white (critical 10.02:1, info 7.58,
+     high 6.47, medium and low 5.02). The dark theme lightens each one; see the dark blocks below for
+     the values and their own measurements. Severity is never carried by colour alone anywhere in this
+     product, so this is the second channel either way -- it still has to be readable. */
+  --color-severity-critical-on-surface: var(--color-severity-critical);
+  --color-severity-high-on-surface: var(--color-severity-high);
+  --color-severity-medium-on-surface: var(--color-severity-medium);
+  --color-severity-low-on-surface: var(--color-severity-low);
+  --color-severity-info-on-surface: var(--color-severity-info);
+
   /* ---------------------------------------------------------------------------------- elevation */
   --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
   --shadow-md: 0 4px 12px rgb(15 23 42 / 0.10);
@@ -191,6 +208,20 @@
 
     --color-brand: #3fb9c4;
     --color-text-on-brand: #06171a;
+    /* Severity as text, lightened for this theme (see the light block's own comment for the problem).
+       Measured against --color-surface (#1e293b) and --color-surface-raised (#273449), the two
+       surfaces a severity-coloured word actually sits on here: critical 7.71 / 6.61, high 5.29 /
+       4.54, medium 8.76 / 7.52, low 8.40 / 7.20, info 5.71 / 4.89 -- every one at or above AA's 4.5
+       for normal text. Critical reads lighter than high, which is the same ordering the light theme
+       has in reverse: more distance from the surface is more severe.
+
+       The fills themselves (--color-severity-*) are deliberately NOT redefined: white on them is what
+       carries a badge, and that pairing works in both themes exactly as it always did. */
+    --color-severity-critical-on-surface: #fca5a5;
+    --color-severity-high-on-surface: #f87171;
+    --color-severity-medium-on-surface: #fbbf24;
+    --color-severity-low-on-surface: #4ade80;
+    --color-severity-info-on-surface: #94a3b8;
     --color-chrome: #1e293b;
     --color-brand-text: #79d3db;
     --color-link-visited: #c4b5fd;
@@ -225,6 +256,20 @@
 
   --color-brand: #3fb9c4;
   --color-text-on-brand: #06171a;
+    /* Severity as text, lightened for this theme (see the light block's own comment for the problem).
+       Measured against --color-surface (#1e293b) and --color-surface-raised (#273449), the two
+       surfaces a severity-coloured word actually sits on here: critical 7.71 / 6.61, high 5.29 /
+       4.54, medium 8.76 / 7.52, low 8.40 / 7.20, info 5.71 / 4.89 -- every one at or above AA's 4.5
+       for normal text. Critical reads lighter than high, which is the same ordering the light theme
+       has in reverse: more distance from the surface is more severe.
+
+       The fills themselves (--color-severity-*) are deliberately NOT redefined: white on them is what
+       carries a badge, and that pairing works in both themes exactly as it always did. */
+    --color-severity-critical-on-surface: #fca5a5;
+    --color-severity-high-on-surface: #f87171;
+    --color-severity-medium-on-surface: #fbbf24;
+    --color-severity-low-on-surface: #4ade80;
+    --color-severity-info-on-surface: #94a3b8;
   --color-chrome: #1e293b;
   --color-brand-text: #79d3db;
   --color-link-visited: #c4b5fd;

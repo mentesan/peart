@@ -43,7 +43,9 @@ import { t } from "../i18n.js";
  */
 export function renderSeverityPills(current, onPick, config = {}) {
   const { name = "severity", disabled = false } = config;
-  const labels = severityLabels();
+  // "Info" on the pill, its full name everywhere else: five pills have to sit on one line in a 20rem
+  // rail, and "Informational" is the only one of the five long enough to break it.
+  const labels = { ...severityLabels(), info: t("severity.infoShort") };
   return html`
     <div class="peart-sevpick" role="radiogroup" aria-label=${t("field.severity")}>
       ${Object.entries(labels).map(
@@ -107,6 +109,10 @@ export function renderSeverityCard(model, actions) {
 /**
  * The disposition card: what kind of finding this is, how long the client has, and where it stands.
  *
+ * Four compact rows, label then value, as the mockup draws them: what state the finding is in, then
+ * the two things that are still the pentester's to set, each with its control inline on the right
+ * rather than as a full-width block under a label.
+ *
  * Publication and verification are read-only rows here because they are not the pentester's to type:
  * publication is what publishing did, verification is what the retest service derived. A finding that
  * does not exist yet still has both -- a draft, never verified -- and saying so is not inventing
@@ -129,32 +135,6 @@ export function renderDispositionCard(model, actions) {
     <section class="peart-card peart-finding-rail-card">
       <div class="peart-card-head"><h3>${t("findingEditor.dispositionCard")}</h3></div>
       <div class="peart-card-body">
-        <label class="peart-field">
-          <span>${t("field.class")}</span>
-          <select
-            name="class"
-            @change=${(/** @type {Event} */ e) => actions.onClass(/** @type {HTMLSelectElement} */ (e.target).value)}
-          >
-            ${Object.entries(classLabels()).map(
-              ([value, label]) => html`<option value=${value} ?selected=${model.findingClass === value}>${label}</option>`,
-            )}
-          </select>
-        </label>
-        <label class="peart-field" for=${dueID}>
-          <span>
-            ${t("field.remediationDueDaysShort")}
-            <span class="peart-field-hint-icon" title=${t("field.remediationDueDaysHint")}>?</span>
-          </span>
-          <input
-            id=${dueID} name="remediation_due_days" type="number"
-            .value=${model.remediationDueDays == null ? "" : String(model.remediationDueDays)}
-            aria-invalid=${dueError ? "true" : nothing}
-            aria-describedby=${dueError ? dueErrorID : nothing}
-            @input=${(/** @type {Event} */ e) =>
-              actions.onRemediationDays(/** @type {HTMLInputElement} */ (e.target).value)}
-          />
-          ${dueError ? html`<span class="peart-field-error" id=${dueErrorID}>${dueError}</span>` : ""}
-        </label>
         <div class="peart-card-row">
           <span class="peart-card-row-meta">${t("findingsList.stateLabel")}</span>
           <span class="peart-status-badge ${model.publicationState === "draft" ? "" : "peart-status-badge--positive"}">
@@ -166,6 +146,32 @@ export function renderDispositionCard(model, actions) {
           <span class="peart-status-badge">
             ${verificationLabels()[model.verificationStatus] ?? model.verificationStatus}
           </span>
+        </div>
+        <div class="peart-card-row">
+          <label class="peart-card-row-meta" for=${dueID}>
+            ${t("field.remediationDueDaysShort")}
+            <span class="peart-field-hint-icon" title=${t("field.remediationDueDaysHint")}>?</span>
+          </label>
+          <input
+            class="peart-rail-mini" id=${dueID} name="remediation_due_days" type="number"
+            .value=${model.remediationDueDays == null ? "" : String(model.remediationDueDays)}
+            aria-invalid=${dueError ? "true" : nothing}
+            aria-describedby=${dueError ? dueErrorID : nothing}
+            @input=${(/** @type {Event} */ e) =>
+              actions.onRemediationDays(/** @type {HTMLInputElement} */ (e.target).value)}
+          />
+        </div>
+        ${dueError ? html`<p class="peart-field-error" id=${dueErrorID}>${dueError}</p>` : ""}
+        <div class="peart-card-row">
+          <label class="peart-card-row-meta" for="finding-class-select">${t("field.class")}</label>
+          <select
+            class="peart-rail-mini" id="finding-class-select" name="class"
+            @change=${(/** @type {Event} */ e) => actions.onClass(/** @type {HTMLSelectElement} */ (e.target).value)}
+          >
+            ${Object.entries(classLabels()).map(
+              ([value, label]) => html`<option value=${value} ?selected=${model.findingClass === value}>${label}</option>`,
+            )}
+          </select>
         </div>
       </div>
     </section>

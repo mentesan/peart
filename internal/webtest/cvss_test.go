@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // cvssMetricSet picks metric index i's own <select> inside element's own .peart-cvss-dialog (0-7,
@@ -268,5 +269,127 @@ func TestFindingEditorCvssNonV31VectorStaysFreeText(t *testing.T) {
 	}
 	if pickerPresent {
 		t.Error("picker mode is showing for a non-CVSS-v3.1 vector; it should have stayed in free-text mode")
+	}
+}
+
+// TestFindingEditorCvssDrivesSeverityOverBrowser is task EDITOR-ADJUST-3's own behaviour change, and
+// the only one in that ticket: editing a finding's CVSS moves its severity with it. Reported
+// directly -- "ao alterar o código CVSS a severidade e a cor não acompanham" -- and true, because
+// this element used to refuse to derive at all.
+//
+// The refusal moved rather than disappeared, and that is the second half of what this proves: merely
+// opening a finding never touches its stored severity, and a severity picked by hand stays picked
+// until the CVSS is edited again, which is the gesture that hands the decision back to the score.
+func TestFindingEditorCvssDrivesSeverityOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["low"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const severityValue = `document.querySelector('peart-finding-editor .peart-sevpick input[name="severity"]').value`
+	var onOpen, afterCvss, afterManualPick, afterSecondCvss string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-editor .peart-sevpick", chromedp.ByQuery),
+		// Opening changes nothing: the stored severity is somebody's decision until an edit says so.
+		chromedp.Evaluate(severityValue, &onOpen),
+		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
+		chromedp.Sleep(150*time.Millisecond),
+		cvssMetricSet("peart-finding-editor", 0, "N"), // AV: Network
+		cvssMetricSet("peart-finding-editor", 1, "L"), // AC: Low
+		cvssMetricSet("peart-finding-editor", 2, "N"), // PR: None
+		cvssMetricSet("peart-finding-editor", 3, "N"), // UI: None
+		cvssMetricSet("peart-finding-editor", 4, "U"), // S: Unchanged
+		cvssMetricSet("peart-finding-editor", 5, "H"), // C: High
+		cvssMetricSet("peart-finding-editor", 6, "H"), // I: High
+		cvssMetricSet("peart-finding-editor", 7, "H"), // A: High -- FIRST.org's own 9.8 example
+		chromedp.Poll(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector')
+			?.textContent?.startsWith("CVSS:3.1")`, nil),
+		chromedp.Evaluate(severityValue, &afterCvss),
+		chromedp.Click("peart-finding-editor .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
+		chromedp.WaitNotPresent("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
+		PickSeverity("peart-finding-editor", "low"),
+		chromedp.Evaluate(severityValue, &afterManualPick),
+		// One more CVSS edit, and the score decides again: that is what "until the CVSS changes"
+		// means, and it is why this is not the creation form's permanent latch.
+		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
+		chromedp.Sleep(150*time.Millisecond),
+		cvssMetricSet("peart-finding-editor", 5, "L"), // C: Low, dropping the score out of critical
+		chromedp.Poll(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector')
+			?.textContent?.includes("C:L")`, nil),
+		chromedp.Evaluate(severityValue, &afterSecondCvss),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if onOpen != string(domain.SeverityLow) {
+		t.Errorf("severity on opening = %q, want the stored %q untouched", onOpen, domain.SeverityLow)
+	}
+	if afterCvss != string(domain.SeverityCritical) {
+		t.Errorf("severity after a 9.8 vector = %q, want %q: the score decides once the CVSS is edited",
+			afterCvss, domain.SeverityCritical)
+	}
+	if afterManualPick != string(domain.SeverityLow) {
+		t.Errorf("severity after picking a pill = %q, want %q", afterManualPick, domain.SeverityLow)
+	}
+	if afterSecondCvss == string(domain.SeverityLow) || afterSecondCvss == "" {
+		t.Errorf("severity after editing the CVSS again = %q, want it to follow the new score", afterSecondCvss)
+	}
+}
+
+// TestFindingRailSeverityAndCvssPresentationOverBrowser pins the two things task EDITOR-ADJUST-3
+// changed about how severity looks, both of which have to survive a CSP that forbids inline styles:
+// the CVSS score is a coloured number rather than a filled box, and the five pills sit on one line.
+func TestFindingRailSeverityAndCvssPresentationOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["high"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var scoreBackground string
+	var pillRows int
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 950),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible("peart-finding-editor .peart-sevpick", chromedp.ByQuery),
+		chromedp.Evaluate(`getComputedStyle(
+			document.querySelector("peart-finding-editor .peart-finding-rail .peart-cvss-summary")
+		).backgroundColor`, &scoreBackground),
+		// One line: every pill shares one top edge.
+		chromedp.Evaluate(`new Set(Array.from(
+			document.querySelectorAll("peart-finding-editor .peart-sevpick-btn")
+		).map((el) => Math.round(el.getBoundingClientRect().top))).size`, &pillRows),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if scoreBackground != "rgba(0, 0, 0, 0)" {
+		t.Errorf("CVSS score background = %q, want it transparent: the number carries the colour, not a box",
+			scoreBackground)
+	}
+	if pillRows != 1 {
+		t.Errorf("severity pills span %d rows, want them all on one", pillRows)
 	}
 }

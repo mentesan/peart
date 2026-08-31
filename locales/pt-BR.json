@@ -714,6 +714,7 @@
   "severity.critical": "Crítica",
   "severity.high": "Alta",
   "severity.info": "Informativa",
+  "severity.infoShort": "Info",
   "severity.low": "Baixa",
   "severity.medium": "Média",
 

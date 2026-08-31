@@ -9,6 +9,7 @@ import {
   calculateCvssV31Score,
   cvssOptionDescription,
   parseCvssV31Vector,
+  severityFromCvssScore,
 } from "../cvss.js";
 import {
   ALWAYS_VISIBLE_CONTENT_FIELD_COUNT,
@@ -773,6 +774,27 @@ export class PeartFindingEditor extends BaseElement {
     const vector = buildCvssV31Vector(this._cvssDraft);
     const score = calculateCvssV31Score(this._cvssDraft);
     this._form = { ...this._form, cvss_vector: vector ?? "", cvss_score: score ?? "" };
+    this._deriveSeverityFromCvss(score);
+  }
+
+  /**
+   * Editing the CVSS now moves the severity with it (task EDITOR-ADJUST-3), reported directly: "ao
+   * alterar o código CVSS a severidade e a cor não acompanham". A score is a severity rating; a
+   * screen where the two disagree because one was edited and the other was not is the screen lying.
+   *
+   * This element used to refuse this on purpose -- a stored severity is somebody's real decision, and
+   * overwriting it silently is a genuine footgun -- so the refusal moved rather than disappeared:
+   * nothing derives unless the pentester edits the CVSS itself. Opening a finding never touches its
+   * severity, and a severity picked by hand stays picked until the CVSS is edited again, which is the
+   * one gesture that says "the score decides".
+   *
+   * Goes through _setField, so the remediation window follows the new severity exactly as it does for
+   * a pill click -- see DEFAULT_REMEDIATION_DUE_DAYS for why a stale window is never kept.
+   * @param {number|null} score
+   */
+  _deriveSeverityFromCvss(score) {
+    if (score === null) return;
+    this._setField("severity", severityFromCvssScore(score));
   }
 
   /** Fase 22's own "manter no achado somente o campo CVSS e ao clicar em cima dele abrir um
@@ -1276,7 +1298,11 @@ export class PeartFindingEditor extends BaseElement {
                 <input
                   type="number" name="cvss_score"
                   .value=${this._form.cvss_score ?? ""}
-                  @input=${(/** @type {Event} */ e) => this._setField("cvss_score", /** @type {HTMLInputElement} */ (e.target).value)}
+                  @input=${(/** @type {Event} */ e) => {
+                    const raw = /** @type {HTMLInputElement} */ (e.target).value;
+                    this._setField("cvss_score", raw);
+                    this._deriveSeverityFromCvss(raw === "" ? null : Number(raw));
+                  }}
                 />
               </label>
             `

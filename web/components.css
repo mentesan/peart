@@ -1098,29 +1098,18 @@
   gap: var(--space-4);
 }
 
-/* Reported directly: the paste zone belongs "entre o botão 'Cancelar e apagar tudo' e o 'Novo
-   ativo', ocupando o espaço horizontal vago entre eles" -- the third child this row's own
-   space-between naturally leaves in the middle. flex: 1 1 auto is what makes it grow into that gap
-   instead of just sitting at its own intrinsic width inside it; the buttons block and the New asset
-   field stay their own natural sizes on either side, unmodified. */
-.peart-finding-create-actions-evidence {
+.peart-finding-create-actions-buttons {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  flex: 1 1 auto;
-  min-width: 0;
 }
+
 
 /* Fase 22's own follow-up: "trazer o botão Criar achado ao lado do botão 'Campos extra'" -- the
    toggle (finding-create.js's own _renderExtraFieldsToggleButtons doc comment explains why its own
    revealed fields stay put while just the buttons move here) now shares this row with Create
    finding and Cancel, instead of a whole line of its own above them. */
-.peart-finding-create-actions-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
 
 /* Fase 18's own fix for "novo ativo esconde o formulário de achado": adding a second or later
    asset now opens right below the "New asset" field instead of replacing the finding form, staying
@@ -2671,6 +2660,10 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
+  /* Starts at the top of the row, level with the main column. The grid stretches its items by
+     default, which was giving the rail the height of the whole column and letting its first card sit
+     wherever the flow put it rather than at the top. */
+  align-self: start;
 }
 
 /* The rail's cards, rows and pills, in the mockup's own measurements (task EDITOR-RAIL-UNIFY).
@@ -2709,17 +2702,44 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   font-size: 0.85rem;
 }
 
+/* A control that sits at the right of its own row rather than under a label of its own: the mockup's
+   disposition is four short rows, and a full-width select for "Class" made that card twice as tall
+   as the card beside it. Sized to its content, with a floor so a number stays clickable. */
+.peart-rail-mini {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 4rem;
+  max-width: 60%;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.45rem;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.peart-finding-rail .peart-card-row .peart-card-row-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 /* Severity as pills (task EDITOR-RAIL-UNIFY). The active one is filled with its own severity colour
    through the five classes below rather than a computed inline style, which this product's CSP
    forbids outright -- and the word is on the pill in every state, so the colour is never the only
    channel. The value itself rides a hidden input under the same name the form always used. */
+/* One line at the rail's own width: five pills that wrap read as two rows of a list rather than one
+   scale. The padding is the give -- the labels are already short, and "Info" is what the fifth one
+   says on a pill (its full name is on the badge everywhere else). */
 .peart-sevpick {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: 0.2rem;
 }
 
 .peart-sevpick-btn {
+  flex: 0 1 auto;
+  min-width: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
   background: var(--color-surface);
@@ -2727,7 +2747,8 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   font: inherit;
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
-  padding: 0.25rem 0.7rem;
+  padding: 0.25rem 0.45rem;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -2741,13 +2762,13 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   outline-offset: var(--focus-ring-offset);
 }
 
-/* White, not --color-text-on-brand: that token flips to near-black in the dark theme because it is
-   paired with the brand teal, and near-black on a dark severity fill is unreadable.
-   --color-text-on-chrome is #ffffff in both themes, which is exactly the pairing the severity tokens
-   document themselves as AA against. */
+/* --color-text-on-severity, the token made for exactly this pairing and documented AA against all
+   five fills in both themes. Not --color-text-on-brand, which flips to near-black in the dark theme
+   because it is paired with the brand teal; and not --color-text-on-chrome, which happens to share
+   the value but names the header bar. */
 .peart-sevpick-btn.is-on {
   border-color: transparent;
-  color: var(--color-text-on-chrome);
+  color: var(--color-text-on-severity);
 }
 
 .peart-sevpick-btn--critical.is-on {
@@ -2970,18 +2991,14 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
    card a reader scans for, and it is the button that opens the CVSS dialog rather than a second copy
    beside it.
 
-   The colour is the fill, not the text, and that is a deliberate departure from the mockup, which
-   paints the number itself. Measured against this theme's own dark card surface, every severity
-   colour fails as text -- critical 1.55:1, high 2.40, info 2.05, medium and low 3.09 -- while white
-   on each of those fills is what the severity tokens document themselves as AA for, in both themes.
-   The mockup's intent (a big number wearing its severity) survives; the contrast criterion of this
-   task would not have. */
+   The number itself carries the colour, as the mockup draws it. That needed a token of its own:
+   severity as text fails AA on this product's dark surfaces, since the five fills are dark by design
+   so that white reads on them. --color-severity-*-on-surface is the same five for the text case,
+   lightened in the dark theme and measured there; see web/tokens.css for the pairs. */
 .peart-finding-rail .peart-cvss-summary {
   border: none;
-  padding: 0.05rem 0.5rem;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-sunk);
-  color: var(--color-text);
+  padding: 0;
+  background: none;
   cursor: pointer;
   font-family: var(--font-mono);
   font-size: 1.25rem;
@@ -2989,49 +3006,24 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   text-align: right;
 }
 
-.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--critical {
-  background: var(--color-severity-critical);
-  color: var(--color-text-on-chrome);
-}
-
-.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--high {
-  background: var(--color-severity-high);
-  color: var(--color-text-on-chrome);
-}
-
-.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--medium {
-  background: var(--color-severity-medium);
-  color: var(--color-text-on-chrome);
-}
-
-.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--low {
-  background: var(--color-severity-low);
-  color: var(--color-text-on-chrome);
-}
-
-.peart-finding-rail .peart-cvss-summary.peart-finding-cvss-score--info {
-  background: var(--color-severity-info);
-  color: var(--color-text-on-chrome);
-}
-
 .peart-finding-cvss-score--critical {
-  color: var(--color-severity-critical);
+  color: var(--color-severity-critical-on-surface);
 }
 
 .peart-finding-cvss-score--high {
-  color: var(--color-severity-high);
+  color: var(--color-severity-high-on-surface);
 }
 
 .peart-finding-cvss-score--medium {
-  color: var(--color-severity-medium);
+  color: var(--color-severity-medium-on-surface);
 }
 
 .peart-finding-cvss-score--low {
-  color: var(--color-severity-low);
+  color: var(--color-severity-low-on-surface);
 }
 
 .peart-finding-cvss-score--info {
-  color: var(--color-severity-info);
+  color: var(--color-severity-info-on-surface);
 }
 
 .peart-finding-cvss-vector {
@@ -3263,22 +3255,29 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   border-radius: var(--radius-pill);
   white-space: nowrap;
   color: var(--color-text-muted);
-  background: var(--color-surface-sunk);
+  /* A wash of the badge's own tone rather than a solid block of it (task EDITOR-ADJUST-3): the
+     mockup's state badges are quiet, and a saturated fill made "Draft" shout louder than the finding
+     it labels. The text keeps its full-strength tone, so the contrast is the text's, not the tint's. */
+  background: color-mix(in srgb, var(--color-text-muted) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-text-muted) 22%, transparent);
 }
 
 .peart-status-badge--positive {
-  color: var(--color-severity-low);
-  background: color-mix(in srgb, var(--color-severity-low) 14%, transparent);
+  color: var(--color-severity-low-on-surface);
+  background: color-mix(in srgb, var(--color-severity-low-on-surface) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-severity-low-on-surface) 30%, transparent);
 }
 
 .peart-status-badge--brand {
   color: var(--color-brand-text);
-  background: var(--color-selected);
+  background: color-mix(in srgb, var(--color-brand) 12%, transparent);
+  border-color: color-mix(in srgb, var(--color-brand) 30%, transparent);
 }
 
 .peart-status-badge--danger {
-  color: var(--color-severity-high);
-  background: color-mix(in srgb, var(--color-severity-high) 14%, transparent);
+  color: var(--color-severity-high-on-surface);
+  background: color-mix(in srgb, var(--color-severity-high-on-surface) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-severity-high-on-surface) 30%, transparent);
 }
 
 /* Indeterminate progress (task REDESIGN-REPORTS). REUSABLE for any wait whose length nothing knows.
@@ -4426,7 +4425,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
 }
 
 .peart-cockpit-metric-value--finding {
-  color: var(--color-severity-medium);
+  color: var(--color-severity-medium-on-surface);
 }
 
 .peart-cockpit-metric-total {
