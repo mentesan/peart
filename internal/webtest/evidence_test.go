@@ -234,6 +234,9 @@ func TestEvidenceAnnotatorDeleteOverBrowser(t *testing.T) {
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
+		// Pasting opens the annotation modal on what was just pasted; the item list, and its delete
+		// control, are behind it.
+		CloseEvidenceModal(),
 		chromedp.WaitVisible(".peart-evidence-delete", chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		chromedp.Click(".peart-evidence-delete", chromedp.ByQuery),
@@ -492,6 +495,7 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 			return p.WithAwaitPromise(true)
 		}),
 		chromedp.Poll(`document.querySelectorAll(".peart-evidence-item").length === 2`, nil),
+		CloseEvidenceModal(),
 		chromedp.WaitVisible(".peart-evidence-toggle-layout", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-list").className`, &defaultClass),
 		chromedp.Click(".peart-evidence-toggle-layout", chromedp.ByQuery),
@@ -900,4 +904,67 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 		t.Errorf("shape count before=%d after=%d, want +1: a shape drawn at 200%% zoom did not commit", shapeCountBefore, shapeCountAfter)
 	}
 	watcher.Assert(t)
+}
+
+// TestEvidenceAnnotatorModalToolbar is task EDITOR-REDESIGN's own proof for the annotator's new frame
+// (mockups/peart-evidence-annotator.html): marking up a capture happens in a modal over the finding,
+// and its toolbar offers exactly the four tools the shape model has -- rectangle, arrow, text and
+// redaction, the last one still its own tool and not a styled rectangle.
+//
+// The redaction's own type is proved separately and deliberately, by
+// TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect: what that one guards is a credential leak,
+// and it stays a test about the shape rather than about the toolbar around it.
+//
+// The mockup's caption field is not here, and neither is it on the screen: evidence.caption exists in
+// the model but no route writes it (api.js declares updateEvidence, internal/httpapi registers no
+// PATCH /evidence/{id}, and the call answers 405), so a caption editor needs a route this task may
+// not add.
+func TestEvidenceAnnotatorModalToolbar(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["medium"]
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var tools []string
+	var modalOpen bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(`dialog.peart-evidence-modal[open] .peart-evidence-canvas`, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector("dialog.peart-evidence-modal[open]")`, &modalOpen),
+		chromedp.Evaluate(`Array.from(
+			document.querySelectorAll("dialog.peart-evidence-modal .peart-evidence-toolbar .peart-evidence-tool")
+		).map((el) => ["rect", "arrow", "text", "redaction"]
+			.find((tool) => el.classList.contains("peart-evidence-tool-" + tool)))
+			.filter(Boolean)`, &tools),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !modalOpen {
+		t.Error("the annotator did not open as a modal over the finding")
+	}
+	wantTools := []string{"rect", "arrow", "text", "redaction"}
+	if len(tools) != len(wantTools) {
+		t.Fatalf("toolbar tools = %v, want %v", tools, wantTools)
+	}
+	for i := range wantTools {
+		if tools[i] != wantTools[i] {
+			t.Errorf("toolbar tools = %v, want %v", tools, wantTools)
+			break
+		}
+	}
 }

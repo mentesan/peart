@@ -23,6 +23,13 @@ const UNDO_LIMIT = 20;
 // a 1:1 scale.
 const ZOOM_LEVELS = [50, 75, 100, 150, 200];
 
+/**
+ * TOOL_ICONS are decoration beside each tool's own name, never instead of it: the four tools differ
+ * in what they mean downstream (a redaction is destructive at publication, a rectangle is not), and
+ * a glyph alone is not a place to say that. aria-hidden, so a screen reader reads the word only.
+ */
+const TOOL_ICONS = { rect: "\u25ad", arrow: "\u2197", text: "T", redaction: "\u25ae" };
+
 /** @returns {Record<string, string>} */
 function toolLabels() {
   return {
@@ -146,6 +153,11 @@ export class PeartEvidenceAnnotator extends BaseElement {
 
   updated() {
     this._redrawCanvas();
+    // A native <dialog> shown with showModal(), like every other modal in this product: the top
+    // layer is what puts it over the finding drawer it opens from, and it brings the focus trap and
+    // Escape with it. Idempotent by the open check -- showModal() on an open dialog throws.
+    const dialog = /** @type {HTMLDialogElement | null} */ (this.querySelector("dialog.peart-evidence-modal"));
+    if (dialog && !dialog.open) dialog.showModal();
   }
 
   /** Public: lets a host that uploaded evidence some other way than uploadFile (finding-create.js's
@@ -543,7 +555,23 @@ export class PeartEvidenceAnnotator extends BaseElement {
   _renderAnnotationArea() {
     if (!this._selectedId) return "";
     const imageItems = this._items.filter((item) => item.kind === "image");
+    const index = imageItems.findIndex((item) => item.id === this._selectedId);
     return html`
+      <dialog class="peart-evidence-modal" aria-labelledby="evidence-modal-title" @close=${this._closeCanvas}>
+        <header class="peart-evidence-modal-head">
+          <div>
+            <h2 id="evidence-modal-title">${this.t("evidenceAnnotator.modalTitle")}</h2>
+            <p class="peart-evidence-modal-sub">
+              ${this.t("evidenceAnnotator.captureCounter")
+                .replace("{n}", String(index + 1))
+                .replace("{total}", String(imageItems.length))}
+            </p>
+          </div>
+          <button
+            class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}
+            @click=${this._closeCanvas}
+          >&times;</button>
+        </header>
       <div class="peart-evidence-annotate-split">
         <ul class="peart-evidence-picker">
           ${imageItems.map(
@@ -568,6 +596,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
         </ul>
         ${this._renderCanvas()}
       </div>
+      </dialog>
     `;
   }
 
@@ -575,7 +604,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     const tools = toolLabels();
     return html`
       <div class="peart-evidence-canvas-wrap">
-        <div class="peart-evidence-toolbar">
+        <div class="peart-evidence-toolbar" role="toolbar" aria-label=${this.t("evidenceAnnotator.toolbarLabel")}>
           ${this.readonly
             ? ""
             : html`
@@ -583,21 +612,32 @@ export class PeartEvidenceAnnotator extends BaseElement {
                   ([tool, label]) => html`
                     <button
                       type="button"
-                      class="peart-button ${this._tool === tool ? "peart-button--primary" : "peart-button--secondary"} peart-evidence-tool-${tool}"
+                      aria-pressed=${this._tool === tool ? "true" : "false"}
+                      class="peart-evidence-tool peart-evidence-tool-${tool} ${
+                        this._tool === tool ? "peart-evidence-tool--active" : ""
+                      }"
                       @click=${() => this._setTool(tool)}
                     >
+                      <span class="peart-evidence-tool-icon" aria-hidden="true">${TOOL_ICONS[tool] ?? ""}</span>
                       ${label}
                     </button>
                   `,
                 )}
+                <span class="peart-evidence-toolbar-sep" aria-hidden="true"></span>
+                <!-- The native picker, styled as the swatch the mockup draws rather than replaced by
+                     the mockup's own five fixed swatches: five colours would take away every other
+                     one, and this task is skin, not a narrowing of what the pentester can do. -->
                 <input
+                  class="peart-evidence-color"
                   type="color"
+                  aria-label=${this.t("evidenceAnnotator.colorLabel")}
                   .value=${this._color}
                   @input=${(/** @type {Event} */ e) => (this._color = /** @type {HTMLInputElement} */ (e.target).value)}
                 />
+                <span class="peart-evidence-toolbar-sep" aria-hidden="true"></span>
                 <button
                   type="button"
-                  class="peart-button peart-button--secondary peart-evidence-undo"
+                  class="peart-evidence-tool peart-evidence-undo"
                   ?disabled=${this._undoStack.length === 0}
                   @click=${this._undo}
                 >
@@ -639,6 +679,16 @@ export class PeartEvidenceAnnotator extends BaseElement {
         ${this.readonly
           ? ""
           : html`
+              <!-- No caption field, though the mockup draws one and evidence.caption exists in the
+                   model: there is no route that writes it. api.js declares updateEvidence
+                   (PATCH /evidence/{id}) but internal/httpapi/evidence.go registers no such handler,
+                   so the call answers 405 -- a caption editor needs that route, which is a change
+                   this task is not allowed to make. -->
+              <!-- The one thing about this screen that is not a preference: a rectangle is a layer
+                   over the pixel and a redaction is not. CLAUDE.md's own "tarja removível" trap is
+                   exactly this being unclear to whoever draws it. -->
+              <p class="peart-evidence-redaction-note">${this.t("evidenceAnnotator.redactionNote")}</p>
+
               <ul class="peart-evidence-shape-list">
                 ${this._shapes.map(
                   (shape, i) => html`
@@ -659,6 +709,9 @@ export class PeartEvidenceAnnotator extends BaseElement {
           ${this.readonly
             ? ""
             : html`
+                <span class="peart-evidence-shape-count">
+                  ${this.t("evidenceAnnotator.shapeCount").replace("{n}", String(this._shapes.length))}
+                </span>
                 <span class="peart-finding-dirty-indicator">${this._isDirty ? this.t("findingEditor.dirty") : this.t("findingEditor.clean")}</span>
                 <button
                   type="button"

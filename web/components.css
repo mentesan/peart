@@ -1533,6 +1533,145 @@
   object-fit: cover;
 }
 
+/* The annotator opens as a modal over the finding drawer it belongs to (task EDITOR-REDESIGN,
+   mockups/peart-evidence-annotator.html). A native <dialog> shown with showModal(), like every other
+   modal here: the top layer is what puts it over the drawer, and the focus trap and Escape come
+   with it rather than being rebuilt. */
+.peart-evidence-modal {
+  width: min(60rem, 94vw);
+  max-height: 92vh;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-lg);
+}
+
+.peart-evidence-modal::backdrop {
+  background: rgb(15 23 42 / 0.42);
+}
+
+.peart-evidence-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.peart-evidence-modal-head h2 {
+  margin: 0;
+  font-size: var(--font-size-base);
+}
+
+.peart-evidence-modal-sub {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+}
+
+/* One tool button, in the toolbar's own quieter language: these are modes, not actions, so they do
+   not wear the primary button's weight even while active. */
+.peart-evidence-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.peart-evidence-tool:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.peart-evidence-tool--active {
+  border-color: var(--color-brand);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* The redaction tool is the one that destroys data at publication, so it says so with its own colour
+   the moment it is armed -- and the word "Redaction" is still on the button, in every state. */
+.peart-evidence-tool-redaction.peart-evidence-tool--active {
+  border-color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-surface);
+}
+
+.peart-evidence-tool-icon {
+  font-size: var(--font-size-sm);
+}
+
+.peart-evidence-toolbar-sep {
+  width: 1px;
+  height: 1.5rem;
+  background: var(--color-border-strong);
+}
+
+.peart-evidence-color {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  appearance: none;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: none;
+  cursor: pointer;
+}
+
+/* The difference between the two rectangles, said where the drawing happens. This is the one piece
+   of text on this screen that is not a preference: CLAUDE.md's own "tarja removível" trap is exactly
+   this being unclear to whoever draws it. */
+.peart-evidence-redaction-note {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+/* Inside the modal the captures are a strip to pick from, not a gallery: the canvas is what the
+   pentester came here for, so the picker gets a fixed narrow column and the drawing surface takes
+   the rest. */
+.peart-evidence-modal .peart-evidence-annotate-split {
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.peart-evidence-modal .peart-evidence-picker {
+  flex: 0 0 5.5rem;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.peart-evidence-modal .peart-evidence-picker-thumb {
+  width: 100%;
+}
+
+.peart-evidence-modal .peart-evidence-canvas-wrap {
+  max-width: none;
+  border: none;
+  padding: 0;
+}
+
+.peart-evidence-shape-count {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+}
+
 .peart-evidence-canvas-wrap {
   flex: 1 1 0;
   max-width: 66.6%;
@@ -1548,6 +1687,10 @@
   align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-sunk);
 }
 
 .peart-evidence-zoom {
