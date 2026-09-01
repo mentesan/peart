@@ -1151,7 +1151,6 @@ export class PeartFindingCreate extends BaseElement {
           onClass: (value) => { this._findingClass = value; },
           onRemediationDays: (value) => { this._remediationDueDays = value; },
         })}
-        ${renderMappingsCard({ mappings: this._techniqueMappings })}
         ${renderEvidenceCard({
           thumbs: this._evidenceItems
             .filter((item) => item.kind === "image")
@@ -1168,6 +1167,11 @@ export class PeartFindingCreate extends BaseElement {
           fileInputId: "evidence-file-input-create",
           onFileChange: this._handleEvidenceFileChange,
         })}
+        <!-- task EDITOR-ADJUST-8: Evidência is a hand-filled field (starts blank) while Mapeamentos
+             is a live, automatic union of the linked techniques' own CWE/WSTG/ASVS -- what gets
+             filled in comes before what gets read, the same order finding-editor.js's own rail
+             already uses (EDITOR-ADJUST-7). -->
+        ${renderMappingsCard({ mappings: this._techniqueMappings })}
 
         <section class="peart-card peart-finding-rail-card">
           <div class="peart-card-head"><h3>${this.t("findingCreate.libraryItemLabel")}</h3></div>

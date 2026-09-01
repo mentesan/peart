@@ -76,10 +76,13 @@ func TestSettingsNarrativeSubrowSideBySideThenStackedOverBrowser(t *testing.T) {
 }
 
 // TestFindingRailEvidenceBeforeMappingsOverBrowser is task EDITOR-ADJUST-7's own required proof for
-// "Evidências vem antes de Mapeamentos no rail": both cards share the same .peart-finding-rail-card
-// class (finding-rail.js has no per-card class to select each individually by), so this locates each
-// by its own <h3> heading text and compares their index within the rail's own card list, the ordering
-// a reader and a screen reader alike would actually encounter.
+// "Evidências vem antes de Mapeamentos no rail" (finding-editor.js), extended by task EDITOR-ADJUST-8
+// to prove the same holds for finding-create.js: the rail is shared by design, and the two consumers
+// had drifted apart (create still had Mapeamentos above Evidências) -- table-driven over both is what
+// a silent regression in either one, or a fix landing in only one, now fails loudly on. Both cards
+// share the same .peart-finding-rail-card class (finding-rail.js has no per-card class to select each
+// individually by), so this locates each by its own <h3> heading text and compares their index within
+// the rail's own card list, the ordering a reader and a screen reader alike would actually encounter.
 func TestFindingRailEvidenceBeforeMappingsOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -91,35 +94,60 @@ func TestFindingRailEvidenceBeforeMappingsOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var evidenceIndex, mappingsIndex int
-	if err := chromedp.Run(ctx,
-		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID[domain.SeverityCritical]),
-		// _renderRail (finding-editor.js), which the rail cards come from, is only ever called from
-		// _renderEditor -- absent from the read-only view entirely, so this must actually enter
-		// editing before either card can exist to compare.
-		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-finding-rail .peart-finding-rail-card", chromedp.ByQuery),
-		chromedp.Evaluate(`(() => {
-			const cards = Array.from(document.querySelectorAll(".peart-finding-rail .peart-finding-rail-card"));
-			return cards.findIndex((c) => (c.querySelector("h3")?.textContent ?? "").trim() === "Evidence");
-		})()`, &evidenceIndex),
-		chromedp.Evaluate(`(() => {
-			const cards = Array.from(document.querySelectorAll(".peart-finding-rail .peart-finding-rail-card"));
-			return cards.findIndex((c) => (c.querySelector("h3")?.textContent ?? "").trim() === "Mappings");
-		})()`, &mappingsIndex),
-	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
+	cases := []struct {
+		name     string
+		navigate chromedp.Action
+		openIt   chromedp.Action
+	}{
+		{
+			name:     "editor",
+			navigate: chromedp.Navigate(app.BaseURL() + "/finding.html?id=" + app.Demo.FindingID[domain.SeverityCritical]),
+			// _renderRail (finding-editor.js), which the rail cards come from, is only ever called
+			// from _renderEditor -- absent from the read-only view entirely, so this must actually
+			// enter editing before either card can exist to compare.
+			openIt: chromedp.ActionFunc(func(ctx context.Context) error {
+				return chromedp.Run(ctx,
+					chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+					chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+				)
+			}),
+		},
+		{
+			name:     "create",
+			navigate: chromedp.Navigate(app.BaseURL() + "/findings.html?engagement=" + app.Demo.EngagementID),
+			openIt:   OpenFindingCreate(),
+		},
 	}
-	if evidenceIndex < 0 {
-		t.Fatal("Evidence card not found in the rail")
-	}
-	if mappingsIndex < 0 {
-		t.Fatal("Mappings card not found in the rail")
-	}
-	if evidenceIndex >= mappingsIndex {
-		t.Errorf("Evidence card index %d, Mappings card index %d, want Evidence to come first", evidenceIndex, mappingsIndex)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var evidenceIndex, mappingsIndex int
+			if err := chromedp.Run(ctx,
+				LoginAs(app.BaseURL(), app.Demo.Admin),
+				tc.navigate,
+				tc.openIt,
+				chromedp.WaitVisible(".peart-finding-rail .peart-finding-rail-card", chromedp.ByQuery),
+				chromedp.Evaluate(`(() => {
+					const cards = Array.from(document.querySelectorAll(".peart-finding-rail .peart-finding-rail-card"));
+					return cards.findIndex((c) => (c.querySelector("h3")?.textContent ?? "").trim() === "Evidence");
+				})()`, &evidenceIndex),
+				chromedp.Evaluate(`(() => {
+					const cards = Array.from(document.querySelectorAll(".peart-finding-rail .peart-finding-rail-card"));
+					return cards.findIndex((c) => (c.querySelector("h3")?.textContent ?? "").trim() === "Mappings");
+				})()`, &mappingsIndex),
+			); err != nil {
+				t.Fatalf("chromedp.Run (%s): %v", tc.name, err)
+			}
+			if evidenceIndex < 0 {
+				t.Fatalf("[%s] Evidence card not found in the rail", tc.name)
+			}
+			if mappingsIndex < 0 {
+				t.Fatalf("[%s] Mappings card not found in the rail", tc.name)
+			}
+			if evidenceIndex >= mappingsIndex {
+				t.Errorf("[%s] Evidence card index %d, Mappings card index %d, want Evidence to come first",
+					tc.name, evidenceIndex, mappingsIndex)
+			}
+		})
 	}
 	watcher.Assert(t)
 }
