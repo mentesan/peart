@@ -144,16 +144,22 @@ func TestNavSidebarStatesOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	// The sidebar is simply there: no gesture stands between a caller and a navigation link.
-	var collapsedAtRest, collapsedAfterClick, rememberedAfterReload bool
-	var currentHref string
+	var collapsedAtRest, collapsedAfterClick, rememberedAfterReload, chevronButtonExists bool
+	var currentHref, pressedAtRest, pressedAfterClick string
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
 		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
 		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-collapsed")`, &collapsedAtRest),
-		chromedp.Click(".app-sidebar-collapse", chromedp.ByQuery),
+		// Task NAV-2: no separate chevron button beside the mark any more.
+		chromedp.Evaluate(`!!document.querySelector(".app-sidebar-collapse")`, &chevronButtonExists),
+		chromedp.Evaluate(`document.querySelector(".app-sidebar-mark").getAttribute("aria-pressed")`, &pressedAtRest),
+		// The mark itself is the collapse/expand toggle now.
+		chromedp.Click(".app-sidebar-mark", chromedp.ByQuery),
 		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-collapsed")`, &collapsedAfterClick),
+		chromedp.Evaluate(`document.querySelector(".app-sidebar-mark").getAttribute("aria-pressed")`,
+			&pressedAfterClick),
 		// Remembered per browser, which is what makes it a preference rather than a toggle: the class
 		// is back before anything upgrades, applied by the shell itself from storage.
 		chromedp.Reload(),
@@ -167,8 +173,17 @@ func TestNavSidebarStatesOverBrowser(t *testing.T) {
 	if collapsedAtRest {
 		t.Error("the rail starts collapsed; it must start expanded until someone asks otherwise")
 	}
+	if chevronButtonExists {
+		t.Error(".app-sidebar-collapse still exists; the mark is the toggle now, with no separate chevron")
+	}
+	if pressedAtRest != "false" {
+		t.Errorf("mark's aria-pressed while expanded = %q, want %q", pressedAtRest, "false")
+	}
 	if !collapsedAfterClick {
-		t.Error("clicking collapse did not collapse the rail")
+		t.Error("clicking the mark did not collapse the rail")
+	}
+	if pressedAfterClick != "true" {
+		t.Errorf("mark's aria-pressed while collapsed = %q, want %q", pressedAfterClick, "true")
 	}
 	if !rememberedAfterReload {
 		t.Error("the collapsed rail was not remembered across a reload")
@@ -249,8 +264,14 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 		return hrefs
 	}
 
+	// Cockpit's own href is "/" here, same as Painel's: each read() runs in a fresh browser context
+	// with nothing yet in localStorage for nav-state.js's own lastEngagementId to return, so the item
+	// falls back to the engagement panel exactly as task NAV-2 specifies for that case. The two "/"
+	// entries are not a typo.
 	adminItems := read(t, app.Demo.Admin)
-	wantAdmin := []string{"/", "/clients.html", "/methodologies.html", "/library.html", "/users.html", "/settings.html"}
+	wantAdmin := []string{
+		"/", "/clients.html", "/", "/methodologies.html", "/library.html", "/users.html", "/settings.html",
+	}
 	if len(adminItems) != len(wantAdmin) {
 		t.Fatalf("admin sidebar items = %v, want %v", adminItems, wantAdmin)
 	}
@@ -262,7 +283,7 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 	}
 
 	pentesterItems := read(t, app.Demo.Pentester)
-	wantPentester := []string{"/", "/clients.html", "/methodologies.html", "/library.html"}
+	wantPentester := []string{"/", "/clients.html", "/", "/methodologies.html", "/library.html"}
 	if len(pentesterItems) != len(wantPentester) {
 		t.Fatalf("pentester sidebar items = %v, want %v (no admin screens)", pentesterItems, wantPentester)
 	}
@@ -271,5 +292,102 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 			t.Errorf("pentester sidebar items = %v, want %v", pentesterItems, wantPentester)
 			break
 		}
+	}
+}
+
+// TestNavCockpitItemOpensLastVisitedEngagementOverBrowser is task NAV-2's own required proof:
+// Cockpit has no engagement of its own to lead to (nav-menu.js's own doc comment explains why one
+// global item cannot), so it opens whichever one a page's own URL most recently named, remembered by
+// browser -- never invented, only echoed back the way a bookmark would be. Cockpit is always the
+// third item (Painel, Clientes, Cockpit, ...), the same fixed order TestNavSidebarItemsAndAdminGate
+// already reads by position rather than by label text, which would tie this to one locale.
+func TestNavCockpitItemOpensLastVisitedEngagementOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const cockpitItemExpr = `document.querySelectorAll(".app-sidebar .app-nav-item")[2]`
+
+	var hrefBeforeVisit, hrefAfterFindingsVisit, currentOnCockpitPage string
+	if err := chromedp.Run(ctx,
+		DesktopViewport(),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/clients.html"),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Evaluate(cockpitItemExpr+`.getAttribute("href")`, &hrefBeforeVisit),
+
+		// A page whose own URL already names an engagement is what teaches the nav item which one to
+		// open next -- findings.html?engagement=, the same convention cockpit.html and
+		// coverage.html share.
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Navigate(app.BaseURL()+"/clients.html"),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Evaluate(cockpitItemExpr+`.getAttribute("href")`, &hrefAfterFindingsVisit),
+
+		// aria-current follows the path alone, not the query string it now carries.
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Evaluate(cockpitItemExpr+`.getAttribute("aria-current")`, &currentOnCockpitPage),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if hrefBeforeVisit != "/" {
+		t.Errorf("Cockpit href with nothing remembered yet = %q, want the engagement panel \"/\"", hrefBeforeVisit)
+	}
+	wantHref := "/cockpit.html?engagement=" + app.Demo.EngagementID
+	if hrefAfterFindingsVisit != wantHref {
+		t.Errorf("Cockpit href after visiting findings.html?engagement=... = %q, want %q",
+			hrefAfterFindingsVisit, wantHref)
+	}
+	if currentOnCockpitPage != "page" {
+		t.Errorf("Cockpit item's aria-current while on cockpit.html = %q, want %q", currentOnCockpitPage, "page")
+	}
+}
+
+// TestNavEngagementDetailPageRemembersItsOwnIDForCockpitOverBrowser covers the one exception
+// nav-state.js's own rememberEngagementFromURL carries a comment for: engagement.html spells the id
+// `?id=`, not `?engagement=` like every other per-engagement page (task 9.21's own pre-existing
+// convention), so the shared helper needs its own pathname check to pick that up without also
+// misreading `?id=` on some other page where it means something else entirely -- finding.html's own
+// `?id=` names a finding, not an engagement.
+func TestNavEngagementDetailPageRemembersItsOwnIDForCockpitOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const cockpitItemExpr = `document.querySelectorAll(".app-sidebar .app-nav-item")[2]`
+
+	var href string
+	if err := chromedp.Run(ctx,
+		DesktopViewport(),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Navigate(app.BaseURL()+"/clients.html"),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Evaluate(cockpitItemExpr+`.getAttribute("href")`, &href),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	want := "/cockpit.html?engagement=" + app.Demo.EngagementID
+	if href != want {
+		t.Errorf("Cockpit href after visiting engagement.html?id=... = %q, want %q", href, want)
 	}
 }

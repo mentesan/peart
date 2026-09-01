@@ -135,24 +135,41 @@ func TestWordmarkServedWithCorrectContentType(t *testing.T) {
 	}
 }
 
-// TestEveryShellPageHeaderShowsWordmark is the guard task UI-02 asks for: every embedded page's own
-// header must show the white wordmark image, alt="PEART" for the accessible name the <h1> used to
-// carry as plain text, the same "cannot silently drift" spirit TestEveryShellPageLinksFavicon
-// already gives the favicon <link> tags.
+// TestEveryShellPageHeaderShowsWordmark is the guard task UI-02 asked for, reconciled to the
+// contract task REDESIGN-NAV actually shipped (task NAV-2's own required fix -- REDESIGN-NAV's run
+// never reached this test, so it drifted silently instead of failing loudly): a page no longer wears
+// its own header image, alt="PEART" for the accessible name. The sidebar peart-nav draws now carries
+// both the "PEART" wordmark and the navigation, rendered by that component's own JS at runtime, not
+// written into the served HTML this test reads -- so what this checks instead is that a page mounts
+// <peart-nav> at all, the one static fact that guarantees the wordmark and the nav both show up once
+// the page's own script runs.
 //
-// login.html is the one exemption, and it is checked rather than skipped: task REDESIGN-LOGIN gave
-// that page no header at all, because its own brand panel is the masthead -- so what has to hold
-// there is that the wordmark is still present, set as type in the panel, not that a header nobody
-// removed by accident still exists.
+// Three pages are not part of that contract, checked for what each of them actually carries instead
+// of skipped outright, the same "cannot silently drift" spirit TestEveryShellPageLinksFavicon
+// already gives the favicon <link> tags:
+//
+//   - login.html has no header at all (task REDESIGN-LOGIN): its own brand panel is the masthead, so
+//     what has to hold there is that the wordmark is still present, set as type in the panel.
+//   - enroll.html is pre-auth, like login.html, but never migrated off the original header image
+//     (task UI-02) -- there is no session yet for a sidebar to navigate with, so it still carries the
+//     literal <img>, unchanged by REDESIGN-NAV and not this task's to touch.
+//   - index.html serves two different screens from one static file, the first-boot setup form or the
+//     engagement panel once an administrator exists (web/js/pages/index.js's own doc comment), and
+//     builds whichever one entirely at runtime -- neither the wordmark nor <peart-nav> is ever
+//     literally in its served HTML, in either case. What the static file does always carry is the
+//     bootstrap script itself, which is what actually decides which screen appears and, in the
+//     second case, mounts peart-nav; that script tag is what this checks for there instead.
 func TestEveryShellPageHeaderShowsWordmark(t *testing.T) {
 	const wantImg = `<img src="/assets/peart-wordmark-white.png" alt="PEART">`
+	const wantNav = `<peart-nav`
 	for _, name := range shellPages {
 		t.Run(name, func(t *testing.T) {
 			raw, err := web.FS.ReadFile(name)
 			if err != nil {
 				t.Fatalf("read %s: %v", name, err)
 			}
-			if name == "login.html" {
+			switch name {
+			case "login.html":
 				if strings.Contains(string(raw), wantImg) {
 					t.Errorf("login.html carries the header wordmark again; its wordmark belongs to the brand panel")
 				}
@@ -160,9 +177,21 @@ func TestEveryShellPageHeaderShowsWordmark(t *testing.T) {
 					t.Error("login.html has neither the header wordmark nor the brand panel that replaced it")
 				}
 				return
+			case "enroll.html":
+				if !strings.Contains(string(raw), wantImg) {
+					t.Errorf("enroll.html does not contain %s", wantImg)
+				}
+				return
+			case "index.html":
+				if !strings.Contains(string(raw), `<script type="module" src="/js/pages/index.js"></script>`) {
+					t.Error("index.html does not load /js/pages/index.js, the script that mounts peart-nav " +
+						"once an administrator exists")
+				}
+				return
 			}
-			if !strings.Contains(string(raw), wantImg) {
-				t.Errorf("%s does not contain %s", name, wantImg)
+			if !strings.Contains(string(raw), wantNav) {
+				t.Errorf("%s does not mount <peart-nav>, the sidebar element that carries the wordmark and the nav",
+					name)
 			}
 		})
 	}

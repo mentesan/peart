@@ -2,7 +2,9 @@
 import { html, svg } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { COLLAPSED_CLASS, OPEN_CLASS, navCollapsed, setNavCollapsed } from "../nav-state.js";
+import {
+  COLLAPSED_CLASS, OPEN_CLASS, navCollapsed, setNavCollapsed, lastEngagementId, rememberEngagementFromURL,
+} from "../nav-state.js";
 
 /**
  * PeartNav is the product's navigation: a sidebar down the left of every authenticated page
@@ -15,11 +17,20 @@ import { COLLAPSED_CLASS, OPEN_CLASS, navCollapsed, setNavCollapsed } from "../n
  * two now serve the narrow-screen drawer rather than a desktop panel.
  *
  * The item list is fixed and small on purpose. docs/ux-flows.md section 2's own per-engagement pages
- * (findings.html?engagement=, coverage.html?engagement=, cockpit.html?engagement=) need an id this
- * element has no way to supply (ADR 0014, no client-side router), so they stay reachable from the
- * engagement's own screens, never from here. components.html is deliberately absent too: it is a
- * design reference, not a feature anyone visits day to day, and listing it once confused its demo
- * widgets for the real Clients screen.
+ * (findings.html?engagement=, coverage.html?engagement=) need an id this element has no way to
+ * supply (ADR 0014, no client-side router), so they stay reachable from the engagement's own
+ * screens, never from here. components.html is deliberately absent too: it is a design reference,
+ * not a feature anyone visits day to day, and listing it once confused its demo widgets for the real
+ * Clients screen.
+ *
+ * Cockpit is the one exception (task NAV-2): it is always of one engagement too, but is common
+ * enough a destination that going without it in the menu at all was the wrong trade. The honest
+ * answer this element gives is the last engagement any page's own URL named, remembered by browser
+ * (nav-state.js's own rememberEngagementFromURL, called below on every mount) -- never invented, and
+ * never validated here either: an id for an engagement since deleted is still handed to
+ * cockpit.html?engagement=, which already redirects a bad id on its own, the same way a stale
+ * bookmark would. With nothing remembered yet, the item falls back to "/", the engagement panel that
+ * is the only place to choose one in the first place.
  *
  * "Usuários" and "Configurações" are admin-only, decided by this element's own GET /auth/session --
  * the same call PeartHeaderIdentity makes for its own reasons. A failed fetch here redirects nowhere:
@@ -31,6 +42,11 @@ import { COLLAPSED_CLASS, OPEN_CLASS, navCollapsed, setNavCollapsed } from "../n
  * flashes expanded before this element upgrades. The drawer is a narrow-screen gesture, opened by
  * peart-nav-burger in the top bar and never remembered. They share nothing but the root element they
  * write their class onto, which is also why neither has to know the other exists.
+ *
+ * The collapse control is the ">_" mark itself (task NAV-2), not a separate chevron beside it: a
+ * second glyph in front of the mark read as a stray ">" glued onto its own front, and the mark was
+ * already the one fixed thing on screen in both states, expanded or down to the icon rail, so it is
+ * what a caller reaches for either way.
  */
 
 /** @param {string} d @returns {unknown} one stroked path, the shape every icon here is made of. */
@@ -46,6 +62,7 @@ const ICONS = {
   panel: icon(svg`<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
     <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>`),
   clients: icon(svg`<path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h.01M15 17h.01"/>`),
+  cockpit: icon(svg`<path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>`),
   methodologies: icon(svg`<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>`),
   library: icon(svg`<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>`),
   users: icon(svg`<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z
@@ -56,7 +73,6 @@ const ICONS = {
     a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0
     v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9
     a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>`),
-  collapse: icon(svg`<path d="M15 18l-6-6 6-6"/>`),
 };
 
 export class PeartNav extends BaseElement {
@@ -78,6 +94,7 @@ export class PeartNav extends BaseElement {
     await super.connectedCallback();
     document.addEventListener("keydown", this._onKeydown);
     this._applyCollapsed();
+    rememberEngagementFromURL();
     try {
       const session = await api.getSession();
       this._isAdmin = session.role === "admin";
@@ -110,9 +127,17 @@ export class PeartNav extends BaseElement {
 
   render() {
     const path = window.location.pathname;
+    const engagementId = lastEngagementId();
     const items = [
       { href: "/", label: this.t("nav.panel"), icon: ICONS.panel },
       { href: "/clients.html", label: this.t("nav.clients"), icon: ICONS.clients },
+      {
+        href: engagementId ? `/cockpit.html?engagement=${engagementId}` : "/",
+        // Matched against the path alone, not the href above: the query string names which
+        // engagement, not whether Cockpit itself is the page on screen.
+        matchPath: "/cockpit.html",
+        label: this.t("nav.cockpit"), icon: ICONS.cockpit,
+      },
       { href: "/methodologies.html", label: this.t("nav.methodologies"), icon: ICONS.methodologies },
       { href: "/library.html", label: this.t("nav.library"), icon: ICONS.library },
     ];
@@ -124,17 +149,14 @@ export class PeartNav extends BaseElement {
       : [];
     return html`
       <div class="app-sidebar-brand">
-        <span class="app-sidebar-mark" aria-hidden="true">&gt;<span class="app-sidebar-cursor">_</span></span>
-        <span class="app-sidebar-wordmark">PEART</span>
         <button
-          type="button" class="app-sidebar-collapse"
+          type="button" class="app-sidebar-mark"
           aria-pressed=${this._collapsed ? "true" : "false"}
           aria-label=${this._collapsed ? this.t("nav.expand") : this.t("nav.collapse")}
           title=${this._collapsed ? this.t("nav.expand") : this.t("nav.collapse")}
           @click=${this._toggleCollapsed}
-        >
-          ${ICONS.collapse}
-        </button>
+        >&gt;<span class="app-sidebar-cursor">_</span></button>
+        <span class="app-sidebar-wordmark">PEART</span>
       </div>
 
       <nav class="app-nav" aria-label=${this.t("nav.toggleLabel")}>
@@ -149,9 +171,9 @@ export class PeartNav extends BaseElement {
     `;
   }
 
-  /** @param {{href: string, label: string, icon: unknown}} item @param {string} path */
+  /** @param {{href: string, label: string, icon: unknown, matchPath?: string}} item @param {string} path */
   _renderItem(item, path) {
-    const current = path === item.href;
+    const current = path === (item.matchPath ?? item.href);
     return html`
       <a
         href=${item.href} class="app-nav-item ${current ? "is-on" : ""}" title=${item.label}

@@ -1,13 +1,14 @@
 // @ts-check
 
 /**
- * The navigation rail's own collapsed preference (task REDESIGN-NAV), read and applied before any
- * component renders.
+ * The navigation rail's own browser-remembered state (task REDESIGN-NAV, extended by task NAV-2):
+ * the collapsed preference, read and applied before any component renders, and the last engagement
+ * a page's own URL named, which the Cockpit nav item reads back to know which one to open.
  *
- * Its own module for the same reason web/js/theme.js is one: base.js applies it at import time, and
- * peart-nav reads and writes it, so a shared module is what keeps the two from each holding a copy of
- * the key. Every access is guarded -- localStorage throws outright, not returns null, in a browser
- * configured to block site data, and a menu is not worth a broken page.
+ * Its own module for the same reason web/js/theme.js is one: base.js applies the collapsed class at
+ * import time, and peart-nav reads and writes both keys, so a shared module is what keeps the two
+ * from each holding a copy. Every access is guarded -- localStorage throws outright, not returns
+ * null, in a browser configured to block site data, and a menu is not worth a broken page.
  */
 
 const COLLAPSED_KEY = "peart.nav.collapsed";
@@ -43,4 +44,37 @@ export function setNavCollapsed(collapsed) {
 /** applyStoredNavState stamps the stored preference onto <html>, and does nothing without one. */
 export function applyStoredNavState() {
   document.documentElement.classList.toggle(COLLAPSED_CLASS, navCollapsed());
+}
+
+const LAST_ENGAGEMENT_KEY = "peart.nav.lastEngagement";
+
+/** @returns {string | null} the id of the last engagement a page's own URL named, or null if none
+ * has been remembered yet. Read by peart-nav to compute the Cockpit item's own href (task NAV-2). */
+export function lastEngagementId() {
+  try {
+    return localStorage.getItem(LAST_ENGAGEMENT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** rememberEngagementFromURL reads the current page's own URL and, when it already names an
+ * engagement, records that id as the one Cockpit's own nav item opens next (task NAV-2). It never
+ * invents an id: a page with no engagement in its URL leaves whatever was remembered before alone.
+ *
+ * Every per-engagement page but one spells the id `?engagement=<id>` (cockpit.html, findings.html,
+ * coverage.html) -- engagement.html is the one exception, spelling it `?id=` instead, its own
+ * pre-existing convention (task 9.21) this function was not the one to change. The pathname check is
+ * what keeps that single exception from reading `?id=` on some other page where it would mean
+ * something else entirely (finding.html's `?id=` names a finding, not an engagement). */
+export function rememberEngagementFromURL() {
+  const params = new URLSearchParams(window.location.search);
+  const id = params.get("engagement")
+    ?? (window.location.pathname === "/engagement.html" ? params.get("id") : null);
+  if (!id) return;
+  try {
+    localStorage.setItem(LAST_ENGAGEMENT_KEY, id);
+  } catch {
+    // The rest of the page still works; only the memory of which engagement to reopen is lost.
+  }
 }

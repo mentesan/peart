@@ -173,6 +173,10 @@ body > peart-skip-link {
   flex: none;
 }
 
+/* The collapse/expand toggle, not just the brand mark (task NAV-2): a real <button> now, with a
+ * transparent border that shows on hover so it reads as a control without turning into a heavy box
+ * at rest -- the same restraint the mockup's own .brand .mk draws. Focus gets no rule of its own; the
+ * page-wide :focus-visible further down already covers every button here. */
 .app-sidebar-mark {
   display: inline-flex;
   align-items: center;
@@ -181,6 +185,16 @@ body > peart-skip-link {
   font-size: 1rem;
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-on-chrome);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 0.2rem 0.4rem;
+  cursor: pointer;
+}
+
+.app-sidebar-mark:hover {
+  background: var(--nav-hover);
+  border-color: rgb(255 255 255 / 14%);
 }
 
 /* The cursor is the one spot of colour in the mark, elevated so it reads on charcoal. */
@@ -194,32 +208,6 @@ body > peart-skip-link {
   letter-spacing: 0.04em;
   color: var(--color-text-on-chrome);
   white-space: nowrap;
-}
-
-.app-sidebar-collapse {
-  margin-left: auto;
-  width: 1.75rem;
-  height: 1.75rem;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--nav-muted);
-  cursor: pointer;
-}
-
-.app-sidebar-collapse:hover {
-  background: var(--nav-hover);
-  color: var(--color-text-on-chrome);
-}
-
-.app-sidebar-collapse svg {
-  width: 1.0625rem;
-  height: 1.0625rem;
-  transition: transform 0.18s ease;
 }
 
 .app-nav {
@@ -381,17 +369,6 @@ body > peart-skip-link {
   display: none;
 }
 
-.app--nav-collapsed .app-sidebar-collapse {
-  position: absolute;
-  top: var(--space-4);
-  right: 0.375rem;
-  margin: 0;
-}
-
-.app--nav-collapsed .app-sidebar-collapse svg {
-  transform: rotate(180deg);
-}
-
 .app--nav-collapsed .app-nav {
   align-items: center;
   padding: var(--space-2) 0.5rem;
@@ -455,16 +432,9 @@ body > peart-skip-link {
   flex: none;
 }
 
-/* Collapsed, the brand is the control that brings the rail back. The mark and the chevron would sit
-   on top of each other in 4rem, so the one that does something stays. */
-.app--nav-collapsed .app-sidebar-mark {
-  display: none;
-}
-
-.app--nav-collapsed .app-sidebar-collapse {
-  position: static;
-  margin: 0 auto;
-}
+/* Collapsed, the brand row is down to one child: the wordmark hides above, so the mark -- now the
+   control that brings the rail back too -- is what .app-sidebar-brand's own justify-content: center
+   centers in the 4rem rail, no rule of its own needed here. */
 
 /* The main column: the top bar, then whatever the page is. */
 .app-frame {
@@ -570,9 +540,12 @@ body > peart-skip-link {
 }
 
 
-/* Narrow: the sidebar is a drawer rather than a column, opened by the burger in the top bar. The
-   collapse control goes away with it -- a rail of icons and an off-canvas drawer are answers to two
-   different problems, and offering both here would be offering a preference that does nothing. */
+/* Narrow: the sidebar is a drawer rather than a column, opened by the burger in the top bar. A rail
+   of icons and an off-canvas drawer are answers to two different problems, so collapsing has no
+   effect while narrow -- but the mark stays exactly as it always was here, the one constant piece of
+   branding in the open drawer; clicking it now merely sets a desktop preference with nothing to show
+   for it yet, the same as it did as plain decoration before task NAV-2, not a control appearing out
+   of nowhere. */
 @media (max-width: 900px) {
   body,
   .app--nav-collapsed body {
@@ -604,10 +577,6 @@ body > peart-skip-link {
 
   .app-burger {
     display: inline-flex;
-  }
-
-  .app-sidebar-collapse {
-    display: none;
   }
 }
 
