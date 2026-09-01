@@ -222,17 +222,144 @@ export function renderDispositionCard(model, actions) {
 }
 
 /**
- * Every mapping of every technique this finding covers, as one set of chips.
+ * The compliance-controls section of the Mappings card (task COMPLIANCE-OVERRIDE-CHECKPOINT): the
+ * finding's own final, curation-aware view of its NIST 800-53 controls -- DeriveNISTControls' live
+ * output with the specialist's own curation composed on top. Distinct from the technical mappings
+ * above it (WSTG/ASVS/CWE, still purely live and read-only): here a specialist can undo a derived
+ * control (`onRemoveDerived`), refine any control's own relation/confidence/condition, undo a
+ * curated override back to whatever is derived (`onUndoOverride`), or add a control the crosswalk
+ * never derived. Editable any time -- this is the normal editor's own card, not a release-only
+ * special one; the release checkpoint (report-detail.js) reuses the same read, never a second editor.
  *
- * Live: a mapping belongs to the technique, not to the finding, so what shows here is what the
- * catalogue says today rather than what it said when the finding was written -- the same reasoning
- * task FINAL-1 applied when it replaced the frozen technique snapshot with a link. Task
+ * `model.compliance` is undefined for a finding that has no id yet (finding-create.js, before first
+ * save): compliance-control curation is finding-scoped server-side
+ * (PUT /findings/{id}/compliance-overrides), so there is nothing to curate yet, and this whole
+ * section is omitted rather than shown disabled -- a named, deliberate boundary, not an oversight.
+ *
+ * `curated` (compliance.ComposedControl.Curated) is this section's own visible marker that a human
+ * touched a control, the same role severity's own "adjusted" indicator plays next to the authored
+ * value (renderSeverityCard above): a report reader and an editor reader both need to be able to
+ * tell "the crosswalk said so" from "a specialist said so."
+ *
+ * @param {{controls: Array<{control_id: string, relation: string, confidence: string,
+ *   condition: string, curated: boolean}>, overrides: Array<{id: string, control: string}>,
+ *   form: {control: string, relation: string, confidence: string, condition: string}}} model
+ * @param {{onField: (field: string, value: string) => void, onSubmit: () => void,
+ *   onEdit: (control: {control_id: string, relation: string, confidence: string, condition: string}) => void,
+ *   onCancel: () => void, onRemoveDerived: (controlId: string) => void,
+ *   onUndoOverride: (overrideId: string) => void, error?: string}} actions
+ */
+function renderComplianceSection(model, actions) {
+  const overrideIdByControl = new Map(model.overrides.map((o) => [o.control, o.id]));
+  const formHasContent = model.form.control !== "";
+  // The submit button's own label mirrors _onComplianceSubmit's own op inference (finding-editor.js):
+  // "Save" when the typed control id already names one of this finding's own composed controls
+  // (whichever way it got there -- refine either way), "Add" for a control id that names none of
+  // them yet -- not merely "the box is non-empty," which would say "Save" while still typing a
+  // brand-new control's own id.
+  const editingExisting = formHasContent && model.controls.some((c) => c.control_id === model.form.control);
+  return html`
+    <div class="peart-compliance-section">
+      <h4 class="peart-compliance-section-title">${t("compliance.sectionTitle")}</h4>
+      ${model.controls.length === 0
+        ? html`<p class="peart-card-empty">${t("compliance.noControls")}</p>`
+        : html`
+            <div class="peart-compliance-control-list">
+              ${model.controls.map((c) => {
+                const relationLabel =
+                  c.relation === "supports" ? t("compliance.relationSupports") : t("compliance.relationMitigates");
+                const confidenceLabel =
+                  c.confidence === "conditional" ? t("compliance.confidenceConditional") : t("compliance.confidenceHigh");
+                const overrideId = overrideIdByControl.get(c.control_id);
+                return html`
+                  <div class="peart-compliance-control-row">
+                    <span class="peart-compliance-control-id">${c.control_id}</span>
+                    <span class="peart-compliance-control-meta">${relationLabel} · ${confidenceLabel}</span>
+                    ${c.curated
+                      ? html`<span class="peart-compliance-curated-badge" title=${t("compliance.curatedHint")}
+                          >${t("compliance.curatedBadge")}</span
+                        >`
+                      : ""}
+                    <span class="peart-compliance-control-actions">
+                      <button type="button" class="peart-link-btn" @click=${() => actions.onEdit(c)}>
+                        ${t("compliance.refineButton")}
+                      </button>
+                      ${c.curated && overrideId
+                        ? html`<button type="button" class="peart-link-btn" @click=${() => actions.onUndoOverride(overrideId)}>
+                            ${t("compliance.undoButton")}
+                          </button>`
+                        : html`<button type="button" class="peart-link-btn" @click=${() => actions.onRemoveDerived(c.control_id)}>
+                            ${t("compliance.removeButton")}
+                          </button>`}
+                    </span>
+                  </div>
+                `;
+              })}
+            </div>
+          `}
+      <form
+        class="peart-compliance-form"
+        @submit=${(/** @type {SubmitEvent} */ e) => {
+          e.preventDefault();
+          actions.onSubmit();
+        }}
+      >
+        <input
+          type="text" class="peart-rail-mini" placeholder=${t("compliance.controlPlaceholder")}
+          .value=${model.form.control}
+          @input=${(/** @type {Event} */ e) => actions.onField("control", /** @type {HTMLInputElement} */ (e.target).value)}
+        />
+        <select
+          class="peart-rail-mini" .value=${model.form.relation}
+          @change=${(/** @type {Event} */ e) => actions.onField("relation", /** @type {HTMLSelectElement} */ (e.target).value)}
+        >
+          <option value="mitigates">${t("compliance.relationMitigates")}</option>
+          <option value="supports">${t("compliance.relationSupports")}</option>
+        </select>
+        <select
+          class="peart-rail-mini" .value=${model.form.confidence}
+          @change=${(/** @type {Event} */ e) => actions.onField("confidence", /** @type {HTMLSelectElement} */ (e.target).value)}
+        >
+          <option value="high">${t("compliance.confidenceHigh")}</option>
+          <option value="conditional">${t("compliance.confidenceConditional")}</option>
+        </select>
+        ${model.form.confidence === "conditional"
+          ? html`<input
+              type="text" class="peart-rail-mini" placeholder=${t("compliance.conditionPlaceholder")}
+              .value=${model.form.condition}
+              @input=${(/** @type {Event} */ e) =>
+                actions.onField("condition", /** @type {HTMLInputElement} */ (e.target).value)}
+            />`
+          : ""}
+        <button type="submit" class="peart-link-btn">
+          ${editingExisting ? t("compliance.saveButton") : t("compliance.addButton")}
+        </button>
+        ${formHasContent
+          ? html`<button type="button" class="peart-link-btn" @click=${actions.onCancel}>
+              ${t("compliance.cancelButton")}
+            </button>`
+          : ""}
+      </form>
+      ${actions.error ? html`<p class="peart-field-error">${actions.error}</p>` : ""}
+    </div>
+  `;
+}
+
+/**
+ * Every mapping of every technique this finding covers, as one set of chips, plus (task
+ * COMPLIANCE-OVERRIDE-CHECKPOINT) the finding's own curation-aware compliance controls below them.
+ *
+ * The chips stay live: a mapping belongs to the technique, not to the finding, so what shows here is
+ * what the catalogue says today rather than what it said when the finding was written -- the same
+ * reasoning task FINAL-1 applied when it replaced the frozen technique snapshot with a link. Task
  * EDITOR-ADJUST-4 drops the sentence that used to say so under the chips: the chips already read as
  * a live reference, not a result, and the caption had become noise beside them.
  *
- * @param {{mappings: Array<{framework: string, code: string, display_title?: string}>}} model
+ * @param {{mappings: Array<{framework: string, code: string, display_title?: string}>,
+ *   compliance?: Parameters<typeof renderComplianceSection>[0]}} model
+ * @param {{compliance?: Parameters<typeof renderComplianceSection>[1]}} [actions]
  */
-export function renderMappingsCard(model) {
+export function renderMappingsCard(model, actions = {}) {
   /** @type {Map<string, {framework: string, code: string, display_title?: string}>} */
   const byCode = new Map();
   for (const mapping of model.mappings) {
@@ -253,6 +380,7 @@ export function renderMappingsCard(model) {
                 )}
               </div>
             `}
+        ${model.compliance && actions.compliance ? renderComplianceSection(model.compliance, actions.compliance) : ""}
       </div>
     </section>
   `;

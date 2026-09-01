@@ -2409,6 +2409,64 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Mapping" }
 
+  /findings/{findingId}/compliance-controls:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    get:
+      tags: [findings]
+      summary: Read the finding's own final, curation-aware compliance controls
+      description: |
+        The Mappings card's own read for compliance controls (task COMPLIANCE-OVERRIDE-CHECKPOINT):
+        controls is the composed, final view (derived plus curation applied); overrides is the raw
+        curated rows behind it, each with its own id, for the editor's remove/refine affordances.
+        Only NIST-800-53 has data today; the shape is framework-generic.
+      responses:
+        "200":
+          description: The finding's composed compliance controls
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FindingComplianceControls" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /findings/{findingId}/compliance-overrides:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    put:
+      tags: [findings]
+      summary: Add, remove or refine one compliance control
+      description: |
+        Upsert keyed on (framework, control): calling this again for a control already overridden
+        replaces the earlier decision. "Relacionar, não certificar" -- an override refines a
+        relationship, it never certifies compliance.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplianceOverrideInput" }
+      responses:
+        "200":
+          description: The finding's composed compliance controls, after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FindingComplianceControls" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
+  /findings/{findingId}/compliance-overrides/{overrideId}:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+      - name: overrideId
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [findings]
+      summary: Undo one curated compliance-control override
+      description: |
+        Reverts that control back to whatever the crosswalk derives on its own, with no curation
+        applied. Distinct from an override whose op is remove, which stays a row in storage.
+      responses:
+        "204": { description: Removed }
+
   /findings/{findingId}/techniques:
     parameters:
       - $ref: "#/components/parameters/FindingId"
@@ -3022,6 +3080,27 @@ paths:
         docs/security.md section 13 declares explicitly.
       responses:
         "204": { description: Withdrawn }
+
+  /reports/{reportId}/compliance-review:
+    parameters:
+      - $ref: "#/components/parameters/ReportId"
+    get:
+      tags: [reports]
+      summary: The release checkpoint's own compliance-mappings review
+      description: |
+        Every finding in the report's manifest with its current, live composed compliance controls
+        (task COMPLIANCE-OVERRIDE-CHECKPOINT section 4): what a DPO reads before releasing. Always
+        live -- this route never reads what a past release already froze, only what release itself
+        is about to freeze if it proceeds.
+      responses:
+        "200":
+          description: The report's own findings, each with its live composed compliance controls
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ComplianceReviewFinding" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /reports/{reportId}/download:
     parameters:
@@ -4103,6 +4182,74 @@ components:
         position:
           type: integer
           description: 0 is the primary link; the rest are references, in the finding's own order.
+
+    ComposedControl:
+      type: object
+      description: |
+        One compliance control in a finding's own final, curation-aware view for one framework:
+        DeriveNISTControls' own live output with the specialist's own curation applied on top
+        (task COMPLIANCE-OVERRIDE-CHECKPOINT). curated distinguishes a control the crosswalk
+        derived on its own from one a specialist added, removed or refined.
+      properties:
+        framework: { type: string }
+        control_id: { type: string }
+        relation: { type: string, enum: [mitigates, supports] }
+        confidence: { type: string, enum: [high, conditional] }
+        condition: { type: string }
+        curated: { type: boolean }
+
+    ComplianceControlOverride:
+      type: object
+      description: |
+        One specialist's own curated correction to a finding's derived compliance controls, as
+        stored. relation and confidence are null for a remove row, set for add and refine.
+      properties:
+        id: { type: string }
+        framework: { type: string }
+        control: { type: string }
+        op: { type: string, enum: [add, remove, refine] }
+        relation: { type: string, enum: [mitigates, supports], nullable: true }
+        confidence: { type: string, enum: [high, conditional], nullable: true }
+        condition: { type: string }
+        created_by: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    ComplianceOverrideInput:
+      type: object
+      required: [framework, control, op]
+      description: |
+        add and refine require relation and confidence (and condition when confidence is
+        conditional); remove takes none of the three.
+      properties:
+        framework: { type: string }
+        control: { type: string }
+        op: { type: string, enum: [add, remove, refine] }
+        relation: { type: string, enum: [mitigates, supports] }
+        confidence: { type: string, enum: [high, conditional] }
+        condition: { type: string }
+
+    FindingComplianceControls:
+      type: object
+      properties:
+        controls:
+          type: array
+          items: { $ref: "#/components/schemas/ComposedControl" }
+        overrides:
+          type: array
+          items: { $ref: "#/components/schemas/ComplianceControlOverride" }
+
+    ComplianceReviewFinding:
+      type: object
+      description: |
+        One finding's own live, composed compliance-controls view, as the release checkpoint
+        presents it to the DPO before releasing (task COMPLIANCE-OVERRIDE-CHECKPOINT section 4).
+      properties:
+        finding_id: { type: string }
+        display_id: { type: string }
+        title: { type: string }
+        controls:
+          type: array
+          items: { $ref: "#/components/schemas/ComposedControl" }
 
     Retest:
       type: object

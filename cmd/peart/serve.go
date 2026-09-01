@@ -309,6 +309,7 @@ func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
 	httpapi.RegisterInstallationSettingsRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)
 	httpapi.RegisterEngagementImageRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)
 	httpapi.RegisterReportRoutes(apiRouter, deps.st, deps.reportQueue, deps.reportRoot)
+	httpapi.RegisterComplianceRoutes(apiRouter, deps.st)
 	httpapi.RegisterReportProfileRoutes(apiRouter, deps.st)
 	httpapi.RegisterLibraryRoutes(apiRouter, deps.st)
 	httpapi.RegisterAttackChainRoutes(apiRouter, deps.st)

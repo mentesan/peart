@@ -3040,6 +3040,122 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-text);
 }
 
+/* The compliance-controls section of the Mappings card (task COMPLIANCE-OVERRIDE-CHECKPOINT): a
+   divider below the technical mapping chips, then one row per composed control. */
+.peart-compliance-section {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.peart-compliance-section-title {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.peart-compliance-control-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.peart-compliance-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.78rem;
+}
+
+.peart-compliance-control-row:last-child {
+  border-bottom: none;
+}
+
+.peart-compliance-control-id {
+  font-family: var(--font-mono);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
+.peart-compliance-control-meta {
+  color: var(--color-text-muted);
+}
+
+/* The curated marker: this control was touched by a specialist, the same distinction severity's own
+   "adjusted" indicator draws next to an authored value -- never the only signal (the word itself is
+   on the badge), just reinforced with the accent colour a report cannot carry but an editor can. */
+.peart-compliance-curated-badge {
+  padding: 0.05rem 0.4rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-compliance-control-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* A minimal text button for a dense row: no border, no fill, just the brand colour and an underline
+   on hover -- there is no room in a compliance-control row for a bordered .peart-button, and this is
+   the "Refine"/"Remove"/"Undo"/"Add"/"Save"/"Cancel" action a row or the form beneath it needs. */
+.peart-link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-brand-text);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.peart-link-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.peart-compliance-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The release checkpoint's own review list (task COMPLIANCE-OVERRIDE-CHECKPOINT section 4), inside
+   the release dialog: one block per finding, its own mapping chips reused verbatim from the rail's
+   own .peart-finding-mapping-chip -- the same visual language for "these are this finding's own
+   compliance controls" whether read in the editor or reviewed here before release. */
+.peart-compliance-review {
+  margin: var(--space-3) 0;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.peart-compliance-review-finding {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) 0;
+}
+
+.peart-compliance-review-finding-title {
+  font-size: 0.85rem;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text);
+}
+
 /* Attach and hide share one line under the paste zone: pasting is the primary gesture, and these two
    were each taking a row of their own on a panel that has none to spare. */
 .peart-finding-evidence-actions {

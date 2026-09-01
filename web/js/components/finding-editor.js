@@ -125,6 +125,10 @@ export class PeartFindingEditor extends BaseElement {
     _evidenceItems: { state: true },
     _references: { state: true },
     _activeTabs: { state: true },
+    _complianceControls: { state: true },
+    _complianceOverrides: { state: true },
+    _complianceForm: { state: true },
+    _complianceError: { state: true },
   };
 
   constructor() {
@@ -228,6 +232,18 @@ export class PeartFindingEditor extends BaseElement {
     this._evidencePasteUploading = false;
     this._evidencePasteError = "";
     this._currentUserId = "";
+    // The compliance-controls section of the Mappings card (task COMPLIANCE-OVERRIDE-CHECKPOINT):
+    // _complianceControls is the finding's own final, composed view; _complianceOverrides is the raw
+    // curated rows behind it (each with its own id, for the undo/refine affordances). Both come from
+    // the same GET, refreshed after every write, the same "server response is the new truth" shape
+    // _links/_evidenceItems already follow for their own cards.
+    /** @type {import("../api.js").ComposedControl[]} */
+    this._complianceControls = [];
+    /** @type {import("../api.js").ComplianceControlOverride[]} */
+    this._complianceOverrides = [];
+    /** @type {{control: string, relation: string, confidence: string, condition: string}} */
+    this._complianceForm = { control: "", relation: "mitigates", confidence: "high", condition: "" };
+    this._complianceError = "";
   }
 
   async connectedCallback() {
@@ -422,6 +438,7 @@ export class PeartFindingEditor extends BaseElement {
     if (this._finding.origin_test_case_id) {
       await this._resolveOriginTestCase(this._finding.engagement_id, this._finding.origin_test_case_id);
     }
+    await this._loadComplianceControls();
     if (this.autoEdit && !this._autoEditDone) {
       this._autoEditDone = true;
       await this._startEditing();
@@ -444,7 +461,95 @@ export class PeartFindingEditor extends BaseElement {
     await Promise.all([
       ...this._links.slice(1).map((link) => this._loadReference(link)),
       ...this._links.map((link) => this._loadTechniqueMappings(link)),
+      // A linked technique's own CWEs feed DeriveNISTControls (task COMPLIANCE-OVERRIDE-CHECKPOINT):
+      // linking or unlinking a technique can change what the crosswalk derives, so the composed view
+      // is re-read here too, the same live-refresh treatment the mappings chips already get above.
+      this._loadComplianceControls(),
     ]);
+  }
+
+  /** GET .../compliance-controls, for the Mappings card's own compliance section. Silent on
+   * failure: a finding with no compliance data yet is not an error, and this runs on every load and
+   * every link change, so a transient failure here should not block the rest of the editor. */
+  async _loadComplianceControls() {
+    if (!this.findingId) return;
+    try {
+      const result = await api.getFindingComplianceControls(this.findingId);
+      this._complianceControls = result.controls ?? [];
+      this._complianceOverrides = result.overrides ?? [];
+    } catch {
+      this._complianceControls = [];
+      this._complianceOverrides = [];
+    }
+  }
+
+  /** @param {string} field @param {string} value */
+  _onComplianceField(field, value) {
+    this._complianceForm = { ...this._complianceForm, [field]: value };
+  }
+
+  _onComplianceCancel() {
+    this._complianceForm = { control: "", relation: "mitigates", confidence: "high", condition: "" };
+    this._complianceError = "";
+  }
+
+  /** @param {{control_id: string, relation: string, confidence: string, condition: string}} control */
+  _onComplianceEdit(control) {
+    this._complianceForm = {
+      control: control.control_id, relation: control.relation,
+      confidence: control.confidence, condition: control.condition,
+    };
+    this._complianceError = "";
+  }
+
+  /** Saves the compliance form: op is inferred, never chosen by the specialist directly -- refine
+   * when the control id already appears in the composed view (whether curated already or still
+   * purely derived), add otherwise. ComposeControls (internal/compliance/override.go) treats both
+   * identically; the distinction only matters for the audit trail migrations/0022 keeps. */
+  async _onComplianceSubmit() {
+    if (!this.findingId || !this._complianceForm.control) return;
+    const alreadyComposed = this._complianceControls.some((c) => c.control_id === this._complianceForm.control);
+    const op = alreadyComposed ? "refine" : "add";
+    this._complianceError = "";
+    try {
+      const result = await api.upsertComplianceOverride(this.findingId, {
+        framework: "NIST-800-53", control: this._complianceForm.control, op,
+        relation: this._complianceForm.relation, confidence: this._complianceForm.confidence,
+        condition: this._complianceForm.confidence === "conditional" ? this._complianceForm.condition : "",
+      });
+      this._complianceControls = result.controls ?? [];
+      this._complianceOverrides = result.overrides ?? [];
+      this._onComplianceCancel();
+    } catch (err) {
+      this._complianceError = api.apiErrorMessage(err, this.t("compliance.formError"));
+    }
+  }
+
+  /** @param {string} controlId */
+  async _onRemoveDerivedComplianceControl(controlId) {
+    if (!this.findingId) return;
+    this._complianceError = "";
+    try {
+      const result = await api.upsertComplianceOverride(this.findingId, {
+        framework: "NIST-800-53", control: controlId, op: "remove",
+      });
+      this._complianceControls = result.controls ?? [];
+      this._complianceOverrides = result.overrides ?? [];
+    } catch (err) {
+      this._complianceError = api.apiErrorMessage(err, this.t("compliance.removeError"));
+    }
+  }
+
+  /** @param {string} overrideId */
+  async _onUndoComplianceOverride(overrideId) {
+    if (!this.findingId) return;
+    this._complianceError = "";
+    try {
+      await api.removeComplianceOverride(this.findingId, overrideId);
+      await this._loadComplianceControls();
+    } catch (err) {
+      this._complianceError = api.apiErrorMessage(err, this.t("compliance.removeError"));
+    }
   }
 
   /** One linked technique's own mappings, for the rail's mappings card. Live by construction: this
@@ -1374,7 +1479,25 @@ export class PeartFindingEditor extends BaseElement {
         <!-- task EDITOR-ADJUST-7: Evidência is active (the pentester pastes, attaches) while
              Mapeamentos is passive reference, so it now renders first, right after the disposition
              card -- reported directly. -->
-        ${renderMappingsCard({ mappings: this._allTechniqueMappings() })}
+        ${renderMappingsCard(
+          {
+            mappings: this._allTechniqueMappings(),
+            compliance: {
+              controls: this._complianceControls, overrides: this._complianceOverrides, form: this._complianceForm,
+            },
+          },
+          {
+            compliance: {
+              onField: (field, value) => this._onComplianceField(field, value),
+              onSubmit: () => this._onComplianceSubmit(),
+              onEdit: (control) => this._onComplianceEdit(control),
+              onCancel: () => this._onComplianceCancel(),
+              onRemoveDerived: (controlId) => this._onRemoveDerivedComplianceControl(controlId),
+              onUndoOverride: (overrideId) => this._onUndoComplianceOverride(overrideId),
+              error: this._complianceError,
+            },
+          },
+        )}
       </aside>
     `;
   }

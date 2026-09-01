@@ -783,6 +783,58 @@ export async function collectAllPages(pager) {
  */
 
 /**
+ * @typedef {Object} ComposedControl One compliance control in a finding's own final, curation-aware
+ *   view for one framework: derived plus whatever a specialist has curated on top (task
+ *   COMPLIANCE-OVERRIDE-CHECKPOINT). `curated` distinguishes a control the crosswalk derived on its
+ *   own from one a specialist added, removed or refined.
+ * @property {string} framework
+ * @property {string} control_id
+ * @property {("mitigates"|"supports")} relation
+ * @property {("high"|"conditional")} confidence
+ * @property {string} condition
+ * @property {boolean} curated
+ */
+
+/**
+ * @typedef {Object} ComplianceControlOverride One curated row exactly as stored. `relation`/
+ *   `confidence` are null for a remove row.
+ * @property {string} id
+ * @property {string} framework
+ * @property {string} control
+ * @property {("add"|"remove"|"refine")} op
+ * @property {("mitigates"|"supports")|null} relation
+ * @property {("high"|"conditional")|null} confidence
+ * @property {string} condition
+ * @property {string|null} created_by
+ * @property {string} created_at
+ */
+
+/**
+ * @typedef {Object} FindingComplianceControls
+ * @property {ComposedControl[]} controls
+ * @property {ComplianceControlOverride[]} overrides
+ */
+
+/**
+ * @typedef {Object} ComplianceOverrideInput
+ * @property {string} framework
+ * @property {string} control
+ * @property {("add"|"remove"|"refine")} op
+ * @property {("mitigates"|"supports")} [relation]
+ * @property {("high"|"conditional")} [confidence]
+ * @property {string} [condition]
+ */
+
+/**
+ * @typedef {Object} ComplianceReviewFinding One finding's own live, composed compliance-controls
+ *   view, as the release checkpoint presents it before releasing.
+ * @property {string} finding_id
+ * @property {string} display_id
+ * @property {string} title
+ * @property {ComposedControl[]} controls
+ */
+
+/**
  * @typedef {Object} Retest
  * @property {string} id
  * @property {string} finding_id
@@ -2006,6 +2058,29 @@ export function removeSeverityAdjustment(findingId) {
 /** @param {string} findingId @param {Mapping[]} mappings @returns {Promise<Mapping[]>} */
 export function replaceFindingMappings(findingId, mappings) {
   return request("PUT", `/findings/${seg(findingId)}/mappings`, { body: mappings });
+}
+
+/** @param {string} findingId @returns {Promise<FindingComplianceControls>} */
+export function getFindingComplianceControls(findingId) {
+  return request("GET", `/findings/${seg(findingId)}/compliance-controls`);
+}
+
+/**
+ * @param {string} findingId @param {ComplianceOverrideInput} input
+ * @returns {Promise<FindingComplianceControls>}
+ */
+export function upsertComplianceOverride(findingId, input) {
+  return request("PUT", `/findings/${seg(findingId)}/compliance-overrides`, { body: input });
+}
+
+/** @param {string} findingId @param {string} overrideId @returns {Promise<void>} */
+export function removeComplianceOverride(findingId, overrideId) {
+  return request("DELETE", `/findings/${seg(findingId)}/compliance-overrides/${seg(overrideId)}`);
+}
+
+/** @param {string} reportId @returns {Promise<ComplianceReviewFinding[]>} */
+export function getComplianceReview(reportId) {
+  return request("GET", `/reports/${seg(reportId)}/compliance-review`);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -421,3 +421,65 @@ func (s *Store) ListGeneratedReportComplianceControls(
 	}
 	return out, nil
 }
+
+// ComplianceReviewFinding is one finding's own live, composed compliance-controls view, as the
+// release checkpoint (task COMPLIANCE-OVERRIDE-CHECKPOINT section 4) presents it to the DPO before
+// releasing: DisplayID and Title so the review list is readable without a second lookup per finding,
+// Controls exactly what ComposedNISTControls itself would return.
+type ComplianceReviewFinding struct {
+	FindingID, DisplayID, Title string
+	Controls                    []compliance.ComposedControl
+}
+
+// ComplianceReviewForRelease returns reportID's own manifest, one entry per finding, each with its
+// current composed NIST controls -- always live, since this runs strictly before release: the
+// review step this backs is what a DPO reads before deciding to release, not after, so there is no
+// frozen table to read from yet (that only exists once ReleaseGeneratedReport itself has run).
+// Scoped to engagementID with the same belonging check every report read in this package applies.
+func (s *Store) ComplianceReviewForRelease(
+	ctx context.Context, engagementID, reportID string,
+) ([]ComplianceReviewFinding, error) {
+	if err := requireReportInEngagement(ctx, s.db, engagementID, reportID); err != nil {
+		return nil, fmt.Errorf("store: compliance review of report %s: %w", reportID, err)
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT f.id, f.display_id, f.title
+		FROM generated_report_revision grr
+		JOIN finding_revision fr ON fr.id = grr.revision_id
+		JOIN finding f ON f.id = fr.finding_id
+		WHERE grr.report_id = ?
+		ORDER BY f.display_id`, reportID)
+	if err != nil {
+		return nil, fmt.Errorf("store: compliance review of report %s: %w", reportID, err)
+	}
+	var findings []ComplianceReviewFinding
+	for rows.Next() {
+		var rf ComplianceReviewFinding
+		if err := rows.Scan(&rf.FindingID, &rf.DisplayID, &rf.Title); err != nil {
+			return nil, errors.Join(
+				fmt.Errorf("store: compliance review of report %s: scan finding: %w", reportID, err), rows.Close())
+		}
+		findings = append(findings, rf)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, fmt.Errorf("store: compliance review of report %s: %w", reportID, err)
+	}
+	if len(findings) == 0 {
+		return nil, nil
+	}
+
+	crosswalk, err := compliance.LoadNISTCrosswalk()
+	if err != nil {
+		return nil, fmt.Errorf("store: compliance review of report %s: %w", reportID, err)
+	}
+	for i := range findings {
+		controls, err := composeNISTControls(ctx, s.db, s, crosswalk, findings[i].FindingID)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"store: compliance review of report %s: finding %s: %w", reportID, findings[i].FindingID, err)
+		}
+		findings[i].Controls = controls
+	}
+	return findings, nil
+}

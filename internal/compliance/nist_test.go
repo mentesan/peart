@@ -30,13 +30,14 @@ func TestLoadNISTCrosswalk(t *testing.T) {
 	}
 }
 
-// cwePattern and controlPattern are the two id shapes every link must satisfy: a CWE id is always
-// "CWE-<digits>" (internal/techniques' own Mapping.ID convention, confirmed against every technique
-// catalogue file); a NIST 800-53 rev5 control id is two uppercase letters, a dash, digits, and an
-// optional parenthesised enhancement number (AC-3, SI-10(6), IA-2(8)).
+// cwePattern is the CWE id shape every link's own CWE must satisfy: "CWE-<digits>" (internal/
+// techniques' own Mapping.ID convention, confirmed against every technique catalogue file).
+// controlPattern is NISTControlIDPattern (nist.go): kept as its own name here rather than referenced
+// inline everywhere below, purely so every other var/func in this file reads the same "pattern" name
+// it always has.
 var (
 	cwePattern     = regexp.MustCompile(`^CWE-\d+$`)
-	controlPattern = regexp.MustCompile(`^[A-Z]{2}-\d+(\(\d+\))?$`)
+	controlPattern = NISTControlIDPattern
 )
 
 // validRelations and validConfidences are the two closed sets a link's own Relation and Confidence

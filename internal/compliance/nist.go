@@ -10,6 +10,7 @@ package compliance
 
 import (
 	"fmt"
+	"regexp"
 
 	"github.com/mentesan/peart/catalogs"
 	"gopkg.in/yaml.v3"
@@ -26,6 +27,15 @@ const nistCrosswalkFile = "cwe-nist-800-53-rev5-1.0.yaml"
 // takes framework as an opaque label, never branches on its value, so a future ISO 27001 or LGPD
 // slice only ever needs its own constant here, never a change to how composition itself works.
 const FrameworkNIST80053 = "NIST-800-53"
+
+// NISTControlIDPattern is a well-formed NIST 800-53 rev5 control id's own shape: two uppercase
+// letters, a dash, digits, and an optional parenthesised enhancement number (AC-3, SI-10(6),
+// IA-2(8)). Exported for internal/httpapi's own override-body validation (task
+// COMPLIANCE-OVERRIDE-CHECKPOINT) to check a specialist-supplied control id against before it ever
+// reaches storage, the same "recusada na validação, não como um erro 500 opaco" reasoning
+// validateMappings already gives finding_mapping.taxonomy; nist_test.go's own crosswalk-integrity
+// check uses this identical pattern against every control the shipped crosswalk itself derives.
+var NISTControlIDPattern = regexp.MustCompile(`^[A-Z]{2}-\d+(\(\d+\))?$`)
 
 // NISTLink is one entry of NISTCrosswalk.Mappings: one CWE related to one or more NIST 800-53
 // controls, exactly the per-link schema the crosswalk file's own header documents (the DPO's own

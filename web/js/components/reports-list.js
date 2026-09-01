@@ -65,6 +65,8 @@ export class PeartReportsList extends BaseElement {
     _releaseNotes: { state: true },
     _releaseBusy: { state: true },
     _releaseError: { state: true },
+    _releaseReviewStatus: { state: true },
+    _releaseReview: { state: true },
     _actionError: { state: true },
   };
 
@@ -93,6 +95,15 @@ export class PeartReportsList extends BaseElement {
     this._releaseNotes = "";
     this._releaseBusy = false;
     this._releaseError = "";
+    // The release checkpoint's own review (task COMPLIANCE-OVERRIDE-CHECKPOINT section 4): every
+    // finding in the report's own manifest, with its current, live composed compliance controls, for
+    // the DPO to read before releasing -- a review point inside the normal release dialog, not a
+    // second, release-only editor. A review that fails to load does not block release itself
+    // (_releaseReviewStatus stays "error", shown as a quiet notice): the checkpoint is a read, never a
+    // gate release depends on.
+    this._releaseReviewStatus = "loading";
+    /** @type {import("../api.js").ComplianceReviewFinding[]} */
+    this._releaseReview = [];
     this._actionError = "";
     /** @type {ReturnType<typeof setInterval> | null} */
     this._pollTimer = null;
@@ -265,10 +276,23 @@ export class PeartReportsList extends BaseElement {
     this._releaseError = "";
     this._releaseNotes = "";
     this._releaseReportId = reportId;
+    this._releaseReviewStatus = "loading";
+    this._releaseReview = [];
     await this.updateComplete;
     /** @type {HTMLDialogElement | null} */
     const dialog = this.querySelector(".peart-report-release-dialog");
     dialog?.showModal();
+    await this._loadReleaseReview(reportId);
+  }
+
+  /** @param {string} reportId */
+  async _loadReleaseReview(reportId) {
+    try {
+      this._releaseReview = await api.getComplianceReview(reportId);
+      this._releaseReviewStatus = "ready";
+    } catch {
+      this._releaseReviewStatus = "error";
+    }
   }
 
   _closeReleaseDialog() {
@@ -621,6 +645,53 @@ export class PeartReportsList extends BaseElement {
     return "";
   }
 
+  /** The release checkpoint's own review list (task COMPLIANCE-OVERRIDE-CHECKPOINT section 4): every
+   * finding in this report's manifest with its current, live composed compliance controls -- a
+   * review the DPO reads before deciding to release, not a form: nothing here is editable, curation
+   * itself still happens only in the normal finding editor (finding-rail.js's own compliance
+   * section). A finding with no compliance controls at all is listed with none shown, not hidden --
+   * "nothing derived or curated" is itself something to have reviewed. */
+  _renderComplianceReview() {
+    if (this._releaseReviewStatus === "loading") {
+      return html`<p class="peart-card-empty">${this.t("compliance.reviewLoading")}</p>`;
+    }
+    if (this._releaseReviewStatus === "error") {
+      return html`<p class="peart-card-empty">${this.t("compliance.reviewError")}</p>`;
+    }
+    return html`
+      <div class="peart-compliance-review">
+        <h4 class="peart-compliance-section-title">${this.t("compliance.reviewTitle")}</h4>
+        ${this._releaseReview.length === 0
+          ? html`<p class="peart-card-empty">${this.t("compliance.reviewEmpty")}</p>`
+          : this._releaseReview.map(
+              (f) => html`
+                <div class="peart-compliance-review-finding">
+                  <span class="peart-compliance-review-finding-title">${f.display_id} — ${f.title}</span>
+                  ${f.controls.length === 0
+                    ? html`<span class="peart-compliance-control-meta">${this.t("compliance.noControls")}</span>`
+                    : html`
+                        <div class="peart-finding-mapping-chips">
+                          ${f.controls.map(
+                            (c) => html`
+                              <span class="peart-finding-mapping-chip">
+                                <b>${c.control_id}</b>
+                                ${c.curated
+                                  ? html`<span class="peart-compliance-curated-badge" title=${this.t("compliance.curatedHint")}
+                                      >${this.t("compliance.curatedBadge")}</span
+                                    >`
+                                  : ""}
+                              </span>
+                            `,
+                          )}
+                        </div>
+                      `}
+                </div>
+              `,
+            )}
+      </div>
+    `;
+  }
+
   // Reuses finding-publish.js's own CSS classes verbatim (web/components.css): nothing about
   // .peart-finding-publish-dialog and its companions is finding-specific, and releaseReport's own
   // JSDoc already draws the parallel to finding publication (ADR 0006). peart-report-release-dialog
@@ -633,6 +704,7 @@ export class PeartReportsList extends BaseElement {
       >
         <h3>${this.t("reportGenerate.releaseButton")}</h3>
         <p class="peart-finding-publish-warning">${this.t("reportGenerate.releaseWarning")}</p>
+        ${this._renderComplianceReview()}
         <div class="peart-field peart-field--wide">
           <label for="release-notes">${this.t("reportGenerate.releaseNotesLabel")}</label>
           <textarea
