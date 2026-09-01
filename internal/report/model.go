@@ -299,14 +299,17 @@ type ResolvedFinding struct {
 	// at a time, no manual reference required.
 	Images []FindingImage
 
-	// NISTControls is this finding's own derived NIST 800-53 controls (task COMPLIANCE-NIST-SLICE):
-	// loader.go's own findingCWEs (every CWE the finding's linked techniques carry) run through
-	// compliance.DeriveNISTControls against the crosswalk. Computed fresh by LoadInput every time a
-	// report is generated, never stored on the finding itself and never part of Snapshot -- "nada é
-	// gravado no achado; é computado," the slice's own principle. This first slice has no override:
-	// what the crosswalk and the finding's own current technique links say is what the report says,
-	// full stop.
-	NISTControls []compliance.ResolvedNISTControl
+	// NISTControls is this finding's own final, curation-aware NIST 800-53 controls (task
+	// COMPLIANCE-NIST-SLICE, extended by COMPLIANCE-OVERRIDE-CHECKPOINT): store.FindingCWEs (every
+	// CWE the finding's linked techniques carry) run through compliance.DeriveNISTControls against
+	// the crosswalk, then composed with whatever the specialist has curated
+	// (store.ComposedNISTControls, compliance.ComposeControls). Computed fresh by LoadInput every
+	// time a report is generated, never stored on the finding itself and never part of Snapshot --
+	// "nada é gravado no achado; é computado." The derived half stays live (a catalogue or relinked-
+	// technique change is reflected the next time a report is generated for a still-draft finding);
+	// the curated half stays exactly what the specialist last set, until a release freezes the
+	// composed result into generated_report_compliance_control.
+	NISTControls []compliance.ComposedControl
 }
 
 // SeverityCount is one line of the findings summary's severity breakdown: Label is already resolved
@@ -745,16 +748,26 @@ func buildNISTProvenance(nistRevision, crosswalkVersion string, labels Labels) s
 // to call unconditional -- so each renders its own softer sentence, naming the one condition under
 // which the crosswalk says the link holds; two conditional controls get two sentences, since their
 // conditions are not generally the same text and collapsing them would blur which condition belongs
-// to which control. Returns "" when controls is empty, the honest-blank case DeriveNISTControls
-// itself already produces for a finding whose CWEs the crosswalk has nothing for.
-func buildNISTControlsText(controls []compliance.ResolvedNISTControl, labels Labels) string {
+// to which control. Returns "" when controls is empty, the honest-blank case ComposeControls itself
+// already produces for a finding whose CWEs the crosswalk has nothing for and that has no curated
+// addition either.
+//
+// A trailing NISTControlsCurated sentence is appended whenever at least one control carries
+// Curated (task COMPLIANCE-OVERRIDE-CHECKPOINT section 3's "deve ser visível que houve curadoria"):
+// one note for the whole set, not per control, since the report's job is to disclose that a human
+// reviewed the mapping, not to relitigate which control that touched.
+func buildNISTControlsText(controls []compliance.ComposedControl, labels Labels) string {
 	if len(controls) == 0 {
 		return ""
 	}
 
 	var affirmed []string
 	var conditionalSentences []string
+	curated := false
 	for _, c := range controls {
+		if c.Curated {
+			curated = true
+		}
 		if c.Confidence == "high" {
 			affirmed = append(affirmed, c.ControlID)
 			continue
@@ -768,6 +781,9 @@ func buildNISTControlsText(controls []compliance.ResolvedNISTControl, labels Lab
 		sentences = append(sentences, fmt.Sprintf(labels.NISTControlsAffirmed, strings.Join(affirmed, ", ")))
 	}
 	sentences = append(sentences, conditionalSentences...)
+	if curated {
+		sentences = append(sentences, labels.NISTControlsCurated)
+	}
 	return strings.Join(sentences, " ")
 }
 

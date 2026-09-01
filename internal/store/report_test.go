@@ -750,3 +750,183 @@ func TestOnlyReleaseWritesRemediationDueOn(t *testing.T) {
 		}
 	}
 }
+
+// TestReleaseGeneratedReportFreezesComplianceControls is task COMPLIANCE-OVERRIDE-CHECKPOINT's own
+// required proof of the release checkpoint's own freeze: a finding's own composed NIST controls at
+// release time are written into generated_report_compliance_control, carrying the crosswalk's own
+// provenance and the curated marker.
+func TestReleaseGeneratedReportFreezesComplianceControls(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	if _, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "SC-8", Op: "add", Relation: "mitigates", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride: %v", err)
+	}
+
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	frozen, err := s.ListGeneratedReportComplianceControls(ctx, r.ID)
+	if err != nil {
+		t.Fatalf("ListGeneratedReportComplianceControls: %v", err)
+	}
+	if len(frozen) != 1 {
+		t.Fatalf("frozen = %+v, want exactly one row", frozen)
+	}
+	row := frozen[0]
+	if row.FindingID != f.ID || row.Framework != "NIST-800-53" || row.Control != "SC-8" {
+		t.Errorf("frozen row = %+v, want finding %s, framework NIST-800-53, control SC-8", row, f.ID)
+	}
+	if !row.Curated {
+		t.Error("frozen row Curated = false, want true: this control only exists because of the override")
+	}
+	if row.CrosswalkVersion == "" || row.NISTRevision == "" {
+		t.Errorf("frozen row provenance = %q/%q, want both set", row.CrosswalkVersion, row.NISTRevision)
+	}
+}
+
+// TestReleasedReportComplianceControlsStayFrozenAfterOverrideChanges is task
+// COMPLIANCE-OVERRIDE-CHECKPOINT's own central behavioral test: a curation change made after a report
+// has already been released must not alter what that release already froze, even though the very same
+// finding's own live, composed view (ComposedNISTControls) reflects the change immediately -- "o
+// derivado fica vivo, a sobreposição curada congela" applied across a release boundary, not just
+// across a catalogue edit.
+func TestReleasedReportComplianceControlsStayFrozenAfterOverrideChanges(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	firstOverride, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "SC-8", Op: "add", Relation: "mitigates", Confidence: "high",
+	}, nil)
+	if err != nil {
+		t.Fatalf("UpsertComplianceControlOverride (SC-8): %v", err)
+	}
+
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	// Curation changes after the release: SC-8's own override is removed entirely (reverting to
+	// whatever DeriveNISTControls says on its own -- nothing, for this finding, since it has no
+	// linked techniques) and a different control is curated in instead.
+	if err := s.RemoveComplianceControlOverride(ctx, e.ID, f.ID, firstOverride.ID); err != nil {
+		t.Fatalf("RemoveComplianceControlOverride: %v", err)
+	}
+	if _, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "IA-2(8)", Op: "add", Relation: "supports", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride (IA-2(8)): %v", err)
+	}
+
+	live, err := s.ComposedNISTControls(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("ComposedNISTControls: %v", err)
+	}
+	if len(live) != 1 || live[0].ControlID != "IA-2(8)" {
+		t.Fatalf("ComposedNISTControls (live, after the curation change) = %+v, want exactly IA-2(8)", live)
+	}
+
+	frozen, err := s.ListGeneratedReportComplianceControls(ctx, r.ID)
+	if err != nil {
+		t.Fatalf("ListGeneratedReportComplianceControls: %v", err)
+	}
+	if len(frozen) != 1 || frozen[0].Control != "SC-8" {
+		t.Fatalf(
+			"ListGeneratedReportComplianceControls (frozen, after the curation change) = %+v, "+
+				"want the original SC-8 row unchanged", frozen)
+	}
+}
+
+// TestReleaseGeneratedReportDoesNotRefreezeOnRerelease is freezeComplianceControlsAtRelease's own
+// idempotency guard, proven directly: withdrawing and releasing the same report a second time, after
+// its compliance curation has changed, must not touch the rows the first release already froze --
+// the same "only the first time" shape fixRemediationDueOnForFirstRelease already gives
+// remediation_due_on.
+func TestReleaseGeneratedReportDoesNotRefreezeOnRerelease(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	if _, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "SC-8", Op: "add", Relation: "mitigates", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride: %v", err)
+	}
+
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-1"
+	insertRawUser(t, s, releaser)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport (first): %v", err)
+	}
+	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID); err != nil {
+		t.Fatalf("WithdrawGeneratedReport: %v", err)
+	}
+
+	if _, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "IA-2(8)", Op: "add", Relation: "supports", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride (IA-2(8)): %v", err)
+	}
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport (second): %v", err)
+	}
+
+	frozen, err := s.ListGeneratedReportComplianceControls(ctx, r.ID)
+	if err != nil {
+		t.Fatalf("ListGeneratedReportComplianceControls: %v", err)
+	}
+	if len(frozen) != 1 || frozen[0].Control != "SC-8" {
+		t.Fatalf("frozen after re-release = %+v, want only the original SC-8 row, never re-computed", frozen)
+	}
+}

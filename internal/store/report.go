@@ -417,6 +417,14 @@ var ErrReportFormatNotReleasable = errors.New("store: report format is not relea
 // column existed): computing a date from nothing would invent a number nobody chose, and the finding
 // stays reachable to fix later, the same "known, accepted gap" CLAUDE.md already asks
 // FindingInput.CVSSVector and .CVSSScore's own doc comment to name rather than paper over.
+//
+// Also the sole writer of generated_report_compliance_control (task COMPLIANCE-OVERRIDE-CHECKPOINT,
+// freezeComplianceControlsAtRelease below): every finding in this release's own manifest gets its
+// current, composed NIST 800-53 view (derived plus whatever the specialist has curated) written down
+// as of this exact release, with its own crosswalk provenance -- "o checkpoint de liberação apresenta
+// os mapeamentos finais... e os congela." Idempotent per report for the same reason
+// remediation_due_on's own fix is: a re-release after a withdrawal does not recompute or overwrite
+// what an earlier release of the same report already froze.
 func (s *Store) ReleaseGeneratedReport(
 	ctx context.Context, engagementID, reportID string, releasedBy *string, releaseNotes string,
 ) (GeneratedReport, error) {
@@ -442,6 +450,9 @@ func (s *Store) ReleaseGeneratedReport(
 		}
 
 		if err := fixRemediationDueOnForFirstRelease(ctx, tx, reportID, now); err != nil {
+			return err
+		}
+		if err := freezeComplianceControlsAtRelease(ctx, tx, s, reportID); err != nil {
 			return err
 		}
 

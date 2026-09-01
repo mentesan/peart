@@ -186,12 +186,12 @@ func TestDeriveNISTControls(t *testing.T) {
 	tests := []struct {
 		name string
 		cwes []string
-		want []ResolvedNISTControl
+		want []DerivedControl
 	}{
 		{
 			name: "a single CWE mapped to multiple controls derives both",
 			cwes: []string{"CWE-22"},
-			want: []ResolvedNISTControl{
+			want: []DerivedControl{
 				{ControlID: "AC-3", Relation: "mitigates", Confidence: "high", Justification: "path"},
 				{ControlID: "SI-10", Relation: "mitigates", Confidence: "high", Justification: "path"},
 			},
@@ -199,14 +199,14 @@ func TestDeriveNISTControls(t *testing.T) {
 		{
 			name: "two CWEs mapping to the same control union without duplicating it",
 			cwes: []string{"CWE-89", "CWE-79"},
-			want: []ResolvedNISTControl{
+			want: []DerivedControl{
 				{ControlID: "SI-10(6)", Relation: "mitigates", Confidence: "high", Justification: "sqli"},
 			},
 		},
 		{
 			name: "a repeated CWE in the input still derives its controls once",
 			cwes: []string{"CWE-89", "CWE-89"},
-			want: []ResolvedNISTControl{
+			want: []DerivedControl{
 				{ControlID: "SI-10(6)", Relation: "mitigates", Confidence: "high", Justification: "sqli"},
 			},
 		},
@@ -223,7 +223,7 @@ func TestDeriveNISTControls(t *testing.T) {
 		{
 			name: "a conditional link is preserved with its own condition",
 			cwes: []string{"CWE-327"},
-			want: []ResolvedNISTControl{
+			want: []DerivedControl{
 				{
 					ControlID: "SC-13", Relation: "mitigates", Confidence: "conditional",
 					Condition: "when encryption serves a security purpose", Justification: "weak crypto",
@@ -233,7 +233,7 @@ func TestDeriveNISTControls(t *testing.T) {
 		{
 			name: "a supports/conditional link is preserved as such, never upgraded",
 			cwes: []string{"CWE-345"},
-			want: []ResolvedNISTControl{
+			want: []DerivedControl{
 				{
 					ControlID: "SI-7", Relation: "supports", Confidence: "conditional",
 					Condition: "when authenticity protects stored data", Justification: "data authenticity",
@@ -243,7 +243,7 @@ func TestDeriveNISTControls(t *testing.T) {
 		{
 			name: "a finding with two techniques' worth of CWEs unions across all of them",
 			cwes: []string{"CWE-89", "CWE-22", "CWE-345"},
-			want: []ResolvedNISTControl{
+			want: []DerivedControl{
 				{ControlID: "AC-3", Relation: "mitigates", Confidence: "high", Justification: "path"},
 				{ControlID: "SI-10", Relation: "mitigates", Confidence: "high", Justification: "path"},
 				{ControlID: "SI-10(6)", Relation: "mitigates", Confidence: "high", Justification: "sqli"},
@@ -276,13 +276,13 @@ func TestDeriveNISTControlsStrongestLinkWins(t *testing.T) {
 		},
 	}
 	got := DeriveNISTControls(cw, []string{"CWE-1", "CWE-2"})
-	want := []ResolvedNISTControl{
+	want := []DerivedControl{
 		{ControlID: "AC-3", Relation: "mitigates", Confidence: "high", Justification: "strong"},
 	}
 	assertControlsEqual(t, got, want)
 }
 
-func assertControlsEqual(t *testing.T, got, want []ResolvedNISTControl) {
+func assertControlsEqual(t *testing.T, got, want []DerivedControl) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("DeriveNISTControls returned %d controls, want %d\ngot:  %+v\nwant: %+v", len(got), len(want), got, want)

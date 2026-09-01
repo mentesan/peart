@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mentesan/peart/internal/compliance"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -468,5 +469,114 @@ func TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques(t *testing.T) {
 		if !got[id] {
 			t.Errorf("NISTControls missing %s, got %v", id, got)
 		}
+	}
+}
+
+// TestLoadInputComposesCuratedOverridesIntoNISTControls is task COMPLIANCE-OVERRIDE-CHECKPOINT's own
+// end-to-end proof that a specialist's curation actually reaches the report, not just the database:
+// starting from the exact same two-technique fixture
+// TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques derives {SC-8, SI-10(5)} from, removing
+// SC-8 and adding IA-2(8) must produce a composed set of exactly {SI-10(5), IA-2(8)}, with IA-2(8)
+// marked Curated and SI-10(5) not -- "um controle derivado que o especialista removeu permanece
+// removido," and an override on a control the crosswalk did not derive still appears.
+func TestLoadInputComposesCuratedOverridesIntoNISTControls(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+	if _, err := store.ImportBundledTechniques(ctx, st); err != nil {
+		t.Fatalf("ImportBundledTechniques: %v", err)
+	}
+	if _, err := store.ImportBundledMethodologies(ctx, st); err != nil {
+		t.Fatalf("ImportBundledMethodologies: %v", err)
+	}
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a, err := st.CreateAsset(ctx, e.ID, store.AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+
+	m, err := st.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	step1, tech1, ok := findMethodologyTechnique(m, "TECH-CONF-001")
+	if !ok {
+		t.Fatal("TECH-CONF-001 not found in the bundled methodology")
+	}
+	step2, tech2, ok := findMethodologyTechnique(m, "TECH-CONF-002")
+	if !ok {
+		t.Fatal("TECH-CONF-002 not found in the bundled methodology")
+	}
+
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "Weak transport and origin controls", Severity: domain.SeverityMedium,
+		ExecutiveSummary:     "Transport and origin controls are insufficiently enforced.",
+		TechnicalDescription: "Cookies lack the Secure attribute and origin validation is missing.",
+		Recommendation:       "Enforce Secure cookies and validate request origin.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	if _, err := st.LinkTechnique(ctx, f.ID, tech1, step1); err != nil {
+		t.Fatalf("LinkTechnique (TECH-CONF-001): %v", err)
+	}
+	if _, err := st.LinkTechnique(ctx, f.ID, tech2, step2); err != nil {
+		t.Fatalf("LinkTechnique (TECH-CONF-002): %v", err)
+	}
+
+	if _, err := st.UpsertComplianceControlOverride(ctx, e.ID, f.ID, store.ComplianceControlOverrideInput{
+		Framework: compliance.FrameworkNIST80053, Control: "SC-8", Op: compliance.OpRemove,
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride (remove SC-8): %v", err)
+	}
+	if _, err := st.UpsertComplianceControlOverride(ctx, e.ID, f.ID, store.ComplianceControlOverrideInput{
+		Framework: compliance.FrameworkNIST80053, Control: "IA-2(8)", Op: compliance.OpAdd,
+		Relation: "mitigates", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride (add IA-2(8)): %v", err)
+	}
+
+	if _, err := st.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatalf("LoadInput: %v", err)
+	}
+	if len(in.Findings) != 1 {
+		t.Fatalf("Findings = %d, want 1", len(in.Findings))
+	}
+
+	byID := make(map[string]compliance.ComposedControl)
+	for _, ctl := range in.Findings[0].NISTControls {
+		byID[ctl.ControlID] = ctl
+	}
+	if _, ok := byID["SC-8"]; ok {
+		t.Errorf("NISTControls still contains SC-8, want it removed by the curated override: %v", byID)
+	}
+	si10, ok := byID["SI-10(5)"]
+	if !ok {
+		t.Fatalf("NISTControls missing SI-10(5) (untouched derived control): %v", byID)
+	}
+	if si10.Curated {
+		t.Error("SI-10(5) is marked Curated, want it uncurated -- it was never overridden")
+	}
+	ia2, ok := byID["IA-2(8)"]
+	if !ok {
+		t.Fatalf("NISTControls missing IA-2(8) (added by override, not derived): %v", byID)
+	}
+	if !ia2.Curated {
+		t.Error("IA-2(8) is not marked Curated, want it curated -- it exists only because of the override")
 	}
 }

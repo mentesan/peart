@@ -19,6 +19,14 @@ import (
 // catalogs/crosswalks/ -- the only crosswalk this slice ships.
 const nistCrosswalkFile = "cwe-nist-800-53-rev5-1.0.yaml"
 
+// FrameworkNIST80053 is the framework identifier this codebase writes, everywhere a compliance
+// control needs to be tagged by which framework it belongs to: Override.Framework,
+// ComposedControl.Framework, and compliance_control_override.framework (task
+// COMPLIANCE-OVERRIDE-CHECKPOINT). A plain string, not an enum -- override.go's own ComposeControls
+// takes framework as an opaque label, never branches on its value, so a future ISO 27001 or LGPD
+// slice only ever needs its own constant here, never a change to how composition itself works.
+const FrameworkNIST80053 = "NIST-800-53"
+
 // NISTLink is one entry of NISTCrosswalk.Mappings: one CWE related to one or more NIST 800-53
 // controls, exactly the per-link schema the crosswalk file's own header documents (the DPO's own
 // proposal). Relation is "mitigates" or "supports"; Confidence is "high" or "conditional"; Condition

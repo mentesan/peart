@@ -84,7 +84,13 @@ type Labels struct {
 	// (NISTControlsConditional, %[1]s the control id, %[2]s the condition) -- never stated with the
 	// same firmness as an affirmed one, whatever its relation. NISTProvenanceFormat cites the
 	// crosswalk itself, %[1]s the NIST revision and %[2]s the crosswalk's own version.
-	NISTControlsAffirmed, NISTControlsConditional, NISTProvenanceFormat string
+	//
+	// NISTControlsCurated is buildNISTControlsText's own trailing note (task
+	// COMPLIANCE-OVERRIDE-CHECKPOINT section 3), appended whenever at least one of the finding's own
+	// composed controls carries compliance.ComposedControl.Curated -- the report's own half of "must
+	// be visible that curation happened," the editor's own half being finding-rail.js's curated
+	// marker. No placeholder: it names that a specialist reviewed the set, not which control.
+	NISTControlsAffirmed, NISTControlsConditional, NISTProvenanceFormat, NISTControlsCurated string
 
 	Class map[domain.FindingClass]string
 	// ClassAbbr is the findings-matrix table's own Class column caption -- OBS/Vuln/BUG, reported
@@ -174,6 +180,7 @@ var enLabels = Labels{
 	NISTControlsAffirmed:    "Related NIST 800-53 controls: %s.",
 	NISTControlsConditional: "Conditionally related to %[1]s (%[2]s).",
 	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, PEART crosswalk v%[2]s",
+	NISTControlsCurated:     "This mapping was reviewed and curated by a specialist.",
 
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerability",
@@ -253,6 +260,7 @@ var ptBRLabels = Labels{
 	NISTControlsAffirmed:    "Controles NIST 800-53 relacionados: %s.",
 	NISTControlsConditional: "Relacionado condicionalmente a %[1]s (%[2]s).",
 	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, crosswalk PEART v%[2]s",
+	NISTControlsCurated:     "Este mapeamento foi revisado e curado por um especialista.",
 
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerabilidade",

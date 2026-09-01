@@ -815,12 +815,12 @@ func TestBuildFindingsSummaryEmptyWhenNoFindings(t *testing.T) {
 // instead of a generic hedge -- "relacionar, não certificar" applied to the wording itself, not just
 // the data.
 func TestBuildNISTControlsTextAffirmsHighConfidenceAndSoftensConditional(t *testing.T) {
-	controls := []compliance.ResolvedNISTControl{
-		{ControlID: "IA-2(8)", Relation: "mitigates", Confidence: "high", Justification: "anti-replay"},
-		{ControlID: "SI-10(6)", Relation: "mitigates", Confidence: "high", Justification: "injection"},
+	controls := []compliance.ComposedControl{
+		{ControlID: "IA-2(8)", Relation: "mitigates", Confidence: "high"},
+		{ControlID: "SI-10(6)", Relation: "mitigates", Confidence: "high"},
 		{
 			ControlID: "SC-13", Relation: "mitigates", Confidence: "conditional",
-			Condition: "when encryption serves a security purpose", Justification: "weak crypto",
+			Condition: "when encryption serves a security purpose",
 		},
 	}
 
@@ -848,7 +848,7 @@ func TestBuildNISTControlsTextAffirmsHighConfidenceAndSoftensConditional(t *test
 // whose only derived control is conditional must never render the affirmed lead sentence with
 // nothing in it.
 func TestBuildNISTControlsTextOnlyConditionalHasNoAffirmedSentence(t *testing.T) {
-	got := buildNISTControlsText([]compliance.ResolvedNISTControl{
+	got := buildNISTControlsText([]compliance.ComposedControl{
 		{ControlID: "SI-7", Relation: "supports", Confidence: "conditional", Condition: "when data authenticity matters"},
 	}, enLabels)
 	if strings.Contains(got, "Related NIST 800-53 controls:") {
@@ -909,11 +909,11 @@ func TestResolveRendersNISTControlsWithProvenance(t *testing.T) {
 					Severity: domain.SeverityMedium, AssetID: "asset-1",
 					ExecutiveSummary: "x", TechnicalDescription: "x", Recommendation: "x",
 				},
-				NISTControls: []compliance.ResolvedNISTControl{
-					{ControlID: "SC-8", Relation: "mitigates", Confidence: "high", Justification: "transit confidentiality"},
+				NISTControls: []compliance.ComposedControl{
+					{ControlID: "SC-8", Relation: "mitigates", Confidence: "high"},
 					{
 						ControlID: "SC-13", Relation: "mitigates", Confidence: "conditional",
-						Condition: "when encryption serves a security purpose", Justification: "weak crypto",
+						Condition: "when encryption serves a security purpose",
 					},
 				},
 			},
