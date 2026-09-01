@@ -5,10 +5,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mentesan/peart/internal/crypto"
@@ -353,6 +356,26 @@ func TestRestoreDatabaseRejectsHashMismatch(t *testing.T) {
 	}
 }
 
+// TestRestoreDatabaseRejectsUnexpectedEntryType is invariant 19's own claim held for RestoreDatabase
+// too, not only RestoreFiles: an entry named exactly backupDatabaseEntryName but of the wrong tar
+// type is refused before extraction, the same defence RestoreFiles' own hostile-entry test proves.
+func TestRestoreDatabaseRejectsUnexpectedEntryType(t *testing.T) {
+	master := mustGenerateMaster(t)
+	artifactPath := filepath.Join(t.TempDir(), "wrong-type-db.tar.gz")
+	entries := []rawTarEntry{
+		{header: tar.Header{Name: backupDatabaseEntryName, Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}},
+	}
+	writeArtifactWithEntries(t, artifactPath, BackupManifest{PeartVersion: "test"}, entries, master)
+
+	_, err := RestoreDatabase(context.Background(), artifactPath, filepath.Join(t.TempDir(), "out.db"), master)
+	if err == nil {
+		t.Fatal("RestoreDatabase over a symlink-typed database entry succeeded, want an error")
+	}
+	if !strings.Contains(err.Error(), "unexpected type") {
+		t.Errorf("error = %q, want it to name the unexpected type", err.Error())
+	}
+}
+
 // writeSingleFileArtifact and writeManifestOnlyArtifact hand-build an artifact through the same
 // file ← age ← gzip ← tar chain writeArtifact itself uses, so a malformed-but-encrypted artifact can
 // still be exercised against a real master identity instead of failing at the decryption step before
@@ -424,5 +447,263 @@ func writeManifestOnlyArtifact(t *testing.T, path string, manifest BackupManifes
 	}
 	if _, err := tw.Write(manifestJSON); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// rawTarEntry is one entry writeArtifactWithEntries writes verbatim, header and content entirely
+// under the caller's own control -- unlike writeSingleFileArtifact above, which always writes a
+// well-formed TypeReg entry. This is what lets the adversarial tests below build the exact malformed
+// shapes a hostile artifact could carry: an absolute name, a ".." escape, a symlink, an unexpected
+// entry type.
+type rawTarEntry struct {
+	header  tar.Header
+	content []byte
+}
+
+func writeArtifactWithEntries(
+	t *testing.T, path string, manifest BackupManifest, entries []rawTarEntry, master *crypto.MasterIdentity,
+) {
+	t.Helper()
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { closeT(t, f) }()
+
+	enc, err := crypto.EncryptWriter(f, master.Recipient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { closeT(t, enc) }()
+
+	gz := gzip.NewWriter(enc)
+	defer func() { closeT(t, gz) }()
+	tw := tar.NewWriter(gz)
+	defer func() { closeT(t, tw) }()
+
+	manifestJSON, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.WriteHeader(&tar.Header{Name: "manifest.json", Mode: 0o600, Size: int64(len(manifestJSON))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write(manifestJSON); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, e := range entries {
+		hdr := e.header
+		hdr.Size = int64(len(e.content))
+		if err := tw.WriteHeader(&hdr); err != nil {
+			t.Fatal(err)
+		}
+		if len(e.content) > 0 {
+			if _, err := tw.Write(e.content); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// TestContainedPath is task RESTORE-TAR-TRAVERSAL's direct unit coverage of the canonical Go
+// containment idiom itself, independent of tar or encryption: an absolute name is refused outright, a
+// ".." that resolves outside root is refused, and a ".." that resolves back inside root (a shape a
+// real backup never produces, but not itself dangerous) is accepted rather than over-rejected.
+func TestContainedPath(t *testing.T) {
+	root := filepath.Join(string(os.PathSeparator), "data", "evidence")
+
+	tests := []struct {
+		name    string
+		entry   string
+		wantErr bool
+	}{
+		{name: "a plain relative file stays inside root", entry: "ev1.png"},
+		{name: "a relative path through a subdirectory stays inside root", entry: filepath.Join("sub", "ev1.png")},
+		{
+			name:    "an absolute name is refused outright",
+			entry:   filepath.Join(string(os.PathSeparator), "etc", "passwd"),
+			wantErr: true,
+		},
+		{name: "climbing past root with .. is refused", entry: filepath.Join("..", "..", "etc", "passwd"), wantErr: true},
+		{name: "a .. that resolves back inside root is not an escape", entry: filepath.Join("sub", "..", "ev1.png")},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dest, err := containedPath(root, tt.entry)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("containedPath(%q, %q) = %q, want error", root, tt.entry, dest)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("containedPath(%q, %q): %v", root, tt.entry, err)
+			}
+			if dest != root && !strings.HasPrefix(dest, root+string(os.PathSeparator)) {
+				t.Errorf("containedPath(%q, %q) = %q, not inside root", root, tt.entry, dest)
+			}
+		})
+	}
+}
+
+// TestVerifyEntryType is task RESTORE-TAR-TRAVERSAL's direct unit coverage of the entry-type
+// allowlist: only the type Backup's own writeArtifact ever produces (a plain file, Typeflag left at
+// its Go zero value, which archive/tar normalises to TypeReg on read-back) is accepted.
+func TestVerifyEntryType(t *testing.T) {
+	tests := []struct {
+		name     string
+		typeflag byte
+		wantErr  bool
+	}{
+		{name: "TypeReg, what Backup's own writer produces", typeflag: tar.TypeReg},
+		{name: "TypeSymlink is refused", typeflag: tar.TypeSymlink, wantErr: true},
+		{name: "TypeLink (hard link) is refused", typeflag: tar.TypeLink, wantErr: true},
+		{name: "TypeDir is refused: a real backup never writes one", typeflag: tar.TypeDir, wantErr: true},
+		{name: "TypeChar is refused", typeflag: tar.TypeChar, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := verifyEntryType(&tar.Header{Name: "evidence/x", Typeflag: tt.typeflag})
+			if tt.wantErr && err == nil {
+				t.Fatalf("verifyEntryType(Typeflag=%q) = nil, want error", tt.typeflag)
+			}
+			if !tt.wantErr && err != nil {
+				t.Fatalf("verifyEntryType(Typeflag=%q): %v", tt.typeflag, err)
+			}
+		})
+	}
+}
+
+// TestRestoreFilesRejectsHostileEntries is the adversary-input coverage RESTORE-TAR-TRAVERSAL's own
+// ticket requires: a hand-built, validly encrypted artifact whose entries carry the exact shapes Zip
+// Slip (CWE-22) and its symlink variant use, run through the real RestoreFiles, over the real file ←
+// age ← gzip ← tar chain -- not just the two pure-unit tests above, since those alone would not catch
+// a wiring bug that built a hostile artifact correctly but forgot to call containedPath or
+// verifyEntryType at the one call site that matters. Every case must fail, naming the offending entry,
+// and must leave parentDir -- the directory one level above the restore root itself -- exactly as it
+// was: nothing a hostile entry aimed outside the root may land anywhere on disk.
+func TestRestoreFilesRejectsHostileEntries(t *testing.T) {
+	master := mustGenerateMaster(t)
+	escapeTarget := filepath.Join(t.TempDir(), "escaped-from-elsewhere.txt")
+
+	tests := []struct {
+		name        string
+		entries     []rawTarEntry
+		wantErrLike string
+	}{
+		{
+			name: "a .. entry escapes the destination root",
+			entries: []rawTarEntry{
+				{header: tar.Header{Name: "evidence/../escape.txt", Mode: 0o600}, content: []byte("pwned")},
+			},
+			wantErrLike: "escape.txt",
+		},
+		{
+			name: "an absolute path, once the evidence/ prefix is stripped, is refused",
+			entries: []rawTarEntry{
+				// A literal double slash: TrimPrefix("evidence/") only removes the first one, so
+				// the remainder still starts with "/" -- still absolute, exactly what a hostile
+				// artifact using this shape gets.
+				{header: tar.Header{Name: "evidence/" + escapeTarget, Mode: 0o600}, content: []byte("pwned")},
+			},
+			wantErrLike: "absolute",
+		},
+		{
+			// wantErrLike matches verifyEntryType's own wording, not just the entry's name: this
+			// codebase's extractVerified never calls os.Symlink, so a naive implementation that
+			// skipped the type check would still fail here, but by accident (a later MkdirAll
+			// colliding with the plain file evil-link actually became), with a confusing "not a
+			// directory" OS error rather than a real, actionable one naming the type.
+			name: "a symlink entry is refused before any later entry can write through it",
+			entries: []rawTarEntry{
+				{header: tar.Header{Name: "evidence/evil-link", Typeflag: tar.TypeSymlink, Linkname: "../../../../"}},
+				{header: tar.Header{Name: "evidence/evil-link/payload.txt", Mode: 0o600}, content: []byte("pwned")},
+			},
+			wantErrLike: "unexpected type",
+		},
+		{
+			name: "an unexpected entry type is refused",
+			entries: []rawTarEntry{
+				{header: tar.Header{Name: "evidence/weird", Typeflag: tar.TypeFifo}},
+			},
+			wantErrLike: "unexpected type",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parentDir := t.TempDir()
+			evidenceRoot := filepath.Join(parentDir, "restored-evidence")
+			artifactPath := filepath.Join(t.TempDir(), "hostile.tar.gz")
+
+			// Every entry gets a real, correctly hashed manifest record: if the containment or
+			// type check were ever missing, extraction must not merely fail on an unrelated
+			// "manifest has no entry" lookup miss -- it has to actually be attempted, and rejected
+			// for the reason under test, the same way a hostile artifact naming a file the
+			// manifest also lists for real would reach this code path.
+			var files []BackupFileEntry
+			for _, e := range tt.entries {
+				sum := sha256.Sum256(e.content)
+				files = append(files, BackupFileEntry{
+					Path: e.header.Name, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(e.content)),
+				})
+			}
+			writeArtifactWithEntries(t, artifactPath, BackupManifest{PeartVersion: "test", Files: files}, tt.entries, master)
+
+			_, err := RestoreFiles(context.Background(), artifactPath, evidenceRoot, "", master)
+			if err == nil {
+				t.Fatal("RestoreFiles over a hostile artifact succeeded, want an error")
+			}
+			if !strings.Contains(err.Error(), tt.wantErrLike) {
+				t.Errorf("error = %q, want it to name %q", err.Error(), tt.wantErrLike)
+			}
+
+			entries, readErr := os.ReadDir(parentDir)
+			if readErr != nil {
+				t.Fatalf("ReadDir(parentDir): %v", readErr)
+			}
+			for _, e := range entries {
+				if e.Name() != "restored-evidence" {
+					t.Errorf("parentDir contains unexpected entry %q: a hostile entry escaped the restore root", e.Name())
+				}
+			}
+			if _, err := os.Stat(escapeTarget); !os.IsNotExist(err) {
+				t.Errorf("escapeTarget %q exists after a rejected restore, want it absent", escapeTarget)
+			}
+		})
+	}
+}
+
+// TestRestoreFilesHappyPathUnaffectedByContainmentCheck guards against the containment check above
+// over-rejecting a legitimate artifact: a normal, nested file restores to exactly the path it always
+// did, byte for byte.
+func TestRestoreFilesHappyPathUnaffectedByContainmentCheck(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	master := mustGenerateMaster(t)
+
+	evidenceRoot := filepath.Join(t.TempDir(), "evidence")
+	content := []byte("a legitimate nested evidence file")
+	writeFile(t, filepath.Join(evidenceRoot, "sub", "nested.png"), content)
+
+	artifactPath := filepath.Join(t.TempDir(), "backup.tar.gz")
+	if _, err := s.Backup(ctx, BackupOptions{EvidenceRoot: evidenceRoot, MasterIdentity: master, PeartVersion: "test"}, artifactPath); err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+
+	restoredRoot := filepath.Join(t.TempDir(), "restored")
+	if _, err := RestoreFiles(ctx, artifactPath, restoredRoot, "", master); err != nil {
+		t.Fatalf("RestoreFiles: %v", err)
+	}
+
+	got, err := os.ReadFile(filepath.Join(restoredRoot, "sub", "nested.png"))
+	if err != nil {
+		t.Fatalf("read restored nested file: %v", err)
+	}
+	if string(got) != string(content) {
+		t.Error("restored nested file content does not match the original")
 	}
 }

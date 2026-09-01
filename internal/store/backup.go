@@ -335,6 +335,9 @@ func RestoreDatabase(ctx context.Context, artifactPath, destDBPath string, maste
 		if hdr.Name != backupDatabaseEntryName {
 			continue
 		}
+		if err := verifyEntryType(hdr); err != nil {
+			return BackupManifest{}, fmt.Errorf("store: restore database: %w", err)
+		}
 
 		entry, ok := manifestEntry(manifest, hdr.Name)
 		if !ok {
@@ -377,15 +380,56 @@ func RestoreFiles(ctx context.Context, artifactPath, evidenceRoot, renditionRoot
 		if !ok {
 			continue
 		}
+		if err := verifyEntryType(hdr); err != nil {
+			return BackupManifest{}, fmt.Errorf("store: restore files: %w", err)
+		}
+		destPath, err := containedPath(root, filepath.FromSlash(rel))
+		if err != nil {
+			return BackupManifest{}, fmt.Errorf("store: restore files: %w", err)
+		}
 		entry, ok := manifestEntry(manifest, hdr.Name)
 		if !ok {
 			return BackupManifest{}, fmt.Errorf("store: restore files: manifest has no entry for %s", hdr.Name)
 		}
-		if err := extractVerified(tr, filepath.Join(root, filepath.FromSlash(rel)), entry); err != nil {
+		if err := extractVerified(tr, destPath, entry); err != nil {
 			return BackupManifest{}, fmt.Errorf("store: restore files: %w", err)
 		}
 	}
 	return manifest, nil
+}
+
+// verifyEntryType refuses any tar entry whose type is not a plain file. Backup's own writeArtifact
+// (through addFileToTar, and the manifest.json header right above it) never sets Typeflag at all,
+// which archive/tar normalises to TypeReg on read-back; collectBackupSources walks only regular
+// files, skipping every directory it finds rather than emitting an entry for it. A real artifact this
+// package ever wrote therefore has no entry of any other type, so restore has nothing legitimate to
+// lose by refusing the rest outright -- most pointedly TypeSymlink and TypeLink, invariant 19's own
+// reason for existing: a symlink entry is exactly the vector the full form of Zip Slip uses to escape
+// a check that only looks at the write behind a plain file, by pointing a link at something outside
+// the destination root and then writing "through" it under a later entry's name.
+func verifyEntryType(hdr *tar.Header) error {
+	if hdr.Typeflag != tar.TypeReg {
+		return fmt.Errorf("entry %q has unexpected type %q, refusing to extract", hdr.Name, hdr.Typeflag)
+	}
+	return nil
+}
+
+// containedPath resolves name -- a tar entry's own path, or the tail of one after a fixed prefix like
+// "evidence/" has been stripped -- against root, and refuses any result that would not land inside
+// it: an absolute name, or one whose ".." segments walk past root once filepath.Clean (inside Join)
+// resolves them. name is never trusted: it comes from inside the artifact itself, which restore's own
+// caller could be handing this process from anywhere -- another environment, a client, shared
+// storage -- not only from this installation's own Backup. See invariant 19.
+func containedPath(root, name string) (string, error) {
+	if filepath.IsAbs(name) {
+		return "", fmt.Errorf("entry %q is an absolute path", name)
+	}
+	cleanRoot := filepath.Clean(root)
+	dest := filepath.Join(cleanRoot, name)
+	if dest != cleanRoot && !strings.HasPrefix(dest, cleanRoot+string(os.PathSeparator)) {
+		return "", fmt.Errorf("entry %q escapes destination root %q", name, root)
+	}
+	return dest, nil
 }
 
 // restoreDestination reports which root archiveName belongs under, and its path relative to that
@@ -462,18 +506,18 @@ func openArtifactAfterManifest(artifactPath string, master *crypto.MasterIdentit
 // written hash to expected.SHA256. destPath is left in place either way: a partially written file
 // that failed verification is evidence, in the "excluir o reteste mais recente" sense of the word
 // this codebase already uses elsewhere, not something to clean up and hide.
+//
+// destPath is trusted here, not re-validated: RestoreFiles builds it through containedPath before
+// ever calling this, and RestoreDatabase's own destDBPath is the caller's fixed local path, never
+// derived from anything inside the artifact. See invariant 19 -- task RESTORE-TAR-TRAVERSAL closed
+// the gap task SECURITY-MAKE-CHECK's own gosec triage had flagged and deliberately left open here.
 func extractVerified(r io.Reader, destPath string, expected BackupFileEntry) (err error) {
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o700); err != nil {
 		return fmt.Errorf("create destination directory: %w", err)
 	}
-	// G304 false positive re: the HTTP-attacker framing this rule assumes (CLI-driven, operator-
-	// invoked, same as this file's other suppressions) -- but note honestly that destPath's own
-	// `rel` component comes from inside the artifact itself (a tar entry name), not validated
-	// against ".." here, so a maliciously *crafted* artifact an operator was tricked into
-	// restoring could in principle write outside evidenceRoot/renditionRoot. That is a real gap,
-	// just not the one G304 is asking about (it never fires on rel's own traversal shape, only on
-	// os.OpenFile taking a variable at all) -- flagged in task SECURITY-MAKE-CHECK's own report as
-	// a follow-up, deliberately not fixed here as a silent side effect of turning gosec on.
+	// G304 false positive: destPath is contained within its restore root by containedPath (or is
+	// RestoreDatabase's own CLI-driven, operator-invoked path) before this is ever called -- see
+	// this function's own doc comment above.
 	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec
 	if err != nil {
 		return fmt.Errorf("create %s: %w", destPath, err)

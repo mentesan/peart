@@ -125,6 +125,10 @@ Estes não são estilo. Quebrar qualquer um é um bug de segurança.
 16. **Página estática por rota, sem dado dentro.** O shell nunca carrega conteúdo; ele vem da API.
 17. **Nenhum caminho de arquivo derivado de dado do usuário.**
 18. **Erro devolvido ao usuário não revela caminho, versão nem detalhe interno.**
+19. **Extração de backup nunca escreve fora da raiz de destino.** Nome de entrada de tar é dado não
+    confiável, mesmo dentro de um artefato cifrado para a identidade certa: caminho absoluto, `..` que
+    escapa da raiz, e qualquer tipo de entrada além de arquivo comum (symlink incluído, a variante
+    completa do Zip Slip) são recusados antes de abrir qualquer arquivo de destino.
 
 ## Armadilhas conhecidas
 
