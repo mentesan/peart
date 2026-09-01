@@ -44,3 +44,15 @@ var TechniquesFS embed.FS
 //
 //go:embed methodologies/*.yaml
 var MethodologiesFS embed.FS
+
+// CrosswalksFS embeds this project's compliance-framework crosswalk files (task COMPLIANCE-NIST-SLICE,
+// the CWE -> NIST SP 800-53 rev5 crosswalk being the first one), under their own crosswalks/
+// subdirectory for the same reason TechniquesFS and MethodologiesFS live under their own: FS's own
+// "*.yaml" pattern above is not recursive, so it never captures these, and a crosswalk file parses
+// against yet another schema and Go type (internal/compliance's own). Unlike the techniques and
+// methodologies catalogues, a crosswalk is never authored content of its own -- it relates one closed,
+// external identifier space (CWE) to another (a framework's own control ids), curated and frozen with
+// the DPO, never generated or re-derived by this codebase.
+//
+//go:embed crosswalks/*.yaml
+var CrosswalksFS embed.FS

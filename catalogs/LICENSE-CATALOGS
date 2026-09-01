@@ -15,11 +15,19 @@ The following are original works of The PEART Authors, licensed CC-BY-SA-4.0:
 - catalogs/peart-web-baseline-1.0-en.yaml - PEART Web Baseline (framework catalogue).
 - catalogs/techniques/peart-techniques-*.yaml - PEART technique library.
 - catalogs/methodologies/peart-web-baseline-methodology-*.yaml - PEART methodology.
+- catalogs/crosswalks/cwe-nist-800-53-rev5-1.0.yaml - PEART CWE -> NIST SP 800-53
+  rev5 crosswalk: a relation, not a certification. Curated and frozen with a
+  certified DPO; see the file's own header for scope and coverage.
 
 Technique and methodology text may reference OWASP identifiers, test names, and
 mappings (WSTG, ASVS, CWE). Such references and mappings are provided for
 interoperability; where any OWASP expression is reproduced, the attribution below
 applies.
+
+CWE identifiers referenced throughout catalogs/ are provided for interoperability;
+see the CWE notice below. NIST SP 800-53 rev5 control identifiers, referenced in
+catalogs/crosswalks/, are US Government work and public domain; no NIST material
+is reproduced verbatim beyond the identifiers themselves.
 
 == OWASP-derived catalogues ==
 

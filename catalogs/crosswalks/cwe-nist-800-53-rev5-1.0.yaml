@@ -1,0 +1,99 @@
+# CWE -> NIST SP 800-53 Rev. 5 crosswalk (PEART).
+#
+# Provenance / license:
+#   - NIST SP 800-53 Rev. 5 control identifiers are facts and NIST is US-Gov public domain.
+#   - CWE identifiers reference MITRE CWE.
+#   - This crosswalk is PEART's own work-product: derived and curated, reviewed with a certified DPO,
+#     frozen 2026-09. "relation", not "certification": a control is RELATED to / mitigates the weakness,
+#     it is not proof of compliance.
+#   - Enhancement IDs verified against the Rev. 5 catalogue (SI-10(5)/(6), IA-2(1)/(2)/(8), SC-23(3),
+#     SC-6, SC-4, SI-7(6)). If a control title is rendered, pull it verbatim from the Rev. 5 source.
+#
+# Coverage: 59 of the 81 distinct CWEs in the technique catalogue are mapped; 22 are DELIBERATELY blank
+# (absent = blank = honest coverage, no forced control). The blanks, with the reason, are listed at the
+# end of this file for auditability.
+#
+# Schema per link:
+#   cwe: the CWE id
+#   controls: one or more NIST 800-53 rev5 control/enhancement ids (union; many-to-many)
+#   relation: mitigates | supports
+#   confidence: high | conditional
+#   condition: required when confidence == conditional (the context in which the link holds)
+#   justification: short, revisable
+version: "1.0"
+nist_revision: "5"
+mappings:
+  - { cwe: "CWE-20",  controls: ["SI-10"],            relation: mitigates, confidence: high, justification: "validação de entrada genérica" }
+  - { cwe: "CWE-22",  controls: ["AC-3", "SI-10"],    relation: mitigates, confidence: high, justification: "acesso fora do escopo + validação do nome" }
+  - { cwe: "CWE-74",  controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "injeção" }
+  - { cwe: "CWE-78",  controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "injeção de comando de SO" }
+  - { cwe: "CWE-79",  controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "XSS" }
+  - { cwe: "CWE-89",  controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "SQL injection" }
+  - { cwe: "CWE-90",  controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "LDAP injection" }
+  - { cwe: "CWE-93",  controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "CRLF injection" }
+  - { cwe: "CWE-94",  controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "code injection" }
+  - { cwe: "CWE-97",  controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "SSI injection" }
+  - { cwe: "CWE-113", controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "HTTP response splitting" }
+  - { cwe: "CWE-134", controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "format string" }
+  - { cwe: "CWE-209", controls: ["SI-11"],            relation: mitigates, confidence: high, justification: "tratamento de erro (vazamento em mensagem)" }
+  - { cwe: "CWE-235", controls: ["SI-10"],            relation: mitigates, confidence: high, justification: "validação de entrada (parâmetros extras)" }
+  - { cwe: "CWE-269", controls: ["AC-6"],             relation: mitigates, confidence: high, justification: "menor privilégio" }
+  - { cwe: "CWE-284", controls: ["AC-3"],             relation: mitigates, confidence: high, justification: "imposição de acesso" }
+  - { cwe: "CWE-287", controls: ["IA-2"],             relation: mitigates, confidence: high, justification: "autenticação de usuário" }
+  - { cwe: "CWE-288", controls: ["AC-3", "IA-2"],     relation: mitigates, confidence: high, justification: "autn/autz contornada por caminho alternativo" }
+  - { cwe: "CWE-294", controls: ["IA-2(8)"],          relation: mitigates, confidence: high, condition: "replay de uma troca de autenticação", justification: "anti-replay de autenticação" }
+  - { cwe: "CWE-306", controls: ["AC-3", "IA-2"],     relation: mitigates, confidence: high, justification: "função crítica sem autn/autz exigida" }
+  - { cwe: "CWE-307", controls: ["AC-7"],             relation: mitigates, confidence: high, justification: "tentativas de logon malsucedidas" }
+  - { cwe: "CWE-308", controls: ["IA-2(1)", "IA-2(2)"], relation: mitigates, confidence: high, condition: "conforme o tipo de conta (privilegiada/não)", justification: "MFA (fator único é a fraqueza)" }
+  - { cwe: "CWE-319", controls: ["SC-8"],             relation: mitigates, confidence: high, justification: "confidencialidade em trânsito" }
+  - { cwe: "CWE-327", controls: ["SC-13"],            relation: mitigates, confidence: conditional, condition: "quando a criptografia tem finalidade de segurança", justification: "criptografia fraca/arriscada" }
+  - { cwe: "CWE-328", controls: ["SC-13"],            relation: mitigates, confidence: conditional, condition: "quando o hash tem finalidade de segurança", justification: "hash fraco" }
+  - { cwe: "CWE-330", controls: ["SC-13"],            relation: mitigates, confidence: conditional, condition: "quando a aleatoriedade tem finalidade de segurança", justification: "valores insuficientemente aleatórios" }
+  - { cwe: "CWE-345", controls: ["SI-7"],             relation: supports,  confidence: conditional, condition: "quando a autenticidade protege software/firmware/informação armazenada", justification: "verificação de autenticidade de dados" }
+  - { cwe: "CWE-346", controls: ["SI-10(5)"],         relation: mitigates, confidence: high, justification: "validar a origem da entrada (fonte confiável)" }
+  - { cwe: "CWE-347", controls: ["SC-13"],            relation: mitigates, confidence: high, justification: "verificação de assinatura criptográfica (SI-7(6) se protege integridade armazenada)" }
+  - { cwe: "CWE-384", controls: ["SC-23(3)"],         relation: mitigates, confidence: high, justification: "identificador de sessão único (session fixation)" }
+  - { cwe: "CWE-400", controls: ["SC-5"],             relation: mitigates, confidence: high, justification: "proteção contra negação de serviço" }
+  - { cwe: "CWE-434", controls: ["SI-10"],            relation: mitigates, confidence: conditional, condition: "tipo/tamanho/formato; insuficiente sozinho contra conteúdo executável malicioso", justification: "upload sem restrição" }
+  - { cwe: "CWE-472", controls: ["SI-10"],            relation: mitigates, confidence: high, justification: "validação de entrada (parâmetro assumido imutável)" }
+  - { cwe: "CWE-488", controls: ["SC-4"],             relation: mitigates, confidence: high, justification: "informação em recurso compartilhado (vazamento entre sessões)" }
+  - { cwe: "CWE-502", controls: ["SI-10"],            relation: mitigates, confidence: high, justification: "desserialização de dado não confiável (validação)" }
+  - { cwe: "CWE-521", controls: ["IA-5"],             relation: mitigates, confidence: high, justification: "gestão de autenticador (requisitos de senha)" }
+  - { cwe: "CWE-552", controls: ["AC-3"],             relation: mitigates, confidence: high, justification: "imposição de acesso (arquivos/dirs acessíveis a externos)" }
+  - { cwe: "CWE-601", controls: ["SI-10(5)"],         relation: mitigates, confidence: high, justification: "validar o destino do redirecionamento" }
+  - { cwe: "CWE-611", controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "XXE (injeção via entidade)" }
+  - { cwe: "CWE-613", controls: ["AC-12"],            relation: mitigates, confidence: high, justification: "término de sessão (expiração insuficiente)" }
+  - { cwe: "CWE-614", controls: ["SC-8"],             relation: mitigates, confidence: high, condition: "atributo Secure protege a transmissão; não cobre demais atributos do cookie", justification: "cookie sensível sem Secure" }
+  - { cwe: "CWE-639", controls: ["AC-3"],             relation: mitigates, confidence: high, justification: "IDOR (imposição de acesso)" }
+  - { cwe: "CWE-640", controls: ["IA-5"],             relation: mitigates, confidence: high, justification: "recuperação de senha fraca (gestão de autenticador)" }
+  - { cwe: "CWE-643", controls: ["SI-10(6)"],         relation: mitigates, confidence: high, justification: "XPath injection" }
+  - { cwe: "CWE-732", controls: ["AC-3", "AC-6"],     relation: mitigates, confidence: high, justification: "atribuição de permissão incorreta (acesso + menor privilégio)" }
+  - { cwe: "CWE-749", controls: ["CM-7"],             relation: mitigates, confidence: high, justification: "menor funcionalidade (método/função perigoso exposto)" }
+  - { cwe: "CWE-770", controls: ["SC-6", "SC-5"],     relation: mitigates, confidence: high, justification: "quota/prioridade de recurso (SC-6 primário; SC-5 complementar)" }
+  - { cwe: "CWE-862", controls: ["AC-3"],             relation: mitigates, confidence: high, justification: "autorização ausente" }
+  - { cwe: "CWE-863", controls: ["AC-3"],             relation: mitigates, confidence: high, justification: "autorização incorreta" }
+  - { cwe: "CWE-915", controls: ["SI-10"],            relation: mitigates, confidence: high, justification: "mass assignment (validação de entrada)" }
+  - { cwe: "CWE-918", controls: ["SI-10(5)", "SC-7"], relation: mitigates, confidence: high, justification: "SSRF: restringir o destino a fontes confiáveis (SI-10(5) primário; SC-7 complementar)" }
+  - { cwe: "CWE-922", controls: ["SC-28"],            relation: mitigates, confidence: conditional, condition: "dado dentro da fronteira e componentes controlados pelo sistema", justification: "armazenamento inseguro de informação sensível" }
+  - { cwe: "CWE-1104", controls: ["SA-22"],           relation: mitigates, confidence: high, justification: "componentes de terceiros não mantidos" }
+  - { cwe: "CWE-1188", controls: ["CM-6"],            relation: mitigates, confidence: high, justification: "inicialização/configuração insegura padrão" }
+  - { cwe: "CWE-1236", controls: ["SI-10(6)"],        relation: mitigates, confidence: high, justification: "CSV/formula injection" }
+  - { cwe: "CWE-1321", controls: ["SI-10(6)"],        relation: mitigates, confidence: high, justification: "prototype pollution (injeção de propriedade)" }
+  - { cwe: "CWE-1336", controls: ["SI-10(6)"],        relation: mitigates, confidence: high, justification: "server-side template injection" }
+  - { cwe: "CWE-1385", controls: ["SI-10(5)"],        relation: mitigates, confidence: high, justification: "validar a origem da comunicação WebSocket" }
+  - { cwe: "CWE-1392", controls: ["IA-5"],            relation: mitigates, confidence: high, justification: "credencial padrão (gestão de autenticador)" }
+
+# Deliberately blank (22) — considered and left with no NIST control, honest coverage:
+#   CWE-200, CWE-201  : exposição de informação, fraqueza guarda-chuva, sem controle único limpo
+#   CWE-203, CWE-204  : side-channel/discrepância observável (SC-31 não equivale)
+#   CWE-352           : CSRF — a sessão é autêntica; falta verificar intenção; o NIST não tem controle limpo (SC-23 não se aplica)
+#   CWE-362, CWE-367  : race condition / TOCTOU, sem controle NIST claro
+#   CWE-436, CWE-441  : guarda-chuva (interpretação/proxy não intencional)
+#   CWE-444           : HTTP request smuggling, conflito de parsing, sem controle limpo
+#   CWE-524, CWE-525  : cache (SC-28 só se dentro da fronteira; cache de browser fora dela) — conservador
+#   CWE-610, CWE-668  : referência/exposição a esfera errada, guarda-chuva
+#   CWE-693           : falha de mecanismo de proteção, meta/guarda-chuva
+#   CWE-829, CWE-840, CWE-841 : inclusão de esfera não confiável / lógica de negócio / workflow, sem controle técnico limpo
+#   CWE-942           : CORS permissivo (AC-4 é amplo demais) — conservador
+#   CWE-1004          : cookie sem HttpOnly, sem controle NIST limpo
+#   CWE-1021, CWE-1022: clickjacking / tabnabbing, sem controle NIST claro
