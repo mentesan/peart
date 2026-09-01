@@ -128,6 +128,11 @@ export function renderSeverityCard(model, actions) {
  * input by id (aria-invalid, aria-describedby) and shows it under the control, which is a behaviour
  * with a test behind it and is not the rail's to drop.
  *
+ * The remediation window's own input is still a plain type="number" (task EDITOR-ADJUST-5): still
+ * editable, still submitting the same bare number, only the browser's own spinner arrows hidden by
+ * CSS (.peart-rail-mini-days-input) and a "days" unit added beside it as a sibling label, never
+ * inside the value itself, so what api.js sends never changes.
+ *
  * @param {{findingClass: string, remediationDueDays: number|string|null|undefined,
  *   publicationState: string, verificationStatus: string, dueDaysError?: string}} model
  * @param {{onClass: (value: string) => void, onRemediationDays: (value: string) => void,
@@ -152,14 +157,18 @@ export function renderDispositionCard(model, actions) {
             ${t("field.remediationDueDaysShort")}
             <span class="peart-field-hint-icon" title=${t("field.remediationDueDaysHint")}>?</span>
           </label>
-          <input
-            class="peart-rail-mini" id=${dueID} name="remediation_due_days" type="number"
-            .value=${model.remediationDueDays == null ? "" : String(model.remediationDueDays)}
-            aria-invalid=${dueError ? "true" : nothing}
-            aria-describedby=${dueError ? dueErrorID : nothing}
-            @input=${(/** @type {Event} */ e) =>
-              actions.onRemediationDays(/** @type {HTMLInputElement} */ (e.target).value)}
-          />
+          <span class="peart-rail-mini-days">
+            <input
+              class="peart-rail-mini peart-rail-mini-days-input" id=${dueID} name="remediation_due_days"
+              type="number"
+              .value=${model.remediationDueDays == null ? "" : String(model.remediationDueDays)}
+              aria-invalid=${dueError ? "true" : nothing}
+              aria-describedby=${dueError ? dueErrorID : nothing}
+              @input=${(/** @type {Event} */ e) =>
+                actions.onRemediationDays(/** @type {HTMLInputElement} */ (e.target).value)}
+            />
+            <span class="peart-rail-mini-days-unit">${t("field.remediationDueDaysUnit")}</span>
+          </span>
         </div>
         ${dueError ? html`<p class="peart-field-error" id=${dueErrorID}>${dueError}</p>` : ""}
         <div class="peart-card-row">

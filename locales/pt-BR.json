@@ -355,6 +355,7 @@
   "field.remediationDueDays": "Prazo de remediação",
   "field.remediationDueDaysHint": "Prazo de remediação, em dias a partir da entrega. Trocar a severidade redefine este valor para o padrão da nova severidade.",
   "field.remediationDueDaysShort": "Prazo",
+  "field.remediationDueDaysUnit": "dias",
   "field.remediationDueOn": "Prazo de remediação",
   "field.reportLocale": "Idioma do relatório",
   "field.reportOpeningText": "Texto de abertura",

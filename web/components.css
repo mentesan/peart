@@ -2761,6 +2761,36 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   gap: var(--space-1);
 }
 
+/* The remediation window, still a plain type="number" input, still submitting the same bare number
+   (task EDITOR-ADJUST-5): only the browser's own spinner arrows are gone, and a "days" unit sits
+   beside the value rather than inside it. Narrower than .peart-rail-mini's own min-width, since a
+   day count is rarely more than three digits. */
+.peart-rail-mini-days {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.peart-rail-mini-days-input {
+  width: 3.25rem;
+  min-width: 0;
+  max-width: none;
+  text-align: right;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.peart-rail-mini-days-input::-webkit-inner-spin-button,
+.peart-rail-mini-days-input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.peart-rail-mini-days-unit {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
 /* Severity as pills (task EDITOR-RAIL-UNIFY). The active one is filled with its own severity colour
    through the five classes below rather than a computed inline style, which this product's CSP
    forbids outright -- and the word is on the pill in every state, so the colour is never the only
@@ -3211,17 +3241,19 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-text-faint);
 }
 
-/* The technique's own name is the part that gives if the chip runs out of room: the code beside it
-   identifies it exactly, and the full name is in the picker and the detail pane. */
-.peart-finding-tchip-title {
-  flex: 0 1 auto;
-  min-width: 6rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* The technique's own code, not its full name (task EDITOR-ADJUST-5): the mockup's own chip carries
+   only the code and the step, plain muted monospace text with no chip-within-a-chip border -- the
+   full name is one hover away, in the <li>'s own title attribute, and still spelled out in full in
+   the picker and the detail pane. */
+.peart-finding-tchip-code {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
 }
 
-.peart-finding-tchip .peart-report-chip {
-  flex-shrink: 0;
+.peart-finding-tchip--primary .peart-finding-tchip-code {
+  color: inherit;
 }
 
 .peart-finding-tchip-remove {

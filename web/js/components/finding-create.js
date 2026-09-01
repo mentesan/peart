@@ -1320,31 +1320,37 @@ export class PeartFindingCreate extends BaseElement {
     const classes = classLabels();
     const fields = fieldLabels();
     return html`
-      <!-- The same element the editor mounts (task EDITOR-REDESIGN): what this finding will cover is
-           part of writing it, not something that appears only after it exists. Before the draft
-           exists it shows the technique the creation was seeded from; the picker follows the id. -->
-      <peart-finding-techniques
-        class="peart-field--wide"
-        finding-id=${this._draftFindingId} engagement-id=${this.engagementId}
-        seed-technique-id=${this.techniqueId} seed-step-id=${this.methodologyStepId}
-        .ensureFinding=${this._ensureFindingForLink}
-      ></peart-finding-techniques>
       <form
         id="finding-create-form" class="peart-finding-form peart-finding-grid"
         @submit=${this._submitFinding} @keydown=${this._onCreateKeydown}
       >
         <div class="peart-finding-main peart-primary-fields-flex">
-          <div class="peart-finding-field peart-field peart-finding-field-title">
-            <div class="peart-finding-field-head">
-              <h4><label for="finding-title">${fields.title}</label></h4>
-              <span class="peart-finding-req">${this.t("findingEditor.requiredToPublish")}</span>
+          <!-- Identity and techniques share the top row, the same .peart-finding-top
+               finding-editor.js's own _renderEditor uses (task EDITOR-ADJUST-5): Técnicas is the
+               content column's own first row now, not a full-width band above the grid, which is
+               what let the rail's Severity card start a whole row lower than the content column's
+               own top. The same element the editor mounts (task EDITOR-REDESIGN): what this finding
+               will cover is part of writing it, not something that appears only after it exists.
+               Before the draft exists it shows the technique the creation was seeded from; the
+               picker follows the id. -->
+          <div class="peart-finding-top">
+            <div class="peart-finding-field peart-field peart-finding-field-title">
+              <div class="peart-finding-field-head">
+                <h4><label for="finding-title">${fields.title}</label></h4>
+                <span class="peart-finding-req">${this.t("findingEditor.requiredToPublish")}</span>
+              </div>
+              <input
+                id="finding-title" name="title" type="text" required
+                .value=${this._title}
+                @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
+                @blur=${this._onTitleBlur}
+              >
             </div>
-            <input
-              id="finding-title" name="title" type="text" required
-              .value=${this._title}
-              @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
-              @blur=${this._onTitleBlur}
-            >
+            <peart-finding-techniques
+              finding-id=${this._draftFindingId} engagement-id=${this.engagementId}
+              seed-technique-id=${this.techniqueId} seed-step-id=${this.methodologyStepId}
+              .ensureFinding=${this._ensureFindingForLink}
+            ></peart-finding-techniques>
           </div>
           ${this._renderContentTextarea("technical_description", fields.technical_description)}
           ${this._renderContentTextarea("executive_summary", fields.executive_summary)}

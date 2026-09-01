@@ -197,8 +197,9 @@ func TestFindingTechniquesVisibleWhileCreatingOverBrowser(t *testing.T) {
 		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
 		// The chip is rendered before the technique's own name has been read back, so this waits for
 		// the name rather than for the element -- the same distinction the cockpit's own prefill test
-		// makes, and for the same reason.
-		chromedp.Poll(`document.querySelector("`+section+` .peart-report-chip")?.textContent.includes("TECH-")`, nil),
+		// makes, and for the same reason. .peart-finding-tchip-code, not .peart-report-chip: task
+		// EDITOR-ADJUST-5's compact chip carries only the code in its own class now.
+		chromedp.Poll(`document.querySelector("`+section+` .peart-finding-tchip-code")?.textContent.includes("TECH-")`, nil),
 		chromedp.Text(section, &seedText, chromedp.ByQuery),
 		chromedp.Text(section+" .peart-finding-tchip-star", &primaryBadge, chromedp.ByQuery),
 		// The optional framework test case is not in the primary block any more, which is the other

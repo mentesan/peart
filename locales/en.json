@@ -355,6 +355,7 @@
   "field.remediationDueDays": "Remediation due",
   "field.remediationDueDaysHint": "Remediation due window, in days from delivery. Changing severity resets this to the new severity's own default.",
   "field.remediationDueDaysShort": "Due",
+  "field.remediationDueDaysUnit": "days",
   "field.remediationDueOn": "Remediation due on",
   "field.reportLocale": "Report locale",
   "field.reportOpeningText": "Opening text",

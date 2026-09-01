@@ -43,6 +43,7 @@ export class PeartFindingTechniques extends BaseElement {
     ensureFinding: { attribute: false },
     _links: { state: true },
     _seedLabel: { state: true },
+    _seedCode: { state: true },
     _linkPairs: { state: true },
     _selectedPair: { state: true },
     _linkError: { state: true },
@@ -61,6 +62,7 @@ export class PeartFindingTechniques extends BaseElement {
     /** @type {import("../api.js").FindingTechnique[]} */
     this._links = [];
     this._seedLabel = "";
+    this._seedCode = "";
     /** @type {{technique_id: string, technique_title: string, methodology_step_id: string,
      *   step_title: string, key: string}[]} */
     this._linkPairs = [];
@@ -128,15 +130,20 @@ export class PeartFindingTechniques extends BaseElement {
    *
    * The raw id is never shown while this is in flight, and never shown if it fails either: an opaque
    * ULID in a chip tells the pentester nothing, so the row says the technique is loading and then
-   * says which one it is. */
+   * says which one it is. _seedLabel carries the full "code — title" for the chip's own title
+   * attribute (task EDITOR-ADJUST-5's compact chip); _seedCode is the code alone, what the chip's
+   * body actually shows. */
   async _loadSeedLabel() {
     this._seedLabel = "";
+    this._seedCode = "";
     if (!this.seedTechniqueId) return;
     try {
       const technique = await api.getTechnique(this.seedTechniqueId, document.documentElement.lang);
       this._seedLabel = `${technique.external_id} — ${technique.title}`;
+      this._seedCode = technique.external_id;
     } catch {
       this._seedLabel = "";
+      this._seedCode = "";
     }
   }
 
@@ -270,17 +277,23 @@ export class PeartFindingTechniques extends BaseElement {
     `;
   }
 
+  /** Task EDITOR-ADJUST-5's compact chip, matching the mockup: the code and the step, not the full
+   * name -- a title with room for one carries the same information as ten, and the mockup's own
+   * chips read as a compact row precisely because they never spend width on it. The full name is
+   * still one hover away, in the chip's own title attribute. */
   _renderLinks() {
     return html`
       <ul class="peart-finding-technique-list">
         ${this._links.map(
           (link, i) => html`
-            <li class="peart-finding-tchip ${i === 0 ? "peart-finding-tchip--primary" : ""}">
+            <li
+              class="peart-finding-tchip ${i === 0 ? "peart-finding-tchip--primary" : ""}"
+              title=${link.technique_title}
+            >
               ${i === 0
                 ? html`<span class="peart-finding-tchip-star">★ ${this.t("findingEditor.primaryTechnique")}</span>`
                 : ""}
-              <span class="peart-finding-tchip-title">${link.technique_title}</span>
-              <span class="peart-report-chip">${link.technique_external_id}</span>
+              <span class="peart-finding-tchip-code">${link.technique_external_id}</span>
               <span class="peart-finding-tchip-step">· ${link.step_title}</span>
               <button
                 type="button" class="peart-finding-tchip-remove" ?disabled=${this._linkBusy}
@@ -301,9 +314,9 @@ export class PeartFindingTechniques extends BaseElement {
     if (!this.findingId && this.seedTechniqueId) {
       return html`
         <ul class="peart-finding-technique-list">
-          <li class="peart-finding-tchip peart-finding-tchip--primary">
+          <li class="peart-finding-tchip peart-finding-tchip--primary" title=${this._seedLabel}>
             <span class="peart-finding-tchip-star">★ ${this.t("findingEditor.primaryTechnique")}</span>
-            <span class="peart-report-chip">${this._seedLabel || this.t("cockpit.detailLoading")}</span>
+            <span class="peart-finding-tchip-code">${this._seedCode || this.t("cockpit.detailLoading")}</span>
             <span class="peart-finding-tchip-step">· ${this.t("findingTechniques.linkedOnCreate")}</span>
           </li>
         </ul>
