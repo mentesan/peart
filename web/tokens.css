@@ -238,15 +238,33 @@
     /* Severity as text, lightened for this theme (see the light block's own comment for the problem).
        Measured against --color-surface (#131b2c) and --color-surface-raised (#1a2438), the two
        surfaces a severity-coloured word actually sits on here (DESIGN-TOKENS-ALIGN re-measured both
-       against the realigned surfaces above): critical 9.06 / 8.18, high 6.22 / 5.61, medium 10.30 /
-       9.29, low 9.87 / 8.90, info 6.71 / 6.05 -- every one at or above AA's 4.5 for normal text, with
-       more headroom than before the realignment since both surfaces are now darker. Critical reads
-       lighter than high, which is the same ordering the light theme has in reverse: more distance
-       from the surface is more severe.
+       against the realigned surfaces above): high 6.22 / 5.61, medium 10.30 / 9.29, low 9.87 / 8.90,
+       info 6.71 / 6.05 -- every one at or above AA's 4.5 for normal text, with more headroom than
+       before the realignment since both surfaces are now darker.
 
        The fills themselves (--color-severity-*) are deliberately NOT redefined: white on them is what
-       carries a badge, and that pairing works in both themes exactly as it always did. */
-    --color-severity-critical-on-surface: #fca5a5;
+       carries a badge, and that pairing works in both themes exactly as it always did.
+
+       critical is the one exception (task EDITOR-ADJUST-7, reported directly): after EDITOR-ADJUST-6
+       reverted the active severity pill to its base fill (dark, maroon, for white text), the pill and
+       this token -- lightened to #fca5a5 for AA -- read as two visibly different, clashing reds on
+       the critical card. #fca5a5 had enormous headroom (9.06:1 / 8.18:1, the pair the comment above
+       used to report here), so it moved to #f26161, a proper red closer to the pill's own maroon
+       (--color-severity-critical, #7f1d1d) while keeping >=4.5:1 on every dark surface this token is
+       ever laid on: 5.45:1 against --color-surface, 5.73:1 against --color-surface-sunk (#0e1626, the
+       recess a future reuse of this token might sit on), 4.92:1 against --color-surface-raised. A
+       fill dark enough for white text and a text tone light enough to read on a dark card are opposite
+       constraints, so this token and the pill can never be identical -- only closer, which is the fix
+       here. Confirmed only one real consumer exists today, .peart-finding-cvss-score--critical
+       (components.css), so no other screen's critical text moved: the cockpit's own sevtag/sevbar and
+       the status badges (--positive/--danger) use the base --color-severity-* fills or high/low's own
+       -on-surface, never this one. The one side effect: critical is now the darkest, closest-to-
+       surface of the five, no longer the lightest as this comment used to say ("critical reads
+       lighter than high") -- a narrower ordering than the fill/urgency one, traded away deliberately
+       to match the pill. If the two still read as mismatched, the next step is a dedicated mockup of
+       the whole severity palette (pills and on-surface text, all five, chosen together) rather than a
+       fourth blind guess at one value -- out of this task's own scope. */
+    --color-severity-critical-on-surface: #f26161;
     --color-severity-high-on-surface: #f87171;
     --color-severity-medium-on-surface: #fbbf24;
     --color-severity-low-on-surface: #4ade80;
@@ -307,15 +325,33 @@
     /* Severity as text, lightened for this theme (see the light block's own comment for the problem).
        Measured against --color-surface (#131b2c) and --color-surface-raised (#1a2438), the two
        surfaces a severity-coloured word actually sits on here (DESIGN-TOKENS-ALIGN re-measured both
-       against the realigned surfaces above): critical 9.06 / 8.18, high 6.22 / 5.61, medium 10.30 /
-       9.29, low 9.87 / 8.90, info 6.71 / 6.05 -- every one at or above AA's 4.5 for normal text, with
-       more headroom than before the realignment since both surfaces are now darker. Critical reads
-       lighter than high, which is the same ordering the light theme has in reverse: more distance
-       from the surface is more severe.
+       against the realigned surfaces above): high 6.22 / 5.61, medium 10.30 / 9.29, low 9.87 / 8.90,
+       info 6.71 / 6.05 -- every one at or above AA's 4.5 for normal text, with more headroom than
+       before the realignment since both surfaces are now darker.
 
        The fills themselves (--color-severity-*) are deliberately NOT redefined: white on them is what
-       carries a badge, and that pairing works in both themes exactly as it always did. */
-    --color-severity-critical-on-surface: #fca5a5;
+       carries a badge, and that pairing works in both themes exactly as it always did.
+
+       critical is the one exception (task EDITOR-ADJUST-7, reported directly): after EDITOR-ADJUST-6
+       reverted the active severity pill to its base fill (dark, maroon, for white text), the pill and
+       this token -- lightened to #fca5a5 for AA -- read as two visibly different, clashing reds on
+       the critical card. #fca5a5 had enormous headroom (9.06:1 / 8.18:1, the pair the comment above
+       used to report here), so it moved to #f26161, a proper red closer to the pill's own maroon
+       (--color-severity-critical, #7f1d1d) while keeping >=4.5:1 on every dark surface this token is
+       ever laid on: 5.45:1 against --color-surface, 5.73:1 against --color-surface-sunk (#0e1626, the
+       recess a future reuse of this token might sit on), 4.92:1 against --color-surface-raised. A
+       fill dark enough for white text and a text tone light enough to read on a dark card are opposite
+       constraints, so this token and the pill can never be identical -- only closer, which is the fix
+       here. Confirmed only one real consumer exists today, .peart-finding-cvss-score--critical
+       (components.css), so no other screen's critical text moved: the cockpit's own sevtag/sevbar and
+       the status badges (--positive/--danger) use the base --color-severity-* fills or high/low's own
+       -on-surface, never this one. The one side effect: critical is now the darkest, closest-to-
+       surface of the five, no longer the lightest as this comment used to say ("critical reads
+       lighter than high") -- a narrower ordering than the fill/urgency one, traded away deliberately
+       to match the pill. If the two still read as mismatched, the next step is a dedicated mockup of
+       the whole severity palette (pills and on-surface text, all five, chosen together) rather than a
+       fourth blind guess at one value -- out of this task's own scope. */
+    --color-severity-critical-on-surface: #f26161;
     --color-severity-high-on-surface: #f87171;
     --color-severity-medium-on-surface: #fbbf24;
     --color-severity-low-on-surface: #4ade80;

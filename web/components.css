@@ -3016,7 +3016,10 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
    score/vector stays on -on-surface -- see that element's own styling -- so the pill and that
    secondary readout can differ slightly in the dark theme now; the pill's own correct intensity, as
    the primary severity control, matters more than matching a readout beside it. The harmonization is
-   what surfaced the worse problem; undoing it is the fix, not a step back. */
+   what surfaced the worse problem; undoing it is the fix, not a step back. Task EDITOR-ADJUST-7 later
+   narrows that gap for critical specifically -- see --color-severity-critical-on-surface's own
+   comment in web/tokens.css -- without reverting this fix: the two are closer now, deliberately never
+   identical. */
 
 /* A mapping chip: the code in mono, quiet, as the mockup draws it -- a reference, not a result, so it
    borrows no severity colour. */

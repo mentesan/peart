@@ -2,8 +2,10 @@ package webtest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -275,4 +277,127 @@ func TestFindingCreateExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) 
 		t.Errorf("order after blur = %q, want chain_note first (the only filled field)", orderAfterBlur)
 	}
 	watcher.Assert(t)
+}
+
+// parseRGBComponents parses a getComputedStyle-resolved "rgb(r, g, b)" or "rgba(r, g, b, a)" string
+// into its three 0-255 components. A browser never reports a resolved color back as "var(--...)" or
+// as a hex literal, only as one of these two forms.
+func parseRGBComponents(t *testing.T, s string) (r, g, b float64) {
+	t.Helper()
+	inner := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s, "rgba("), "rgb("), ")")
+	parts := strings.Split(inner, ",")
+	if len(parts) < 3 {
+		t.Fatalf("parseRGBComponents(%q): not enough components", s)
+	}
+	nums := make([]float64, 3)
+	for i := 0; i < 3; i++ {
+		v, err := strconv.ParseFloat(strings.TrimSpace(parts[i]), 64)
+		if err != nil {
+			t.Fatalf("parseRGBComponents(%q): %v", s, err)
+		}
+		nums[i] = v
+	}
+	return nums[0], nums[1], nums[2]
+}
+
+// srgbChannelToLinear and relativeLuminance implement WCAG 2's own contrast formula
+// (https://www.w3.org/TR/WCAG21/#dfn-relative-luminance), the same math this task's own colour choice
+// was measured with before it went into web/tokens.css.
+func srgbChannelToLinear(c float64) float64 {
+	c = c / 255.0
+	if c <= 0.03928 {
+		return c / 12.92
+	}
+	return math.Pow((c+0.055)/1.055, 2.4)
+}
+
+func relativeLuminance(r, g, b float64) float64 {
+	return 0.2126*srgbChannelToLinear(r) + 0.7152*srgbChannelToLinear(g) + 0.0722*srgbChannelToLinear(b)
+}
+
+func contrastRatio(r1, g1, b1, r2, g2, b2 float64) float64 {
+	l1, l2 := relativeLuminance(r1, g1, b1), relativeLuminance(r2, g2, b2)
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
+}
+
+// TestCriticalCVSSScoreColorOverBrowser is task EDITOR-ADJUST-7's own required "medição/elemento-
+// sonda" proof for its CVSS-note item: --color-severity-critical-on-surface, the tone the critical
+// CVSS score is written in, clears WCAG AA (>=4.5:1) against both dark surfaces the ticket names
+// (--color-surface and --color-surface-sunk), and is now measurably closer to the active pill's own
+// base tone (--color-severity-critical) than the value this task replaced.
+func TestCriticalCVSSScoreColorOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var resultJSON string
+	if err := chromedp.Run(ctx,
+		setPrefersColorScheme("dark"),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID[domain.SeverityCritical]),
+		// The CVSS score badge, like the rest of the rail, only exists once editing (_renderRail is
+		// _renderEditor's own, absent from the read-only view).
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-cvss-score--critical", chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const score = document.querySelector(".peart-finding-cvss-score--critical");
+			const scoreRGB = getComputedStyle(score).color;
+			const probe = document.createElement("div");
+			probe.style.position = "absolute";
+			probe.style.visibility = "hidden";
+			document.body.appendChild(probe);
+			probe.style.backgroundColor = "var(--color-surface)";
+			const surfaceRGB = getComputedStyle(probe).backgroundColor;
+			probe.style.backgroundColor = "var(--color-surface-sunk)";
+			const sunkRGB = getComputedStyle(probe).backgroundColor;
+			probe.style.backgroundColor = "var(--color-severity-critical)";
+			const pillRGB = getComputedStyle(probe).backgroundColor;
+			document.body.removeChild(probe);
+			return JSON.stringify({ scoreRGB, surfaceRGB, sunkRGB, pillRGB });
+		})()`, &resultJSON),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	var result struct {
+		ScoreRGB, SurfaceRGB, SunkRGB, PillRGB string
+	}
+	if err := json.Unmarshal([]byte(resultJSON), &result); err != nil {
+		t.Fatalf("json.Unmarshal(%q): %v", resultJSON, err)
+	}
+
+	scoreR, scoreG, scoreB := parseRGBComponents(t, result.ScoreRGB)
+	surfaceR, surfaceG, surfaceB := parseRGBComponents(t, result.SurfaceRGB)
+	sunkR, sunkG, sunkB := parseRGBComponents(t, result.SunkRGB)
+	pillR, pillG, pillB := parseRGBComponents(t, result.PillRGB)
+
+	if ratio := contrastRatio(scoreR, scoreG, scoreB, surfaceR, surfaceG, surfaceB); ratio < 4.5 {
+		t.Errorf("critical CVSS score vs --color-surface contrast = %.2f:1, want >= 4.5:1", ratio)
+	}
+	if ratio := contrastRatio(scoreR, scoreG, scoreB, sunkR, sunkG, sunkB); ratio < 4.5 {
+		t.Errorf("critical CVSS score vs --color-surface-sunk contrast = %.2f:1, want >= 4.5:1", ratio)
+	}
+
+	// The colour this task replaced, #fca5a5 -- kept here as the baseline "how far apart were pill
+	// and note before" this task's own approximation is measured against, not as a token any code
+	// still reads.
+	const oldR, oldG, oldB = 252, 165, 165
+	oldDistance := math.Hypot(math.Hypot(oldR-pillR, oldG-pillG), oldB-pillB)
+	newDistance := math.Hypot(math.Hypot(scoreR-pillR, scoreG-pillG), scoreB-pillB)
+	if newDistance >= oldDistance {
+		t.Errorf("new critical note colour (%.0f,%.0f,%.0f) is not closer to the pill (%.0f,%.0f,%.0f) than the old "+
+			"one (%d,%d,%d) was: new distance %.1f, old distance %.1f",
+			scoreR, scoreG, scoreB, pillR, pillG, pillB, int(oldR), int(oldG), int(oldB), newDistance, oldDistance)
+	}
 }
