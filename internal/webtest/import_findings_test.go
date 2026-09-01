@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
@@ -16,6 +17,16 @@ import (
 // exact name seedDemo already gives app.Demo.AssetID) and one on an asset with no counterpart in the
 // target -- the two paths store.ImportFindingsForRetest's own doc comment names, imported and
 // skipped, both exercised for real rather than assumed from the store-level test alone.
+//
+// Task ENGAGEMENT-DASH-2 moved the picker into the settings drawer, which made this test's own
+// original `chromedp.Navigate` + `chromedp.WaitVisible("#import-findings-source")` false: the picker
+// only mounts once a drawer opens, so navigation alone never showed it, and the test had been quietly
+// asserting a page that no longer existed. Task IMPORT-RETEST-DISCOVERABILITY restored a real path to
+// it (the findings card's own ".peart-findings-card-import-link", not a relocation of the picker
+// itself -- see that task's own commit for why DASH-2's placement in Settings stands), so this opens
+// the drawer through that link now, the way a person actually reaches the picker.
+// TestFindingsCardImportEntryPointGatedByRoleOverBrowser, below, covers that the entry point's own
+// role gate still holds.
 func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -58,6 +69,23 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
+	// Task IMPORT-RETEST-DISCOVERABILITY: the picker lives in the settings drawer (task
+	// ENGAGEMENT-DASH-2 put it there on purpose, alongside report images and the danger zone), so it
+	// is not on screen on navigation any more -- reaching it starts from the findings card's own
+	// task-named entry point, the same click a person actually gets, not a direct wait on a selector
+	// the drawer only mounts once opened.
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		chromedp.WaitVisible(`.peart-findings-card-import-link`, chromedp.ByQuery),
+		chromedp.Click(`.peart-findings-card-import-link`, chromedp.ByQuery),
+		chromedp.WaitVisible(
+			`dialog[data-section="settings"][open] peart-import-findings`, chromedp.ByQuery,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open settings from the findings card's own entry point): %v", err)
+	}
+
 	// Accessibility: <label for> on the source select, the findings list as a <fieldset>/<legend>,
 	// the result panel as role="status" -- task's own explicit requirement, checked directly rather
 	// than assumed from the markup alone.
@@ -65,8 +93,6 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	var checkboxCount int
 	var selectAllChecked bool
 	if err := chromedp.Run(ctx,
-		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(`#import-findings-source`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('label[for="import-findings-source"]') !== null`, &hasLabelFor),
 		chromedp.Poll(
@@ -158,5 +184,80 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	}
 	if containsAll(findingsPageText, "CLONE-B2a skipped finding") {
 		t.Error("target engagement's findings list shows the skipped finding, want it absent")
+	}
+}
+
+// TestFindingsCardImportEntryPointGatedByRoleOverBrowser is task IMPORT-RETEST-DISCOVERABILITY's own
+// proof that the new findings-card entry point does not loosen the picker's own gate: the ticket is
+// explicit that "quem não pode importar não vê/não consegue" stays exactly what the server and
+// peart-engagement-detail already enforce (its own `_isAdmin` check around <peart-import-findings>,
+// the same one that already hides the danger zone from a pentester, task PURGE-UI's own
+// TestEngagementDetailDangerZoneOverBrowser). The link itself stays unconditional -- it opens
+// Settings, nothing more, the same as the hero's own Settings button and the team card's own
+// "manage" already do for every role -- so a pentester sees and can click it too; what must not
+// happen is the picker appearing once they do.
+func TestFindingsCardImportEntryPointGatedByRoleOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	cases := []struct {
+		name       string
+		user       DemoUser
+		wantPicker bool
+	}{
+		{"admin: entry point opens Settings and the picker mounts", app.Demo.Admin, true},
+		{"pentester: entry point opens Settings but the picker stays absent", app.Demo.Pentester, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := chromedp.NewContext(context.Background())
+			defer cancel()
+			ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+			defer cancel()
+
+			watcher := NewWatcher(ctx, t)
+
+			var linkPresent bool
+			if err := chromedp.Run(ctx,
+				LoginAs(app.BaseURL(), tc.user),
+				chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+				chromedp.WaitVisible(`.peart-findings-card-import-link`, chromedp.ByQuery),
+				chromedp.Evaluate(
+					`document.querySelector(".peart-findings-card-import-link") !== null`, &linkPresent,
+				),
+				chromedp.Click(`.peart-findings-card-import-link`, chromedp.ByQuery),
+				// Report images render in Settings regardless of role (_renderSettingsSection's own
+				// unconditional first half), so this waits on that rather than on the gated picker,
+				// which a pentester run would never see and so never satisfy.
+				chromedp.WaitVisible(
+					`dialog[data-section="settings"][open] peart-engagement-detail h3`, chromedp.ByQuery,
+				),
+				// No positive element to wait for in the pentester case, the same reason
+				// TestEngagementDetailDangerZoneOverBrowser sleeps rather than polls: giving the
+				// drawer's own async load a moment settles this before the count below is read either
+				// way, without a fixed wait standing in for a real signal on the admin side too.
+				chromedp.Sleep(300*time.Millisecond),
+			); err != nil {
+				t.Fatalf("chromedp.Run (open via entry point): %v", err)
+			}
+			if !linkPresent {
+				t.Fatal("findings-card import entry point is not present for this role")
+			}
+
+			var pickerCount int
+			if err := chromedp.Run(ctx,
+				chromedp.Evaluate(
+					`document.querySelectorAll("peart-import-findings").length`, &pickerCount,
+				),
+			); err != nil {
+				t.Fatalf("chromedp.Run (count picker instances): %v", err)
+			}
+			gotPicker := pickerCount > 0
+			if gotPicker != tc.wantPicker {
+				t.Errorf("picker mounted = %v (count %d), want %v", gotPicker, pickerCount, tc.wantPicker)
+			}
+
+			watcher.Assert(t)
+		})
 	}
 }

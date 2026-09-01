@@ -523,10 +523,30 @@ export class PeartEngagementDashboard extends BaseElement {
     return this._card(this.t("dashboard.cardAssets"), action, body);
   }
 
+  /**
+   * IMPORT-RETEST-DISCOVERABILITY: task ENGAGEMENT-DASH-2 split the one editing surface into three
+   * drawers by the action that means each (see _renderDrawers's own comment), and put finding import
+   * in Settings deliberately -- that commit's own message names it explicitly, alongside report
+   * images and the danger zone, as "the material that is rare, heavy or irreversible". That placement
+   * stands: this is not a relocation. What DASH-2 did not carry over was a way to FIND it from here --
+   * the hero's own Settings button (below) opens the same drawer, but says nothing about retest, so
+   * reaching the import picker meant already knowing it lives in Settings. Retest is a core pentest
+   * activity, not backstage configuration, so the findings card -- not the hero -- is where a second,
+   * task-named entry point belongs: it opens the very same Settings drawer, nothing new to keep in
+   * step, with a label that says exactly where it goes. */
   _renderFindingsCard() {
     const counts = this._severityCounts();
     const severities = severityLabels();
-    const action = html`<a href=${this._findingsHref()}>${this.t("dashboard.viewAll")}</a>`;
+    const action = html`
+      <a href=${this._findingsHref()}>${this.t("dashboard.viewAll")}</a>
+      ·
+      <button
+        class="peart-button--link peart-findings-card-import-link" type="button" data-drawer="settings"
+        @click=${() => this._openDrawer("settings")}
+      >
+        ${this.t("importFindings.heading")}
+      </button>
+    `;
     const body = html`
       <div class="peart-sevtiles">
         ${SEVERITIES.map(
