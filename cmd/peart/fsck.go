@@ -161,7 +161,10 @@ func checkEvidenceFile(evidenceRoot string, f store.EvidenceFile) []string {
 }
 
 func sha256File(path string) (sum string, err error) {
-	file, err := os.Open(path)
+	// G304 false positive: path is filepath.Join(evidenceRoot, f.StoragePath) -- evidenceRoot the
+	// -evidence-root CLI flag, f.StoragePath a server-generated engagementID+"/"+ULID this codebase
+	// never builds from a client-supplied filename (internal/store/evidence.go's own doc comment).
+	file, err := os.Open(path) //nolint:gosec
 	if err != nil {
 		return "", err
 	}

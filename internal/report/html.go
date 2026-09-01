@@ -451,7 +451,14 @@ func renderMarkdown(renderer *content.Renderer, raw string, evidence EvidencePat
 	if err != nil {
 		return "", err
 	}
-	return template.HTML(resolved), nil
+	// G203 false positive: this is exactly the mechanism this function's own doc comment names --
+	// resolved has already been through content.Renderer's own docs/security.md section 4.3
+	// restricted-subset escaping, and casting it to template.HTML tells html/template not to
+	// escape it a second time (which would double-encode entities in legitimate output, not add
+	// safety). The invariant this depends on, "never raw user HTML reaches here unescaped," is
+	// content.Renderer's own job, verified by its own dedicated payload corpus
+	// (testdata/payloads/), not this cast's.
+	return template.HTML(resolved), nil //nolint:gosec
 }
 
 // resolveEvidenceImages walks fragment, an already-rendered content.Renderer.ToHTML output, and

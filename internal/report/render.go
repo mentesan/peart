@@ -262,7 +262,9 @@ func (c *Client) Render(ctx context.Context, doc Document, assets []Asset) (pdf 
 		return nil, err
 	}
 
-	raw, err := os.ReadFile(filepath.Join(jobDir, "out.pdf"))
+	// G304 false positive: jobDir is filepath.Join(c.workRoot, jobID) above -- workRoot fixed at
+	// report.NewClient construction from config, jobID a server-generated ULID, "out.pdf" a literal.
+	raw, err := os.ReadFile(filepath.Join(jobDir, "out.pdf")) //nolint:gosec
 	if err != nil {
 		return nil, fmt.Errorf("report: read rendered pdf: %w", err)
 	}

@@ -129,6 +129,10 @@ func CSRF(secureTransport bool) Middleware {
 			cookie, err := r.Cookie(csrfCookieName)
 			if err != nil || cookie.Value == "" {
 				if token, genErr := generateCSRFToken(); genErr == nil {
+					//nolint:gosec // G124 false positive x2: Secure is driven by secureTransport
+					// (not missing, gosec's own pattern match cannot evaluate a variable), and
+					// HttpOnly's own absence is the documented, deliberate point of this cookie
+					// right below, not an oversight.
 					http.SetCookie(w, &http.Cookie{
 						Name:     csrfCookieName,
 						Value:    token,
@@ -139,7 +143,9 @@ func CSRF(secureTransport bool) Middleware {
 						// read this value back and put it in the header, which is what an attacker's
 						// cross-site page cannot do.
 					})
-					cookie = &http.Cookie{Value: token}
+					// G124 false positive: never sent anywhere, a local bookkeeping value read back
+					// at cookie.Value below, not a response cookie.
+					cookie = &http.Cookie{Value: token} //nolint:gosec
 				}
 			}
 

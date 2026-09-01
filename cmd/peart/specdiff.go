@@ -76,7 +76,9 @@ var specHTTPMethods = []string{"get", "post", "put", "patch", "delete", "head", 
 // Register*Routes function in this codebase registers its patterns, with no /api/v1 prefix on
 // either side to reconcile.
 func loadSpecRoutes(path string) ([]string, error) {
-	data, err := os.ReadFile(path)
+	// G304 false positive: path is always -spec or -portal-spec, cmdSpecDiff's own CLI flags,
+	// process-startup only.
+	data, err := os.ReadFile(path) //nolint:gosec
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}

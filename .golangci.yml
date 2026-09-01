@@ -1,0 +1,42 @@
+# golangci-lint config (task SECURITY-MAKE-CHECK). Before this file existed, `make lint` ran
+# golangci-lint's own default preset with no config at all -- errcheck, govet, ineffassign,
+# staticcheck, unused. `linters.default: standard` names that preset explicitly rather than leaving
+# it implicit, so this file's only actual behavior change is the one line under `enable`.
+#
+# gosec is SAST moved to code: its result only changes when the code does, so it belongs in every
+# commit's own check, not a schedule -- the CVE scanner (govulncheck, already in `make check` outside
+# this file) is moved to the world instead, and stays there; a nightly run is that one's job, not
+# gosec's.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - gosec
+  exclusions:
+    rules:
+      # Initial triage (task SECURITY-MAKE-CHECK, 2026-09-01): every one of these seven rules, in
+      # _test.go files specifically, read as a false positive at every site it actually fired --
+      # G301/G302/G304/G306/G703/G122 all flag a t.TempDir()-scoped or hardcoded repo-relative
+      # path/permission a test builds for or walks over itself (G122's own "filepath.WalkDir race"
+      # concern is internal/securitydoc's own walk of this repo's checkout, never a path an
+      # attacker could substitute), G124 flags a request cookie (httptest's own AddCookie,
+      # simulating what a browser sends back) that Secure/HttpOnly/SameSite have no meaning on --
+      # never a response Set-Cookie; G101/G117 flag a variable or struct field NAME that matches a
+      # secret pattern (password, secret, token) while the VALUE is a synthetic test fixture
+      # (testPassword = "correct horse battery staple", a panic marker string named
+      # secretPanicDetail, "wrong"). Scoped to _test.go rather than disabled globally: the same
+      # rule on a *.go file outside a test still fires and still gates the build, which is the
+      # whole point of turning gosec on -- and each of these rules does fire, correctly, on real
+      # non-test code elsewhere in this tree; see the per-site //nolint comments for those.
+      - path: '_test\.go$'
+        linters:
+          - gosec
+        text: 'G101|G117|G122|G124|G301|G302|G304|G306|G703'
+
+# 0 means unlimited on both: the default caps silently hid issues behind the first ~40 during this
+# task's own initial triage, which is exactly the "engolir tudo sem ler" a security linter must
+# never do -- every run has to show every finding, not a sample of them.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

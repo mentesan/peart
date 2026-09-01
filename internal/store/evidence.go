@@ -163,7 +163,10 @@ func (s *Store) CreateEvidence(
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0o700); err != nil {
 			return fmt.Errorf("create evidence directory: %w", err)
 		}
-		f, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		// G304 false positive: fullPath is built two lines above from engagementID+"/"+id, id a
+		// freshly generated ULID -- never the upload's own original filename (kept only as the
+		// OriginalFilename DB column, this section's own doc comment names why).
+		f, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec
 		if err != nil {
 			return fmt.Errorf("create evidence file: %w", err)
 		}

@@ -243,12 +243,16 @@ func bombPNGHeader(t *testing.T, width, height uint32) []byte {
 	ihdrData.Write([]byte{8, 6, 0, 0, 0}) // bit depth 8, color type 6 (RGBA), no interlace
 
 	var chunk bytes.Buffer
-	_ = binary.Write(&chunk, binary.BigEndian, uint32(ihdrData.Len()))
+	// G115 false positive: ihdrData is this test's own ~13-byte IHDR chunk, built two lines above,
+	// nowhere near uint32's range. G104 false positive: hash.Hash.Write's own documented contract
+	// is to never return an error -- crc32.NewIEEE() satisfies hash.Hash, so both Write calls below
+	// cannot fail by construction, not merely by absence of a test case that would trigger one.
+	_ = binary.Write(&chunk, binary.BigEndian, uint32(ihdrData.Len())) //nolint:gosec
 	chunk.WriteString("IHDR")
 	chunk.Write(ihdrData.Bytes())
 	crc := crc32.NewIEEE()
-	crc.Write([]byte("IHDR"))
-	crc.Write(ihdrData.Bytes())
+	crc.Write([]byte("IHDR"))   //nolint:gosec
+	crc.Write(ihdrData.Bytes()) //nolint:gosec
 	_ = binary.Write(&chunk, binary.BigEndian, crc.Sum32())
 
 	var out bytes.Buffer

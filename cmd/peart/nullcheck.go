@@ -31,7 +31,9 @@ type schemaMapFile struct {
 
 // loadSchemaMap reads path (api/schema-map.yaml) and returns its declared mappings.
 func loadSchemaMap(path string) ([]schemaMapping, error) {
-	data, err := os.ReadFile(path)
+	// G304 false positive: path is always cmd/peart/specdiff.go's own -schema-map CLI flag,
+	// process-startup only, same as loadSpecSchemas below.
+	data, err := os.ReadFile(path) //nolint:gosec
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
@@ -54,7 +56,9 @@ type specSchemasDoc struct {
 
 // loadSpecSchemas reads path and returns its components.schemas object.
 func loadSpecSchemas(path string) (map[string]any, error) {
-	data, err := os.ReadFile(path)
+	// G304 false positive: path is always cmd/peart/specdiff.go's own -spec or -portal-spec CLI
+	// flag, process-startup only.
+	data, err := os.ReadFile(path) //nolint:gosec
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}

@@ -69,7 +69,11 @@ func (r *ReadService) GetRenditionContent(
 		return PortalRenditionContent{}, fmt.Errorf("portal: get rendition %s: %w", renditionID, ErrArtifactEncrypted)
 	}
 
-	data, err := os.ReadFile(filepath.Join(r.renditionRoot, storagePath))
+	// G304 false positive: storagePath is evidence_rendition.storage_path, written only once, by
+	// internal/store/rendition.go's own generateRendition, as engagementID+"/"+ULID -- never a
+	// client-supplied filename. renditionID above is only ever a bound SQL parameter (the WHERE er.
+	// id = ? this scan follows), never concatenated into a path.
+	data, err := os.ReadFile(filepath.Join(r.renditionRoot, storagePath)) //nolint:gosec
 	if err != nil {
 		return PortalRenditionContent{}, fmt.Errorf("portal: read rendition %s: %w", renditionID, err)
 	}
@@ -112,7 +116,10 @@ func (r *ReadService) GetReportContent(ctx context.Context, actor Actor, reportI
 		return PortalReportContent{}, fmt.Errorf("portal: get report %s: %w", reportID, ErrArtifactEncrypted)
 	}
 
-	data, err := os.ReadFile(filepath.Join(r.reportRoot, storagePath))
+	// G304 false positive: same pattern as GetRenditionContent above -- storagePath is
+	// generated_report.storage_path, server-assigned, never a client-supplied filename; reportID is
+	// only a bound SQL parameter.
+	data, err := os.ReadFile(filepath.Join(r.reportRoot, storagePath)) //nolint:gosec
 	if err != nil {
 		return PortalReportContent{}, fmt.Errorf("portal: read report %s: %w", reportID, err)
 	}

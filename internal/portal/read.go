@@ -621,12 +621,21 @@ func (r *ReadService) listRetestEvidence(ctx context.Context, retestID string) (
 	return r.listEvidenceRenditions(ctx, "e.retest_id = ?", retestID)
 }
 
+// whereClause is never request-controlled: listEvidenceRenditions is unexported, and both of its
+// callers just above pass one of exactly two literal strings, never anything built from r.
+// CLAUDE.md invariant 5 permits a dynamic SQL fragment on exactly this condition -- from a closed,
+// code-defined allowlist, the same rule that already governs an ORDER BY column elsewhere in this
+// codebase -- which is what both call sites are. id itself is still a bound parameter, never
+// concatenated. G202 false positive: gosec's own static check flags the shape (string
+// concatenation into a query) without the call-graph analysis to see whereClause is closed.
 func (r *ReadService) listEvidenceRenditions(ctx context.Context, whereClause, id string) ([]PortalEvidenceRef, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	//nolint:gosec // G202: whereClause is closed, see this function's own doc comment above
+	query := `
 		SELECT er.id, e.kind, e.caption, e.position
 		FROM evidence_rendition er JOIN evidence e ON e.id = er.evidence_id
-		WHERE `+whereClause+`
-		ORDER BY e.position, er.id`, id)
+		WHERE ` + whereClause + `
+		ORDER BY e.position, er.id`
+	rows, err := r.db.QueryContext(ctx, query, id)
 	if err != nil {
 		return nil, fmt.Errorf("list evidence renditions: %w", err)
 	}

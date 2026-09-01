@@ -136,7 +136,10 @@ func downloadUserAvatarHandler(st *store.Store, root string) http.HandlerFunc {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Type", mime)
-		_, _ = w.Write(data)
+		// G705 false positive: same pattern as client_logo.go's own downloadClientLogoHandler --
+		// mime is server-determined by evidence.Ingest's own re-encoding at upload time, never a
+		// client-supplied Content-Type, and nosniff is the second layer.
+		_, _ = w.Write(data) //nolint:gosec
 	}
 }
 

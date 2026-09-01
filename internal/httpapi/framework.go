@@ -516,7 +516,10 @@ func exportFrameworkHandler(st *store.Store) http.HandlerFunc {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": fw.Slug + ".yaml"}))
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
+		// G705 false positive: Content-Type is the fixed literal "application/yaml" above, plus
+		// nosniff and Content-Disposition: attachment -- a browser downloads this, it never renders
+		// it, regardless of what data (server-generated YAML) contains.
+		_, _ = w.Write(data) //nolint:gosec
 	}
 }
 

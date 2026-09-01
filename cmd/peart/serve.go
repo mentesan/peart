@@ -33,6 +33,13 @@ import (
 // flush.
 const shutdownTimeout = 5 * time.Second
 
+// readHeaderTimeout bounds how long the server waits for a client to finish sending request
+// headers (task SECURITY-MAKE-CHECK, gosec G112): net/http's own zero value is no timeout at all,
+// which lets a client that sends headers one byte at a time hold a connection -- and the worker
+// goroutine serving it -- open indefinitely, the classic Slowloris denial of service. 10s is ample
+// for headers alone, a small fraction of a body upload's own budget elsewhere in this file.
+const readHeaderTimeout = 10 * time.Second
+
 // reportQueueWorkers and reportQueueDepth bound the internal surface's own report.Queue: how many
 // renders may run at once, and how many accepted-but-not-yet-started jobs may wait behind them.
 // docs/security.md section 11 names report generation by name as "a operação mais custosa do
@@ -218,7 +225,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		httpapi.CSRF(cfg.TLS),
 	)(top)
 
-	server := &http.Server{Handler: handler}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: readHeaderTimeout}
 	serveErr := make(chan error, 1)
 	go func() {
 		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

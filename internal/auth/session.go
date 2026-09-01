@@ -215,6 +215,10 @@ func CookiePath(surface Surface) string {
 // silently drops it, so a plain-HTTP local deployment (config.yaml's own tls: false) never actually
 // established a session in Safari at all, no matter how many times sign-in appeared to succeed.
 func NewSessionCookie(surface Surface, token string, expires time.Time, secureTransport bool) *http.Cookie {
+	//nolint:gosec // G124 false positive: HttpOnly and SameSite are literal true/Lax right below,
+	// and Secure is not missing, it is driven by secureTransport -- gosec's own pattern match
+	// cannot evaluate that variable statically, exactly the doc comment above this function
+	// explains was a real bug (Secure: true, hardcoded) before it became this parameter.
 	return &http.Cookie{
 		Name:     CookieName(surface),
 		Value:    token,

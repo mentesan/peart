@@ -106,7 +106,12 @@ func downloadClientLogoHandler(st *store.Store, root string) http.HandlerFunc {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Type", mime)
-		_, _ = w.Write(data)
+		// G705 false positive: mime came from ReadClientLogo, which reads it back exactly as
+		// evidence.Ingest recorded it at upload time -- hardcoded "image/png" after Ingest
+		// re-encodes every uploaded image, magic-byte classified, never a client-supplied
+		// Content-Type or filename extension. X-Content-Type-Options: nosniff above is the second
+		// layer, in case that ever stops being true.
+		_, _ = w.Write(data) //nolint:gosec
 	}
 }
 

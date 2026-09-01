@@ -57,7 +57,10 @@ func run(args []string, errOut *os.File) int {
 		return 1
 	}
 
-	if err := os.WriteFile(*out, exported, 0o644); err != nil {
+	// Task SECURITY-MAKE-CHECK, gosec G306: 0o600, not 0o644 -- the exported catalogue is not
+	// itself sensitive (a public WSTG export), but there is no reason for world-readable either,
+	// and tightening it costs this tool's own operator nothing.
+	if err := os.WriteFile(*out, exported, 0o600); err != nil {
 		_, _ = fmt.Fprintf(errOut, "wstg-import: write %s: %v\n", *out, err)
 		return 1
 	}

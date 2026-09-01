@@ -76,7 +76,10 @@ func countColorInRegion(t *testing.T, data []byte, region image.Rectangle, targe
 	for y := region.Min.Y; y < region.Max.Y; y++ {
 		for x := region.Min.X; x < region.Max.X; x++ {
 			r, g, b, a := img.At(x, y).RGBA()
-			got := color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: uint8(a >> 8)}
+			// G115 false positive: color.Color.RGBA()'s own documented contract bounds r/g/b/a to
+			// [0, 0xffff]; >>8 narrows that to [0, 0xff], the same RGBA64-to-RGBA8 idiom
+			// image/color's own standard-library source uses.
+			got := color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: uint8(a >> 8)} //nolint:gosec
 			if got == target {
 				count++
 			}

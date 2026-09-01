@@ -45,7 +45,11 @@ func GenerateMasterIdentity() (*MasterIdentity, error) {
 // de caminho indicado por configuração." path must contain exactly one identity, and it must be a
 // post-quantum hybrid one; anything else is refused rather than guessed at.
 func LoadMasterIdentity(path string) (*MasterIdentity, error) {
-	f, err := os.Open(path)
+	// G304 false positive: every caller passes an operator-supplied CLI flag or config.yaml's own
+	// master_key_path, read once at process startup -- CLAUDE.md invariant 17 ("nenhum caminho de
+	// arquivo derivado de dado do usuário"), the same reasoning internal/config.Load's own G304
+	// suppression documents.
+	f, err := os.Open(path) //nolint:gosec
 	if err != nil {
 		return nil, fmt.Errorf("crypto: load master identity: %w", err)
 	}
@@ -77,7 +81,9 @@ func (m *MasterIdentity) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("crypto: save master identity: %w", err)
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	// G304 false positive: see LoadMasterIdentity's own suppression above -- path is always
+	// operator-supplied here too.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec
 	if err != nil {
 		return fmt.Errorf("crypto: save master identity: %w", err)
 	}
@@ -139,7 +145,9 @@ func EnsureMasterIdentity(path string) (identity *MasterIdentity, generated bool
 	}
 
 	if statErr == nil {
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0o600)
+		// G304 false positive: see LoadMasterIdentity's own suppression above -- path is always
+		// operator-supplied here too.
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0o600) //nolint:gosec
 		if err != nil {
 			return nil, false, fmt.Errorf("crypto: ensure master identity: overwrite empty placeholder %s: %w", path, err)
 		}

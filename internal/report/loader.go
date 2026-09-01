@@ -250,7 +250,10 @@ func loadFindingAssets(ctx context.Context, st *store.Store, engagementID, findi
 			}
 			return nil, fmt.Errorf("report: load rendition of evidence %s: %w", item.ID, err)
 		}
-		data, err := os.ReadFile(filepath.Join(renditionRoot, filepath.FromSlash(rendition.StoragePath)))
+		// G304 false positive: rendition.StoragePath is server-assigned (internal/store/
+		// rendition.go's own generateRendition, engagementID+"/"+ULID), never a client-supplied
+		// filename -- same pattern internal/portal/download.go's own GetRenditionContent documents.
+		data, err := os.ReadFile(filepath.Join(renditionRoot, filepath.FromSlash(rendition.StoragePath))) //nolint:gosec
 		if err != nil {
 			return nil, fmt.Errorf("report: read rendition of evidence %s: %w", item.ID, err)
 		}

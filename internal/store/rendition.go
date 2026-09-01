@@ -177,7 +177,9 @@ func (s *Store) generateRendition(
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0o700); err != nil {
 		return fmt.Errorf("create rendition directory: %w", err)
 	}
-	f, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	// G304 false positive: fullPath is built from engagementID+"/"+id, id a server-generated ULID
+	// -- same pattern internal/store/evidence.go's own CreateEvidence documents.
+	f, err := os.OpenFile(fullPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec
 	if err != nil {
 		return fmt.Errorf("create rendition file: %w", err)
 	}

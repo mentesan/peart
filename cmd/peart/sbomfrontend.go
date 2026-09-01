@@ -91,7 +91,10 @@ func cmdSbomMergeFrontend(args []string) int {
 		return 2
 	}
 
-	if err := os.WriteFile(*sbomPath, merged, 0o644); err != nil {
+	// Task SECURITY-MAKE-CHECK, gosec G306: 0o600, not 0o644 -- the SBOM is meant to be published
+	// with each release (this file's own package doc), not itself sensitive, but there is no
+	// reason for world-readable at the point this tool writes it, and tightening it costs nothing.
+	if err := os.WriteFile(*sbomPath, merged, 0o600); err != nil {
 		fmt.Fprintf(os.Stderr, "sbom-merge-frontend: %v\n", err)
 		return 2
 	}

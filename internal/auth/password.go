@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -101,7 +102,11 @@ func VerifyPassword(password, encoded string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	computed := argon2.IDKey([]byte(password), salt, params.Time, params.MemoryKiB, params.Threads, uint32(len(hash)))
+	// G115 false positive: len() of a decoded byte slice is never negative, and hash here came from
+	// decodePHC's own base64 decode of one PHC field -- nowhere near uint32's range.
+	computed := argon2.IDKey(
+		[]byte(password), salt, params.Time, params.MemoryKiB, params.Threads, uint32(len(hash)), //nolint:gosec
+	)
 	return subtle.ConstantTimeCompare(computed, hash) == 1, nil
 }
 
@@ -165,6 +170,15 @@ func decodePHC(encoded string) (params PasswordParams, salt, hash []byte, err er
 	if err != nil {
 		return PasswordParams{}, nil, nil, err
 	}
+	// Task SECURITY-MAKE-CHECK, gosec G115: PasswordParams.Threads is uint8, but parseUintField
+	// parses any field it names as a plain uint32, so a "p" this large has to be refused explicitly
+	// -- uint8(p) below would otherwise wrap it silently (p=300 becoming 44) rather than erroring,
+	// which is exactly the "fail loud, not silently wrong" this codebase's own convention on error
+	// handling asks for. A hash this codebase itself produced always round-trips within range; only
+	// a corrupted or hand-crafted PHC string could ever reach this.
+	if p > math.MaxUint8 {
+		return PasswordParams{}, nil, nil, fmt.Errorf("%w: p=%d exceeds uint8", ErrMalformedPasswordHash, p)
+	}
 
 	salt, err = base64.RawStdEncoding.DecodeString(fields[4])
 	if err != nil {
@@ -178,9 +192,12 @@ func decodePHC(encoded string) (params PasswordParams, salt, hash []byte, err er
 	params = PasswordParams{
 		Time:      t,
 		MemoryKiB: m,
-		Threads:   uint8(p),
-		KeyLen:    uint32(len(hash)),
-		SaltLen:   uint32(len(salt)),
+		Threads:   uint8(p), //nolint:gosec // G115: bounds-checked above (p > math.MaxUint8 already refused)
+		// G115 false positive on both: len() of a decoded byte slice is never negative, and could
+		// only exceed uint32's own range at a hash/salt field literally gigabytes long -- not a
+		// shape base64.DecodeString on a PHC field ever produces.
+		KeyLen:  uint32(len(hash)), //nolint:gosec
+		SaltLen: uint32(len(salt)), //nolint:gosec
 	}
 	return params, salt, hash, nil
 }

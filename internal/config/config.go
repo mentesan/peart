@@ -101,7 +101,9 @@ type Config struct {
 // actually run with calls both, in order -- see cmd/peart/config.go's own cmdConfig for why a dump
 // command wants the two kept separate.
 func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path)
+	// path is always a CLI --config flag value (cmd/peart, cmd/peart-portal's own flag.String), read
+	// once at process startup, never from an HTTP request -- CLAUDE.md invariant 17.
+	data, err := os.ReadFile(path) //nolint:gosec // G304: operator-supplied CLI flag, see comment above
 	if err != nil {
 		return Config{}, fmt.Errorf("config: read %s: %w", path, err)
 	}

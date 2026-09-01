@@ -31,6 +31,13 @@ import (
 // the whole file before writing, so nothing here waits on further disk or network I/O).
 const shutdownTimeout = 5 * time.Second
 
+// readHeaderTimeout bounds how long the server waits for a client to finish sending request
+// headers (task SECURITY-MAKE-CHECK, gosec G112): net/http's own zero value is no timeout at all,
+// which lets a client that sends headers one byte at a time hold a connection -- and the worker
+// goroutine serving it -- open indefinitely, the classic Slowloris denial of service. 10s is ample
+// for headers alone, the same value cmd/peart/serve.go's own constant uses.
+const readHeaderTimeout = 10 * time.Second
+
 // apiPrefix is api/openapi-portal.yaml's own servers.url. internal/portal's Router registers every
 // pattern unprefixed (task 8.11-8.12), the same convention internal/httpapi uses for the internal
 // surface's own /api/v1: the contract documents where a reverse proxy or, here, this process's own
@@ -202,7 +209,7 @@ func runServe(ctx context.Context, cfg serveConfig, ln net.Listener, out, errOut
 		portal.CSRF(cfg.secureTransport),
 	)(top)
 
-	server := &http.Server{Handler: handler}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: readHeaderTimeout}
 	serveErr := make(chan error, 1)
 	go func() {
 		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

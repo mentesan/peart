@@ -86,8 +86,11 @@ func totpCounter(t time.Time) int64 {
 // pitfalls that make CLAUDE.md prefer a reviewed library for constructions like AES-GCM streaming or
 // Argon2id.
 func hotp(secret []byte, counter int64, digits int) string {
+	// G115 false positive: counter is totpCounter's own t.Unix()/totpStep -- negative only if the
+	// system clock reads before 1970, a misconfiguration this package has no business defending
+	// against, not an attacker-controlled input.
 	var counterBytes [8]byte
-	binary.BigEndian.PutUint64(counterBytes[:], uint64(counter))
+	binary.BigEndian.PutUint64(counterBytes[:], uint64(counter)) //nolint:gosec
 
 	mac := hmac.New(sha1.New, secret)
 	mac.Write(counterBytes[:])

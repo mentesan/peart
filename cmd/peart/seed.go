@@ -186,7 +186,9 @@ func runSeed(ctx context.Context, cfg seedConfig, out io.Writer) error {
 // says so directly -- the same gap internal/webtest/coverage_test.go's own seedCoverageFixture
 // already works around identically.
 func seedCatalogue(ctx context.Context, st *store.Store, catalogPath string) (store.Framework, error) {
-	data, err := os.ReadFile(catalogPath)
+	// G304 false positive: catalogPath is cmdSeed's own -catalog CLI flag, process-startup only,
+	// for the offline `peart seed` command.
+	data, err := os.ReadFile(catalogPath) //nolint:gosec
 	if err != nil {
 		return store.Framework{}, fmt.Errorf("read seed catalogue %s: %w", catalogPath, err)
 	}

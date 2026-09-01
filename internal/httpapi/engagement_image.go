@@ -84,7 +84,11 @@ func downloadEngagementCoverImageHandler(st *store.Store, root string) http.Hand
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Type", mimeType)
-		_, _ = w.Write(data)
+		// G705 false positive: mimeType is server-determined by evidence.Ingest's own magic-byte
+		// classification and re-encoding at upload time (see client_logo.go's own downloadClient-
+		// LogoHandler for the same pattern spelled out), never a client-supplied Content-Type or
+		// filename extension. X-Content-Type-Options: nosniff above is the second layer.
+		_, _ = w.Write(data) //nolint:gosec
 	}
 }
 
@@ -159,7 +163,11 @@ func downloadEngagementHeaderImageHandler(st *store.Store, root string) http.Han
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Content-Type", mimeType)
-		_, _ = w.Write(data)
+		// G705 false positive: mimeType is server-determined by evidence.Ingest's own magic-byte
+		// classification and re-encoding at upload time (see client_logo.go's own downloadClient-
+		// LogoHandler for the same pattern spelled out), never a client-supplied Content-Type or
+		// filename extension. X-Content-Type-Options: nosniff above is the second layer.
+		_, _ = w.Write(data) //nolint:gosec
 	}
 }
 

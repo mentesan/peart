@@ -15,4 +15,7 @@ var themeCSSBytes []byte
 // themeCSS is themeCSSBytes typed as template.CSS, so html/template's own contextual escaping
 // treats it as already-safe CSS content instead of applying its (much more restrictive, and here
 // actively wrong) plain-string CSS-context escaping to a real stylesheet.
-var themeCSS = template.CSS(themeCSSBytes)
+// G203 false positive: themeCSSBytes is go:embed'd from theme.css above, baked into the binary at
+// compile time from a file in this repo -- never runtime or user data, nothing for the cast to
+// leak.
+var themeCSS = template.CSS(themeCSSBytes) //nolint:gosec
