@@ -380,10 +380,19 @@ func TestFindingRailSeverityAndCvssPresentationOverBrowser(t *testing.T) {
 		chromedp.Evaluate(`getComputedStyle(
 			document.querySelector("peart-finding-editor .peart-finding-rail .peart-cvss-summary")
 		).backgroundColor`, &scoreBackground),
-		// One line: every pill shares one top edge.
+		// One line: every pill shares one top edge. Filtered away from
+		// .peart-severity-adjustment-dialog specifically, not from "any dialog" -- the whole drawer
+		// this element is mounted in is itself a <dialog> (dialog.peart-drawer--finding), so a bare
+		// closest("dialog") would exclude the rail's own real pills too. Task SEVERITY-ADJUSTMENT's own
+		// adjustment dialog reuses renderSeverityPills, a second set of .peart-sevpick-btn that exists
+		// in the DOM (zero-sized, at 0,0) even while that dialog is closed -- an unfiltered query would
+		// count that lone {top: 0} as its own row, on top of the real one, regardless of whether the
+		// rail's own pills actually wrapped.
 		chromedp.Evaluate(`new Set(Array.from(
 			document.querySelectorAll("peart-finding-editor .peart-sevpick-btn")
-		).map((el) => Math.round(el.getBoundingClientRect().top))).size`, &pillRows),
+		).filter((el) => !el.closest(".peart-severity-adjustment-dialog"))
+			.map((el) => Math.round(el.getBoundingClientRect().top))).size`,
+			&pillRows),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}

@@ -69,15 +69,30 @@ export function renderSeverityPills(current, onPick, config = {}) {
 }
 
 /**
- * The severity card: the pills, and for a vulnerability the CVSS score and vector.
+ * The severity card: the pills, the adjustment (mockups/peart-finding-editor.html's own "Ajuste"
+ * row), and for a vulnerability the CVSS score and vector.
  *
- * The score is the control that opens the CVSS dialog, shown large and monospaced in the severity's
- * own colour -- one value in one place, rather than a readout beside the button that edits it. The
- * dialog itself stays with whichever component owns it: this only renders the summary.
+ * The adjustment row and the CVSS score are both controls that open their own dialog, shown as a
+ * value in one place rather than a readout beside the button that edits it -- the same summary/
+ * dialog split, and for the same reason: a rail row is too dense to also carry the picker. Both
+ * dialogs stay with whichever component owns them (finding-editor.js/finding-create.js); this only
+ * renders the summaries.
  *
- * @param {{severity: string, cvssScore: number|string|null|undefined, cvssVector: string|null|undefined,
+ * severityAdjusted (task SEVERITY-ADJUSTMENT) is not a new field -- store.Finding has carried
+ * SeverityAdjusted/SeverityAdjustReason/SeverityAdjustedBy/SeverityAdjustedAt, PUT/DELETE
+ * /findings/{id}/severity-adjustment, report rendering and full test coverage since task 9.19. What
+ * was missing was only ever this row: api.js's own setSeverityAdjustment/removeSeverityAdjustment
+ * had no caller anywhere in web/js until this task. Client-facing by the PRD's own design
+ * (docs/prd.md: "o relatório exibe severidade original e ajustada... com o motivo"), gated per
+ * report profile like any other field -- not the internal-only note a first read of this task's own
+ * ticket assumed, corrected once the existing mechanism came to light rather than building a second,
+ * duplicate note field beside it.
+ *
+ * @param {{severity: string, severityAdjusted: string|null|undefined,
+ *   cvssScore: number|string|null|undefined, cvssVector: string|null|undefined,
  *   isVulnerability: boolean}} model
- * @param {{onSeverity: (value: string) => void, onOpenCvss: () => void, severityName?: string}} actions
+ * @param {{onSeverity: (value: string) => void, onOpenCvss: () => void,
+ *   onOpenAdjustment: () => void, severityName?: string}} actions
  */
 export function renderSeverityCard(model, actions) {
   const scoreDisplay = model.cvssScore !== "" && model.cvssScore != null ? String(model.cvssScore) : "—";
@@ -86,11 +101,22 @@ export function renderSeverityCard(model, actions) {
   // EDITOR-ADJUST-4: the stored and submitted value keeps the full string, this only trims what a
   // reader's eye has to cross to reach the part that actually varies.
   const vectorDisplay = (model.cvssVector ?? "").replace(/^CVSS:\d+(?:\.\d+)?\//, "");
+  const adjustedLabel = model.severityAdjusted
+    ? severityLabels()[model.severityAdjusted] ?? model.severityAdjusted
+    : t("field.severityAdjustedNone");
   return html`
     <section class="peart-card peart-finding-rail-card">
       <div class="peart-card-head"><h3>${t("field.severity")}</h3></div>
       <div class="peart-card-body">
         ${renderSeverityPills(model.severity, actions.onSeverity, { name: actions.severityName })}
+        <div class="peart-card-row">
+          <span class="peart-card-row-meta">${t("field.severityAdjustedShort")}</span>
+          <button
+            type="button"
+            class="peart-severity-adjustment-summary"
+            @click=${actions.onOpenAdjustment}
+          >${adjustedLabel}</button>
+        </div>
         ${model.isVulnerability
           ? html`
               <div class="peart-card-row">

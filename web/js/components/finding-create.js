@@ -31,6 +31,7 @@ import {
   renderEvidenceCard,
   renderMappingsCard,
   renderSeverityCard,
+  renderSeverityPills,
 } from "./finding-rail.js";
 import "./finding-techniques.js";
 import "./library-item-dialog.js";
@@ -153,6 +154,12 @@ export class PeartFindingCreate extends BaseElement {
     _cvssScore: { state: true },
     _cvssFreeText: { state: true },
     _cvssDraft: { state: true },
+    _severityAdjusted: { state: true },
+    _severityAdjustReason: { state: true },
+    _adjustmentDraftSeverity: { state: true },
+    _adjustmentDraftReason: { state: true },
+    _adjustmentSaving: { state: true },
+    _adjustmentError: { state: true },
     _remediationDueDays: { state: true },
     _content: { state: true },
     _showExtraFields: { state: true },
@@ -207,6 +214,18 @@ export class PeartFindingCreate extends BaseElement {
     this._cvssFreeText = null;
     /** @type {Partial<import("../cvss.js").CvssMetrics>} */
     this._cvssDraft = {};
+    // The severity adjustment (task SEVERITY-ADJUSTMENT): nothing to adjust before a draft finding
+    // exists (store.SetSeverityAdjustment needs a real id), so these two start empty and this
+    // element's own version of _saveAdjustment ensures a draft first, mirroring _ensureDraftFinding's
+    // own use for linking a technique before anything else has created one. The dialog's own draft
+    // state is separate, the same split finding-editor.js's own _adjustmentDraft* keeps from
+    // _finding.
+    this._severityAdjusted = null;
+    this._severityAdjustReason = "";
+    this._adjustmentDraftSeverity = "";
+    this._adjustmentDraftReason = "";
+    this._adjustmentSaving = false;
+    this._adjustmentError = "";
     /** @type {number|string} */
     this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
     /** @type {Record<string, string>} keyed by CONTENT_FIELD_KEYS; every key always present so a
@@ -840,6 +859,81 @@ export class PeartFindingCreate extends BaseElement {
     dialog?.close();
   }
 
+  /** Mirrors finding-editor.js's own _openAdjustmentDialog/_closeAdjustmentDialog: the draft is
+   * seeded from this._severityAdjusted/_severityAdjustReason, the last value the server confirmed
+   * (empty until a draft finding exists and an adjustment has actually been saved to it) -- there is
+   * no this._finding here to read instead. */
+  _openAdjustmentDialog() {
+    this._adjustmentDraftSeverity = this._severityAdjusted ?? "";
+    this._adjustmentDraftReason = this._severityAdjustReason;
+    this._adjustmentError = "";
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-severity-adjustment-dialog");
+    dialog?.showModal();
+  }
+
+  _closeAdjustmentDialog() {
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-severity-adjustment-dialog");
+    dialog?.close();
+  }
+
+  /** PUT /findings/{id}/severity-adjustment needs a real finding id, which does not exist yet on a
+   * fresh creation screen -- _ensureDraftFinding is the same "create on first real input" this
+   * element's own technique-linking path (_ensureFindingForLink) already goes through, reused here
+   * rather than a second way to bring a draft into existence. */
+  async _saveAdjustment() {
+    if (!this._adjustmentDraftSeverity) {
+      this._adjustmentError = this.t("findingEditor.adjustmentSeverityRequired");
+      return;
+    }
+    if (!this._adjustmentDraftReason.trim()) {
+      this._adjustmentError = this.t("findingEditor.adjustmentReasonRequired");
+      return;
+    }
+    this._adjustmentSaving = true;
+    this._adjustmentError = "";
+    try {
+      const findingId = await this._ensureDraftFinding();
+      if (!findingId) {
+        this._adjustmentError = this.t("common.unexpectedFailure");
+        return;
+      }
+      const updated = await api.setSeverityAdjustment(findingId, {
+        severity_adjusted: /** @type {import("../api.js").Severity} */ (this._adjustmentDraftSeverity),
+        reason: this._adjustmentDraftReason.trim(),
+      });
+      this._severityAdjusted = updated.severity_adjusted;
+      this._severityAdjustReason = updated.severity_adjust_reason ?? "";
+      this._closeAdjustmentDialog();
+    } catch (err) {
+      this._adjustmentError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._adjustmentSaving = false;
+    }
+  }
+
+  /** Clearing an adjustment that was never saved (the draft finding does not exist, or exists but
+   * carries none) is simply closing the dialog -- there is nothing on the server to delete yet. */
+  async _clearAdjustment() {
+    if (!this._draftFindingId || !this._severityAdjusted) {
+      this._closeAdjustmentDialog();
+      return;
+    }
+    this._adjustmentSaving = true;
+    this._adjustmentError = "";
+    try {
+      await api.removeSeverityAdjustment(this._draftFindingId);
+      this._severityAdjusted = null;
+      this._severityAdjustReason = "";
+      this._closeAdjustmentDialog();
+    } catch (err) {
+      this._adjustmentError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._adjustmentSaving = false;
+    }
+  }
+
   /** The CVSS dialog, carrying the picker (or the free-text override) and each metric's own full name
    * and chosen description. The summary button that opens it comes from the shared rail since task
    * EDITOR-RAIL-UNIFY, the same as the editor's.
@@ -900,6 +994,52 @@ export class PeartFindingCreate extends BaseElement {
         <button type="button" class="peart-button peart-button--secondary" @click=${this._closeCvssDialog}>
           ${this.t("common.close")}
         </button>
+      </dialog>
+    `;
+  }
+
+  /** Mirrors finding-editor.js's own _renderAdjustmentDialog -- see that method's own doc comment.
+   * hasAdjustment reads this._severityAdjusted, the last value the server confirmed, not the
+   * dialog's own draft. */
+  _renderAdjustmentDialog() {
+    const hasAdjustment = !!this._severityAdjusted;
+    return html`
+      <dialog class="peart-severity-adjustment-dialog">
+        <h3>${this.t("field.severityAdjusted")}</h3>
+        ${renderSeverityPills(
+          this._adjustmentDraftSeverity,
+          (value) => { this._adjustmentDraftSeverity = value; },
+          { name: "severity_adjusted" },
+        )}
+        <label class="peart-field">
+          <span>${this.t("field.severityAdjustReason")}</span>
+          <textarea
+            .value=${this._adjustmentDraftReason}
+            @input=${(/** @type {Event} */ e) => {
+              this._adjustmentDraftReason = /** @type {HTMLTextAreaElement} */ (e.target).value;
+            }}
+          ></textarea>
+        </label>
+        ${this._adjustmentError ? html`<p class="peart-field-error">${this._adjustmentError}</p>` : ""}
+        <div class="peart-severity-adjustment-dialog-actions">
+          ${hasAdjustment
+            ? html`
+                <button
+                  type="button" class="peart-button peart-button--danger"
+                  ?disabled=${this._adjustmentSaving}
+                  @click=${this._clearAdjustment}
+                >${this.t("findingEditor.adjustmentClearButton")}</button>
+              `
+            : ""}
+          <button type="button" class="peart-button peart-button--secondary" @click=${this._closeAdjustmentDialog}>
+            ${this.t("common.cancel")}
+          </button>
+          <button
+            type="button" class="peart-button peart-button--primary"
+            ?disabled=${this._adjustmentSaving}
+            @click=${this._saveAdjustment}
+          >${this._adjustmentSaving ? this.t("common.saving") : this.t("findingEditor.adjustmentSaveButton")}</button>
+        </div>
       </dialog>
     `;
   }
@@ -979,14 +1119,17 @@ export class PeartFindingCreate extends BaseElement {
       <aside class="peart-finding-rail">
         ${renderSeverityCard({
           severity: this._severity,
+          severityAdjusted: this._severityAdjusted,
           cvssScore: this._cvssScore,
           cvssVector: this._cvssVector,
           isVulnerability: this._findingClass === "vulnerability",
         }, {
           onSeverity: (value) => this._setSeverity(value),
           onOpenCvss: this._openCvssDialog,
+          onOpenAdjustment: this._openAdjustmentDialog,
         })}
         ${this._findingClass === "vulnerability" ? this._renderCvssDialog(fields) : ""}
+        ${this._renderAdjustmentDialog()}
         ${renderDispositionCard({
           findingClass: this._findingClass,
           remediationDueDays: this._remediationDueDays,

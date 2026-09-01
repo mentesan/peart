@@ -792,7 +792,8 @@
   width: 3.5rem;
 }
 
-.peart-cvss-summary {
+.peart-cvss-summary,
+.peart-severity-adjustment-summary {
   width: 100%;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border);
@@ -805,7 +806,9 @@
 }
 
 .peart-cvss-summary:hover,
-.peart-cvss-summary:focus-visible {
+.peart-cvss-summary:focus-visible,
+.peart-severity-adjustment-summary:hover,
+.peart-severity-adjustment-summary:focus-visible {
   border-color: var(--color-brand);
 }
 
@@ -853,6 +856,41 @@
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   word-break: break-all;
+}
+
+/* task SEVERITY-ADJUSTMENT's own dialog: same native <dialog> sizing/backdrop as .peart-cvss-dialog
+   above, its own rule rather than sharing a class -- .peart-library-item-dialog's own comment gives
+   the same reasoning, and applies here too. */
+.peart-severity-adjustment-dialog {
+  width: min(28rem, 92vw);
+  max-height: 85vh;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.peart-severity-adjustment-dialog::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.peart-severity-adjustment-dialog h3 {
+  margin: 0 0 var(--space-3);
+}
+
+.peart-severity-adjustment-dialog .peart-sevpick {
+  margin-bottom: var(--space-3);
+}
+
+.peart-severity-adjustment-dialog textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.peart-severity-adjustment-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }
 
 /* peart-library-item-dialog.js's own dialog: same native <dialog> sizing/backdrop as

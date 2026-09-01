@@ -23,6 +23,7 @@ import {
   renderEvidenceCard,
   renderMappingsCard,
   renderSeverityCard,
+  renderSeverityPills,
 } from "./finding-rail.js";
 import { renderFindingContentSections, renderFindingPentesterOnlySection } from "./finding-content-preview.js";
 import { extractPastedImageFile } from "../evidence-paste.js";
@@ -102,6 +103,10 @@ export class PeartFindingEditor extends BaseElement {
     _showExtraFieldsTier2: { state: true },
     _cvssFreeText: { state: true },
     _cvssDraft: { state: true },
+    _adjustmentDraftSeverity: { state: true },
+    _adjustmentDraftReason: { state: true },
+    _adjustmentSaving: { state: true },
+    _adjustmentError: { state: true },
     _form: { state: true },
     _savedForm: { state: true },
     _saving: { state: true },
@@ -191,6 +196,14 @@ export class PeartFindingEditor extends BaseElement {
     this._cvssFreeText = null;
     /** @type {Partial<import("../cvss.js").CvssMetrics>} */
     this._cvssDraft = {};
+    // The severity-adjustment dialog's own draft (task SEVERITY-ADJUSTMENT): store.SetSeverityAdjustment
+    // is its own PUT, outside _form's PATCH lifecycle entirely (see that method's own doc comment), so
+    // its draft lives apart from _form the same way _cvssDraft already does for the picker -- seeded
+    // from this._finding, not this._form, in _openAdjustmentDialog.
+    this._adjustmentDraftSeverity = "";
+    this._adjustmentDraftReason = "";
+    this._adjustmentSaving = false;
+    this._adjustmentError = "";
     /** @type {Record<string, unknown>} */
     this._form = {};
     /** @type {Record<string, unknown>} */
@@ -823,6 +836,74 @@ export class PeartFindingEditor extends BaseElement {
     dialog?.close();
   }
 
+  /** Opens the severity-adjustment dialog (task SEVERITY-ADJUSTMENT), the same summary/dialog split
+   * _openCvssDialog already uses. The draft is seeded from this._finding, the last value the server
+   * actually confirmed -- not this._form, which _setField never touches for this pair, since Save
+   * has no path to them at all (store.SetSeverityAdjustment's own doc comment: "a client negotiation
+   * outcome the pentester authors directly, not a working-copy edit"). */
+  _openAdjustmentDialog() {
+    const f = /** @type {import("../api.js").Finding} */ (this._finding);
+    this._adjustmentDraftSeverity = f.severity_adjusted ?? "";
+    this._adjustmentDraftReason = f.severity_adjust_reason ?? "";
+    this._adjustmentError = "";
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-severity-adjustment-dialog");
+    dialog?.showModal();
+  }
+
+  _closeAdjustmentDialog() {
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-severity-adjustment-dialog");
+    dialog?.close();
+  }
+
+  /** PUT /findings/{id}/severity-adjustment, same route store.SetSeverityAdjustment's own doc
+   * comment describes: its own action, not a PATCH field, so this never touches _form or _isDirty --
+   * saving (or clearing) an adjustment does not make the rest of the finding's own draft dirty, and
+   * is never rolled back by Discard. The response is the full, current Finding, so this._finding is
+   * simply replaced by it rather than hand-merged. */
+  async _saveAdjustment() {
+    if (!this._adjustmentDraftSeverity) {
+      this._adjustmentError = this.t("findingEditor.adjustmentSeverityRequired");
+      return;
+    }
+    if (!this._adjustmentDraftReason.trim()) {
+      this._adjustmentError = this.t("findingEditor.adjustmentReasonRequired");
+      return;
+    }
+    this._adjustmentSaving = true;
+    this._adjustmentError = "";
+    try {
+      this._finding = await api.setSeverityAdjustment(this.findingId, {
+        severity_adjusted: /** @type {import("../api.js").Severity} */ (this._adjustmentDraftSeverity),
+        reason: this._adjustmentDraftReason.trim(),
+      });
+      this._closeAdjustmentDialog();
+    } catch (err) {
+      this._adjustmentError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._adjustmentSaving = false;
+    }
+  }
+
+  /** DELETE /findings/{id}/severity-adjustment. Unlike _saveAdjustment, the route answers 204 with
+   * no body, so the three columns it clears are set here directly rather than read back off a
+   * response -- store.ClearSeverityAdjustment's own doc comment names exactly this result. */
+  async _clearAdjustment() {
+    this._adjustmentSaving = true;
+    this._adjustmentError = "";
+    try {
+      await api.removeSeverityAdjustment(this.findingId);
+      const f = /** @type {import("../api.js").Finding} */ (this._finding);
+      this._finding = { ...f, severity_adjusted: null, severity_adjust_reason: "" };
+      this._closeAdjustmentDialog();
+    } catch (err) {
+      this._adjustmentError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._adjustmentSaving = false;
+    }
+  }
+
   /** @param {string} key */
   _fieldError(key) {
     const found = this._saveFieldErrors.find((e) => e.field === key);
@@ -1259,14 +1340,17 @@ export class PeartFindingEditor extends BaseElement {
       <aside class="peart-finding-rail">
         ${renderSeverityCard({
           severity: /** @type {string} */ (this._form.severity),
+          severityAdjusted: this._finding?.severity_adjusted,
           cvssScore: /** @type {number|string|null} */ (this._form.cvss_score),
           cvssVector: /** @type {string|null} */ (this._form.cvss_vector),
           isVulnerability: this._form.class === "vulnerability",
         }, {
           onSeverity: (value) => this._setField("severity", value),
           onOpenCvss: this._openCvssDialog,
+          onOpenAdjustment: this._openAdjustmentDialog,
         })}
         ${this._form.class === "vulnerability" ? this._renderCvssDialog(fields) : ""}
+        ${this._renderAdjustmentDialog()}
         ${renderDispositionCard({
           findingClass: /** @type {string} */ (this._form.class),
           remediationDueDays: /** @type {number|string|null} */ (this._form.remediation_due_days),
@@ -1381,6 +1465,55 @@ export class PeartFindingEditor extends BaseElement {
         <button type="button" class="peart-button peart-button--secondary" @click=${this._closeCvssDialog}>
           ${this.t("common.close")}
         </button>
+      </dialog>
+    `;
+  }
+
+  /** The severity-adjustment dialog (task SEVERITY-ADJUSTMENT): five pills, never a sixth "none"
+   * option -- severityAdjustmentBody's own doc comment (internal/httpapi/finding.go) says DELETE,
+   * not an empty PUT, is how an adjustment is removed, so Remove is its own button here, shown only
+   * once one exists to remove. this._finding, not this._form, decides that: this action has no
+   * unsaved draft of its own the way the rest of the form does. */
+  _renderAdjustmentDialog() {
+    const f = /** @type {import("../api.js").Finding} */ (this._finding);
+    const hasAdjustment = !!f?.severity_adjusted;
+    return html`
+      <dialog class="peart-severity-adjustment-dialog">
+        <h3>${this.t("field.severityAdjusted")}</h3>
+        ${renderSeverityPills(
+          this._adjustmentDraftSeverity,
+          (value) => { this._adjustmentDraftSeverity = value; },
+          { name: "severity_adjusted" },
+        )}
+        <label class="peart-field">
+          <span>${this.t("field.severityAdjustReason")}</span>
+          <textarea
+            .value=${this._adjustmentDraftReason}
+            @input=${(/** @type {Event} */ e) => {
+              this._adjustmentDraftReason = /** @type {HTMLTextAreaElement} */ (e.target).value;
+            }}
+          ></textarea>
+        </label>
+        ${this._adjustmentError ? html`<p class="peart-field-error">${this._adjustmentError}</p>` : ""}
+        <div class="peart-severity-adjustment-dialog-actions">
+          ${hasAdjustment
+            ? html`
+                <button
+                  type="button" class="peart-button peart-button--danger"
+                  ?disabled=${this._adjustmentSaving}
+                  @click=${this._clearAdjustment}
+                >${this.t("findingEditor.adjustmentClearButton")}</button>
+              `
+            : ""}
+          <button type="button" class="peart-button peart-button--secondary" @click=${this._closeAdjustmentDialog}>
+            ${this.t("common.cancel")}
+          </button>
+          <button
+            type="button" class="peart-button peart-button--primary"
+            ?disabled=${this._adjustmentSaving}
+            @click=${this._saveAdjustment}
+          >${this._adjustmentSaving ? this.t("common.saving") : this.t("findingEditor.adjustmentSaveButton")}</button>
+        </div>
       </dialog>
     `;
   }
