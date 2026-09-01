@@ -137,6 +137,44 @@ export class PeartEngagementDashboard extends BaseElement {
     this._loadReports();
     this._loadMembers();
     this._loadCoverage();
+    await this._openDrawerFromURL();
+  }
+
+  /**
+   * Restores the clone flow's own promise (task CLONE-EDIT-AUTOOPEN, fixing a regression task
+   * ENGAGEMENT-DASH-2 introduced): _cloneEngagement (engagement-detail.js) still navigates a fresh
+   * clone to ?edit=1&clonedFrom=<source id>, but once this element replaced peart-engagement-detail
+   * as what /engagement.html mounts directly, nobody read those params any more -- the detail
+   * element they used to drive only mounts lazily, inside a drawer, on a click nothing here was
+   * clicking. A person duplicating an engagement landed on the plain overview instead of task
+   * CLONE-B2b's own promised edit form, with no error and nothing broken loudly enough to notice.
+   *
+   * Opens "edit" specifically, not "settings" (where the import picker CLONE-B2b also preselects
+   * now lives, since ENGAGEMENT-DASH-2 split one surface into three): CLONE-B2b's own commit message
+   * is explicit that edit=1's whole point was the title and dates fixed "before anything else", and
+   * that section is also where the clone notice itself renders
+   * (peart-engagement-detail#_renderEditSection). The import preselection was never about being the
+   * first pixel on screen -- peart-engagement-detail reads the same clonedFrom out of the same URL
+   * whenever it mounts (openInEditOnLoad/_clonedFromId, that element's own constructor), drawer
+   * auto-opened or not, so it is already correctly primed by the time a person opens "settings" next;
+   * nothing here duplicates that read.
+   *
+   * A bare edit=1 with no clonedFrom (a direct link, not a clone) opens the same drawer on its own
+   * terms -- the param says what it says, with no clone-specific gate re-litigating it. Whether the
+   * form inside is actually usable stays peart-engagement-detail's own call: this only opens the
+   * drawer, the same one its own "Edit" button already opens by hand, so the edit permission gate
+   * already proven there (TestEngagementDetailCloneButtonAdminOnlyOverBrowser, and PATCH
+   * /engagements' own AdminOnly() server-side) is exactly as in effect here as it always was.
+   *
+   * Runs once, from _load, itself only ever called once per connectedCallback -- there is no
+   * re-entry to guard against on a page with no client-side router (ADR 0014) to change this
+   * element's own URL out from under it.
+   */
+  async _openDrawerFromURL() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("edit") !== "1" && !params.get("clonedFrom")) return;
+    await this.updateComplete;
+    await this._openDrawer("edit");
   }
 
   async _loadClient() {

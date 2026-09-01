@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
@@ -13,28 +14,28 @@ import (
 // TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser is task CLONE-B2b's own end-to-end
 // proof: clicking Duplicate on a real engagement with a real finding lands on the clone with the
 // duplicate notice showing and <peart-import-findings> already pointed at the source --
-// CLONE-B2a's own picker, findings and all -- once the edit drawer is open.
+// CLONE-B2a's own picker, findings and all.
 //
-// Task HYGIENE-TESTS reconciled the "once the edit drawer is open" half of that sentence: task
-// ENGAGEMENT-DASH-2 turned engagement.html from peart-engagement-detail itself into
-// peart-engagement-dashboard, a read-only overview that mounts peart-engagement-detail lazily,
-// inside one of three drawers, "never on page load" (that component's own doc comment, a deliberate
-// choice -- most visits here are someone reading the overview and leaving, so paying for the
-// engagement/assets/installation-defaults/clone-candidates fetch on every visit regardless would be
-// wasted work). The same task split what was one edit surface into three: Duplicate and the clone
-// notice live in the "edit" drawer, but <peart-import-findings> moved into "settings", alongside
-// report images and the danger zone -- two drawers, not one, for what this test's own name still
-// calls "in edit with import preselected".
+// Task HYGIENE-TESTS found that task ENGAGEMENT-DASH-2 had cost this its own "no extra click"
+// promise without anyone noticing: engagement.html mounts peart-engagement-dashboard now, not
+// peart-engagement-detail directly, and that dashboard mounts the detail element lazily, inside one
+// of three drawers, only on a click -- so a fresh clone's own ?edit=1&clonedFrom=<source id>
+// (_cloneEngagement, engagement-detail.js, unchanged since CLONE-B2b) had nobody left to read it.
+// HYGIENE-TESTS could only make this test itself green again by simulating the clicks a person was
+// now forced to make by hand; it flagged the gap as its own follow-up rather than fix it, since
+// HYGIENE-TESTS's own restriction was "no product behavior change".
 //
-// Neither engagement-dashboard.js nor engagement-detail.js reads edit=1/clonedFrom from the URL to
-// open a drawer on its own; only a click on "Edit" or "Settings" does. That silently cost the clone
-// flow its own "no extra click" promise -- CLONE-B2a's own url params still carry the right
-// information (this test still confirms that), but nothing acts on them until a person (or this
-// test) opens the drawers by hand: "edit" on the source page to reach Duplicate at all, then "edit"
-// again on the clone's own landing page for the notice, then "settings" there too for the import
-// picker. Fixing that gap is a product change (auto-opening the right drawer when the URL says to),
-// which is not this task's to make -- HYGIENE-TESTS's own scope is the test suite, not behavior -- so
-// it is flagged here rather than carried silently, and belongs to its own follow-up ticket.
+// Task CLONE-EDIT-AUTOOPEN is that follow-up, and this test's own second half now asserts what it
+// used to simulate: the "edit" drawer -- where the clone notice renders
+// (peart-engagement-detail#_renderEditSection) and where CLONE-B2b's own commit message says the
+// real priority always was ("the title and dates can be fixed before anything else") -- opens on
+// its own, with no click, the moment the clone's own landing page loads
+// (PeartEngagementDashboard#_openDrawerFromURL). <peart-import-findings> stays in "settings", a
+// drawer away: CLONE-B2b's own preselection was never about being the first pixel on screen, it
+// already reads the same clonedFrom out of the same URL whenever peart-engagement-detail mounts,
+// auto-opened or by hand, so it is already correctly primed by the time a person opens "settings"
+// next -- this test's own final act, unchanged, still simulates reaching it, since "settings" itself
+// is not what auto-opens.
 func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -133,30 +134,32 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 		t.Fatalf("clone url id param = %q, want a new engagement id", cloneID)
 	}
 
-	// The clone's own landing page carries edit=1&clonedFrom=... in its URL, but -- the gap this
-	// task's own doc comment flags -- nothing on the dashboard reads those params to open a drawer by
-	// itself. Opening it here is what CLONE-B2b's own constructor logic (openInEditOnLoad,
-	// _clonedFromId, both read from this same URL) actually needs to run at all.
+	// The clone's own landing page carries edit=1&clonedFrom=... in its URL, and task
+	// CLONE-EDIT-AUTOOPEN's own point is that nothing needs clicking here any more:
+	// PeartEngagementDashboard#_openDrawerFromURL reads it and opens the "edit" drawer by itself. No
+	// click on [data-drawer="edit"] anywhere in this block -- that is exactly what changed.
 	var noticeText string
 	if err := chromedp.Run(ctx,
 		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
-		chromedp.Click(`[data-drawer="edit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`dialog[data-section="edit"][open] input[name="title"]`, chromedp.ByQuery),
 		chromedp.Text(`.peart-clone-notice`, &noticeText, chromedp.ByQuery),
 	); err != nil {
-		t.Fatalf("chromedp.Run (clone landing): %v", err)
+		t.Fatalf("chromedp.Run (clone landing, auto-opened): %v", err)
 	}
 	if !containsAll(noticeText, "duplicate") {
 		t.Errorf("clone notice text = %q, want it to mention the duplicate", noticeText)
 	}
 
-	// <peart-import-findings> should already have the source preselected, with its own finding
-	// already listed -- no extra click needed once the drawer holding it is open. That drawer is
-	// "settings", not "edit": task ENGAGEMENT-DASH-2 moved the import picker into
-	// _renderSettingsSection, alongside report images and the danger zone, a different drawer from
-	// the one Duplicate and the clone notice live in. showModal() makes the rest of the page inert
-	// while "edit" is open, so its own Settings trigger -- outside that dialog, in the dashboard's
-	// hero header -- cannot be clicked until "edit" closes first.
+	// <peart-import-findings> lives in "settings", a drawer away from "edit" -- task
+	// CLONE-EDIT-AUTOOPEN's own deliberate choice, reading CLONE-B2b's own commit message: edit=1's
+	// whole point was the title and dates fixed "before anything else", so that is the one drawer
+	// that opens on its own, and reaching settings next is still one real click, the same click
+	// task ENGAGEMENT-DASH-2 already asked for reaching any of its three drawers. What "no extra
+	// click needed" still means is that the picker is already pointed at the source and the finding
+	// is already listed the moment this drawer opens -- nobody has to go select it.
+	// showModal() makes the rest of the page inert while "edit" is open, so its own Settings trigger
+	// -- outside that dialog, in the dashboard's hero header -- cannot be clicked until "edit" closes
+	// first.
 	var preselected string
 	var findingListed bool
 	if err := chromedp.Run(ctx,
@@ -177,4 +180,92 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 	}
 
 	watcher.Assert(t)
+}
+
+// TestEngagementDashboardAutoOpensEditDrawerFromURLOverBrowser is task CLONE-EDIT-AUTOOPEN's own
+// direct proof for PeartEngagementDashboard#_openDrawerFromURL, table-driven since the mechanism
+// itself -- read the URL once at load, open "edit" or don't -- has no real per-case setup to repeat.
+//
+// edit=1 and clonedFrom are proven to open the drawer independently, not only together the way
+// _cloneEngagement's own navigation always sends them: a direct link naming only one is still a
+// deliberate ask this honors, on its own terms, the same way the code itself carries no combined
+// check for both. A pentester gets the identical auto-open a bare edit=1 case, proving the mechanism
+// itself carries no role check: the edit permission gate that matters is inside the drawer's own
+// content (peart-engagement-detail's admin-gated Edit/Duplicate buttons in _renderSummary, and
+// PATCH /engagements' own AdminOnly() server-side, both already proven by
+// TestEngagementDetailCloneButtonAdminOnlyOverBrowser and
+// TestUpdateEngagementForbiddenForPentesterRegardlessOfMembership), not by whether the drawer opens.
+func TestEngagementDashboardAutoOpensEditDrawerFromURLOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx0 := context.Background()
+
+	engagement, err := app.Store.CreateEngagement(ctx0, store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "CLONE-EDIT-AUTOOPEN target", Status: domain.EngagementInProgress,
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	other, err := app.Store.CreateEngagement(ctx0, store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "CLONE-EDIT-AUTOOPEN other", Status: domain.EngagementInProgress,
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement (other): %v", err)
+	}
+	// docs/security.md section 3.4's own scope: a pentester sees only the engagements they are a
+	// member of (requireEngagement/CanSeeEngagement, internal/httpapi/engagement.go), 404
+	// indistinguishably from a nonexistent id otherwise -- correct, negation-by-default behavior a
+	// fresh CreateEngagement never grants on its own, and exactly what a first attempt at this test
+	// hit before this line existed.
+	if _, err := app.Store.SetEngagementMembers(ctx0, engagement.ID, []string{app.Demo.Pentester.UserID}); err != nil {
+		t.Fatalf("SetEngagementMembers: %v", err)
+	}
+
+	tests := []struct {
+		name     string
+		user     DemoUser
+		query    string
+		wantOpen bool
+	}{
+		{"edit=1 alone opens the edit drawer", app.Demo.Admin, "&edit=1", true},
+		{"clonedFrom alone also opens it", app.Demo.Admin, "&clonedFrom=" + other.ID, true},
+		{"neither param leaves the dashboard static", app.Demo.Admin, "", false},
+		{"a pentester gets the same auto-open; the edit gate is inside the drawer, not the mechanism",
+			app.Demo.Pentester, "&edit=1", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Each case its own browser context, not a shared tab across cases: this is a fresh
+			// LoginAs (a different user, in the pentester case) reaching engagement.html, one of the
+			// pages LoginAs's own doc comment warns loses its race against peart-header-identity's
+			// own GET /auth/session in practice -- TestNavSidebarItemsAndAdminGateOverBrowser already
+			// isolates its own per-role reads the same way, for the same reason.
+			ctx, cancel := chromedp.NewContext(context.Background())
+			defer cancel()
+			ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+			defer cancel()
+
+			watcher := NewWatcher(ctx, t)
+
+			var editOpen bool
+			if err := chromedp.Run(ctx,
+				LoginAs(app.BaseURL(), tt.user),
+				chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagement.ID+tt.query),
+				chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
+				// _openDrawerFromURL runs inside _load, itself never awaited by connectedCallback, and
+				// chains two of its own updateComplete waits before showModal(); this gives that room
+				// to settle rather than reading the dialog's own open state mid-transition.
+				chromedp.Sleep(500*time.Millisecond),
+				chromedp.Evaluate(`!!document.querySelector('dialog[data-section="edit"][open]')`, &editOpen),
+			); err != nil {
+				t.Fatalf("chromedp.Run: %v", err)
+			}
+			watcher.Assert(t)
+
+			if editOpen != tt.wantOpen {
+				t.Errorf("edit drawer open = %v, want %v", editOpen, tt.wantOpen)
+			}
+		})
+	}
 }
