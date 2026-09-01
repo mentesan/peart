@@ -729,7 +729,11 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 		// The severity pill control (task EDITOR-RAIL-UNIFY); the hidden input under it is what the
 		// form submits, so what reaches the server is unchanged.
 		PickSeverity(drawer, string(domain.SeverityMedium)),
-		chromedp.Click(drawer+` form button[type="submit"]`, chromedp.ByQuery),
+		// SubmitFinding, not a `drawer + " form button[type=submit]"` selector (task HYGIENE-2): this
+		// page also carries peart-library-item-dialog's own <form>, whose "Create item" submit used to
+		// be the first match in document order -- a deterministic wrong click, not the load-dependent
+		// flake it looked like.
+		SubmitFinding(),
 		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "tested_with_finding"), nil),
 		chromedp.Text(targetRow+" .peart-cockpit-finding-badge", &badge, chromedp.ByQuery),
 		chromedp.AttributeValue(

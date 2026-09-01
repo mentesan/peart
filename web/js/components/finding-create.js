@@ -806,7 +806,12 @@ export class PeartFindingCreate extends BaseElement {
              own parser silently breaks whichever one loses, which is exactly what made
              ".peart-finding-create form button[type='submit']" (finding_create_test.go's own
              selector, matching the FIRST submit button in document order) click this dialog's own
-             "Create item" button instead of the real asset/finding form submit further down. -->
+             "Create item" button instead of the real finding submit further down, twice more after
+             that (cockpit_test.go, the same shape of selector), before task HYGIENE-2 stopped
+             re-deriving this per test: internal/webtest's own SubmitFinding() is the one place that
+             knows the real submit lives in .peart-drawer-foot, a sibling of this element rather than
+             a descendant of its own <form>, and every finding-submitting test now goes through it
+             instead of writing this selector by hand again. -->
         <peart-library-item-dialog></peart-library-item-dialog>
       </div>
     `;

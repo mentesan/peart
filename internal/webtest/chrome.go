@@ -300,6 +300,32 @@ func PickSeverity(scope, severity string) chromedp.Action {
 	})
 }
 
+// SubmitFinding clicks the finding drawer's real submit button, in its own real .peart-drawer-foot
+// (task EDITOR-ADJUST-4/5) -- not the first `button[type="submit"]` a naive selector finds, which is
+// exactly the recurring bug task HYGIENE-2 named: peart-library-item-dialog carries its own <form>
+// with its own "Create item" submit, rendered as a sibling of peart-finding-create/peart-finding-editor
+// (see finding-create.js's own render() comment for why HTML forbids the two forms nesting), and it
+// comes first in document order whenever a naive `peart-finding-create form button[type="submit"]` (or
+// worse, a bare `form button[type="submit"]`) goes looking. finding_create_test.go hit it first;
+// cockpit_test.go hit it again, a deterministic failure against clean main, not load-dependent flake --
+// the third time the same shape of selector caused the same wrong click. .peart-drawer-foot is the fix
+// that generalizes: finding-drawer.js renders exactly one, for whichever panel (create or editor) is
+// currently mounted, so there is never a second one on the page to disambiguate from.
+//
+// Use this everywhere a test submits the finding drawer's own form. A test that means to click the
+// library dialog's "Create item" on purpose keeps its own explicit
+// ".peart-library-item-dialog form button[type=\"submit\"]" selector -- this helper only ever means the
+// finding's own submit, never a stand-in for "whichever submit button happens to be around".
+func SubmitFinding() chromedp.Action {
+	const selector = `.peart-drawer-foot button[type="submit"]`
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		return chromedp.Run(ctx,
+			chromedp.WaitVisible(selector, chromedp.ByQuery),
+			chromedp.Click(selector, chromedp.ByQuery),
+		)
+	})
+}
+
 // DesktopViewport sizes the browser above the shell's own 900px breakpoint, where the navigation
 // sidebar is a column rather than a drawer (task REDESIGN-NAV).
 //

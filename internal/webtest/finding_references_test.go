@@ -46,8 +46,8 @@ func TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser(t *testi
 			&firstExtraFieldName,
 		),
 		// The Create button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
-		// peart-finding-create, not a descendant of it.
-		chromedp.Click(`.peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		// peart-finding-create, not a descendant of it. SubmitFinding (task HYGIENE-2) scopes to it.
+		SubmitFinding(),
 		// Fase 23's own rework: submitting resets the form immediately, no intermediate screen to
 		// wait out -- the title input going back to empty is what proves the round trip completed.
 		chromedp.Poll(`document.querySelector('#finding-title')?.value === ""`, nil),

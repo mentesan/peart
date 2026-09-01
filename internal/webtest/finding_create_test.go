@@ -57,10 +57,10 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 		// Once the asset is created, the finding form itself replaces it. Its own Create button lives
 		// in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of peart-finding-create rather
 		// than a descendant of it -- submit="finding-create-form" is what still reaches the form from
-		// out there.
+		// out there. SubmitFinding (task HYGIENE-2) is what scopes to that footer.
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`input[name="title"]`, findingTitle),
-		chromedp.Click(`.peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		SubmitFinding(),
 
 		// Polling, not WaitVisible: the title input never leaves the DOM (there is no intermediate
 		// screen to wait out anymore), it just goes back to empty once _resetForm runs.
@@ -219,8 +219,8 @@ func TestCreateFormContentFieldsPersistOnSubmitOverBrowser(t *testing.T) {
 		setInputValue(`textarea[name="technical_description"]`, techDesc),
 		setInputValue(`textarea[name="recommendation"]`, recommendation),
 		// The Create button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
-		// peart-finding-create, not a descendant of it.
-		chromedp.Click(`.peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		// peart-finding-create, not a descendant of it. SubmitFinding (task HYGIENE-2) scopes to it.
+		SubmitFinding(),
 		// Fase 23's own rework: submitting resets the form immediately, no intermediate screen to
 		// wait out -- the title input going back to empty is what proves the round trip completed.
 		chromedp.Poll(`document.querySelector('#finding-title')?.value === ""`, nil),
