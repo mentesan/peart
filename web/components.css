@@ -2558,32 +2558,22 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
    modal, the scrolling body, the close control) is identical to every other drawer on the product. */
 .peart-drawer--finding {
   width: min(72rem, 96vw);
-  /* task EDITOR-ADJUST-4: EDITOR-ADJUST already pointed .peart-drawer-body at var(--color-bg) below,
-     but --color-bg (global) equals --color-surface-raised (what the cards and fields sit on) in the
-     light theme -- #ffffff both -- so the ground and the figures on it were the same colour there,
-     even though the rule was correctly applied; only the dark theme actually got contrast from it.
-     Scoped override, the same shape .peart-login-split already uses for its own screen and the same
-     mockup family's own --bg/--surface values, rather than repaint --color-bg globally for every
-     other screen that reads it. Migrates up to tokens.css if the redesign trail reaches this token
-     everywhere, per .peart-login-split's own comment. */
-  --color-bg: #f4f6f9;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .peart-drawer--finding {
-    --color-bg: #0b1120;
-  }
-}
+/* Figure and ground (task EDITOR-ADJUST; the scoped --color-bg override this drawer carried under
+   task EDITOR-ADJUST-4 is gone as of DESIGN-TOKENS-ALIGN). EDITOR-ADJUST-4 had to override
+   --color-bg here because the global token equalled --color-surface-raised in the light theme --
+   both #ffffff -- so the ground and the figures on it were the same colour; only the dark theme
+   actually got contrast from the rule below. DESIGN-TOKENS-ALIGN moved the mockup's own --bg
+   (#f4f6f9 light, #0b1120 dark) into tokens.css's own global --color-bg, which is the exact value
+   this drawer's override used to carry -- the override became a no-op the moment the global caught
+   up, so it is removed rather than left to shadow a global that now already says the same thing.
 
-:root[data-theme="dark"] .peart-drawer--finding {
-  --color-bg: #0b1120;
-}
-
-/* Figure and ground (task EDITOR-ADJUST). Everything on this surface was the same colour, so a
-   textarea and the space around it read as one flat sheet. The drawer's body is the ground now --
-   the page colour, which is the sunk one in both themes -- and the things you act on (the fields,
-   the rail's cards) sit on the raised surface above it. Tokens only: the two colours already exist
-   and already carry their own dark-theme values. */
+   Everything on this surface was the same colour before EDITOR-ADJUST, so a textarea and the space
+   around it read as one flat sheet. The drawer's body is the ground now -- the page colour, which
+   is the sunk one in both themes -- and the things you act on (the fields, the rail's cards) sit on
+   the raised surface above it. Tokens only: the two colours already exist and already carry their
+   own dark-theme values. */
 .peart-drawer--finding .peart-drawer-body {
   background: var(--color-bg);
 }
@@ -3785,30 +3775,29 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   display: grid;
   grid-template-columns: minmax(0, 44%) 1fr;
   min-height: 100vh;
-
-  /* The redesign palette, scoped to the one screen the trail has reached so far. These are the same
-     roles tokens.css already defines, at the values the mockup paints them: a page that is a shade
-     off white rather than white, and, in dark, a deeper page with its input surfaces sitting quietly
-     on top instead of a step lighter than everything around them. Scoped rather than global because
-     changing --color-bg in tokens.css repaints every other screen in the product, which is the next
-     screens' own tickets to do deliberately, not this one's to do as a side effect. When the trail
-     reaches them these three blocks move up into tokens.css and this override disappears. */
-  --color-bg: #f4f6f9;
-  --color-surface-raised: #ffffff;
 }
 
+/* DESIGN-TOKENS-ALIGN: this screen used to carry its own scoped --color-bg/--color-surface-raised/
+   --color-border, because the redesign trail had only reached this one screen and repainting
+   --color-bg globally would have repainted every other screen ahead of its own ticket -- see the
+   trail's own note, now out of date, that used to sit here. That task moved the mockup family's
+   --bg/--border into tokens.css's own global --color-bg/--color-border, at the exact values this
+   screen's override used to carry, so both are gone here: shadowing a global that already says the
+   same thing is dead weight, not a safety net.
+
+   --color-surface-raised (dark only) stays scoped: mockups/peart-login.html defines no --raised of
+   its own at all, only --bg/--surface/--sunk -- its card sits directly on --surface (#131b2c), one
+   step lower than the finding-editor mockup family's own --raised (#1a2438, tokens.css's own global
+   now). That is a deliberate difference in this screen's own hierarchy, not a stand-in for a global
+   that was wrong, so it is kept rather than promoted. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .peart-login-split {
-    --color-bg: #0b1120;
     --color-surface-raised: #131b2c;
-    --color-border: #29344a;
   }
 }
 
 :root[data-theme="dark"] .peart-login-split {
-  --color-bg: #0b1120;
   --color-surface-raised: #131b2c;
-  --color-border: #29344a;
 }
 
 .peart-login-brand {
