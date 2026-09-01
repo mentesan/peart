@@ -83,7 +83,9 @@ type Labels struct {
 	// comma-joined list), while a conditional link is always softened and names its own condition
 	// (NISTControlsConditional, %[1]s the control id, %[2]s the condition) -- never stated with the
 	// same firmness as an affirmed one, whatever its relation. NISTProvenanceFormat cites the
-	// crosswalk itself, %[1]s the NIST revision and %[2]s the crosswalk's own version.
+	// crosswalk itself along all three axes it depends on (task COMPLIANCE-PROVENANCE-LICENSE):
+	// %[1]s the NIST revision, %[2]s the crosswalk's own version, %[3]s the CWE version the
+	// crosswalk's own mappings were built against.
 	//
 	// NISTControlsCurated is buildNISTControlsText's own trailing note (task
 	// COMPLIANCE-OVERRIDE-CHECKPOINT section 3), appended whenever at least one of the finding's own
@@ -179,7 +181,7 @@ var enLabels = Labels{
 
 	NISTControlsAffirmed:    "Related NIST 800-53 controls: %s.",
 	NISTControlsConditional: "Conditionally related to %[1]s (%[2]s).",
-	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, PEART crosswalk v%[2]s",
+	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, PEART crosswalk v%[2]s, CWE %[3]s",
 	NISTControlsCurated:     "This mapping was reviewed and curated by a specialist.",
 
 	Class: map[domain.FindingClass]string{
@@ -259,7 +261,7 @@ var ptBRLabels = Labels{
 
 	NISTControlsAffirmed:    "Controles NIST 800-53 relacionados: %s.",
 	NISTControlsConditional: "Relacionado condicionalmente a %[1]s (%[2]s).",
-	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, crosswalk PEART v%[2]s",
+	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, crosswalk PEART v%[2]s, CWE %[3]s",
 	NISTControlsCurated:     "Este mapeamento foi revisado e curado por um especialista.",
 
 	Class: map[domain.FindingClass]string{

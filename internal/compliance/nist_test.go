@@ -25,8 +25,30 @@ func TestLoadNISTCrosswalk(t *testing.T) {
 	if cw.NISTRevision == "" {
 		t.Error("NISTRevision is empty")
 	}
+	if cw.CWEVersion == "" {
+		t.Error("CWEVersion is empty")
+	}
 	if len(cw.Mappings) == 0 {
 		t.Error("Mappings is empty")
+	}
+}
+
+// cweVersionPattern is a well-formed MITRE CWE release version's own shape: a major.minor pair of
+// plain decimal numbers (4.20, 5.0), the same style CWE's own release notes use -- never a leading
+// "v", never a third component.
+var cweVersionPattern = regexp.MustCompile(`^\d+\.\d+$`)
+
+// TestNISTCrosswalkHasWellFormedCWEVersion is task COMPLIANCE-PROVENANCE-LICENSE's own required
+// proof that cwe_version is both present and well-formed in the real, embedded crosswalk -- the
+// second of the two data-level fixes the task asks for (the first, buildNISTProvenance citing three
+// axes rather than two, is proven in internal/report's own model_test.go).
+func TestNISTCrosswalkHasWellFormedCWEVersion(t *testing.T) {
+	cw := loadTestCrosswalk(t)
+	if !cweVersionPattern.MatchString(cw.CWEVersion) {
+		t.Errorf("CWEVersion = %q, want it to match %s", cw.CWEVersion, cweVersionPattern)
+	}
+	if cw.CWEVersion != "4.20" {
+		t.Errorf("CWEVersion = %q, want the fixed %q task COMPLIANCE-PROVENANCE-LICENSE pins", cw.CWEVersion, "4.20")
 	}
 }
 

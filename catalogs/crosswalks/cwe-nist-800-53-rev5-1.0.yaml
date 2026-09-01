@@ -1,11 +1,18 @@
 # CWE -> NIST SP 800-53 Rev. 5 crosswalk (PEART).
 #
-# Provenance / license:
+# Provenance / license (task COMPLIANCE-PROVENANCE-LICENSE fixes the three axes explicitly, none of
+# them tied to any specific mapping below):
 #   - NIST SP 800-53 Rev. 5 control identifiers are facts and NIST is US-Gov public domain.
-#   - CWE identifiers reference MITRE CWE.
+#   - CWE identifiers reference MITRE CWE 4.20 (cwe_version below); MITRE holds the CWE trademark.
 #   - This crosswalk is PEART's own work-product: derived and curated, reviewed with a certified DPO,
 #     frozen 2026-09. "relation", not "certification": a control is RELATED to / mitigates the weakness,
 #     it is not proof of compliance.
+#   - License: this crosswalk (the mapping itself, not the NIST or CWE identifiers it references) is
+#     licensed CC-BY-4.0 (catalogs/LICENSE-CATALOGS, licenses/CC-BY-4.0.txt) -- deliberately NOT
+#     CC-BY-SA-4.0, unlike catalogs/techniques/: neither NIST (public domain) nor CWE (MITRE's own
+#     facts, referenced not reproduced) carries a ShareAlike obligation for this crosswalk to inherit,
+#     so CC-BY keeps the map citable and adoptable without a share-alike condition it has no source to
+#     owe, while still requiring attribution back to PEART.
 #   - Enhancement IDs verified against the Rev. 5 catalogue (SI-10(5)/(6), IA-2(1)/(2)/(8), SC-23(3),
 #     SC-6, SC-4, SI-7(6)). If a control title is rendered, pull it verbatim from the Rev. 5 source.
 #
@@ -22,6 +29,7 @@
 #   justification: short, revisable
 version: "1.0"
 nist_revision: "5"
+cwe_version: "4.20"
 mappings:
   - { cwe: "CWE-20",  controls: ["SI-10"],            relation: mitigates, confidence: high, justification: "validação de entrada genérica" }
   - { cwe: "CWE-22",  controls: ["AC-3", "SI-10"],    relation: mitigates, confidence: high, justification: "acesso fora do escopo + validação do nome" }

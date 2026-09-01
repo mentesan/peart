@@ -2,8 +2,10 @@ PEART - Licensing and attribution for content under catalogs/
 
 All data and content files under catalogs/ (security testing frameworks,
 techniques, and methodologies) are licensed under the Creative Commons
-Attribution-ShareAlike 4.0 International license (CC-BY-SA-4.0). The full license
-text is in licenses/CC-BY-SA-4.0.txt.
+Attribution-ShareAlike 4.0 International license (CC-BY-SA-4.0), EXCEPT the CWE
+-> NIST SP 800-53 crosswalk (catalogs/crosswalks/), which is CC-BY-4.0 -- see
+below. The full license texts are in licenses/CC-BY-SA-4.0.txt and
+licenses/CC-BY-4.0.txt.
 
 This licensing of the content is independent from the license of the PEART source
 code, which is AGPL-3.0-only (see LICENSE).
@@ -15,9 +17,18 @@ The following are original works of The PEART Authors, licensed CC-BY-SA-4.0:
 - catalogs/peart-web-baseline-1.0-en.yaml - PEART Web Baseline (framework catalogue).
 - catalogs/techniques/peart-techniques-*.yaml - PEART technique library.
 - catalogs/methodologies/peart-web-baseline-methodology-*.yaml - PEART methodology.
+
+The following original PEART work-product is licensed CC-BY-4.0, not CC-BY-SA-4.0
+(task COMPLIANCE-PROVENANCE-LICENSE): neither of its two sources carries a
+ShareAlike obligation for it to inherit -- NIST SP 800-53 is US-Gov public domain,
+and CWE identifiers are MITRE's own referenced facts, not reproduced content --
+so CC-BY keeps the crosswalk citable and adoptable without a share-alike
+condition it has no source to owe, while still requiring attribution to PEART:
+
 - catalogs/crosswalks/cwe-nist-800-53-rev5-1.0.yaml - PEART CWE -> NIST SP 800-53
-  rev5 crosswalk: a relation, not a certification. Curated and frozen with a
-  certified DPO; see the file's own header for scope and coverage.
+  rev5 crosswalk (mapping to CWE 4.20): a relation, not a certification. Curated
+  and frozen with a certified DPO; see the file's own header for scope, coverage,
+  and version provenance.
 
 Technique and methodology text may reference OWASP identifiers, test names, and
 mappings (WSTG, ASVS, CWE). Such references and mappings are provided for

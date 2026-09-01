@@ -168,6 +168,7 @@ func LoadInput(
 		Findings: findings, Coverage: coverage, ReleasedVersions: releasedVersions,
 		HeaderImagePosition: headerPosition, Installation: installation,
 		NISTCrosswalkVersion: nistCrosswalk.Version, NISTRevision: nistCrosswalk.NISTRevision,
+		NISTCWEVersion: nistCrosswalk.CWEVersion,
 	}
 	if coverImage != nil {
 		in.CoverImageID = coverImage.ID

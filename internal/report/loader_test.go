@@ -450,8 +450,9 @@ func TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadInput: %v", err)
 	}
-	if in.NISTCrosswalkVersion == "" || in.NISTRevision == "" {
-		t.Error("NISTCrosswalkVersion/NISTRevision are empty, want the loaded crosswalk's own values")
+	if in.NISTCrosswalkVersion == "" || in.NISTRevision == "" || in.NISTCWEVersion == "" {
+		t.Error(
+			"NISTCrosswalkVersion/NISTRevision/NISTCWEVersion are empty, want the loaded crosswalk's own values")
 	}
 	if len(in.Findings) != 1 {
 		t.Fatalf("Findings = %d, want 1", len(in.Findings))

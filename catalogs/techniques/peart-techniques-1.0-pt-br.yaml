@@ -8,7 +8,7 @@ source:
     attribution: >-
         Original technique content authored for PEART, licensed under CC-BY-SA-4.0.
         Mapping codes and any verbatim mapping titles reference OWASP WSTG 4.2 and
-        OWASP ASVS 5.0.0 (CC-BY-SA-4.0) and MITRE CWE, each under its own license.
+        OWASP ASVS 5.0.0 (CC-BY-SA-4.0) and MITRE CWE 4.20, each under its own license.
     updated: "2026-08-27"
 techniques:
   - id: TECH-CONF-001

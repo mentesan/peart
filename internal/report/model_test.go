@@ -865,27 +865,125 @@ func TestBuildNISTControlsTextEmptyWhenNothingDerived(t *testing.T) {
 	}
 }
 
-// TestBuildNISTProvenance is task COMPLIANCE-NIST-SLICE section 3's own required proof that the
-// report's NIST controls line always carries where it came from: the NIST revision and the
-// crosswalk's own citable version, together.
+// TestBuildNISTProvenance is task COMPLIANCE-NIST-SLICE section 3's own required proof, extended by
+// task COMPLIANCE-PROVENANCE-LICENSE to a third axis: the report's NIST controls line always carries
+// all three of where it came from -- the NIST revision, the crosswalk's own citable version, and the
+// CWE version the crosswalk's own mappings were built against -- and never a partial citation: a
+// caller that supplies only two of the three axes gets an empty line, not a line silently missing
+// one of them.
 func TestBuildNISTProvenance(t *testing.T) {
-	got := buildNISTProvenance("5", "1.0", enLabels)
-	want := "NIST 800-53 rev5, PEART crosswalk v1.0"
-	if got != want {
-		t.Errorf("buildNISTProvenance(5, 1.0, en) = %q, want %q", got, want)
+	tests := []struct {
+		name                                       string
+		nistRevision, crosswalkVersion, cweVersion string
+		labels                                     Labels
+		want                                       string
+	}{
+		{
+			name: "all three axes present, en", nistRevision: "5", crosswalkVersion: "1.0", cweVersion: "4.20",
+			labels: enLabels, want: "NIST 800-53 rev5, PEART crosswalk v1.0, CWE 4.20",
+		},
+		{
+			name: "all three axes present, pt-BR", nistRevision: "5", crosswalkVersion: "1.0", cweVersion: "4.20",
+			labels: ptBRLabels, want: "NIST 800-53 rev5, crosswalk PEART v1.0, CWE 4.20",
+		},
+		{
+			name: "empty NIST revision omits the whole line", crosswalkVersion: "1.0", cweVersion: "4.20",
+			labels: enLabels, want: "",
+		},
+		{
+			name: "empty crosswalk version omits the whole line", nistRevision: "5", cweVersion: "4.20",
+			labels: enLabels, want: "",
+		},
+		{
+			name:         "empty CWE version omits the whole line -- the third axis is not optional",
+			nistRevision: "5", crosswalkVersion: "1.0", labels: enLabels, want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := buildNISTProvenance(tt.nistRevision, tt.crosswalkVersion, tt.cweVersion, tt.labels)
+			if got != tt.want {
+				t.Errorf("buildNISTProvenance(%q, %q, %q, ...) = %q, want %q",
+					tt.nistRevision, tt.crosswalkVersion, tt.cweVersion, got, tt.want)
+			}
+			if tt.want != "" {
+				for _, axis := range []string{tt.nistRevision, tt.crosswalkVersion, tt.cweVersion} {
+					if !strings.Contains(got, axis) {
+						t.Errorf("buildNISTProvenance(...) = %q, missing axis %q", got, axis)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestNISTProvenanceReachesBothWriters is task COMPLIANCE-PROVENANCE-LICENSE's own required
+// end-to-end proof, one layer above TestBuildNISTProvenance's unit coverage and
+// TestGenerateHTMLRendersNISTControlsLine/TestGenerateMarkdownRendersNISTControlsLine's own
+// verbatim-echo coverage: a provenance string actually built by buildNISTProvenance (never
+// hand-typed) reaches the real output of BOTH writers with all three axes present, and dropping any
+// single axis (buildNISTProvenance's own empty-string contract) reaches both writers as an empty
+// provenance line -- never one silently missing just one axis. Both writers render whatever
+// FindingDetail.NISTProvenance holds unconditionally whenever NISTControlsText is non-empty (they do
+// not themselves re-derive or gate on provenance completeness, only model.go's buildFindingDetail
+// does, by computing both together from the same finding), so this exercises exactly the writers'
+// own contract: pass through mode is the FindingDetail's, not the templates'.
+func TestNISTProvenanceReachesBothWriters(t *testing.T) {
+	row := MatrixRow{DisplayID: "2026-001-01", Title: "Weak transport", Class: "vulnerability", Severity: "medium"}
+
+	tests := []struct {
+		name                                       string
+		nistRevision, crosswalkVersion, cweVersion string
+		wantAxes                                   []string
+	}{
+		{
+			name: "all three axes present", nistRevision: "5", crosswalkVersion: "1.0", cweVersion: "4.20",
+			wantAxes: []string{"5", "1.0", "4.20"},
+		},
+		{name: "missing CWE version yields an empty provenance line", nistRevision: "5", crosswalkVersion: "1.0"},
+		{name: "missing crosswalk version yields an empty provenance line", nistRevision: "5", cweVersion: "4.20"},
+		{name: "missing NIST revision yields an empty provenance line", crosswalkVersion: "1.0", cweVersion: "4.20"},
 	}
 
-	gotPT := buildNISTProvenance("5", "1.0", ptBRLabels)
-	wantPT := "NIST 800-53 rev5, crosswalk PEART v1.0"
-	if gotPT != wantPT {
-		t.Errorf("buildNISTProvenance(5, 1.0, pt-BR) = %q, want %q", gotPT, wantPT)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			provenance := buildNISTProvenance(tt.nistRevision, tt.crosswalkVersion, tt.cweVersion, enLabels)
+			detail := FindingDetail{
+				MatrixRow: row, NISTControlsText: "Related NIST 800-53 controls: SC-8.", NISTProvenance: provenance,
+			}
+			doc := Document{
+				Sections:     []SectionKey{SectionFindingsMatrix, SectionFindingsDetail},
+				GroupByAsset: false,
+				AssetGroups:  []AssetGroup{{Matrix: []MatrixRow{row}, Details: []FindingDetail{detail}}},
+			}
 
-	if got := buildNISTProvenance("", "1.0", enLabels); got != "" {
-		t.Errorf("buildNISTProvenance(empty revision, ...) = %q, want empty", got)
-	}
-	if got := buildNISTProvenance("5", "", enLabels); got != "" {
-		t.Errorf("buildNISTProvenance(empty version, ...) = %q, want empty", got)
+			htmlOut, err := GenerateHTML(doc, nil)
+			if err != nil {
+				t.Fatalf("GenerateHTML: %v", err)
+			}
+			mdOut, err := GenerateMarkdown(doc)
+			if err != nil {
+				t.Fatalf("GenerateMarkdown: %v", err)
+			}
+
+			if len(tt.wantAxes) == 0 {
+				if !strings.Contains(htmlOut, `<span class="nist-provenance"></span>`) {
+					t.Errorf("HTML output does not have an empty provenance span with a missing axis:\n%s", htmlOut)
+				}
+				if !strings.Contains(mdOut, "*Related NIST 800-53 controls: SC-8.*\n**\n") {
+					t.Errorf("Markdown output does not have an empty provenance line with a missing axis:\n%s", mdOut)
+				}
+				return
+			}
+			for _, axis := range tt.wantAxes {
+				if !strings.Contains(htmlOut, axis) {
+					t.Errorf("HTML output missing axis %q:\n%s", axis, htmlOut)
+				}
+				if !strings.Contains(mdOut, axis) {
+					t.Errorf("Markdown output missing axis %q:\n%s", axis, mdOut)
+				}
+			}
+		})
 	}
 }
 
@@ -902,6 +1000,7 @@ func TestResolveRendersNISTControlsWithProvenance(t *testing.T) {
 		Assets:               []store.Asset{{ID: "asset-1", Name: "Website"}},
 		NISTCrosswalkVersion: "1.0",
 		NISTRevision:         "5",
+		NISTCWEVersion:       "4.20",
 		Findings: []ResolvedFinding{
 			{
 				Snapshot: domain.FindingSnapshot{
@@ -933,8 +1032,8 @@ func TestResolveRendersNISTControlsWithProvenance(t *testing.T) {
 	if !strings.Contains(d.NISTControlsText, wantConditional) {
 		t.Errorf("NISTControlsText = %q, want the conditional sentence naming SC-13", d.NISTControlsText)
 	}
-	if d.NISTProvenance != "NIST 800-53 rev5, PEART crosswalk v1.0" {
-		t.Errorf("NISTProvenance = %q, want the crosswalk's own citable source", d.NISTProvenance)
+	if d.NISTProvenance != "NIST 800-53 rev5, PEART crosswalk v1.0, CWE 4.20" {
+		t.Errorf("NISTProvenance = %q, want the crosswalk's own citable source, all three axes", d.NISTProvenance)
 	}
 }
 

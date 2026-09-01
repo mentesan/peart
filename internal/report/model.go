@@ -357,13 +357,16 @@ type Input struct {
 	Findings   []ResolvedFinding
 	Coverage   []store.Coverage
 
-	// NISTCrosswalkVersion and NISTRevision are compliance.NISTCrosswalk's own Version and
-	// NISTRevision, loaded once by LoadInput and copied here rather than re-read per finding: every
-	// finding's own NIST controls provenance line cites the same crosswalk, so there is exactly one
-	// answer for the whole document, computed once. Empty when LoadInput could not load the
-	// crosswalk at all (compliance.LoadNISTCrosswalk failing is a real error LoadInput returns, so
-	// this only stays empty in a test that builds Input by hand without setting it).
-	NISTCrosswalkVersion, NISTRevision string
+	// NISTCrosswalkVersion, NISTRevision and NISTCWEVersion are compliance.NISTCrosswalk's own
+	// Version, NISTRevision and CWEVersion, loaded once by LoadInput and copied here rather than
+	// re-read per finding: every finding's own NIST controls provenance line cites the same
+	// crosswalk, so there is exactly one answer for the whole document, computed once. Empty when
+	// LoadInput could not load the crosswalk at all (compliance.LoadNISTCrosswalk failing is a real
+	// error LoadInput returns, so these only stay empty in a test that builds Input by hand without
+	// setting them). NISTCWEVersion (task COMPLIANCE-PROVENANCE-LICENSE) is the crosswalk's own
+	// cwe_version, never hard-coded in a writer: buildNISTProvenance reads it from here exactly like
+	// the other two, so the report always cites whatever the embedded crosswalk itself declares.
+	NISTCrosswalkVersion, NISTRevision, NISTCWEVersion string
 
 	// ReleasedVersions is the engagement's own release history (store.ListReleasedReportVersions),
 	// oldest first -- the source Resolve turns into Document.VersionHistory, computing each entry's
@@ -439,7 +442,7 @@ func Resolve(in Input) Document {
 		CoverageDetail:      in.Profile.CoverageDetail,
 	}
 
-	nistProvenance := buildNISTProvenance(in.NISTRevision, in.NISTCrosswalkVersion, labels)
+	nistProvenance := buildNISTProvenance(in.NISTRevision, in.NISTCrosswalkVersion, in.NISTCWEVersion, labels)
 	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults, labels, nistProvenance)
 	doc.ScopeWindowSentence = buildScopeWindowSentence(doc.Cover.TestWindowStart, doc.Cover.TestWindowEnd, labels)
 	doc.FindingsSummaryIntro, doc.FindingsSummaryCounts = buildFindingsSummary(doc.AssetGroups, labels)
@@ -724,15 +727,21 @@ func buildScopeWindowSentence(start, end *string, labels Labels) string {
 	return fmt.Sprintf(labels.ScopeWindowSentence, labels.FormatDate(s), labels.FormatDate(e))
 }
 
-// buildNISTProvenance composes the crosswalk's own citable source line, once per document: empty
-// when either half is empty, which only happens when a caller builds Input by hand without setting
-// NISTCrosswalkVersion/NISTRevision (loader.go's own LoadInput always sets both, or fails the whole
-// load, since compliance.LoadNISTCrosswalk returning an error is a real error, not a silent blank).
-func buildNISTProvenance(nistRevision, crosswalkVersion string, labels Labels) string {
-	if nistRevision == "" || crosswalkVersion == "" {
+// buildNISTProvenance composes the crosswalk's own citable source line, once per document, citing
+// all three axes a composed control depends on (task COMPLIANCE-PROVENANCE-LICENSE): the NIST
+// revision, the crosswalk's own version, and the CWE version the crosswalk's own mappings were
+// built against -- cweVersion comes from the crosswalk's own cwe_version field (loader.go), never
+// hard-coded here, so a future crosswalk edit that bumps it changes the report with no writer-side
+// change needed. Empty when any of the three is empty, which only happens when a caller builds
+// Input by hand without setting them (loader.go's own LoadInput always sets all three, or fails the
+// whole load, since compliance.LoadNISTCrosswalk returning an error is a real error, not a silent
+// blank) -- a partial citation would misstate what the mapping was actually built against, so this
+// omits the whole line rather than citing two axes and silently dropping the third.
+func buildNISTProvenance(nistRevision, crosswalkVersion, cweVersion string, labels Labels) string {
+	if nistRevision == "" || crosswalkVersion == "" || cweVersion == "" {
 		return ""
 	}
-	return fmt.Sprintf(labels.NISTProvenanceFormat, nistRevision, crosswalkVersion)
+	return fmt.Sprintf(labels.NISTProvenanceFormat, nistRevision, crosswalkVersion, cweVersion)
 }
 
 // buildNISTControlsText composes the discrete NIST 800-53 line a finding's detail renders just under

@@ -54,10 +54,14 @@ type NISTLink struct {
 
 // NISTCrosswalk is the parsed CWE -> NIST SP 800-53 crosswalk. Version is the crosswalk's own
 // citable version (a report's provenance line cites this, never a git commit or a file's mtime);
-// NISTRevision names which NIST SP 800-53 revision Mappings' own control ids come from.
+// NISTRevision names which NIST SP 800-53 revision Mappings' own control ids come from. CWEVersion
+// (task COMPLIANCE-PROVENANCE-LICENSE) names which MITRE CWE version Mappings' own cwe ids were
+// checked against -- fixed here, in the data, rather than hard-coded in any writer that cites it, so
+// a future crosswalk revision that moves to a newer CWE release only ever needs to change this file.
 type NISTCrosswalk struct {
 	Version      string     `yaml:"version"`
 	NISTRevision string     `yaml:"nist_revision"`
+	CWEVersion   string     `yaml:"cwe_version"`
 	Mappings     []NISTLink `yaml:"mappings"`
 }
 
