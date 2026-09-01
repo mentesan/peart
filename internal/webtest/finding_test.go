@@ -12,6 +12,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
 )
 
 // acquireLockOverHTTP acquires findingID's edit lock as user, over plain net/http rather than a
@@ -319,18 +320,21 @@ func TestFindingEditorStopEditingSavesUnsavedChangeFirst(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestFindingEditorExtraFieldsTwoTierToggle is Fase 22's own required proof, replacing Fase 21's
-// single-button version now that the fields past ALWAYS_VISIBLE_CONTENT_FIELD_COUNT split into two
-// tiers (finding-editor.js's own EXTRA_FIELD_TIER1_COUNT and _renderExtraFieldsToggle doc comments):
-// tier 1 (exploitation_steps, reproduction_checklist -- references_note moved out to render always
-// visible, directly below Technical description, filling the primary column's own dead space when
-// there is no library item or methodology step to balance against, reported directly) opens on the
-// first "Campos extra" click, tier 2 (the remaining five: defense_note, deepening_impact, chain_note,
-// objection_draft, presentation_notes) needs its own second button that only appears once tier 1 is
-// open, and typing into a field then collapsing tier 1 (which also drops tier 2 from the DOM, since
-// its own block is nested inside tier 1's) and re-expanding both never loses what was typed -- a
-// field is only ever hidden from the DOM, never dropped from the form's own state.
-func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
+// TestFindingEditorExtraFieldsToggle is task EDITOR-ADJUST-6's own required proof, replacing Fase
+// 22's own two-tier version (which this same seeded finding, all seven extra fields empty, used to
+// exercise tier by tier): one toggle now, since a filled field never depends on it to render at all
+// (TestFindingEditorExtraFieldsFilledFirstOverBrowser, below, is what proves the filled-first split
+// itself). references_note renders always-visible alongside the three primary fields, not among the
+// seven this toggle reveals -- see TestFindingEditorTechnicalDescriptionLayout for its own dedicated
+// proof.
+//
+// Typing into exploitation_steps moves it into the filled group on the very next render -- the same
+// mechanism TestFindingEditorExtraFieldsFilledFirstOverBrowser proves from a seeded finding, exercised
+// here live -- so "collapsing" afterward does not drop it: it stays visible unconditionally, while
+// the other six (still empty) leave the DOM, the "não devem ocupar espaço" requirement for exactly
+// those. A field is only ever hidden, never dropped from the form's own state: exploitation_steps
+// still carries what was typed once the toggle reopens the rest.
+func TestFindingEditorExtraFieldsToggle(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
@@ -342,58 +346,37 @@ func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	const exploitationStepsText = "Passos digitados pelo teste"
-	const deepeningImpactText = "Aprofundamento digitado pelo teste"
-	var alwaysVisibleCount, collapsedTier1Count, tier1CountWhenOpen, tier2CountBeforeItsOwnClick int
-	var tier2CountWhenOpen, tier1CountAfterCollapse int
-	var exploitationStepsAfterReexpand, deepeningImpactAfterReexpand string
+	var alwaysVisibleCount, collapsedCount, extraCountWhenOpen, extraCountAfterCollapse int
+	var exploitationStepsAfterReexpand string
+	var otherSixPresentAfterCollapse bool
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="executive_summary"]`, chromedp.ByQuery),
-		// references_note now renders always-visible alongside these three, not behind either tier's
-		// own toggle -- see TestFindingEditorTechnicalDescriptionLayout for its own dedicated proof.
+		// references_note now renders always-visible alongside these three, not behind the toggle.
 		chromedp.Evaluate(`document.querySelectorAll(
 			'textarea[name="executive_summary"], textarea[name="technical_description"], textarea[name="recommendation"]'
 		).length`, &alwaysVisibleCount),
-		chromedp.Evaluate(`document.querySelector('textarea[name="exploitation_steps"]') ? 1 : 0`, &collapsedTier1Count),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-extra-fields textarea").length`, &collapsedCount),
 		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="exploitation_steps"]`, chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll(
-			'textarea[name="exploitation_steps"], textarea[name="reproduction_checklist"]'
-		).length`, &tier1CountWhenOpen),
-		chromedp.Evaluate(`document.querySelectorAll(
-			'textarea[name="defense_note"], textarea[name="deepening_impact"], textarea[name="chain_note"], textarea[name="objection_draft"], textarea[name="presentation_notes"]'
-		).length`, &tier2CountBeforeItsOwnClick),
+		// All seven at once now, not a first tier of two: exploitation_steps, reproduction_checklist,
+		// defense_note, deepening_impact, chain_note, objection_draft, presentation_notes.
+		chromedp.Evaluate(`document.querySelectorAll(".peart-extra-fields textarea").length`, &extraCountWhenOpen),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const textarea = document.querySelector('textarea[name="exploitation_steps"]');
 			textarea.value = %q;
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, exploitationStepsText), nil),
-		chromedp.Click(".peart-finding-toggle-extra-fields-tier2", chromedp.ByQuery),
-		chromedp.WaitVisible(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll(
-			'textarea[name="defense_note"], textarea[name="deepening_impact"], textarea[name="chain_note"], textarea[name="objection_draft"], textarea[name="presentation_notes"]'
-		).length`, &tier2CountWhenOpen),
-		chromedp.Evaluate(fmt.Sprintf(`(() => {
-			const textarea = document.querySelector('textarea[name="deepening_impact"]');
-			textarea.value = %q;
-			textarea.dispatchEvent(new Event("input", { bubbles: true }));
-		})()`, deepeningImpactText), nil),
-		// Collapsing tier 1 drops its own block -- and tier 2's, nested inside it -- from the DOM
-		// entirely: the "não devem ocupar espaço" requirement, not just visually hidden.
 		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
-		chromedp.WaitNotPresent(`textarea[name="exploitation_steps"]`, chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll(
-			'textarea[name="exploitation_steps"], textarea[name="deepening_impact"]'
-		).length`, &tier1CountAfterCollapse),
-		// Re-expanding tier 1 alone brings tier 2 back too (its own toggle state was never reset), and
-		// both typed values must still be there, proving _form kept them.
+		chromedp.WaitNotPresent(`textarea[name="reproduction_checklist"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-extra-fields textarea").length`, &extraCountAfterCollapse),
+		chromedp.Evaluate(`document.querySelector('textarea[name="defense_note"]') !== null`, &otherSixPresentAfterCollapse),
 		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
-		chromedp.WaitVisible(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="reproduction_checklist"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('textarea[name="exploitation_steps"]').value`, &exploitationStepsAfterReexpand),
-		chromedp.Evaluate(`document.querySelector('textarea[name="deepening_impact"]').value`, &deepeningImpactAfterReexpand),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -401,26 +384,89 @@ func TestFindingEditorExtraFieldsTwoTierToggle(t *testing.T) {
 	if alwaysVisibleCount != 3 {
 		t.Errorf("always-visible textareas found = %d, want 3", alwaysVisibleCount)
 	}
-	if collapsedTier1Count != 0 {
-		t.Error("exploitation_steps's textarea is in the DOM before either extra-fields toggle was ever clicked, want collapsed by default")
+	if collapsedCount != 0 {
+		t.Error("an extra-field textarea is in the DOM before the toggle was ever clicked, want collapsed by default")
 	}
-	if tier1CountWhenOpen != 2 {
-		t.Errorf("tier 1 textareas found after its own toggle = %d, want 2", tier1CountWhenOpen)
+	if extraCountWhenOpen != 7 {
+		t.Errorf("extra-field textareas found after the toggle = %d, want 7", extraCountWhenOpen)
 	}
-	if tier2CountBeforeItsOwnClick != 0 {
-		t.Error("tier 2 textareas are in the DOM before tier 2's own toggle was clicked, want it to stay collapsed on its own")
+	if extraCountAfterCollapse != 1 {
+		t.Errorf("extra-field textareas after collapsing = %d, want exactly 1 (exploitation_steps, now filled)",
+			extraCountAfterCollapse)
 	}
-	if tier2CountWhenOpen != 5 {
-		t.Errorf("tier 2 textareas found after its own toggle = %d, want 5", tier2CountWhenOpen)
-	}
-	if tier1CountAfterCollapse != 0 {
-		t.Errorf("tier 1/2 textareas still in the DOM after collapsing tier 1 = %d, want 0", tier1CountAfterCollapse)
+	if otherSixPresentAfterCollapse {
+		t.Error("a still-empty extra field is in the DOM after collapsing, want only the filled one left")
 	}
 	if exploitationStepsAfterReexpand != exploitationStepsText {
 		t.Errorf("exploitation_steps value after collapse and re-expand = %q, want %q", exploitationStepsAfterReexpand, exploitationStepsText)
 	}
-	if deepeningImpactAfterReexpand != deepeningImpactText {
-		t.Errorf("deepening_impact value after collapse and re-expand = %q, want %q", deepeningImpactAfterReexpand, deepeningImpactText)
+	watcher.Assert(t)
+}
+
+// TestFindingEditorExtraFieldsFilledFirstOverBrowser is task EDITOR-ADJUST-6's own required proof for
+// "os campos extra preenchidos se deslocam para cima, logo abaixo de Referências; os vazios ficam
+// abaixo (ou recolhidos)": a finding seeded with content in deepening_impact and presentation_notes
+// (both tier 2 under Fase 22's own likeliest-first ranking, and neither the first of the seven in
+// CONTENT_FIELD_KEYS' own declared order) shows both, unconditionally, ahead of every field still
+// empty -- proving the split is genuinely by content, not a relabelled tier boundary that happens to
+// still put the same two fields first.
+func TestFindingEditorExtraFieldsFilledFirstOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	engagement, err := app.Store.CreateEngagement(context.Background(), store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "EDITOR-ADJUST-6 filled-first",
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	asset, err := app.Store.CreateAsset(context.Background(), engagement.ID, store.AssetInput{
+		Name: "filled-first.example.com", Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	finding, err := app.Store.CreateFinding(context.Background(), engagement.ID, store.FindingInput{
+		AssetID: asset.ID, Title: "Filled-first extra fields", Severity: domain.SeverityHigh,
+		DeepeningImpact:   "Já preenchido: aprofundamento",
+		PresentationNotes: "Já preenchido: notas de apresentação",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var filledNamesBeforeToggle string
+	var toggleVisibleBeforeClick bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
+		// The two filled fields, in DOM order, no click needed to see either.
+		chromedp.Evaluate(
+			`Array.from(document.querySelectorAll(".peart-extra-fields textarea")).map((t) => t.name).join(",")`,
+			&filledNamesBeforeToggle,
+		),
+		chromedp.Evaluate(`document.querySelector(".peart-finding-toggle-extra-fields") !== null`, &toggleVisibleBeforeClick),
+		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="exploitation_steps"]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if filledNamesBeforeToggle != "deepening_impact,presentation_notes" {
+		t.Errorf("extra-field textareas before the toggle = %q, want exactly the two filled ones, in that order",
+			filledNamesBeforeToggle)
+	}
+	if !toggleVisibleBeforeClick {
+		t.Error("the extra-fields toggle is not present, want it -- five empty fields are still left to reveal")
 	}
 	watcher.Assert(t)
 }

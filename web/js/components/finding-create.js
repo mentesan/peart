@@ -7,7 +7,6 @@ import {
   ALWAYS_VISIBLE_CONTENT_FIELD_COUNT,
   CONTENT_FIELD_KEYS,
   DEFAULT_REMEDIATION_DUE_DAYS,
-  EXTRA_FIELD_TIER1_COUNT,
   PUBLISH_REQUIRED_FIELDS,
 } from "./finding-fields.js";
 import { extractPastedImageFile } from "../evidence-paste.js";
@@ -136,6 +135,12 @@ import "./finding-editor.js";
  * auto-generated placeholder title, with no evidence attached, is deleted on one click; anything
  * more substantive asks for confirmation first, docs/prompts.md's own distinction for this task.
  */
+/** The asset switcher's own chips-vs-search split (task EDITOR-ADJUST-6): a handful of chips read
+ * at a glance, but an engagement scoped wide enough to need search would turn the same chips into a
+ * wall the header cannot hold -- the ticket's own "poucos vs muitos" resolved as a single number
+ * rather than two separate code paths to keep in step. */
+const ASSET_CHIP_THRESHOLD = 8;
+
 export class PeartFindingCreate extends BaseElement {
   static properties = {
     engagementId: { type: String, attribute: "engagement-id" },
@@ -146,6 +151,8 @@ export class PeartFindingCreate extends BaseElement {
     _libraryItems: { state: true },
     _showAssetForm: { state: true },
     _assetId: { state: true },
+    _assetSwitcherOpen: { state: true },
+    _assetSwitcherSearch: { state: true },
     _title: { state: true },
     _severity: { state: true },
     _severityTouched: { state: true },
@@ -163,7 +170,6 @@ export class PeartFindingCreate extends BaseElement {
     _remediationDueDays: { state: true },
     _content: { state: true },
     _showExtraFields: { state: true },
-    _showExtraFieldsTier2: { state: true },
     _libraryItemId: { state: true },
     _testCases: { state: true },
     _originTestCaseId: { state: true },
@@ -199,6 +205,10 @@ export class PeartFindingCreate extends BaseElement {
     this._libraryItems = [];
     this._showAssetForm = false;
     this._assetId = "";
+    // The chip-or-search switcher (task EDITOR-ADJUST-6): closed by default, and search starts
+    // empty every time it opens (see _openAssetSwitcher) so a stale filter never survives a close.
+    this._assetSwitcherOpen = false;
+    this._assetSwitcherSearch = "";
     this._title = "";
     /** @type {import("../api.js").Severity} */
     this._severity = "medium";
@@ -233,11 +243,10 @@ export class PeartFindingCreate extends BaseElement {
      * before it was hidden -- the same guarantee finding-editor.js's own _form gives its content
      * fields. */
     this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
-    // null, not false: mirrors finding-editor.js's own _showExtraFields doc comment -- "se tiver
-    // dado em algum, só expande o conjunto que tiver dados" needs a tier with content to open with
-    // no click, but a later click still has to be able to close it, which false would make a no-op.
-    this._showExtraFields = null;
-    this._showExtraFieldsTier2 = null;
+    // Mirrors finding-editor.js's own _showExtraFields doc comment (task EDITOR-ADJUST-6): a plain
+    // boolean is enough now that a filled field never depends on this flag to render in the first
+    // place, only the still-empty ones do.
+    this._showExtraFields = false;
     this._libraryItemId = "";
     /** @type {Array<import("../api.js").TestCase & {frameworkName: string}>} */
     this._testCases = [];
@@ -531,8 +540,7 @@ export class PeartFindingCreate extends BaseElement {
     this._cvssDraft = {};
     this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
     this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
-    this._showExtraFields = null;
-    this._showExtraFieldsTier2 = null;
+    this._showExtraFields = false;
     this._libraryItemId = "";
     this._originTestCaseId = "";
     this._draftFindingId = "";
@@ -600,23 +608,11 @@ export class PeartFindingCreate extends BaseElement {
     this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[value];
   }
 
-  /** Mirrors finding-editor.js's own _toggleExtraFields: flips off whichever is currently shown
-   * (the explicit choice when set, otherwise the content-based default), never a blind negation of
-   * _showExtraFields itself -- see that method's own doc comment for why a tier open only because
-   * it has content would otherwise never actually close on a click. Reads tier1HasContent from
-   * _extraFieldsState rather than recomputing it here: a second, separate copy of that computation
-   * is exactly what let this drift out of sync with the getter's own references_note exclusion
-   * (reported directly -- clicking "Extra fields" with references_note already filled in stopped
-   * opening tier 1 at all, since this method's own stale, unfiltered tier1Keys still counted
-   * references_note's content as reason enough to treat tier 1 as already open). */
+  /** Mirrors finding-editor.js's own _toggleExtraFields (task EDITOR-ADJUST-6): a plain flip, since
+   * a filled field never depends on this flag to render any more -- only the still-empty ones do,
+   * and there is no content in that group left to fall back to a default from. */
   _toggleExtraFields() {
-    this._showExtraFields = !(this._showExtraFields ?? this._extraFieldsState.tier1HasContent);
-  }
-
-  _toggleExtraFieldsTier2() {
-    const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
-    const tier2HasContent = tier2Keys.some((key) => Boolean(this._content[key]));
-    this._showExtraFieldsTier2 = !(this._showExtraFieldsTier2 ?? tier2HasContent);
+    this._showExtraFields = !this._showExtraFields;
   }
 
   get _cvssVectorParses() {
@@ -780,8 +776,7 @@ export class PeartFindingCreate extends BaseElement {
       this._cvssDraft = {};
       this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
       this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
-      this._showExtraFields = null;
-      this._showExtraFieldsTier2 = null;
+      this._showExtraFields = false;
       this._libraryItemId = "";
       this._originTestCaseId = "";
       this._evidenceCollapsed = true;
@@ -1228,27 +1223,136 @@ export class PeartFindingCreate extends BaseElement {
   }
 
   /**
-   * The asset picker, for peart-finding-drawer's own header, beside "Novo achado" (task
+   * The asset chip, for peart-finding-drawer's own header, beside "Novo achado" (task
    * EDITOR-ADJUST-4): the asset this finding is being written against is decided once, for the
    * whole drawer, the same way the finding's own title is -- not a field buried in the rail below.
-   * Still required, still selectable, exactly as it always was; only its own position changed. See
-   * finding-editor.js's own renderFooterActions for why this is public and how the host learns to
-   * re-render it.
+   * Still required, still selectable, exactly as it always was; only its own framing changed (task
+   * EDITOR-ADJUST-6, reported directly: a <select> with one asset in it is a dropdown-shaped box for
+   * a fact that has no choice to make). A single asset now reads as a highlighted chip with nothing
+   * to click into; more than one still opens the same switcher the chip always did, just without a
+   * frame around it when there is nothing to switch between. See finding-editor.js's own
+   * renderFooterActions for why this is public and how the host learns to re-render it.
+   *
+   * Reads asset_id through a hidden input rather than the chip button itself: the button's own type
+   * is "button", never "submit", so nothing about it can accidentally submit the finding form the
+   * way a stray <select required> inside that form already did not either -- the hidden input is
+   * what #finding-create-form's own FormData.get("asset_id") still reads, unchanged.
+   *
+   * Every handler this template (and the switcher it opens) binds is an arrow function, never a bare
+   * method reference, for the same reason renderFooterActions's own doc comment names: lit-html
+   * commits this template into peart-finding-drawer's own render, not this element's, so a bare
+   * `@click=${this._toggleAssetSwitcher}` would run with `this` pointing at the drawer.
    */
   renderAssetHeader() {
     if (this._assets.length === 0) return "";
+    const selected = this._assets.find((a) => a.id === this._assetId) ?? null;
     return html`
-      <label class="peart-finding-create-asset-header" for="finding-asset">
-        <span>${this.t("field.assetId")}</span>
-        <select
-          id="finding-asset" name="asset_id" form="finding-create-form" required
-          @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
+      <div class="peart-finding-create-asset-header">
+        <!-- No "required" attribute here: the HTML spec excludes type="hidden" from constraint
+             validation outright, so it would be decorative at best, misleading at worst. What
+             actually keeps asset_id non-empty whenever an asset exists is _loadFormData's own
+             fallback to the first asset -- unchanged, the same guarantee the select element this
+             replaced relied on too (one with no blank placeholder option auto-selects its first
+             option). -->
+        <input type="hidden" name="asset_id" form="finding-create-form" .value=${this._assetId}>
+        <button
+          type="button" class="peart-asset-chip peart-asset-chip--selected"
+          aria-haspopup="true" aria-expanded=${this._assetSwitcherOpen ? "true" : "false"}
+          @click=${() => this._toggleAssetSwitcher()}
         >
-          ${this._assets.map(
-            (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
-          )}
-        </select>
-      </label>
+          <span class="peart-asset-chip-label">${this.t("field.assetId")}</span>
+          <span class="peart-asset-chip-name">${selected?.name ?? ""}</span>
+        </button>
+        ${this._assetSwitcherOpen ? this._renderAssetSwitcher() : ""}
+      </div>
+    `;
+  }
+
+  _toggleAssetSwitcher() {
+    this._assetSwitcherOpen = !this._assetSwitcherOpen;
+    // Empty every time it opens: a filter left over from the last time it was open would otherwise
+    // hide the very asset someone just picked, the next time they come back to change their mind.
+    if (this._assetSwitcherOpen) this._assetSwitcherSearch = "";
+  }
+
+  /** @param {string} assetId */
+  _pickAsset(assetId) {
+    this._assetId = assetId;
+    this._assetSwitcherOpen = false;
+  }
+
+  _openNewAssetFromSwitcher() {
+    this._assetSwitcherOpen = false;
+    this._showAssetForm = true;
+  }
+
+  /** Chips for a handful of assets (ASSET_CHIP_THRESHOLD), the same radiogroup-of-buttons shape
+   * renderSeverityPills already established (finding-rail.js) for exactly this "one active choice
+   * among a short fixed set" pattern; a compact search list past that, so a wide-scoped engagement's
+   * own asset count never turns the header into a wall of chips. Either way ends in the same "＋ new
+   * asset" row -- task's own "no mesmo lugar de hoje conceitualmente, sem poluir": one trigger, not
+   * a second copy of the inline form beside it. */
+  _renderAssetSwitcher() {
+    const filtered = this._assetSwitcherSearch.trim()
+      ? this._assets.filter(
+          (a) => a.name.toLowerCase().includes(this._assetSwitcherSearch.trim().toLowerCase()),
+        )
+      : this._assets;
+    return html`
+      <div class="peart-asset-switcher">
+        ${this._assets.length > ASSET_CHIP_THRESHOLD
+          ? html`
+              <input
+                type="text" class="peart-asset-switcher-search"
+                placeholder=${this.t("findingCreate.assetSwitcherSearchPlaceholder")}
+                .value=${this._assetSwitcherSearch}
+                @input=${(/** @type {InputEvent} */ e) => {
+                  this._assetSwitcherSearch = /** @type {HTMLInputElement} */ (e.target).value;
+                }}
+              >
+              <div class="peart-asset-switcher-list" role="listbox" aria-label=${this.t("field.assetId")}>
+                ${filtered.length === 0
+                  ? html`<p class="peart-card-empty">${this.t("findingCreate.assetSwitcherNoMatch")}</p>`
+                  : filtered.map((a) => this._renderAssetSwitcherRow(a))}
+              </div>
+            `
+          : html`
+              <div class="peart-asset-switcher-chips" role="radiogroup" aria-label=${this.t("field.assetId")}>
+                ${this._assets.map((a) => this._renderAssetSwitcherChip(a))}
+              </div>
+            `}
+        <button type="button" class="peart-finding-technique-add-toggle" @click=${() => this._openNewAssetFromSwitcher()}>
+          ${this.t("findingCreate.addNewAssetChip")}
+        </button>
+      </div>
+    `;
+  }
+
+  /** @param {import("../api.js").Asset} asset */
+  _renderAssetSwitcherChip(asset) {
+    const isOn = asset.id === this._assetId;
+    return html`
+      <button
+        type="button" role="radio" aria-checked=${isOn ? "true" : "false"}
+        class="peart-asset-chip ${isOn ? "peart-asset-chip--selected" : ""}"
+        @click=${() => this._pickAsset(asset.id)}
+      >
+        ${asset.name}
+      </button>
+    `;
+  }
+
+  /** @param {import("../api.js").Asset} asset */
+  _renderAssetSwitcherRow(asset) {
+    const isOn = asset.id === this._assetId;
+    return html`
+      <button
+        type="button" role="option" aria-selected=${isOn ? "true" : "false"}
+        class="peart-asset-switcher-row ${isOn ? "peart-asset-switcher-row--selected" : ""}"
+        @click=${() => this._pickAsset(asset.id)}
+      >
+        ${asset.name}
+      </button>
     `;
   }
 
@@ -1257,77 +1361,63 @@ export class PeartFindingCreate extends BaseElement {
    * Criar achado ao lado do botão 'Campos extra'" moved the buttons down into the actions row,
    * while the fields they reveal stay where they were, right after the metadata row, so opening
    * them never pushes the Create finding button itself down the page), can never read a different
-   * showTier1/showTier2 than each other. */
+   * split than each other. Filled-first (task EDITOR-ADJUST-6, replacing Fase 22's own
+   * likeliest-first two-tier split -- see finding-editor.js's own _extraFieldsState for the same
+   * reasoning): a field already typed into renders unconditionally; the rest collapse behind one
+   * shared toggle. references_note filtered out, mirroring finding-editor.js's own _extraFieldKeys
+   * getter: it renders unconditionally in the primary columns already (see _renderFindingForm), so
+   * this list must not also offer it a second time. */
   get _extraFieldsState() {
-    // references_note filtered out of tier 1, mirroring finding-editor.js's own
-    // _tier1ExtraFieldKeys getter: it renders unconditionally in the primary columns now (see
-    // _renderFindingForm), so tier 1's own grid must not also offer it a second time.
-    const tier1Keys = CONTENT_FIELD_KEYS.slice(
-      ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT,
-    ).filter((key) => key !== "references_note");
-    const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
-    const tier1HasContent = tier1Keys.some((key) => Boolean(this._content[key]));
-    const tier2HasContent = tier2Keys.some((key) => Boolean(this._content[key]));
-    return {
-      tier1Keys, tier2Keys, tier1HasContent, tier2HasContent,
-      showTier1: this._showExtraFields ?? tier1HasContent,
-      showTier2: this._showExtraFieldsTier2 ?? tier2HasContent,
-    };
+    const keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).filter((key) => key !== "references_note");
+    const filledKeys = keys.filter((key) => Boolean(this._content[key]));
+    const emptyKeys = keys.filter((key) => !this._content[key]);
+    return { filledKeys, emptyKeys, showExtra: this._showExtraFields };
   }
 
-  /** Mirrors finding-editor.js's own _renderExtraFieldsToggleButton/_renderExtraFieldsContent pair
-   * (see those methods' own doc comments for why the two are not one shared implementation, and
-   * EXTRA_FIELD_TIER1_COUNT's own doc comment
-   * for the tier split): tier 1 (three likeliest fields) opens first; tier 2 (four least likely)
-   * needs a second click, and either tier auto-opens on its own the moment it already has content.
-   * Just the buttons -- rendered inline with Create finding in the actions row; see
-   * _renderExtraFieldsContent for the fields they reveal. */
+  /** Mirrors finding-editor.js's own _renderExtraFieldsToggleButton (task EDITOR-ADJUST-6): absent
+   * once nothing is left to reveal, since every remaining field is either already filled (and so
+   * already visible) or there simply are none. Rendered inline with Create finding in the actions
+   * row; see _renderExtraFieldsContent for the fields it reveals. */
   _renderExtraFieldsToggleButtons() {
-    const { tier1HasContent, tier2HasContent, showTier1, showTier2 } = this._extraFieldsState;
+    const { emptyKeys, showExtra } = this._extraFieldsState;
+    if (emptyKeys.length === 0 && this._originTestCaseId === "") return "";
     return html`
       <button
         type="button"
         class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
-        aria-expanded=${showTier1}
+        aria-expanded=${showExtra}
         @click=${this._toggleExtraFields}
       >
         ${this.t("findingEditor.extraFieldsButton")}
-        ${tier1HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
       </button>
-      ${showTier1
-        ? html`
-            <button
-              type="button"
-              class="peart-button peart-button--secondary peart-finding-toggle-extra-fields-tier2"
-              aria-expanded=${showTier2}
-              @click=${this._toggleExtraFieldsTier2}
-            >
-              ${this.t("findingEditor.extraFieldsTier2Button")}
-              ${tier2HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
-            </button>
-          `
-        : ""}
     `;
   }
 
-  /** The fields _renderExtraFieldsToggleButtons's own buttons reveal -- see that method's own doc
-   * comment for why the two are separate now. */
+  /** The fields _renderExtraFieldsToggleButtons's own button reveals -- see that method's own doc
+   * comment for why it can be absent. origin_test_case_id is not one of CONTENT_FIELD_KEYS' own
+   * filled/empty split (it is a <select>, not free text), so it follows the same filled-first idea
+   * by its own single value instead: already chosen, it renders with the always-visible fields;
+   * still unset, it waits with the rest behind the toggle. */
   _renderExtraFieldsContent() {
     const fields = fieldLabels();
-    const { tier1Keys, tier2Keys, showTier1, showTier2 } = this._extraFieldsState;
-    if (!showTier1) return "";
+    const { filledKeys, emptyKeys, showExtra } = this._extraFieldsState;
+    // .peart-extra-fields is a plain flex column (mirrors finding-editor.js's own, same reasoning:
+    // a stable class to scope a test selector to, and the one place gap between each field lives now
+    // that there is no grid to space them for it); origin_test_case_id stays outside it, the same
+    // way it always rendered apart from CONTENT_FIELD_KEYS' own slice.
+    const hasFieldsToShow = filledKeys.length > 0 || showExtra;
+    if (!hasFieldsToShow && this._originTestCaseId === "") return "";
     return html`
-      ${this._renderOriginTestCaseField()}
-      <div class="peart-field--wide peart-extra-fields-tier1">
-        ${tier1Keys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
-      </div>
-      ${showTier2
+      ${this._originTestCaseId !== "" ? this._renderOriginTestCaseField() : ""}
+      ${hasFieldsToShow
         ? html`
-            <div class="peart-field--wide peart-extra-fields-tier2">
-              ${tier2Keys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
+            <div class="peart-extra-fields">
+              ${filledKeys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
+              ${showExtra ? emptyKeys.map((key) => this._renderContentTextarea(key, fields[key] ?? key)) : ""}
             </div>
           `
         : ""}
+      ${showExtra && this._originTestCaseId === "" ? this._renderOriginTestCaseField() : ""}
     `;
   }
 
@@ -1473,15 +1563,17 @@ export class PeartFindingCreate extends BaseElement {
         @submit=${this._submitFinding} @keydown=${this._onCreateKeydown}
       >
         <div class="peart-finding-main peart-primary-fields-flex">
-          <!-- Identity and techniques share the top row, the same .peart-finding-top
-               finding-editor.js's own _renderEditor uses (task EDITOR-ADJUST-5): Técnicas is the
-               content column's own first row now, not a full-width band above the grid, which is
-               what let the rail's Severity card start a whole row lower than the content column's
-               own top. The same element the editor mounts (task EDITOR-REDESIGN): what this finding
-               will cover is part of writing it, not something that appears only after it exists.
-               Before the draft exists it shows the technique the creation was seeded from; the
-               picker follows the id. -->
+          <!-- Techniques, then the title on its own full-width line below it (task EDITOR-ADJUST-6,
+               same stacked order finding-editor.js's own _renderEditor now uses): what this finding
+               will cover is part of writing it, not something that appears only after it exists, and
+               is read before the finding is named. Before the draft exists it shows the technique the
+               creation was seeded from; the picker follows the id. -->
           <div class="peart-finding-top">
+            <peart-finding-techniques
+              finding-id=${this._draftFindingId} engagement-id=${this.engagementId}
+              seed-technique-id=${this.techniqueId} seed-step-id=${this.methodologyStepId}
+              .ensureFinding=${this._ensureFindingForLink}
+            ></peart-finding-techniques>
             <div class="peart-finding-field peart-field peart-finding-field-title">
               <div class="peart-finding-field-head">
                 <h4><label for="finding-title">${fields.title}</label></h4>
@@ -1494,11 +1586,6 @@ export class PeartFindingCreate extends BaseElement {
                 @blur=${this._onTitleBlur}
               >
             </div>
-            <peart-finding-techniques
-              finding-id=${this._draftFindingId} engagement-id=${this.engagementId}
-              seed-technique-id=${this.techniqueId} seed-step-id=${this.methodologyStepId}
-              .ensureFinding=${this._ensureFindingForLink}
-            ></peart-finding-techniques>
           </div>
           ${this._renderContentTextarea("technical_description", fields.technical_description)}
           ${this._renderContentTextarea("executive_summary", fields.executive_summary)}

@@ -16,7 +16,6 @@ import {
   CONTENT_FIELD_KEYS,
   PUBLISH_REQUIRED_FIELDS,
   DEFAULT_REMEDIATION_DUE_DAYS,
-  EXTRA_FIELD_TIER1_COUNT,
 } from "./finding-fields.js";
 import {
   renderDispositionCard,
@@ -100,7 +99,6 @@ export class PeartFindingEditor extends BaseElement {
     _errorMessage: { state: true },
     _editing: { state: true },
     _showExtraFields: { state: true },
-    _showExtraFieldsTier2: { state: true },
     _cvssFreeText: { state: true },
     _cvssDraft: { state: true },
     _adjustmentDraftSeverity: { state: true },
@@ -177,16 +175,12 @@ export class PeartFindingEditor extends BaseElement {
     this._finding = null;
     this._errorMessage = "";
     this._editing = false;
-    // Fase 21/22's own "Campos extra": two toggles now, tier 1 (three likeliest fields) and tier 2
-    // (four least likely), each open or closed together rather than one button per field (task
-    // 16.4's original shape). null, not false: "se tiver dado em algum, só expande o conjunto que
-    // tiver dados" needs a tier with content to open on its own with no click at all, but a click
-    // has to be able to close it again afterward -- false here would make that click a no-op
-    // forever, since the content check would keep re-opening it on every render. null means "no
-    // explicit choice yet, follow whether the tier has content"; true/false means the pentester
-    // clicked the toggle at least once and that choice wins from then on, content or not.
-    this._showExtraFields = null;
-    this._showExtraFieldsTier2 = null;
+    // "Campos extra", one toggle (task EDITOR-ADJUST-6, replacing Fase 21/22's own two-tier
+    // open-or-closed-together shape): a field with content already in it renders unconditionally
+    // now, so this only ever gates the fields that have nothing in them yet -- there is no content
+    // left in that group to auto-open for, so a plain boolean is enough where the old design needed
+    // null to mean "follow whether the tier has content".
+    this._showExtraFields = false;
     // Fase 22's own CVSS vector picker: null, same reasoning as the tiers above -- "no explicit
     // choice yet, follow whether the current vector parses as CVSS v3.1" until the pentester clicks
     // the toggle themselves. _cvssDraft holds the picker's own in-progress metric choices,
@@ -669,8 +663,7 @@ export class PeartFindingEditor extends BaseElement {
     this._form = this._formFromFinding();
     this._savedForm = { ...this._form };
     this._editing = true;
-    this._showExtraFields = null;
-    this._showExtraFieldsTier2 = null;
+    this._showExtraFields = false;
     this._cvssFreeText = null;
     this._cvssDraft = parseCvssV31Vector(/** @type {string} */ (this._form.cvss_vector ?? "")) ?? {};
     this._saveError = "";
@@ -742,21 +735,11 @@ export class PeartFindingEditor extends BaseElement {
     }
   }
 
-  /** Flips off whichever is currently shown -- the explicit _showExtraFields when set, otherwise
-   * tier1HasContent's own default -- rather than blindly negating _showExtraFields itself: a tier
-   * open only because it has content would otherwise never actually close on a click, since the
-   * content check runs again on every render regardless of what this set _showExtraFields to. */
+  /** A plain flip (task EDITOR-ADJUST-6): unlike the old two-tier toggles, the group this gates is
+   * by construction all-empty (a field with content never depends on this flag to begin with, see
+   * _extraFieldsState), so there is no content-driven default left to fall back to on close. */
   _toggleExtraFields() {
-    const tier1Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
-    const tier1HasContent = tier1Keys.some((key) => Boolean(this._form[key]));
-    this._showExtraFields = !(this._showExtraFields ?? tier1HasContent);
-  }
-
-  /** Mirrors _toggleExtraFields's own reasoning, one tier down. */
-  _toggleExtraFieldsTier2() {
-    const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
-    const tier2HasContent = tier2Keys.some((key) => Boolean(this._form[key]));
-    this._showExtraFieldsTier2 = !(this._showExtraFieldsTier2 ?? tier2HasContent);
+    this._showExtraFields = !this._showExtraFields;
   }
 
   get _cvssVectorParses() {
@@ -1159,12 +1142,13 @@ export class PeartFindingEditor extends BaseElement {
         @keydown=${this._onEditorKeydown}
       >
         <div class="peart-finding-main peart-primary-fields-flex">
-          <!-- Identity and techniques share the top row rather than stacking (task EDITOR-ADJUST):
-               what this finding is called and what it covers are one statement, and stacking them
-               pushed every field below the fold before a word was written. -->
+          <!-- Techniques, then the title on its own full-width line below it (task EDITOR-ADJUST-6,
+               reported directly against EDITOR-ADJUST's own side-by-side row): what this finding
+               covers is read before it is named, and the title no longer competes with the technique
+               picker for half a row's width. -->
           <div class="peart-finding-top">
-            ${this._renderField("title", fields.title, this._renderTitleControl(), "peart-finding-field-title")}
             ${this._renderTechniquesSection()}
+            ${this._renderField("title", fields.title, this._renderTitleControl(), "peart-finding-field-title")}
           </div>
           ${this._renderField("technical_description", fields.technical_description,
             this._renderTextareaControl("technical_description"))}
@@ -1567,80 +1551,60 @@ export class PeartFindingEditor extends BaseElement {
 
   /** references_note renders directly below Technical description now (filling the primary column's
    * own dead space when there is no library item or methodology step to balance against, reported
-   * directly), not behind "Campos extra" -- CONTENT_FIELD_KEYS itself stays untouched, still shared
+   * directly), not among the extra fields -- CONTENT_FIELD_KEYS itself stays untouched, still shared
    * with finding-create.js and finding-content-preview.js, which still group it here; this filters
-   * it out of tier 1's own rendering in this component alone. Shared by
-   * _renderExtraFieldsToggleButton and _renderExtraFieldsContent so the two can never compute a
-   * different tier 1 by accident now that they render in two different places (the button and the
-   * content both in .peart-finding-main, right after the primary fields, see both methods' own doc
-   * comments for the exact order). */
-  get _tier1ExtraFieldKeys() {
-    return CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT).filter(
-      (key) => key !== "references_note",
-    );
+   * it out of this component's own extra-field rendering alone. */
+  get _extraFieldKeys() {
+    return CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).filter((key) => key !== "references_note");
   }
 
-  /** "Campos extra" itself, right after the primary fields in .peart-finding-main, permanently
-   * reachable there whether or not tier 1/2 are currently expanded. _renderExtraFieldsContent
-   * (called right after this, same place) is what tier 1/2 actually render into; a click here
-   * toggles the very same _showExtraFields that content reads. */
+  /** Filled-first (task EDITOR-ADJUST-6, replacing Fase 22's own likeliest-first two-tier split):
+   * a field the pentester already used renders immediately, right below Referências, full width, no
+   * click needed -- "a pessoa vê o que já usou primeiro". Everything still empty collapses behind one
+   * shared toggle instead. Shared by _renderExtraFieldsToggleButton and _renderExtraFieldsContent so
+   * the two, rendered in two different places in .peart-finding-main, can never compute a different
+   * split by accident. */
+  get _extraFieldsState() {
+    const keys = this._extraFieldKeys;
+    const filledKeys = keys.filter((key) => Boolean(this._form[key]));
+    const emptyKeys = keys.filter((key) => !this._form[key]);
+    return { filledKeys, emptyKeys, showExtra: this._showExtraFields };
+  }
+
+  /** "Campos extra" itself, right after the primary fields in .peart-finding-main. Absent once
+   * nothing is left to reveal -- every field already filled -- rather than a toggle that opens onto
+   * nothing. A click here toggles the very same _showExtraFields _renderExtraFieldsContent reads. */
   _renderExtraFieldsToggleButton() {
-    const tier1Keys = this._tier1ExtraFieldKeys;
-    const tier1HasContent = tier1Keys.some((key) => Boolean(this._form[key]));
-    const showTier1 = this._showExtraFields ?? tier1HasContent;
+    const { emptyKeys, showExtra } = this._extraFieldsState;
+    if (emptyKeys.length === 0) return "";
     return html`
       <button
         type="button"
         class="peart-button peart-button--secondary peart-finding-toggle-extra-fields"
-        aria-expanded=${showTier1}
+        aria-expanded=${showExtra}
         @click=${this._toggleExtraFields}
       >
         ${this.t("findingEditor.extraFieldsButton")}
-        ${tier1HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
       </button>
     `;
   }
 
-  /** Fase 22's own two-level "Campos extra" (see EXTRA_FIELD_TIER1_COUNT's own doc comment): tier 1
-   * (the three likeliest fields, its own row of 3) opens on the first click of the toggle button
-   * (_renderExtraFieldsToggleButton, above); tier 2 (the four least
-   * likely, its own row of 4) needs a second click, on its own button that only appears once tier 1
-   * is open -- that one stays right here, not moved, since it was never reported as needing to move.
-   * Either tier auto-opens on its own if any of its own fields already has content -- "se tiver dado
-   * em algum, só expande o conjunto que tiver dados" -- so real content already on the finding is
-   * never hidden behind a click the pentester has no reason to expect they need. */
+  /** Filled fields render unconditionally, in _extraFieldKeys' own declared order, each its own
+   * full-width row; empty fields render the same way, just behind the toggle
+   * _renderExtraFieldsToggleButton (above, same place) controls. .peart-extra-fields is a plain flex
+   * column (its own copy of .peart-finding-main's own display:flex/gap, not a grid) rather than
+   * spreading these as .peart-finding-main's own direct children: a stable class a test can scope a
+   * selector to, and the one place gap between each field lives now that there is no grid to space
+   * them for it. */
   _renderExtraFieldsContent(fields) {
-    const tier1Keys = this._tier1ExtraFieldKeys;
-    const tier2Keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT);
-    const tier1HasContent = tier1Keys.some((key) => Boolean(this._form[key]));
-    const tier2HasContent = tier2Keys.some((key) => Boolean(this._form[key]));
-    const showTier1 = this._showExtraFields ?? tier1HasContent;
-    const showTier2 = this._showExtraFieldsTier2 ?? tier2HasContent;
-    return showTier1
-      ? html`
-          <div class="peart-field--wide peart-extra-fields-tier1">
-            ${tier1Keys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key)))}
-          </div>
-          <div class="peart-field--wide">
-            <button
-              type="button"
-              class="peart-button peart-button--secondary peart-finding-toggle-extra-fields-tier2"
-              aria-expanded=${showTier2}
-              @click=${this._toggleExtraFieldsTier2}
-            >
-              ${this.t("findingEditor.extraFieldsTier2Button")}
-              ${tier2HasContent ? html`<span class="peart-finding-collapsible-field-indicator">${this.t("findingEditor.hasContentIndicator")}</span>` : ""}
-            </button>
-          </div>
-          ${showTier2
-            ? html`
-                <div class="peart-field--wide peart-extra-fields-tier2">
-                  ${tier2Keys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key)))}
-                </div>
-              `
-            : ""}
-        `
-      : "";
+    const { filledKeys, emptyKeys, showExtra } = this._extraFieldsState;
+    if (filledKeys.length === 0 && !showExtra) return "";
+    return html`
+      <div class="peart-extra-fields">
+        ${filledKeys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key)))}
+        ${showExtra ? emptyKeys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key))) : ""}
+      </div>
+    `;
   }
 
   /**

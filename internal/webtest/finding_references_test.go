@@ -13,10 +13,11 @@ import (
 // proof for "Faltou também o Campo 'Referências'... antes dos passos de exploração", updated for the
 // reported "vamos... acrescentar o campo Recomendação [sic: Referências] à tela padrão de novo
 // achado": the field is always visible now (the second column, alongside Recomendação), no longer
-// behind "Extra fields" -- _extraFieldsState (finding-create.js) filters it out of tier 1 for
-// exactly that reason, the same way finding-editor.js's own _tier1ExtraFieldKeys already did before
-// this task. This still confirms exploitation_steps is what "Extra fields" reveals first now that
-// references_note no longer occupies that slot.
+// behind "Extra fields" -- _extraFieldsState (finding-create.js) filters it out of the extra-field
+// list for exactly that reason, the same way finding-editor.js's own _extraFieldKeys already does.
+// This still confirms exploitation_steps is what "Extra fields" reveals first (in an otherwise-empty
+// finding, task EDITOR-ADJUST-6's own filled-first order leaves the declared order as the tiebreaker)
+// now that references_note no longer occupies that slot.
 func TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -40,9 +41,9 @@ func TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser(t *testi
 		setInputValue(`#finding-title`, findingTitle),
 		setInputValue(`peart-finding-create textarea[name="references_note"]`, references),
 		chromedp.Click(`peart-finding-create .peart-finding-toggle-extra-fields`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-finding-create .peart-extra-fields-tier1 textarea`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-finding-create .peart-extra-fields textarea`, chromedp.ByQuery),
 		chromedp.Evaluate(
-			`document.querySelector("peart-finding-create .peart-extra-fields-tier1 textarea").name`,
+			`document.querySelector("peart-finding-create .peart-extra-fields textarea").name`,
 			&firstExtraFieldName,
 		),
 		// The Create button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of

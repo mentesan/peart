@@ -695,24 +695,11 @@
   flex: 0 0 auto;
 }
 
-/* Fase 22's own "3 primeiros mantenha na primeira linha, os outros em 4 na segunda linha", with "de
-   acordo com o redimensionamento mantenha 3 ou 4 ou até 1 campo por linha" as the narrow-viewport
-   fallback: two different minmax widths, not two different fixed column counts, is what makes both
-   true from the same auto-fit mechanism -- tier 1's own 3 fields at a wider minmax naturally settle
-   at 3 per row on an ordinary screen (matching .peart-finding-form's own 14rem), tier 2's 4 fields at
-   a narrower one settle at 4, and both alike collapse toward fewer, then one, per row as the window
-   narrows -- no separate breakpoint or remembered column count needed for either. */
-.peart-extra-fields-tier1 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-  gap: var(--space-3);
-}
-
-.peart-extra-fields-tier2 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
-  gap: var(--space-3);
-}
+/* Fase 22's own two-tier "campos extra" grids (tier 1's 3-wide auto-fit, tier 2's 4-wide) are gone
+   as of task EDITOR-ADJUST-6: a filled-first, full-width single column replaced the grid entirely,
+   reported directly against the tight, cross-tier layout the grids produced -- every extra field is
+   now a plain sibling of .peart-finding-field, and .peart-finding-main's own flex column (already
+   full width) is what stacks them, with no grid or wrapper class of their own left to style. */
 
 /* Fase 22's own "esses campos ocupam muito espaço": Class, Severity, CVSS and Prazo packed into
    one dense row instead of sharing .peart-finding-form's own 14rem-minimum columns -- a slightly
@@ -1234,16 +1221,6 @@
 
 .peart-finding-toggle-extra-fields[aria-expanded="true"]::after {
   content: "▾";
-}
-
-.peart-finding-collapsible-field-indicator {
-  margin-left: var(--space-2);
-  padding: 0 var(--space-1);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
 }
 
 /* Publish flow (task 8.8). Fase 23's own rework: finding-publish.js used to render its own
@@ -2072,26 +2049,119 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   font-weight: var(--font-weight-bold);
 }
 
-/* The asset picker beside "Novo achado" (task EDITOR-ADJUST-4, finding-drawer.js's own
-   renderAssetHeader): a compact inline label+select, not the full-width .peart-field this used to
-   be as a rail card, since the header row is one line shared with the drawer's own title and close
-   button. */
+/* The asset chip beside "Novo achado" (task EDITOR-ADJUST-4, finding-drawer.js's own
+   renderAssetHeader; the chip itself is task EDITOR-ADJUST-6, replacing a <select> that was a
+   dropdown-shaped box around a single, un-choosable option). position: relative anchors the
+   switcher popover below the chip without the header row itself growing taller when it opens. */
 .peart-finding-create-asset-header {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-muted);
-  white-space: nowrap;
 }
 
-.peart-finding-create-asset-header select {
+/* The teal-wash the primary technique chip already wears (.peart-finding-tchip--primary), reused
+   here as its own class rather than shared with it: an asset chip and a technique chip carry
+   different data and open different things, and the two must be free to diverge later even though
+   they read alike today. */
+.peart-asset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  white-space: nowrap;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sunk);
   font: inherit;
-  padding: 0.3rem 0.55rem;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.peart-asset-chip--selected {
+  border-color: var(--color-brand);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+}
+
+.peart-asset-chip-label {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* --color-surface, not --color-surface-raised (task EDITOR-ADJUST-6, which named this exact
+   "dropdown do ativo" as one of the drawer backgrounds still off the mockup's own level): a
+   floating panel, so border plus shadow carry the separation from whatever is behind it rather
+   than relying on a lighter fill the mockup does not draw here either. */
+.peart-asset-switcher {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 16rem;
+  max-width: 24rem;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.peart-asset-switcher-search {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.35rem 0.55rem;
   border: 1px solid var(--color-border-strong);
   border-radius: 0.45rem;
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
   color: var(--color-text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+/* Scrolls rather than growing without bound: the same reason ASSET_CHIP_THRESHOLD switches to
+   search in the first place -- a wide-scoped engagement's own asset count must not let the
+   switcher outgrow the drawer it floats over. */
+.peart-asset-switcher-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.peart-asset-switcher-row {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  padding: var(--space-1) var(--space-2);
+  border: none;
+  border-radius: 0.35rem;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.peart-asset-switcher-row:hover {
+  background: var(--color-hover);
+}
+
+.peart-asset-switcher-row--selected {
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-asset-switcher-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 /* The mockup's own square close button (task EDITOR-ADJUST-4), not a bare glyph: a real target with
@@ -2578,10 +2648,15 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   background: var(--color-bg);
 }
 
+/* --color-surface (task EDITOR-ADJUST-6), not --color-surface-raised: mockups/peart-finding-editor.html's
+   own textarea/.box rule is background:var(--surface), the same level the rail's own cards sit at
+   (.peart-finding-rail-card, above) -- DESIGN-TOKENS-ALIGN left --color-surface-raised lighter than
+   --color-surface in the dark theme, so a field at the old token no longer matched the mockup or the
+   rail beside it. */
 .peart-drawer--finding .peart-finding-field input,
 .peart-drawer--finding .peart-finding-field textarea,
 .peart-drawer--finding .peart-finding-field select {
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
 }
 
 /* The findings list's own action row (task FINAL-3b). findings.html names itself in the chrome
@@ -2635,8 +2710,10 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   cursor: pointer;
 }
 
+/* --color-surface (task EDITOR-ADJUST-6): the mockup's own ".tabs button.on" rule reads
+   background:var(--surface), the same level as the fields the tabs sit above. */
 .peart-compose-tab--active {
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
   color: var(--color-text);
   box-shadow: var(--shadow-sm);
 }
@@ -2703,19 +2780,29 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   min-width: 0;
 }
 
-/* Identity beside techniques, wrapping to a stack when there is no room for both (task
-   EDITOR-ADJUST). Both halves are allowed to be narrower than their content -- min-width: 0 on a
-   flex item is what stops the widest child, here the technique picker, from pushing the row past the
-   column and into the rail. */
+/* The "Campos extra" fields (task EDITOR-ADJUST-6, replacing Fase 22's own two-tier grids): a plain
+   flex column, its own copy of .peart-finding-main's own shape, so each field is a full-width row
+   with normal spacing between them, and finding-editor.js's/finding-create.js's own render methods
+   have a stable class to give a test selector something to scope to. Not a grid -- multiple fields
+   sharing one row is exactly what this task ended. */
+.peart-extra-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Techniques, then the title on its own full-width line below it (task EDITOR-ADJUST-6, reversing
+   EDITOR-ADJUST's own side-by-side row: reported directly as the title competing with the technique
+   picker for half a row's width). A column, not a row -- min-width: 0 stays on each child so neither
+   one's own content (the technique picker, in particular) can push the column wider than the grid
+   track that holds it. */
 .peart-finding-top {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-4);
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
 .peart-finding-top > * {
-  flex: 1 1 20rem;
   min-width: 0;
 }
 
@@ -2731,9 +2818,16 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
 }
 
 /* The rail's cards, rows and pills, in the mockup's own measurements (task EDITOR-RAIL-UNIFY).
-   Scoped to the rail so .peart-card stays exactly what every other screen already gets. */
+   Scoped to the rail so .peart-card stays exactly what every other screen already gets.
+   background (task EDITOR-ADJUST-6): mockups/peart-finding-editor.html's own .card is
+   background:var(--surface), not --raised -- DESIGN-TOKENS-ALIGN left --color-surface-raised
+   (#1a2438 dark) lighter than --color-surface (#131b2c), so a rail card inheriting .peart-card's
+   generic --color-surface-raised no longer sits at the mockup's own level. Overridden here rather
+   than on .peart-card itself, which every other screen (the dashboard, reports) still correctly
+   reads at --color-surface-raised. */
 .peart-finding-rail-card {
   border-radius: 0.75rem;
+  background: var(--color-surface);
 }
 
 .peart-finding-rail .peart-card-head {
@@ -2753,6 +2847,8 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-text-muted);
 }
 
+/* --color-surface (task EDITOR-ADJUST-6): the mockup's own ".row select,.row .mini" rule reads
+   background:var(--surface), the same token .peart-finding-rail-card's own background uses above. */
 .peart-finding-rail .peart-field select,
 .peart-finding-rail .peart-field input {
   box-sizing: border-box;
@@ -2760,7 +2856,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   padding: 0.35rem 0.55rem;
   border: 1px solid var(--color-border-strong);
   border-radius: 0.45rem;
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
   font-size: 0.85rem;
@@ -2777,7 +2873,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   padding: 0.3rem 0.55rem;
   border: 1px solid var(--color-border-strong);
   border-radius: 0.45rem;
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
   font-size: 0.8rem;
@@ -2885,57 +2981,17 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   background: var(--color-severity-info);
 }
 
-/* task EDITOR-ADJUST-4: in the dark theme only, the active pill converges on the SAME lightened tone
-   the CVSS score/vector below it already uses (--color-severity-*-on-surface), with dark text
-   (--color-text-on-severity-surface, tokens.css's own comment carries the five AA measurements)
-   instead of white -- white does not read on a pastel fill. Reported directly: the pill's dark base
-   fill and the score's lightened one were two different reds for the same severity. The light theme
-   is untouched below: its base fill is already dark enough for white, and its own
-   *-on-surface is defined equal to the base there, so the two already agreed. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .peart-sevpick-btn.is-on {
-    color: var(--color-text-on-severity-surface);
-  }
-  :root:not([data-theme="light"]) .peart-sevpick-btn--critical.is-on {
-    background: var(--color-severity-critical-on-surface);
-  }
-  :root:not([data-theme="light"]) .peart-sevpick-btn--high.is-on {
-    background: var(--color-severity-high-on-surface);
-  }
-  :root:not([data-theme="light"]) .peart-sevpick-btn--medium.is-on {
-    background: var(--color-severity-medium-on-surface);
-  }
-  :root:not([data-theme="light"]) .peart-sevpick-btn--low.is-on {
-    background: var(--color-severity-low-on-surface);
-  }
-  :root:not([data-theme="light"]) .peart-sevpick-btn--info.is-on {
-    background: var(--color-severity-info-on-surface);
-  }
-}
-
-:root[data-theme="dark"] .peart-sevpick-btn.is-on {
-  color: var(--color-text-on-severity-surface);
-}
-
-:root[data-theme="dark"] .peart-sevpick-btn--critical.is-on {
-  background: var(--color-severity-critical-on-surface);
-}
-
-:root[data-theme="dark"] .peart-sevpick-btn--high.is-on {
-  background: var(--color-severity-high-on-surface);
-}
-
-:root[data-theme="dark"] .peart-sevpick-btn--medium.is-on {
-  background: var(--color-severity-medium-on-surface);
-}
-
-:root[data-theme="dark"] .peart-sevpick-btn--low.is-on {
-  background: var(--color-severity-low-on-surface);
-}
-
-:root[data-theme="dark"] .peart-sevpick-btn--info.is-on {
-  background: var(--color-severity-info-on-surface);
-}
+/* task EDITOR-ADJUST-4 converged the active pill, in the dark theme only, on the same lightened tone
+   the CVSS score/vector below it already uses (--color-severity-*-on-surface) instead of the base
+   fill. Task EDITOR-ADJUST-6 reverts it: -on-surface is tuned for text contrast, which made critical
+   -- the tone lightened the most -- read as the LEAST severe pill instead of the most, the opposite
+   of what a severity control has to say. The base fills above (.peart-sevpick-btn--critical.is-on
+   and its four siblings) are dark by design specifically so white reads on them, in both themes,
+   which is what makes critical the darkest, most grave pill again rather than the lightest. The CVSS
+   score/vector stays on -on-surface -- see that element's own styling -- so the pill and that
+   secondary readout can differ slightly in the dark theme now; the pill's own correct intensity, as
+   the primary severity control, matters more than matching a readout beside it. The harmonization is
+   what surfaced the worse problem; undoing it is the fix, not a step back. */
 
 /* A mapping chip: the code in mono, quiet, as the mockup draws it -- a reference, not a result, so it
    borrows no severity colour. */
@@ -3017,6 +3073,9 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
    radius they read square. The two sizes here have no token of their own; the mockup's own 14.5px
    and its 1.55 leading are written out rather than rounded to the nearest token that would change
    the look. */
+/* --color-surface (task EDITOR-ADJUST-6): see .peart-drawer--finding .peart-finding-field input's
+   own comment above -- the same realignment, for the child-combinator forms these fields actually
+   use. */
 .peart-finding-field > input,
 .peart-finding-field > textarea,
 .peart-finding-title-row > input,
@@ -3027,7 +3086,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   padding: 0.7rem 0.8rem;
   border: 1px solid var(--color-border-strong);
   border-radius: 0.5rem;
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
   font-size: 0.9rem;

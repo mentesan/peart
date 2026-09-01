@@ -53,14 +53,15 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 		// ?test_case= has to open it on its own, or this link would land one step short of the
 		// context it carries.
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-create form`, chromedp.ByQuery),
-		// Behind "Campos extra" since task EDITOR-REDESIGN: origin_test_case_id is an optional
-		// reference to a framework's own test case, and it left the primary block precisely so it
-		// would stop being read as a statement about the technique links, which have their own
-		// section. The preselection it carries still has to survive being one click away.
-		chromedp.Click(`peart-finding-create .peart-finding-toggle-extra-fields`, chromedp.ByQuery),
+		// origin_test_case_id is an optional reference to a framework's own test case, and it left the
+		// primary block (task EDITOR-REDESIGN) precisely so it would stop being read as a statement
+		// about the technique links, which have their own section. Preselected here, it renders with
+		// the always-visible fields now (task EDITOR-ADJUST-6, filled-first): no "Campos extra" click
+		// needed to see it, unlike an origin test case nobody preselected.
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] select[name="origin_test_case_id"]`,
 			chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector('select[name="asset_id"]').value`, &assetSelectValue),
+		// asset_id is a hidden input now (task EDITOR-ADJUST-6, the asset chip), not a <select>.
+		chromedp.Evaluate(`document.querySelector('input[name="asset_id"]').value`, &assetSelectValue),
 		chromedp.Evaluate(
 			`document.querySelector('select[name="origin_test_case_id"]').selectedOptions[0].textContent`,
 			&testCaseSelectText,
@@ -69,7 +70,7 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (navigate to findings.html): %v", err)
 	}
 	if assetSelectValue != app.Demo.AssetID {
-		t.Errorf("asset_id select value = %q, want %q", assetSelectValue, app.Demo.AssetID)
+		t.Errorf("asset_id hidden input value = %q, want %q", assetSelectValue, app.Demo.AssetID)
 	}
 	if !strings.Contains(testCaseSelectText, "TC-A1") {
 		t.Errorf("origin_test_case_id select's own selected option text = %q, want it to mention TC-A1", testCaseSelectText)

@@ -173,8 +173,10 @@ func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
 
 		chromedp.Click(`.peart-finding-inline-asset button[type="button"].peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitNotPresent(`.peart-finding-inline-asset`, chromedp.ByQuery),
-		chromedp.Poll(elementContainsTextExpr("select#finding-asset", assetName), nil),
-		chromedp.Evaluate(`document.querySelector("#finding-asset").outerHTML`, &assetOptions),
+		// The asset picker is a chip now (task EDITOR-ADJUST-6), not a <select>; _submitAsset auto-
+		// selects the asset it just created, so the newly-created name is what the chip shows.
+		chromedp.Poll(elementContainsTextExpr(".peart-finding-create-asset-header .peart-asset-chip-name", assetName), nil),
+		chromedp.Text(".peart-finding-create-asset-header .peart-asset-chip-name", &assetOptions, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -183,7 +185,7 @@ func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
 		t.Errorf("finding title while the asset panel was open = %q, want %q still there", titleWhileAssetFormOpen, findingTitle)
 	}
 	if !strings.Contains(assetOptions, assetName) {
-		t.Errorf("asset picker after creating %q = %s, want it listed", assetName, assetOptions)
+		t.Errorf("asset chip after creating %q = %q, want it selected", assetName, assetOptions)
 	}
 	watcher.Assert(t)
 }
