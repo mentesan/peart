@@ -124,6 +124,18 @@ require github.com/pdfcpu/pdfcpu v0.14.0
 // codebase.
 require github.com/xuri/excelize/v2 v2.11.0
 
+// JS-SYNTAX-CHECK's own point: EDITOR-ADJUST (e78d7a0) shipped a module a stray backtick inside a
+// template-literal comment had invalidated, and every screen that imported it rendered blank -- the
+// browser suite caught it, but only after a full run. cmd/peart's js-syntax subcommand parses every
+// web/js and web/portal/js module as an ES module so that class of defect fails make check in about a
+// second, naming the file and line, before a browser ever launches. This is the parser one of Go's own
+// well-known minifiers (tdewolff/minify) uses to walk JS ahead of minifying it, so it already
+// understands import/export and every syntax feature this front-end uses -- confirmed against all 64
+// real application modules before this became the check. MIT license, pure Go, no CGO, and the one
+// dependency it in turn needs at build time (github.com/tdewolff/test) is its own test-only import,
+// never something this module's build reaches.
+require github.com/tdewolff/parse/v2 v2.8.16
+
 // Task 8.1's own required test: load the real page shell in a real browser and fail if the CSP this
 // server sends is actually violated, not merely absent from the page's source. ADR 0014 commits to
 // this by name -- "testes de navegador em Go, com chromedp dirigindo Chrome headless contra o

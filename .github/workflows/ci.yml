@@ -118,7 +118,8 @@ jobs:
         run: make secrets
 
       - name: Tests (unit + integration, browser skipped)
-        # `make test-short` is `go test -short -race ./...`: every browser test honours
+        # `make test-short` runs js-syntax (every web/js and web/portal/js module parses as ESM,
+        # about a second) and then `go test -short -race ./...`: every browser test honours
         # testing.Short() and skips itself, so this is the whole non-browser suite under -race,
         # including TestPayload and TestBackupRoundTrip. The browser suite runs in the `browser`
         # job below. This gives fast, non-flaky signal on the bulk of the code.

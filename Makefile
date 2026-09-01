@@ -30,7 +30,7 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint secrets vuln spec portal-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax secrets vuln spec portal-guard test i18n-check ## Everything CI runs
 
 .PHONY: fmt
 fmt: ## Format the code
@@ -90,6 +90,17 @@ vet: ## go vet
 lint: ## golangci-lint
 	golangci-lint run
 
+.PHONY: js-syntax
+# EDITOR-ADJUST (e78d7a0) shipped a module a stray backtick inside a template literal's own raw
+# content had invalidated -- every screen that imported it rendered blank, caught by the browser
+# suite but only after a full run. cmd/peart's js-syntax subcommand parses every web/js and
+# web/portal/js module as an ES module (import/export included) in about a second, failing on the
+# first one that does not parse and naming it -- not lint, not style, only "is this JavaScript at
+# all." web/vendor and web/portal/vendor are third-party and never walked: they sit outside both
+# directories this checks, not filtered out of them.
+js-syntax: ## Parse every application JS module (ESM), catching a syntax error before the browser suite
+	$(GO) run ./cmd/peart js-syntax
+
 .PHONY: secrets
 # SAST (gosec, above) and secret detection are both moved-to-code checks: they only change result
 # when the code does, so both belong in every commit's own check, not a schedule -- unlike the
@@ -128,8 +139,10 @@ test: ## Unit and integration tests
 # itself (RequireChrome and the httpapi browser tests all honor testing.Short()), so this
 # runs only the unit and integration tests, still under -race for full data-race coverage,
 # and returns in seconds. The full browser suite is the CI gate's job (a dedicated runner
-# with low contention), not this loop's.
-test-short: ## Fast local loop: unit+integration under -race, browser tests skipped
+# with low contention), not this loop's. js-syntax is a prerequisite, not folded into the
+# go test run below, because it costs about a second and would otherwise only be caught by
+# the browser suite this loop deliberately skips.
+test-short: js-syntax ## Fast local loop: unit+integration under -race, browser tests skipped
 	$(GO) test -short -race -timeout 20m ./...
 
 .PHONY: test-payloads

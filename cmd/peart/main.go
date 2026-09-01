@@ -31,6 +31,8 @@ func main() {
 		os.Exit(cmdSbomMergeFrontend(os.Args[2:]))
 	case "i18n-check":
 		os.Exit(cmdI18nCheck(os.Args[2:]))
+	case "js-syntax":
+		os.Exit(cmdJSSyntax(os.Args[2:]))
 	case "seed":
 		os.Exit(cmdSeed(os.Args[2:]))
 	case "config":
