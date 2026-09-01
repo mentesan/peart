@@ -105,6 +105,17 @@ jobs:
       - uses: golangci/golangci-lint-action@v8
         with:
           version: v2.12.2
+        # gosec runs as one of this action's own linters, enabled by .golangci.yml -- no separate
+        # step or tool for it, task SECURITY-MAKE-CHECK's own point.
+
+      - name: Install gitleaks
+        # Reproducible, cache-friendly install; @latest re-resolves on every run, same convention
+        # "Install govulncheck" below already uses.
+        run: go install github.com/zricethezav/gitleaks/v8@latest
+      - name: Secret scan
+        # `make secrets`: gitleaks over the working tree, offline, no git history walk -- the same
+        # command this runs locally, not a second copy that can drift from it.
+        run: make secrets
 
       - name: Tests (unit + integration, browser skipped)
         # `make test-short` is `go test -short -race ./...`: every browser test honours

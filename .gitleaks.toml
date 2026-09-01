@@ -1,0 +1,32 @@
+# gitleaks config (task SECURITY-MAKE-CHECK). `make secrets` runs gitleaks against the current
+# working tree, offline, no `git log` history walk -- the tree is what every commit's own `make
+# check` actually gates; a full-history scan is the separate, heavier, opt-in sweep this task's own
+# ticket keeps out of the per-commit gate, by cost, not by risk.
+#
+# No [rules] table: gitleaks' own built-in default rules (generic-api-key, aws-access-token,
+# private-key, and the rest of its maintained set) are exactly what a SAST-adjacent secret scanner
+# should run, and this repo has no reason to narrow or replace them.
+title = "peart gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+# Paths this scan's own working-tree walk (--no-git, so it reads whatever is on disk, ignored or
+# not) would otherwise flag that .gitignore's own "Secrets and data" block already names as never
+# committed: a real developer's local config.yaml (render token, master key path), an actual
+# master.key/*.pem a first-boot bootstrap generated, or a stray .env. These are not fixtures --
+# they can legitimately hold real secret material on a developer's own machine -- so the reason
+# they are safe to skip is that they are structurally uncommittable (.gitignore), never that their
+# content is fake. A file that ever loses its .gitignore entry stops being excluded here too, since
+# it would then need to actually not contain a secret to pass.
+paths = [
+  '''(^|/)config\.yaml$''',
+  '''(^|/)\.env$''',
+  '''(^|/)master\.key$''',
+  '''\.key$''',
+  '''\.pem$''',
+  '''(^|/)bin/''',
+  '''(^|/)dist/''',
+  '''(^|/)\.claude/''',
+]

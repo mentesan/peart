@@ -30,7 +30,7 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint vuln spec portal-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint secrets vuln spec portal-guard test i18n-check ## Everything CI runs
 
 .PHONY: fmt
 fmt: ## Format the code
@@ -89,6 +89,16 @@ vet: ## go vet
 .PHONY: lint
 lint: ## golangci-lint
 	golangci-lint run
+
+.PHONY: secrets
+# SAST (gosec, above) and secret detection are both moved-to-code checks: they only change result
+# when the code does, so both belong in every commit's own check, not a schedule -- unlike the
+# dependency CVE scanner (vuln, below), which is moved to the world and belongs in the nightly
+# instead. --no-git reads the working tree directly rather than walking git history, which is the
+# separate, heavier, opt-in sweep task SECURITY-MAKE-CHECK's own ticket keeps out of this target by
+# cost, not by risk; .gitleaks.toml's own allowlist explains what it excludes and why.
+secrets: ## gitleaks over the current working tree, offline
+	gitleaks dir . --no-banner
 
 .PHONY: vuln
 vuln: ## Known vulnerabilities in dependencies. Blocks the merge.
