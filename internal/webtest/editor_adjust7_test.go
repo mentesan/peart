@@ -1,0 +1,278 @@
+package webtest
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// TestSettingsNarrativeSubrowSideBySideThenStackedOverBrowser is task EDITOR-ADJUST-7's own required
+// proof for its settings item: scope_limitations_text and test_type_notes, both inside the engagement
+// edit drawer's own "Report content" narrative column, sit in one row (equal top, different left) at a
+// wide viewport, and stack (equal-ish left, different top) once the wide drawer itself narrows past
+// .peart-narrative-subrow's own 45rem breakpoint (components.css).
+func TestSettingsNarrativeSubrowSideBySideThenStackedOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const editButtonSel = `button.peart-button--primary`
+	const scopeLimSel = `#narrative-scope-limitations-text`
+	const testTypeSel = `#narrative-test-type-notes`
+
+	rects := func(viewportW, viewportH int64) (scopeTop, scopeLeft, typeTop, typeLeft float64) {
+		if err := chromedp.Run(ctx,
+			chromedp.EmulateViewport(viewportW, viewportH),
+			LoginAs(app.BaseURL(), app.Demo.Admin),
+			chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+			OpenEngagementEdit(),
+			chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
+			chromedp.Click(editButtonSel, chromedp.ByQuery),
+			chromedp.WaitVisible(scopeLimSel, chromedp.ByQuery),
+			chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().top`, scopeLimSel), &scopeTop),
+			chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().left`, scopeLimSel), &scopeLeft),
+			chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().top`, testTypeSel), &typeTop),
+			chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().left`, testTypeSel), &typeLeft),
+		); err != nil {
+			t.Fatalf("chromedp.Run: %v", err)
+		}
+		return
+	}
+
+	// Wide: the drawer is .peart-drawer--wide, min(56rem, 96vw) -- 1400px clears the 56rem cap, well
+	// past .peart-narrative-subrow's own 45rem breakpoint.
+	wideScopeTop, wideScopeLeft, wideTypeTop, wideTypeLeft := rects(1400, 1000)
+	if math.Abs(wideScopeTop-wideTypeTop) > 2 {
+		t.Errorf("wide viewport: scope top %.1f vs test-type top %.1f, want them level (same row)", wideScopeTop, wideTypeTop)
+	}
+	if wideTypeLeft <= wideScopeLeft {
+		t.Errorf("wide viewport: test-type left %.1f is not right of scope left %.1f, want side by side",
+			wideTypeLeft, wideScopeLeft)
+	}
+
+	// Narrow: 96vw of a 600px viewport is 576px, under the 45rem (720px) breakpoint, so the drawer
+	// itself is narrower than the threshold regardless of its own width cap.
+	narrowScopeTop, _, narrowTypeTop, _ := rects(600, 900)
+	if narrowTypeTop <= narrowScopeTop+2 {
+		t.Errorf("narrow viewport: test-type top %.1f is not below scope top %.1f, want stacked",
+			narrowTypeTop, narrowScopeTop)
+	}
+
+	watcher.Assert(t)
+}
+
+// TestFindingRailEvidenceBeforeMappingsOverBrowser is task EDITOR-ADJUST-7's own required proof for
+// "Evidências vem antes de Mapeamentos no rail": both cards share the same .peart-finding-rail-card
+// class (finding-rail.js has no per-card class to select each individually by), so this locates each
+// by its own <h3> heading text and compares their index within the rail's own card list, the ordering
+// a reader and a screen reader alike would actually encounter.
+func TestFindingRailEvidenceBeforeMappingsOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var evidenceIndex, mappingsIndex int
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID[domain.SeverityCritical]),
+		// _renderRail (finding-editor.js), which the rail cards come from, is only ever called from
+		// _renderEditor -- absent from the read-only view entirely, so this must actually enter
+		// editing before either card can exist to compare.
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-rail .peart-finding-rail-card", chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const cards = Array.from(document.querySelectorAll(".peart-finding-rail .peart-finding-rail-card"));
+			return cards.findIndex((c) => (c.querySelector("h3")?.textContent ?? "").trim() === "Evidence");
+		})()`, &evidenceIndex),
+		chromedp.Evaluate(`(() => {
+			const cards = Array.from(document.querySelectorAll(".peart-finding-rail .peart-finding-rail-card"));
+			return cards.findIndex((c) => (c.querySelector("h3")?.textContent ?? "").trim() === "Mappings");
+		})()`, &mappingsIndex),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if evidenceIndex < 0 {
+		t.Fatal("Evidence card not found in the rail")
+	}
+	if mappingsIndex < 0 {
+		t.Fatal("Mappings card not found in the rail")
+	}
+	if evidenceIndex >= mappingsIndex {
+		t.Errorf("Evidence card index %d, Mappings card index %d, want Evidence to come first", evidenceIndex, mappingsIndex)
+	}
+	watcher.Assert(t)
+}
+
+// TestExtraFieldsReorderOnBlurNotInputOverBrowser is task EDITOR-ADJUST-7's own required proof for
+// finding-editor.js: typing into an empty extra field leaves every field exactly where it started
+// (both the DOM order and the caret's own node), and only blurring it moves it up among the filled
+// fields, right after Referências.
+func TestExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	engagement, err := app.Store.CreateEngagement(context.Background(), store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "EDITOR-ADJUST-7 reorder on blur",
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	asset, err := app.Store.CreateAsset(context.Background(), engagement.ID, store.AssetInput{
+		Name: "reorder-on-blur.example.com", Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	finding, err := app.Store.CreateFinding(context.Background(), engagement.ID, store.FindingInput{
+		AssetID: asset.ID, Title: "Reorder on blur, not on input", Severity: domain.SeverityHigh,
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const orderScript = `Array.from(document.querySelectorAll("peart-finding-editor .peart-extra-fields textarea"))
+		.map((t) => t.name).join(",")`
+	const initialOrder = "exploitation_steps,reproduction_checklist,defense_note,deepening_impact,chain_note," +
+		"objection_draft,presentation_notes"
+
+	var orderAfterOpen, orderAfterTyping, valueAfterTyping, orderAfterBlur string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
+		chromedp.Evaluate(orderScript, &orderAfterOpen),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open extra fields): %v", err)
+	}
+	if orderAfterOpen != initialOrder {
+		t.Fatalf("order after opening = %q, want %q", orderAfterOpen, initialOrder)
+	}
+
+	const typedText = "Already filled mid-typing, still in its own spot"
+	if err := chromedp.Run(ctx,
+		// Focus first: .blur() below is a no-op on an element that was never the activeElement, and
+		// setInputValue's own synthetic "input" event does not itself focus anything.
+		chromedp.Focus(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
+		// One synthetic "input" event, this codebase's own established idiom (bootstrap_test.go's
+		// setInputValue) for what Lit's @input binding actually reacts to -- deliberately no blur.
+		setInputValue(`textarea[name="deepening_impact"]`, typedText),
+		chromedp.Evaluate(orderScript, &orderAfterTyping),
+		chromedp.Value(`textarea[name="deepening_impact"]`, &valueAfterTyping, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (type, no blur): %v", err)
+	}
+	if orderAfterTyping != orderAfterOpen {
+		t.Errorf("order right after typing (no blur) = %q, want unchanged from %q -- reorder must wait for blur",
+			orderAfterTyping, orderAfterOpen)
+	}
+	if valueAfterTyping != typedText {
+		t.Errorf("deepening_impact value after typing = %q, want %q -- text must land in the field it was typed into",
+			valueAfterTyping, typedText)
+	}
+
+	const firstExtraFieldIsDeepeningImpact = `Array.from(document.querySelectorAll(
+		"peart-finding-editor .peart-extra-fields textarea"))[0]?.name === "deepening_impact"`
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`document.querySelector('textarea[name="deepening_impact"]').blur()`, nil),
+		chromedp.Poll(firstExtraFieldIsDeepeningImpact, nil),
+		chromedp.Evaluate(orderScript, &orderAfterBlur),
+	); err != nil {
+		t.Fatalf("chromedp.Run (blur): %v", err)
+	}
+	if !strings.HasPrefix(orderAfterBlur, "deepening_impact,") {
+		t.Errorf("order after blur = %q, want deepening_impact first (the only filled field)", orderAfterBlur)
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingCreateExtraFieldsReorderOnBlurNotInputOverBrowser mirrors
+// TestExtraFieldsReorderOnBlurNotInputOverBrowser for finding-create.js, which duplicates the same
+// filled-first split (task EDITOR-ADJUST-6) and so needed the identical blur-not-input fix.
+func TestFindingCreateExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const orderScript = `Array.from(document.querySelectorAll("peart-finding-create .peart-extra-fields textarea"))
+		.map((t) => t.name).join(",")`
+	const initialOrder = "exploitation_steps,reproduction_checklist,defense_note,deepening_impact,chain_note," +
+		"objection_draft,presentation_notes"
+
+	var orderAfterOpen, orderAfterTyping, orderAfterBlur string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
+		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
+		setInputValue(`#finding-title`, "Create: reorder on blur, not on input"),
+		chromedp.Click(`.peart-finding-toggle-extra-fields`, chromedp.ByQuery),
+		chromedp.WaitVisible(`textarea[name="chain_note"]`, chromedp.ByQuery),
+		chromedp.Evaluate(orderScript, &orderAfterOpen),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open extra fields): %v", err)
+	}
+	if orderAfterOpen != initialOrder {
+		t.Fatalf("order after opening = %q, want %q", orderAfterOpen, initialOrder)
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.Focus(`textarea[name="chain_note"]`, chromedp.ByQuery),
+		setInputValue(`textarea[name="chain_note"]`, "Filled mid-typing on create, not yet blurred"),
+		chromedp.Evaluate(orderScript, &orderAfterTyping),
+	); err != nil {
+		t.Fatalf("chromedp.Run (type, no blur): %v", err)
+	}
+	if orderAfterTyping != orderAfterOpen {
+		t.Errorf("order right after typing (no blur) = %q, want unchanged from %q", orderAfterTyping, orderAfterOpen)
+	}
+
+	const firstExtraFieldIsChainNote = `Array.from(document.querySelectorAll(
+		"peart-finding-create .peart-extra-fields textarea"))[0]?.name === "chain_note"`
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`document.querySelector('textarea[name="chain_note"]').blur()`, nil),
+		chromedp.Poll(firstExtraFieldIsChainNote, nil),
+		chromedp.Evaluate(orderScript, &orderAfterBlur),
+	); err != nil {
+		t.Fatalf("chromedp.Run (blur): %v", err)
+	}
+	if !strings.HasPrefix(orderAfterBlur, "chain_note,") {
+		t.Errorf("order after blur = %q, want chain_note first (the only filled field)", orderAfterBlur)
+	}
+	watcher.Assert(t)
+}

@@ -565,6 +565,31 @@
   min-width: 0;
 }
 
+/* Task EDITOR-ADJUST-7: scope_limitations_text and test_type_notes side by side, not stacked --
+   methodology_text moved out of this column earlier, leaving the two alone at the bottom with the
+   whole column's own width going unused (reported directly). A row of its own, not
+   .peart-narrative-fields-flex above: that class also governs the outer two-column split (five
+   fields left, four right), and reusing it here would make that wider split respond to this same
+   breakpoint too -- a bigger change than this task asks for. Independent flex columns, not a grid,
+   per this codebase's own established reason (web/js/components/engagement-detail.js's neighbouring
+   comment above .peart-narrative-fields-flex): a shared-row grid hides dead space when the two
+   fields' own content heights differ. */
+.peart-narrative-subrow {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.peart-narrative-subrow > .peart-field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+@media (max-width: 45rem) {
+  .peart-narrative-subrow {
+    flex-direction: column;
+  }
+}
+
 .peart-primary-fields-flex .peart-primary-techdesc {
   flex: 1 1 auto;
   display: flex;
@@ -3264,8 +3289,13 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
    for that picker to be contained by (task EDITOR-ADJUST-4's own picker-containment fix, below).
    min-width: 0 all the way down so nothing here can push the main column into the rail -- the
    picker's own select is the widest thing on this surface and was doing exactly that. */
+/* --color-surface (task EDITOR-ADJUST-7), not .peart-card's own --color-surface-raised: this is the
+   one main-column card task EDITOR-ADJUST-6 missed when it moved the drawer's fields and the rail's
+   own cards (.peart-finding-rail-card, .peart-finding-field input/textarea/select, above) to
+   --color-surface -- reported directly as still visibly lighter than every card beside it. */
 .peart-finding-techniques {
   min-width: 0;
+  background: var(--color-surface);
 }
 
 /* .peart-card-head's own justify-content: space-between would push the hint to the card's far edge;

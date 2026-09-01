@@ -99,6 +99,7 @@ export class PeartFindingEditor extends BaseElement {
     _errorMessage: { state: true },
     _editing: { state: true },
     _showExtraFields: { state: true },
+    _extraFieldsOrder: { state: true },
     _cvssFreeText: { state: true },
     _cvssDraft: { state: true },
     _adjustmentDraftSeverity: { state: true },
@@ -181,6 +182,12 @@ export class PeartFindingEditor extends BaseElement {
     // left in that group to auto-open for, so a plain boolean is enough where the old design needed
     // null to mean "follow whether the tier has content".
     this._showExtraFields = false;
+    // Task EDITOR-ADJUST-7: the filled/empty split _extraFieldsState reports is a snapshot, not a
+    // live read of this._form -- see _computeExtraFieldsOrder and _reorderExtraFieldsOnBlur for why.
+    // null until _startEditing seeds it; _extraFieldsState computes fresh if it ever reads this
+    // still null, so nothing breaks before that first seed.
+    /** @type {{filledKeys: string[], emptyKeys: string[]} | null} */
+    this._extraFieldsOrder = null;
     // Fase 22's own CVSS vector picker: null, same reasoning as the tiers above -- "no explicit
     // choice yet, follow whether the current vector parses as CVSS v3.1" until the pentester clicks
     // the toggle themselves. _cvssDraft holds the picker's own in-progress metric choices,
@@ -662,6 +669,7 @@ export class PeartFindingEditor extends BaseElement {
     }
     this._form = this._formFromFinding();
     this._savedForm = { ...this._form };
+    this._extraFieldsOrder = this._computeExtraFieldsOrder();
     this._editing = true;
     this._showExtraFields = false;
     this._cvssFreeText = null;
@@ -1347,7 +1355,6 @@ export class PeartFindingEditor extends BaseElement {
           dueDaysId: `field-${this.findingId}-remediation_due_days`,
           dueDaysErrorId: `field-error-${this.findingId}-remediation_due_days`,
         })}
-        ${renderMappingsCard({ mappings: this._allTechniqueMappings() })}
         ${renderEvidenceCard({
           thumbs: this._evidenceItems
             .filter((item) => item.kind === "image")
@@ -1364,6 +1371,10 @@ export class PeartFindingEditor extends BaseElement {
           fileInputId: "evidence-file-input",
           onFileChange: this._handleEvidenceFileChange,
         })}
+        <!-- task EDITOR-ADJUST-7: Evidência is active (the pentester pastes, attaches) while
+             Mapeamentos is passive reference, so it now renders first, right after the disposition
+             card -- reported directly. -->
+        ${renderMappingsCard({ mappings: this._allTechniqueMappings() })}
       </aside>
     `;
   }
@@ -1528,8 +1539,12 @@ export class PeartFindingEditor extends BaseElement {
     `;
   }
 
-  /** @param {string} key */
-  _renderTextareaControl(key) {
+  /** @param {string} key @param {{onBlur?: () => void}} [config] onBlur is _reorderExtraFieldsOnBlur
+   * for an extra field (task EDITOR-ADJUST-7); every other caller of this shared control has no
+   * reorder of its own to trigger, so it is a no-op by default rather than a required argument every
+   * primary-field call site would otherwise have to pass. */
+  _renderTextareaControl(key, config = {}) {
+    const { onBlur = () => {} } = config;
     const storageKey = `finding:${this.findingId}:${key}`;
     const error = this._fieldError(key);
     const errorID = `field-error-${this.findingId}-${key}`;
@@ -1543,6 +1558,7 @@ export class PeartFindingEditor extends BaseElement {
         aria-invalid=${error ? "true" : nothing}
         aria-describedby=${error ? errorID : nothing}
         @input=${(/** @type {Event} */ e) => this._setField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
+        @blur=${onBlur}
         @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, storageKey)}
       ></textarea>
       ${error ? html`<span class="peart-field-error" id=${errorID}>${error}</span>` : ""}
@@ -1563,12 +1579,36 @@ export class PeartFindingEditor extends BaseElement {
    * click needed -- "a pessoa vê o que já usou primeiro". Everything still empty collapses behind one
    * shared toggle instead. Shared by _renderExtraFieldsToggleButton and _renderExtraFieldsContent so
    * the two, rendered in two different places in .peart-finding-main, can never compute a different
-   * split by accident. */
+   * split by accident.
+   *
+   * Task EDITOR-ADJUST-7: the split itself reads _extraFieldsOrder, a snapshot, not this._form
+   * directly -- see _computeExtraFieldsOrder and _reorderExtraFieldsOnBlur. Recomputing on every
+   * keystroke (the original bug) reordered the list while a field was still being typed into: Lit
+   * diffs .map() output by position, not by key, so the reorder moved the DOM node under the
+   * pentester's own caret out from under it mid-word ("uma letra em cada caixa descendo"). Freezing
+   * the split between blurs, still computed fresh here if _startEditing has not seeded it yet, keeps
+   * every field's node in place while it is the one actually being edited. */
   get _extraFieldsState() {
+    const order = this._extraFieldsOrder ?? this._computeExtraFieldsOrder();
+    return { ...order, showExtra: this._showExtraFields };
+  }
+
+  /** The filled/empty split, freshly computed from the current this._form -- the one thing
+   * _extraFieldsOrder is a snapshot of. Never read directly by a render method; see
+   * _extraFieldsState. */
+  _computeExtraFieldsOrder() {
     const keys = this._extraFieldKeys;
-    const filledKeys = keys.filter((key) => Boolean(this._form[key]));
-    const emptyKeys = keys.filter((key) => !this._form[key]);
-    return { filledKeys, emptyKeys, showExtra: this._showExtraFields };
+    return {
+      filledKeys: keys.filter((key) => Boolean(this._form[key])),
+      emptyKeys: keys.filter((key) => !this._form[key]),
+    };
+  }
+
+  /** The reorder's own trigger (task EDITOR-ADJUST-7): wired to an extra field's own textarea
+   * @blur, never @input, so typing into one leaves every field exactly where it started, and only
+   * leaving the field re-sorts the list around whatever just changed. */
+  _reorderExtraFieldsOnBlur() {
+    this._extraFieldsOrder = this._computeExtraFieldsOrder();
   }
 
   /** "Campos extra" itself, right after the primary fields in .peart-finding-main. Absent once
@@ -1598,11 +1638,20 @@ export class PeartFindingEditor extends BaseElement {
    * them for it. */
   _renderExtraFieldsContent(fields) {
     const { filledKeys, emptyKeys, showExtra } = this._extraFieldsState;
-    if (filledKeys.length === 0 && !showExtra) return "";
+    // A key snapshot still counts as empty (task EDITOR-ADJUST-7: the split only updates on blur)
+    // can still have live content -- typed in but not yet blurred. ADJUST-6's own "recém-preenchido
+    // sobrevive ao colapso" must hold regardless: this reads this._form directly, live, only to
+    // decide whether such a key is VISIBLE with the toggle closed, never to decide its POSITION,
+    // which stays exactly where the frozen snapshot put it -- the one thing that must not move while
+    // a field is still being typed into.
+    const liveFilled = (key) => Boolean(this._form[key]);
+    const visibleEmptyKeys = emptyKeys.filter((key) => showExtra || liveFilled(key));
+    if (filledKeys.length === 0 && visibleEmptyKeys.length === 0) return "";
+    const onBlur = () => this._reorderExtraFieldsOnBlur();
     return html`
       <div class="peart-extra-fields">
-        ${filledKeys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key)))}
-        ${showExtra ? emptyKeys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key))) : ""}
+        ${filledKeys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key, { onBlur })))}
+        ${visibleEmptyKeys.map((key) => this._renderField(key, fields[key] ?? key, this._renderTextareaControl(key, { onBlur })))}
       </div>
     `;
   }

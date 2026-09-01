@@ -170,6 +170,7 @@ export class PeartFindingCreate extends BaseElement {
     _remediationDueDays: { state: true },
     _content: { state: true },
     _showExtraFields: { state: true },
+    _extraFieldsOrder: { state: true },
     _libraryItemId: { state: true },
     _testCases: { state: true },
     _originTestCaseId: { state: true },
@@ -243,6 +244,11 @@ export class PeartFindingCreate extends BaseElement {
      * before it was hidden -- the same guarantee finding-editor.js's own _form gives its content
      * fields. */
     this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
+    // Task EDITOR-ADJUST-7: mirrors finding-editor.js's own _extraFieldsOrder -- a snapshot of the
+    // filled/empty split, seeded here and re-seeded wherever _content resets (_resetForm,
+    // _discardDraft), recomputed only on an extra field's own blur. See _computeExtraFieldsOrder and
+    // _reorderExtraFieldsOnBlur for why this cannot be a live read of this._content instead.
+    this._extraFieldsOrder = this._computeExtraFieldsOrder();
     // Mirrors finding-editor.js's own _showExtraFields doc comment (task EDITOR-ADJUST-6): a plain
     // boolean is enough now that a filled field never depends on this flag to render in the first
     // place, only the still-empty ones do.
@@ -540,6 +546,7 @@ export class PeartFindingCreate extends BaseElement {
     this._cvssDraft = {};
     this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
     this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
+    this._extraFieldsOrder = this._computeExtraFieldsOrder();
     this._showExtraFields = false;
     this._libraryItemId = "";
     this._originTestCaseId = "";
@@ -776,6 +783,7 @@ export class PeartFindingCreate extends BaseElement {
       this._cvssDraft = {};
       this._remediationDueDays = DEFAULT_REMEDIATION_DUE_DAYS[this._severity];
       this._content = Object.fromEntries(CONTENT_FIELD_KEYS.map((key) => [key, ""]));
+      this._extraFieldsOrder = this._computeExtraFieldsOrder();
       this._showExtraFields = false;
       this._libraryItemId = "";
       this._originTestCaseId = "";
@@ -1072,8 +1080,11 @@ export class PeartFindingCreate extends BaseElement {
   /** One content field, in the shape finding-editor.js renders one (task EDITOR-REDESIGN): a label
    * row that also carries whether publication needs this field, then the control. The two surfaces
    * describe a field the same way now, which is the whole point of the mockup having one editor.
-   * @param {string} key @param {string} label */
-  _renderContentTextarea(key, label) {
+   * @param {string} key @param {string} label @param {{onBlur?: () => void}} [config] onBlur is
+   * _reorderExtraFieldsOnBlur for an extra field (task EDITOR-ADJUST-7), a no-op for every other
+   * caller -- mirrors finding-editor.js's own _renderTextareaControl. */
+  _renderContentTextarea(key, label, config = {}) {
+    const { onBlur = () => {} } = config;
     const storageKey = `finding:${this._draftFindingId || "new"}:${key}`;
     return html`
       <div class="peart-finding-field peart-field">
@@ -1090,6 +1101,7 @@ export class PeartFindingCreate extends BaseElement {
           name=${key}
           .value=${this._content[key]}
           @input=${(/** @type {Event} */ e) => this._setContentField(key, /** @type {HTMLTextAreaElement} */ (e.target).value)}
+          @blur=${onBlur}
           @mouseup=${(/** @type {MouseEvent} */ e) => rememberHeightOnResize(e, storageKey)}
         ></textarea>
       </div>
@@ -1368,10 +1380,26 @@ export class PeartFindingCreate extends BaseElement {
    * getter: it renders unconditionally in the primary columns already (see _renderFindingForm), so
    * this list must not also offer it a second time. */
   get _extraFieldsState() {
+    const order = this._extraFieldsOrder ?? this._computeExtraFieldsOrder();
+    return { ...order, showExtra: this._showExtraFields };
+  }
+
+  /** The filled/empty split, freshly computed from the current this._content -- what
+   * _extraFieldsOrder is a snapshot of. Mirrors finding-editor.js's own method of the same name;
+   * see that file's own doc comment on _extraFieldsState for why a snapshot exists at all rather than
+   * a live read here. */
+  _computeExtraFieldsOrder() {
     const keys = CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT).filter((key) => key !== "references_note");
-    const filledKeys = keys.filter((key) => Boolean(this._content[key]));
-    const emptyKeys = keys.filter((key) => !this._content[key]);
-    return { filledKeys, emptyKeys, showExtra: this._showExtraFields };
+    return {
+      filledKeys: keys.filter((key) => Boolean(this._content[key])),
+      emptyKeys: keys.filter((key) => !this._content[key]),
+    };
+  }
+
+  /** The reorder's own trigger (task EDITOR-ADJUST-7): wired to an extra field's own textarea
+   * @blur, never @input -- see finding-editor.js's own method of the same name. */
+  _reorderExtraFieldsOnBlur() {
+    this._extraFieldsOrder = this._computeExtraFieldsOrder();
   }
 
   /** Mirrors finding-editor.js's own _renderExtraFieldsToggleButton (task EDITOR-ADJUST-6): absent
@@ -1401,19 +1429,27 @@ export class PeartFindingCreate extends BaseElement {
   _renderExtraFieldsContent() {
     const fields = fieldLabels();
     const { filledKeys, emptyKeys, showExtra } = this._extraFieldsState;
+    // A key the snapshot still counts as empty (task EDITOR-ADJUST-7: the split only updates on
+    // blur) can still have live content -- typed in but not yet blurred. ADJUST-6's own "recém-
+    // preenchido sobrevive ao colapso" must hold regardless: this reads this._content directly,
+    // live, only to decide whether such a key is VISIBLE with the toggle closed, never to decide its
+    // POSITION, which stays exactly where the frozen snapshot put it -- the one thing that must not
+    // move while a field is still being typed into.
+    const visibleEmptyKeys = emptyKeys.filter((key) => showExtra || Boolean(this._content[key]));
     // .peart-extra-fields is a plain flex column (mirrors finding-editor.js's own, same reasoning:
     // a stable class to scope a test selector to, and the one place gap between each field lives now
     // that there is no grid to space them for it); origin_test_case_id stays outside it, the same
     // way it always rendered apart from CONTENT_FIELD_KEYS' own slice.
-    const hasFieldsToShow = filledKeys.length > 0 || showExtra;
+    const hasFieldsToShow = filledKeys.length > 0 || visibleEmptyKeys.length > 0;
     if (!hasFieldsToShow && this._originTestCaseId === "") return "";
+    const onBlur = () => this._reorderExtraFieldsOnBlur();
     return html`
       ${this._originTestCaseId !== "" ? this._renderOriginTestCaseField() : ""}
       ${hasFieldsToShow
         ? html`
             <div class="peart-extra-fields">
-              ${filledKeys.map((key) => this._renderContentTextarea(key, fields[key] ?? key))}
-              ${showExtra ? emptyKeys.map((key) => this._renderContentTextarea(key, fields[key] ?? key)) : ""}
+              ${filledKeys.map((key) => this._renderContentTextarea(key, fields[key] ?? key, { onBlur }))}
+              ${visibleEmptyKeys.map((key) => this._renderContentTextarea(key, fields[key] ?? key, { onBlur }))}
             </div>
           `
         : ""}

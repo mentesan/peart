@@ -900,8 +900,10 @@ export class PeartEngagementDetail extends BaseElement {
                 @mouseup=${(/** @type {MouseEvent} */ ev) => rememberHeightOnResize(ev, `engagement:${this._engagementId}:scope_text`)}
               ></textarea>
             </div>
-            ${this._renderNarrativeField(narrativeField("scope_limitations_text"))}
-            ${this._renderNarrativeField(narrativeField("test_type_notes"))}
+            <div class="peart-narrative-subrow">
+              ${this._renderNarrativeField(narrativeField("scope_limitations_text"))}
+              ${this._renderNarrativeField(narrativeField("test_type_notes"))}
+            </div>
           </div>
           <div class="peart-narrative-col">
             ${this._renderNarrativeField(narrativeField("objective_text"))}
