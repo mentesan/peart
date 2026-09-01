@@ -76,6 +76,16 @@ type Labels struct {
 	RemediationDuePrefix, DispositionPrefix string
 	NoFindings                              string
 
+	// NISTControlsAffirmed, NISTControlsConditional and NISTProvenanceFormat are
+	// buildNISTControlsText/buildNISTProvenance's own fmt.Sprintf templates (task
+	// COMPLIANCE-NIST-SLICE section 3): the wording itself is what carries a link's own confidence,
+	// so a mitigates/high link's control ids are stated as related (NISTControlsAffirmed, one %s, a
+	// comma-joined list), while a conditional link is always softened and names its own condition
+	// (NISTControlsConditional, %[1]s the control id, %[2]s the condition) -- never stated with the
+	// same firmness as an affirmed one, whatever its relation. NISTProvenanceFormat cites the
+	// crosswalk itself, %[1]s the NIST revision and %[2]s the crosswalk's own version.
+	NISTControlsAffirmed, NISTControlsConditional, NISTProvenanceFormat string
+
 	Class map[domain.FindingClass]string
 	// ClassAbbr is the findings-matrix table's own Class column caption -- OBS/Vuln/BUG, reported
 	// directly: the table's column is tight enough that the full word (Class, below) crowded the
@@ -161,6 +171,10 @@ var enLabels = Labels{
 	RemediationDuePrefix: "Remediation due", DispositionPrefix: "Disposition",
 	NoFindings: "No relevant findings.",
 
+	NISTControlsAffirmed:    "Related NIST 800-53 controls: %s.",
+	NISTControlsConditional: "Conditionally related to %[1]s (%[2]s).",
+	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, PEART crosswalk v%[2]s",
+
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerability",
 		domain.FindingClassObservation:   "Observation",
@@ -235,6 +249,10 @@ var ptBRLabels = Labels{
 
 	RemediationDuePrefix: "Prazo de remediação", DispositionPrefix: "Disposição",
 	NoFindings: "Nenhum achado relevante.",
+
+	NISTControlsAffirmed:    "Controles NIST 800-53 relacionados: %s.",
+	NISTControlsConditional: "Relacionado condicionalmente a %[1]s (%[2]s).",
+	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, crosswalk PEART v%[2]s",
 
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerabilidade",

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mentesan/peart/internal/compliance"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -805,5 +806,164 @@ func TestBuildFindingsSummaryEmptyWhenNoFindings(t *testing.T) {
 	intro, counts = buildFindingsSummary([]AssetGroup{{}}, enLabels)
 	if intro != "" || counts != nil {
 		t.Errorf("buildFindingsSummary(empty group, ...) = %q, %+v, want empty", intro, counts)
+	}
+}
+
+// TestBuildNISTControlsTextAffirmsHighConfidenceAndSoftensConditional is task COMPLIANCE-NIST-SLICE
+// section 3's own required proof: a direct/mitigates, high-confidence link is stated as related,
+// full stop; a conditional link is never stated with that same firmness, and names its own condition
+// instead of a generic hedge -- "relacionar, não certificar" applied to the wording itself, not just
+// the data.
+func TestBuildNISTControlsTextAffirmsHighConfidenceAndSoftensConditional(t *testing.T) {
+	controls := []compliance.ResolvedNISTControl{
+		{ControlID: "IA-2(8)", Relation: "mitigates", Confidence: "high", Justification: "anti-replay"},
+		{ControlID: "SI-10(6)", Relation: "mitigates", Confidence: "high", Justification: "injection"},
+		{
+			ControlID: "SC-13", Relation: "mitigates", Confidence: "conditional",
+			Condition: "when encryption serves a security purpose", Justification: "weak crypto",
+		},
+	}
+
+	gotEN := buildNISTControlsText(controls, enLabels)
+	if !strings.Contains(gotEN, "Related NIST 800-53 controls: IA-2(8), SI-10(6).") {
+		t.Errorf("en text = %q, want the affirmed sentence naming both high-confidence controls", gotEN)
+	}
+	if !strings.Contains(gotEN, "Conditionally related to SC-13 (when encryption serves a security purpose).") {
+		t.Errorf("en text = %q, want the conditional sentence naming SC-13 and its own condition", gotEN)
+	}
+	if strings.Contains(gotEN, "Related NIST 800-53 controls: IA-2(8), SI-10(6), SC-13") {
+		t.Errorf("en text = %q, the conditional control must never join the affirmed list", gotEN)
+	}
+
+	gotPT := buildNISTControlsText(controls, ptBRLabels)
+	if !strings.Contains(gotPT, "Controles NIST 800-53 relacionados: IA-2(8), SI-10(6).") {
+		t.Errorf("pt-BR text = %q, want the affirmed sentence naming both high-confidence controls", gotPT)
+	}
+	if !strings.Contains(gotPT, "Relacionado condicionalmente a SC-13 (when encryption serves a security purpose).") {
+		t.Errorf("pt-BR text = %q, want the conditional sentence naming SC-13 and its own condition", gotPT)
+	}
+}
+
+// TestBuildNISTControlsTextOnlyConditionalHasNoAffirmedSentence guards the other half: a finding
+// whose only derived control is conditional must never render the affirmed lead sentence with
+// nothing in it.
+func TestBuildNISTControlsTextOnlyConditionalHasNoAffirmedSentence(t *testing.T) {
+	got := buildNISTControlsText([]compliance.ResolvedNISTControl{
+		{ControlID: "SI-7", Relation: "supports", Confidence: "conditional", Condition: "when data authenticity matters"},
+	}, enLabels)
+	if strings.Contains(got, "Related NIST 800-53 controls:") {
+		t.Errorf("text = %q, want no affirmed sentence when every derived control is conditional", got)
+	}
+	if !strings.Contains(got, "Conditionally related to SI-7 (when data authenticity matters).") {
+		t.Errorf("text = %q, want the conditional sentence", got)
+	}
+}
+
+func TestBuildNISTControlsTextEmptyWhenNothingDerived(t *testing.T) {
+	if got := buildNISTControlsText(nil, enLabels); got != "" {
+		t.Errorf("buildNISTControlsText(nil, ...) = %q, want empty", got)
+	}
+}
+
+// TestBuildNISTProvenance is task COMPLIANCE-NIST-SLICE section 3's own required proof that the
+// report's NIST controls line always carries where it came from: the NIST revision and the
+// crosswalk's own citable version, together.
+func TestBuildNISTProvenance(t *testing.T) {
+	got := buildNISTProvenance("5", "1.0", enLabels)
+	want := "NIST 800-53 rev5, PEART crosswalk v1.0"
+	if got != want {
+		t.Errorf("buildNISTProvenance(5, 1.0, en) = %q, want %q", got, want)
+	}
+
+	gotPT := buildNISTProvenance("5", "1.0", ptBRLabels)
+	wantPT := "NIST 800-53 rev5, crosswalk PEART v1.0"
+	if gotPT != wantPT {
+		t.Errorf("buildNISTProvenance(5, 1.0, pt-BR) = %q, want %q", gotPT, wantPT)
+	}
+
+	if got := buildNISTProvenance("", "1.0", enLabels); got != "" {
+		t.Errorf("buildNISTProvenance(empty revision, ...) = %q, want empty", got)
+	}
+	if got := buildNISTProvenance("5", "", enLabels); got != "" {
+		t.Errorf("buildNISTProvenance(empty version, ...) = %q, want empty", got)
+	}
+}
+
+// TestResolveRendersNISTControlsWithProvenance is the full Resolve()-level proof, one layer above
+// buildNISTControlsText/buildNISTProvenance's own unit coverage: a finding whose ResolvedFinding
+// already carries a derived direct/high control and a conditional one produces both the affirmed
+// wording and the conditional-with-its-own-condition wording in the resolved FindingDetail, and the
+// crosswalk's own provenance travels alongside it -- exactly what html.go and markdown.go render
+// verbatim.
+func TestResolveRendersNISTControlsWithProvenance(t *testing.T) {
+	in := Input{
+		Profile:              store.ReportProfile{Name: "Test"},
+		Engagement:           store.Engagement{ReportLocale: "en"},
+		Assets:               []store.Asset{{ID: "asset-1", Name: "Website"}},
+		NISTCrosswalkVersion: "1.0",
+		NISTRevision:         "5",
+		Findings: []ResolvedFinding{
+			{
+				Snapshot: domain.FindingSnapshot{
+					DisplayID: "F-1", Title: "Weak transport", Class: domain.FindingClassVulnerability,
+					Severity: domain.SeverityMedium, AssetID: "asset-1",
+					ExecutiveSummary: "x", TechnicalDescription: "x", Recommendation: "x",
+				},
+				NISTControls: []compliance.ResolvedNISTControl{
+					{ControlID: "SC-8", Relation: "mitigates", Confidence: "high", Justification: "transit confidentiality"},
+					{
+						ControlID: "SC-13", Relation: "mitigates", Confidence: "conditional",
+						Condition: "when encryption serves a security purpose", Justification: "weak crypto",
+					},
+				},
+			},
+		},
+	}
+
+	doc := Resolve(in)
+	if len(doc.AssetGroups) != 1 || len(doc.AssetGroups[0].Details) != 1 {
+		t.Fatalf("AssetGroups = %+v, want exactly one group with one detail", doc.AssetGroups)
+	}
+	d := doc.AssetGroups[0].Details[0]
+
+	if !strings.Contains(d.NISTControlsText, "Related NIST 800-53 controls: SC-8.") {
+		t.Errorf("NISTControlsText = %q, want the affirmed sentence naming SC-8", d.NISTControlsText)
+	}
+	wantConditional := "Conditionally related to SC-13 (when encryption serves a security purpose)."
+	if !strings.Contains(d.NISTControlsText, wantConditional) {
+		t.Errorf("NISTControlsText = %q, want the conditional sentence naming SC-13", d.NISTControlsText)
+	}
+	if d.NISTProvenance != "NIST 800-53 rev5, PEART crosswalk v1.0" {
+		t.Errorf("NISTProvenance = %q, want the crosswalk's own citable source", d.NISTProvenance)
+	}
+}
+
+// TestResolveOmitsNISTControlsWhenNoneDerived guards the honest-blank case at the Resolve() layer: a
+// finding whose CWEs the crosswalk has nothing for must render no NIST line at all, not an empty one.
+func TestResolveOmitsNISTControlsWhenNoneDerived(t *testing.T) {
+	in := Input{
+		Profile:    store.ReportProfile{Name: "Test"},
+		Engagement: store.Engagement{ReportLocale: "en"},
+		Assets:     []store.Asset{{ID: "asset-1", Name: "Website"}},
+		Findings: []ResolvedFinding{
+			{
+				Snapshot: domain.FindingSnapshot{
+					DisplayID: "F-1", Title: "Clickjacking", Class: domain.FindingClassVulnerability,
+					Severity: domain.SeverityLow, AssetID: "asset-1",
+					ExecutiveSummary: "x", TechnicalDescription: "x", Recommendation: "x",
+				},
+				// No NISTControls set: CWE-1021 (clickjacking) is one of the crosswalk's own
+				// deliberate blanks.
+			},
+		},
+	}
+
+	doc := Resolve(in)
+	d := doc.AssetGroups[0].Details[0]
+	if d.NISTControlsText != "" {
+		t.Errorf("NISTControlsText = %q, want empty when nothing was derived", d.NISTControlsText)
+	}
+	if d.NISTProvenance != "" {
+		t.Errorf("NISTProvenance = %q, want empty alongside an empty NISTControlsText", d.NISTProvenance)
 	}
 }

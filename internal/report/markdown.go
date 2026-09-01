@@ -190,6 +190,10 @@ func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail, labels Labe
 	}
 	fmt.Fprintf(b, "%s · %s · %s\n\n", labels.ClassLabel(d.Class), severity, labels.VerificationLabel(d.VerificationStatus))
 
+	if d.NISTControlsText != "" {
+		fmt.Fprintf(b, "*%s*\n*%s*\n\n", d.NISTControlsText, d.NISTProvenance)
+	}
+
 	fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingExecutiveSummary, d.ExecutiveSummary)
 	fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingTechnicalDescription, d.TechnicalDescription)
 	if d.Risk != "" {

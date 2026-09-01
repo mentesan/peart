@@ -200,6 +200,52 @@ func TestGenerateHTMLResolvesAllowlistedEvidenceImage(t *testing.T) {
 // has one, never the original Severity underneath it -- the adjusted value is the one that actually
 // matters to a reader, the same precedence severity-badge.js's own severity_adjusted ?? severity
 // already uses in the interface.
+// TestGenerateHTMLRendersNISTControlsLine is task COMPLIANCE-NIST-SLICE's own required proof at the
+// actual HTML output layer, one step past TestResolveRendersNISTControlsWithProvenance (model_test.go):
+// FindingDetail.NISTControlsText/NISTProvenance actually reach the page, inside the discreet
+// .nist-controls markup, right under the title -- and are absent entirely, not rendered empty, for a
+// finding with nothing derived.
+func TestGenerateHTMLRendersNISTControlsLine(t *testing.T) {
+	row := MatrixRow{DisplayID: "2026-001-01", Title: "Weak transport", Class: "vulnerability", Severity: "medium"}
+	withNIST := Document{
+		Sections:     []SectionKey{SectionFindingsMatrix, SectionFindingsDetail},
+		GroupByAsset: false,
+		AssetGroups: []AssetGroup{{
+			Matrix: []MatrixRow{row},
+			Details: []FindingDetail{{
+				MatrixRow:        row,
+				NISTControlsText: "Related NIST 800-53 controls: SC-8.",
+				NISTProvenance:   "NIST 800-53 rev5, PEART crosswalk v1.0",
+			}},
+		}},
+	}
+	out, err := GenerateHTML(withNIST, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(out, `<p class="nist-controls">Related NIST 800-53 controls: SC-8.`) {
+		t.Errorf("output missing the .nist-controls line: %s", out)
+	}
+	if !strings.Contains(out, `<span class="nist-provenance">NIST 800-53 rev5, PEART crosswalk v1.0</span>`) {
+		t.Errorf("output missing the provenance span: %s", out)
+	}
+
+	without := Document{
+		Sections:     []SectionKey{SectionFindingsMatrix, SectionFindingsDetail},
+		GroupByAsset: false,
+		AssetGroups:  []AssetGroup{{Matrix: []MatrixRow{row}, Details: []FindingDetail{{MatrixRow: row}}}},
+	}
+	out, err = GenerateHTML(without, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	// <p class="nist-controls">, not the bare substring "nist-controls": theme.css's own embedded
+	// <style> block always defines that class, whether or not any finding actually uses it.
+	if strings.Contains(out, `<p class="nist-controls">`) {
+		t.Errorf("output has a .nist-controls line for a finding with nothing derived: %s", out)
+	}
+}
+
 func TestGenerateHTMLSeverityAccentsUseAdjustedWhenPresent(t *testing.T) {
 	adjusted := "critical"
 	cases := []struct {

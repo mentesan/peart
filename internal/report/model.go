@@ -5,8 +5,10 @@ package report
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
+	"github.com/mentesan/peart/internal/compliance"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -148,6 +150,14 @@ type FindingDetail struct {
 	Disposition          string
 	DispositionReason    string
 	Images               []FindingImage
+
+	// NISTControlsText is the pre-composed sentence(s) naming this finding's own derived NIST 800-53
+	// controls (buildNISTControlsText), empty when nothing was derived -- a writer gates the whole
+	// line on this being non-empty, the same "zero value renders nothing" rule every other optional
+	// field on this type already follows. NISTProvenance is the crosswalk's own citable source line
+	// ("NIST 800-53 rev5, PEART crosswalk v1.0"), meaningless and never rendered when
+	// NISTControlsText is itself empty.
+	NISTControlsText, NISTProvenance string
 }
 
 // AssetGroup is one asset's own slice of the findings matrix and the detailed findings block. When
@@ -288,6 +298,15 @@ type ResolvedFinding struct {
 	// (buildFindingDetail below) is what GenerateHTML now renders automatically instead, one finding
 	// at a time, no manual reference required.
 	Images []FindingImage
+
+	// NISTControls is this finding's own derived NIST 800-53 controls (task COMPLIANCE-NIST-SLICE):
+	// loader.go's own findingCWEs (every CWE the finding's linked techniques carry) run through
+	// compliance.DeriveNISTControls against the crosswalk. Computed fresh by LoadInput every time a
+	// report is generated, never stored on the finding itself and never part of Snapshot -- "nada é
+	// gravado no achado; é computado," the slice's own principle. This first slice has no override:
+	// what the crosswalk and the finding's own current technique links say is what the report says,
+	// full stop.
+	NISTControls []compliance.ResolvedNISTControl
 }
 
 // SeverityCount is one line of the findings summary's severity breakdown: Label is already resolved
@@ -334,6 +353,14 @@ type Input struct {
 	Assets     []store.Asset
 	Findings   []ResolvedFinding
 	Coverage   []store.Coverage
+
+	// NISTCrosswalkVersion and NISTRevision are compliance.NISTCrosswalk's own Version and
+	// NISTRevision, loaded once by LoadInput and copied here rather than re-read per finding: every
+	// finding's own NIST controls provenance line cites the same crosswalk, so there is exactly one
+	// answer for the whole document, computed once. Empty when LoadInput could not load the
+	// crosswalk at all (compliance.LoadNISTCrosswalk failing is a real error LoadInput returns, so
+	// this only stays empty in a test that builds Input by hand without setting it).
+	NISTCrosswalkVersion, NISTRevision string
 
 	// ReleasedVersions is the engagement's own release history (store.ListReleasedReportVersions),
 	// oldest first -- the source Resolve turns into Document.VersionHistory, computing each entry's
@@ -409,7 +436,8 @@ func Resolve(in Input) Document {
 		CoverageDetail:      in.Profile.CoverageDetail,
 	}
 
-	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults)
+	nistProvenance := buildNISTProvenance(in.NISTRevision, in.NISTCrosswalkVersion, labels)
+	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults, labels, nistProvenance)
 	doc.ScopeWindowSentence = buildScopeWindowSentence(doc.Cover.TestWindowStart, doc.Cover.TestWindowEnd, labels)
 	doc.FindingsSummaryIntro, doc.FindingsSummaryCounts = buildFindingsSummary(doc.AssetGroups, labels)
 	doc.VersionHistory = buildVersionHistory(in.ReleasedVersions)
@@ -507,7 +535,10 @@ func assetRefs(assets []store.Asset) []AssetRef {
 // (Store.ListAssets' own position order), or a single, ungrouped AssetGroup when there are zero or
 // one assets -- see Document.GroupByAsset's own doc comment for why that single group's Asset
 // field must never be rendered as a heading even though it is still populated.
-func buildAssetGroups(assets []store.Asset, findings []ResolvedFinding, profileDefaults map[string]bool) []AssetGroup {
+func buildAssetGroups(
+	assets []store.Asset, findings []ResolvedFinding, profileDefaults map[string]bool,
+	labels Labels, nistProvenance string,
+) []AssetGroup {
 	if len(assets) <= 1 {
 		single := AssetGroup{}
 		if len(assets) == 1 {
@@ -515,7 +546,7 @@ func buildAssetGroups(assets []store.Asset, findings []ResolvedFinding, profileD
 		}
 		for _, f := range findings {
 			single.Matrix = append(single.Matrix, buildMatrixRow(f, profileDefaults))
-			single.Details = append(single.Details, buildFindingDetail(f, profileDefaults))
+			single.Details = append(single.Details, buildFindingDetail(f, profileDefaults, labels, nistProvenance))
 		}
 		return []AssetGroup{single}
 	}
@@ -536,7 +567,7 @@ func buildAssetGroups(assets []store.Asset, findings []ResolvedFinding, profileD
 			continue
 		}
 		g.Matrix = append(g.Matrix, buildMatrixRow(f, profileDefaults))
-		g.Details = append(g.Details, buildFindingDetail(f, profileDefaults))
+		g.Details = append(g.Details, buildFindingDetail(f, profileDefaults, labels, nistProvenance))
 	}
 
 	result := make([]AssetGroup, 0, len(order))
@@ -568,8 +599,11 @@ func buildMatrixRow(f ResolvedFinding, profileDefaults map[string]bool) MatrixRo
 	return row
 }
 
-func buildFindingDetail(f ResolvedFinding, profileDefaults map[string]bool) FindingDetail {
+func buildFindingDetail(
+	f ResolvedFinding, profileDefaults map[string]bool, labels Labels, nistProvenance string,
+) FindingDetail {
 	visible := findingVisibility(f, profileDefaults)
+	nistText := buildNISTControlsText(f.NISTControls, labels)
 	d := FindingDetail{
 		MatrixRow:            buildMatrixRow(f, profileDefaults),
 		AssetID:              f.Snapshot.AssetID,
@@ -578,6 +612,10 @@ func buildFindingDetail(f ResolvedFinding, profileDefaults map[string]bool) Find
 		TechnicalDescription: f.Snapshot.TechnicalDescription,
 		Recommendation:       f.Snapshot.Recommendation,
 		Risk:                 f.Snapshot.Risk,
+	}
+	if nistText != "" {
+		d.NISTControlsText = nistText
+		d.NISTProvenance = nistProvenance
 	}
 	if visible("severity_adjust_reason") {
 		d.SeverityAdjustReason = f.Snapshot.SeverityAdjustReason
@@ -681,6 +719,56 @@ func buildScopeWindowSentence(start, end *string, labels Labels) string {
 		return ""
 	}
 	return fmt.Sprintf(labels.ScopeWindowSentence, labels.FormatDate(s), labels.FormatDate(e))
+}
+
+// buildNISTProvenance composes the crosswalk's own citable source line, once per document: empty
+// when either half is empty, which only happens when a caller builds Input by hand without setting
+// NISTCrosswalkVersion/NISTRevision (loader.go's own LoadInput always sets both, or fails the whole
+// load, since compliance.LoadNISTCrosswalk returning an error is a real error, not a silent blank).
+func buildNISTProvenance(nistRevision, crosswalkVersion string, labels Labels) string {
+	if nistRevision == "" || crosswalkVersion == "" {
+		return ""
+	}
+	return fmt.Sprintf(labels.NISTProvenanceFormat, nistRevision, crosswalkVersion)
+}
+
+// buildNISTControlsText composes the discrete NIST 800-53 line a finding's detail renders just under
+// its title (task COMPLIANCE-NIST-SLICE section 3): "relacionar, não certificar," and the wording
+// itself is what carries each link's own confidence, never a "confidence: X" label bolted onto a flat
+// list. controls is already sorted by DeriveNISTControls, so the two loops below produce the same
+// order every time.
+//
+// A high-confidence link (mitigates or supports, though every high-confidence link in the shipped
+// crosswalk happens to be mitigates) is stated as related, comma-joined into one sentence naming
+// every one of them. A conditional link is never stated with that same firmness -- CLAUDE.md's own
+// "relacionar, não certificar" applies doubly to a link the crosswalk itself was not sure enough about
+// to call unconditional -- so each renders its own softer sentence, naming the one condition under
+// which the crosswalk says the link holds; two conditional controls get two sentences, since their
+// conditions are not generally the same text and collapsing them would blur which condition belongs
+// to which control. Returns "" when controls is empty, the honest-blank case DeriveNISTControls
+// itself already produces for a finding whose CWEs the crosswalk has nothing for.
+func buildNISTControlsText(controls []compliance.ResolvedNISTControl, labels Labels) string {
+	if len(controls) == 0 {
+		return ""
+	}
+
+	var affirmed []string
+	var conditionalSentences []string
+	for _, c := range controls {
+		if c.Confidence == "high" {
+			affirmed = append(affirmed, c.ControlID)
+			continue
+		}
+		conditional := fmt.Sprintf(labels.NISTControlsConditional, c.ControlID, c.Condition)
+		conditionalSentences = append(conditionalSentences, conditional)
+	}
+
+	var sentences []string
+	if len(affirmed) > 0 {
+		sentences = append(sentences, fmt.Sprintf(labels.NISTControlsAffirmed, strings.Join(affirmed, ", ")))
+	}
+	sentences = append(sentences, conditionalSentences...)
+	return strings.Join(sentences, " ")
 }
 
 // severitySummaryOrder is the findings-summary sentence's own fixed severity order, matching every

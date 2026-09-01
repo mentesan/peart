@@ -74,6 +74,35 @@ func TestGenerateMarkdownStructure(t *testing.T) {
 	}
 }
 
+// TestGenerateMarkdownRendersNISTControlsLine mirrors html_test.go's own
+// TestGenerateHTMLRendersNISTControlsLine for the Markdown/Kit path (task COMPLIANCE-NIST-SLICE):
+// FindingDetail.NISTControlsText/NISTProvenance both reach the output, right after the classification
+// line, and neither appears at all for a finding with nothing derived.
+func TestGenerateMarkdownRendersNISTControlsLine(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.AssetGroups[0].Details[0].NISTControlsText = "Related NIST 800-53 controls: SC-8."
+	doc.AssetGroups[0].Details[0].NISTProvenance = "NIST 800-53 rev5, PEART crosswalk v1.0"
+
+	out, err := GenerateMarkdown(doc)
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if !strings.Contains(out, "*Related NIST 800-53 controls: SC-8.*") {
+		t.Errorf("output missing the NIST controls line: %s", out)
+	}
+	if !strings.Contains(out, "*NIST 800-53 rev5, PEART crosswalk v1.0*") {
+		t.Errorf("output missing the provenance line: %s", out)
+	}
+
+	without, err := GenerateMarkdown(markdownTestDocument())
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if strings.Contains(without, "NIST 800-53") {
+		t.Errorf("output mentions NIST 800-53 for a finding with nothing derived: %s", without)
+	}
+}
+
 // TestGenerateMarkdownRendersNarrativeFieldsWhenPresent mirrors html_test.go's own proof for the
 // PDF path: Structure and section order mirror html.go's pageTemplate exactly, per this file's own
 // doc comment, so the Kit/Markdown output must carry the same narrative fields the PDF does.

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/mentesan/peart/internal/compliance"
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -99,6 +100,14 @@ func LoadInput(
 		return Input{}, nil, nil, fmt.Errorf("report: load findings of engagement %s: %w", engagementID, err)
 	}
 
+	// Loaded once for the whole document, not per finding: every finding's own NIST controls come
+	// from the same crosswalk, and compliance.LoadNISTCrosswalk parses a small embedded file with no
+	// per-call variance -- task COMPLIANCE-NIST-SLICE.
+	nistCrosswalk, err := compliance.LoadNISTCrosswalk()
+	if err != nil {
+		return Input{}, nil, nil, fmt.Errorf("report: load NIST crosswalk: %w", err)
+	}
+
 	var findings []ResolvedFinding
 	var reportAssets []Asset
 	var revisionIDs []string
@@ -131,6 +140,12 @@ func LoadInput(
 		for _, a := range assetsForFinding {
 			images = append(images, FindingImage{ID: a.ID, Caption: a.Caption})
 		}
+
+		cwes, err := findingCWEs(ctx, st, f.ID)
+		if err != nil {
+			return Input{}, nil, nil, fmt.Errorf("report: load techniques of finding %s: %w", f.ID, err)
+		}
+
 		findings = append(findings, ResolvedFinding{
 			Snapshot:           snapshot,
 			VerificationStatus: f.VerificationStatus,
@@ -139,6 +154,7 @@ func LoadInput(
 			RemediationDueOn:   f.RemediationDueOn,
 			FieldOverrides:     overrides,
 			Images:             images,
+			NISTControls:       compliance.DeriveNISTControls(nistCrosswalk, cwes),
 		})
 		revisionIDs = append(revisionIDs, *f.PublishedRevisionID)
 	}
@@ -148,6 +164,7 @@ func LoadInput(
 		Client: client, Contacts: contacts, Engagement: engagement, Assets: assets,
 		Findings: findings, Coverage: coverage, ReleasedVersions: releasedVersions,
 		HeaderImagePosition: headerPosition, Installation: installation,
+		NISTCrosswalkVersion: nistCrosswalk.Version, NISTRevision: nistCrosswalk.NISTRevision,
 	}
 	if coverImage != nil {
 		in.CoverImageID = coverImage.ID
@@ -260,6 +277,45 @@ func loadFindingAssets(ctx context.Context, st *store.Store, engagementID, findi
 		out = append(out, Asset{ID: item.ID, MIME: item.MIME, Data: data, Caption: item.Caption})
 	}
 	return out, nil
+}
+
+// findingCWEsLocale is the locale findingCWEs asks store.GetTechnique for. Any accepted locale would
+// do: a technique's own Mappings are frozen-spine, identical across every locale that translates it
+// (internal/techniques.Technique's own doc comment), so the CWEs this collects never depend on which
+// one is requested here -- "en" only because it is guaranteed to exist (i18n.DefaultLocale's own
+// value, not imported directly: docs/... labels.go's own doc comment on why internal/report never
+// imports internal/i18n).
+const findingCWEsLocale = "en"
+
+// findingCWEs returns the distinct CWE ids named by every technique findingID is linked to
+// (store.ListFindingTechniques, then store.GetTechnique per link for its own Mappings), the live
+// input compliance.DeriveNISTControls resolves into a finding's own NIST controls -- task
+// COMPLIANCE-NIST-SLICE section 2's "o achado herda os CWEs das técnicas vinculadas... e portanto
+// herda os controles NIST derivados, vivo." Nothing here is stored; a fresh generation always re-reads
+// the finding's own current links, so relinking a technique or editing the crosswalk changes the next
+// report without touching the finding itself.
+func findingCWEs(ctx context.Context, st *store.Store, findingID string) ([]string, error) {
+	links, err := st.ListFindingTechniques(ctx, findingID)
+	if err != nil {
+		return nil, fmt.Errorf("list linked techniques: %w", err)
+	}
+
+	seen := make(map[string]bool)
+	var cwes []string
+	for _, link := range links {
+		detail, err := st.GetTechnique(ctx, link.TechniqueID, findingCWEsLocale)
+		if err != nil {
+			return nil, fmt.Errorf("load technique %s: %w", link.TechniqueID, err)
+		}
+		for _, m := range detail.Mappings {
+			if m.Framework != "CWE" || seen[m.Code] {
+				continue
+			}
+			seen[m.Code] = true
+			cwes = append(cwes, m.Code)
+		}
+	}
+	return cwes, nil
 }
 
 func listAllFindings(ctx context.Context, st *store.Store, engagementID string) ([]store.Finding, error) {

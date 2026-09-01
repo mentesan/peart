@@ -357,3 +357,116 @@ func assetDataEquals(assets []Asset, id string, want []byte) bool {
 	}
 	return false
 }
+
+// findMethodologyTechnique returns the first step and technique in m whose technique carries
+// externalID, so a test can reach a specific bundled technique (and the CWEs its own catalogue entry
+// names) without hardcoding a store-generated ULID.
+func findMethodologyTechnique(m store.MethodologyDetail, externalID string) (stepID, techniqueID string, ok bool) {
+	for _, step := range m.Steps {
+		for _, link := range step.Techniques {
+			if link.ExternalID == externalID {
+				return step.ID, link.TechniqueID, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques is task COMPLIANCE-NIST-SLICE's own
+// required end-to-end proof: a finding linked to real, bundled techniques inherits their own CWEs
+// (catalogs/techniques), which internal/compliance's crosswalk turns into NIST 800-53 controls.
+// TECH-CONF-001 carries CWE-319 and CWE-614, which the crosswalk both map to SC-8 (proving the union
+// dedups rather than doubling a control two different CWEs both reach) plus CWE-1004 and CWE-693,
+// both deliberately blank (proving they contribute nothing); TECH-CONF-002 carries CWE-346, which
+// the crosswalk maps to SI-10(5), and CWE-942, also deliberately blank. Linking a finding to both
+// techniques must derive exactly {SC-8, SI-10(5)} -- the union across two techniques' worth of CWEs,
+// task COMPLIANCE-NIST-SLICE section 2's own "um achado com duas técnicas une as duas."
+//
+// Nothing here is computed by internal/compliance's own tests, which build a small crosswalk by
+// hand: this is what proves the real, embedded crosswalk and the real, embedded technique catalogue
+// actually agree once wired together through LoadInput, the same distinction
+// TestNISTCrosswalkCoversEveryTechniqueCWE (internal/compliance) draws for the crosswalk's own
+// coverage against every technique in the catalogue, applied here to one finding's own live read.
+func TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+	if _, err := store.ImportBundledTechniques(ctx, st); err != nil {
+		t.Fatalf("ImportBundledTechniques: %v", err)
+	}
+	if _, err := store.ImportBundledMethodologies(ctx, st); err != nil {
+		t.Fatalf("ImportBundledMethodologies: %v", err)
+	}
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a, err := st.CreateAsset(ctx, e.ID, store.AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+
+	m, err := st.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	step1, tech1, ok := findMethodologyTechnique(m, "TECH-CONF-001")
+	if !ok {
+		t.Fatal("TECH-CONF-001 not found in the bundled methodology")
+	}
+	step2, tech2, ok := findMethodologyTechnique(m, "TECH-CONF-002")
+	if !ok {
+		t.Fatal("TECH-CONF-002 not found in the bundled methodology")
+	}
+
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "Weak transport and origin controls", Severity: domain.SeverityMedium,
+		ExecutiveSummary:     "Transport and origin controls are insufficiently enforced.",
+		TechnicalDescription: "Cookies lack the Secure attribute and origin validation is missing.",
+		Recommendation:       "Enforce Secure cookies and validate request origin.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	if _, err := st.LinkTechnique(ctx, f.ID, tech1, step1); err != nil {
+		t.Fatalf("LinkTechnique (TECH-CONF-001): %v", err)
+	}
+	if _, err := st.LinkTechnique(ctx, f.ID, tech2, step2); err != nil {
+		t.Fatalf("LinkTechnique (TECH-CONF-002): %v", err)
+	}
+	if _, err := st.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatalf("LoadInput: %v", err)
+	}
+	if in.NISTCrosswalkVersion == "" || in.NISTRevision == "" {
+		t.Error("NISTCrosswalkVersion/NISTRevision are empty, want the loaded crosswalk's own values")
+	}
+	if len(in.Findings) != 1 {
+		t.Fatalf("Findings = %d, want 1", len(in.Findings))
+	}
+
+	got := make(map[string]bool)
+	for _, c := range in.Findings[0].NISTControls {
+		got[c.ControlID] = true
+	}
+	want := map[string]bool{"SC-8": true, "SI-10(5)": true}
+	if len(got) != len(want) {
+		t.Fatalf("NISTControls = %v, want exactly %v", got, want)
+	}
+	for id := range want {
+		if !got[id] {
+			t.Errorf("NISTControls missing %s, got %v", id, got)
+		}
+	}
+}
