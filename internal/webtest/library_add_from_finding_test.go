@@ -50,7 +50,9 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 		// .peart-finding-cancel-draft appearing) is what this test's own "cancelled afterwards" half
 		// needs something real to cancel.
 		chromedp.Evaluate(`document.querySelector("peart-finding-create input#finding-title").dispatchEvent(new Event("blur", { bubbles: true }))`, nil),
-		chromedp.WaitVisible(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+		// peart-finding-create, not a descendant of it.
+		chromedp.WaitVisible(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
 		// references_note lives behind "Extra fields" -- proves the dialog's own prefill reads
 		// _content generically (this._openLibraryItemDialog's own mapping), not a hand-picked subset
 		// that happened to leave the always-visible three working and everything past them untested.
@@ -68,8 +70,8 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 		// cancel-draft click below would silently no-op if it ran before this.
 		chromedp.WaitNotPresent(`.peart-library-item-dialog[open]`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
-		chromedp.WaitNotPresent(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+		chromedp.Click(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}

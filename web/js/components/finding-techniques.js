@@ -256,14 +256,16 @@ export class PeartFindingTechniques extends BaseElement {
       (p) => !linked.has(p.key) && !(!this.findingId && this.seedTechniqueId && p.key === seedKey),
     );
     return html`
-      <section class="peart-finding-techniques">
-        <div class="peart-finding-techniques-head">
+      <section class="peart-card peart-finding-techniques">
+        <div class="peart-card-head peart-finding-techniques-head">
           <h3>${this.t("findingEditor.techniquesHeading")}</h3>
           <span class="peart-finding-techniques-hint">${this.t("findingTechniques.primaryHint")}</span>
         </div>
-        ${this._linkError ? html`<p class="peart-finding-lock-conflict">${this._linkError}</p>` : ""}
-        ${this._links.length > 0 ? this._renderLinks() : this._renderNothingLinked()}
-        ${available.length === 0 ? "" : this._renderAdd(available)}
+        <div class="peart-card-body">
+          ${this._linkError ? html`<p class="peart-finding-lock-conflict">${this._linkError}</p>` : ""}
+          ${this._links.length > 0 ? this._renderLinks() : this._renderNothingLinked()}
+          ${available.length === 0 ? "" : this._renderAdd(available)}
+        </div>
       </section>
     `;
   }

@@ -81,8 +81,10 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 		})()`, nil),
 		chromedp.Click(`.peart-finding-technique-add button`, chromedp.ByQuery),
 		chromedp.Poll(`document.querySelectorAll(".peart-finding-technique-list li").length === 2`, nil),
-		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-finding-editor button"))
-			.find((b) => b.textContent.trim() === "Edit").click()`, nil),
+		// Task EDITOR-ADJUST-4 moved the actions into the drawer's own real footer
+		// (.peart-drawer-foot), a sibling of peart-finding-editor rather than a descendant of it, so
+		// the click has to reach past the editor element to find them.
+		chromedp.Click(".peart-drawer-foot .peart-finding-edit", chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-finding-editor textarea[name="recommendation"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-compose-tabs").length`, &tabsAfterLink),
 		// One strip per inheritable field is asserted below; here we read the recommendation's own
@@ -122,8 +124,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 	// Save, then unlink the primary technique: the promotion happens in the store, and what has to
 	// hold here is that the content the pentester composed is not touched by it.
 	if err := chromedp.Run(browserCtx,
-		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-finding-editor button"))
-			.find((b) => b.textContent.trim() === "Save").click()`, nil),
+		chromedp.Click(".peart-drawer-foot .peart-finding-save", chromedp.ByQuery),
 		chromedp.Sleep(700*time.Millisecond),
 	); err != nil {
 		t.Fatalf("chromedp.Run (save): %v", err)
@@ -285,9 +286,9 @@ func TestFindingCreateRendersTheSharedRailOverBrowser(t *testing.T) {
 		chromedp.Evaluate(`!!document.querySelector("`+create+` .peart-finding-evidence-card .peart-evidence-paste-zone")`,
 			&hasEvidence),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll("`+create+` .peart-card-row-meta"))
-			.some((el) => el.textContent.trim() === "State")`, &hasPublication),
+			.some((el) => el.textContent.trim() === "Publication")`, &hasPublication),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll("`+create+` .peart-card-row-meta"))
-			.some((el) => el.textContent.trim() === "Verification")`, &hasVerification),
+			.some((el) => el.textContent.trim() === "Status")`, &hasVerification),
 		PickSeverity(create, "high"),
 		chromedp.Evaluate(`document.querySelector("`+create+` .peart-sevpick-btn[aria-checked='true']").className`,
 			&activePillClass),
@@ -305,7 +306,7 @@ func TestFindingCreateRendersTheSharedRailOverBrowser(t *testing.T) {
 		t.Error("the creation rail has no evidence card")
 	}
 	if !hasPublication || !hasVerification {
-		t.Errorf("disposition rows: publication=%v verification=%v, want both -- the old creation rail had neither",
+		t.Errorf("disposition rows: publication=%v status=%v, want both -- the old creation rail had neither",
 			hasPublication, hasVerification)
 	}
 	if !strings.Contains(activePillClass, "peart-sevpick-btn--high") || !strings.Contains(activePillClass, "is-on") {

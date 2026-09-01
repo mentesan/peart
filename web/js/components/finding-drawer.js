@@ -27,6 +27,19 @@ import "./evidence-annotator.js";
  * <dialog>s of their own, opened with showModal() while this one is already modal. The browser
  * stacks them in the top layer: focus is trapped in the newest, Escape closes the newest, and this
  * drawer is only reached again once they are gone.
+ *
+ * Task EDITOR-ADJUST-4 moves the action buttons (and, on creation, the asset picker) out of
+ * whichever panel is mounted and into this element's own real .peart-drawer-head/.peart-drawer-foot:
+ * position: sticky inside the scrolling .peart-drawer-body used to float over content and leave a
+ * half-line gap at the very end, never a true fixed bar. Since peart-finding-editor and
+ * peart-finding-create are separate elements, not this one's own template, this reaches into
+ * whichever is mounted with a plain querySelector -- document order, no shadow DOM to cross, the
+ * same way _onClose already reaches peart-evidence-annotator -- and calls a public
+ * renderFooterActions() (both) or renderAssetHeader() (creation only) each exposes for exactly this.
+ * Lit has no way to know a child's own internal state (saving, dirty, which asset is picked) changed
+ * on its own, so both of those elements dispatch a bubbling peart-finding-panel-changed after every
+ * one of their own updates; this element listens for it on the dialog and requests its own update,
+ * which re-runs the same querySelector calls with fresh state.
  */
 export class PeartFindingDrawer extends BaseElement {
   static properties = {
@@ -94,15 +107,63 @@ export class PeartFindingDrawer extends BaseElement {
     this.dispatchEvent(new CustomEvent("peart-finding-drawer-closed", { bubbles: true, composed: true }));
   }
 
+  /** @returns {import("./finding-create.js").PeartFindingCreate | null} */
+  _createEl() {
+    return /** @type {import("./finding-create.js").PeartFindingCreate | null} */ (
+      this.querySelector("peart-finding-create")
+    );
+  }
+
+  /** @returns {import("./finding-editor.js").PeartFindingEditor | null} */
+  _editorEl() {
+    return /** @type {import("./finding-editor.js").PeartFindingEditor | null} */ (
+      this.querySelector("peart-finding-editor")
+    );
+  }
+
+  /** Re-renders this element so _renderHeaderExtra/_renderFooterActions pick up whatever changed in
+   * the child panel that just told us it updated (see this class's own render() for the listener,
+   * and finding-editor.js's/finding-create.js's own updated() for why they fire this at all). A
+   * plain method rather than an inline arrow in the template so Lit's own event-binding directive
+   * never sees a "changed" handler reference to needlessly re-bind on every render. */
+  _onPanelChanged() {
+    this.requestUpdate();
+  }
+
+  /** The asset picker beside "Novo achado" (task EDITOR-ADJUST-4): peart-finding-create owns the
+   * asset state and the select itself (renderAssetHeader), reached the same way _onClose already
+   * reaches peart-evidence-annotator -- a document-order sibling, not a shadow-DOM child, so a plain
+   * querySelector is enough. Only during creation: an existing finding's own asset is not a choice
+   * this drawer offers to change. */
+  _renderHeaderExtra() {
+    if (!this.creating) return html``;
+    return this._createEl()?.renderAssetHeader() ?? html``;
+  }
+
+  /** The footer actions, in the drawer's own real .peart-drawer-foot rather than sunk into whichever
+   * panel happens to be mounted (task EDITOR-ADJUST-4): both peart-finding-editor and
+   * peart-finding-create expose renderFooterActions() for exactly this, reached the same
+   * document-order way _renderHeaderExtra reaches the asset picker. Re-rendered whenever either
+   * panel's own peart-finding-panel-changed bubbles up to this element (see the dialog's own
+   * listener below), since Lit has no way to know a child's internal state changed on its own. */
+  _renderFooterActions() {
+    const panel = this.creating ? this._createEl() : this._editorEl();
+    return panel?.renderFooterActions() ?? html``;
+  }
+
   render() {
     if (!this.findingId && !this.creating) return html``;
     return html`
-      <dialog class="peart-drawer peart-drawer--wide peart-drawer--finding" aria-labelledby="finding-drawer-title"
-        @close=${this._onClose}>
+      <dialog
+        class="peart-drawer peart-drawer--wide peart-drawer--finding" aria-labelledby="finding-drawer-title"
+        @close=${this._onClose}
+        @peart-finding-panel-changed=${this._onPanelChanged}
+      >
         <header class="peart-drawer-head">
           <h2 id="finding-drawer-title">
             ${this.creating ? this.t("findingCreate.heading") : this.t("findingEditor.drawerTitle")}
           </h2>
+          ${this._renderHeaderExtra()}
           <button
             class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}
             @click=${this.close}
@@ -111,6 +172,7 @@ export class PeartFindingDrawer extends BaseElement {
         <div class="peart-drawer-body">
           ${this.creating ? this._renderCreate() : this._renderEditor()}
         </div>
+        <footer class="peart-drawer-foot">${this._renderFooterActions()}</footer>
       </dialog>
     `;
   }

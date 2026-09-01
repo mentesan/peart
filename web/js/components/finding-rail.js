@@ -81,6 +81,11 @@ export function renderSeverityPills(current, onPick, config = {}) {
  */
 export function renderSeverityCard(model, actions) {
   const scoreDisplay = model.cvssScore !== "" && model.cvssScore != null ? String(model.cvssScore) : "—";
+  // The card is already titled CVSS-adjacent (field.severity above it, the row label right below),
+  // so the CVSS:x.x/ prefix every vector starts with is redundant here -- display only, task
+  // EDITOR-ADJUST-4: the stored and submitted value keeps the full string, this only trims what a
+  // reader's eye has to cross to reach the part that actually varies.
+  const vectorDisplay = (model.cvssVector ?? "").replace(/^CVSS:\d+(?:\.\d+)?\//, "");
   return html`
     <section class="peart-card peart-finding-rail-card">
       <div class="peart-card-head"><h3>${t("field.severity")}</h3></div>
@@ -96,9 +101,7 @@ export function renderSeverityCard(model, actions) {
                   @click=${actions.onOpenCvss}
                 >${scoreDisplay}</button>
               </div>
-              ${model.cvssVector
-                ? html`<code class="peart-finding-cvss-vector">${model.cvssVector}</code>`
-                : ""}
+              ${vectorDisplay ? html`<code class="peart-finding-cvss-vector">${vectorDisplay}</code>` : ""}
             `
           : ""}
       </div>
@@ -109,14 +112,17 @@ export function renderSeverityCard(model, actions) {
 /**
  * The disposition card: what kind of finding this is, how long the client has, and where it stands.
  *
- * Four compact rows, label then value, as the mockup draws them: what state the finding is in, then
- * the two things that are still the pentester's to set, each with its control inline on the right
- * rather than as a full-width block under a label.
+ * Four compact rows, label then value, in the mockup's own order (task EDITOR-ADJUST-4): Status
+ * (what the retest service derived), the remediation window (still the pentester's to set),
+ * Publication (what publishing did), then Class last. Status and Publication are read-only rows
+ * here because they are not the pentester's to type. A finding that does not exist yet still has
+ * both -- a draft, never verified -- and saying so is not inventing anything, it is the state a new
+ * finding is actually in.
  *
- * Publication and verification are read-only rows here because they are not the pentester's to type:
- * publication is what publishing did, verification is what the retest service derived. A finding that
- * does not exist yet still has both -- a draft, never verified -- and saying so is not inventing
- * anything, it is the state a new finding is actually in.
+ * "Status" and "Publicação" are this card's own labels, distinct from findingsList.stateLabel (the
+ * findings table's own filter/column, "Estado") and the old, private findingEditor.verificationRow:
+ * neither one is what the mockup calls this row, and findingsList.stateLabel is shared with a
+ * screen this task has no reason to reword.
  *
  * The server's own field error on the remediation window travels with it: the editor links it to the
  * input by id (aria-invalid, aria-describedby) and shows it under the control, which is a behaviour
@@ -136,13 +142,7 @@ export function renderDispositionCard(model, actions) {
       <div class="peart-card-head"><h3>${t("findingEditor.dispositionCard")}</h3></div>
       <div class="peart-card-body">
         <div class="peart-card-row">
-          <span class="peart-card-row-meta">${t("findingsList.stateLabel")}</span>
-          <span class="peart-status-badge ${model.publicationState === "draft" ? "" : "peart-status-badge--positive"}">
-            ${publicationLabels()[model.publicationState] ?? model.publicationState}
-          </span>
-        </div>
-        <div class="peart-card-row">
-          <span class="peart-card-row-meta">${t("findingEditor.verificationRow")}</span>
+          <span class="peart-card-row-meta">${t("findingEditor.statusRow")}</span>
           <span class="peart-status-badge">
             ${verificationLabels()[model.verificationStatus] ?? model.verificationStatus}
           </span>
@@ -163,6 +163,14 @@ export function renderDispositionCard(model, actions) {
         </div>
         ${dueError ? html`<p class="peart-field-error" id=${dueErrorID}>${dueError}</p>` : ""}
         <div class="peart-card-row">
+          <span class="peart-card-row-meta">${t("findingEditor.publicationRow")}</span>
+          <span class="peart-status-badge ${
+            model.publicationState === "draft" ? "peart-status-badge--draft" : "peart-status-badge--positive"
+          }">
+            ${publicationLabels()[model.publicationState] ?? model.publicationState}
+          </span>
+        </div>
+        <div class="peart-card-row">
           <label class="peart-card-row-meta" for="finding-class-select">${t("field.class")}</label>
           <select
             class="peart-rail-mini" id="finding-class-select" name="class"
@@ -181,9 +189,11 @@ export function renderDispositionCard(model, actions) {
 /**
  * Every mapping of every technique this finding covers, as one set of chips.
  *
- * Live, and said to be live: a mapping belongs to the technique, not to the finding, so what shows
- * here is what the catalogue says today rather than what it said when the finding was written -- the
- * same reasoning task FINAL-1 applied when it replaced the frozen technique snapshot with a link.
+ * Live: a mapping belongs to the technique, not to the finding, so what shows here is what the
+ * catalogue says today rather than what it said when the finding was written -- the same reasoning
+ * task FINAL-1 applied when it replaced the frozen technique snapshot with a link. Task
+ * EDITOR-ADJUST-4 drops the sentence that used to say so under the chips: the chips already read as
+ * a live reference, not a result, and the caption had become noise beside them.
  *
  * @param {{mappings: Array<{framework: string, code: string, display_title?: string}>}} model
  */
@@ -207,7 +217,6 @@ export function renderMappingsCard(model) {
                   </span>`,
                 )}
               </div>
-              <p class="peart-finding-mappings-live">${t("findingEditor.mappingsAreLive")}</p>
             `}
       </div>
     </section>

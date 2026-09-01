@@ -41,7 +41,9 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 		// the page; this element's own "Cancel and delete everything" button only ever renders once
 		// _draftFindingId is actually set, so waiting for it too closes the gap between "an item
 		// appeared" and "the draft finding this form will submit against really exists."
-		chromedp.WaitVisible(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+		// peart-finding-create, not a descendant of it.
+		chromedp.WaitVisible(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste before any title): %v", err)
 	}
@@ -63,7 +65,9 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 		// means coming back out of it first, which is also what a person does.
 		CloseEvidenceDrawer(),
 		setInputValue(`input[name="title"]`, realTitle),
-		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
+		// The Create button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+		// peart-finding-create, not a descendant of it.
+		chromedp.Click(`.peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
 		// Fase 23's own rework: submitting resets the form immediately, no intermediate screen to
 		// wait out -- the title input going back to empty is what proves the round trip completed.
 		chromedp.Poll(`document.querySelector('input[name="title"]')?.value === ""`, nil),
@@ -145,7 +149,9 @@ func TestCreateFindingFromHTMLClipboardPasteOverBrowser(t *testing.T) {
 		chromedp.Evaluate(pasteHTMLImageExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
-		chromedp.WaitVisible(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+		// peart-finding-create, not a descendant of it.
+		chromedp.WaitVisible(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -179,9 +185,11 @@ func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
-		chromedp.WaitVisible(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+		// peart-finding-create, not a descendant of it.
+		chromedp.WaitVisible(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(`peart-finding-create .peart-finding-cancel-draft`, chromedp.ByQuery),
+		chromedp.Click(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
 		// The draft's own paste zone reappears once the delete completes and this element resets
 		// back to its pristine, no-draft state -- the same signal used to know the round trip
 		// finished, rather than a fixed sleep.

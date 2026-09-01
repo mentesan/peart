@@ -857,10 +857,14 @@ func TestFindingEditorShowsOneTitleWhileEditingOverBrowser(t *testing.T) {
 	}
 }
 
-// TestFindingCreateHasTheSameStickyFooterOverBrowser is task EDITOR-ADJUST-3's own footer point: the
-// editor's actions were sticky and the creation form's were not, so on the new-finding screen "Create
-// finding" scrolled away with the form. Both screens use the same footer class now, which is what
-// makes them behave the same rather than look alike.
+// TestFindingCreateHasTheSameStickyFooterOverBrowser is task EDITOR-ADJUST-3's own footer point,
+// carried forward by task EDITOR-ADJUST-4: the editor's actions used to be sticky and the creation
+// form's were not, so "Create finding" scrolled away with the form. EDITOR-ADJUST-4 replaced that
+// sticky-inside-the-scrolling-body trick, on both screens, with a real .peart-drawer-foot -- a flex
+// sibling of .peart-drawer-body, outside its scrollport entirely -- which is a stronger version of
+// the same guarantee: nothing can scroll the button out of view because it is not part of what
+// scrolls. This proves that for the creation screen specifically (finding_drawer_test.go and
+// editor_adjust4_test.go already prove it for the editor's own two modes).
 func TestFindingCreateHasTheSameStickyFooterOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -872,27 +876,45 @@ func TestFindingCreateHasTheSameStickyFooterOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var position, submitLabel string
+	var submitInFoot, submitInBody bool
+	var submitLabel string
+	var footerTop, viewportHeight float64
 	if err := chromedp.Run(ctx,
 		chromedp.EmulateViewport(1440, 950),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
-		chromedp.WaitVisible("peart-finding-create .peart-finding-actions", chromedp.ByQuery),
-		chromedp.Evaluate(`getComputedStyle(
-			document.querySelector("peart-finding-create .peart-finding-actions")
-		).position`, &position),
-		chromedp.Text(`peart-finding-create .peart-finding-actions button[type="submit"]`, &submitLabel,
-			chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-drawer-foot button[type=\"submit\"]", chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector(".peart-drawer-foot button[type='submit']")`, &submitInFoot),
+		chromedp.Evaluate(
+			`!!document.querySelector("peart-finding-create .peart-drawer-body button[type='submit']")`,
+			&submitInBody),
+		chromedp.Text(`.peart-drawer-foot button[type="submit"]`, &submitLabel, chromedp.ByQuery),
+		// Scroll the body all the way down, then read the footer's own position: a footer that were
+		// still inside the scrollport would scroll along and move off past the viewport bottom.
+		chromedp.Evaluate(`(() => {
+			const body = document.querySelector("dialog.peart-drawer--finding[open] .peart-drawer-body");
+			body.scrollTop = body.scrollHeight;
+		})()`, nil),
+		chromedp.Evaluate(
+			`document.querySelector(".peart-drawer-foot").getBoundingClientRect().top`, &footerTop),
+		chromedp.Evaluate(`window.innerHeight`, &viewportHeight),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 	watcher.Assert(t)
 
-	if position != "sticky" {
-		t.Errorf("creation footer position = %q, want sticky -- the same footer the editor has", position)
+	if !submitInFoot {
+		t.Error("the creation form's submit button is not in .peart-drawer-foot")
+	}
+	if submitInBody {
+		t.Error("the creation form's submit button is still inside .peart-drawer-body, want it out of the scrollport")
 	}
 	if strings.TrimSpace(submitLabel) == "" {
 		t.Error("the creation footer carries no submit button")
+	}
+	if footerTop <= 0 || footerTop >= viewportHeight {
+		t.Errorf("footer top = %v after scrolling the body to its end, want it still within the viewport (0, %v)",
+			footerTop, viewportHeight)
 	}
 }

@@ -752,8 +752,9 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 		// .peart-evidence-toggle-hidden alone would not discriminate: it renders in the read-only
 		// view's own actions row too (_renderReadOnly), so waiting on it can resolve before the
 		// click above has actually finished the async transition into edit mode.
-		// .peart-finding-save only ever renders while editing.
-		chromedp.WaitVisible(".peart-finding-actions .peart-finding-save", chromedp.ByQuery),
+		// .peart-finding-save only ever renders while editing. Task EDITOR-ADJUST-4 moved the actions
+		// row out of the scrolling body into the drawer's own real footer (.peart-drawer-foot).
+		chromedp.WaitVisible(".peart-drawer-foot .peart-finding-save", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-evidence-card .peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(orderExpr, &order),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
@@ -817,8 +818,11 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 			.closest(".peart-finding-main").contains(document.querySelector("peart-finding-create peart-evidence-annotator"))`,
 			&annotatorInsideRecommendationColumn),
 		// The DOM order this component actually renders in instead: full width, directly after the
-		// action row that carries the compact paste zone.
-		chromedp.Evaluate(`document.querySelector('peart-finding-create .peart-finding-create-actions')
+		// rail that carries the evidence card's own compact paste zone. Task EDITOR-ADJUST-4 removed
+		// .peart-finding-create-actions (the action row moved into the drawer's own real footer), so
+		// the rail -- the sibling that was always right before the annotator in _renderFindingForm --
+		// is what this now checks against.
+		chromedp.Evaluate(`document.querySelector('peart-finding-create .peart-finding-rail')
 			.nextElementSibling?.tagName === "PEART-EVIDENCE-ANNOTATOR"`, &annotationFollowsActionsRow),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -827,7 +831,7 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 		t.Error("peart-evidence-annotator is inside the primary column, want it out of there entirely")
 	}
 	if !annotationFollowsActionsRow {
-		t.Error("peart-evidence-annotator does not immediately follow .peart-finding-create-actions, want it directly below that row")
+		t.Error("peart-evidence-annotator does not immediately follow .peart-finding-rail, want it directly below the rail")
 	}
 	watcher.Assert(t)
 }

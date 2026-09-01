@@ -84,6 +84,13 @@
      today; a future notice/callout is the same shape). Promoted from a literal so the dark theme
      below has a token to redefine instead of a value baked into components.css. */
   --color-info-bg: #e6f4f6;
+  /* A tone for a "draft" state's own badge, in .peart-status-badge--draft's own color-mix() wash
+     (components.css), the same pattern --positive/--danger already use over --color-severity-*-
+     on-surface. Distinct from --color-severity-medium (also amber): a draft publication state is not
+     a medium-severity finding, and the two must be free to diverge in colour later even though they
+     happen to start close. task EDITOR-ADJUST-4, measured at 6.88:1 as solid text on white -- the
+     wash itself is even lighter, so this is the floor, not the actual pairing. */
+  --color-warning: #9a3412;
 
   /* domain.Severity's five values, fixed in this order everywhere the system names them. */
   --color-severity-critical: #7f1d1d;
@@ -222,6 +229,17 @@
     --color-severity-medium-on-surface: #fbbf24;
     --color-severity-low-on-surface: #4ade80;
     --color-severity-info-on-surface: #94a3b8;
+    /* task EDITOR-ADJUST-4: the severity pill's own active fill (--color-severity-*, dark by design
+       so white reads on it) and the CVSS score/vector's own colour (--color-severity-*-on-surface,
+       lightened for exactly the opposite reason, so it reads as TEXT on a dark surface) are two
+       different reds/ambers/greens in this theme -- reported directly. Resolving that by making the
+       pill match the lightened tone too needs a text colour dark enough to read on THAT lightened
+       fill, which --color-text-on-severity (white) is not. Measured against all five
+       *-on-surface fills above: 9.41:1 (critical), 6.45 (high), 10.69 (medium), 10.25 (low), 6.96
+       (info) -- every one comfortably past AA's 4.5. The same light theme's own --color-text value,
+       reused here rather than invented, since dark ink on a pastel chip is exactly what it already
+       is one theme over. */
+    --color-text-on-severity-surface: #0f172a;
     --color-chrome: #1e293b;
     --color-brand-text: #79d3db;
     --color-link-visited: #c4b5fd;
@@ -234,6 +252,9 @@
     --color-disabled-text: #64748b;
     --color-disabled-bg: #1e293b;
     --color-info-bg: #0e2f34;
+    /* See the light theme's own comment above (task EDITOR-ADJUST-4). 8.74:1 as solid text on
+       --color-surface, so the wash itself has ample room too. */
+    --color-warning: #fbbf24;
 
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);
@@ -270,6 +291,8 @@
     --color-severity-medium-on-surface: #fbbf24;
     --color-severity-low-on-surface: #4ade80;
     --color-severity-info-on-surface: #94a3b8;
+    /* See the media-query block above's own comment (task EDITOR-ADJUST-4) for the AA measurements. */
+    --color-text-on-severity-surface: #0f172a;
   --color-chrome: #1e293b;
   --color-brand-text: #79d3db;
   --color-link-visited: #c4b5fd;
@@ -282,6 +305,9 @@
   --color-disabled-text: #64748b;
   --color-disabled-bg: #1e293b;
   --color-info-bg: #0e2f34;
+  /* See the light theme's own comment above (task EDITOR-ADJUST-4). 8.74:1 as solid text on
+     --color-surface, so the wash itself has ample room too. */
+  --color-warning: #fbbf24;
 
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-md: 0 4px 12px rgb(0 0 0 / 0.5);

@@ -97,7 +97,9 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 	var scoreDisplay string
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`document.querySelector('peart-finding-editor .peart-cvss-summary').textContent.trim()`, &scoreDisplay),
-		chromedp.Click("peart-finding-editor .peart-finding-save", chromedp.ByQuery),
+		// The Save button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+		// peart-finding-editor, not a descendant of it.
+		chromedp.Click(".peart-drawer-foot .peart-finding-save", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read score, save): %v", err)
@@ -242,7 +244,9 @@ func TestFindingEditorCvssNonV31VectorStaysFreeText(t *testing.T) {
 		setInputValue(`peart-finding-editor .peart-cvss-dialog input[name="cvss_vector"]`, v4Vector),
 		chromedp.Click("peart-finding-editor .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
 		chromedp.WaitNotPresent("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
-		chromedp.Click("peart-finding-editor .peart-finding-save", chromedp.ByQuery),
+		// The Save button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+		// peart-finding-editor, not a descendant of it.
+		chromedp.Click(".peart-drawer-foot .peart-finding-save", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
 		CloseFindingDrawer(),
 		chromedp.WaitNotPresent("peart-finding-editor", chromedp.ByQuery),

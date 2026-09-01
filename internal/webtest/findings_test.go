@@ -387,8 +387,9 @@ func TestEditFindingInDrawerOverBrowser(t *testing.T) {
 	// Fase 21's own "ao clicar em Editar... elimine esse passo": the table's own Edit button now
 	// passes auto-edit straight through to <peart-finding-editor>, so the editable form -- not the
 	// read-only view and its own second "Editar" click -- is what must appear here. A
-	// .peart-finding-edit button anywhere on the page after this would mean auto-edit silently
-	// stopped working.
+	// .peart-finding-edit button anywhere in the drawer's own footer (task EDITOR-ADJUST-4 moved it
+	// there, out of peart-finding-editor itself) after this would mean auto-edit silently stopped
+	// working.
 	var locationAfterOpen string
 	var readOnlyEditButtonCount int
 	if err := chromedp.Run(ctx,
@@ -396,7 +397,8 @@ func TestEditFindingInDrawerOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— low"),
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-editor input[name="title"]`, chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll("peart-finding-editor .peart-finding-edit").length`, &readOnlyEditButtonCount),
+		chromedp.Evaluate(
+			`document.querySelectorAll(".peart-drawer-foot .peart-finding-edit").length`, &readOnlyEditButtonCount),
 		chromedp.Location(&locationAfterOpen),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open the editor drawer): %v", err)
@@ -405,7 +407,8 @@ func TestEditFindingInDrawerOverBrowser(t *testing.T) {
 		t.Errorf("location after opening the editor drawer = %q, want to stay on findings.html", locationAfterOpen)
 	}
 	if readOnlyEditButtonCount != 0 {
-		t.Errorf("peart-finding-editor still shows %d .peart-finding-edit button(s); clicking the table's own Edit should go straight to the editable form", readOnlyEditButtonCount)
+		t.Errorf("drawer footer still shows %d .peart-finding-edit button(s); clicking the table's own Edit"+
+			" should go straight to the editable form", readOnlyEditButtonCount)
 	}
 
 	const newTitle = "Título editado no drawer pelo teste"
@@ -415,7 +418,7 @@ func TestEditFindingInDrawerOverBrowser(t *testing.T) {
 			input.value = %q;
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, newTitle), nil),
-		chromedp.Click("peart-finding-editor .peart-finding-save", chromedp.ByQuery),
+		chromedp.Click(".peart-drawer-foot .peart-finding-save", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit and save): %v", err)
@@ -810,7 +813,9 @@ func TestFindingsListExpandDropsStaleCacheAfterEditOverBrowser(t *testing.T) {
 			el.value = %q;
 			el.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, newSummary), nil),
-		chromedp.Click("peart-finding-editor .peart-finding-save", chromedp.ByQuery),
+		// The Save button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+		// peart-finding-editor, not a descendant of it.
+		chromedp.Click(".peart-drawer-foot .peart-finding-save", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
 		CloseFindingDrawer(),
 		chromedp.WaitNotPresent("peart-finding-editor", chromedp.ByQuery),

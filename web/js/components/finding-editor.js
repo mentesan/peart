@@ -284,6 +284,13 @@ export class PeartFindingEditor extends BaseElement {
     const annotator = this._findEvidenceAnnotator();
     if (annotator) annotator.collapsed = this._evidenceCollapsed;
     applyRememberedHeights(this);
+    // Task EDITOR-ADJUST-4: the drawer that hosts this element renders the footer actions
+    // (renderFooterActions, below) into its own real .peart-drawer-foot, outside the scrolling
+    // body -- see finding-drawer.js's own doc comment for why. Lit has no cross-element reactivity,
+    // so the host has no other way to know this element's own saving/editing/dirty state just
+    // changed and its footer needs to catch up; this fires after every render, which is cheap and
+    // correct even though most of them do not actually change what the footer shows.
+    this.dispatchEvent(new CustomEvent("peart-finding-panel-changed", { bubbles: true, composed: true }));
   }
 
   /** Reaches the sibling <peart-evidence-annotator> that finding.html (or findings-list.js's own
@@ -1004,7 +1011,10 @@ export class PeartFindingEditor extends BaseElement {
     const f = this._finding;
     return html`
       <div class="peart-finding-header">
-        <h2>${f.display_id} — ${f.title}</h2>
+        <div class="peart-finding-title-row">
+          <span class="peart-finding-id-chip">${f.display_id}</span>
+          <h2>${f.title}</h2>
+        </div>
         ${this._renderMeta({
           severity: f.severity, severityAdjusted: f.severity_adjusted, cls: f.class,
           remediationDueDays: f.remediation_due_days,
@@ -1019,26 +1029,6 @@ export class PeartFindingEditor extends BaseElement {
         : ""}
       ${this._errorMessage ? html`<p class="peart-finding-lock-conflict">${this._errorMessage}</p>` : ""}
       ${this._deleteError ? html`<p class="peart-finding-lock-conflict">${this._deleteError}</p>` : ""}
-
-      <div class="peart-finding-actions">
-        <button type="button" class="peart-button peart-button--primary peart-finding-edit" @click=${this._startEditing}>
-          ${this.t("common.edit")}
-        </button>
-        <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>
-          ${this.t("library.addFromFindingButton")}
-        </button>
-        ${f.publication_state === "draft"
-          ? html`
-              <button
-                type="button" class="peart-button peart-button--danger peart-finding-delete"
-                ?disabled=${this._deleting} @click=${this._delete}
-              >
-                ${this.t("findingEditor.deleteButton")}
-              </button>
-            `
-          : ""}
-        ${this._renderEvidenceToggleButton()}
-      </div>
 
       <div class="peart-finding-preview">${renderFindingContentSections(f)}</div>
       ${this._renderTechniquesSection()}
@@ -1112,42 +1102,101 @@ export class PeartFindingEditor extends BaseElement {
         </div>
         ${this._renderRail(fields)}
       </form>
+    `;
+  }
 
-      <div class="peart-finding-actions">
-        <span class="peart-finding-actions-status">
-          ${this._isDirty ? this.t("findingEditor.dirty") : this.t("findingEditor.clean")}
-        </span>
-        <button type="button" class="peart-button peart-button--secondary peart-library-item-add-button" @click=${this._openLibraryItemDialog}>
+  /**
+   * The footer actions, for peart-finding-drawer's own real .peart-drawer-foot rather than a
+   * position: sticky bar inside the scrolling body (task EDITOR-ADJUST-4). Public because the
+   * drawer that hosts this element is the one that renders it, reached from outside through
+   * document order (finding-drawer.js's own querySelector), the same way it already reaches
+   * peart-evidence-annotator; see this class's own updated() for how the host learns to re-render
+   * it when the state read here changes. Everything the read-only view's and the editing view's own
+   * former action bars had, branched exactly the same way _renderReadOnly/_renderEditor already did.
+   *
+   * Every handler here is an arrow function, never a bare method reference: lit-html's own event
+   * binding invokes a plain function with `this` set to whichever element's render() call is what
+   * actually commits the surrounding template to the DOM -- peart-finding-drawer's, once this
+   * template is embedded into ITS OWN, not this element's. A bare `@click=${this._save}` would
+   * therefore run with `this` pointing at the drawer, silently missing every property and method
+   * `_save` needs, unlike a same-component render() where lit-html's host is already this element.
+   * An arrow function is immune: it closes over `this` lexically, from where renderFooterActions
+   * itself was called (panel.renderFooterActions(), finding-drawer.js), which is exactly the actor
+   * this method already runs as. Found the hard way: every button here fired and did nothing.
+   *
+   * this._finding can still be null here: unlike render()'s own loading/error guard, the drawer
+   * calls this independently of this element's own _status, and its first call can land before
+   * _load's own fetch has resolved at all. Empty until _finding exists is the correct footer for
+   * that moment -- there is nothing to act on yet -- not a crash reading .publication_state off
+   * null, found the same way the binding bug above was.
+   */
+  renderFooterActions() {
+    const f = this._finding;
+    if (!f) return html``;
+    if (!this._editing) {
+      return html`
+        <button
+          type="button" class="peart-button peart-button--primary peart-finding-edit"
+          @click=${() => this._startEditing()}
+        >
+          ${this.t("common.edit")}
+        </button>
+        <button
+          type="button" class="peart-button peart-button--secondary peart-library-item-add-button"
+          @click=${() => this._openLibraryItemDialog()}
+        >
           ${this.t("library.addFromFindingButton")}
         </button>
-        ${this._finding.publication_state === "draft"
+        ${f.publication_state === "draft"
           ? html`
               <button
                 type="button" class="peart-button peart-button--danger peart-finding-delete"
-                ?disabled=${this._deleting} @click=${this._delete}
+                ?disabled=${this._deleting} @click=${() => this._delete()}
               >
                 ${this.t("findingEditor.deleteButton")}
               </button>
             `
           : ""}
-        <button
-          type="button"
-          class="peart-button peart-button--secondary peart-finding-stop-editing"
-          ?disabled=${this._saving}
-          @click=${this._stopEditing}
-        >
-          ${this.t("findingEditor.finishEditing")}
-        </button>
-        <button
-          type="button"
-          class="peart-button peart-button--primary peart-finding-save"
-          title="Ctrl+Enter"
-          ?disabled=${this._saving}
-          @click=${this._save}
-        >
-          ${this._saving ? this.t("common.saving") : this.t("common.save")}
-        </button>
-      </div>
+        ${this._renderEvidenceToggleButton()}
+      `;
+    }
+    return html`
+      <span class="peart-finding-actions-status">
+        ${this._isDirty ? this.t("findingEditor.dirty") : this.t("findingEditor.clean")}
+      </span>
+      <button
+        type="button" class="peart-button peart-button--secondary peart-library-item-add-button"
+        @click=${() => this._openLibraryItemDialog()}
+      >
+        ${this.t("library.addFromFindingButton")}
+      </button>
+      ${f.publication_state === "draft"
+        ? html`
+            <button
+              type="button" class="peart-button peart-button--danger peart-finding-delete"
+              ?disabled=${this._deleting} @click=${() => this._delete()}
+            >
+              ${this.t("findingEditor.deleteButton")}
+            </button>
+          `
+        : ""}
+      <button
+        type="button"
+        class="peart-button peart-button--secondary peart-finding-stop-editing"
+        ?disabled=${this._saving}
+        @click=${() => this._stopEditing()}
+      >
+        ${this.t("findingEditor.finishEditing")}
+      </button>
+      <button
+        type="button"
+        class="peart-button peart-button--primary peart-finding-save"
+        title="Ctrl+Enter"
+        ?disabled=${this._saving}
+        @click=${() => this._save()}
+      >
+        ${this._saving ? this.t("common.saving") : this.t("common.save")}
+      </button>
     `;
   }
 
@@ -1389,23 +1438,19 @@ export class PeartFindingEditor extends BaseElement {
    * with finding-create.js and finding-content-preview.js, which still group it here; this filters
    * it out of tier 1's own rendering in this component alone. Shared by
    * _renderExtraFieldsToggleButton and _renderExtraFieldsContent so the two can never compute a
-   * different tier 1 by accident now that they render in two different places (the button in
-   * .peart-finding-actions, the content still where it always was, right after the primary fields --
-   * see both methods' own doc comments for why they split). */
+   * different tier 1 by accident now that they render in two different places (the button and the
+   * content both in .peart-finding-main, right after the primary fields, see both methods' own doc
+   * comments for the exact order). */
   get _tier1ExtraFieldKeys() {
     return CONTENT_FIELD_KEYS.slice(ALWAYS_VISIBLE_CONTENT_FIELD_COUNT, ALWAYS_VISIBLE_CONTENT_FIELD_COUNT + EXTRA_FIELD_TIER1_COUNT).filter(
       (key) => key !== "references_note",
     );
   }
 
-  /** "Campos extra" itself, reported directly as needing to sit in .peart-finding-actions now
-   * (beside Save/Concluir edição, in the exact order asked for), permanently reachable there whether
-   * or not tier 1/2 are currently expanded -- if they are and that pushes the rest of this row below
-   * the fold, the pentester's own way back up is to collapse them again, an accepted tradeoff, not a
-   * bug to route around with sticky positioning. _renderExtraFieldsContent (called from inside the
-   * form, in this button's own former position) is what tier 1/2 actually render into now; a click
-   * here toggles the very same _showExtraFields that content already reads, so the two stay in sync
-   * despite no longer being adjacent in the DOM. */
+  /** "Campos extra" itself, right after the primary fields in .peart-finding-main, permanently
+   * reachable there whether or not tier 1/2 are currently expanded. _renderExtraFieldsContent
+   * (called right after this, same place) is what tier 1/2 actually render into; a click here
+   * toggles the very same _showExtraFields that content reads. */
   _renderExtraFieldsToggleButton() {
     const tier1Keys = this._tier1ExtraFieldKeys;
     const tier1HasContent = tier1Keys.some((key) => Boolean(this._form[key]));
@@ -1425,7 +1470,7 @@ export class PeartFindingEditor extends BaseElement {
 
   /** Fase 22's own two-level "Campos extra" (see EXTRA_FIELD_TIER1_COUNT's own doc comment): tier 1
    * (the three likeliest fields, its own row of 3) opens on the first click of the toggle button
-   * (now in .peart-finding-actions, _renderExtraFieldsToggleButton, above); tier 2 (the four least
+   * (_renderExtraFieldsToggleButton, above); tier 2 (the four least
    * likely, its own row of 4) needs a second click, on its own button that only appears once tier 1
    * is open -- that one stays right here, not moved, since it was never reported as needing to move.
    * Either tier auto-opens on its own if any of its own fields already has content -- "se tiver dado

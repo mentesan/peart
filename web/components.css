@@ -359,9 +359,14 @@
   margin-bottom: var(--space-4);
 }
 
+/* Task EDITOR-ADJUST-4: one title language for both modes. Matches the editing input's own size and
+   weight (.peart-finding-field-title's own rule, further down) so switching into editing does not
+   visibly resize the finding's own name -- the chip beside it is the same peart-finding-id-chip
+   either way. */
 .peart-finding-header h2 {
   margin: 0;
-  font-size: var(--font-size-lg);
+  font-size: 1.375rem;
+  font-weight: 700;
 }
 
 .peart-finding-meta {
@@ -1087,21 +1092,6 @@
   margin-right: var(--space-2);
 }
 
-/* New Finding's own submit row (task 17.4): "Create finding" (plus "Cancel", when a draft exists)
-   on one side, the "type a name to create an asset" field on the opposite side -- the same row,
-   not a separate one the New Asset trigger used to occupy under the Asset select. */
-/* The creation footer is .peart-finding-actions now (task EDITOR-ADJUST-3), so it is sticky and laid
-   out exactly like the editor's; what stays here is only what this one form still needs. */
-.peart-finding-create-actions {
-  justify-content: flex-end;
-}
-
-
-/* Fase 22's own follow-up: "trazer o botão Criar achado ao lado do botão 'Campos extra'" -- the
-   toggle (finding-create.js's own _renderExtraFieldsToggleButtons doc comment explains why its own
-   revealed fields stay put while just the buttons move here) now shares this row with Create
-   finding and Cancel, instead of a whole line of its own above them. */
-
 /* Fase 18's own fix for "novo ativo esconde o formulário de achado": adding a second or later
    asset now opens right below the "New asset" field instead of replacing the finding form, staying
    anchored to that field's own right-aligned column of .peart-finding-create-actions.
@@ -1189,6 +1179,16 @@
    or open together now, behind one button, not one apiece. The chevron is content, not an image or
    icon font, so it costs nothing to flip with aria-expanded alone -- no JS, no second class toggled
    in step with it. */
+/* Where "Campos extra"/"Mais campos" and a delete-draft error sit for creation, now that the actions
+   row they used to share (task EDITOR-ADJUST-3) moved into the drawer's own real footer (task
+   EDITOR-ADJUST-4): the mockup's own spot for the toggle, right after the last field, in the body. */
+.peart-finding-create-extra-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
 .peart-finding-toggle-extra-fields::after {
   content: "▸";
   margin-left: var(--space-2);
@@ -1206,11 +1206,6 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   font-weight: 400;
-}
-
-.peart-finding-actions {
-  display: flex;
-  gap: var(--space-3);
 }
 
 /* Publish flow (task 8.8). Fase 23's own rework: finding-publish.js used to render its own
@@ -2039,11 +2034,42 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   font-weight: var(--font-weight-bold);
 }
 
-.peart-drawer-close {
-  border: none;
-  background: none;
+/* The asset picker beside "Novo achado" (task EDITOR-ADJUST-4, finding-drawer.js's own
+   renderAssetHeader): a compact inline label+select, not the full-width .peart-field this used to
+   be as a rail card, since the header row is one line shared with the drawer's own title and close
+   button. */
+.peart-finding-create-asset-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
   color: var(--color-text-muted);
-  font-size: var(--font-size-xl);
+  white-space: nowrap;
+}
+
+.peart-finding-create-asset-header select {
+  font: inherit;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.45rem;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+/* The mockup's own square close button (task EDITOR-ADJUST-4), not a bare glyph: a real target with
+   its own frame reads as a control from across the drawer, not just as leftover punctuation beside
+   the heading. */
+.peart-drawer-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.5rem;
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-lg);
   line-height: 1;
   padding: 0;
   cursor: pointer;
@@ -2494,6 +2520,25 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
    modal, the scrolling body, the close control) is identical to every other drawer on the product. */
 .peart-drawer--finding {
   width: min(72rem, 96vw);
+  /* task EDITOR-ADJUST-4: EDITOR-ADJUST already pointed .peart-drawer-body at var(--color-bg) below,
+     but --color-bg (global) equals --color-surface-raised (what the cards and fields sit on) in the
+     light theme -- #ffffff both -- so the ground and the figures on it were the same colour there,
+     even though the rule was correctly applied; only the dark theme actually got contrast from it.
+     Scoped override, the same shape .peart-login-split already uses for its own screen and the same
+     mockup family's own --bg/--surface values, rather than repaint --color-bg globally for every
+     other screen that reads it. Migrates up to tokens.css if the redesign trail reaches this token
+     everywhere, per .peart-login-split's own comment. */
+  --color-bg: #f4f6f9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .peart-drawer--finding {
+    --color-bg: #0b1120;
+  }
+}
+
+:root[data-theme="dark"] .peart-drawer--finding {
+  --color-bg: #0b1120;
 }
 
 /* Figure and ground (task EDITOR-ADJUST). Everything on this surface was the same colour, so a
@@ -2782,6 +2827,58 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   background: var(--color-severity-info);
 }
 
+/* task EDITOR-ADJUST-4: in the dark theme only, the active pill converges on the SAME lightened tone
+   the CVSS score/vector below it already uses (--color-severity-*-on-surface), with dark text
+   (--color-text-on-severity-surface, tokens.css's own comment carries the five AA measurements)
+   instead of white -- white does not read on a pastel fill. Reported directly: the pill's dark base
+   fill and the score's lightened one were two different reds for the same severity. The light theme
+   is untouched below: its base fill is already dark enough for white, and its own
+   *-on-surface is defined equal to the base there, so the two already agreed. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .peart-sevpick-btn.is-on {
+    color: var(--color-text-on-severity-surface);
+  }
+  :root:not([data-theme="light"]) .peart-sevpick-btn--critical.is-on {
+    background: var(--color-severity-critical-on-surface);
+  }
+  :root:not([data-theme="light"]) .peart-sevpick-btn--high.is-on {
+    background: var(--color-severity-high-on-surface);
+  }
+  :root:not([data-theme="light"]) .peart-sevpick-btn--medium.is-on {
+    background: var(--color-severity-medium-on-surface);
+  }
+  :root:not([data-theme="light"]) .peart-sevpick-btn--low.is-on {
+    background: var(--color-severity-low-on-surface);
+  }
+  :root:not([data-theme="light"]) .peart-sevpick-btn--info.is-on {
+    background: var(--color-severity-info-on-surface);
+  }
+}
+
+:root[data-theme="dark"] .peart-sevpick-btn.is-on {
+  color: var(--color-text-on-severity-surface);
+}
+
+:root[data-theme="dark"] .peart-sevpick-btn--critical.is-on {
+  background: var(--color-severity-critical-on-surface);
+}
+
+:root[data-theme="dark"] .peart-sevpick-btn--high.is-on {
+  background: var(--color-severity-high-on-surface);
+}
+
+:root[data-theme="dark"] .peart-sevpick-btn--medium.is-on {
+  background: var(--color-severity-medium-on-surface);
+}
+
+:root[data-theme="dark"] .peart-sevpick-btn--low.is-on {
+  background: var(--color-severity-low-on-surface);
+}
+
+:root[data-theme="dark"] .peart-sevpick-btn--info.is-on {
+  background: var(--color-severity-info-on-surface);
+}
+
 /* A mapping chip: the code in mono, quiet, as the mockup draws it -- a reference, not a result, so it
    borrows no severity colour. */
 .peart-finding-mapping-chip {
@@ -2901,10 +2998,12 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   min-width: 0;
 }
 
-.peart-finding-title-row input {
+.peart-finding-title-row input,
+.peart-finding-title-row h2 {
   flex: 1;
   min-width: 0;
 }
+
 
 .peart-finding-id-chip {
   flex-shrink: 0;
@@ -2933,26 +3032,9 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   background: var(--color-surface-raised);
 }
 
-/* The action row is a footer: it stays where it is while the body of the drawer scrolls, so Save is
-   never something to go looking for at the end of a long finding. */
-.peart-finding-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  margin-top: var(--space-4);
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-
-/* The footer floats over whatever is at the bottom of the scrollport, which is what "sticky" means
-   and is fine to look at -- but a control scrolled to precisely that edge would land underneath it,
-   for a keyboard tab as much as for a test's own scroll-into-view. The scroll margin is what keeps
-   the browser from parking a control there. */
+/* A control scrolled right to the drawer's own bottom edge would land under the real footer
+   (.peart-drawer-foot, task EDITOR-ADJUST-4) -- for a keyboard tab as much as for a test's own
+   scroll-into-view. The scroll margin is what keeps the browser from parking one there. */
 .peart-finding-main button,
 .peart-finding-main input,
 .peart-finding-main textarea,
@@ -3056,39 +3138,25 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   gap: var(--space-1);
 }
 
-.peart-finding-mappings-live {
-  margin: 0;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-faint);
-}
-
 /* The techniques a finding covers, as a band of chips at the top of the editor rather than a list
    at the bottom of it (task EDITOR-REDESIGN): it is the first thing about a finding that the report
    depends on, and it used to be the last thing on the screen. */
 /* The list of techniques a finding satisfies, and the control that adds one. */
-/* A compact section, not a card (task EDITOR-ADJUST): it sits beside the title now, and a bordered
-   box there competed with the identity it belongs to instead of supporting it. min-width: 0 all the
-   way down so nothing here can push the main column into the rail -- the picker's own select is the
-   widest thing on this surface and was doing exactly that. */
+/* A card again (task EDITOR-ADJUST-4), reversing EDITOR-ADJUST's own compact band: the mockup draws
+   a titled quadro with the add-picker inside it, and the band this replaces had nowhere of its own
+   for that picker to be contained by (task EDITOR-ADJUST-4's own picker-containment fix, below).
+   min-width: 0 all the way down so nothing here can push the main column into the rail -- the
+   picker's own select is the widest thing on this surface and was doing exactly that. */
 .peart-finding-techniques {
   min-width: 0;
 }
 
+/* .peart-card-head's own justify-content: space-between would push the hint to the card's far edge;
+   the mockup keeps title and hint close together, on the same baseline. */
 .peart-finding-techniques-head {
-  display: flex;
+  justify-content: flex-start;
   align-items: baseline;
-  gap: var(--space-2);
   flex-wrap: wrap;
-  margin-bottom: var(--space-2);
-}
-
-.peart-finding-techniques h3 {
-  margin: 0;
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
 }
 
 .peart-finding-techniques-hint {
@@ -3200,6 +3268,11 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   outline-offset: var(--focus-ring-offset);
 }
 
+/* Contained to the card, task EDITOR-ADJUST-4: the picker used to grow to fill whatever flex row
+   held the whole techniques section, which before this task had no card of its own to be contained
+   by, and the select's own intrinsic width -- "technique title — step title", not short -- pushed
+   the row past the card and into the rail beside it. flex: 0 1 auto plus max-width: 100% is what
+   makes it size to its own content, capped by the card, rather than stretch to fill it. */
 .peart-finding-technique-add {
   display: flex;
   align-items: flex-end;
@@ -3207,17 +3280,25 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   margin-top: var(--space-2);
   flex-wrap: wrap;
   min-width: 0;
+  max-width: 100%;
 }
 
 .peart-finding-technique-add .peart-field {
-  flex: 1 1 12rem;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
 }
 
+/* The teal wash the primary technique chip already wears (.peart-finding-tchip--primary), so the
+   control that adds one reads as the same gesture rather than an unrelated form control -- sized to
+   its own content (the mockup's own "chip-sized" picker), never the full width of the card. */
 .peart-finding-technique-add select {
-  width: 100%;
   min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
+  border-color: var(--color-brand);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
 }
 
 /* The dashed pill the mockup draws: adding a link is an invitation, not one of the finding's own
@@ -3300,6 +3381,15 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-severity-high-on-surface);
   background: color-mix(in srgb, var(--color-severity-high-on-surface) 14%, transparent);
   border-color: color-mix(in srgb, var(--color-severity-high-on-surface) 30%, transparent);
+}
+
+/* A draft's own translucent amber wash (task EDITOR-ADJUST-4, the mockup's own draft badge): the
+   same color-mix() shape --positive/--danger already use, over --color-warning instead of a
+   severity tone -- a draft publication state is not a severity, even the medium/amber one. */
+.peart-status-badge--draft {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-warning) 30%, transparent);
 }
 
 /* Indeterminate progress (task REDESIGN-REPORTS). REUSABLE for any wait whose length nothing knows.

@@ -333,6 +333,11 @@ export class PeartFindingCreate extends BaseElement {
    * _ensureDraftFinding gives the draft a real id. */
   updated() {
     applyRememberedHeights(this);
+    // Task EDITOR-ADJUST-4: see finding-editor.js's own updated() for why -- the drawer that hosts
+    // this element renders its footer actions and its own asset-header picker into structures
+    // outside this element's own subtree, and has no other way to learn this element's state
+    // changed.
+    this.dispatchEvent(new CustomEvent("peart-finding-panel-changed", { bubbles: true, composed: true }));
   }
 
   /** @param {string} preselectAssetId @param {string} preselectTestCaseId */
@@ -1010,42 +1015,6 @@ export class PeartFindingCreate extends BaseElement {
         })}
 
         <section class="peart-card peart-finding-rail-card">
-          <div class="peart-card-head"><h3>${this.t("field.assetId")}</h3></div>
-          <div class="peart-card-body">
-            <label class="peart-field" for="finding-asset">
-              <span>${this.t("field.assetId")}</span>
-              <select
-                id="finding-asset" name="asset_id" required
-                @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
-              >
-                ${this._assets.map(
-                  (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
-                )}
-              </select>
-            </label>
-            <label class="peart-field peart-new-asset-field" for="finding-new-asset-name">
-              <span>${this.t("findingCreate.newAssetButton")}</span>
-              <input
-                id="finding-new-asset-name" type="text"
-                placeholder=${this.t("findingCreate.newAssetNamePlaceholder")}
-                .value=${this._assetName}
-                ?readonly=${this._showAssetForm}
-                @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
-                @keydown=${(/** @type {KeyboardEvent} */ e) => {
-                  if (e.key !== "Enter") return;
-                  e.preventDefault();
-                  if (this._assetName.trim()) this._showAssetForm = true;
-                }}
-                @blur=${() => {
-                  if (this._assetName.trim()) this._showAssetForm = true;
-                }}
-              >
-            </label>
-            ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
-          </div>
-        </section>
-
-        <section class="peart-card peart-finding-rail-card">
           <div class="peart-card-head"><h3>${this.t("findingCreate.libraryItemLabel")}</h3></div>
           <div class="peart-card-body">
             <label class="peart-field" for="finding-library-item">
@@ -1077,7 +1046,61 @@ export class PeartFindingCreate extends BaseElement {
             </div>
           </div>
         </section>
+
+        <!-- Task EDITOR-ADJUST-4: the asset PICKER moved to the drawer's own header (renderAssetHeader,
+             below) -- the asset is chosen once, for the whole drawer, not a field among the rest of
+             this rail. Only creating a NEW asset stays here, after Library rather than before it, since
+             it is the one asset-related thing that is still this card's own job. -->
+        <section class="peart-card peart-finding-rail-card">
+          <div class="peart-card-head"><h3>${this.t("findingCreate.newAssetButton")}</h3></div>
+          <div class="peart-card-body">
+            <label class="peart-field peart-new-asset-field" for="finding-new-asset-name">
+              <span>${this.t("findingCreate.newAssetButton")}</span>
+              <input
+                id="finding-new-asset-name" type="text"
+                placeholder=${this.t("findingCreate.newAssetNamePlaceholder")}
+                .value=${this._assetName}
+                ?readonly=${this._showAssetForm}
+                @input=${(/** @type {InputEvent} */ e) => { this._assetName = /** @type {HTMLInputElement} */ (e.target).value; }}
+                @keydown=${(/** @type {KeyboardEvent} */ e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  if (this._assetName.trim()) this._showAssetForm = true;
+                }}
+                @blur=${() => {
+                  if (this._assetName.trim()) this._showAssetForm = true;
+                }}
+              >
+            </label>
+            ${this._showAssetForm ? this._renderInlineAssetFields() : ""}
+          </div>
+        </section>
       </aside>
+    `;
+  }
+
+  /**
+   * The asset picker, for peart-finding-drawer's own header, beside "Novo achado" (task
+   * EDITOR-ADJUST-4): the asset this finding is being written against is decided once, for the
+   * whole drawer, the same way the finding's own title is -- not a field buried in the rail below.
+   * Still required, still selectable, exactly as it always was; only its own position changed. See
+   * finding-editor.js's own renderFooterActions for why this is public and how the host learns to
+   * re-render it.
+   */
+  renderAssetHeader() {
+    if (this._assets.length === 0) return "";
+    return html`
+      <label class="peart-finding-create-asset-header" for="finding-asset">
+        <span>${this.t("field.assetId")}</span>
+        <select
+          id="finding-asset" name="asset_id" form="finding-create-form" required
+          @change=${(/** @type {Event} */ e) => { this._assetId = /** @type {HTMLSelectElement} */ (e.target).value; }}
+        >
+          ${this._assets.map(
+            (a) => html`<option value=${a.id} ?selected=${a.id === this._assetId}>${a.name}</option>`,
+          )}
+        </select>
+      </label>
     `;
   }
 
@@ -1306,7 +1329,10 @@ export class PeartFindingCreate extends BaseElement {
         seed-technique-id=${this.techniqueId} seed-step-id=${this.methodologyStepId}
         .ensureFinding=${this._ensureFindingForLink}
       ></peart-finding-techniques>
-      <form class="peart-finding-form peart-finding-grid" @submit=${this._submitFinding} @keydown=${this._onCreateKeydown}>
+      <form
+        id="finding-create-form" class="peart-finding-form peart-finding-grid"
+        @submit=${this._submitFinding} @keydown=${this._onCreateKeydown}
+      >
         <div class="peart-finding-main peart-primary-fields-flex">
           <div class="peart-finding-field peart-field peart-finding-field-title">
             <div class="peart-finding-field-head">
@@ -1326,35 +1352,51 @@ export class PeartFindingCreate extends BaseElement {
           ${this._renderContentTextarea("recommendation", fields.recommendation)}
           ${this._renderContentTextarea("references_note", fields.references_note)}
           ${this._renderExtraFieldsContent()}
+          <!-- Extra-fields toggle stays in the body, the mockup's own spot for it (right after the
+               last field), not the footer: task EDITOR-ADJUST-4's own footer is Discard/Create only,
+               the same two the editor's own footer carries. -->
+          <div class="peart-field--wide peart-finding-create-extra-toggle-row">
+            ${this.formError(this._deleteError)}
+            ${this._renderExtraFieldsToggleButtons()}
+          </div>
         </div>
         ${this._renderCreateRail(fields)}
-        <!-- The same footer the editor has, by the same class (task EDITOR-ADJUST-3): it stays at the
-             bottom of the drawer while the form scrolls, so "Create finding" is never something to go
-             looking for at the end of a long one. -->
-        <div class="peart-field--wide peart-finding-actions peart-finding-create-actions">
-          ${this.formError(this._deleteError)}
-          ${this._renderExtraFieldsToggleButtons()}
-          <span class="peart-finding-actions-status"></span>
-          ${this._draftFindingId
-            ? html`
-                <button
-                  class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
-                  ?disabled=${this._deletingDraft}
-                  @click=${this._cancelAndDeleteDraft}
-                >
-                  ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
-                </button>
-              `
-            : ""}
-          <button
-            class="peart-button peart-button--primary" type="submit" title="Ctrl+Enter"
-            ?disabled=${this._creating}
-          >
-            ${this.t("findingCreate.createButton")}
-          </button>
-        </div>
         ${this._renderEvidenceAnnotator()}
       </form>
+    `;
+  }
+
+  /**
+   * The footer actions, for peart-finding-drawer's own real .peart-drawer-foot (task
+   * EDITOR-ADJUST-4): Discard draft, then Create finding, the same shape and the same footer class
+   * the editor's own renderFooterActions returns for. type="submit" still submits
+   * #finding-create-form even from outside it, through the form= attribute -- the button moved, the
+   * submit handler and its own native required-field validation did not.
+   *
+   * Discard's own handler is an arrow function, not a bare method reference: see
+   * finding-editor.js's own renderFooterActions for why a bare one would silently run with `this`
+   * bound to the drawer instead of this element once embedded there.
+   */
+  renderFooterActions() {
+    return html`
+      <span class="peart-finding-actions-status"></span>
+      ${this._draftFindingId
+        ? html`
+            <button
+              class="peart-button peart-button--secondary peart-finding-cancel-draft" type="button"
+              ?disabled=${this._deletingDraft}
+              @click=${() => this._cancelAndDeleteDraft()}
+            >
+              ${this._deletingDraft ? this.t("common.saving") : this.t("findingCreate.cancelButton")}
+            </button>
+          `
+        : ""}
+      <button
+        class="peart-button peart-button--primary" type="submit" form="finding-create-form" title="Ctrl+Enter"
+        ?disabled=${this._creating}
+      >
+        ${this.t("findingCreate.createButton")}
+      </button>
     `;
   }
 

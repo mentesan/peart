@@ -36,14 +36,24 @@ func TestFindingDeepLinkOpensDrawerOnTheRightFinding(t *testing.T) {
 	// The heading of the editor's own read-only view, not an input: a deep link opens the finding, it
 	// does not claim the edit lock, so the form appears only after Edit -- exactly as finding.html
 	// behaved before the drawer, which is the behaviour this task was not allowed to change.
+	//
+	// Read from .peart-finding-title-row, not the bare h2, since task EDITOR-ADJUST-4: the id used to
+	// be printed into the same h2 as the title ("id — title"); it is now its own chip
+	// (.peart-finding-id-chip) beside a title-only h2, the same split heading is used for
+	// editing (task EDITOR-ADJUST-4's own required proof, that both ids-in-one-place and the two
+	// modes sharing one heading language are correct). The row's own combined text still carries
+	// both, which is all this test is actually about.
 	var headingInDrawer string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
-		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-editor .peart-finding-header h2`,
-			chromedp.ByQuery),
-		chromedp.Text(`dialog.peart-drawer--finding[open] peart-finding-editor .peart-finding-header h2`,
-			&headingInDrawer, chromedp.ByQuery),
+		chromedp.WaitVisible(
+			`dialog.peart-drawer--finding[open] peart-finding-editor .peart-finding-title-row`, chromedp.ByQuery,
+		),
+		chromedp.Text(
+			`dialog.peart-drawer--finding[open] peart-finding-editor .peart-finding-title-row`,
+			&headingInDrawer, chromedp.ByQuery,
+		),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}

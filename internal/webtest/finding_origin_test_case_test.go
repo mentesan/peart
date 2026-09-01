@@ -87,7 +87,9 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 	var finalURL, titleAfterSubmit string
 	if err := chromedp.Run(ctx,
 		setInputValue(`input[name="title"]`, findingTitle),
-		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
+		// The Create button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+		// peart-finding-create, not a descendant of it.
+		chromedp.Click(`.peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector('input[name="title"]')?.value === ""`, nil),
 		chromedp.Value(`input[name="title"]`, &titleAfterSubmit, chromedp.ByQuery),
 		chromedp.Location(&finalURL),
