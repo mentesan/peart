@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,33 @@ const insecurePlaceholder = "CHANGE_ME"
 // SurfaceConfig is the one setting specific to each of the two HTTP surfaces PEART runs.
 type SurfaceConfig struct {
 	ListenAddr string `yaml:"listen_addr"`
+	// PublicURL is this surface's own externally reachable address (task PUBLIC-URL): scheme, host
+	// and port, e.g. "https://internal.example.com" -- never a path, and never with a trailing
+	// slash (Load normalizes one away). It exists so every absolute, user-facing link this surface
+	// ever hands out (today: an enrollment link) derives from a real, operator-confirmed address
+	// instead of a guess -- cmd/peart/user.go used to print a hardcoded placeholder host precisely
+	// because nothing here told it what the real one was. Optional, forward-compatible with a
+	// config file from before this field existed: Validate does not require it be set, only that it
+	// be well-formed when it is (validatePublicURL) -- the requirement that it actually be set is
+	// enforced only at the point a link needs building (EnrollURL), never globally at boot, so a
+	// deployment that has never wired this up keeps working exactly as before, just without a link
+	// this codebase would otherwise have to invent a host for.
+	PublicURL string `yaml:"public_url"`
+}
+
+// EnrollURL returns the absolute link a person redeems an enrollment or password-reset token at,
+// built from this surface's own PublicURL: unchanged, plus /enroll.html?token=<token> -- the one
+// page every surface embeds under that exact name (web/embed.go, web/portal/embed.go). ok is false
+// when PublicURL is empty, in which case enrollURL is empty too: task PUBLIC-URL's own policy is
+// that an unconfigured public_url refuses to build a link at all rather than guessing a host, so
+// every caller of this method decides for itself what "no URL" means for its own output --
+// cmd/peart/user.go falls back to printing the raw token with an instruction,
+// internal/httpapi/users.go's response simply omits the field.
+func (s SurfaceConfig) EnrollURL(token string) (enrollURL string, ok bool) {
+	if s.PublicURL == "" {
+		return "", false
+	}
+	return s.PublicURL + "/enroll.html?" + url.Values{"token": {token}}.Encode(), true
 }
 
 // SessionConfig is docs/security.md section 3.3's own "timeout de inatividade e timeout absoluto,
@@ -114,6 +142,12 @@ func Load(path string) (Config, error) {
 	if err := dec.Decode(&cfg); err != nil {
 		return Config{}, fmt.Errorf("config: parse %s: %w", path, err)
 	}
+	// Normalized here, once, so every later reader of PublicURL -- Validate, EnrollURL, a future
+	// caller -- sees the same value regardless of whether the operator wrote a trailing slash: the
+	// same TrimRight internal/report.NewClient already applies to render.base_url for an identical
+	// reason.
+	cfg.Internal.PublicURL = strings.TrimRight(cfg.Internal.PublicURL, "/")
+	cfg.Portal.PublicURL = strings.TrimRight(cfg.Portal.PublicURL, "/")
 	return cfg, nil
 }
 
@@ -161,6 +195,13 @@ func (cfg Config) validateCommon() error {
 	}
 
 	if err := cfg.validateMasterKeyLocation(); err != nil {
+		return err
+	}
+
+	if err := validatePublicURL("internal.public_url", cfg.Internal.PublicURL, cfg.TLS); err != nil {
+		return err
+	}
+	if err := validatePublicURL("portal.public_url", cfg.Portal.PublicURL, cfg.TLS); err != nil {
 		return err
 	}
 
@@ -225,6 +266,39 @@ func (cfg Config) validateMasterKeyLocation() error {
 				cfg.MasterKeyPath, root.name, root.path, key,
 			)
 		}
+	}
+	return nil
+}
+
+// validatePublicURL checks name's own value, when set, is well-formed enough to build a real,
+// user-facing link from: an absolute http or https URL naming a host, with no path, query or
+// fragment of its own -- every link this codebase builds from it appends its own path
+// (SurfaceConfig.EnrollURL's own /enroll.html?token=...), so a value that already carries one is
+// more likely a copy-paste mistake (an API path, a leftover query string) than a deliberate choice.
+// An empty value is always accepted here: whether public_url must be set at all is enforced only at
+// the point a link actually needs building, never globally at boot (SurfaceConfig's own doc
+// comment). requireHTTPS mirrors cfg.TLS: a deployment that terminates TLS in front of PEART handing
+// out an http:// link in every invitation would be wrong in exactly the way this field exists to
+// prevent, so it is refused at boot rather than only ever noticed by whoever clicks the link.
+func validatePublicURL(name, value string, requireHTTPS bool) error {
+	if value == "" {
+		return nil
+	}
+	u, err := url.Parse(value)
+	if err != nil {
+		return fmt.Errorf("config: %s %q: %w", name, value, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("config: %s %q: scheme must be http or https", name, value)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("config: %s %q: must include a host", name, value)
+	}
+	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("config: %s %q: must be a bare origin, no path, query or fragment", name, value)
+	}
+	if requireHTTPS && u.Scheme != "https" {
+		return fmt.Errorf("config: %s %q: must use https when tls is true", name, value)
 	}
 	return nil
 }

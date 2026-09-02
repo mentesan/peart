@@ -435,6 +435,123 @@ func TestValidatePortalStillRefusesInsecureHTTP(t *testing.T) {
 	}
 }
 
+// TestLoadNormalizesPublicURLTrailingSlash is SurfaceConfig.PublicURL's own required proof for task
+// PUBLIC-URL's "sem barra final (normalizar)": a trailing slash, however the operator happened to
+// write it, must not survive Load -- every later reader (Validate, EnrollURL) has to see one
+// canonical form, or "https://x.example.com" and "https://x.example.com/" would build two different-
+// looking links for what is really the same server.
+func TestLoadNormalizesPublicURLTrailingSlash(t *testing.T) {
+	yamlWithPublicURL := strings.Replace(
+		validYAML,
+		"internal:\n  listen_addr: \":8080\"\n",
+		"internal:\n  listen_addr: \":8080\"\n  public_url: \"https://internal.example.com/\"\n",
+		1,
+	)
+	cfg, err := Load(writeConfig(t, yamlWithPublicURL))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Internal.PublicURL != "https://internal.example.com" {
+		t.Errorf("Internal.PublicURL = %q, want the trailing slash stripped", cfg.Internal.PublicURL)
+	}
+}
+
+// TestValidatePublicURLWhenSet is validatePublicURL's own table-driven proof: empty is always fine
+// (task PUBLIC-URL's own "campo opcional"), a well-formed bare origin passes, and every one of the
+// malformed shapes the ticket names -- no scheme, wrong scheme, no host, a path, a query, a
+// fragment -- is refused at boot rather than only noticed once a link built from it 404s.
+func TestValidatePublicURLWhenSet(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		wantErr bool
+	}{
+		{"empty is optional", "", false},
+		{"well-formed https", "https://internal.example.com", false},
+		{"well-formed http", "http://internal.example.com", false},
+		{"well-formed with port", "https://internal.example.com:8443", false},
+		{"no scheme", "internal.example.com", true},
+		{"unsupported scheme", "ftp://internal.example.com", true},
+		{"no host", "https://", true},
+		{"has a path", "https://internal.example.com/enroll.html", true},
+		{"has a query", "https://internal.example.com?x=1", true},
+		{"has a fragment", "https://internal.example.com#x", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validatePublicURL("internal.public_url", tt.value, false)
+			if tt.wantErr && err == nil {
+				t.Errorf("validatePublicURL(%q) = nil, want an error", tt.value)
+			}
+			if !tt.wantErr && err != nil {
+				t.Errorf("validatePublicURL(%q) = %v, want nil", tt.value, err)
+			}
+		})
+	}
+}
+
+// TestValidatePublicURLRequiresHTTPSWhenTLSIsTrue is the coherence rule task PUBLIC-URL asks for: a
+// deployment that terminates TLS in front of PEART (tls: true) handing out an http:// enrollment
+// link in every invitation would be wrong, silently, until someone actually clicked one -- refused
+// at boot instead, the same "negação por padrão verificada na inicialização" every other check in
+// this file already follows.
+func TestValidatePublicURLRequiresHTTPSWhenTLSIsTrue(t *testing.T) {
+	if err := validatePublicURL("internal.public_url", "http://internal.example.com", true); err == nil {
+		t.Error("validatePublicURL(http, requireHTTPS=true) = nil, want an error")
+	}
+	if err := validatePublicURL("internal.public_url", "https://internal.example.com", true); err != nil {
+		t.Errorf("validatePublicURL(https, requireHTTPS=true) = %v, want nil", err)
+	}
+	if err := validatePublicURL("internal.public_url", "http://internal.example.com", false); err != nil {
+		t.Errorf("validatePublicURL(http, requireHTTPS=false) = %v, want nil: tls is not on", err)
+	}
+}
+
+// TestValidateChecksBothSurfacesPublicURL proves internal.public_url and portal.public_url are each
+// actually reached by Validate, not merely by the standalone validatePublicURL tests above: a
+// malformed value on either surface must refuse the whole config, the same as any other field
+// Validate already checks.
+func TestValidateChecksBothSurfacesPublicURL(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		mutate func(*Config)
+	}{
+		{"internal.public_url", func(c *Config) { c.Internal.PublicURL = "not-a-url" }},
+		{"portal.public_url", func(c *Config) { c.Portal.PublicURL = "not-a-url" }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(writeConfig(t, validYAML))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			tt.mutate(&cfg)
+			if err := cfg.Validate(); err == nil {
+				t.Fatalf("Validate: want an error for a malformed %s, got nil", tt.name)
+			}
+		})
+	}
+}
+
+// TestEnrollURL is SurfaceConfig.EnrollURL's own required proof: a real link built from PublicURL
+// when it is set, and an explicit "cannot build one" (ok=false, empty string) when it is not --
+// never a guessed host standing in for the missing value.
+func TestEnrollURL(t *testing.T) {
+	set := SurfaceConfig{PublicURL: "https://internal.example.com"}
+	gotURL, ok := set.EnrollURL("abc123")
+	if !ok {
+		t.Fatal("EnrollURL: ok = false, want true when PublicURL is set")
+	}
+	if want := "https://internal.example.com/enroll.html?token=abc123"; gotURL != want {
+		t.Errorf("EnrollURL = %q, want %q", gotURL, want)
+	}
+
+	unset := SurfaceConfig{}
+	gotURL, ok = unset.EnrollURL("abc123")
+	if ok || gotURL != "" {
+		t.Errorf("EnrollURL (unset PublicURL) = (%q, %v), want (\"\", false)", gotURL, ok)
+	}
+}
+
 // TestMaskedRedactsTheSecretAndNothingElse is this task's own required proof, docs/security.md
 // section 11: "o comando que imprime a configuração corrente mascara todo valor sensível. Teste
 // isso procurando na saída o valor de cada segredo configurado." Masked's own output is what

@@ -24,10 +24,19 @@ installation_root: /var/lib/peart/installation
 
 # Listen addresses for the two HTTP surfaces (CLAUDE.md's own "dois binários, três processos com
 # sidecar"). Each binary only ever reads its own section.
+#
+# public_url is this surface's own externally reachable address -- scheme, host and port, no path,
+# no trailing slash -- e.g. "https://internal.example.com" and "https://portal.example.com" below
+# are only examples; set each to whatever this surface's own real, resolvable domain actually is.
+# Every absolute, user-facing link this surface hands out (an enrollment link, today) derives from
+# it; left unset, PEART refuses to build one at all rather than guess a host -- the operator sees
+# the raw token instead, with the instruction to set this. tls: true above requires https here too.
 internal:
   listen_addr: ":8080"
+  # public_url: "https://internal.example.com"
 portal:
   listen_addr: ":8081"
+  # public_url: "https://portal.example.com"
 
 # tls: true means this deployment sits behind a reverse proxy that terminates TLS (or terminates
 # TLS itself in front of PEART; PEART's own HTTP server never does). It is what turns on the
