@@ -51,15 +51,16 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 		// No OpenFindingCreate() here on purpose, and that is half of what this test proves since
 		// task FINAL-3b: the create form is behind a button now, and arriving with ?asset= and
 		// ?test_case= has to open it on its own, or this link would land one step short of the
-		// context it carries.
-		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-create form`, chromedp.ByQuery),
+		// context it carries. Task FINDINGS-REDESIGN docks that form directly in findings.html's own
+		// detail pane rather than a modal drawer, so it is simply on the page, not scoped under a
+		// dialog[open] any more.
+		chromedp.WaitVisible(`peart-finding-create form`, chromedp.ByQuery),
 		// origin_test_case_id is an optional reference to a framework's own test case, and it left the
 		// primary block (task EDITOR-REDESIGN) precisely so it would stop being read as a statement
 		// about the technique links, which have their own section. Preselected here, it renders with
 		// the always-visible fields now (task EDITOR-ADJUST-6, filled-first): no "Campos extra" click
 		// needed to see it, unlike an origin test case nobody preselected.
-		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] select[name="origin_test_case_id"]`,
-			chromedp.ByQuery),
+		chromedp.WaitVisible(`select[name="origin_test_case_id"]`, chromedp.ByQuery),
 		// asset_id is a hidden input now (task EDITOR-ADJUST-6, the asset chip), not a <select>.
 		chromedp.Evaluate(`document.querySelector('input[name="asset_id"]').value`, &assetSelectValue),
 		chromedp.Evaluate(

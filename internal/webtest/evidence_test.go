@@ -516,10 +516,12 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 
 // TestEvidenceThumbnailShowsInlineOverBrowser is Fase 18's own required proof for "a imagem nos
 // achados não está aparecendo inline, é preciso clicar em anotar para vê-la": once an image is
-// already attached, its thumbnail must render as part of the item list itself -- on the finding's
-// own edit page, and in the findings table's read-only "Expand" preview -- with no click on
-// "Annotate" needed to see it. A fresh engagement, so the expand preview shows exactly the one
-// finding this test set up, not app.Demo's own five.
+// already attached, its thumbnail must render as part of the item view itself -- on the finding's
+// own edit page, and in findings.html's docked detail pane (task FINDINGS-REDESIGN's own
+// master-detail, replacing the table's own now-removed per-row "Expand" preview) -- with no click on
+// "Annotate" needed to see it, and no separate expand step: selecting the row is the only action.
+// A fresh engagement, so the detail pane shows exactly the one finding this test set up, not
+// app.Demo's own five.
 func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -568,8 +570,10 @@ func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
 
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
-		chromedp.WaitVisible(".peart-findings-toggle-expand", chromedp.ByQuery),
-		chromedp.Click(".peart-findings-toggle-expand", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
+		// Selecting the row is the only action: task FINDINGS-REDESIGN's docked detail pane shows the
+		// full finding, evidence included, with no separate expand step.
+		chromedp.Click(".peart-findings-row", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

@@ -66,7 +66,7 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 		// screen to wait out anymore), it just goes back to empty once _resetForm runs.
 		chromedp.Poll(`document.querySelector('input[name="title"]')?.value === ""`, nil),
 		chromedp.Value(`input[name="title"]`, &titleAfterSubmit, chromedp.ByQuery),
-		chromedp.Poll(elementContainsTextExpr("table.peart-table", findingTitle), nil),
+		chromedp.Poll(elementContainsTextExpr(".peart-findings-list-pane", findingTitle), nil),
 		chromedp.Location(&finalURL),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

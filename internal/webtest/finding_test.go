@@ -904,13 +904,17 @@ func TestFindingEditorShowsOneTitleWhileEditingOverBrowser(t *testing.T) {
 }
 
 // TestFindingCreateHasTheSameStickyFooterOverBrowser is task EDITOR-ADJUST-3's own footer point,
-// carried forward by task EDITOR-ADJUST-4: the editor's actions used to be sticky and the creation
-// form's were not, so "Create finding" scrolled away with the form. EDITOR-ADJUST-4 replaced that
-// sticky-inside-the-scrolling-body trick, on both screens, with a real .peart-drawer-foot -- a flex
-// sibling of .peart-drawer-body, outside its scrollport entirely -- which is a stronger version of
-// the same guarantee: nothing can scroll the button out of view because it is not part of what
-// scrolls. This proves that for the creation screen specifically (finding_drawer_test.go and
-// editor_adjust4_test.go already prove it for the editor's own two modes).
+// carried forward by task EDITOR-ADJUST-4 and then task FINDINGS-REDESIGN: the editor's actions
+// used to be sticky and the creation form's were not, so "Create finding" scrolled away with the
+// form. EDITOR-ADJUST-4 replaced that sticky-inside-the-scrolling-body trick with a real footer --
+// a flex sibling of the scrolling body, outside its scrollport entirely -- which is a stronger
+// version of the same guarantee: nothing can scroll the button out of view because it is not part
+// of what scrolls. That footer lived in the modal drawer's own .peart-drawer-foot until
+// FINDINGS-REDESIGN docked peart-finding-create directly in findings.html's own detail pane, whose
+// equivalent structure is .peart-findings-detail-body (scrolls) and .peart-findings-detail-actions
+// (does not). This proves that for the creation screen specifically (finding_drawer_test.go and
+// editor_adjust4_test.go already prove it for the editor's own two modes, still behind the drawer
+// on finding.html and Cockpit).
 func TestFindingCreateHasTheSameStickyFooterOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -930,20 +934,20 @@ func TestFindingCreateHasTheSameStickyFooterOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
-		chromedp.WaitVisible(".peart-drawer-foot button[type=\"submit\"]", chromedp.ByQuery),
-		chromedp.Evaluate(`!!document.querySelector(".peart-drawer-foot button[type='submit']")`, &submitInFoot),
+		chromedp.WaitVisible(".peart-findings-detail-actions button[type=\"submit\"]", chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector(".peart-findings-detail-actions button[type='submit']")`, &submitInFoot),
 		chromedp.Evaluate(
-			`!!document.querySelector("peart-finding-create .peart-drawer-body button[type='submit']")`,
+			`!!document.querySelector("peart-finding-create .peart-findings-detail-body button[type='submit']")`,
 			&submitInBody),
-		chromedp.Text(`.peart-drawer-foot button[type="submit"]`, &submitLabel, chromedp.ByQuery),
+		chromedp.Text(`.peart-findings-detail-actions button[type="submit"]`, &submitLabel, chromedp.ByQuery),
 		// Scroll the body all the way down, then read the footer's own position: a footer that were
 		// still inside the scrollport would scroll along and move off past the viewport bottom.
 		chromedp.Evaluate(`(() => {
-			const body = document.querySelector("dialog.peart-drawer--finding[open] .peart-drawer-body");
+			const body = document.querySelector(".peart-findings-detail-body");
 			body.scrollTop = body.scrollHeight;
 		})()`, nil),
 		chromedp.Evaluate(
-			`document.querySelector(".peart-drawer-foot").getBoundingClientRect().top`, &footerTop),
+			`document.querySelector(".peart-findings-detail-actions").getBoundingClientRect().top`, &footerTop),
 		chromedp.Evaluate(`window.innerHeight`, &viewportHeight),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -951,10 +955,11 @@ func TestFindingCreateHasTheSameStickyFooterOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 
 	if !submitInFoot {
-		t.Error("the creation form's submit button is not in .peart-drawer-foot")
+		t.Error("the creation form's submit button is not in .peart-findings-detail-actions")
 	}
 	if submitInBody {
-		t.Error("the creation form's submit button is still inside .peart-drawer-body, want it out of the scrollport")
+		t.Error("the creation form's submit button is still inside .peart-findings-detail-body, want it out of the" +
+			" scrollport")
 	}
 	if strings.TrimSpace(submitLabel) == "" {
 		t.Error("the creation footer carries no submit button")

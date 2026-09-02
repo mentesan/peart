@@ -43,7 +43,7 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 		// appeared" and "the draft finding this form will submit against really exists."
 		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
 		// peart-finding-create, not a descendant of it.
-		chromedp.WaitVisible(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste before any title): %v", err)
 	}
@@ -151,7 +151,7 @@ func TestCreateFindingFromHTMLClipboardPasteOverBrowser(t *testing.T) {
 		}),
 		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
 		// peart-finding-create, not a descendant of it.
-		chromedp.WaitVisible(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -176,20 +176,25 @@ func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
 
 	var rowCountBefore int
 	if err := chromedp.Run(ctx,
+		// Desktop width, not chromedp's own narrower default: task FINDINGS-REDESIGN's own responsive
+		// collapse (components.css) hides .peart-findings-list-pane below 900px while a pane is open
+		// (peart-findings-detail-open), and this test reads the list's own row count on both sides of
+		// the cancel below, which needs that pane visible throughout, not only the docked create form.
+		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
-		chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &rowCountBefore),
+		chromedp.WaitVisible(".peart-findings-list-pane", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &rowCountBefore),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
 		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
 		// peart-finding-create, not a descendant of it.
-		chromedp.WaitVisible(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
+		chromedp.Click(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
 		// The draft's own paste zone reappears once the delete completes and this element resets
 		// back to its pristine, no-draft state -- the same signal used to know the round trip
 		// finished, rather than a fixed sleep.
@@ -200,7 +205,7 @@ func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
 
 	var rowCountAfter int
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(`document.querySelectorAll("table.peart-table tbody tr").length`, &rowCountAfter),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &rowCountAfter),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read row count after cancel): %v", err)
 	}

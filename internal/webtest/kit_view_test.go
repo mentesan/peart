@@ -39,8 +39,11 @@ func TestKitViewShowsDraftAndPublishedFindingsWithEvidence(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(`peart-findings-list tbody tr:first-child .peart-findings-toggle-edit`, chromedp.ByQuery),
-		chromedp.Click(`peart-findings-list tbody tr:first-child .peart-findings-toggle-edit`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-findings-row`, chromedp.ByQuery),
+		// Selecting the row is enough (task FINDINGS-REDESIGN): the detail pane mounts
+		// peart-evidence-annotator alongside the editor regardless of edit/view mode, unlike the old
+		// table's own per-row toggle-edit sub-row.
+		chromedp.Click(`.peart-findings-row`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-findings-list peart-evidence-annotator`, chromedp.ByQuery),
 		chromedp.Evaluate(`(async () => {
 			const annotator = document.querySelector('peart-findings-list peart-evidence-annotator');

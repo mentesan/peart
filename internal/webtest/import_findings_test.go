@@ -173,8 +173,13 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	// result panel: navigate to findings.html and read it back through the real list.
 	var findingsPageText string
 	if err := chromedp.Run(ctx,
+		// Desktop width, not chromedp's own narrower default: task FINDINGS-REDESIGN's own responsive
+		// collapse (components.css) hides .peart-findings-list-pane below 900px once a finding
+		// auto-selects into the detail pane (peart-findings-detail-open), which the list-pane wait
+		// right below would otherwise hang on forever.
+		DesktopViewport(),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(`table.peart-table`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-findings-list-pane`, chromedp.ByQuery),
 		chromedp.Text(`body`, &findingsPageText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (verify findings list): %v", err)

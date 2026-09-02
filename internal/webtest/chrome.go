@@ -199,62 +199,72 @@ func WaitForLocationContaining(want string) chromedp.Action {
 	})
 }
 
-// OpenFindingEditor opens the drawer a finding is edited in, by clicking the Edit button on the row
-// whose text contains rowText. Since task FINAL-3b the editor is not a sub-row of the findings table
-// any more; it lives in a drawer both the list and the deep link mount, so a test that drives editing
-// has to open it the way a person does.
-//
-// The row is found by its own text and the button by its own label rather than by position, because
-// the action cell has grown a button more than once and a positional selector silently starts
-// clicking the wrong one when it does.
+// findingsRowExpr is the JS expression that finds the findings.html row (.peart-findings-row) whose
+// own text contains text -- undefined if none matches. OpenFindingEditor below is its first caller;
+// findings_test.go's own badge, publish and unsaved-changes-switch tests need the same lookup again.
+func findingsRowExpr(text string) string {
+	return fmt.Sprintf(`Array.from(document.querySelectorAll(".peart-findings-row"))
+		.find((r) => r.textContent.includes(%q))`, text)
+}
+
+// findingIDExpr reads the finding-id attribute off findings.html's own single reused editor
+// instance (findings-list.js's own doc comment: one <peart-finding-editor>, its finding-id swapped
+// on selection rather than a fresh element per open) -- the ground truth for "which finding the
+// detail pane currently shows," used by findings_test.go's own navigation and lock tests.
+const findingIDExpr = `document.querySelector("peart-finding-editor")?.getAttribute("finding-id")`
+
+// OpenFindingEditor selects the findings.html row whose own text contains rowText (task
+// FINDINGS-REDESIGN's master-detail list, .peart-findings-row, replacing the old
+// table.peart-table) and clicks "Editar" in the docked detail pane's own footer, entering edit
+// mode on it -- the in-page equivalent of what used to open the modal drawer this list no longer
+// mounts.
 func OpenFindingEditor(rowText string) chromedp.Action {
-	expr := fmt.Sprintf(`Array.from(
-		Array.from(document.querySelectorAll("table.peart-table tbody tr"))
-			.find((tr) => tr.textContent.includes(%q))
-			?.querySelectorAll("button") ?? []
-	).find((b) => b.textContent.trim() === "Edit")`, rowText)
+	expr := findingsRowExpr(rowText)
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
-			chromedp.WaitVisible("table.peart-table", chromedp.ByQuery),
+			chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
 			// Existence first, then the click: the row is looked up while the list may still be
 			// reloading, and calling .click() on the find()'s own undefined throws instead of waiting.
 			chromedp.Poll(`!!(`+expr+`)`, nil),
 			chromedp.Evaluate(expr+".click()", nil),
-			chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-editor`, chromedp.ByQuery),
+			chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
+			chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+			chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
 		)
 	})
 }
 
-// CloseFindingDrawer closes the finding drawer through its own close control and waits for the editor
-// to be gone, which is also when the list behind it has finished reloading.
+// CloseFindingDrawer collapses the findings.html detail pane through its own close control (task
+// FINDINGS-REDESIGN, .peart-findings-detail-close, replacing the modal drawer's own close button)
+// and waits for the docked editor to be gone, which is also when _closeDetail's own stopEditing()
+// (if anything was being edited) has resolved.
 func CloseFindingDrawer() chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
-			chromedp.Click(`dialog.peart-drawer--finding[open] .peart-drawer-close`, chromedp.ByQuery),
-			chromedp.WaitNotPresent(`dialog.peart-drawer--finding[open]`, chromedp.ByQuery),
+			chromedp.Click(`.peart-findings-detail-close`, chromedp.ByQuery),
+			chromedp.WaitNotPresent(`peart-finding-editor`, chromedp.ByQuery),
 		)
 	})
 }
 
-// OpenFindingCreate opens the drawer a finding is created in. Since task FINAL-3b findings.html does
-// not carry a permanent create form below the table any more: creating and editing are the same
-// activity in the same drawer, reached from the list's own "New finding" action.
+// OpenFindingCreate opens the docked pane a finding is created in (task FINDINGS-REDESIGN):
+// findings.html's own master-detail docks peart-finding-create directly in the detail column
+// instead of the modal drawer this used to open, reached the same way, from the list's own
+// "New finding" action.
 //
 // Idempotent, for the same reason OpenEngagementDrawer is: the coverage screen's own link into
-// findings.html?asset=&test_case= opens this drawer on arrival, and showModal() on an already-open
-// dialog throws.
+// findings.html?asset=&test_case= opens this pane on arrival.
 func OpenFindingCreate() chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
 			chromedp.WaitVisible(".peart-findings-new", chromedp.ByQuery),
 			chromedp.Evaluate(`(() => {
-				const drawer = document.querySelector("dialog.peart-drawer--finding");
-				if (!drawer || !drawer.open) document.querySelector(".peart-findings-new").click();
+				if (!document.querySelector("peart-finding-create")) document.querySelector(".peart-findings-new").click();
 				return true;
 			})()`, nil),
 			// The form itself, not merely the element: peart-finding-create loads assets, library
 			// items and test cases before it renders anything to fill in.
-			chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-create form`, chromedp.ByQuery),
+			chromedp.WaitVisible(`peart-finding-create form`, chromedp.ByQuery),
 		)
 	})
 }
@@ -300,24 +310,32 @@ func PickSeverity(scope, severity string) chromedp.Action {
 	})
 }
 
-// SubmitFinding clicks the finding drawer's real submit button, in its own real .peart-drawer-foot
-// (task EDITOR-ADJUST-4/5) -- not the first `button[type="submit"]` a naive selector finds, which is
-// exactly the recurring bug task HYGIENE-2 named: peart-library-item-dialog carries its own <form>
-// with its own "Create item" submit, rendered as a sibling of peart-finding-create/peart-finding-editor
-// (see finding-create.js's own render() comment for why HTML forbids the two forms nesting), and it
-// comes first in document order whenever a naive `peart-finding-create form button[type="submit"]` (or
-// worse, a bare `form button[type="submit"]`) goes looking. finding_create_test.go hit it first;
-// cockpit_test.go hit it again, a deterministic failure against clean main, not load-dependent flake --
-// the third time the same shape of selector caused the same wrong click. .peart-drawer-foot is the fix
-// that generalizes: finding-drawer.js renders exactly one, for whichever panel (create or editor) is
-// currently mounted, so there is never a second one on the page to disambiguate from.
+// SubmitFinding clicks the finding create form's real submit button -- not the first
+// `button[type="submit"]` a naive selector finds, which is exactly the recurring bug task HYGIENE-2
+// named: peart-library-item-dialog carries its own <form> with its own "Create item" submit, mounted
+// by peart-finding-create as a sibling of its own main form, and comes first in document order
+// whenever a naive `peart-finding-create form button[type="submit"]` (or worse, a bare `form
+// button[type="submit"]`) goes looking. finding_create_test.go hit it first; cockpit_test.go hit it
+// again, a deterministic failure against clean main, not load-dependent flake -- the third time the
+// same shape of selector caused the same wrong click.
 //
-// Use this everywhere a test submits the finding drawer's own form. A test that means to click the
-// library dialog's "Create item" on purpose keeps its own explicit
+// The real submit lives in one of two different footers depending which of peart-finding-create's
+// two hosts a test is driving: finding-drawer.js's own real .peart-drawer-foot for the Cockpit
+// (unchanged, task FINDINGS-REDESIGN never touches it) and findings.html's own
+// .peart-findings-detail-actions for the master-detail pane that redesign replaced the old drawer
+// with. Only one is ever on the page at a time -- cockpit.html and findings.html are different pages,
+// and findings-list.js never mounts finding-drawer.js any more -- so matching both in one selector is
+// unambiguous in practice, not a real "which one" guess.
+//
+// finding-editor.js's own footer actions (Salvar, Concluir edição, ...) are all type="button", never
+// type="submit", in either host -- this selector only ever matches while a create form is docked.
+//
+// Use this everywhere a test submits the finding drawer's or the finding create pane's own form. A
+// test that means to click the library dialog's "Create item" on purpose keeps its own explicit
 // ".peart-library-item-dialog form button[type=\"submit\"]" selector -- this helper only ever means the
 // finding's own submit, never a stand-in for "whichever submit button happens to be around".
 func SubmitFinding() chromedp.Action {
-	const selector = `.peart-drawer-foot button[type="submit"]`
+	const selector = `.peart-drawer-foot button[type="submit"], .peart-findings-detail-actions button[type="submit"]`
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
 			chromedp.WaitVisible(selector, chromedp.ByQuery),
