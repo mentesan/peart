@@ -46,8 +46,16 @@
      genuine prose/citation link (cockpit.js's own external technique references, its first real
      consumer): this token used to sit on the bare .app-content a:visited, which painted every
      navigational and row-action <a> in .app-content purple the moment it had ever been visited --
-     breadcrumbs, "Abrir cockpit," Painel row actions, none of which are prose. */
-  --color-link-visited: #7c3aed;
+     breadcrumbs, "Abrir cockpit," Painel row actions, none of which are prose.
+     Task VISITED-LINK-TEAL replaced the (correctly AA-passing, but off-palette) violet #7c3aed/
+     #c4b5fd with a muted teal in the same family as --color-brand-text, distinguished from it by
+     lightness and desaturation rather than hue -- "apagado," not a different accent color. The light
+     value is darkened one step past the ticket's own #3f7d84 starting point: that value cleared AA
+     against --color-surface (4.69:1) but not against --color-bg (4.33:1, below the 4.5:1 floor), so
+     web/contrast_test.go's own TestVisitedContentLinkMeetsAAInBothThemes -- which checks every
+     surface a content link can actually render on, not only the most favorable one -- is what caught
+     it and what any future change to this token must keep clearing. */
+  --color-link-visited: #3a757b;
 
   /* DESIGN-TOKENS-ALIGN brought these two in line with mockups/peart-finding-editor.html and the
      rest of the mockup family (--bg/--surface there): the ground is a shade off white and the card
@@ -289,7 +297,7 @@
     --color-text-on-severity-surface: #0f172a;
     --color-chrome: #1e293b;
     --color-brand-text: #79d3db;
-    --color-link-visited: #c4b5fd;
+    --color-link-visited: #8fbfc5;
 
     --color-focus-ring: #3fb9c4;
 
@@ -367,7 +375,7 @@
     --color-text-on-severity-surface: #0f172a;
   --color-chrome: #1e293b;
   --color-brand-text: #79d3db;
-  --color-link-visited: #c4b5fd;
+  --color-link-visited: #8fbfc5;
 
   --color-focus-ring: #3fb9c4;
 
