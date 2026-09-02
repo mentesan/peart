@@ -34,7 +34,17 @@ func TestReportRoutesReachableThroughApp(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/index.html"),
-		chromedp.WaitVisible("peart-nav", chromedp.ByQuery),
+		// task BROWSER-SUITE-GREEN: waiting on peart-nav itself, not one of its own children, can
+		// never succeed -- web/shell.css's own ".app-sidebar peart-nav { display: contents; }" (with
+		// its own comment explaining why: without it, peart-nav would take a grid cell of its own in
+		// the frame's column) means the element structurally never has a box of its own, so its
+		// offsetHeight is 0 forever, by specification, no matter how long it renders content for.
+		// Confirmed by dumping it mid-run: peart-nav existed, fully rendered, sidebar itself visible
+		// -- WaitVisible could never have passed. Every other test in this package already waits on
+		// a real descendant instead (a nav link); this one is what a wordmark span, present
+		// regardless of role, gives without tying the wait to which links the signed-in account
+		// happens to see.
+		chromedp.WaitVisible(".app-sidebar-wordmark", chromedp.ByQuery),
 		chromedp.Evaluate(fmt.Sprintf(`(async () => {
 			const api = await import("/js/api.js");
 			return api.generateReport(%q, { profile_id: "builtin-executivo", format: "pdf" });
