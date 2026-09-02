@@ -91,10 +91,20 @@ func TestKitViewShowsDraftAndPublishedFindingsWithEvidence(t *testing.T) {
 	}
 
 	// The format picker on reports.html must no longer offer "kit" as a generation option.
+	//
+	// task BROWSER-SUITE-GREEN: #report-format has lived inside the "Gerar relatório" side drawer
+	// since task REDESIGN-REPORTS, closed by default -- WaitVisible on it directly, with nothing
+	// ever opening the drawer, waited out this test's own full BrowserTestTimeout every time,
+	// deterministically, not a load-dependent flake. This test predates REDESIGN-REPORTS and was
+	// never updated when that task landed; TestReportGenerateFlowFromSubmitToReady
+	// (reports_test.go) is what already opens the identical drawer correctly, and is the sequence
+	// mirrored here.
 	var formatOptions string
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(`#report-format`, chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-page-head .peart-button--primary", chromedp.ByQuery),
+		chromedp.Click(".peart-page-head .peart-button--primary", chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-drawer[open] #report-format`, chromedp.ByQuery),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll('#report-format option')).map((o) => o.value).join(',')`, &formatOptions),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reports.html): %v", err)

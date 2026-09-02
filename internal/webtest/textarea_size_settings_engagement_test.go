@@ -84,9 +84,16 @@ func TestTextareaSizeEngagementNarrativeDoesNotShareAcrossEngagementsOverBrowser
 		chromedp.WaitReady("body"),
 		chromedp.Evaluate(`localStorage.setItem("peart:textarea-size:engagement:`+engagementA+`:scope_text", "233")`, nil),
 
+		// task BROWSER-SUITE-GREEN: scope_text's own edit form has lived inside engagement.html's
+		// "edit" drawer since the drawer redesign (task 12.x), lazily mounting peart-engagement-detail
+		// only once opened -- a bare button.peart-button--primary before OpenEngagementEdit() waited
+		// on an element that did not exist yet at all, deterministically, not a load-dependent flake.
+		// This test predates that redesign and was never updated; OpenEngagementEdit() is the
+		// established way every other test in this package already opens the identical drawer.
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagementA),
-		chromedp.WaitVisible(`button.peart-button--primary`, chromedp.ByQuery),
-		chromedp.Click(`button.peart-button--primary`, chromedp.ByQuery),
+		OpenEngagementEdit(),
+		chromedp.WaitVisible(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
+		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="scope_text"]`, chromedp.ByQuery),
 		// Lit's own updated() lifecycle hook -- what actually applies the remembered height through
 		// the CSSOM -- runs a microtask after the element itself is already visible to WaitVisible
@@ -97,8 +104,9 @@ func TestTextareaSizeEngagementNarrativeDoesNotShareAcrossEngagementsOverBrowser
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="scope_text"]')).height`, &heightA),
 
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagementB.ID),
-		chromedp.WaitVisible(`button.peart-button--primary`, chromedp.ByQuery),
-		chromedp.Click(`button.peart-button--primary`, chromedp.ByQuery),
+		OpenEngagementEdit(),
+		chromedp.WaitVisible(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
+		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="scope_text"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="scope_text"]')).height`, &heightB),
 	); err != nil {
