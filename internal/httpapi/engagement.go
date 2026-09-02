@@ -172,6 +172,22 @@ func newClientResponse(c store.Client) clientResponse {
 	}
 }
 
+// clientListItemResponse is api/openapi.yaml's ClientListItem, GET /clients' own item shape: a
+// Client plus its engagement count computed for the page only (task CLIENTS-REDESIGN). GET
+// /clients/{clientId}, POST and PATCH all keep using the plain clientResponse -- the count exists
+// nowhere else, matching store.ClientListItem's own separation from store.Client.
+type clientListItemResponse struct {
+	clientResponse
+	EngagementCount int `json:"engagement_count"`
+}
+
+func newClientListItemResponse(item store.ClientListItem) clientListItemResponse {
+	return clientListItemResponse{
+		clientResponse:  newClientResponse(item.Client),
+		EngagementCount: item.EngagementCount,
+	}
+}
+
 // clientBody is api/openapi.yaml's ClientInput, decoded for create. Every field is required to
 // arrive in a POST body regardless of zero value, per ClientInput's own required list.
 type clientBody struct {
@@ -244,12 +260,12 @@ func listClientsHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		page := NewPage(clients, limit, func(c store.Client) string { return c.ID })
-		items := make([]clientResponse, len(page.Items))
+		page := NewPage(clients, limit, func(c store.ClientListItem) string { return c.ID })
+		items := make([]clientListItemResponse, len(page.Items))
 		for i, c := range page.Items {
-			items[i] = newClientResponse(c)
+			items[i] = newClientListItemResponse(c)
 		}
-		writeJSON(w, http.StatusOK, Page[clientResponse]{Items: items, NextCursor: page.NextCursor})
+		writeJSON(w, http.StatusOK, Page[clientListItemResponse]{Items: items, NextCursor: page.NextCursor})
 	}
 }
 

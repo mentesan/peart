@@ -208,8 +208,8 @@ func TestClientCRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListClients: %v", err)
 	}
-	if len(list) != 1 || list[0] != c {
-		t.Errorf("ListClients = %+v, want [%+v]", list, c)
+	if len(list) != 1 || list[0].Client != c || list[0].EngagementCount != 0 {
+		t.Errorf("ListClients = %+v, want [{%+v 0}]", list, c)
 	}
 
 	updated, err := s.UpdateClient(ctx, c.ID, ClientInput{
@@ -263,6 +263,67 @@ func TestDeleteClientSucceedsWithoutEngagements(t *testing.T) {
 	}
 	if _, err := s.GetClient(ctx, c.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("GetClient after delete = %v, want ErrNotFound", err)
+	}
+}
+
+// TestListClientsEngagementCounters is task CLIENTS-REDESIGN's own required proof: a client with
+// several engagements gets the right count, a client with none gets zero, neither client's count
+// leaks into the other's, and keyset pagination (after/limit) still walks the full result -- all
+// from the one aggregated query engagementCountsByClient runs for the whole page, never one query
+// per client, the same shape findingTalliesByEngagement already established for ListEngagements.
+func TestListClientsEngagementCounters(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	withEngagements := mustCreateClient(t, s)
+	mustCreateEngagement(t, s, withEngagements.ID)
+	mustCreateEngagement(t, s, withEngagements.ID)
+	mustCreateEngagement(t, s, withEngagements.ID)
+	empty := mustCreateClient(t, s)
+
+	items, err := s.ListClients(ctx, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListClients: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("ListClients = %d items, want 2", len(items))
+	}
+
+	var withCounters, emptyCounters ClientListItem
+	for _, item := range items {
+		switch item.ID {
+		case withEngagements.ID:
+			withCounters = item
+		case empty.ID:
+			emptyCounters = item
+		default:
+			t.Fatalf("unexpected client id %s in result", item.ID)
+		}
+	}
+
+	if withCounters.EngagementCount != 3 {
+		t.Errorf("withEngagements.EngagementCount = %d, want 3", withCounters.EngagementCount)
+	}
+	if emptyCounters.EngagementCount != 0 {
+		t.Errorf("empty.EngagementCount = %d, want 0", emptyCounters.EngagementCount)
+	}
+
+	// Pagination walks by id, one row per page, unaffected by the counter aggregation: each page
+	// must still hand back exactly the client it asked for, in creation order.
+	page1, err := s.ListClients(ctx, "", "", 1)
+	if err != nil {
+		t.Fatalf("ListClients (page 1): %v", err)
+	}
+	if len(page1) != 1 || page1[0].ID != withEngagements.ID || page1[0].EngagementCount != 3 {
+		t.Fatalf("ListClients (page 1) = %+v, want [{id: %s, count: 3}]", page1, withEngagements.ID)
+	}
+
+	page2, err := s.ListClients(ctx, "", page1[0].ID, 1)
+	if err != nil {
+		t.Fatalf("ListClients (page 2): %v", err)
+	}
+	if len(page2) != 1 || page2[0].ID != empty.ID || page2[0].EngagementCount != 0 {
+		t.Fatalf("ListClients (page 2) = %+v, want [{id: %s, count: 0}]", page2, empty.ID)
 	}
 }
 

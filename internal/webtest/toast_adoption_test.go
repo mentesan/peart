@@ -98,17 +98,20 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 	// apply to their own redirects, and TestNavCreateClientAndEngagementOverBrowser (nav_test.go)
 	// already never checked for a toast here either.
 	//
-	// peart-client-list's own create form (client-list.js) is what this phase uses instead: it
-	// raises the identical common.createdToast and, unlike engagement creation, reloads its own list
-	// in place rather than navigating away, so the toast is actually observable -- a real
-	// representative of "form create," not a stand-in chosen just to make the test pass.
+	// peart-client-list's own create drawer (client-list.js, task CLIENTS-REDESIGN's own replacement
+	// for the original always-open inline form) is what this phase uses instead: it raises the
+	// identical common.createdToast and, unlike engagement creation, reloads its own list in place
+	// rather than navigating away, so the toast is actually observable -- a real representative of
+	// "form create," not a stand-in chosen just to make the test pass.
 	var createToastText string
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
+		chromedp.WaitVisible(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
+		chromedp.Click(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="display_name"]`, "TOAST-2 proof client"),
 		setInputValue(`input[name="legal_name"]`, "TOAST-2 proof client Ltda."),
-		chromedp.Click(`peart-client-list button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &createToastText, chromedp.ByQuery),
 	); err != nil {

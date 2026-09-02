@@ -83,10 +83,14 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 		// DOM-side wait polls in, and this repository has been bitten by that twice (see
 		// WaitForLocationContaining's own doc comment). Wait for the new page, then for its content.
 		WaitForLocationContaining("/clients.html"),
+		// Task CLIENTS-REDESIGN: creating a client now opens a drawer (the toolbar's own "+ Novo
+		// cliente" button) rather than an always-open inline form.
+		chromedp.WaitVisible(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
+		chromedp.Click(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="display_name"]`, clientDisplayName),
 		setInputValue(`input[name="legal_name"]`, "Nova Cliente Ltda ME"),
-		chromedp.Click(`peart-client-list button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
 		// newLoginTestServer already seeds one client ("Acme"), so a table is already on screen
 		// before this click: waiting on the second row, not the table itself, is what actually
 		// waits for POST /clients and the reload it triggers to have finished.

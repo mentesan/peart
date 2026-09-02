@@ -3854,6 +3854,10 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
  * findings and coverage keep the table they were designed against until their own ticket moves them.
  * A card around the table, a recessed header row in small uppercase, and a hover that follows the
  * pointer down the roster -- the same shape the mockup draws, expressed in this codebase's tokens.
+ * Task CLIENTS-REDESIGN is that "own ticket" for the client roster: .peart-table--card and the row
+ * actions below are unchanged from the Users screen; only the toolbar itself grows a count and a
+ * search box, which the Users screen still does not have, so those three classes stay additive
+ * rather than folded into .peart-list-toolbar's own base rule.
  */
 .peart-list-toolbar {
   display: flex;
@@ -3861,6 +3865,131 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   justify-content: flex-end;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
+}
+
+.peart-list-toolbar-count {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+/* Eats every pixel .peart-list-toolbar's own flex-end justification would otherwise have left for
+   the count on the far side of the row -- the mockup's own <span class="grow"> spacer, expressed as
+   a class instead of an inline style CLAUDE.md's CSP invariant already forbids. */
+.peart-list-toolbar-grow {
+  flex: 1 1 auto;
+}
+
+.peart-list-toolbar-search {
+  min-width: 14rem;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+}
+
+.peart-list-toolbar-search:focus {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: 1px;
+  border-color: var(--color-brand);
+}
+
+/* The client roster's own "Cliente" cell: logo or initials (borrowing .peart-avatar-thumb/
+   .peart-avatar-initials whole from the Users roster) beside display name over legal name, the
+   same "who" shape the mockup draws for a client row. */
+.peart-client-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.peart-client-cell-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.peart-client-cell-name {
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.peart-client-cell-legal {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.peart-table--card td.peart-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.peart-table--card td.peart-when {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+/* The drawer's own "Contatos" section head (task CLIENTS-REDESIGN): a top border separates it from
+   the client fields above, the same way the mockup sets contacts apart without a second heading
+   level competing with "Novo cliente"/"Editar cliente" at the top of the drawer. */
+.peart-drawer-section-head {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+  padding-top: var(--space-3);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--color-border);
+}
+
+.peart-contact-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  margin-top: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-sunk);
+}
+
+.peart-contact-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+}
+
+.peart-contact-fields input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+}
+
+.peart-contact-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+  flex: none;
 }
 
 .peart-table--card {

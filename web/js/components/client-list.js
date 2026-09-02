@@ -9,47 +9,71 @@ import "./list-state.js";
  * GET /clients already exist, tested, in internal/httpapi/engagement.go, but nothing anywhere
  * called either from the interface -- the only ways to seed a client before this were `make seed`
  * or a direct API call. Reads are Authenticated() (either role); creating one is AdminOnly(), so
- * this element fetches the session itself to decide whether to render the create form at all,
- * the same "each protected element gates itself independently" pattern PeartHeaderIdentity's own
- * doc comment already establishes -- not a role read shared through some other component's event,
- * which would only race against this element's own connectedCallback timing.
+ * this element fetches the session itself to decide whether to render the toolbar's own "+ Novo
+ * cliente" button at all, the same "each protected element gates itself independently" pattern
+ * PeartHeaderIdentity's own doc comment already establishes -- not a role read shared through some
+ * other component's event, which would only race against this element's own connectedCallback
+ * timing.
  *
- * Task 14.2 adds editing: `PATCH /clients/{id}` already existed, tested, since the same task that
- * built creation, with nothing in the interface ever calling it. Editing replaces a row's own cells
- * with an inline form (`_editingId`), the same "one row edits itself in place" shape
- * `engagement-panel.js` already uses for its own frameworks checklist, rather than a second,
- * separate edit screen for three fields.
+ * Task CLIENTS-REDESIGN replaces the old always-open inline create form and in-place row edit with
+ * the toolbar + drawer + table shape PeartUserList's own REDESIGN-USERS task already established:
+ * a search+count toolbar, a native <dialog class="peart-drawer"> for both create and edit (title
+ * and submit handler switch on whether _editingId is set), and button-based row actions (Editar,
+ * Logo, Excluir) instead of a raw clickable link. GET /clients now returns engagement_count per
+ * row (store.ClientListItem, mirroring store.EngagementListItem's own finding_count), shown in its
+ * own column -- no new endpoint.
  *
- * Task 14.6 removes this element's own `<h2>` heading: `web/clients.html` now shows the same text
- * condensed into the page's own header, alongside "PEART", rather than repeating it on its own line
- * inside `<main>` before any real content appears.
- *
- * Task TOAST-2 adds per-row logo upload/removal (PUT/DELETE /clients/{id}/logo, api.uploadClientLogo/
- * deleteClientLogo -- store and route already existed, tested, with no interface path before this
- * task) inside the same edit row _startEdit already opens, the same "one row edits itself in place"
- * shape this element's own doc comment already describes for its three text fields. Create keeps its
- * own inline formError on failure and adds a success toast; delete and the logo controls (none of
- * them a <form> submit) move both directions -- success, previously silent for delete and entirely
- * absent for logo, and failure, previously this._rowActionError -- to the toast instead. Edit
- * (_submitEdit) is unchanged: this task's own instructions name create, delete and logo, not edit.
+ * The drawer also grows a Contacts section, task CLIENTS-REDESIGN's own second half: the backend
+ * (GET/PUT /clients/{id}/contacts, both existing, tested, since task 5.12) had no interface path
+ * before this. PUT replaces the whole list every time, so the drawer follows that shape rather than
+ * fighting it: edit mode loads the current list with GET when it opens, every add/remove/field edit
+ * only touches this element's own in-memory _contacts, and PUT writes the whole array back on save.
+ * Create mode has no client id to PUT against until the POST returns one, so it defers the write:
+ * POST the client, then PUT contacts to the new id only when _contacts is non-empty -- an engagement
+ * -less client created without a contact never sends the empty-array PUT nobody asked for. Every
+ * contact write stays AdminOnly on the server, unchanged; this element does not attempt to guess
+ * that role client-side beyond the same _isAdmin gate that already hides the rest of the admin UI.
  */
+
+/**
+ * initials is this table's own stand-in for a client with no uploaded logo: at most two letters,
+ * from the first and last word of the display name -- the same shape PeartUserList's own initials()
+ * already establishes for an account with no avatar. Not shared between the two: this codebase has
+ * no place for a two-line function to live that both a user list and a client list would import
+ * from, short of inventing a generic "helpers" package CLAUDE.md already forbids.
+ * @param {string} name
+ * @returns {string}
+ */
+function initials(name) {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "";
+  const letters = words.length === 1 ? [words[0][0]] : [words[0][0], words[words.length - 1][0]];
+  return letters.join("").toUpperCase();
+}
+
+/**
+ * emptyContact is the shape "+ Adicionar contato" appends to _contacts: every field a
+ * ClientContactInput accepts, blank, ready to be edited in place before the drawer is ever saved.
+ * @returns {import("../api.js").ClientContact}
+ */
+function emptyContact() {
+  return { name: "", role: "", email: null, phone: null, is_authorizer: false };
+}
+
 export class PeartClientList extends BaseElement {
   static properties = {
     _status: { state: true },
     _items: { state: true },
     _isAdmin: { state: true },
+    _query: { state: true },
+    _editingId: { state: true },
     _displayName: { state: true },
     _legalName: { state: true },
     _notes: { state: true },
-    _creating: { state: true },
-    _createError: { state: true },
-    _editingId: { state: true },
-    _editDisplayName: { state: true },
-    _editLegalName: { state: true },
-    _editNotes: { state: true },
-    _editIsActive: { state: true },
-    _editSaving: { state: true },
-    _editError: { state: true },
+    _isActive: { state: true },
+    _contacts: { state: true },
+    _saving: { state: true },
+    _formError: { state: true },
     _logoBust: { state: true },
   };
 
@@ -59,21 +83,22 @@ export class PeartClientList extends BaseElement {
     /** @type {Array<import("../api.js").Client>} */
     this._items = [];
     this._isAdmin = false;
+    this._query = "";
+    // "" means the drawer is either closed or in create mode; a client id means it is editing that
+    // client -- the same single-flag switch PeartUserList's own _kind uses to pick a form branch,
+    // here picking a submit handler and a PUT-vs-skip contacts decision instead.
+    this._editingId = "";
     this._displayName = "";
     this._legalName = "";
     this._notes = "";
-    this._creating = false;
-    this._createError = "";
-    this._editingId = "";
-    this._editDisplayName = "";
-    this._editLegalName = "";
-    this._editNotes = "";
-    this._editIsActive = true;
-    this._editSaving = false;
-    this._editError = "";
-    // Bumped after every successful logo upload or removal, the same cache-busting query parameter
-    // convention profile.js's own _avatarBust already uses: clientLogoURL(clientId) never changes
-    // for a given client, so the browser would otherwise keep painting a cached copy of the old file.
+    this._isActive = true;
+    /** @type {Array<import("../api.js").ClientContact>} */
+    this._contacts = [];
+    this._saving = false;
+    this._formError = "";
+    // Bumped after every successful logo upload, the same cache-busting query parameter convention
+    // PeartUserList's own _avatarBust already uses: clientLogoURL(clientId) never changes for a
+    // given client, so the browser would otherwise keep painting a cached copy of the old file.
     this._logoBust = 0;
   }
 
@@ -84,7 +109,8 @@ export class PeartClientList extends BaseElement {
       this._isAdmin = session.role === "admin";
     } catch {
       // No session at all: PeartHeaderIdentity's own guard is what redirects to /login.html: this
-      // element just leaves the create form hidden, the same as a pentester session would.
+      // element just leaves the "+ Novo cliente" button and every row action hidden, the same as a
+      // pentester session would (pentester reads are allowed; management is not).
     }
     this._load();
   }
@@ -92,65 +118,120 @@ export class PeartClientList extends BaseElement {
   async _load() {
     this._status = "loading";
     try {
-      this._items = await api.collectAllPages(api.listClients());
+      this._items = await api.collectAllPages(api.listClients(this._query ? { q: this._query } : undefined));
       this._status = this._items.length === 0 ? "empty" : "ready";
     } catch {
       this._status = "error";
     }
   }
 
-  /** @param {SubmitEvent} event */
-  async _submitCreate(event) {
-    event.preventDefault();
-    this._createError = "";
-    this._creating = true;
-    try {
-      await api.createClient({
-        display_name: this._displayName, legal_name: this._legalName, notes: this._notes || undefined,
-      });
-      this._displayName = "";
-      this._legalName = "";
-      this._notes = "";
-      await this._load();
-      this.notify(this.t("common.createdToast"));
-    } catch (err) {
-      this._createError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
-    } finally {
-      this._creating = false;
-    }
+  /** @param {Event} event */
+  _onSearchInput(event) {
+    this._query = /** @type {HTMLInputElement} */ (event.target).value;
+    this._load();
   }
 
-  /** @param {import("../api.js").Client} c */
-  _startEdit(c) {
-    this._editingId = c.id;
-    this._editDisplayName = c.display_name;
-    this._editLegalName = c.legal_name;
-    this._editNotes = c.notes ?? "";
-    this._editIsActive = c.is_active;
-    this._editError = "";
+  /** @returns {HTMLDialogElement | null} */
+  _drawer() {
+    return /** @type {HTMLDialogElement | null} */ (this.querySelector("dialog.peart-drawer"));
   }
 
-  _cancelEdit() {
+  /** Resets the form to a blank client and opens the drawer in create mode. A stale error or a
+   * contact list left over from a previous open belongs to that attempt, not this one. */
+  _openCreateDrawer() {
     this._editingId = "";
+    this._displayName = "";
+    this._legalName = "";
+    this._notes = "";
+    this._isActive = true;
+    this._contacts = [];
+    this._formError = "";
+    this._drawer()?.showModal();
   }
 
-  /** @param {SubmitEvent} event @param {string} clientId */
-  async _submitEdit(event, clientId) {
-    event.preventDefault();
-    this._editError = "";
-    this._editSaving = true;
+  /** Opens the drawer in edit mode for c, loading its current contact list with GET before the
+   * drawer appears -- the load this element's own save flow later overwrites wholesale with PUT,
+   * so it has to start from what the server actually has, not an empty list.
+   * @param {import("../api.js").Client} c */
+  async _openEditDrawer(c) {
+    this._editingId = c.id;
+    this._displayName = c.display_name;
+    this._legalName = c.legal_name;
+    this._notes = c.notes ?? "";
+    this._isActive = c.is_active;
+    this._formError = "";
     try {
-      await api.updateClient(clientId, {
-        display_name: this._editDisplayName, legal_name: this._editLegalName,
-        notes: this._editNotes || undefined, is_active: this._editIsActive,
-      });
-      this._editingId = "";
-      await this._load();
+      this._contacts = await api.listClientContacts(c.id);
     } catch (err) {
-      this._editError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
-    } finally {
-      this._editSaving = false;
+      this._contacts = [];
+      this._formError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     }
+    this._drawer()?.showModal();
+  }
+
+  _closeDrawer() {
+    this._drawer()?.close();
+  }
+
+  _addContact() {
+    this._contacts = [...this._contacts, emptyContact()];
+  }
+
+  /** @param {number} index */
+  _removeContact(index) {
+    this._contacts = this._contacts.filter((_, i) => i !== index);
+  }
+
+  /**
+   * @param {number} index
+   * @param {Partial<import("../api.js").ClientContact>} patch
+   */
+  _patchContact(index, patch) {
+    this._contacts = this._contacts.map((c, i) => (i === index ? { ...c, ...patch } : c));
+  }
+
+  /** @param {SubmitEvent} event */
+  async _submitForm(event) {
+    event.preventDefault();
+    this._formError = "";
+    this._saving = true;
+    try {
+      if (this._editingId) {
+        await this._saveEdit(this._editingId);
+        this.notify(this.t("common.savedToast"));
+      } else {
+        await this._saveCreate();
+        this.notify(this.t("common.createdToast"));
+      }
+      await this._load();
+      this._closeDrawer();
+    } catch (err) {
+      this._formError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._saving = false;
+    }
+  }
+
+  async _saveCreate() {
+    const created = await api.createClient({
+      display_name: this._displayName, legal_name: this._legalName,
+      notes: this._notes || undefined, is_active: this._isActive,
+    });
+    if (this._contacts.length > 0) {
+      await api.replaceClientContacts(created.id, this._contacts.map(normalizeContact));
+    }
+  }
+
+  /** @param {string} clientId */
+  async _saveEdit(clientId) {
+    await api.updateClient(clientId, {
+      display_name: this._displayName, legal_name: this._legalName,
+      notes: this._notes || undefined, is_active: this._isActive,
+    });
+    // Unlike create, edit always writes -- a full removal (down to zero contacts) has to reach the
+    // server too, and PUT is the only way to express that: skipping the call for an empty list here
+    // would leave whatever contacts the client already had untouched instead of cleared.
+    await api.replaceClientContacts(clientId, this._contacts.map(normalizeContact));
   }
 
   /** Refused with a 409 while the client still has an engagement -- store.ErrClientHasEngagements,
@@ -196,9 +277,30 @@ export class PeartClientList extends BaseElement {
     }
   }
 
+  /** @param {string} key @param {number} count */
+  _tCount(key, count) {
+    return this.t(key).replace("{count}", String(count));
+  }
+
   render() {
     return html`
-      ${this._isAdmin ? this._renderCreateForm() : ""}
+      <div class="peart-list-toolbar">
+        <span class="peart-list-toolbar-count">${this._tCount("clientList.countLabel", this._items.length)}</span>
+        <span class="peart-list-toolbar-grow"></span>
+        <input
+          class="peart-list-toolbar-search" type="search"
+          placeholder=${this.t("clientList.searchPlaceholder")} .value=${this._query}
+          @input=${this._onSearchInput}
+        >
+        ${this._isAdmin
+          ? html`
+              <button class="peart-button peart-button--primary" type="button" @click=${this._openCreateDrawer}>
+                ${this.t("clientList.addClientButton")}
+              </button>
+            `
+          : ""}
+      </div>
+      ${this._renderDrawer()}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("clientList.loading")}></peart-list-state>`
         : ""}
@@ -216,62 +318,20 @@ export class PeartClientList extends BaseElement {
     `;
   }
 
-  _renderCreateForm() {
-    return html`
-      <form class="peart-finding-form peart-admin-create-form" @submit=${this._submitCreate}>
-        <h3 class="peart-field--wide">${this.t("clientList.createHeading")}</h3>
-        ${this.formError(this._createError, "peart-field--wide")}
-        <div class="peart-field">
-          <label for="client-display-name">${this.t("clientList.displayNameLabel")}</label>
-          <input
-            id="client-display-name" name="display_name" type="text" required
-            .value=${this._displayName}
-            @input=${(/** @type {InputEvent} */ e) => {
-              this._displayName = /** @type {HTMLInputElement} */ (e.target).value;
-            }}
-          >
-        </div>
-        <div class="peart-field">
-          <label for="client-legal-name">${this.t("clientList.legalNameLabel")}</label>
-          <input
-            id="client-legal-name" name="legal_name" type="text" required
-            .value=${this._legalName}
-            @input=${(/** @type {InputEvent} */ e) => {
-              this._legalName = /** @type {HTMLInputElement} */ (e.target).value;
-            }}
-          >
-        </div>
-        <div class="peart-field">
-          <label for="client-notes">${this.t("clientList.notesLabel")}</label>
-          <input
-            id="client-notes" name="notes" type="text"
-            .value=${this._notes}
-            @input=${(/** @type {InputEvent} */ e) => { this._notes = /** @type {HTMLInputElement} */ (e.target).value; }}
-          >
-        </div>
-        <div class="peart-field peart-field--auto">
-          <label>&nbsp;</label>
-          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
-            ${this.t("clientList.createButton")}
-          </button>
-        </div>
-      </form>
-    `;
-  }
-
   _renderTable() {
     return html`
-      <table class="peart-table">
+      <table class="peart-table peart-table--card">
         <thead>
           <tr>
-            <th>${this.t("clientList.displayNameLabel")}</th>
-            <th>${this.t("clientList.legalNameLabel")}</th>
+            <th>${this.t("clientList.clientColumn")}</th>
             <th>${this.t("common.status")}</th>
+            <th>${this.t("clientList.engagementsColumn")}</th>
+            <th>${this.t("clientList.createdAtColumn")}</th>
             ${this._isAdmin ? html`<th></th>` : ""}
           </tr>
         </thead>
         <tbody>
-          ${this._items.map((c) => (this._editingId === c.id ? this._renderEditRow(c) : this._renderRow(c)))}
+          ${this._items.map((c) => this._renderRow(c))}
         </tbody>
       </table>
     `;
@@ -279,23 +339,52 @@ export class PeartClientList extends BaseElement {
 
   /** @param {import("../api.js").Client} c */
   _renderRow(c) {
+    const inputId = `client-logo-upload-${c.id}`;
     return html`
       <tr>
-        <td>${c.display_name}</td>
-        <td>${c.legal_name}</td>
-        <td>${c.is_active ? this.t("clientList.activeLabel") : this.t("clientList.inactiveLabel")}</td>
+        <td>
+          <div class="peart-client-cell">
+            ${c.has_logo
+              ? html`<img class="peart-avatar-thumb" src="${api.clientLogoURL(c.id)}?v=${this._logoBust}" alt="">`
+              : html`<span class="peart-avatar-initials" aria-hidden="true">${initials(c.display_name)}</span>`}
+            <span class="peart-client-cell-who">
+              <span class="peart-client-cell-name">${c.display_name}</span>
+              <span class="peart-client-cell-legal">${c.legal_name}</span>
+            </span>
+          </div>
+        </td>
+        <td>
+          <span class="peart-status-dot ${c.is_active ? "peart-status-dot--active" : "peart-status-dot--inactive"}">
+            ${c.is_active ? this.t("clientList.activeLabel") : this.t("clientList.inactiveLabel")}
+          </span>
+        </td>
+        <td class="peart-num">${c.engagement_count ?? 0}</td>
+        <td class="peart-when">${(c.created_at ?? "").slice(0, 10)}</td>
         ${this._isAdmin
           ? html`
               <td>
-                <button class="peart-button peart-button--secondary" type="button" @click=${() => this._startEdit(c)}>
-                  ${this.t("common.edit")}
-                </button>
-                <button
-                  class="peart-button peart-button--danger peart-client-delete" type="button"
-                  @click=${() => this._delete(c.id)}
-                >
-                  ${this.t("clientList.deleteButton")}
-                </button>
+                <div class="peart-user-row-actions">
+                  <button class="peart-button peart-button--secondary" type="button" @click=${() => this._openEditDrawer(c)}>
+                    ${this.t("common.edit")}
+                  </button>
+                  <input
+                    id=${inputId} type="file" accept="image/*" hidden
+                    @change=${(/** @type {Event} */ e) => this._uploadLogo(e, c.id)}
+                  >
+                  <button
+                    class="peart-button peart-button--secondary" type="button"
+                    @click=${() => this.querySelector("#" + CSS.escape(inputId))?.click()}
+                  >
+                    ${this.t("clientList.logoButton")}
+                  </button>
+                  <span class="peart-user-row-actions-sep" aria-hidden="true"></span>
+                  <button
+                    class="peart-button peart-button--danger peart-client-delete" type="button"
+                    @click=${() => this._delete(c.id)}
+                  >
+                    ${this.t("clientList.deleteButton")}
+                  </button>
+                </div>
               </td>
             `
           : ""}
@@ -303,98 +392,190 @@ export class PeartClientList extends BaseElement {
     `;
   }
 
-  /** @param {import("../api.js").Client} c */
-  _renderEditRow(c) {
+  _renderDrawer() {
+    const isEdit = this._editingId !== "";
+    const client = isEdit ? this._items.find((c) => c.id === this._editingId) : undefined;
     return html`
-      <tr>
-        <td colspan="4">
-          <form class="peart-finding-form" @submit=${(/** @type {SubmitEvent} */ e) => this._submitEdit(e, c.id)}>
-            ${this.formError(this._editError, "peart-field--wide")}
+      <dialog class="peart-drawer" aria-labelledby="client-drawer-title">
+        <header class="peart-drawer-head">
+          <h2 id="client-drawer-title">
+            ${isEdit ? this.t("clientList.editHeading") : this.t("clientList.createHeading")}
+          </h2>
+          <button class="peart-drawer-close" type="button" aria-label=${this.t("common.close")} @click=${this._closeDrawer}>
+            &times;
+          </button>
+        </header>
+        <form class="peart-drawer-form" @submit=${this._submitForm}>
+          <div class="peart-drawer-body">
+            ${this.formError(this._formError)}
             <div class="peart-field">
-              <label for="client-edit-display-name">${this.t("clientList.displayNameLabel")}</label>
+              <label for="client-display-name">${this.t("clientList.displayNameLabel")}</label>
               <input
-                id="client-edit-display-name" name="display_name" type="text" required
-                .value=${this._editDisplayName}
+                id="client-display-name" name="display_name" type="text" required autofocus
+                .value=${this._displayName}
                 @input=${(/** @type {InputEvent} */ e) => {
-                  this._editDisplayName = /** @type {HTMLInputElement} */ (e.target).value;
+                  this._displayName = /** @type {HTMLInputElement} */ (e.target).value;
                 }}
               >
             </div>
             <div class="peart-field">
-              <label for="client-edit-legal-name">${this.t("clientList.legalNameLabel")}</label>
+              <label for="client-legal-name">${this.t("clientList.legalNameLabel")}</label>
               <input
-                id="client-edit-legal-name" name="legal_name" type="text" required
-                .value=${this._editLegalName}
+                id="client-legal-name" name="legal_name" type="text" required
+                .value=${this._legalName}
                 @input=${(/** @type {InputEvent} */ e) => {
-                  this._editLegalName = /** @type {HTMLInputElement} */ (e.target).value;
+                  this._legalName = /** @type {HTMLInputElement} */ (e.target).value;
                 }}
               >
             </div>
             <div class="peart-field">
-              <label for="client-edit-notes">${this.t("clientList.notesLabel")}</label>
+              <label for="client-notes">${this.t("clientList.notesLabel")}</label>
               <input
-                id="client-edit-notes" name="notes" type="text"
-                .value=${this._editNotes}
-                @input=${(/** @type {InputEvent} */ e) => {
-                  this._editNotes = /** @type {HTMLInputElement} */ (e.target).value;
-                }}
+                id="client-notes" name="notes" type="text"
+                .value=${this._notes}
+                @input=${(/** @type {InputEvent} */ e) => { this._notes = /** @type {HTMLInputElement} */ (e.target).value; }}
               >
             </div>
-            <div class="peart-field">
-              <label>${this.t("clientList.logoLabel")}</label>
-              <div class="installation-settings-image">
-                ${c.has_logo
-                  ? html`<img
-                      class="installation-settings-preview"
-                      src="${api.clientLogoURL(c.id)}?v=${this._logoBust}"
-                      alt=""
-                    >`
-                  : ""}
-                <input
-                  id="client-edit-logo-upload" type="file" accept="image/*" hidden
-                  @change=${(/** @type {Event} */ e) => this._uploadLogo(e, c.id)}
-                >
-                <button type="button" class="peart-button peart-button--secondary"
-                  @click=${() => this.querySelector("#client-edit-logo-upload")?.click()}>
-                  ${this.t("installationSettings.uploadButton")}
+            <label class="peart-inline-checkbox">
+              <input
+                type="checkbox" .checked=${this._isActive}
+                @change=${(/** @type {Event} */ e) => {
+                  this._isActive = /** @type {HTMLInputElement} */ (e.target).checked;
+                }}
+              >
+              ${this.t("clientList.activeLabel")}
+            </label>
+            ${isEdit ? this._renderLogoField(client) : ""}
+            ${this._renderContactsSection()}
+          </div>
+          <footer class="peart-drawer-foot">
+            <button class="peart-button peart-button--secondary" type="button" @click=${this._closeDrawer}>
+              ${this.t("common.cancel")}
+            </button>
+            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
+              ${this.t("common.save")}
+            </button>
+          </footer>
+        </form>
+      </dialog>
+    `;
+  }
+
+  /** @param {import("../api.js").Client} [client] */
+  _renderLogoField(client) {
+    if (!client) return "";
+    return html`
+      <div class="peart-field">
+        <label>${this.t("clientList.logoLabel")}</label>
+        <div class="installation-settings-image">
+          ${client.has_logo
+            ? html`<img class="installation-settings-preview" src="${api.clientLogoURL(client.id)}?v=${this._logoBust}" alt="">`
+            : ""}
+          <input
+            id="client-drawer-logo-upload" type="file" accept="image/*" hidden
+            @change=${(/** @type {Event} */ e) => this._uploadLogo(e, client.id)}
+          >
+          <button type="button" class="peart-button peart-button--secondary"
+            @click=${() => this.querySelector("#client-drawer-logo-upload")?.click()}>
+            ${this.t("installationSettings.uploadButton")}
+          </button>
+          ${client.has_logo
+            ? html`
+                <button class="peart-button peart-button--secondary" type="button" @click=${() => this._removeLogo(client.id)}>
+                  ${this.t("installationSettings.removeButton")}
                 </button>
-                ${c.has_logo
-                  ? html`
-                      <button
-                        class="peart-button peart-button--secondary" type="button"
-                        @click=${() => this._removeLogo(c.id)}
-                      >
-                        ${this.t("installationSettings.removeButton")}
-                      </button>
-                    `
-                  : ""}
-              </div>
-            </div>
-            <div class="peart-field">
-              <label>&nbsp;</label>
-              <span>
-                <label for="client-edit-active" class="peart-inline-checkbox">
-                  <input
-                    id="client-edit-active" name="is_active" type="checkbox"
-                    .checked=${this._editIsActive}
-                    @change=${(/** @type {Event} */ e) => {
-                      this._editIsActive = /** @type {HTMLInputElement} */ (e.target).checked;
-                    }}
-                  >
-                  ${this.t("clientList.activeLabel")}
-                </label>
-                <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editSaving}>
-                  ${this.t("common.save")}
-                </button>
-                <button class="peart-button peart-button--secondary" type="button" @click=${this._cancelEdit}>
-                  ${this.t("common.dismiss")}
-                </button>
-              </span>
-            </div>
-          </form>
-        </td>
-      </tr>
+              `
+            : ""}
+        </div>
+      </div>
+    `;
+  }
+
+  _renderContactsSection() {
+    return html`
+      <div class="peart-drawer-section-head">${this.t("clientList.contactsHeading")}</div>
+      <p class="peart-field-help">${this.t("clientList.authorizerCaption")}</p>
+      ${this._contacts.map((contact, i) => this._renderContactRow(contact, i))}
+      <button type="button" class="peart-button peart-button--secondary peart-contact-add" @click=${this._addContact}>
+        ${this.t("clientList.addContactButton")}
+      </button>
+    `;
+  }
+
+  /** @param {import("../api.js").ClientContact} contact @param {number} index */
+  _renderContactRow(contact, index) {
+    return html`
+      <div class="peart-contact-row">
+        <div class="peart-contact-fields">
+          <input
+            type="text" required aria-label=${this.t("clientList.contactNameLabel")}
+            placeholder=${this.t("clientList.contactNameLabel")}
+            .value=${contact.name}
+            @input=${(/** @type {InputEvent} */ e) => {
+              this._patchContact(index, { name: /** @type {HTMLInputElement} */ (e.target).value });
+            }}
+          >
+          <input
+            type="text" aria-label=${this.t("clientList.contactRoleLabel")}
+            placeholder=${this.t("clientList.contactRoleLabel")}
+            .value=${contact.role ?? ""}
+            @input=${(/** @type {InputEvent} */ e) => {
+              this._patchContact(index, { role: /** @type {HTMLInputElement} */ (e.target).value });
+            }}
+          >
+          <input
+            type="email" aria-label=${this.t("clientList.contactEmailLabel")}
+            placeholder=${this.t("clientList.contactEmailLabel")}
+            .value=${contact.email ?? ""}
+            @input=${(/** @type {InputEvent} */ e) => {
+              this._patchContact(index, { email: /** @type {HTMLInputElement} */ (e.target).value });
+            }}
+          >
+          <input
+            type="text" aria-label=${this.t("clientList.contactPhoneLabel")}
+            placeholder=${this.t("clientList.contactPhoneLabel")}
+            .value=${contact.phone ?? ""}
+            @input=${(/** @type {InputEvent} */ e) => {
+              this._patchContact(index, { phone: /** @type {HTMLInputElement} */ (e.target).value });
+            }}
+          >
+        </div>
+        <div class="peart-contact-side">
+          <label class="peart-inline-checkbox">
+            <input
+              type="checkbox" .checked=${!!contact.is_authorizer}
+              @change=${(/** @type {Event} */ e) => {
+                this._patchContact(index, { is_authorizer: /** @type {HTMLInputElement} */ (e.target).checked });
+              }}
+            >
+            ${this.t("clientList.authorizerLabel")}
+          </label>
+          <button
+            type="button" class="peart-button peart-button--secondary peart-contact-remove"
+            @click=${() => this._removeContact(index)}
+          >
+            ${this.t("clientList.removeContactButton")}
+          </button>
+        </div>
+      </div>
     `;
   }
 }
 customElements.define("peart-client-list", PeartClientList);
+
+/** normalizeContact converts an in-progress contact row (email/phone as "" for "not entered yet",
+ * this element's own editing convenience) into ClientContactInput's own shape: an empty string is
+ * not a value, so it goes over the wire as null, the same way ClientContact schema's own [string,
+ * "null"] type expects a contact with no email to say so.
+ * @param {import("../api.js").ClientContact} c
+ * @returns {import("../api.js").ClientContact}
+ */
+function normalizeContact(c) {
+  return {
+    name: c.name,
+    role: c.role ?? "",
+    email: c.email || null,
+    phone: c.phone || null,
+    is_authorizer: !!c.is_authorizer,
+  };
+}

@@ -289,9 +289,9 @@ func TestClientCreateGetListUpdateDelete(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /clients status = %d", rec.Code)
 	}
-	list := decodeBody[Page[clientResponse]](t, rec)
-	if len(list.Items) != 1 || list.Items[0] != created {
-		t.Fatalf("GET /clients items = %+v, want [%+v]", list.Items, created)
+	list := decodeBody[Page[clientListItemResponse]](t, rec)
+	if len(list.Items) != 1 || list.Items[0].clientResponse != created || list.Items[0].EngagementCount != 0 {
+		t.Fatalf("GET /clients items = %+v, want [{%+v 0}]", list.Items, created)
 	}
 
 	// PATCH with only display_name set: legal_name and notes, which the body omits, must survive
@@ -321,6 +321,48 @@ func TestClientCreateGetListUpdateDelete(t *testing.T) {
 	rec = doRequest(t, mux, http.MethodGet, "/clients/"+created.ID, &admin, nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("GET after delete status = %d, want 404", rec.Code)
+	}
+}
+
+// TestListClientsIncludesEngagementCount is task CLIENTS-REDESIGN's own required proof at the HTTP
+// layer: GET /clients carries engagement_count for a client with engagements, and a client with
+// none gets zero rather than an absent field. internal/store/engagement_test.go's
+// TestListClientsEngagementCounters already proves the aggregation itself is correct; this only
+// proves the handler actually serializes it.
+func TestListClientsIncludesEngagementCount(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	withEngagements := mustCreateTestClient(t, st)
+	mustCreateTestEngagementForClient(t, st, withEngagements.ID, "Engagement 1")
+	mustCreateTestEngagementForClient(t, st, withEngagements.ID, "Engagement 2")
+	empty := mustCreateTestClient(t, st)
+
+	rec := doRequest(t, mux, http.MethodGet, "/clients", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+	page := decodeBody[Page[clientListItemResponse]](t, rec)
+
+	var withCounters, emptyCounters *clientListItemResponse
+	for i := range page.Items {
+		switch page.Items[i].ID {
+		case withEngagements.ID:
+			withCounters = &page.Items[i]
+		case empty.ID:
+			emptyCounters = &page.Items[i]
+		}
+	}
+	if withCounters == nil || emptyCounters == nil {
+		t.Fatalf("items = %+v, want both %s and %s", page.Items, withEngagements.ID, empty.ID)
+	}
+
+	if withCounters.EngagementCount != 2 {
+		t.Errorf("withEngagements.engagement_count = %d, want 2", withCounters.EngagementCount)
+	}
+	if emptyCounters.EngagementCount != 0 {
+		t.Errorf("empty.engagement_count = %d, want 0", emptyCounters.EngagementCount)
 	}
 }
 

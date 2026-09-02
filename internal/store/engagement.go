@@ -110,6 +110,16 @@ func (s *Store) GetClient(ctx context.Context, id string) (Client, error) {
 	return c, nil
 }
 
+// ClientListItem is one row of ListClients: the Client plus its engagement count, computed for the
+// current page only (task CLIENTS-REDESIGN) -- the same split store.EngagementListItem already
+// keeps from the plain Engagement for its own finding counters, so GetClient and the canonical
+// Client type stay untouched by a listing-only concept of "how many engagements."
+type ClientListItem struct {
+	Client
+	// EngagementCount is the client's total engagement count, zero when it has none.
+	EngagementCount int
+}
+
 // ListClients returns clients whose legal or display name contains query (case sensitive; SQLite's
 // default LIKE collation for ASCII, which is what every other text search in this codebase already
 // relies on), ordered by id -- a ULID, so this is also creation order -- starting strictly after
@@ -117,8 +127,37 @@ func (s *Store) GetClient(ctx context.Context, id string) (Client, error) {
 // start" respectively; this is the keyset shape internal/httpapi/page.go's Paginate expects,
 // including that a caller wanting page detection passes limit one larger than the page size it
 // actually wants to show.
-func (s *Store) ListClients(ctx context.Context, query, after string, limit int) (clients []Client, err error) {
-	rows, err := s.db.QueryContext(ctx, `
+//
+// Engagement counts are read in one aggregated query restricted to the ids this page already
+// selected -- never a query against the engagement table at large -- the same shape
+// findingTalliesByEngagement already establishes for ListEngagements' own finding counters.
+func (s *Store) ListClients(ctx context.Context, query, after string, limit int) ([]ClientListItem, error) {
+	clients, err := listClientRows(ctx, s.db, query, after, limit)
+	if err != nil {
+		return nil, fmt.Errorf("store: list clients: %w", err)
+	}
+
+	ids := make([]string, len(clients))
+	for i, c := range clients {
+		ids[i] = c.ID
+	}
+	counts, err := engagementCountsByClient(ctx, s.db, ids)
+	if err != nil {
+		return nil, fmt.Errorf("store: list clients: %w", err)
+	}
+
+	items := make([]ClientListItem, len(clients))
+	for i, c := range clients {
+		items[i] = ClientListItem{Client: c, EngagementCount: counts[c.ID]}
+	}
+	return items, nil
+}
+
+// listClientRows runs ListClients' own filter/keyset/order query and scans every matching row --
+// split out from ListClients so that function's own defer-based rows.Close lives beside the query
+// it belongs to, instead of spanning the engagement-count aggregation that follows it.
+func listClientRows(ctx context.Context, q querier, query, after string, limit int) (clients []Client, err error) {
+	rows, err := q.QueryContext(ctx, `
 		SELECT id, legal_name, display_name, notes, is_active, logo_path, logo_mime, created_at, updated_at
 		FROM client
 		WHERE (? = '' OR legal_name LIKE '%' || ? || '%' OR display_name LIKE '%' || ? || '%')
@@ -127,7 +166,7 @@ func (s *Store) ListClients(ctx context.Context, query, after string, limit int)
 		LIMIT ?`,
 		query, query, query, after, after, limit)
 	if err != nil {
-		return nil, fmt.Errorf("store: list clients: %w", err)
+		return nil, err
 	}
 	defer func() {
 		err = errors.Join(err, rows.Close())
@@ -136,14 +175,55 @@ func (s *Store) ListClients(ctx context.Context, query, after string, limit int)
 	for rows.Next() {
 		var c Client
 		if err := rows.Scan(&c.ID, &c.LegalName, &c.DisplayName, &c.Notes, &c.IsActive, &c.LogoPath, &c.LogoMime, &c.CreatedAt, &c.UpdatedAt); err != nil {
-			return nil, fmt.Errorf("store: list clients: %w", err)
+			return nil, err
 		}
 		clients = append(clients, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: list clients: %w", err)
+		return nil, err
 	}
 	return clients, nil
+}
+
+// engagementCountsByClient returns, for each id in clientIDs, its total Engagement count -- zero
+// for a client with none. Restricted to clientIDs, the same "never query the table at large"
+// discipline findingTalliesByEngagement already establishes for ListEngagements' own counters.
+func engagementCountsByClient(ctx context.Context, q querier, clientIDs []string) (counts map[string]int, err error) {
+	counts = make(map[string]int, len(clientIDs))
+	if len(clientIDs) == 0 {
+		return counts, nil
+	}
+
+	placeholders := make([]string, len(clientIDs))
+	args := make([]any, len(clientIDs))
+	for i, id := range clientIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	query := fmt.Sprintf(`
+		SELECT client_id, COUNT(*)
+		FROM engagement
+		WHERE client_id IN (%s)
+		GROUP BY client_id`, strings.Join(placeholders, ","))
+
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+
+	for rows.Next() {
+		var clientID string
+		var count int
+		if err := rows.Scan(&clientID, &count); err != nil {
+			return nil, err
+		}
+		counts[clientID] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return counts, nil
 }
 
 // UpdateClient overwrites the editable fields of the Client identified by id.

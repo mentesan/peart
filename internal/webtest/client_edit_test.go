@@ -14,8 +14,9 @@ import (
 
 // TestEditClientOverBrowser is task 14.2's own required proof: PATCH /clients/{id} existed, tested,
 // since task 10.1, with nothing in the interface ever calling it. Edits the seeded "Acme" client's
-// own display name and notes in place, through the inline edit row client-list.js now renders, and
-// confirms the change lands in the same table without a page reload.
+// own display name and notes through the edit drawer client-list.js now renders (task
+// CLIENTS-REDESIGN replaced the original inline edit row with it), and confirms the change lands in
+// the same table without a page reload.
 //
 // Logs in through the real form, not LoginAs: clients.html mounts <peart-header-identity>, whose own
 // GET /auth/session call races LoginAs's CDP-injected cookie and loses on this page specifically --
@@ -53,15 +54,17 @@ func TestEditClientOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
 		chromedp.Click(`a[href="/clients.html"]`, chromedp.ByQuery),
+		// The row's own first button is "Editar" (client-list.js's own _renderRow order: Editar, Logo,
+		// Excluir), which opens the edit drawer rather than an inline row any more.
 		chromedp.WaitVisible("peart-client-list table tbody tr button", chromedp.ByQuery),
 		chromedp.Click("peart-client-list table tbody tr button", chromedp.ByQuery),
-		chromedp.WaitVisible(`input[id="client-edit-display-name"]`, chromedp.ByQuery),
-		setInputValue(`input[id="client-edit-display-name"]`, newName),
-		setInputValue(`input[id="client-edit-notes"]`, newNotes),
-		// Not "peart-client-list form button[type=submit]": the create form's own submit button comes
-		// first in DOM order and would match instead of the edit row's own. Scoping through "table" is
-		// unambiguous: only the edit row's own form lives inside the table.
-		chromedp.Click(`peart-client-list table form button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[id="client-display-name"]`, chromedp.ByQuery),
+		setInputValue(`input[id="client-display-name"]`, newName),
+		setInputValue(`input[id="client-notes"]`, newNotes),
+		// Scoped through .peart-drawer-foot: the toolbar's own "+ Novo cliente" button is also a
+		// .peart-button--primary and comes first in DOM order, so an unscoped selector would match it
+		// instead of the drawer's own submit.
+		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -136,10 +139,12 @@ func TestDeleteClientOverBrowser(t *testing.T) {
 
 	const disposableName = "Cliente Descartável"
 	if err := chromedp.Run(ctx,
+		chromedp.WaitVisible(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
+		chromedp.Click(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="display_name"]`, disposableName),
 		setInputValue(`input[name="legal_name"]`, "Cliente Descartável ME"),
-		chromedp.Click(`peart-client-list button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-client-list table tbody")?.textContent.includes(%q)`, disposableName,
 		), nil),

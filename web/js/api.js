@@ -368,6 +368,8 @@ export async function collectAllPages(pager) {
  * @property {boolean} has_logo
  * @property {boolean} is_active
  * @property {string} created_at
+ * @property {number} [engagement_count] listClients() items only (task CLIENTS-REDESIGN): total
+ *   engagement count for the client.
  */
 
 /**

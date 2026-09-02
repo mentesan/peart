@@ -685,7 +685,7 @@ paths:
                     properties:
                       items:
                         type: array
-                        items: { $ref: "#/components/schemas/Client" }
+                        items: { $ref: "#/components/schemas/ClientListItem" }
     post:
       tags: [clients]
       summary: Create a client
@@ -3468,6 +3468,22 @@ components:
         has_logo: { type: boolean, readOnly: true }
         is_active: { type: boolean }
         created_at: { type: string, format: date-time }
+
+    ClientListItem:
+      description: |
+        Shape returned by GET /clients: a Client plus its engagement count computed for the page
+        only (task CLIENTS-REDESIGN). GET /clients/{clientId}, POST and PATCH all return the plain
+        Client -- this field exists nowhere else, the same split EngagementListItem already keeps
+        from Engagement for its own finding counters.
+      allOf:
+        - $ref: "#/components/schemas/Client"
+        - type: object
+          required: [engagement_count]
+          properties:
+            engagement_count:
+              type: integer
+              readOnly: true
+              description: Total engagement count for the client.
 
     InstallationSettings:
       type: object
