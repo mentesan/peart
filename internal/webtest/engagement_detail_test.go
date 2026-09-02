@@ -146,11 +146,26 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 		}
 	}
 
+	// task BROWSER-SUITE-GREEN: waiting on "peart-engagement-detail h2" here used to be a
+	// deterministic false pass, not a flake -- _renderEditSection's own <h2>${e.title}</h2> is
+	// rendered unconditionally, in and out of edit mode alike (engagement-detail.js), so it was
+	// already satisfied the moment this test's own first chromedp.Run block opened the form, long
+	// before this submit click. chromedp.Run returned as soon as that pre-existing element was
+	// found, without ever actually waiting for _submitEdit's own async PATCH round trip to finish,
+	// so the very next block's read-back GET raced the PATCH's own commit on the server -- most
+	// runs won that race by a wide margin (PATCH commits fast), but not all: reproduced as a
+	// consistent, non-load-dependent failure against a clean tree, confirmed by intercepting
+	// window.fetch and finding the PATCH's own response already carried report_locale: "pt-BR" on
+	// every failing run too, proving the server was never wrong -- only this wait was. Polling for
+	// the select itself to be gone is what actually waits for _submitEdit's own success path
+	// (_editing = false, closing the form) to have run, the same "wait for the real state
+	// transition, not an element that was already there" fix TestEngagementLeadAssignmentOverBrowser
+	// already applies to an analogous race in this same file's own package.
 	if err := chromedp.Run(ctx,
 		selectOptionByText(selector, "Português (Brasil)"),
 		OpenEngagementEdit(),
 		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitReady(`peart-engagement-detail h2`, chromedp.ByQuery),
+		chromedp.Poll(fmt.Sprintf(`!document.querySelector(%q)`, selector), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (save the report locale): %v", err)
 	}
