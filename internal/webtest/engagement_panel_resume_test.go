@@ -118,3 +118,55 @@ func TestPainelResumeStripFollowsLastVisitedEngagementOverBrowser(t *testing.T) 
 		)
 	}
 }
+
+// TestPainelResumeCardShrinksBesideActionsColumnOverBrowser is task PAINEL-ADJUST-1's own required
+// proof: the resume card no longer spans the row alone, with the scope filter and "+ Novo
+// engajamento" in a page head above it (a heading that only ever repeated "Painel," the shell's own
+// topbar label already names it once) -- both controls now sit in their own column beside the
+// shrunk card, inside the same row.
+func TestPainelResumeCardShrinksBesideActionsColumnOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	resumed := mustCreateEngagementWithFindings(t, app, "Engajamento visitado", domain.EngagementInProgress, nil)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var hasContentHeading, actionsInResumeRow bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		// findings.html?engagement=<id> is what makes the resume card actually appear (the same
+		// convention TestPainelResumeStripFollowsLastVisitedEngagementOverBrowser, above, already
+		// establishes), so this proof covers the row with both the card and the actions column
+		// present together, not the degenerate case of the column alone.
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+resumed.ID),
+		chromedp.WaitVisible(`peart-findings-list`, chromedp.ByQuery),
+		chromedp.Navigate(app.BaseURL()+"/"),
+		chromedp.WaitVisible(`.peart-portfolio-resume`, chromedp.ByQuery),
+		// No h2 anywhere in the dashboard's own light DOM: the duplicate "Painel" heading task
+		// PAINEL-ADJUST-1 removes was this element's only one, and every other section here already
+		// uses a different heading level for its own card title.
+		chromedp.Evaluate(`document.querySelector("peart-portfolio-dashboard h2") === null`, &hasContentHeading),
+		chromedp.Evaluate(
+			`!!document.querySelector(".peart-portfolio-resume-row > .peart-portfolio-resume") && `+
+				`!!document.querySelector(".peart-portfolio-resume-row > .peart-portfolio-actions")`,
+			&actionsInResumeRow,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !hasContentHeading {
+		t.Error("peart-portfolio-dashboard still renders an h2, want the duplicate \"Painel\" heading gone")
+	}
+	if !actionsInResumeRow {
+		t.Error("the scope filter/\"+ Novo engajamento\" column is not a direct child of " +
+			".peart-portfolio-resume-row alongside the resume card, want it beside the shrunk card, not a separate page head")
+	}
+}

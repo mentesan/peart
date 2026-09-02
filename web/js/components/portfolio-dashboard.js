@@ -153,7 +153,10 @@ export class PeartPortfolioDashboard extends BaseElement {
 
   render() {
     return html`
-      ${this._renderActionRow()}
+      <div class="peart-portfolio-resume-row">
+        ${this._status === "ready" && this._dashboard?.resume ? this._renderResume(this._dashboard.resume) : ""}
+        ${this._renderActions()}
+      </div>
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("portfolio.loading")}></peart-list-state>`
         : ""}
@@ -167,23 +170,25 @@ export class PeartPortfolioDashboard extends BaseElement {
     `;
   }
 
-  _renderActionRow() {
+  /** The scope filter and "+ Novo engajamento" -- task PAINEL-ADJUST-1 moves these beside the resume
+   * card instead of a page head above it, which is what made "Painel" read twice on screen (the
+   * shell's own topbar label, then this section's own heading, task PAINEL-ADJUST-1 removes). Kept
+   * unconditional of _status, same as before this task: an operator can still filter or start a new
+   * engagement while the rest of the dashboard is loading or has failed to. */
+  _renderActions() {
     return html`
-      <div class="peart-page-head">
-        <div><h2>${this.t("nav.panel")}</h2></div>
-        <div class="peart-portfolio-actions">
-          <select class="peart-portfolio-scope" aria-label=${this.t("portfolio.scopeLabel")} @change=${this._changeScope}>
-            <option value="all" ?selected=${this._scope === "all"}>${this.t("portfolio.scopeAll")}</option>
-            <option value="mine" ?selected=${this._scope === "mine"}>${this.t("portfolio.scopeMine")}</option>
-          </select>
-          ${this._isAdmin
-            ? html`
-                <button class="peart-button peart-button--primary" type="button" @click=${this._openCreateDialog}>
-                  ${this.t("portfolio.newEngagementButton")}
-                </button>
-              `
-            : ""}
-        </div>
+      <div class="peart-portfolio-actions">
+        <select class="peart-portfolio-scope" aria-label=${this.t("portfolio.scopeLabel")} @change=${this._changeScope}>
+          <option value="all" ?selected=${this._scope === "all"}>${this.t("portfolio.scopeAll")}</option>
+          <option value="mine" ?selected=${this._scope === "mine"}>${this.t("portfolio.scopeMine")}</option>
+        </select>
+        ${this._isAdmin
+          ? html`
+              <button class="peart-button peart-button--primary" type="button" @click=${this._openCreateDialog}>
+                ${this.t("portfolio.newEngagementButton")}
+              </button>
+            `
+          : ""}
       </div>
     `;
   }
@@ -191,7 +196,6 @@ export class PeartPortfolioDashboard extends BaseElement {
   /** @param {import("../api.js").PortfolioDashboard} d */
   _renderReady(d) {
     return html`
-      ${d.resume ? this._renderResume(d.resume) : ""}
       ${this._renderKPIs(d.kpis)}
       <div class="peart-portfolio-cols">
         <div class="peart-portfolio-col">${this._renderEngagements(d.engagements)}</div>

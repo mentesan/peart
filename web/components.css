@@ -5303,9 +5303,25 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
 /* Painel -- portfolio home dashboard (task PAINEL), mockups/peart-painel.html.                  */
 /* ------------------------------------------------------------------------------------------- */
 
+/* Resume card and the scope filter/"+ Novo engajamento" column beside it (task PAINEL-ADJUST-1: the
+   resume card used to take the full row on its own, with these two controls in a page head above it
+   -- a heading that only ever repeated "Painel," already named once by the shell's own topbar
+   label). align-items: stretch is what makes the shrunk card and the stacked column match height;
+   flex-wrap is what lets the column drop below the card on a narrow window instead of squeezing it. */
+.peart-portfolio-resume-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+
+/* Stacked, not a row, since task PAINEL-ADJUST-1: the filter sits above "+ Novo engajamento" in the
+   column beside the resume card, rather than both inline in a page head. */
 .peart-portfolio-actions {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: center;
   gap: var(--space-2);
 }
 
@@ -5319,18 +5335,38 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   font-size: var(--font-size-sm);
 }
 
-/* Resume strip: "retomar de onde parou," the one engagement the caller was last touching. */
+/* Resume strip: "retomar de onde parou," the one engagement the caller was last touching. flex: 1
+   inside .peart-portfolio-resume-row (task PAINEL-ADJUST-1) is what shrinks it to share the row with
+   the actions column instead of spanning the full width on its own; min-width keeps its own content
+   from being squeezed illegibly narrow before the row wraps. */
 .peart-portfolio-resume {
   display: flex;
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-4);
+  flex: 1;
+  min-width: 17.5rem;
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
   border-left: 3px solid var(--color-brand);
   border-radius: 0.75rem;
   box-shadow: var(--shadow-sm);
+}
+
+/* An <a> wearing the button's clothes, the identical fix .peart-hero-cta .peart-button--primary
+   already applies for the same "Abrir cockpit" link elsewhere: a:visited's own specificity (a tag
+   plus a pseudo-class) outranks a bare .peart-button--primary, so without restating the colour here
+   a visited resume link renders in the browser's own visited-link colour on the brand fill, reading
+   as disabled. Unqualified by :link/:visited/:hover/:active on purpose -- a plain, sufficiently
+   specific rule already applies to the anchor in every one of those states, since none of them are
+   what selects it. */
+.peart-portfolio-resume .peart-button {
+  text-decoration: none;
+  color: var(--color-text);
+}
+
+.peart-portfolio-resume .peart-button--primary {
+  color: var(--color-text-on-brand);
 }
 
 .peart-portfolio-resume-kicker {
