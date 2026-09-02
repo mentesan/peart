@@ -37,7 +37,7 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
@@ -123,7 +123,7 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
@@ -241,7 +241,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
 		OpenEngagementAssets(),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="name"]`, chromedp.ByQuery),

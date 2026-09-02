@@ -118,6 +118,15 @@ function compareByEffectiveDate(a, b) {
  * a derived summary, rather than a page linked from here. An engagement with no methodology bound
  * yet still works: the cockpit's own bind picker (task UI-1) is what a click now lands on, not an
  * error.
+ *
+ * Task PAINEL retires this element as what "/" mounts: web/js/pages/index.js now creates
+ * <peart-portfolio-dashboard> instead. This file is deliberately left in place, not deleted --
+ * nothing currently imports it -- because its own create-engagement form is superseded (the new
+ * dashboard has its own), but its lead-assignment (_changeLead) and framework-adoption
+ * (_toggleFrameworks/_saveFrameworks) UI moved to engagement.html (PeartEngagementDetail) rather
+ * than being ported here unchanged, and a later task may still want this file's own list-table
+ * shape (closed-engagement collapse, per-column sort) for something else. Deleting it is a
+ * separate decision this task did not make.
  */
 export class PeartEngagementPanel extends BaseElement {
   static properties = {

@@ -5298,3 +5298,345 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
 }
+
+/* ------------------------------------------------------------------------------------------- */
+/* Painel -- portfolio home dashboard (task PAINEL), mockups/peart-painel.html.                  */
+/* ------------------------------------------------------------------------------------------- */
+
+.peart-portfolio-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.peart-portfolio-scope {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+}
+
+/* Resume strip: "retomar de onde parou," the one engagement the caller was last touching. */
+.peart-portfolio-resume {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-brand);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.peart-portfolio-resume-kicker {
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-faint);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-portfolio-resume-title {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-portfolio-resume-caption {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-portfolio-resume-grow {
+  flex: 1;
+}
+
+/* KPI row. */
+.peart-portfolio-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.peart-portfolio-kpi {
+  padding: var(--space-3);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.peart-portfolio-kpi-label {
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-portfolio-kpi-value {
+  margin-top: var(--space-1);
+  font-size: 1.6rem;
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.peart-portfolio-kpi-sub {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* Severity mini-bar: each segment's own width is data, applied through the CSSOM (data-flex,
+   PeartPortfolioDashboard's own updated()), never a style="" binding -- CLAUDE.md invariant #14. */
+.peart-portfolio-sevbar {
+  display: flex;
+  height: 0.5rem;
+  border-radius: 0.3rem;
+  overflow: hidden;
+  margin-top: var(--space-2);
+  background: var(--color-surface-sunk);
+}
+
+.peart-portfolio-sevbar span,
+.peart-portfolio-sevbar-critical,
+.peart-portfolio-sevbar-high,
+.peart-portfolio-sevbar-medium,
+.peart-portfolio-sevbar-low,
+.peart-portfolio-sevbar-info {
+  display: block;
+}
+
+.peart-portfolio-sevbar-critical { background: var(--color-severity-critical); }
+.peart-portfolio-sevbar-high { background: var(--color-severity-high); }
+.peart-portfolio-sevbar-medium { background: var(--color-severity-medium); }
+.peart-portfolio-sevbar-low { background: var(--color-severity-low); }
+.peart-portfolio-sevbar-info { background: var(--color-severity-info); }
+
+/* Two-column body: engagements left, attention + activity right. */
+.peart-portfolio-cols {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.peart-portfolio-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+@media (max-width: 62rem) {
+  .peart-portfolio-cols {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* One engagement row of the "Engajamentos ativos" list. */
+.peart-portfolio-eng {
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.peart-portfolio-eng:first-child {
+  border-top: none;
+}
+
+.peart-portfolio-eng-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.peart-portfolio-eng-title {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-portfolio-eng-client {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-portfolio-eng-window {
+  margin-left: auto;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+  white-space: nowrap;
+}
+
+.peart-portfolio-eng-open {
+  font-size: var(--font-size-sm);
+  color: var(--color-brand-text);
+  white-space: nowrap;
+}
+
+.peart-portfolio-eng-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.peart-portfolio-eng-cov {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 4rem;
+}
+
+.peart-portfolio-eng-cov-track {
+  height: 0.4rem;
+  border-radius: 0.25rem;
+  background: var(--color-surface-sunk);
+  overflow: hidden;
+  flex: 1;
+  min-width: 3.5rem;
+}
+
+/* Coverage bar width is data, applied through the CSSOM (data-progress-pct), the same mechanism
+   engagement-dashboard.js's own per-asset coverage bars already use. */
+.peart-portfolio-eng-cov-track i {
+  display: block;
+  height: 100%;
+  background: var(--color-brand);
+}
+
+.peart-portfolio-eng-cov small {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.peart-portfolio-eng-findings {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.peart-portfolio-eng-findings .peart-portfolio-sevbar {
+  width: 5.5rem;
+  margin-top: 0;
+}
+
+.peart-portfolio-eng-findings small {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* Attention list. */
+.peart-portfolio-att {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.peart-portfolio-att:first-child {
+  border-top: none;
+}
+
+.peart-portfolio-att-ico {
+  width: 1.9rem;
+  height: 1.9rem;
+  border-radius: 0.5rem;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.peart-portfolio-att-ico::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+.peart-portfolio-att-ico--warn {
+  background: color-mix(in srgb, var(--color-severity-medium) 15%, transparent);
+  color: var(--color-severity-medium);
+}
+
+.peart-portfolio-att-ico--crit {
+  background: color-mix(in srgb, var(--color-severity-high) 13%, transparent);
+  color: var(--color-severity-high);
+}
+
+.peart-portfolio-att-ico--info {
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+}
+
+.peart-portfolio-att-title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.peart-portfolio-att-meta {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peart-portfolio-att-go {
+  font-size: var(--font-size-xs);
+  color: var(--color-brand-text);
+  white-space: nowrap;
+}
+
+/* Activity feed. */
+.peart-portfolio-act-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.peart-portfolio-act-item:first-child {
+  border-top: none;
+}
+
+.peart-portfolio-act-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand);
+  flex: none;
+}
+
+.peart-portfolio-act-text {
+  font-size: var(--font-size-xs);
+}
+
+.peart-portfolio-act-who {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+}
+
+.peart-portfolio-act-when {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+  white-space: nowrap;
+}
+
+@media (max-width: 48rem) {
+  .peart-portfolio-kpi-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}

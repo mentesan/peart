@@ -112,7 +112,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 	var urlAfterPurge string
 	if err := chromedp.Run(ctx,
 		chromedp.Click(deleteButtonSel, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.Location(&urlAfterPurge),
 	); err != nil {
 		t.Fatalf("chromedp.Run (confirm purge): %v", err)
@@ -121,18 +121,17 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 		t.Errorf("url after purge = %q, want the dashboard root", urlAfterPurge)
 	}
 
-	var activeTableText, closedTableText string
+	// The Painel's own engagements list excludes closed engagements outright (task PAINEL: "ativos"
+	// means status != closed, no separate collapsed section for anything else) -- a purged
+	// engagement, which no longer exists at all, is covered by the same single check.
+	var engagementsCardText string
 	if err := chromedp.Run(ctx,
-		chromedp.Text(`peart-engagement-panel > table`, &activeTableText, chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector(".peart-closed-engagements table")?.textContent ?? ""`, &closedTableText),
+		chromedp.Text(`.peart-portfolio-engagements-card`, &engagementsCardText, chromedp.ByQuery),
 	); err != nil {
-		t.Fatalf("chromedp.Run (read dashboard tables): %v", err)
+		t.Fatalf("chromedp.Run (read engagements card): %v", err)
 	}
-	if containsAll(activeTableText, title) {
-		t.Errorf("active table = %q, must not contain the purged engagement %q", activeTableText, title)
-	}
-	if containsAll(closedTableText, title) {
-		t.Errorf("closed table = %q, must not contain the purged engagement %q", closedTableText, title)
+	if containsAll(engagementsCardText, title) {
+		t.Errorf("engagements card = %q, must not contain the purged engagement %q", engagementsCardText, title)
 	}
 
 	if _, err := app.Store.GetEngagement(context.Background(), target.ID); err == nil {

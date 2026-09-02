@@ -52,13 +52,11 @@ func TestEngagementDetailLinksToCockpitOverBrowser(t *testing.T) {
 	}
 }
 
-// TestEngagementPanelLinksToCockpitOverBrowser is task UI-5's own required proof for the dashboard
-// (PeartEngagementPanel, "/"): both outbound link rows it renders for the same engagement -- the
-// resume card (UI-05b) and the active table's own row -- offer the cockpit link, not the framework
-// matrix, and clicking the table row's own copy actually lands on the cockpit for this engagement.
-// App.New's own demo engagement is EngagementInProgress with findings already seeded, so it renders
-// in both rows at once, the same state TestEngagementPanelDashboardResumeOverBrowser already relies
-// on for the resume card specifically.
+// TestEngagementPanelLinksToCockpitOverBrowser is task UI-5's own required proof for the Painel
+// ("/", PeartPortfolioDashboard as of task PAINEL): the active-engagements list's own row for this
+// engagement offers the cockpit link, not the framework matrix, and clicking it actually lands on
+// the cockpit for this engagement. App.New's own demo engagement is EngagementInProgress with
+// findings already seeded, so it renders in the list.
 func TestEngagementPanelLinksToCockpitOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -71,19 +69,16 @@ func TestEngagementPanelLinksToCockpitOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	wantHref := "/cockpit.html?engagement=" + app.Demo.EngagementID
-	resumeCardLink := `.peart-resume-card a[href="` + wantHref + `"]`
-	tableRowLink := `.peart-table a[href="` + wantHref + `"]`
+	rowLink := `.peart-portfolio-engagements-card a[href="` + wantHref + `"]`
 
-	var resumeCardLinkText, tableRowLinkText, currentURL string
+	var rowLinkText, currentURL string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
-		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
-		chromedp.WaitVisible(resumeCardLink, chromedp.ByQuery),
-		chromedp.Text(resumeCardLink, &resumeCardLinkText, chromedp.ByQuery),
-		chromedp.WaitVisible(tableRowLink, chromedp.ByQuery),
-		chromedp.Text(tableRowLink, &tableRowLinkText, chromedp.ByQuery),
-		chromedp.Click(tableRowLink, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
+		chromedp.WaitVisible(rowLink, chromedp.ByQuery),
+		chromedp.Text(rowLink, &rowLinkText, chromedp.ByQuery),
+		chromedp.Click(rowLink, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-cockpit-bind-select", chromedp.ByQuery),
 		chromedp.Location(&currentURL),
 	); err != nil {
@@ -91,13 +86,10 @@ func TestEngagementPanelLinksToCockpitOverBrowser(t *testing.T) {
 	}
 	watcher.Assert(t)
 
-	if strings.TrimSpace(resumeCardLinkText) != "Execution" {
-		t.Errorf("resume card cockpit link text = %q, want %q", resumeCardLinkText, "Execution")
-	}
-	if strings.TrimSpace(tableRowLinkText) != "Execution" {
-		t.Errorf("active table row cockpit link text = %q, want %q", tableRowLinkText, "Execution")
+	if !strings.Contains(rowLinkText, "Execution") {
+		t.Errorf("engagement row cockpit link text = %q, want it to contain %q", rowLinkText, "Execution")
 	}
 	if !strings.Contains(currentURL, wantHref) {
-		t.Errorf("location after clicking the table row's cockpit link = %q, want it to contain %q", currentURL, wantHref)
+		t.Errorf("location after clicking the row's cockpit link = %q, want it to contain %q", currentURL, wantHref)
 	}
 }

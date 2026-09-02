@@ -138,6 +138,10 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	httpapi.RegisterEngagementImageRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
 	httpapi.RegisterFrameworkRoutes(apiRouter, st, catalogs.FS)
 	httpapi.RegisterLibraryRoutes(apiRouter, st)
+	// Task PAINEL: "/" now mounts <peart-portfolio-dashboard>, whose own connectedCallback calls
+	// GET /portfolio/dashboard -- without this, every test that navigates here after login would
+	// see the dashboard's own error state forever, never its KPI grid.
+	httpapi.RegisterPortfolioRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()
 	if err != nil {
 		t.Fatalf("webtest: build API router: %v", err)
@@ -210,19 +214,17 @@ func TestLoginFullFlowOverBrowser(t *testing.T) {
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 
-		// Back on "/", now with a real session: the panel's own table only ever appears once
-		// GET /engagements succeeded, so waiting for it is also waiting for the whole chain --
-		// login, TOTP, redirect, session cookie honoured by a fresh API call -- to have worked.
-		chromedp.WaitVisible("peart-engagement-panel table", chromedp.ByQuery),
-		chromedp.OuterHTML("peart-engagement-panel", &panelHTML, chromedp.ByQuery),
+		// Back on "/", now with a real session: the Painel's own KPI grid only ever appears once
+		// GET /portfolio/dashboard succeeded (task PAINEL), so waiting for it is also waiting for
+		// the whole chain -- login, TOTP, redirect, session cookie honoured by a fresh API call --
+		// to have worked.
+		chromedp.WaitVisible(".peart-portfolio-kpi-grid", chromedp.ByQuery),
+		chromedp.OuterHTML("peart-portfolio-dashboard", &panelHTML, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (credentials and totp steps): %v", err)
 	}
 	if !strings.Contains(panelHTML, account.EngagementTitle) {
 		t.Errorf("panel HTML does not contain the seeded engagement title %q:\n%s", account.EngagementTitle, panelHTML)
-	}
-	if !strings.Contains(panelHTML, account.EngagementCode) {
-		t.Errorf("panel HTML does not contain the seeded engagement code %q:\n%s", account.EngagementCode, panelHTML)
 	}
 
 	var identityText string
@@ -290,7 +292,7 @@ func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		setInputValue(`input[name="code"]`, code),
 		chromedp.KeyEvent(kb.Enter),
-		chromedp.WaitVisible("peart-engagement-panel table", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-portfolio-kpi-grid", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (submit totp with Enter): %v", err)
 	}

@@ -31,9 +31,10 @@ categories:
 `
 
 // frameworkCheckboxSelector finds the checkbox belonging to a framework label rendered exactly
-// "name (version)" (PeartEngagementPanel's own _renderFrameworkOption shape), rather than assuming
-// import order: the label text is on the <label> itself, not on the <input>, so this walks up from
-// the input to its own label and matches on that.
+// "name (version)" (PeartEngagementDetail's own _renderFrameworks shape, task PAINEL -- moved here
+// from the now-retired PeartEngagementPanel, same label shape), rather than assuming import order:
+// the label text is on the <label> itself, not on the <input>, so this walks up from the input to
+// its own label and matches on that.
 func frameworkCheckboxSelector(name, version string) string {
 	return fmt.Sprintf(`Array.from(document.querySelectorAll(".peart-framework-checklist input")).find(
 		(el) => el.closest("label").textContent.includes(%q)
@@ -41,10 +42,11 @@ func frameworkCheckboxSelector(name, version string) string {
 }
 
 // TestImportAndLinkFrameworkOverBrowser is task 11.3's own end-to-end proof for both halves:
-// PeartFrameworkList (web/methodologies.html) really reaches POST /frameworks/import, and
-// PeartEngagementPanel's per-row checklist really reaches PUT /engagements/{id}/frameworks --
-// neither had any path through the interface before this task, even though both routes existed,
-// tested, since tasks 9.1-9.4/9.15.
+// PeartFrameworkList (web/methodologies.html) really reaches POST /frameworks/import, and (task
+// PAINEL relocates this second half from the retired PeartEngagementPanel to
+// PeartEngagementDetail's own settings section) the engagement detail page's own checklist really
+// reaches PUT /engagements/{id}/frameworks -- neither had any path through the interface before
+// task 11.3, even though both routes existed, tested, since tasks 9.1-9.4/9.15.
 func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)
@@ -97,18 +99,29 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 		t.Fatalf("framework list does not contain the imported catalogue:\n%s", frameworkListHTML)
 	}
 
+	// Task PAINEL: the framework checklist moved from PeartEngagementPanel's own per-row toggle to
+	// PeartEngagementDetail's settings section. Reached from the Painel's own "Details" link on the
+	// seeded engagement's row, the same navigation a real admin would use.
+	frameworkRowLinkSel := fmt.Sprintf(
+		`Array.from(document.querySelectorAll(".peart-portfolio-engagements-card a")).find(
+			(a) => a.closest(".peart-portfolio-eng").textContent.includes(%q) && a.textContent.includes("Details")
+		)`, admin.EngagementTitle,
+	)
 	var checkedAfterSave bool
 	if err := chromedp.Run(ctx,
 		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
-		chromedp.Click(`peart-engagement-panel tbody button`, chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-framework-checklist", chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
+		chromedp.Evaluate(frameworkRowLinkSel+".click()", nil),
+		WaitForLocationContaining("/engagement.html?id="),
+		OpenEngagementSettings(),
+		chromedp.WaitVisible(`peart-engagement-detail button.peart-button--secondary`, chromedp.ByQuery),
+		chromedp.Click(`peart-engagement-detail button.peart-button--secondary`, chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-framework-checklist input", chromedp.ByQuery),
 		chromedp.Evaluate(frameworkCheckboxSelector("Test Catalogue", "1.0")+".click()", nil),
 		chromedp.Click(`.peart-framework-checklist ~ button.peart-button--primary`, chromedp.ByQuery),
-		// Saving collapses the row and its checklist; re-expanding and polling the server directly
-		// (through fetch(), same technique engagement_lead_test.go already established) is what
-		// proves the PUT actually persisted, not only that the button was clicked.
-		chromedp.WaitVisible(`peart-engagement-panel tbody button`, chromedp.ByQuery),
+		// Saving closes the checklist; polling the server directly (through fetch(), same technique
+		// engagement_lead_test.go already established) is what proves the PUT actually persisted,
+		// not only that the button was clicked.
 		chromedp.Poll(fmt.Sprintf(`(async () => {
 			const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());
 			const eng = page.items.find((e) => e.title === %q);

@@ -82,9 +82,9 @@ func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 		setInputValue(`input[name="recovery_code"]`, account.RecoveryCode),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
 		// Back on "/", now with a real session: the same proof TestLoginFullFlowOverBrowser's own
-		// TOTP-code path uses that the session the login flow established is what the panel's own
+		// TOTP-code path uses that the session the login flow established is what the Painel's own
 		// API calls are actually using, not merely that a redirect happened.
-		chromedp.WaitVisible("peart-engagement-panel table", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-portfolio-kpi-grid", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (submit recovery code): %v", err)
 	}

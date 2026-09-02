@@ -139,6 +139,16 @@ export class PeartEngagementDetail extends BaseElement {
     _purging: { state: true },
     _purgeError: { state: true },
     _discarding: { state: true },
+    // Task PAINEL: lead assignment and framework adoption move here from the now-retired
+    // PeartEngagementPanel (web/js/components/engagement-panel.js, no longer mounted anywhere),
+    // where they were the only UI either capability had. _users mirrors that element's own
+    // admin-only load; the framework fields mirror its own toggle-checklist-save shape exactly.
+    _users: { state: true },
+    _allFrameworks: { state: true },
+    _frameworksExpanded: { state: true },
+    _expandedFrameworkIds: { state: true },
+    _frameworksSaving: { state: true },
+    _frameworksError: { state: true },
   };
 
   constructor() {
@@ -179,6 +189,15 @@ export class PeartEngagementDetail extends BaseElement {
     this._purging = false;
     this._purgeError = "";
     this._discarding = false;
+    /** @type {import("../api.js").User[]} */
+    this._users = [];
+    /** @type {import("../api.js").Framework[]} */
+    this._allFrameworks = [];
+    this._frameworksExpanded = false;
+    /** @type {Set<string>} */
+    this._expandedFrameworkIds = new Set();
+    this._frameworksSaving = false;
+    this._frameworksError = "";
     const params = new URLSearchParams(window.location.search);
     this._engagementId = params.get("id") ?? "";
     // Task CLONE-B2b's own two URL params, set only by _cloneEngagement's own navigation below, never
@@ -204,6 +223,48 @@ export class PeartEngagementDetail extends BaseElement {
     this._loadAssets();
     this._loadInstallationDefaults();
     this._loadSession();
+    this._loadEngagementFrameworks();
+  }
+
+  // Which frameworks this engagement has already adopted -- loaded unconditionally, unlike
+  // engagement-panel.js's own former lazy, per-row load on expand: this page is already scoped to
+  // one engagement, so there is no list of rows to spare the cost for, and both the read-only
+  // display (every role) and the edit checklist (admin, pre-checked) need this before render.
+  async _loadEngagementFrameworks() {
+    try {
+      const adopted = await api.listEngagementFrameworks(this._engagementId);
+      this._expandedFrameworkIds = new Set(adopted.map((f) => f.id));
+    } catch {
+      // Left empty: the same "nothing to show" state as an engagement with no framework adopted.
+    }
+  }
+
+  /** @param {?string} userId */
+  _userDisplayName(userId) {
+    if (!userId) return "—";
+    return this._users.find((u) => u.id === userId)?.display_name ?? "—";
+  }
+
+  /** @param {string} frameworkId @param {boolean} checked */
+  _toggleFrameworkChecked(frameworkId, checked) {
+    const next = new Set(this._expandedFrameworkIds);
+    if (checked) next.add(frameworkId);
+    else next.delete(frameworkId);
+    this._expandedFrameworkIds = next;
+  }
+
+  async _saveFrameworks() {
+    this._frameworksSaving = true;
+    this._frameworksError = "";
+    try {
+      await api.replaceEngagementFrameworks(this._engagementId, Array.from(this._expandedFrameworkIds));
+      this._frameworksExpanded = false;
+      this.notify(this.t("common.savedToast"));
+    } catch (err) {
+      this._frameworksError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._frameworksSaving = false;
+    }
   }
 
   /** Task SIZE-MEM-2's own applyRememberedHeights (web/js/textarea-size.js): idempotent per
@@ -224,8 +285,20 @@ export class PeartEngagementDetail extends BaseElement {
     try {
       const session = await api.getSession();
       this._isAdmin = session.role === "admin";
+      if (this._isAdmin) {
+        this._users = await api.collectAllPages(api.listUsers());
+      }
     } catch {
       this._isAdmin = false;
+    }
+    // GET /frameworks is Authenticated(), not AdminOnly() (engagement-panel.js's own former doc
+    // comment on the same load): any role may see the installation's own catalogue, needed to
+    // resolve an adopted framework's own name for the read-only list every role sees.
+    try {
+      this._allFrameworks = await api.collectAllPages(api.listFrameworks());
+    } catch {
+      // A framework catalogue that fails to load leaves the adopted-frameworks list empty; the
+      // rest of the page still works.
     }
   }
 
@@ -337,15 +410,17 @@ export class PeartEngagementDetail extends BaseElement {
     this._saveError = "";
     this._saving = true;
     try {
-      // Date/datetime fields left empty are omitted, not sent as an empty string: EngagementInput's
-      // own PATCH semantics treat an absent field as "leave unchanged," the same documented
-      // limitation PeartEngagementPanel's own _changeLead already carries for lead_user_id -- there
-      // is no way to clear one of these back to unset from this form yet.
+      // Date/datetime fields, and lead_user_id, left empty are omitted, not sent as an empty
+      // string: EngagementInput's own PATCH semantics treat an absent field as "leave unchanged" --
+      // there is no way to clear one of these back to unset from this form yet (lead_user_id
+      // carried the identical limitation when engagement-panel.js's own _changeLead was its only
+      // editor, task PAINEL).
       const optional = (/** @type {string} */ name) => /** @type {string} */ (data.get(name)) || undefined;
       this._engagement = await api.updateEngagement(this._engagementId, {
         client_id: this._engagement?.client_id ?? "",
         title: /** @type {string} */ (data.get("title")),
         status: /** @type {import("../api.js").EngagementStatus} */ (data.get("status")),
+        lead_user_id: optional("lead_user_id"),
         starts_on: optional("starts_on"),
         ends_on: optional("ends_on"),
         test_window_start: optional("test_window_start"),
@@ -557,6 +632,8 @@ export class PeartEngagementDetail extends BaseElement {
   /** The rarely-touched and the irreversible, together and out of the everyday path. */
   _renderSettingsSection() {
     return html`
+      <h3>${this.t("panel.frameworksLabel")}</h3>
+      ${this._renderFrameworks()}
       <h3>${this.t("engagementEdit.reportImagesHeading")}</h3>
       ${this._renderReportImages()}
       ${this._isAdmin
@@ -573,11 +650,66 @@ export class PeartEngagementDetail extends BaseElement {
     `;
   }
 
+  // Frameworks this engagement has adopted: a plain, read-only list for every role (PUT
+  // .../frameworks is AdminOnly(), but seeing what is already adopted is not), plus, for an admin,
+  // a toggled checklist to change it -- moved here from engagement-panel.js (task PAINEL), the same
+  // toggle-checklist-save shape that element used, adapted since this page needs no per-row expand
+  // state: there is only ever one engagement in view.
+  _renderFrameworks() {
+    const adopted = this._allFrameworks.filter((f) => this._expandedFrameworkIds.has(f.id));
+    return html`
+      ${adopted.length === 0
+        ? html`<p>${this.t("panel.frameworksEmpty")}</p>`
+        : html`<ul class="peart-framework-checklist">
+            ${adopted.map((f) => html`<li>${f.name} (${f.version})</li>`)}
+          </ul>`}
+      ${this._isAdmin
+        ? html`
+            <button
+              class="peart-button peart-button--secondary" type="button"
+              @click=${() => { this._frameworksExpanded = !this._frameworksExpanded; }}
+            >
+              ${this.t("panel.frameworksToggle")}
+            </button>
+            ${this._frameworksExpanded
+              ? html`
+                  ${this.formError(this._frameworksError)}
+                  <ul class="peart-framework-checklist">
+                    ${this._allFrameworks.map(
+                      (f) => html`
+                        <li>
+                          <label>
+                            <input
+                              type="checkbox" .checked=${this._expandedFrameworkIds.has(f.id)}
+                              @change=${(/** @type {Event} */ ev) =>
+                                this._toggleFrameworkChecked(f.id, /** @type {HTMLInputElement} */ (ev.target).checked)}
+                            >
+                            ${f.name} (${f.version})
+                          </label>
+                        </li>
+                      `,
+                    )}
+                  </ul>
+                  <button
+                    class="peart-button peart-button--primary" type="button"
+                    ?disabled=${this._frameworksSaving}
+                    @click=${this._saveFrameworks}
+                  >
+                    ${this.t("common.save")}
+                  </button>
+                `
+              : ""}
+          `
+        : ""}
+    `;
+  }
+
   _renderSummary() {
     const e = /** @type {import("../api.js").Engagement} */ (this._engagement);
     const statuses = engagementStatusLabels();
     return html`
       <p><strong>${this.t("common.status")}:</strong> ${statuses[e.status] ?? e.status}</p>
+      <p><strong>${this.t("panel.leadLabel")}:</strong> ${this._userDisplayName(e.lead_user_id)}</p>
       ${e.starts_on || e.ends_on
         ? html`<p><strong>${this.t("field.startsOn")}–${this.t("field.endsOn")}:</strong> ${e.starts_on ?? "—"} – ${e.ends_on ?? "—"}</p>`
         : ""}
@@ -858,6 +990,15 @@ export class PeartEngagementDetail extends BaseElement {
               ([value, label]) => html`
                 <option value=${value} ?selected=${value === e.report_locale}>${label}</option>
               `,
+            )}
+          </select>
+        </div>
+        <div class="peart-field">
+          <label>${this.t("panel.leadLabel")}</label>
+          <select name="lead_user_id">
+            <option value="" ?selected=${!e.lead_user_id}>${this.t("panel.leadUnassigned")}</option>
+            ${this._users.map(
+              (u) => html`<option value=${u.id} ?selected=${u.id === e.lead_user_id}>${u.display_name}</option>`,
             )}
           </select>
         </div>

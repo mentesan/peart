@@ -753,8 +753,14 @@ function formatTimestamp(iso) {
 // the day, days within the month, then months and years. An instant in the future -- clock skew
 // between a server and a browser is the only way to get one here -- formats as such rather than as a
 // negative number of days ago.
+//
+// Exported (task PAINEL): portfolio-dashboard.js's own "Atividade recente" feed needs the identical
+// "há Xh"/"Xh ago" wording this file already established for a report's own recency, and a second,
+// independently-maintained copy of an Intl.RelativeTimeFormat wrapper is exactly the kind of drift
+// this codebase's own SEVERITIES-style module-local duplication convention is fine with for a
+// three-item array, not for logic this shaped.
 /** @param {string} iso @returns {string} */
-function formatRelativeTime(iso) {
+export function formatRelativeTime(iso) {
   const deltaMs = new Date(iso).getTime() - Date.now();
   if (Number.isNaN(deltaMs)) return "";
 

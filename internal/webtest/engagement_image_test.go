@@ -36,7 +36,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-engagement-panel table`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
 		OpenEngagementSettings(),
 		chromedp.WaitReady(`peart-engagement-detail #engagement-cover-image-upload`, chromedp.ByQuery),

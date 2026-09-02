@@ -318,6 +318,7 @@ export async function collectAllPages(pager) {
 /** @typedef {("planning"|"in_progress"|"reporting"|"closed")} EngagementStatus */
 /** @typedef {("pdf"|"markdown"|"xlsx"|"kit")} ReportFormat */
 /** @typedef {("effective"|"partially_effective"|"ineffective")} RetestResult */
+/** @typedef {{critical: number, high: number, medium: number, low: number, info: number}} SeverityCounts */
 
 // ---------------------------------------------------------------------------------------------
 // Shared object schemas
@@ -1421,6 +1422,92 @@ export function deleteClientLogo(clientId) {
  */
 export function clientLogoURL(clientId) {
   return BASE_PATH + `/clients/${seg(clientId)}/logo`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// portfolio (task PAINEL)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @typedef {Object} PortfolioResume
+ * @property {string} engagement_id
+ * @property {string} engagement_title
+ * @property {string} client_name
+ * @property {string} last_activity_at
+ * @property {number} coverage_tested
+ * @property {number} coverage_total
+ */
+
+/**
+ * @typedef {Object} PortfolioKPIs
+ * @property {Object<string, number>} engagements_by_status planning/in_progress/reporting counts.
+ * @property {number} ready_to_release_engagements Subset of the reporting count with a ready,
+ *   unreleased report -- "a liberar" is a refinement of reporting, never its own status.
+ * @property {number} open_findings_total
+ * @property {SeverityCounts} open_findings_by_severity
+ * @property {number} reports_ready_to_release Counts generated_report rows, not engagements.
+ * @property {number} overdue_retest_count
+ */
+
+/**
+ * @typedef {Object} PortfolioEngagement One row of the "Engajamentos ativos" list.
+ * @property {string} id
+ * @property {string} title
+ * @property {string} client_id
+ * @property {string} client_name
+ * @property {EngagementStatus} status
+ * @property {boolean} ready_to_release
+ * @property {?string} test_window_start
+ * @property {?string} test_window_end
+ * @property {number} coverage_tested
+ * @property {number} coverage_total
+ * @property {number} findings_total
+ * @property {SeverityCounts} severity_counts
+ * @property {string} last_activity_at
+ */
+
+/**
+ * @typedef {Object} PortfolioAttentionItem
+ * @property {("overdue_retest"|"no_disposition"|"report_to_release"|"window_ending")} kind
+ * @property {string} engagement_id
+ * @property {string} engagement_title
+ * @property {string} client_name
+ * @property {string} [subject_id]
+ * @property {string} [title]
+ * @property {string} detail
+ */
+
+/**
+ * @typedef {Object} PortfolioActivityItem
+ * @property {("finding_created"|"finding_published"|"report_frozen"|"retest_recorded")} kind
+ * @property {string} engagement_id
+ * @property {string} engagement_title
+ * @property {string} client_name
+ * @property {?string} actor_user_id
+ * @property {string} actor_display_name
+ * @property {string} subject
+ * @property {string} occurred_at
+ */
+
+/**
+ * @typedef {Object} PortfolioDashboard
+ * @property {?PortfolioResume} resume
+ * @property {PortfolioKPIs} kpis
+ * @property {PortfolioEngagement[]} engagements
+ * @property {PortfolioAttentionItem[]} attention
+ * @property {PortfolioActivityItem[]} activity
+ */
+
+/**
+ * The Painel's own one-shot aggregate (task PAINEL): scope "mine" narrows an admin's own view to
+ * their own engagement membership (a pentester is always scoped to their own membership
+ * server-side, regardless of this parameter); last_engagement is the client-resolved "last
+ * engagement" id (nav-state.js's own lastEngagementId()), hydrated into the response's own resume.
+ * @param {{scope?: "all"|"mine", last_engagement?: string}} [filters]
+ * @returns {Promise<PortfolioDashboard>}
+ */
+export function getPortfolioDashboard(filters) {
+  return request("GET", "/portfolio/dashboard", { query: filters });
 }
 
 // ---------------------------------------------------------------------------------------------

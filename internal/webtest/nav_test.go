@@ -12,28 +12,35 @@ import (
 	"github.com/mentesan/peart/internal/auth"
 )
 
-// selectOptionByText is setInputValue's own sibling for a <select>: PeartEngagementPanel's client
-// picker binds @change, not @input, and its <option> values are server-assigned client ids the test
-// cannot predict in advance, so this finds the option by its visible text (the client's own
-// display_name) and dispatches a real "change" event for it, the same event a person choosing from
-// the dropdown would produce.
+// selectOptionByText is setInputValue's own sibling for a <select>: a picker's <option> values are
+// often server-assigned ids the test cannot predict in advance, so this finds the option by its
+// visible text (a client's or user's own display_name) and dispatches a real "change" event for it,
+// the same event a person choosing from the dropdown would produce.
+//
+// It polls for the option to exist before reading it, rather than failing the instant it is called:
+// the option list itself is commonly populated from a separate async fetch (a client or user list
+// loaded in the component's own connectedCallback) that can still be in flight even after the
+// <select> element itself is visible and WaitVisible has already resolved against it.
 func selectOptionByText(selector, optionText string) chromedp.Action {
-	return chromedp.Evaluate(fmt.Sprintf(`(() => {
+	return chromedp.Poll(fmt.Sprintf(`(() => {
 		const el = document.querySelector(%q);
-		const opt = Array.from(el.options).find((o) => o.textContent === %q);
-		if (!opt) throw new Error("no option with text " + %q);
+		const opt = el && Array.from(el.options).find((o) => o.textContent === %q);
+		if (!opt) return false;
 		el.value = opt.value;
 		el.dispatchEvent(new Event("change", { bubbles: true }));
-	})()`, selector, optionText, optionText), nil)
+		return true;
+	})()`, selector, optionText), nil, chromedp.WithPollingTimeout(10*time.Second))
 }
 
 // TestNavCreateClientAndEngagementOverBrowser is task 10.1's own end-to-end proof: <peart-nav>
 // really moves the caller between pages (not just renders links), and both create forms it exists
-// to lead to -- PeartClientList's and PeartEngagementPanel's own, both AdminOnly() on the backend
-// -- actually reach POST /clients and POST /engagements and the panel shows the result, none of
-// which had any path through the interface before this task. newLoginTestServer (task 9.21) is
-// reused as-is: it already registers RegisterEngagementRoutes, the same routes POST /clients and
-// POST /engagements need, and already seeds one active administrator to log in as.
+// to lead to -- PeartClientList's own inline form, and (task PAINEL) PeartPortfolioDashboard's own
+// "+ Novo engajamento" dialog -- actually reach POST /clients and POST /engagements. Creating an
+// engagement now navigates straight to its own detail page rather than reloading the Painel's own
+// list in place, so this reads the new engagement's own title field there instead of the old
+// inline table. newLoginTestServer (task 9.21) is reused as-is: it already registers
+// RegisterEngagementRoutes, the same routes POST /clients and POST /engagements need, and already
+// seeds one active administrator to log in as.
 func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, account := newLoginTestServer(t)
@@ -98,29 +105,40 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 		t.Fatalf("client list does not contain the newly created client %q:\n%s", clientDisplayName, clientListHTML)
 	}
 
+	// Task PAINEL: the Painel's own "+ Novo engajamento" opens a dialog rather than an always-open
+	// inline form, and a successful create navigates straight to the new engagement's own detail
+	// page (the same "jump into configuring it" shape CLONE-B2b's own duplicate flow already
+	// established) rather than reloading the list in place.
 	const engagementTitle = "Teste de intrusão interna"
-	var panelHTML string
+	var titleFieldValue, urlAfterCreate string
 	if err := chromedp.Run(ctx,
 		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`select[name="client_id"]`, chromedp.ByQuery),
-		selectOptionByText(`select[name="client_id"]`, clientDisplayName),
-		setInputValue(`input[name="title"]`, engagementTitle),
-		chromedp.Click(`peart-engagement-panel button[type="submit"]`, chromedp.ByQuery),
-		// The table with the seeded engagement is already on screen before this click: waiting on
-		// it alone would be vacuously true and race the actual POST /engagements round trip, the
-		// same mistake nav-menu's own predecessor (enroll_test.go) already made once with
-		// .app-header. Waiting on the second row is waiting for the reload this submit triggers to
-		// have actually finished.
-		chromedp.WaitVisible("peart-engagement-panel table tbody tr:nth-child(2)", chromedp.ByQuery),
-		chromedp.OuterHTML("peart-engagement-panel", &panelHTML, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
+		chromedp.Click(`.peart-portfolio-actions button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`#portfolio-create-client`, chromedp.ByQuery),
+		selectOptionByText(`#portfolio-create-client`, clientDisplayName),
+		setInputValue(`#portfolio-create-title`, engagementTitle),
+		chromedp.Click(`.peart-portfolio-create-dialog button[type="submit"]`, chromedp.ByQuery),
+		WaitForLocationContaining("/engagement.html?id="),
+		chromedp.WaitVisible(`peart-engagement-dashboard`, chromedp.ByQuery),
+		chromedp.Location(&urlAfterCreate),
 	); err != nil {
 		t.Fatalf("chromedp.Run (create engagement): %v", err)
 	}
-	if !strings.Contains(panelHTML, engagementTitle) {
-		t.Errorf("panel does not contain the newly created engagement %q:\n%s", engagementTitle, panelHTML)
+	if !strings.Contains(urlAfterCreate, "/engagement.html?id=") {
+		t.Fatalf("location after create = %q, want the new engagement's own detail page", urlAfterCreate)
 	}
-	if !strings.Contains(panelHTML, account.EngagementTitle) {
-		t.Errorf("panel lost the seeded engagement %q after creating a new one:\n%s", account.EngagementTitle, panelHTML)
+
+	if err := chromedp.Run(ctx,
+		OpenEngagementEdit(),
+		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
+		chromedp.Value(`peart-engagement-detail input[name="title"]`, &titleFieldValue, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read new engagement's own title): %v", err)
+	}
+	if titleFieldValue != engagementTitle {
+		t.Errorf("new engagement's own title field = %q, want %q", titleFieldValue, engagementTitle)
 	}
 
 	watcher.Assert(t)

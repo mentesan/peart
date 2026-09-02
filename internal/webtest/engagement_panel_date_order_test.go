@@ -5,61 +5,61 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
 
-// strp is a one-line address-of helper for store.EngagementInput's own *string fields (StartsOn),
-// mirroring the same helper other store-level test files in this codebase already define locally.
-func strp(s string) *string { return &s }
-
-// panelDateOrderRow is one <tr>'s own title and Date-column cell, read together so this test never
-// has to assume which absolute row position a title landed at -- the demo engagement New(t) already
-// seeds (its own effective date is "now," wherever that falls relative to this test's own fixture
-// dates) sits in the same table, uncontrolled by this test.
-type panelDateOrderRow struct {
-	Title string `json:"title"`
-	Date  string `json:"date"`
+// setFindingsUpdatedAt back- or forward-dates every finding of engagementID directly through
+// app.DB: internal/store has no method to control finding.updated_at (nor should it -- nothing in
+// production ever needs to), and App.DB's own doc comment names exactly this kind of gap as what it
+// exists for. RFC3339 in UTC, the same format internal/store's own formatTime produces.
+func setFindingsUpdatedAt(t *testing.T, app *App, engagementID, updatedAt string) {
+	t.Helper()
+	if _, err := app.DB.ExecContext(context.Background(),
+		`UPDATE finding SET updated_at = ? WHERE engagement_id = ?`, updatedAt, engagementID,
+	); err != nil {
+		t.Fatalf("backdate finding.updated_at: %v", err)
+	}
 }
 
-// TestEngagementPanelDateOrderOverBrowser is task DATA-ORDER's own end-to-end proof, every required
-// assertion in one page load: two engagements with distinct effective dates (starts_on when set,
-// else created_at) come out newest first; two with the exact same effective date tie-break on code
-// descending, deterministically, instead of shuffling between loads the way last_activity_at ties
-// used to (the bug report this task fixes -- two clones made in the same second, "014 antes de 015");
-// and the new Date column shows exactly the effective date each row was sorted by. tieA and tieB
-// share one starts_on on purpose; tieB is created after tieA so its code is strictly greater
-// (domain.EngagementCode is a per-client, per-year monotonic sequence), the only way this test can
-// assert the tiebreak's direction without depending on random creation timing. Relative order among
-// these four titles is asserted, not absolute row position, so the demo engagement's own row (New(t)'s
-// own seed, uncontrolled by this test, effective date "now") can land anywhere without breaking it.
-func TestEngagementPanelDateOrderOverBrowser(t *testing.T) {
+// TestEngagementPanelDashboardOrdersByRecentActivityOverBrowser is task PAINEL's own browser-level
+// proof that the Painel's own "Engajamentos ativos" list reflects GET /portfolio/dashboard's own
+// ordering faithfully: most recently active first, where activity follows a finding write inside
+// the engagement (store.PortfolioDashboard's own LastActivityAt, proven exhaustively at the store
+// layer by TestPortfolioDashboardEngagementsOrderedByRecentActivity), not merely when the
+// engagement row itself was last edited. This replaces task DATA-ORDER's own former proof (effective
+// date plus a code tiebreak, PeartEngagementPanel's own sort, retired along with that element) --
+// the new list has no "effective date" concept at all, only recent activity, per task PAINEL's own
+// design.
+func TestEngagementPanelDashboardOrdersByRecentActivityOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 	ctx0 := context.Background()
 
-	older, err := app.Store.CreateEngagement(ctx0, store.EngagementInput{
-		ClientID: app.Demo.ClientID, Title: "Engajamento mais antigo", StartsOn: strp("2001-01-01"),
+	// olderRow is created FIRST (so its own engagement.updated_at is the oldest of the two) but its
+	// finding is backdated far into the future -- proving the list follows finding activity, not
+	// engagement row creation order, the same property the store-level test proves without a
+	// browser, exercised here only to prove the API response actually reaches the rendered DOM in
+	// the right order.
+	olderRow, err := app.Store.CreateEngagement(ctx0, store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "Engajamento mais antigo",
 	})
 	if err != nil {
 		t.Fatalf("CreateEngagement (older): %v", err)
 	}
-	tieA, err := app.Store.CreateEngagement(ctx0, store.EngagementInput{
-		ClientID: app.Demo.ClientID, Title: "Engajamento empate A", StartsOn: strp("2050-06-15"),
-	})
+	asset, err := app.Store.CreateAsset(ctx0, olderRow.ID, store.AssetInput{Name: "Asset", Kind: domain.AssetKindWebApp})
 	if err != nil {
-		t.Fatalf("CreateEngagement (tieA): %v", err)
+		t.Fatalf("CreateAsset: %v", err)
 	}
-	tieB, err := app.Store.CreateEngagement(ctx0, store.EngagementInput{
-		ClientID: app.Demo.ClientID, Title: "Engajamento empate B", StartsOn: strp("2050-06-15"),
-	})
-	if err != nil {
-		t.Fatalf("CreateEngagement (tieB): %v", err)
+	if _, err := app.Store.CreateFinding(ctx0, olderRow.ID, store.FindingInput{
+		AssetID: asset.ID, Title: "Finding", Severity: domain.SeverityLow,
+	}, nil); err != nil {
+		t.Fatalf("CreateFinding: %v", err)
 	}
-	if tieB.Code <= tieA.Code {
-		t.Fatalf("tieB.Code = %q, want it strictly greater than tieA.Code = %q", tieB.Code, tieA.Code)
-	}
-	newer, err := app.Store.CreateEngagement(ctx0, store.EngagementInput{
-		ClientID: app.Demo.ClientID, Title: "Engajamento mais novo", StartsOn: strp("2099-01-01"),
+	setFindingsUpdatedAt(t, app, olderRow.ID, "2099-01-01T00:00:00Z")
+
+	newerRow, err := app.Store.CreateEngagement(ctx0, store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "Engajamento sem atividade",
 	})
 	if err != nil {
 		t.Fatalf("CreateEngagement (newer): %v", err)
@@ -72,17 +72,14 @@ func TestEngagementPanelDateOrderOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var rows []panelDateOrderRow
+	var titles []string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/"),
-		chromedp.WaitVisible("peart-engagement-panel table", chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.Evaluate(
-			`Array.from(document.querySelectorAll("peart-engagement-panel > table tbody tr")).map((tr) => ({
-				title: tr.children[1].textContent.trim(),
-				date: tr.children[3].textContent.trim(),
-			}))`,
-			&rows,
+			`Array.from(document.querySelectorAll(".peart-portfolio-eng-title")).map((el) => el.textContent.trim())`,
+			&titles,
 		),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -90,38 +87,16 @@ func TestEngagementPanelDateOrderOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 
 	indexOf := func(title string) int {
-		for i, r := range rows {
-			if r.Title == title {
+		for i, got := range titles {
+			if got == title {
 				return i
 			}
 		}
-		t.Fatalf("no row found with title %q, rows = %+v", title, rows)
+		t.Fatalf("no row found with title %q, titles = %+v", title, titles)
 		return -1
 	}
-	dateOf := func(title string) string {
-		for _, r := range rows {
-			if r.Title == title {
-				return r.Date
-			}
-		}
-		return ""
-	}
-
-	idxNewer, idxTieB, idxTieA, idxOlder := indexOf(newer.Title), indexOf(tieB.Title), indexOf(tieA.Title), indexOf(older.Title)
-	if idxNewer >= idxTieB || idxTieB >= idxTieA || idxTieA >= idxOlder {
-		t.Errorf(
-			"row order (index) newer=%d tieB=%d tieA=%d older=%d, want newer < tieB < tieA < older",
-			idxNewer, idxTieB, idxTieA, idxOlder,
-		)
-	}
-
-	if got := dateOf(newer.Title); got != "2099-01-01" {
-		t.Errorf("date cell for %q = %q, want 2099-01-01", newer.Title, got)
-	}
-	if got := dateOf(older.Title); got != "2001-01-01" {
-		t.Errorf("date cell for %q = %q, want 2001-01-01", older.Title, got)
-	}
-	if got := dateOf(tieA.Title); got != "2050-06-15" {
-		t.Errorf("date cell for %q = %q, want 2050-06-15", tieA.Title, got)
+	if indexOf(olderRow.Title) >= indexOf(newerRow.Title) {
+		t.Errorf("row order = %+v, want %q (backdated finding activity) before %q (no activity)",
+			titles, olderRow.Title, newerRow.Title)
 	}
 }

@@ -3,6 +3,7 @@ package webtest
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,29 +11,17 @@ import (
 	"github.com/mentesan/peart/internal/auth"
 )
 
-// selectedLeadExpr is the JS expression, shared by every step of TestEngagementLeadAssignmentOverBrowser
-// that needs to know which option PeartEngagementPanel's own inline lead <select> currently has
-// selected for the row whose title is engagementTitle -- a Lit .value property binding, never
-// reflected as a "selected" HTML attribute, so this is the only reliable way to read it: the
-// rendered markup lists every option's text regardless of which one is actually selected.
-func selectedLeadExpr(engagementTitle string) string {
-	return fmt.Sprintf(`(() => {
-		const rows = document.querySelectorAll("peart-engagement-panel table tbody tr");
-		for (const row of rows) {
-			if (row.textContent.includes(%q)) {
-				const sel = row.querySelector("select");
-				return sel ? (sel.selectedOptions[0]?.textContent ?? "") : "";
-			}
-		}
-		return "";
-	})()`, engagementTitle)
-}
-
 // TestEngagementLeadAssignmentOverBrowser is task 11.2's own end-to-end proof for the "responsável"
-// half: EngagementInput.lead_user_id can be set on creation and reassigned afterwards, both through
-// the panel PeartEngagementPanel already renders, never a direct API call. A second user (invited
-// through users.html, task 10.2, unmodified) is what gives the lead picker something real to choose
-// between -- newLoginTestServer's own seeded admin is the only account otherwise.
+// half: EngagementInput.lead_user_id can be assigned and reassigned through the interface, never a
+// direct API call. A second user (invited through users.html, task 10.2, unmodified) is what gives
+// the lead picker something real to choose between -- newLoginTestServer's own seeded admin is the
+// only account otherwise.
+//
+// Task PAINEL moves lead assignment from PeartEngagementPanel's own per-row inline <select> (that
+// element is retired, no longer mounted anywhere) to engagement.html's own main edit form
+// (PeartEngagementDetail, section "edit"): a new engagement is created from the Painel with no lead
+// yet (the create dialog only ever asks for client and title), landing straight on its own detail
+// page, where the lead field now lives beside title, status and the rest.
 func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)
@@ -77,66 +66,83 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	}
 
 	const engagementTitle = "Engajamento com responsável"
-	var selectedLead string
+	var urlAfterCreate string
 	if err := chromedp.Run(ctx,
 		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`select[name="lead_user_id"]`, chromedp.ByQuery),
-		selectOptionByText(`select[name="client_id"]`, "Acme"),
-		setInputValue(`input[name="title"]`, engagementTitle),
-		selectOptionByText(`select[name="lead_user_id"]`, secondPersonName),
-		chromedp.Click(`peart-engagement-panel form button[type="submit"]`, chromedp.ByQuery),
-		// The seeded engagement's own row is already on screen before this click; waiting on the
-		// second row is what actually waits for the create-then-reload round trip to finish.
-		chromedp.WaitVisible("peart-engagement-panel table tbody tr:nth-child(2)", chromedp.ByQuery),
-		chromedp.Evaluate(selectedLeadExpr(engagementTitle), &selectedLead),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
+		chromedp.Click(`.peart-portfolio-actions button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`#portfolio-create-client`, chromedp.ByQuery),
+		selectOptionByText(`#portfolio-create-client`, "Acme"),
+		setInputValue(`#portfolio-create-title`, engagementTitle),
+		chromedp.Click(`.peart-portfolio-create-dialog button[type="submit"]`, chromedp.ByQuery),
+		WaitForLocationContaining("/engagement.html?id="),
+		chromedp.WaitVisible(`peart-engagement-dashboard`, chromedp.ByQuery),
+		chromedp.Location(&urlAfterCreate),
 	); err != nil {
-		t.Fatalf("chromedp.Run (create engagement with lead): %v", err)
+		t.Fatalf("chromedp.Run (create engagement): %v", err)
 	}
-	if selectedLead != secondPersonName {
-		t.Fatalf("selected lead after creation = %q, want %q", selectedLead, secondPersonName)
+	if !strings.Contains(urlAfterCreate, "/engagement.html?id=") {
+		t.Fatalf("location after create = %q, want the new engagement's own detail page", urlAfterCreate)
 	}
 
-	// Reassign the newly created engagement's own lead, through the inline <select> on its table
-	// row, back to the administrator -- proving the "change it afterwards" half of the acceptance
-	// criterion, not only assignment at creation time. Polling the server directly through fetch(),
-	// not selectedLeadExpr: that reads the very DOM property this step's own JS just set by hand
-	// ahead of dispatching "change", so polling it right back would only ever observe the manual
-	// mutation this test made, never whether _changeLead's PATCH request actually completed.
+	// leadSummaryShows builds a poll predicate for the SUMMARY view specifically, not merely for name
+	// appearing anywhere under peart-engagement-detail: the edit form's own <select> renders every
+	// candidate's name as an <option> label regardless of which one is actually selected, so a plain
+	// textContent.includes(name) is satisfied by the form being open at all, whether or not the save
+	// went through. Requiring the select to be gone is what proves _submitEdit actually closed the
+	// form (its own success path sets _editing = false) with that name now in the rendered summary.
+	leadSummaryShows := func(name string) string {
+		return fmt.Sprintf(
+			`!document.querySelector('peart-engagement-detail select[name="lead_user_id"]') `+
+				`&& document.querySelector("peart-engagement-detail")?.textContent.includes(%q)`,
+			name,
+		)
+	}
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(fmt.Sprintf(`(() => {
-			const rows = document.querySelectorAll("peart-engagement-panel table tbody tr");
-			for (const row of rows) {
-				if (row.textContent.includes(%q)) {
-					const sel = row.querySelector("select");
-					const opt = Array.from(sel.options).find((o) => o.textContent.trim() === "Administradora");
-					sel.value = opt.value;
-					sel.dispatchEvent(new Event("change", { bubbles: true }));
-					return;
-				}
-			}
-			throw new Error("engagement row not found");
-		})()`, engagementTitle), nil),
-		chromedp.Poll(fmt.Sprintf(`(async () => {
-			const session = await fetch("/api/v1/auth/session", { credentials: "same-origin" }).then((r) => r.json());
-			const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());
-			const eng = page.items.find((e) => e.title === %q);
-			return !!eng && eng.lead_user_id === session.user_id;
-		})()`, engagementTitle), nil, chromedp.WithPollingTimeout(5*time.Second)),
+		OpenEngagementEdit(),
+		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
+		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, secondPersonName),
+		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Poll(leadSummaryShows(secondPersonName), nil, chromedp.WithPollingTimeout(5*time.Second)),
+	); err != nil {
+		t.Fatalf("chromedp.Run (assign lead): %v", err)
+	}
+
+	// Reassign back to the administrator -- proving the "change it afterwards" half of the
+	// acceptance criterion, not only assignment at creation time.
+	if err := chromedp.Run(ctx,
+		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
+		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, "Administradora"),
+		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Poll(leadSummaryShows("Administradora"), nil, chromedp.WithPollingTimeout(5*time.Second)),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reassign lead): %v", err)
 	}
 
 	// Reload from scratch: proves the reassignment actually persisted server-side, not only in the
-	// page's own in-memory state.
+	// page's own in-memory state. This polls rather than reading Text right after OpenEngagementEdit:
+	// _userDisplayName's own "—" fallback (engagement-detail.js) covers both "genuinely unassigned"
+	// and "this._users hasn't finished its own, separate fetch yet", so a fresh mount can legitimately
+	// paint "—" for a beat before _loadSession's user list resolves and it re-renders with the real
+	// name -- OpenEngagementDrawer's own wait only waits for the summary's h2/h3, not for that.
 	if err := chromedp.Run(ctx,
-		chromedp.Navigate(baseURL+"/"),
-		chromedp.WaitVisible("peart-engagement-panel table", chromedp.ByQuery),
-		chromedp.Evaluate(selectedLeadExpr(engagementTitle), &selectedLead),
+		chromedp.Navigate(urlAfterCreate),
+		OpenEngagementEdit(),
+		chromedp.Poll(leadSummaryShows("Administradora"), nil, chromedp.WithPollingTimeout(5*time.Second)),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reload): %v", err)
 	}
-	if selectedLead != "Administradora" {
-		t.Errorf("selected lead after reload = %q, want %q", selectedLead, "Administradora")
+	var summaryTextAfterReload string
+	if err := chromedp.Run(ctx,
+		chromedp.Text(`peart-engagement-detail`, &summaryTextAfterReload, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (read summary after reload): %v", err)
+	}
+	if strings.Contains(summaryTextAfterReload, secondPersonName) {
+		t.Errorf("engagement-detail summary text after reload = %q, must not still name %q",
+			summaryTextAfterReload, secondPersonName)
 	}
 
 	watcher.Assert(t)

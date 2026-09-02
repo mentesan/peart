@@ -145,6 +145,7 @@ func New(t *testing.T) *App {
 	t.Cleanup(reportQueue.Close)
 	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue, reportRoot)
 	httpapi.RegisterComplianceRoutes(apiRouter, st)
+	httpapi.RegisterPortfolioRoutes(apiRouter, st)
 	httpapi.RegisterReportProfileRoutes(apiRouter, st)
 	apiMux, err := apiRouter.Build()
 	if err != nil {

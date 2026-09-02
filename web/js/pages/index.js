@@ -11,10 +11,16 @@ import * as api from "/js/api.js";
 // unconditionally in index.html's own markup, because its own redirect-to-/login.html on no session
 // would otherwise fire during the first-boot flow above, which has no session to check yet by
 // design. The sidebar element itself is created here for the same reason: an empty charcoal column
-// beside the first-boot form would be a navigation bar for an installation that has no accounts. <peart-engagement-panel> is
-// what actually proves a session is valid -- its own GET /engagements call 401s exactly when
-// header-identity's GET /auth/session already would have, so the panel's real content only ever
-// appears once both agree the caller is signed in.
+// beside the first-boot form would be a navigation bar for an installation that has no accounts.
+//
+// Task PAINEL replaces <peart-engagement-panel> with <peart-portfolio-dashboard> here: "/" is the
+// nav's own "Painel" link (nav-menu.js), and the portfolio home aggregate is what that link is
+// named for -- <peart-engagement-panel> is retired (still in the tree, no longer mounted anywhere;
+// its own former lead-assignment and framework-adoption UI moved to engagement.html, the only
+// capability it had that the new dashboard does not also cover). <peart-portfolio-dashboard> is
+// what now actually proves a session is valid -- its own GET /portfolio/dashboard call 401s
+// exactly when header-identity's GET /auth/session already would have, so the dashboard's real
+// content only ever appears once both agree the caller is signed in.
 async function boot() {
   let status;
   try {
@@ -51,8 +57,13 @@ async function boot() {
   await import("/js/components/nav-burger.js");
   topbar.appendChild(document.createElement("peart-nav-burger"));
 
-  await import("/js/components/engagement-panel.js");
-  content.appendChild(document.createElement("peart-engagement-panel"));
+  await import("/js/components/header-title.js");
+  const title = document.createElement("peart-header-title");
+  title.setAttribute("key", "pageTitle.panel");
+  topbar.appendChild(title);
+
+  await import("/js/components/portfolio-dashboard.js");
+  content.appendChild(document.createElement("peart-portfolio-dashboard"));
 }
 
 boot();
