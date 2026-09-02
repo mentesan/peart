@@ -193,7 +193,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	RegisterComplianceRoutes(r, st)
 	RegisterPortfolioRoutes(r, st)
 	RegisterEvidenceRoutes(r, st, master, evidenceRoot, renditionRoot, evidence.DefaultLimits)
-	RegisterUserRoutes(r, st)
+	RegisterUserRoutes(r, st, "", "")
 	RegisterUserAvatarRoutes(r, st, t.TempDir(), evidence.DefaultLimits)
 	RegisterClientLogoRoutes(r, st, t.TempDir(), evidence.DefaultLimits)
 	RegisterInstallationSettingsRoutes(r, st, t.TempDir(), evidence.DefaultLimits)

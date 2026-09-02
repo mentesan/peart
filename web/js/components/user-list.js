@@ -9,11 +9,14 @@ import "./list-state.js";
  * POST /users/{userId}/password-reset and DELETE /users/{userId}/totp all existed, tested, since
  * task 5.12/9.17, but nothing anywhere called any of them from the interface -- an administrator's
  * only way to invite a second account, or hand a locked-out one a way back in, was a direct API
- * call. Every one of those three routes hands back a single-use token, never a URL (createUser's
- * own doc comment in web/js/api.js explains why this element builds the link itself instead of
- * trusting the server to know its own public address); this element renders whichever one was most
- * recently issued in a single dismissible banner, since only one action ever happens at a time and
- * the token is never retrievable again once that banner is gone.
+ * call. Every one of those three routes hands back a single-use token and, when the right surface
+ * has a public_url configured (task PUBLIC-URL, config.SurfaceConfig.EnrollURL), the real absolute
+ * link built from it server-side -- never guessed here from window.location.origin, which cannot
+ * know the portal's own address at all, and is not even guaranteed to match the internal surface's
+ * own externally reachable one. _setPendingLinkOrToken is where that choice is made: a link when
+ * the server sent one, the raw token with an explanatory note when it did not. This element renders
+ * whichever one was most recently issued in a single dismissible banner, since only one action ever
+ * happens at a time and the token is never retrievable again once that banner is gone.
  *
  * Every route this element calls is AdminOnly() on the server; there is no separate client-side
  * role check before attempting to load, since a pentester session would simply see the load fail
@@ -21,8 +24,7 @@ import "./list-state.js";
  *
  * Task 11.6 adds per-row avatar upload/removal (PUT/DELETE /users/{userId}/avatar), internal
  * accounts only, and task 11.5 adds a kind: "client" branch to the invite form for a portal
- * account, whose own raw enrolment token is shown instead of a built link -- see
- * _setPendingPortalToken's own doc comment for why.
+ * account.
  *
  * Task 14.3 adds a per-row deactivate button, calling PATCH /users/{id} with is_active: false
  * (existing, tested, since task 5.12). The real protection against locking the installation out by
@@ -146,14 +148,19 @@ export class PeartUserList extends BaseElement {
         });
         this._email = "";
         this._displayName = "";
-        this._setPendingPortalToken(this.t("userList.portalEnrolmentTokenLabel"), result.enrolment_token);
+        this._setPendingLinkOrToken(
+          this.t("userList.portalEnrolmentTokenLabel"), result.enrolment_token, result.enrolment_url,
+          this.t("userList.portalTokenNote"),
+        );
       } else {
         const result = await api.createUser({
           kind: "internal", email: this._email, display_name: this._displayName, role: this._role,
         });
         this._email = "";
         this._displayName = "";
-        this._setPendingLink(this.t("userList.enrolmentLinkLabel"), result.enrolment_token);
+        this._setPendingLinkOrToken(
+          this.t("userList.enrolmentLinkLabel"), result.enrolment_token, result.enrolment_url,
+        );
       }
       await this._load();
       this._closeInviteDrawer();
@@ -187,22 +194,19 @@ export class PeartUserList extends BaseElement {
     this._inviteDrawer()?.close();
   }
 
-  /** @param {string} label @param {string} token */
-  _setPendingLink(label, token) {
-    this._pendingLink = { label, url: this._buildEnrollURL(token) };
-    this._copied = false;
-  }
-
-  /** A client account's invite token (task 11.5) cannot be turned into a clickable link the way
-   * _buildEnrollURL does for an internal one: the internal admin UI and the portal are two separate
-   * processes, commonly on two separate addresses (CLAUDE.md's own "dois binários, três
-   * processos"), and nothing here knows the portal's own public address. The raw token is shown
-   * instead, for the administrator to append to their own portal's `/enroll.html?token=...` by
-   * hand -- the same "canal já confiável" trust boundary every other enrolment link in this
-   * element already relies on, just without this element guessing a URL it cannot know is right.
-   * @param {string} label @param {string} token */
-  _setPendingPortalToken(label, token) {
-    this._pendingLink = { label, url: token, note: this.t("userList.portalTokenNote") };
+  /** _setPendingLinkOrToken is every one of this element's token-issuing actions' shared landing
+   * point (task PUBLIC-URL): url, when the server provided one (config.SurfaceConfig.EnrollURL,
+   * built from the right surface's own public_url), is shown as a real, clickable link; url absent
+   * -- that surface has no public_url configured -- falls back to the raw token alone, with a note
+   * explaining why. This element never builds a link itself from window.location.origin: it cannot
+   * know the portal's own address at all, and even for an internal link, this admin UI's own
+   * origin is not guaranteed to be the internal surface's externally reachable one (a reverse
+   * proxy, a different port) -- the server is the only source of truth for its own public address.
+   * @param {string} label @param {string} token @param {string} [url] @param {string} [fallbackNote] */
+  _setPendingLinkOrToken(label, token, url, fallbackNote) {
+    this._pendingLink = url
+      ? { label, url }
+      : { label, url: token, note: fallbackNote ?? this.t("userList.noPublicURLNote") };
     this._copied = false;
   }
 
@@ -210,7 +214,7 @@ export class PeartUserList extends BaseElement {
   async _resetPassword(userId) {
     try {
       const result = await api.issuePasswordReset(userId);
-      this._setPendingLink(this.t("userList.resetLinkLabel"), result.reset_token);
+      this._setPendingLinkOrToken(this.t("userList.resetLinkLabel"), result.reset_token, result.reset_url);
     } catch {
       this._pendingLink = null;
     }
@@ -220,7 +224,7 @@ export class PeartUserList extends BaseElement {
   async _resetTotp(userId) {
     try {
       const result = await api.resetUserTotp(userId);
-      this._setPendingLink(this.t("userList.totpResetLinkLabel"), result.enrolment_token);
+      this._setPendingLinkOrToken(this.t("userList.totpResetLinkLabel"), result.enrolment_token, result.enrolment_url);
       await this._load();
     } catch {
       this._pendingLink = null;
@@ -277,11 +281,6 @@ export class PeartUserList extends BaseElement {
     } catch (err) {
       this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
     }
-  }
-
-  /** @param {string} token */
-  _buildEnrollURL(token) {
-    return `${window.location.origin}/enroll.html?token=${encodeURIComponent(token)}`;
   }
 
   /** Copies the pending link's full text via the Clipboard API instead of relying on the caller to

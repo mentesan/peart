@@ -824,6 +824,7 @@
   "userList.linkShownOnce": "Copie este link agora e entregue-o à pessoa por um canal confiável -- ele não será exibido novamente.",
   "userList.loadError": "Não foi possível carregar os usuários.",
   "userList.loading": "Carregando usuários...",
+  "userList.noPublicURLNote": "Isto é um token bruto, não um link: internal.public_url não está configurado -- acrescente-o ao endereço do seu próprio servidor como /enroll.html?token=...",
   "userList.portalEnrolmentTokenLabel": "Token de inscrição do portal",
   "userList.portalTokenNote": "Isto é um token bruto, não um link: acrescente-o ao endereço do seu portal como /enroll.html?token=... -- esta interface administrativa não conhece o endereço público do portal.",
   "userList.resetLinkLabel": "Link de redefinição de senha",

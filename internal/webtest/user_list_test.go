@@ -79,8 +79,15 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	if !drawerOpenAfterClick {
 		t.Error(`"Add user" did not open the invite drawer`)
 	}
-	if !strings.Contains(inviteLink, "/enroll.html?token=") {
-		t.Fatalf("invite link = %q, want it to contain /enroll.html?token=", inviteLink)
+	// task PUBLIC-URL: the shown link is exactly baseURL (this fixture's own internal.public_url,
+	// newLoginTestServer's doc comment) plus /enroll.html?token=... -- the cross-surface case
+	// (TestCreateUserClientKindDerivesEnrolmentURLFromPortalPublicURL, internal/httpapi) is the
+	// stronger proof that this really comes from the server, not a client-side guess: there,
+	// internal and portal public_url are set to two different fake origins, so a response that read
+	// the wrong one would be caught by host, not merely by shape.
+	if !strings.HasPrefix(inviteLink, baseURL+"/enroll.html?token=") {
+		t.Fatalf("invite link = %q, want it to start with %s/enroll.html?token= (built from internal.public_url)",
+			inviteLink, baseURL)
 	}
 
 	// A successful invite closes the drawer: the token banner it produces is on the page behind it,

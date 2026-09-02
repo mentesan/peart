@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/config"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -20,14 +21,34 @@ import (
 // DELETE /users/{userId}/totp already uses for a lost second factor: task 4.6 only ever built
 // account *enrolment* (invitation), a different flow with a different token purpose, and this is
 // the same token mechanism reused for a forgotten password instead of a first-time invite.
-func RegisterUserRoutes(r *Router, st *store.Store) {
+//
+// internalPublicURL and portalPublicURL (task PUBLIC-URL) are config.Config.Internal.PublicURL and
+// .Portal.PublicURL, threaded through so every route here that issues a token can also hand back the
+// real, absolute link it redeems at -- an internal account's own enrolment/reset link, or a client's
+// portal enrolment link, built server-side (config.SurfaceConfig.EnrollURL) instead of a browser
+// guessing one from window.location.origin, which cannot know the portal's own address at all. Either
+// left empty is not an error: every handler below omits the URL field rather than invent a host,
+// falling back to the raw token alone, exactly cmd/peart/user.go's own CLI policy.
+func RegisterUserRoutes(r *Router, st *store.Store, internalPublicURL, portalPublicURL string) {
 	r.HandleFunc("GET /users", AdminOnly(), listUsersHandler(st))
-	r.HandleFunc("POST /users", AdminOnly(), createUserHandler(st))
+	r.HandleFunc("POST /users", AdminOnly(), createUserHandler(st, internalPublicURL, portalPublicURL))
 	r.HandleFunc("GET /users/{userId}", AdminOnly(), getUserHandler(st))
 	r.HandleFunc("PATCH /users/{userId}", AdminOnly(), patchUserHandler(st))
 	r.HandleFunc("DELETE /users/{userId}", AdminOnly(), deleteUserHandler(st))
-	r.HandleFunc("DELETE /users/{userId}/totp", AdminOnly(), resetTOTPHandler(st))
-	r.HandleFunc("POST /users/{userId}/password-reset", AdminOnly(), resetPasswordHandler(st))
+	r.HandleFunc("DELETE /users/{userId}/totp", AdminOnly(), resetTOTPHandler(st, internalPublicURL))
+	r.HandleFunc("POST /users/{userId}/password-reset", AdminOnly(), resetPasswordHandler(st, internalPublicURL))
+}
+
+// enrollURLPtr is config.SurfaceConfig.EnrollURL adapted to this file's own response shape: a *string
+// that is nil, not an empty string, when publicURL is unset -- so json.Marshal omits the field
+// entirely (every response type below tags it omitempty) rather than send a URL key the client would
+// have to know means "absent" some other way.
+func enrollURLPtr(publicURL, token string) *string {
+	u, ok := (config.SurfaceConfig{PublicURL: publicURL}).EnrollURL(token)
+	if !ok {
+		return nil
+	}
+	return &u
 }
 
 // userResponse is api/openapi.yaml's User schema. newUserResponse (below) always builds one with
@@ -149,9 +170,13 @@ type createUserBody struct {
 type createUserResponse struct {
 	User           userResponse `json:"user"`
 	EnrolmentToken string       `json:"enrolment_token"`
+	// EnrolmentURL (task PUBLIC-URL) is the absolute link built from the right surface's own
+	// public_url -- internal.public_url for an internal invite, portal.public_url for a client one --
+	// omitted when that surface has none configured, never a guessed host.
+	EnrolmentURL *string `json:"enrolment_url,omitempty"`
 }
 
-func createUserHandler(st *store.Store) http.HandlerFunc {
+func createUserHandler(st *store.Store, internalPublicURL, portalPublicURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, prob, ok := requireRole(r); !ok {
 			WriteProblem(w, prob)
@@ -170,9 +195,9 @@ func createUserHandler(st *store.Store) http.HandlerFunc {
 		}
 		switch kind {
 		case "internal":
-			createInternalUser(w, r, st, body)
+			createInternalUser(w, r, st, body, internalPublicURL)
 		case "client":
-			createPortalUser(w, r, st, body)
+			createPortalUser(w, r, st, body, portalPublicURL)
 		default:
 			WriteProblem(w, ValidationFailed("validation failed", []FieldError{
 				{Field: "kind", Code: "invalid", Message: "kind must be internal or client"},
@@ -182,8 +207,10 @@ func createUserHandler(st *store.Store) http.HandlerFunc {
 }
 
 // createInternalUser is createUserHandler's kind: "internal" branch, task 4.6/10.2's own flow,
-// unchanged by task 11.5.
-func createInternalUser(w http.ResponseWriter, r *http.Request, st *store.Store, body createUserBody) {
+// unchanged by task 11.5. publicURL is internal.public_url (task PUBLIC-URL).
+func createInternalUser(
+	w http.ResponseWriter, r *http.Request, st *store.Store, body createUserBody, publicURL string,
+) {
 	var errs []FieldError
 	if body.Email == "" {
 		errs = append(errs, FieldError{Field: "email", Code: "required", Message: "email is required"})
@@ -217,14 +244,19 @@ func createInternalUser(w http.ResponseWriter, r *http.Request, st *store.Store,
 		WriteProblem(w, InternalError(r.Context(), err))
 		return
 	}
-	writeJSON(w, http.StatusCreated, createUserResponse{User: newUserResponse(account), EnrolmentToken: token})
+	writeJSON(w, http.StatusCreated, createUserResponse{
+		User: newUserResponse(account), EnrolmentToken: token, EnrolmentURL: enrollURLPtr(publicURL, token),
+	})
 }
 
 // createPortalUser is createUserHandler's kind: "client" branch, task 11.5's own addition: invites
 // a portal account tied to client_id. store.GetAccount stays internal-only (see its own doc
 // comment), so the response is built directly from the input and auth.CreatePortalAccount's return
-// value, rather than a round trip through a store method nothing else needs yet.
-func createPortalUser(w http.ResponseWriter, r *http.Request, st *store.Store, body createUserBody) {
+// value, rather than a round trip through a store method nothing else needs yet. publicURL is
+// portal.public_url (task PUBLIC-URL): a client redeems this token on the PORTAL surface, never the
+// internal one, so its own link must derive from the portal's own address, not the internal
+// surface's.
+func createPortalUser(w http.ResponseWriter, r *http.Request, st *store.Store, body createUserBody, publicURL string) {
 	var errs []FieldError
 	if body.Email == "" {
 		errs = append(errs, FieldError{Field: "email", Code: "required", Message: "email is required"})
@@ -276,6 +308,7 @@ func createPortalUser(w http.ResponseWriter, r *http.Request, st *store.Store, b
 			TOTPEnabled: false, IsActive: false, CreatedAt: time.Now().UTC().Format(time.RFC3339),
 		},
 		EnrolmentToken: token,
+		EnrolmentURL:   enrollURLPtr(publicURL, token),
 	})
 }
 
@@ -363,7 +396,10 @@ func deleteUserHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-func resetTOTPHandler(st *store.Store) http.HandlerFunc {
+// resetTOTPHandler is DELETE /users/{userId}/totp. publicURL is internal.public_url (task
+// PUBLIC-URL): a lost second factor is always an internal account, so its re-enrolment link always
+// derives from the internal surface's own address, never the portal's.
+func resetTOTPHandler(st *store.Store, publicURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, prob, ok := requireRole(r); !ok {
 			WriteProblem(w, prob)
@@ -375,8 +411,9 @@ func resetTOTPHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, struct {
-			EnrolmentToken string `json:"enrolment_token"`
-		}{EnrolmentToken: token})
+			EnrolmentToken string  `json:"enrolment_token"`
+			EnrolmentURL   *string `json:"enrolment_url,omitempty"`
+		}{EnrolmentToken: token, EnrolmentURL: enrollURLPtr(publicURL, token)})
 	}
 }
 
@@ -386,7 +423,10 @@ func resetTOTPHandler(st *store.Store) http.HandlerFunc {
 // sessão do usuário é invalidada em troca de senha" applies from the moment the reset is issued,
 // not only once it is redeemed. actor.UserID, the administrator issuing this, is what the audit
 // event records as who acted -- never the affected userID.
-func resetPasswordHandler(st *store.Store) http.HandlerFunc {
+// publicURL is internal.public_url (task PUBLIC-URL): this route only ever resets an internal
+// account's password (RegisterUserRoutes is AdminOnly() throughout, and the portal has its own,
+// separate account recovery), so its own link always derives from the internal surface's address.
+func resetPasswordHandler(st *store.Store, publicURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, prob, ok := requireRole(r)
 		if !ok {
@@ -399,7 +439,8 @@ func resetPasswordHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, struct {
-			ResetToken string `json:"reset_token"`
-		}{ResetToken: token})
+			ResetToken string  `json:"reset_token"`
+			ResetURL   *string `json:"reset_url,omitempty"`
+		}{ResetToken: token, ResetURL: enrollURLPtr(publicURL, token)})
 	}
 }

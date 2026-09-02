@@ -824,6 +824,7 @@
   "userList.linkShownOnce": "Copy this link now and hand it to the person through a trusted channel -- it will not be shown again.",
   "userList.loadError": "Could not load users.",
   "userList.loading": "Loading users...",
+  "userList.noPublicURLNote": "This is a raw token, not a link: internal.public_url is not configured -- append it to your own server's address as /enroll.html?token=...",
   "userList.portalEnrolmentTokenLabel": "Portal enrolment token",
   "userList.portalTokenNote": "This is a raw token, not a link: append it to your own portal address as /enroll.html?token=... -- this admin interface does not know the portal's public address.",
   "userList.resetLinkLabel": "Password reset link",

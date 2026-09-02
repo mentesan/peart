@@ -11,11 +11,12 @@ import (
 )
 
 // TestInvitePortalAccountShowsRawTokenOverBrowser is task 11.5's own end-to-end proof of the admin
-// half of the flow: PeartUserList's kind: "client" branch really reaches POST /users with a
-// client_id, and shows the raw enrolment token -- never a built /enroll.html link, since this admin
-// interface has no way to know the portal's own public address (user-list.js's own doc comment on
-// _setPendingPortalToken explains why). The portal side of redemption is
-// internal/portaltest.TestEnrollRedeemsInviteAndSignsIn.
+// half of the flow, updated by task PUBLIC-URL: PeartUserList's kind: "client" branch really reaches
+// POST /users with a client_id, and shows the raw enrolment token -- never a built /enroll.html
+// link -- when portal.public_url is not configured, this test's own server (newLoginTestServer)
+// deliberately leaving it unset, the far more common real deployment shape for a portal invite
+// issued from the internal admin UI before an operator has wired that up. The portal side of
+// redemption is internal/portaltest.TestEnrollRedeemsInviteAndSignsIn.
 func TestInvitePortalAccountShowsRawTokenOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)

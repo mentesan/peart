@@ -428,6 +428,192 @@ func TestResetPasswordRoute(t *testing.T) {
 	}
 }
 
+// newUserTestMux is a narrower stand-in for newTestMux, registering only RegisterUserRoutes, for
+// task PUBLIC-URL's own tests below: they need to control internalPublicURL/portalPublicURL
+// per-test, which newTestMux's own shared, package-wide "" defaults do not allow without changing
+// its signature and every one of its many other callers across this package.
+func newUserTestMux(t *testing.T, st *store.Store, internalPublicURL, portalPublicURL string) *http.ServeMux {
+	t.Helper()
+	r := NewRouter()
+	RegisterUserRoutes(r, st, internalPublicURL, portalPublicURL)
+	mux, err := r.Build()
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	return mux
+}
+
+// TestCreateUserInternalKindDerivesEnrolmentURLFromInternalPublicURL is task PUBLIC-URL's own
+// central proof for the internal-invite half: given internal.public_url, POST /users returns an
+// enrolment_url built from it -- exactly what cmd/peart/user.go's own CLI link and the interface
+// (user-list.js) both now rely on the server for, instead of guessing a host.
+func TestCreateUserInternalKindDerivesEnrolmentURLFromInternalPublicURL(t *testing.T) {
+	st := newTestStore(t)
+	mux := newUserTestMux(t, st, "https://internal.acme-consulting.test", "https://portal.acme-consulting.test")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Email: "newpentester@example.com", DisplayName: "New Pentester", Role: "pentester",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[createUserResponse](t, rec)
+	if created.EnrolmentURL == nil {
+		t.Fatal("EnrolmentURL is nil, want it built from internal.public_url")
+	}
+	want := "https://internal.acme-consulting.test/enroll.html?token=" + created.EnrolmentToken
+	if *created.EnrolmentURL != want {
+		t.Errorf("EnrolmentURL = %q, want %q", *created.EnrolmentURL, want)
+	}
+}
+
+// TestCreateUserInternalKindOmitsEnrolmentURLWithoutPublicURL is the refusal half: internal.public_url
+// unset means POST /users must never invent a link -- enrolment_url is simply absent, the raw token
+// still present for the caller to hand over by hand.
+func TestCreateUserInternalKindOmitsEnrolmentURLWithoutPublicURL(t *testing.T) {
+	st := newTestStore(t)
+	mux := newUserTestMux(t, st, "", "")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Email: "newpentester@example.com", DisplayName: "New Pentester", Role: "pentester",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[createUserResponse](t, rec)
+	if created.EnrolmentURL != nil {
+		t.Errorf("EnrolmentURL = %q, want nil when internal.public_url is unset", *created.EnrolmentURL)
+	}
+	if created.EnrolmentToken == "" {
+		t.Fatal("EnrolmentToken is empty: administrator has nothing to hand over at all")
+	}
+}
+
+// TestCreateUserClientKindDerivesEnrolmentURLFromPortalPublicURL is task PUBLIC-URL's own central
+// proof for the cross-surface half: a client (portal) invite issued from the internal admin UI must
+// derive its link from portal.public_url, never internal.public_url -- even though both are set here,
+// to a deliberately different fake origin each, so a handler that accidentally read the wrong one
+// would produce a link with the wrong host, not merely a missing one.
+func TestCreateUserClientKindDerivesEnrolmentURLFromPortalPublicURL(t *testing.T) {
+	st := newTestStore(t)
+	mux := newUserTestMux(t, st, "https://internal.acme-consulting.test", "https://portal.acme-consulting.test")
+	admin := adminActor()
+	client, err := st.CreateClient(context.Background(), store.ClientInput{
+		LegalName: "Acme Ltda.", DisplayName: "Acme", IsActive: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Kind: "client", Email: "cliente@example.com", DisplayName: "Cliente", ClientID: client.ID,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[createUserResponse](t, rec)
+	if created.EnrolmentURL == nil {
+		t.Fatal("EnrolmentURL is nil, want it built from portal.public_url")
+	}
+	want := "https://portal.acme-consulting.test/enroll.html?token=" + created.EnrolmentToken
+	if *created.EnrolmentURL != want {
+		t.Errorf("EnrolmentURL = %q, want %q (derived from portal.public_url, not internal.public_url)",
+			*created.EnrolmentURL, want)
+	}
+}
+
+// TestCreateUserClientKindOmitsEnrolmentURLWithoutPortalPublicURL proves the client-invite refusal
+// half stays independent of the internal one: internal.public_url set, portal.public_url unset, and
+// a client invite still gets no link -- exactly TestInvitePortalAccountShowsRawTokenOverBrowser's own
+// browser-level proof of the same rule.
+func TestCreateUserClientKindOmitsEnrolmentURLWithoutPortalPublicURL(t *testing.T) {
+	st := newTestStore(t)
+	mux := newUserTestMux(t, st, "https://internal.acme-consulting.test", "")
+	admin := adminActor()
+	client, err := st.CreateClient(context.Background(), store.ClientInput{
+		LegalName: "Acme Ltda.", DisplayName: "Acme", IsActive: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Kind: "client", Email: "cliente@example.com", DisplayName: "Cliente", ClientID: client.ID,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[createUserResponse](t, rec)
+	if created.EnrolmentURL != nil {
+		t.Errorf("EnrolmentURL = %q, want nil when portal.public_url is unset", *created.EnrolmentURL)
+	}
+}
+
+// TestResetTOTPDerivesEnrolmentURLFromInternalPublicURL is DELETE /users/{userId}/totp's own proof:
+// the same internal.public_url derivation createUserHandler gets, since a lost second factor is
+// always an internal account.
+func TestResetTOTPDerivesEnrolmentURLFromInternalPublicURL(t *testing.T) {
+	st := newTestStore(t)
+	mux := newUserTestMux(t, st, "https://internal.acme-consulting.test", "")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Email: "x@example.com", DisplayName: "X", Role: "pentester",
+	})
+	created := decodeBody[struct {
+		User userResponse `json:"user"`
+	}](t, rec)
+
+	rec = doRequest(t, mux, http.MethodDelete, "/users/"+created.User.ID+"/totp", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[struct {
+		EnrolmentToken string  `json:"enrolment_token"`
+		EnrolmentURL   *string `json:"enrolment_url"`
+	}](t, rec)
+	if got.EnrolmentURL == nil {
+		t.Fatal("EnrolmentURL is nil, want it built from internal.public_url")
+	}
+	want := "https://internal.acme-consulting.test/enroll.html?token=" + got.EnrolmentToken
+	if *got.EnrolmentURL != want {
+		t.Errorf("EnrolmentURL = %q, want %q", *got.EnrolmentURL, want)
+	}
+}
+
+// TestResetPasswordDerivesResetURLFromInternalPublicURL is POST /users/{userId}/password-reset's own
+// proof, the same shape as TestResetTOTPDerivesEnrolmentURLFromInternalPublicURL.
+func TestResetPasswordDerivesResetURLFromInternalPublicURL(t *testing.T) {
+	st := newTestStore(t)
+	mux := newUserTestMux(t, st, "https://internal.acme-consulting.test", "")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Email: "y@example.com", DisplayName: "Y", Role: "pentester",
+	})
+	created := decodeBody[struct {
+		User userResponse `json:"user"`
+	}](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPost, "/users/"+created.User.ID+"/password-reset", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[struct {
+		ResetToken string  `json:"reset_token"`
+		ResetURL   *string `json:"reset_url"`
+	}](t, rec)
+	if got.ResetURL == nil {
+		t.Fatal("ResetURL is nil, want it built from internal.public_url")
+	}
+	want := "https://internal.acme-consulting.test/enroll.html?token=" + got.ResetToken
+	if *got.ResetURL != want {
+		t.Errorf("ResetURL = %q, want %q", *got.ResetURL, want)
+	}
+}
+
 func TestResetPasswordRouteForbiddenForPentester(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)

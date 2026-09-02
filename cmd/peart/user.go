@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/config"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -60,6 +61,8 @@ func cmdUserCreate(args []string) int {
 	fs := flag.NewFlagSet("user create", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	dbPath := fs.String("db", "", "path to the SQLite database (required)")
+	configPath := fs.String("config", "",
+		"path to config.yaml, read for internal.public_url to build a real enrollment link (optional)")
 	email := fs.String("email", "", "the new account's email (required)")
 	displayName := fs.String("name", "", "the new account's display name (required)")
 	role := fs.String("role", "", "admin or pentester (required)")
@@ -73,29 +76,66 @@ func cmdUserCreate(args []string) int {
 		return 2
 	}
 
+	internalPublicURL, code := resolveInternalPublicURL(*configPath)
+	if code != 0 {
+		return code
+	}
+
 	s, closeFn, code := openUserStore(*dbPath)
 	if code != 0 {
 		return code
 	}
 	defer closeFn()
 
-	return runUserCreate(context.Background(), s, *email, *displayName, parsedRole, os.Stdout)
+	return runUserCreate(context.Background(), s, *email, *displayName, parsedRole, internalPublicURL, os.Stdout)
 }
 
-// writeEnrollmentToken prints the raw token plus a filled-in example URL. openUserStore only ever
-// has a database path, never an HTTP request, so it cannot know this server's own externally
-// reachable host to build a real link; a bare token invites pasting it straight into the address
-// bar as a path segment, which 404s, instead of into enroll.html's own query string.
-func writeEnrollmentToken(out io.Writer, label, token string) {
+// resolveInternalPublicURL reads internal.public_url from configPath, the value writeEnrollmentToken
+// needs to build a real link (task PUBLIC-URL) -- returning "" when configPath itself is empty is
+// not an error: a user subcommand's own -config flag is optional (unlike migrate's -db/-config
+// pair, this package never resolves db_path from it), and a caller with no config file at all still
+// gets to create the account, just without a link this codebase would otherwise have to invent a
+// host for. A configPath that IS given but fails to load or parse, though, is a real usage error --
+// nothing here silently falls back to "no link" for a typo'd path the operator would want to know
+// about.
+func resolveInternalPublicURL(configPath string) (string, int) {
+	if configPath == "" {
+		return "", 0
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "peart user: %v\n", err)
+		return "", 2
+	}
+	return cfg.Internal.PublicURL, 0
+}
+
+// writeEnrollmentToken prints the raw token, and, only when internalPublicURL is set, the real
+// enrollment link built from it (config.SurfaceConfig.EnrollURL). Task PUBLIC-URL: this used to
+// print a hardcoded placeholder host (https://peart.example.com) no real deployment could ever
+// reach; the policy now is to never guess one -- an unset internalPublicURL prints the raw token
+// alone, with the instruction to set internal.public_url in config and pass -config next time,
+// never a link that would 404.
+func writeEnrollmentToken(out io.Writer, label, token, internalPublicURL string) {
 	writef(out, "%s (single use, shown once, expires in 72h):\n", label)
 	writeln(out, token)
-	writeln(out, "Build the link with this server's own externally reachable URL, e.g.:")
-	writef(out, "  https://peart.example.com/enroll.html?token=%s\n", token)
+	enrollURL, ok := (config.SurfaceConfig{PublicURL: internalPublicURL}).EnrollURL(token)
+	if !ok {
+		writeln(out, "internal.public_url is not set, so no link can be built. Set it in config and pass")
+		writeln(out, "-config next time, or hand this raw token to the person through a channel you already")
+		writeln(out, "trust for them to redeem at <your server>/enroll.html?token=<token>.")
+		return
+	}
+	writeln(out, "As a link:")
+	writeln(out, enrollURL)
 }
 
 // runUserCreate is cmdUserCreate's testable core: everything but flag parsing and opening the real
 // database file, the same split cmdFsck/runFsck already establishes for this package.
-func runUserCreate(ctx context.Context, s *store.Store, email, displayName string, role domain.UserRole, out io.Writer) int {
+func runUserCreate(
+	ctx context.Context, s *store.Store, email, displayName string, role domain.UserRole,
+	internalPublicURL string, out io.Writer,
+) int {
 	_, token, err := auth.CreateAccount(ctx, s, auth.DefaultPasswordParams, email, displayName, role, time.Now().UTC())
 	if err != nil {
 		writef(out, "peart user create: %v\n", err)
@@ -103,7 +143,7 @@ func runUserCreate(ctx context.Context, s *store.Store, email, displayName strin
 	}
 
 	writef(out, "Account created for %s (%s).\n", email, role)
-	writeEnrollmentToken(out, "Enrollment link", token)
+	writeEnrollmentToken(out, "Enrollment link", token, internalPublicURL)
 	writeln(out, "Hand this to the person through a channel you already trust. The account stays inactive until they complete it.")
 	return 0
 }
@@ -174,6 +214,8 @@ func cmdUserResetTOTP(args []string) int {
 	fs := flag.NewFlagSet("user reset-totp", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	dbPath := fs.String("db", "", "path to the SQLite database (required)")
+	configPath := fs.String("config", "",
+		"path to config.yaml, read for internal.public_url to build a real enrollment link (optional)")
 	id := fs.String("id", "", "the account id to reset (required)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -183,16 +225,21 @@ func cmdUserResetTOTP(args []string) int {
 		return 2
 	}
 
+	internalPublicURL, code := resolveInternalPublicURL(*configPath)
+	if code != 0 {
+		return code
+	}
+
 	s, closeFn, code := openUserStore(*dbPath)
 	if code != 0 {
 		return code
 	}
 	defer closeFn()
 
-	return runUserResetTOTP(context.Background(), s, *id, os.Stdout)
+	return runUserResetTOTP(context.Background(), s, *id, internalPublicURL, os.Stdout)
 }
 
-func runUserResetTOTP(ctx context.Context, s *store.Store, id string, out io.Writer) int {
+func runUserResetTOTP(ctx context.Context, s *store.Store, id, internalPublicURL string, out io.Writer) int {
 	token, err := auth.ResetSecondFactor(ctx, s, id, time.Now().UTC())
 	if err != nil {
 		writef(out, "peart user reset-totp: %v\n", err)
@@ -200,6 +247,6 @@ func runUserResetTOTP(ctx context.Context, s *store.Store, id string, out io.Wri
 	}
 
 	writef(out, "Second factor reset for account %s. The account is deactivated until re-enrolled.\n", id)
-	writeEnrollmentToken(out, "New enrollment link", token)
+	writeEnrollmentToken(out, "New enrollment link", token, internalPublicURL)
 	return 0
 }

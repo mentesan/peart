@@ -198,6 +198,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		st: st, authSvc: authSvc, master: master, reportQueue: reportQueue,
 		evidenceRoot: cfg.EvidenceRoot, renditionRoot: cfg.RenditionRoot, reportRoot: cfg.ReportRoot,
 		avatarRoot: cfg.AvatarRoot, logoRoot: cfg.LogoRoot, installationRoot: cfg.InstallationRoot,
+		internalPublicURL: cfg.Internal.PublicURL, portalPublicURL: cfg.Portal.PublicURL,
 	})
 	apiMux, err := apiRouter.Build()
 	if err != nil {
@@ -268,6 +269,10 @@ type serveDeps struct {
 	avatarRoot       string
 	logoRoot         string
 	installationRoot string
+	// internalPublicURL and portalPublicURL (task PUBLIC-URL) are cfg.Internal.PublicURL and
+	// cfg.Portal.PublicURL: RegisterUserRoutes' own doc comment covers why it needs both.
+	internalPublicURL string
+	portalPublicURL   string
 }
 
 // registerAPIRoutes registers every API route family this surface serves onto apiRouter -- the
@@ -304,7 +309,7 @@ func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
 	httpapi.RegisterEvidenceRoutes(
 		apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot, evidence.DefaultLimits,
 	)
-	httpapi.RegisterUserRoutes(apiRouter, deps.st)
+	httpapi.RegisterUserRoutes(apiRouter, deps.st, deps.internalPublicURL, deps.portalPublicURL)
 	httpapi.RegisterUserAvatarRoutes(apiRouter, deps.st, deps.avatarRoot, evidence.DefaultLimits)
 	httpapi.RegisterClientLogoRoutes(apiRouter, deps.st, deps.logoRoot, evidence.DefaultLimits)
 	httpapi.RegisterInstallationSettingsRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)

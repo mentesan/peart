@@ -440,8 +440,9 @@ paths:
       summary: Create an account
       description: |
         An internal account is created inactive and only becomes usable after the person completes
-        TOTP enrolment, which the schema enforces. The response carries a single use enrolment link;
-        the server never stores nor returns a password chosen by the administrator.
+        TOTP enrolment, which the schema enforces. The response carries a single use enrolment
+        token and, when the right surface's own public_url is configured, the absolute link built
+        from it; the server never stores nor returns a password chosen by the administrator.
       requestBody:
         required: true
         content:
@@ -459,10 +460,16 @@ paths:
                   enrolment_token:
                     type: string
                     description: >
-                      The raw account_enrollment_token value, not a URL: the caller builds the link
-                      (`/enroll.html?token=...`) itself, since this server does not know its own
-                      public base URL behind a reverse proxy. Single use, short lived. Shown once
+                      The raw account_enrollment_token value. Single use, short lived. Shown once
                       and never retrievable again.
+                  enrolment_url:
+                    type: string
+                    description: >
+                      The absolute enrolment link (`/enroll.html?token=...`), built server-side from
+                      internal.public_url for an internal invite (kind: internal) or
+                      portal.public_url for a client one (kind: client). Absent when the right
+                      surface has no public_url configured -- the caller must never guess a host
+                      itself in that case, only show the raw enrolment_token.
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/ValidationFailed" }
 
@@ -610,8 +617,16 @@ paths:
                   reset_token:
                     type: string
                     description: >
-                      The raw account_enrollment_token value, not a URL; see enrolment_token above
-                      for why. Single use, short lived. Shown once and never retrievable again.
+                      The raw account_enrollment_token value. Single use, short lived. Shown once
+                      and never retrievable again.
+                  reset_url:
+                    type: string
+                    description: >
+                      The absolute reset link (`/enroll.html?token=...`), built server-side from
+                      internal.public_url -- see POST /users' own enrolment_url for the full policy;
+                      this route only ever resets an internal account, so it is always
+                      internal.public_url, never portal.public_url. Absent when internal.public_url
+                      is not configured.
         "403": { $ref: "#/components/responses/Forbidden" }
 
   /users/{userId}/totp:
@@ -637,9 +652,13 @@ paths:
                 properties:
                   enrolment_token:
                     type: string
+                    description: The raw account_enrollment_token value.
+                  enrolment_url:
+                    type: string
                     description: >
-                      The raw account_enrollment_token value, not a URL; see POST /users'
-                      enrolment_token above for why.
+                      The absolute enrolment link, built from internal.public_url -- see POST
+                      /users' own enrolment_url for the full policy. Absent when internal.public_url
+                      is not configured.
         "403": { $ref: "#/components/responses/Forbidden" }
 
   # ------------------------------------------------------------------ clients

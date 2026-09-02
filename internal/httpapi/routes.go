@@ -45,7 +45,7 @@ func AllRoutePatterns() []string {
 	RegisterFindingFromTechniqueRoutes(r, (*store.Store)(nil))
 	RegisterFindingTechniqueRoutes(r, (*store.Store)(nil))
 	RegisterEvidenceRoutes(r, (*store.Store)(nil), (*crypto.MasterIdentity)(nil), "", "", evidence.Limits{})
-	RegisterUserRoutes(r, (*store.Store)(nil))
+	RegisterUserRoutes(r, (*store.Store)(nil), "", "")
 	RegisterUserAvatarRoutes(r, (*store.Store)(nil), "", evidence.Limits{})
 	RegisterClientLogoRoutes(r, (*store.Store)(nil), "", evidence.Limits{})
 	RegisterInstallationSettingsRoutes(r, (*store.Store)(nil), "", evidence.Limits{})

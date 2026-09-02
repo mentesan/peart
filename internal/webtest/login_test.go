@@ -126,13 +126,25 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
 	)
 
+	// httptest.NewUnstartedServer, not NewServer, so this server's own base URL is known (its
+	// listener is bound the moment this returns) before the handler that needs it -- internal.
+	// public_url (task PUBLIC-URL), passed to RegisterUserRoutes just below -- is built: a fixed
+	// fake origin would make every enrolment/reset link this fixture's tests read out of the
+	// interface unreachable the moment a test actually navigates to one
+	// (TestInviteUserAndRedeemOverBrowser's own redemption step), so this fixture's own real,
+	// dynamic address is what internal.public_url names here, exactly what a real deployment's own
+	// config would point at its own real address too.
+	srv := httptest.NewUnstartedServer(nil)
+	t.Cleanup(srv.Close)
+	internalPublicURL := "http://" + srv.Listener.Addr().String()
+
 	evidenceRoot := t.TempDir()
 	apiRouter := httpapi.NewRouter()
 	httpapi.RegisterAuthRoutes(apiRouter, authSvc, locales.FS)
 	httpapi.RegisterEngagementRoutes(apiRouter, st, evidenceRoot, t.TempDir(), t.TempDir())
 	httpapi.RegisterFindingRoutes(apiRouter, st, evidenceRoot)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)
-	httpapi.RegisterUserRoutes(apiRouter, st)
+	httpapi.RegisterUserRoutes(apiRouter, st, internalPublicURL, "")
 	httpapi.RegisterUserAvatarRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
 	httpapi.RegisterInstallationSettingsRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
 	httpapi.RegisterEngagementImageRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
@@ -161,8 +173,8 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	handler := httpapi.Chain(
 		httpapi.Recover, httpapi.SecurityHeaders(false), httpapi.SessionActor(authSvc), httpapi.CSRF(false),
 	)(top)
-	srv := httptest.NewServer(handler)
-	t.Cleanup(srv.Close)
+	srv.Config.Handler = handler
+	srv.Start()
 
 	return srv.URL, loginTestAccount{
 		Email: email, Password: loginTestPassword, TOTPSecret: secret, RecoveryCode: recoveryCode,
