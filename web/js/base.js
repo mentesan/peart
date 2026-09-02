@@ -127,6 +127,14 @@ export class BaseElement extends LitElement {
    * (PeartListState's own "peart-retry"). Fire-and-forget from the caller's own point of view --
    * ensureToaster's own promise is awaited here, internally, so a caller never has to -- but the
    * event itself only ever dispatches once the singleton is mounted and upgraded, never before.
+   *
+   * Task BROWSER-SUITE-GREEN found the one shape this cannot help with: a caller that dispatches
+   * this and then immediately navigates away (portfolio-dashboard.js's own _submitCreate used to)
+   * leaves no real window for the toast to ever be seen at all, by a person or by a test, since even
+   * a fully committed DOM update on a page about to be torn down is not the same as anyone getting a
+   * chance to read it. That case does not call notify() at all any more -- the destination page
+   * itself is the confirmation, the same reasoning _cloneEngagement, _purgeEngagement and
+   * _discardDuplicate (engagement-detail.js) already apply to their own immediate redirects.
    * @param {string} message
    * @param {"success"|"error"} [kind]
    */

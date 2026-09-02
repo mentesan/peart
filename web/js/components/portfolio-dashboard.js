@@ -137,7 +137,12 @@ export class PeartPortfolioDashboard extends BaseElement {
     try {
       const created = await api.createEngagement({ client_id: this._clientId, title: this._title });
       this._closeCreateDialog();
-      this.notify(this.t("common.createdToast"));
+      // No notify() here (task BROWSER-SUITE-GREEN): the redirect right after is immediate, and even
+      // awaiting notify()'s own full commit to the DOM first still left no real window for a person
+      // -- or chromedp -- to ever see the toast before the whole page it was on is gone. The
+      // destination itself, the new engagement's own detail page, is the confirmation, the same
+      // "navigates away immediately, nothing left to notify about" reasoning _cloneEngagement,
+      // _purgeEngagement and _discardDuplicate (engagement-detail.js) already apply.
       window.location.href = `/engagement.html?id=${encodeURIComponent(created.id)}`;
     } catch (err) {
       this._createError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
