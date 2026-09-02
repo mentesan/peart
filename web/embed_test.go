@@ -339,12 +339,11 @@ func TestReducedMotionBlockNeutralizesAnimations(t *testing.T) {
 	})
 }
 
-// TestContentLinksUseThemedColors is task U-07's own required proof: a content link (inside
-// .app-content, e.g. the engagement panel's "Detalhes · Achados · Cobertura" or a link inside a
-// finding's own Markdown) must use the themed tokens, not fall through to the browser's own
-// unvisited/visited defaults, which read poorly against a dark background. Checked as full rule
-// prefixes ("<selector> {" and the exact declaration line trimmed), not a loose substring search,
-// so this cannot be satisfied by, say, a `.app-content a` rule that exists but sets the wrong
+// TestContentLinksUseThemedColors is task U-07's own required proof, narrowed by task
+// LINK-CONSISTENCY: every <a> in .app-content must use the themed tokens, not fall through to the
+// browser's own unvisited/visited defaults, which read poorly against a dark background. Checked as
+// full rule prefixes ("<selector> {" and the exact declaration line trimmed), not a loose substring
+// search, so this cannot be satisfied by, say, a `.app-content a` rule that exists but sets the wrong
 // property, or a coincidental appearance of the var() call somewhere unrelated.
 func TestContentLinksUseThemedColors(t *testing.T) {
 	data, err := FS.ReadFile("shell.css")
@@ -353,21 +352,65 @@ func TestContentLinksUseThemedColors(t *testing.T) {
 	}
 	css := string(data)
 
-	t.Run("unvisited", func(t *testing.T) {
-		// ".app-content a" is deliberately the marker, not ".app-content a:visited" -- Index finds
-		// the leftmost occurrence, which is the unvisited rule as long as it precedes the visited
-		// one in source order (it does), even though ".app-content a" is itself also a prefix of
-		// ".app-content a:visited" further down the file.
+	t.Run("no unscoped visited rule remains", func(t *testing.T) {
+		// The root cause task LINK-CONSISTENCY fixed: an unscoped ".app-content a:visited" painted
+		// every nav/action <a> in .app-content purple, breadcrumbs and row actions included, not only
+		// the one real prose link it was written for. This is the direct regression guard -- every
+		// other subtest here checks that the replacement rules exist and say the right thing, but none
+		// of them would notice this exact string coming back elsewhere in the file.
+		if strings.Contains(css, ".app-content a:visited") {
+			t.Error("shell.css still declares the unscoped .app-content a:visited rule task " +
+				"LINK-CONSISTENCY removed -- every nav/action <a> in .app-content would read visited-purple again")
+		}
+	})
+
+	t.Run("unvisited base rule", func(t *testing.T) {
+		// ".app-content a" is deliberately the marker, not a more specific one -- Index finds the
+		// leftmost occurrence, which is the base rule as long as it precedes every other rule that
+		// also starts with this text (.app-content a.peart-action-link, .app-content a.peart-button)
+		// in source order, which it does.
 		rule := extractBracedBlock(t, css, ".app-content a")
 		if !strings.Contains(rule, "color: var(--color-brand-text)") {
 			t.Errorf(".app-content a does not set color: var(--color-brand-text):\n%s", rule)
 		}
 	})
 
-	t.Run("visited", func(t *testing.T) {
-		rule := extractBracedBlock(t, css, ".app-content a:visited")
+	t.Run("prose content link visited", func(t *testing.T) {
+		// .peart-content-link is the narrow, opt-in target for a real prose/citation link (cockpit.js's
+		// own external technique references) -- the only <a> in .app-content allowed to read
+		// visited-purple, task LINK-CONSISTENCY's whole point being that nothing else does.
+		rule := extractBracedBlock(t, css, ".app-content .peart-content-link:visited")
 		if !strings.Contains(rule, "color: var(--color-link-visited)") {
-			t.Errorf(".app-content a:visited does not set color: var(--color-link-visited):\n%s", rule)
+			t.Errorf(".app-content .peart-content-link:visited does not set color: var(--color-link-visited):\n%s", rule)
+		}
+	})
+
+	t.Run("action link never reads visited", func(t *testing.T) {
+		// .peart-action-link (breadcrumbs, Painel row actions) groups :link and :visited under one
+		// declaration block sharing the same color -- there is no separate ":visited" rule for this
+		// class to diverge in, which is itself the proof it never turns purple.
+		rule := extractBracedBlock(t, css, ".app-content a.peart-action-link,")
+		if !strings.Contains(rule, "color: var(--color-brand-text)") {
+			t.Errorf(".app-content a.peart-action-link does not set color: var(--color-brand-text):\n%s", rule)
+		}
+		if strings.Contains(rule, "var(--color-link-visited)") {
+			t.Errorf(".app-content a.peart-action-link reads the visited-link color:\n%s", rule)
+		}
+	})
+
+	t.Run("button-shaped link never reads visited", func(t *testing.T) {
+		// Same shape as the action-link case: .peart-button and .peart-button--primary/--danger each
+		// group :link and :visited under one shared declaration block.
+		base := extractBracedBlock(t, css, ".app-content a.peart-button,")
+		if !strings.Contains(base, "color: var(--color-text)") {
+			t.Errorf(".app-content a.peart-button does not set color: var(--color-text):\n%s", base)
+		}
+		filled := extractBracedBlock(t, css, ".app-content a.peart-button--primary,")
+		if !strings.Contains(filled, "color: var(--color-text-on-brand)") {
+			t.Errorf(".app-content a.peart-button--primary does not set color: var(--color-text-on-brand):\n%s", filled)
+		}
+		if strings.Contains(base, "var(--color-link-visited)") || strings.Contains(filled, "var(--color-link-visited)") {
+			t.Errorf("a button-shaped link reads the visited-link color: base=%q filled=%q", base, filled)
 		}
 	})
 }

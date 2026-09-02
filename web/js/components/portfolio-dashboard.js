@@ -308,19 +308,25 @@ export class PeartPortfolioDashboard extends BaseElement {
     return html`
       <div class="peart-portfolio-eng">
         <div class="peart-portfolio-eng-top">
-          <span class="peart-portfolio-eng-title">${e.title}</span>
-          <span class="peart-portfolio-eng-client">${e.client_name}</span>
-          ${e.test_window_end
-            ? html`<span class="peart-portfolio-eng-window">${e.test_window_end.slice(0, 10)}</span>`
-            : ""}
-          <a
-            class="peart-portfolio-eng-open"
-            href="/engagement.html?id=${encodeURIComponent(e.id)}"
-          >${this.t("panel.detailLink")}</a>
-          <a
-            class="peart-portfolio-eng-open"
-            href="/cockpit.html?engagement=${encodeURIComponent(e.id)}"
-          >${this.t("panel.cockpitLink")} →</a>
+          <div class="peart-portfolio-eng-top-main">
+            <span class="peart-portfolio-eng-title">${e.title}</span>
+            <span class="peart-portfolio-eng-client">${e.client_name}</span>
+          </div>
+          <div class="peart-portfolio-eng-top-side">
+            ${e.test_window_end
+              ? html`<span class="peart-portfolio-eng-window">${e.test_window_end.slice(0, 10)}</span>`
+              : ""}
+            <div class="peart-portfolio-eng-actions">
+              <a
+                class="peart-action-link peart-portfolio-eng-open"
+                href="/engagement.html?id=${encodeURIComponent(e.id)}"
+              >${this.t("panel.detailLink")}</a>
+              <a
+                class="peart-action-link peart-portfolio-eng-open"
+                href="/cockpit.html?engagement=${encodeURIComponent(e.id)}"
+              >${this.t("panel.cockpitLink")} →</a>
+            </div>
+          </div>
         </div>
         <div class="peart-portfolio-eng-bottom">
           <span class="peart-status-badge ${e.ready_to_release ? "peart-status-badge--brand" : ""}">${statusText}</span>
@@ -402,7 +408,7 @@ export class PeartPortfolioDashboard extends BaseElement {
           <div class="peart-portfolio-att-title">${shape.title}</div>
           <div class="peart-portfolio-att-meta">${shape.meta}</div>
         </div>
-        <a class="peart-portfolio-att-go" href=${shape.href}>${shape.linkLabel} →</a>
+        <a class="peart-action-link peart-portfolio-att-go" href=${shape.href}>${shape.linkLabel} →</a>
       </div>
     `;
   }

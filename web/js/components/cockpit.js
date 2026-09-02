@@ -874,6 +874,11 @@ export class PeartCockpit extends BaseElement {
    * javascript: or data: URL into the DOM. An anchor that does render carries target="_blank" (an
    * external source) with rel="noopener noreferrer" -- CSP does not gate anchor navigation, so
    * noopener is the actual, required hygiene here.
+   *
+   * peart-content-link (task LINK-CONSISTENCY): a real citation, not a navigation or row action --
+   * knowing you already opened this exact reference is useful, unlike a breadcrumb or "Abrir
+   * cockpit," so it is this codebase's first real consumer of the visited-purple color the class
+   * opts into, shell.css' own .peart-content-link:visited.
    * @param {import("../api.js").TechniqueReference} reference */
   _renderReference(reference) {
     const meta = [reference.publisher, reference.type].filter(Boolean).join(", ");
@@ -884,7 +889,7 @@ export class PeartCockpit extends BaseElement {
     if (!href) {
       return html`<li>${label}</li>`;
     }
-    return html`<li><a href=${href} target="_blank" rel="noopener noreferrer">${label}</a></li>`;
+    return html`<li><a class="peart-content-link" href=${href} target="_blank" rel="noopener noreferrer">${label}</a></li>`;
   }
 
   /** Dispatches the right panel by whether a technique is selected. No separate loading/error state

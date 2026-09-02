@@ -37,11 +37,16 @@
      clear its own, higher contrast bar (8.0:1 for text vs. 5.9:1 for white-on-fill), so the two
      diverge in the light theme too, not only under dark. */
   --color-brand-text: #0a5960;
-  /* A visited content link (.app-content a:visited, shell.css) needs its own token: the browser
+  /* A visited content link (.peart-content-link:visited, shell.css) needs its own token: the browser
      default visited purple (#551A8B) has poor contrast on a dark background, and --color-brand-text
      itself is already the unvisited color, so it cannot double as both. An unvisited content link
      reuses --color-brand-text directly rather than getting a token of its own here -- it is already
-     themed and legible in both themes, so a separate --color-link token would just duplicate it. */
+     themed and legible in both themes, so a separate --color-link token would just duplicate it.
+     Task LINK-CONSISTENCY scoped the selector down to .peart-content-link, an opt-in class for a
+     genuine prose/citation link (cockpit.js's own external technique references, its first real
+     consumer): this token used to sit on the bare .app-content a:visited, which painted every
+     navigational and row-action <a> in .app-content purple the moment it had ever been visited --
+     breadcrumbs, "Abrir cockpit," Painel row actions, none of which are prose. */
   --color-link-visited: #7c3aed;
 
   /* DESIGN-TOKENS-ALIGN brought these two in line with mockups/peart-finding-editor.html and the

@@ -18,6 +18,10 @@ import { html } from "lit";
  * final entry is where you already are, and linking it would both invite a pointless reload and
  * misreport the page to a screen reader.
  *
+ * Task LINK-CONSISTENCY: a clickable segment carries peart-action-link (shell.css), so it never
+ * reads in the browser's visited-link color -- a breadcrumb you have followed a hundred times is not
+ * information a purple "Achados" is worth carrying.
+ *
  * @typedef {{label: string, href?: string, sep?: string}} CrumbSegment
  * @param {CrumbSegment[]} segments
  * @param {string} navLabel Accessible name for the <nav>, from the caller's own catalogue.
@@ -29,7 +33,7 @@ export function renderCrumbs(segments, navLabel) {
         (segment, i) => html`
           ${i > 0 ? html`<span class="peart-crumbs-sep" aria-hidden="true">${segment.sep ?? "/"}</span>` : ""}
           ${segment.href
-            ? html`<a href=${segment.href}>${segment.label}</a>`
+            ? html`<a class="peart-action-link" href=${segment.href}>${segment.label}</a>`
             : html`<span aria-current="page">${segment.label}</span>`}
         `,
       )}

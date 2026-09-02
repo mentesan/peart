@@ -2356,18 +2356,6 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   flex-wrap: wrap;
 }
 
-/* An <a> wearing the button's clothes: a:visited (0,1,1) outranks .peart-button--primary (0,1,0),
-   so without stating the colour here a visited "Open cockpit" renders in the visited-link colour on
-   the brand fill, which is what made it read as disabled. */
-.peart-hero-cta .peart-button {
-  text-decoration: none;
-  color: var(--color-text);
-}
-
-.peart-hero-cta .peart-button--primary {
-  color: var(--color-text-on-brand);
-}
-
 /* Four numbers that answer "where is this engagement" at a glance. Auto-fit rather than a fixed four
    columns: on a narrow window they wrap instead of squeezing a count into an ellipsis. */
 .peart-kpis {
@@ -3585,7 +3573,15 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
  * which is worth a glance and never worth the attention the heading itself gets.
  *
  * The current page is a <span aria-current="page">, not a link, so it neither invites a click that
- * would reload the page you are on nor lies to a screen reader about being one.
+ * would reload the page you are on nor lies to a screen reader about being one. It has no color rule
+ * of its own -- it simply inherits .peart-crumbs' own muted color, the "cor da casa para o segmento
+ * atual" task LINK-CONSISTENCY asks for.
+ *
+ * A clickable segment (crumbs.js's own renderCrumbs) carries .peart-action-link, shell.css' shared
+ * nav/action link class: task LINK-CONSISTENCY moved the color rule there (accent-text, never
+ * visited-purple, underline only on hover/active) once a bare .peart-crumbs a lost the same fight
+ * against .app-content a:visited every other nav/action <a> in this codebase did -- .peart-crumbs
+ * itself is layout only now.
  */
 .peart-crumbs {
   display: flex;
@@ -3595,18 +3591,6 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
   margin-bottom: var(--space-3);
-}
-
-/* Underlined on hover only: a trail of four underlined links above the heading competes with the
-   heading, and the crumb is orientation, not an invitation. */
-.peart-crumbs a {
-  color: inherit;
-  text-decoration: none;
-}
-
-.peart-crumbs a:hover {
-  color: var(--color-brand-text);
-  text-decoration: underline;
 }
 
 .peart-crumbs-sep {
@@ -5482,22 +5466,6 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   box-shadow: var(--shadow-sm);
 }
 
-/* An <a> wearing the button's clothes, the identical fix .peart-hero-cta .peart-button--primary
-   already applies for the same "Abrir cockpit" link elsewhere: a:visited's own specificity (a tag
-   plus a pseudo-class) outranks a bare .peart-button--primary, so without restating the colour here
-   a visited resume link renders in the browser's own visited-link colour on the brand fill, reading
-   as disabled. Unqualified by :link/:visited/:hover/:active on purpose -- a plain, sufficiently
-   specific rule already applies to the anchor in every one of those states, since none of them are
-   what selects it. */
-.peart-portfolio-resume .peart-button {
-  text-decoration: none;
-  color: var(--color-text);
-}
-
-.peart-portfolio-resume .peart-button--primary {
-  color: var(--color-text-on-brand);
-}
-
 .peart-portfolio-resume-kicker {
   font-size: var(--font-size-xs);
   text-transform: uppercase;
@@ -5614,11 +5582,35 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   border-top: none;
 }
 
+/* Task LINK-CONSISTENCY: the row's own actions used to sit inline after title/client/window in one
+ * flat flex-wrap row, so a narrow viewport wrapped title, client, window and both actions onto
+ * whichever lines had room, in whatever order that left them -- actions landing mid-title, or
+ * overlapping the coverage bar below. Two explicit groups instead: -top-main (title, client) grows
+ * and wraps on its own; -top-side (window, the actions area) stays a single unit at the row's right
+ * edge, the "área de ação única" the mockup (mockups/peart-painel.html) already draws, matching Users
+ * and Clients' own row actions rather than two bare links loose in the middle.
+ */
 .peart-portfolio-eng-top {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.peart-portfolio-eng-top-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+.peart-portfolio-eng-top-side {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  flex: none;
 }
 
 .peart-portfolio-eng-title {
@@ -5632,15 +5624,20 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
 }
 
 .peart-portfolio-eng-window {
-  margin-left: auto;
   font-size: var(--font-size-xs);
   color: var(--color-text-faint);
   white-space: nowrap;
 }
 
+.peart-portfolio-eng-actions {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+/* Color comes from .peart-action-link (shell.css, task LINK-CONSISTENCY); this class is layout only. */
 .peart-portfolio-eng-open {
   font-size: var(--font-size-sm);
-  color: var(--color-brand-text);
   white-space: nowrap;
 }
 
@@ -5757,9 +5754,9 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-text-muted);
 }
 
+/* Color comes from .peart-action-link (shell.css, task LINK-CONSISTENCY); this class is layout only. */
 .peart-portfolio-att-go {
   font-size: var(--font-size-xs);
-  color: var(--color-brand-text);
   white-space: nowrap;
 }
 

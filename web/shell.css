@@ -584,20 +584,68 @@ body > peart-skip-link {
   padding: var(--space-6);
 }
 
-/* Reported directly, in dark theme use: a content link (e.g. "Detalhes · Achados · Cobertura" on
-   the engagement panel, or a link inside a finding's own Markdown content) had no color rule of its
-   own and fell back to the browser default (#0000EE unvisited, #551A8B visited) -- poor contrast on
-   a dark background, the visited color especially. Scoped to .app-content specifically, not a bare
-   `a` rule: the sidebar's own links get their colour from .app-nav-item and .app-account above, from
-   selectors more specific than a plain `a` would be, and both sit on charcoal rather than on
-   .app-content's own surface -- a bare `a` rule here would repaint them too. Only color changes; text-
-   decoration, hover and focus keep the browser default, unrequested and untouched. */
+/* Reported directly, in dark theme use: a content link had no color rule of its own and fell back to
+   the browser default (#0000EE unvisited, #551A8B visited) -- poor contrast on a dark background.
+   Scoped to .app-content specifically, not a bare `a` rule: the sidebar's own links get their colour
+   from .app-nav-item and .app-account above, from selectors more specific than a plain `a` would be,
+   and both sit on charcoal rather than on .app-content's own surface -- a bare `a` rule here would
+   repaint them too. Only color changes; text-decoration, hover and focus keep the browser default,
+   unrequested and untouched. This is every <a> in .app-content's own resting/unvisited color: a
+   breadcrumb, a row action, a link wearing a .peart-button's own clothes, all start here. */
 .app-content a {
   color: var(--color-brand-text);
 }
 
-.app-content a:visited {
+/* Task LINK-CONSISTENCY: visited-purple is a convention for a prose/citation link -- knowing you
+   already opened a reference cited in a paragraph is useful; knowing you already opened "Achados"
+   from this exact row, or clicked this exact breadcrumb segment, is not. This rule used to be a bare
+   selector, just ".app-content" plus the element and the pseudo-class with nothing narrowing it
+   further, which painted every navigational and row-action <a> in .app-content purple the moment it
+   had ever been visited (breadcrumbs, "Abrir cockpit," every row action on Painel), not only the one
+   real prose case (cockpit.js's own external technique references) it was introduced for. Scoped to
+   .peart-content-link, an explicit opt-in: this app's own content -- finding descriptions, engagement
+   notes -- renders as plain text via Lit's own ${} interpolation, never as parsed Markdown with real
+   <a> tags, so cockpit.js's references are today's only consumer. Every nav/action <a> either wears
+   .peart-action-link or a .peart-button's own clothes (both below) instead, and neither ever matches
+   this narrower selector, so neither ever reads visited-purple. */
+.app-content .peart-content-link:visited {
   color: var(--color-link-visited);
+}
+
+/* A plain-text navigation or row-action link (breadcrumbs, crumbs.js; Painel's own per-engagement
+   "Detalhes"/"Execução" and its Attention list's own "abrir"): the same color whether it has been
+   visited or not, since visiting one of these twice, or a hundred times, is not information worth
+   showing. Hover/active add the only extra affordance, an underline, so the link still reads as
+   interactive without a second color needing its own contrast check. */
+.app-content a.peart-action-link,
+.app-content a.peart-action-link:visited {
+  color: var(--color-brand-text);
+  text-decoration: none;
+}
+
+.app-content a.peart-action-link:hover,
+.app-content a.peart-action-link:active {
+  text-decoration: underline;
+}
+
+/* An <a> wearing a .peart-button's own clothes, anywhere in .app-content (task LINK-CONSISTENCY,
+   consolidating what .peart-hero-cta and .peart-portfolio-resume used to each restate on their own
+   for the one "Abrir cockpit" button they happened to contain): a bare .peart-button/-primary/
+   -secondary/-danger carries only one class of specificity, so without restating color here every
+   variant loses to whichever more specific rule this stylesheet declares for <a> in .app-content,
+   rendering a button-shaped link in the wrong color -- on a filled .peart-button--primary, indistinct
+   from disabled. */
+.app-content a.peart-button,
+.app-content a.peart-button:visited {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.app-content a.peart-button--primary,
+.app-content a.peart-button--primary:visited,
+.app-content a.peart-button--danger,
+.app-content a.peart-button--danger:visited {
+  color: var(--color-text-on-brand);
 }
 
 /* Fase 22's own "diminua o espaço entre o Cabeçalho em azul e a linha de título da tabela":
