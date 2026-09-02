@@ -93,6 +93,16 @@ type findingSummaryResponse struct {
 	UpdatedAt          string  `json:"updated_at"`
 }
 
+// findingListItemResponse is api/openapi.yaml's FindingListItem, GET /engagements/{id}/findings'
+// own item shape: a FindingSummary plus its linked-technique count, computed for the page only
+// (task FINDINGS-REDESIGN). GET /findings/{id} keeps returning the plain findingResponse (itself
+// built on findingSummaryResponse) -- the count exists nowhere else, matching store.ClientListItem's
+// and store.EngagementListItem's own separation from their plain resource types.
+type findingListItemResponse struct {
+	findingSummaryResponse
+	TechniqueCount int `json:"technique_count"`
+}
+
 // findingResponse is api/openapi.yaml's Finding schema: FindingSummary plus the long content
 // fields and everything else only the single-resource routes return.
 type findingResponse struct {
@@ -562,16 +572,27 @@ func listFindingsHandler(st *store.Store) http.HandlerFunc {
 		}
 
 		page := NewPage(findings, limit, func(f store.Finding) string { return f.ID })
-		items := make([]findingSummaryResponse, len(page.Items))
+
+		ids := make([]string, len(page.Items))
+		for i, f := range page.Items {
+			ids[i] = f.ID
+		}
+		techniqueCounts, err := st.TechniqueCountsByFinding(r.Context(), ids)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+
+		items := make([]findingListItemResponse, len(page.Items))
 		for i, f := range page.Items {
 			summary, err := newFindingSummaryResponse(r.Context(), st, f)
 			if err != nil {
 				WriteProblem(w, InternalError(r.Context(), err))
 				return
 			}
-			items[i] = summary
+			items[i] = findingListItemResponse{findingSummaryResponse: summary, TechniqueCount: techniqueCounts[f.ID]}
 		}
-		writeJSON(w, http.StatusOK, Page[findingSummaryResponse]{Items: items, NextCursor: page.NextCursor})
+		writeJSON(w, http.StatusOK, Page[findingListItemResponse]{Items: items, NextCursor: page.NextCursor})
 	}
 }
 

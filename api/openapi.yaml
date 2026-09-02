@@ -2125,7 +2125,7 @@ paths:
                     properties:
                       items:
                         type: array
-                        items: { $ref: "#/components/schemas/FindingSummary" }
+                        items: { $ref: "#/components/schemas/FindingListItem" }
     post:
       tags: [findings]
       summary: Create a finding
@@ -4176,6 +4176,21 @@ components:
         retest_count: { type: integer, readOnly: true }
         locked_by: { type: [string, "null"], readOnly: true }
         updated_at: { type: string, format: date-time }
+
+    FindingListItem:
+      description: |
+        Shape returned by GET /engagements/{engagementId}/findings: a FindingSummary plus its
+        linked-technique count computed for the page only (task FINDINGS-REDESIGN). GET
+        /findings/{findingId} keeps returning the plain Finding -- this field exists nowhere else.
+      allOf:
+        - $ref: "#/components/schemas/FindingSummary"
+        - type: object
+          required: [technique_count]
+          properties:
+            technique_count:
+              type: integer
+              readOnly: true
+              description: Total number of techniques linked to this finding.
 
     Finding:
       allOf:

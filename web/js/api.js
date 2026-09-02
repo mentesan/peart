@@ -681,6 +681,8 @@ export async function collectAllPages(pager) {
  * @property {number} retest_count
  * @property {?string} locked_by
  * @property {string} updated_at
+ * @property {number} [technique_count] listFindings() items only (task FINDINGS-REDESIGN): total
+ *   number of techniques linked to the finding.
  */
 
 /**

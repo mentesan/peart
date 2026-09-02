@@ -229,6 +229,54 @@ func TestUnlinkDoesNotOverwriteADeliberateCoverageStatus(t *testing.T) {
 	}
 }
 
+// TestTechniqueCountsByFinding is task FINDINGS-REDESIGN's own required proof: a finding with
+// several linked techniques reports the right count, a finding with none reports zero, and neither
+// finding's own count leaks into the other's -- all from the one aggregated query
+// TechniqueCountsByFinding runs for the whole page, never one query per finding.
+func TestTechniqueCountsByFinding(t *testing.T) {
+	ctx := context.Background()
+	f := setupFindingFromTechniqueFixture(t)
+	secondStepID, secondTechniqueID := f.secondTechnique(t)
+
+	withLinks := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{
+		Title: "Has techniques", Severity: domain.SeverityHigh,
+	})
+	if _, err := f.s.LinkTechnique(ctx, withLinks.ID, f.techniqueID, f.stepID); err != nil {
+		t.Fatalf("LinkTechnique (first): %v", err)
+	}
+	if _, err := f.s.LinkTechnique(ctx, withLinks.ID, secondTechniqueID, secondStepID); err != nil {
+		t.Fatalf("LinkTechnique (second): %v", err)
+	}
+
+	withoutLinks := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{
+		Title: "No techniques", Severity: domain.SeverityLow,
+	})
+
+	counts, err := f.s.TechniqueCountsByFinding(ctx, []string{withLinks.ID, withoutLinks.ID})
+	if err != nil {
+		t.Fatalf("TechniqueCountsByFinding: %v", err)
+	}
+	if counts[withLinks.ID] != 2 {
+		t.Errorf("withLinks count = %d, want 2", counts[withLinks.ID])
+	}
+	if counts[withoutLinks.ID] != 0 {
+		t.Errorf("withoutLinks count = %d, want 0", counts[withoutLinks.ID])
+	}
+}
+
+// TestTechniqueCountsByFindingEmptyIDs proves the empty-ids short circuit returns an empty map
+// rather than running a query with no IN clause to restrict it, which SQLite would reject outright.
+func TestTechniqueCountsByFindingEmptyIDs(t *testing.T) {
+	f := setupFindingFromTechniqueFixture(t)
+	counts, err := f.s.TechniqueCountsByFinding(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("TechniqueCountsByFinding: %v", err)
+	}
+	if len(counts) != 0 {
+		t.Errorf("counts = %+v, want empty", counts)
+	}
+}
+
 // TestRollupCountsEveryLinkedCell is the counting rule multi-linking exists for: one finding that
 // satisfies two techniques is one finding on each of their cells, not one on the technique it
 // happened to be born from.

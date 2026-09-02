@@ -213,3 +213,51 @@ func TestFindingTechniqueRoutesRefusals(t *testing.T) {
 		}
 	})
 }
+
+// TestListFindingsIncludesTechniqueCount is task FINDINGS-REDESIGN's own required proof at the HTTP
+// layer: GET /engagements/{id}/findings carries technique_count for a finding with linked
+// techniques, and a finding with none gets zero rather than an absent field.
+// internal/store's own TestTechniqueCountsByFinding already proves the aggregation itself is
+// correct; this only proves the handler actually serializes it.
+func TestListFindingsIncludesTechniqueCount(t *testing.T) {
+	f := setupFindingTechniqueRoutes(t)
+	ctx := context.Background()
+
+	if _, err := f.st.LinkTechnique(ctx, f.findingID, f.techniqueID, f.stepID); err != nil {
+		t.Fatalf("LinkTechnique (first): %v", err)
+	}
+	if _, err := f.st.LinkTechnique(ctx, f.findingID, f.otherTechID, f.otherStepID); err != nil {
+		t.Fatalf("LinkTechnique (second): %v", err)
+	}
+	empty, err := f.st.CreateFinding(ctx, f.engagementID, store.FindingInput{
+		AssetID: mustCreateTestAsset(t, f.st, f.engagementID).ID, Title: "No techniques", Severity: domain.SeverityLow,
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding (empty): %v", err)
+	}
+
+	rec := doRequest(t, f.mux, http.MethodGet, "/engagements/"+f.engagementID+"/findings", &f.admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+	page := decodeBody[Page[findingListItemResponse]](t, rec)
+
+	var withLinks, withoutLinks *findingListItemResponse
+	for i := range page.Items {
+		switch page.Items[i].ID {
+		case f.findingID:
+			withLinks = &page.Items[i]
+		case empty.ID:
+			withoutLinks = &page.Items[i]
+		}
+	}
+	if withLinks == nil || withoutLinks == nil {
+		t.Fatalf("items = %+v, want both %s and %s", page.Items, f.findingID, empty.ID)
+	}
+	if withLinks.TechniqueCount != 2 {
+		t.Errorf("withLinks.technique_count = %d, want 2", withLinks.TechniqueCount)
+	}
+	if withoutLinks.TechniqueCount != 0 {
+		t.Errorf("withoutLinks.technique_count = %d, want 0", withoutLinks.TechniqueCount)
+	}
+}

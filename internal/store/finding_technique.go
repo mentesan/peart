@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -156,6 +157,56 @@ func (s *Store) ListFindingTechniques(ctx context.Context, findingID string) ([]
 		return nil, fmt.Errorf("store: list techniques of finding %s: %w", findingID, err)
 	}
 	return links, nil
+}
+
+// TechniqueCountsByFinding returns, for each id in findingIDs, its total linked-technique count --
+// zero for a finding with none. Restricted to findingIDs, the same "one aggregated query over the
+// page's own ids, never the table at large" shape store.engagementCountsByClient and
+// findingTalliesByEngagement already establish for their own per-row counts (task FINDINGS-REDESIGN).
+func (s *Store) TechniqueCountsByFinding(ctx context.Context, findingIDs []string) (map[string]int, error) {
+	counts, err := techniqueCountsByFinding(ctx, s.db, findingIDs)
+	if err != nil {
+		return nil, fmt.Errorf("store: technique counts by finding: %w", err)
+	}
+	return counts, nil
+}
+
+func techniqueCountsByFinding(ctx context.Context, q querier, findingIDs []string) (counts map[string]int, err error) {
+	counts = make(map[string]int, len(findingIDs))
+	if len(findingIDs) == 0 {
+		return counts, nil
+	}
+
+	placeholders := make([]string, len(findingIDs))
+	args := make([]any, len(findingIDs))
+	for i, id := range findingIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	query := fmt.Sprintf(`
+		SELECT finding_id, COUNT(*)
+		FROM finding_technique
+		WHERE finding_id IN (%s)
+		GROUP BY finding_id`, strings.Join(placeholders, ","))
+
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+
+	for rows.Next() {
+		var findingID string
+		var count int
+		if err := rows.Scan(&findingID, &count); err != nil {
+			return nil, err
+		}
+		counts[findingID] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return counts, nil
 }
 
 func listFindingTechniques(ctx context.Context, q querier, findingID string) (links []FindingTechnique, err error) {
