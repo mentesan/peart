@@ -324,6 +324,17 @@ produziu um artefato entregue. `generated_report_revision` é o manifesto de
 entrega e usa `RESTRICT`: uma revisão que participou de uma entrega não pode desaparecer enquanto o
 registro dessa entrega existir.
 
+**Artefato assinado externamente (`generated_report_signature`, migração 0024).** PEART não assina
+nem verifica assinatura legal; esta tabela só registra o que voltou de um provedor externo (ICP-Brasil,
+eIDAS...) para um `generated_report` já liberado — bytes opacos, nunca reparseados ou recodificados
+(recodificar quebraria a própria assinatura), mais o metadado que o operador informou. No máximo uma
+linha por relatório (índice `UNIQUE` em `generated_report_id`): assinar de novo o mesmo marco é um
+marco novo, não uma segunda assinatura sobre o já importado. `sha256` aqui é um hash diferente do
+`generated_report.sha256`: a assinatura externa muda os bytes por definição, e os dois nunca devem ser
+comparados entre si, só citados cada um com seu próprio rótulo. `enc_scheme` é travado em `'none'` por
+`CHECK`, mais restrito que o `IN ('age', 'none')` de `generated_report`: esta tabela só existe para o
+portal servir (ADR 0007), então não há linha `'age'` legítima aqui.
+
 **Logotipo do cliente (`client.logo_mime`, migração 0006).** O logotipo passa pelo mesmo pipeline
 de ingestão da evidência (tarefa 3.4): tipo por magic bytes, reencode obrigatório, metadado
 removido. `logo_mime` guarda o tipo detectado naquele momento, porque não há outro lugar para

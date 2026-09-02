@@ -3179,6 +3179,59 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
 
+  /reports/{reportId}/signature:
+    parameters:
+      - $ref: "#/components/parameters/ReportId"
+    post:
+      tags: [reports]
+      summary: Import the artefact an external provider signed for this released milestone
+      description: |
+        REPORT-SIGNED-IMPORT item 3. Requires the admin role. The report must already be released
+        (POST .../release); the file part is stored exactly as received -- never parsed, recoded or
+        executed, since recoding a signed PDF would break its own signature. At most one signed
+        artefact per report: importing a second one is refused (409), not a silent replacement.
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, provider, signed_at]
+              properties:
+                file: { type: string, format: binary }
+                provider: { type: string, description: External signing provider's own name. }
+                signed_at:
+                  type: string
+                  description: Operator-supplied, not verified by PEART. Free text, not necessarily
+                    a parseable timestamp.
+                reference: { type: string, description: Optional external reference (case/order id). }
+      responses:
+        "201":
+          description: Imported
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GeneratedReportSignature" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409":
+          description: The report is not released yet, or already has a signed artefact
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+    get:
+      tags: [reports]
+      summary: Read a report's own signed-artefact metadata, if any
+      responses:
+        "200":
+          description: Signature
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GeneratedReportSignature" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   # ------------------------------------------------------------------ admin
 
   /audit-events:
@@ -4709,6 +4762,32 @@ components:
             Empty unless status is failed, never null. Optional text in this system is an empty
             string rather than null, so that "empty" and "not informed" are not two different
             things. Mirrors `NOT NULL DEFAULT ''` in the column.
+        signature:
+          allOf:
+            - $ref: "#/components/schemas/GeneratedReportSignature"
+          nullable: true
+          description: REPORT-SIGNED-IMPORT item 3's own imported artefact. Null for a report that
+            has none.
+
+    GeneratedReportSignature:
+      type: object
+      properties:
+        id: { type: string }
+        generated_report_id: { type: string }
+        sha256:
+          type: string
+          description: This artefact's own hash -- distinct from GeneratedReport.sha256 (the PDF
+            PEART generated). An external signature changes the bytes by definition; the two are
+            never expected to match.
+        size_bytes: { type: integer }
+        provider: { type: string }
+        signed_at:
+          type: string
+          description: Operator-supplied, not verified by PEART. Free text, not necessarily a
+            parseable timestamp.
+        reference: { type: string }
+        imported_by: { type: [string, "null"] }
+        imported_at: { type: string, format: date-time }
 
     ReleaseReportInput:
       type: object

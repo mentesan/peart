@@ -144,6 +144,7 @@ func New(t *testing.T) *App {
 	reportQueue := report.NewQueue(st, fakeReportSidecar(t), renditionRoot, reportRoot, installationRoot, 2, 8)
 	t.Cleanup(reportQueue.Close)
 	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue, reportRoot)
+	httpapi.RegisterGeneratedReportSignatureRoutes(apiRouter, st, reportRoot)
 	httpapi.RegisterComplianceRoutes(apiRouter, st)
 	httpapi.RegisterPortfolioRoutes(apiRouter, st)
 	httpapi.RegisterReportProfileRoutes(apiRouter, st)

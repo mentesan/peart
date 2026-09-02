@@ -51,6 +51,7 @@ func AllRoutePatterns() []string {
 	RegisterInstallationSettingsRoutes(r, (*store.Store)(nil), "", evidence.Limits{})
 	RegisterEngagementImageRoutes(r, (*store.Store)(nil), "", evidence.Limits{})
 	RegisterReportRoutes(r, (*store.Store)(nil), (*report.Queue)(nil), "")
+	RegisterGeneratedReportSignatureRoutes(r, (*store.Store)(nil), "")
 	RegisterComplianceRoutes(r, (*store.Store)(nil))
 	RegisterReportProfileRoutes(r, (*store.Store)(nil))
 	RegisterLibraryRoutes(r, (*store.Store)(nil))

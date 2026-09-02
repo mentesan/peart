@@ -58,6 +58,12 @@ type generatedReportResponse struct {
 	ReleasedBy   *string  `json:"released_by"`
 	ReleaseNotes string   `json:"release_notes"`
 	Error        string   `json:"error"`
+
+	// Signature is task REPORT-SIGNED-IMPORT item 3's own imported artefact, nil for a report that
+	// has none -- fetched the same lenient way RevisionIDs is, just below: any error (there is, in
+	// practice, only ever store.ErrNotFound) means "no signature," never a failure of the whole
+	// response.
+	Signature *generatedReportSignatureResponse `json:"signature"`
 }
 
 // newGeneratedReportResponse builds the response body, fetching the delivery manifest fresh: a
@@ -68,12 +74,18 @@ func newGeneratedReportResponse(ctx context.Context, st *store.Store, r store.Ge
 	if err != nil || revisionIDs == nil {
 		revisionIDs = []string{}
 	}
+	var signature *generatedReportSignatureResponse
+	if sig, err := st.GetGeneratedReportSignature(ctx, r.EngagementID, r.ID); err == nil {
+		resp := newGeneratedReportSignatureResponse(sig)
+		signature = &resp
+	}
 	return generatedReportResponse{
 		ID: r.ID, EngagementID: r.EngagementID, ProfileID: r.ProfileID, ProfileName: r.ProfileName,
 		Format: string(r.Format), Locale: r.Locale, Status: string(r.Status),
 		SizeBytes: r.SizeBytes, SHA256: r.SHA256, RevisionIDs: revisionIDs,
 		GeneratedBy: r.GeneratedBy, GeneratedAt: r.GeneratedAt,
 		ReleasedAt: r.ReleasedAt, ReleasedBy: r.ReleasedBy, ReleaseNotes: r.ReleaseNotes, Error: r.Error,
+		Signature: signature,
 	}
 }
 

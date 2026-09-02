@@ -86,6 +86,10 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("report is not ready")
 	case errors.Is(err, store.ErrReportFormatNotReleasable):
 		return Conflict("report format is not releasable")
+	case errors.Is(err, store.ErrReportNotReleased):
+		return Conflict("report has not been released")
+	case errors.Is(err, store.ErrSignatureAlreadyImported):
+		return Conflict("report already has a signed artifact")
 	case errors.Is(err, store.ErrBuiltinReportProfile):
 		return Conflict("built-in report profile cannot be changed")
 	case errors.Is(err, store.ErrProfileSlugConflict):

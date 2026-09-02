@@ -1010,6 +1010,22 @@ export async function collectAllPages(pager) {
  * @property {?string} released_by
  * @property {string} release_notes What the pentester typed at release time. Empty unless set, never null.
  * @property {string} error Empty unless status is failed, never null.
+ * @property {?GeneratedReportSignature} signature task REPORT-SIGNED-IMPORT item 3's own imported
+ *   artefact. Null for a report that has none.
+ */
+
+/**
+ * @typedef {Object} GeneratedReportSignature
+ * @property {string} id
+ * @property {string} generated_report_id
+ * @property {string} sha256 This artefact's own hash -- distinct from GeneratedReport.sha256, never
+ *   expected to match it.
+ * @property {number} size_bytes
+ * @property {string} provider External signing provider's own name.
+ * @property {string} signed_at Operator-supplied, not verified by PEART.
+ * @property {string} reference
+ * @property {?string} imported_by
+ * @property {string} imported_at
  */
 
 /**
@@ -2437,6 +2453,26 @@ export function downloadReport(reportId) {
  */
 export function reportDownloadURL(reportId) {
   return BASE_PATH + `/reports/${seg(reportId)}/download`;
+}
+
+/**
+ * Imports the artefact an external signing provider returned for reportId, task
+ * REPORT-SIGNED-IMPORT item 3. Requires the admin role; the report must already be released
+ * (releaseReport). At most one signed artefact per report -- a second call fails (409) rather than
+ * replacing the first. The file's bytes are stored exactly as received: never parsed, recoded or
+ * executed, since recoding a signed PDF would break its own signature.
+ * @param {string} reportId @param {File|Blob} file
+ * @param {{provider: string, signed_at: string, reference?: string}} metadata provider and
+ *   signed_at are required; reference is optional.
+ * @returns {Promise<GeneratedReportSignature>}
+ */
+export function importReportSignature(reportId, file, metadata) {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("provider", metadata.provider);
+  form.append("signed_at", metadata.signed_at);
+  if (metadata.reference) form.append("reference", metadata.reference);
+  return request("POST", `/reports/${seg(reportId)}/signature`, { formData: form });
 }
 
 // ---------------------------------------------------------------------------------------------

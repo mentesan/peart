@@ -68,6 +68,13 @@ export class PeartReportsList extends BaseElement {
     _releaseReviewStatus: { state: true },
     _releaseReview: { state: true },
     _actionError: { state: true },
+    _isAdmin: { state: true },
+    _signReportId: { state: true },
+    _signProvider: { state: true },
+    _signSignedAt: { state: true },
+    _signReference: { state: true },
+    _signBusy: { state: true },
+    _signError: { state: true },
   };
 
   constructor() {
@@ -109,6 +116,18 @@ export class PeartReportsList extends BaseElement {
     this._pollTimer = null;
     /** @type {Set<string>} report ids currently pending, polled together on one shared timer. */
     this._pollingIds = new Set();
+    // task REPORT-SIGNED-IMPORT item 3: importing a signed artefact is AdminOnly() server side
+    // (internal/httpapi/report_signature.go), so the button is hidden for anyone else -- the same
+    // "no session at all just means the button stays hidden" reasoning engagement-detail.js's own
+    // _loadSession already uses; a pentester who somehow reaches the action still gets refused by
+    // the route itself, this is purely so the button is not offered where it would only ever 403.
+    this._isAdmin = false;
+    this._signReportId = "";
+    this._signProvider = "";
+    this._signSignedAt = "";
+    this._signReference = "";
+    this._signBusy = false;
+    this._signError = "";
   }
 
   async connectedCallback() {
@@ -118,6 +137,16 @@ export class PeartReportsList extends BaseElement {
     this._loadReports();
     this._loadCrumbNames();
     this._checkUnpublishedChanges();
+    this._loadSession();
+  }
+
+  async _loadSession() {
+    try {
+      const session = await api.getSession();
+      this._isAdmin = session.role === "admin";
+    } catch {
+      this._isAdmin = false;
+    }
   }
 
   disconnectedCallback() {
@@ -335,6 +364,64 @@ export class PeartReportsList extends BaseElement {
     }
   }
 
+  /**
+   * task REPORT-SIGNED-IMPORT item 3: opens the dialog that imports the artefact an external
+   * signing provider (ICP-Brasil, eIDAS, ...) returned for a released version. A stale error/field
+   * from an earlier attempt is cleared on the way in, the same reasoning _openGenerateDrawer already
+   * gives.
+   * @param {string} reportId
+   */
+  async _openSignDialog(reportId) {
+    this._signError = "";
+    this._signProvider = "";
+    this._signSignedAt = "";
+    this._signReference = "";
+    this._signReportId = reportId;
+    await this.updateComplete;
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-report-sign-dialog");
+    dialog?.showModal();
+  }
+
+  _closeSignDialog() {
+    /** @type {HTMLDialogElement | null} */
+    const dialog = this.querySelector(".peart-report-sign-dialog");
+    dialog?.close();
+  }
+
+  _onSignDialogClose() {
+    this._signReportId = "";
+  }
+
+  async _confirmSign() {
+    this._signError = "";
+    /** @type {HTMLInputElement | null} */
+    const fileInput = this.querySelector('.peart-report-sign-dialog input[type="file"]');
+    const file = fileInput?.files?.[0];
+    if (!file) {
+      this._signError = this.t("reportGenerate.signFileRequired");
+      return;
+    }
+    if (!this._signProvider || !this._signSignedAt) {
+      this._signError = this.t("reportGenerate.signFieldsRequired");
+      return;
+    }
+    this._signBusy = true;
+    try {
+      const signature = await api.importReportSignature(this._signReportId, file, {
+        provider: this._signProvider, signed_at: this._signSignedAt, reference: this._signReference,
+      });
+      const reportId = this._signReportId;
+      this._reports = this._reports.map((r) => (r.id === reportId ? { ...r, signature } : r));
+      this._closeSignDialog();
+      this.notify(this.t("reportGenerate.signedToast"));
+    } catch (err) {
+      this._signError = api.apiErrorMessage(err, this.t("reportGenerate.signError"));
+    } finally {
+      this._signBusy = false;
+    }
+  }
+
   render() {
     if (!this._engagementId) {
       return html`<p>${this.t("reportGenerate.noEngagementSelected")}</p>`;
@@ -359,6 +446,7 @@ export class PeartReportsList extends BaseElement {
       ${this._renderGenerateDrawer()}
       ${this._renderReportsList()}
       ${this._releaseReportId ? this._renderReleaseDialog() : ""}
+      ${this._signReportId ? this._renderSignDialog() : ""}
     `;
   }
 
@@ -589,6 +677,11 @@ export class PeartReportsList extends BaseElement {
             ${r.released_at
               ? html`<span>${this.t("reportGenerate.columnReleased")} ${formatTimestamp(r.released_at)}</span>`
               : ""}
+            ${r.signature
+              ? html`<span class="peart-status-badge peart-status-badge--positive">
+                  ${this.t("reportGenerate.signedBadge")} — ${r.signature.provider}, ${r.signature.signed_at}
+                </span>`
+              : ""}
           </div>
           ${r.status === "failed"
             ? html`<p class="peart-report-error">${this.t("reportGenerate.errorLabel")} ${r.error}</p>`
@@ -627,6 +720,16 @@ export class PeartReportsList extends BaseElement {
                   @click=${() => this._withdraw(r.id)}
                 >
                   ${this.t("reportGenerate.withdrawButton")}
+                </button>
+              `
+            : ""}
+          ${r.released_at && !r.signature && this._isAdmin
+            ? html`
+                <button
+                  class="peart-button peart-button--secondary" type="button"
+                  @click=${() => this._openSignDialog(r.id)}
+                >
+                  ${this.t("reportGenerate.signButton")}
                 </button>
               `
             : ""}
@@ -725,6 +828,70 @@ export class PeartReportsList extends BaseElement {
             ${this._releaseBusy ? this.t("reportGenerate.releasing") : this.t("reportGenerate.releaseConfirm")}
           </button>
           <button class="peart-button peart-button--secondary" type="button" @click=${() => this._closeReleaseDialog()}>
+            ${this.t("common.dismiss")}
+          </button>
+        </div>
+      </dialog>
+    `;
+  }
+
+  // task REPORT-SIGNED-IMPORT item 3: the same dialog shape _renderReleaseDialog already reuses from
+  // finding-publish.js, for the same reason -- nothing about .peart-finding-publish-dialog and its
+  // companions is finding-specific. The file input reads directly off the DOM in _confirmSign rather
+  // than through a bound property, the same way every other file upload in this codebase (evidence,
+  // cover images) leaves File objects out of Lit's own reactive state.
+  _renderSignDialog() {
+    return html`
+      <dialog
+        class="peart-finding-publish-dialog peart-report-sign-dialog"
+        @close=${() => this._onSignDialogClose()}
+      >
+        <h3>${this.t("reportGenerate.signButton")}</h3>
+        <p class="peart-finding-publish-warning">${this.t("reportGenerate.signWarning")}</p>
+        <div class="peart-field peart-field--wide">
+          <label for="sign-file">${this.t("reportGenerate.signFileLabel")}</label>
+          <input id="sign-file" type="file" required>
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label for="sign-provider">${this.t("reportGenerate.signProviderLabel")}</label>
+          <input
+            id="sign-provider" type="text" required
+            .value=${this._signProvider}
+            @input=${(/** @type {Event} */ e) => {
+              this._signProvider = /** @type {HTMLInputElement} */ (e.target).value;
+            }}
+          >
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label for="sign-signed-at">${this.t("reportGenerate.signSignedAtLabel")}</label>
+          <input
+            id="sign-signed-at" type="text" required
+            .value=${this._signSignedAt}
+            @input=${(/** @type {Event} */ e) => {
+              this._signSignedAt = /** @type {HTMLInputElement} */ (e.target).value;
+            }}
+          >
+        </div>
+        <div class="peart-field peart-field--wide">
+          <label for="sign-reference">${this.t("reportGenerate.signReferenceLabel")}</label>
+          <input
+            id="sign-reference" type="text"
+            .value=${this._signReference}
+            @input=${(/** @type {Event} */ e) => {
+              this._signReference = /** @type {HTMLInputElement} */ (e.target).value;
+            }}
+          >
+        </div>
+        ${this._signError ? html`<p class="peart-finding-lock-conflict">${this._signError}</p>` : ""}
+        <div class="peart-finding-publish-dialog-actions">
+          <button
+            class="peart-button peart-button--primary" type="button"
+            ?disabled=${this._signBusy}
+            @click=${() => this._confirmSign()}
+          >
+            ${this._signBusy ? this.t("reportGenerate.signing") : this.t("reportGenerate.signConfirm")}
+          </button>
+          <button class="peart-button peart-button--secondary" type="button" @click=${() => this._closeSignDialog()}>
             ${this.t("common.dismiss")}
           </button>
         </div>
