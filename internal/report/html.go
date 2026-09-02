@@ -79,6 +79,12 @@ type pageView struct {
 
 	Cover coverView
 
+	// ReleaseIdentifier is Document.ReleaseIdentifier verbatim -- plain text (engagement code, a
+	// ULID, an RFC3339 timestamp), never markdown, so it stays a plain string and goes through
+	// html/template's own default auto-escaping like every other plain field here, not the
+	// restricted-markdown-then-template.HTML path ScopeText and its siblings use.
+	ReleaseIdentifier string
+
 	// CoverImageSrc/HeaderImageSrc are already-resolved local paths (resolveDocImage), the same
 	// EvidencePaths lookup every other image reference in this file goes through -- empty means no
 	// image applies. HeaderImagePosition is "left" or "right", meaningless when HeaderImageSrc is
@@ -305,6 +311,7 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 		WatermarkText: doc.WatermarkText, ConfidentialityLabel: doc.ConfidentialityLabel,
 		ActiveSections: active, Labels: ResolveLabels(doc.Locale), CSS: themeCSS,
 		Cover:               buildCoverView(doc.Cover),
+		ReleaseIdentifier:   doc.ReleaseIdentifier,
 		CoverImageSrc:       coverImageSrc,
 		HeaderImageSrc:      headerImageSrc,
 		HeaderImagePosition: doc.HeaderImagePosition,
@@ -625,6 +632,8 @@ const pageTemplateSource = `<!DOCTYPE html>
 <ul class="authorizers">
 {{range .Cover.Authorizers}}<li>{{.Name}} — {{.Role}}</li>
 {{end}}</ul>
+{{if .ReleaseIdentifier}}<p class="release-identifier">{{.Labels.ReleaseIdentifierLabel}}:
+{{.ReleaseIdentifier}}</p>{{end}}
 </section>
 {{end}}
 

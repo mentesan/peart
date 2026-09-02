@@ -557,6 +557,43 @@ func TestGenerateHTMLOmitsNarrativeFieldsWhenEmpty(t *testing.T) {
 	}
 }
 
+// TestGenerateHTMLRendersReleaseIdentifierWhenPresent and
+// TestGenerateHTMLOmitsReleaseIdentifierWhenEmpty are task REPORT-SIGNED-IMPORT item 1's own
+// present/empty pair for Document.ReleaseIdentifier, the same shape every other optional field in
+// this file already follows: never an orphaned label for a document assembled with no report
+// context (LoadInput's own reportID == "" case).
+func TestGenerateHTMLRendersReleaseIdentifierWhenPresent(t *testing.T) {
+	doc := Document{
+		Sections:          []SectionKey{SectionCover},
+		Cover:             Cover{ClientName: "Acme", EngagementTitle: "Web app pentest", EngagementCode: "2026-001"},
+		ReleaseIdentifier: "2026-001 / 01M1HX2XX14XETV6DW1YSZYTKE / 2026-09-02T17:00:00Z",
+	}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(out, "2026-001 / 01M1HX2XX14XETV6DW1YSZYTKE / 2026-09-02T17:00:00Z") {
+		t.Errorf("output does not contain the release identifier\n---\n%s", out)
+	}
+	if !strings.Contains(out, `class="release-identifier"`) {
+		t.Errorf("output does not wrap the release identifier in .release-identifier\n---\n%s", out)
+	}
+}
+
+func TestGenerateHTMLOmitsReleaseIdentifierWhenEmpty(t *testing.T) {
+	doc := Document{
+		Sections: []SectionKey{SectionCover},
+		Cover:    Cover{ClientName: "Acme", EngagementTitle: "Web app pentest", EngagementCode: "2026-001"},
+	}
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if strings.Contains(out, `class="release-identifier"`) {
+		t.Errorf("release identifier rendered despite Document.ReleaseIdentifier being empty\n---\n%s", out)
+	}
+}
+
 // TestGenerateHTMLRendersRiskWhenPresent and TestGenerateHTMLOmitsRiskHeadingWhenEmpty are task
 // FIELD-RISK's own required proof, the same present/empty pair
 // TestGenerateHTMLRendersNarrativeFieldsWhenPresent/TestGenerateHTMLOmitsNarrativeFieldsWhenEmpty

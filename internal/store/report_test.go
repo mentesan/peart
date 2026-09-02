@@ -164,6 +164,46 @@ func TestFinalizeGeneratedReportWritesPlaintextAndManifest(t *testing.T) {
 	}
 }
 
+// TestFinalizeGeneratedReportAuditsTheFingerprint is task REPORT-SIGNED-IMPORT item 2's own proof:
+// the integrity fingerprint (sha256) is not only readable off the row afterward, it also lands in
+// the audit trail the instant the report becomes ready, fired by the queue worker itself (no HTTP
+// actor, AuditActorSystem).
+func TestFinalizeGeneratedReportAuditsTheFingerprint(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	plaintext := []byte("%PDF-1.4 pretend report bytes")
+
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, plaintext, nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	events, err := s.ListAuditEvents(ctx, AuditEventFilter{Action: "generated_report.ready"}, "", 1000)
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("generated_report.ready audit events = %d, want 1", len(events))
+	}
+	ev := events[0]
+	if ev.SubjectType != "generated_report" || ev.SubjectID != r.ID {
+		t.Errorf("audit event subject = %s/%s, want generated_report/%s", ev.SubjectType, ev.SubjectID, r.ID)
+	}
+	if ev.ActorKind != AuditActorSystem {
+		t.Errorf("audit event actor kind = %q, want %q", ev.ActorKind, AuditActorSystem)
+	}
+	wantSum := sha256.Sum256(plaintext)
+	wantDigest := hex.EncodeToString(wantSum[:])
+	if got, _ := ev.Detail["sha256"].(string); got != wantDigest {
+		t.Errorf("audit event detail sha256 = %q, want %q", got, wantDigest)
+	}
+}
+
 // insertFindingRevisionStubs writes minimal finding_revision rows so that generated_report_revision
 // (report_id, revision_id REFERENCES finding_revision) accepts revisionIDs as real foreign keys.
 func insertFindingRevisionStubs(t *testing.T, s *Store, revisionIDs []string) {

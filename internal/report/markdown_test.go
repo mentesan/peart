@@ -247,6 +247,34 @@ func TestGenerateMarkdownOmitsVersionHistoryWhenNeverReleased(t *testing.T) {
 	}
 }
 
+// TestGenerateMarkdownRendersReleaseIdentifierWhenPresent and
+// TestGenerateMarkdownOmitsReleaseIdentifierWhenEmpty mirror html_test.go's own present/empty pair
+// for Document.ReleaseIdentifier (task REPORT-SIGNED-IMPORT item 1): the two delivered formats that
+// carry a cover section stay consistent with each other, the same reasoning writeMarkdownCover's
+// own call site already applies to every other cover field.
+func TestGenerateMarkdownRendersReleaseIdentifierWhenPresent(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.ReleaseIdentifier = "2026-001 / 01M1HX2XX14XETV6DW1YSZYTKE / 2026-09-02T17:00:00Z"
+
+	out, err := GenerateMarkdown(doc)
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if !strings.Contains(out, "2026-001 / 01M1HX2XX14XETV6DW1YSZYTKE / 2026-09-02T17:00:00Z") {
+		t.Errorf("output does not contain the release identifier: %s", out)
+	}
+}
+
+func TestGenerateMarkdownOmitsReleaseIdentifierWhenEmpty(t *testing.T) {
+	out, err := GenerateMarkdown(markdownTestDocument())
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if strings.Contains(out, "Release identifier:") {
+		t.Errorf("output contains a release identifier despite the field being empty: %s", out)
+	}
+}
+
 func TestGenerateMarkdownSkipsInactiveSections(t *testing.T) {
 	doc := markdownTestDocument()
 	doc.Sections = []SectionKey{SectionCover}

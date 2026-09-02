@@ -204,6 +204,15 @@ type Document struct {
 
 	Cover Cover
 
+	// ReleaseIdentifier is task REPORT-SIGNED-IMPORT item 1's own stable pointer back to this
+	// document's own generated_report row, printed in the cover section: engagement code, the
+	// generated_report row's own id and its generated_at, built by buildReleaseIdentifier. It is
+	// content, so it survives an external signature untouched (an image or a scan of only some
+	// pages still carries it if the cover page is included), unlike the artefact's own hash, which
+	// is computed from these very bytes and so can never be printed inside them. Empty when
+	// Input.ReportID was empty.
+	ReleaseIdentifier string
+
 	// CoverImageID/HeaderImageID name this document's own resolved cover/header image, exactly the
 	// way FindingImage.ID does: a writer looks them up against the same EvidencePaths render.go's
 	// Render already stages every other image reference against (resolveFindingImages), never a
@@ -378,6 +387,16 @@ type Input struct {
 	// Version number from its position in this slice.
 	ReleasedVersions []store.ReleasedReportVersion
 
+	// ReportID and ReportGeneratedAt are the generated_report row this document is being assembled
+	// for (task REPORT-SIGNED-IMPORT item 1), copied into Document.ReleaseIdentifier so the content
+	// itself -- not the artefact's own hash, which would be circular -- carries a stable pointer back
+	// to this exact PEART record. Deliberately not the eventual release date: ReleaseGeneratedReport
+	// is a separate action that can happen long after generation, or change if the report is
+	// withdrawn and released again, while GeneratedAt is fixed the instant this row was created and
+	// never touched again. Empty when reportID was empty (LoadInput's own doc comment on when that
+	// happens), the same "nothing to compute" case ReleaseIdentifier itself stays empty for.
+	ReportID, ReportGeneratedAt string
+
 	// CoverImageID/HeaderImageID/HeaderImagePosition are already the final, resolved values
 	// (engagement's own override applied ahead of the installation's own default, or empty/"left"
 	// when neither exists) -- LoadInput's own job, since only it can read the files these ids name.
@@ -424,6 +443,7 @@ func Resolve(in Input) Document {
 		ConfidentialityLabel: in.Profile.ConfidentialityLabel,
 		Sections:             activeSections(in.Sections),
 		Cover:                buildCover(in.Client, in.Contacts, in.Engagement, in.Assets),
+		ReleaseIdentifier:    buildReleaseIdentifier(in.Engagement.Code, in.ReportID, in.ReportGeneratedAt),
 		ScopeText:            in.Engagement.ScopeText,
 		MethodologyText:      in.Engagement.MethodologyText,
 		ReportOpeningTitle:   firstNonEmpty(in.Engagement.ReportOpeningTitle, in.Installation.DefaultReportOpeningTitle),
@@ -489,6 +509,18 @@ func resolveLocale(requestLocale string, profileLocale *string, engagementLocale
 		return *profileLocale
 	}
 	return engagementLocale
+}
+
+// buildReleaseIdentifier composes item 1's own release identifier from data fixed at generation
+// time -- see Input.ReportID's own doc comment for why the eventual release date is deliberately
+// not one of the three parts, unlike the ticket's own literal "código do engajamento, marco/revisão,
+// data de liberação" wording. Empty when reportID is empty, the one case LoadInput's own doc comment
+// names (no persisted row for LoadInput to have read reportGeneratedAt from in the first place).
+func buildReleaseIdentifier(engagementCode, reportID, reportGeneratedAt string) string {
+	if reportID == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s / %s / %s", engagementCode, reportID, reportGeneratedAt)
 }
 
 func buildCover(

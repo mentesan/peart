@@ -355,6 +355,20 @@ func (s *Store) FinalizeGeneratedReport(
 			}
 		}
 
+		// task REPORT-SIGNED-IMPORT item 2: the integrity fingerprint exposed on the report view
+		// (internal/httpapi/reports.go's own generatedReportResponse.SHA256) also lands in the audit
+		// trail the moment it exists, not only in a response nobody may ever have requested. Fired by
+		// the queue worker itself, not an HTTP handler, so there is no request actor to attribute this
+		// to -- AuditActorSystem/ActorLabel "report_queue" is the same shape account.go's own bootstrap
+		// event uses for a system action with nobody at the keyboard.
+		if _, err := recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfaceInternal, ActorKind: AuditActorSystem, ActorLabel: "report_queue",
+			Action: "generated_report.ready", SubjectType: "generated_report", SubjectID: reportID,
+			EngagementID: &engagementID, Detail: map[string]any{"sha256": digest},
+		}); err != nil {
+			return err
+		}
+
 		var err error
 		result, err = scanGeneratedReport(ctx, tx, engagementID, reportID)
 		return err

@@ -28,7 +28,7 @@ func GenerateMarkdown(doc Document) (string, error) {
 	labels := ResolveLabels(doc.Locale)
 
 	if sectionActive(doc.Sections, SectionCover) {
-		writeMarkdownCover(&b, doc.Cover)
+		writeMarkdownCover(&b, doc.Cover, doc.ReleaseIdentifier, labels)
 	}
 	if sectionActive(doc.Sections, SectionEngagementInfo) {
 		writeMarkdownEngagementInfo(&b, doc.Cover, labels)
@@ -52,10 +52,13 @@ func GenerateMarkdown(doc Document) (string, error) {
 	return b.String(), nil
 }
 
-func writeMarkdownCover(b *strings.Builder, c Cover) {
+func writeMarkdownCover(b *strings.Builder, c Cover, releaseIdentifier string, labels Labels) {
 	fmt.Fprintf(b, "# %s\n\n%s (%s)\n\n", c.ClientName, c.EngagementTitle, c.EngagementCode)
 	for _, a := range c.Authorizers {
 		fmt.Fprintf(b, "- %s — %s\n", a.Name, a.Role)
+	}
+	if releaseIdentifier != "" {
+		fmt.Fprintf(b, "\n%s: %s\n", labels.ReleaseIdentifierLabel, releaseIdentifier)
 	}
 	b.WriteString("\n")
 }

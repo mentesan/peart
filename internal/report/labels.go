@@ -32,10 +32,15 @@ type Labels struct {
 	SectionLegalAspects     string
 	SectionContactInfo      string
 	SectionVersionHistory   string
-	SectionFindingsMatrix   string
-	SectionFindingsDetail   string
-	SectionCoverage         string
-	SectionConclusion       string
+	// ReleaseIdentifierLabel prefixes Document.ReleaseIdentifier on the cover page (task
+	// REPORT-SIGNED-IMPORT item 1) -- a caption, not a section title, so it has no matching
+	// Section* sibling: the identifier is one line inside the cover section, not a section of its
+	// own.
+	ReleaseIdentifierLabel string
+	SectionFindingsMatrix  string
+	SectionFindingsDetail  string
+	SectionCoverage        string
+	SectionConclusion      string
 
 	ColumnVersionDate, ColumnVersionNumber, ColumnVersionAuthor, ColumnVersionNotes string
 
@@ -145,6 +150,7 @@ var enLabels = Labels{
 	SectionLegalAspects:     "Legal aspects",
 	SectionContactInfo:      "Contact information",
 	SectionVersionHistory:   "Version history",
+	ReleaseIdentifierLabel:  "Release identifier",
 	SectionFindingsMatrix:   "Findings matrix",
 	SectionFindingsDetail:   "Findings",
 	SectionCoverage:         "Coverage",
@@ -224,6 +230,7 @@ var ptBRLabels = Labels{
 	SectionLegalAspects:     "Aspectos legais",
 	SectionContactInfo:      "Informações de contato",
 	SectionVersionHistory:   "Controle de versões",
+	ReleaseIdentifierLabel:  "Identificador de liberação",
 	SectionFindingsMatrix:   "Matriz de achados",
 	SectionFindingsDetail:   "Achados",
 	SectionCoverage:         "Cobertura",

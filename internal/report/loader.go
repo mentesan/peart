@@ -139,6 +139,18 @@ func LoadInput(
 		}
 	}
 
+	// reportGeneratedAt is this row's own generated_at, fixed at CreateGeneratedReport, well before
+	// this call -- task REPORT-SIGNED-IMPORT item 1's own Document.ReleaseIdentifier reads it, never
+	// time.Now(), so that Resolve stays the pure function of Input its own doc comment requires.
+	var reportGeneratedAt string
+	if reportID != "" {
+		generatedReport, err := st.GetGeneratedReport(ctx, engagementID, reportID)
+		if err != nil {
+			return Input{}, nil, nil, fmt.Errorf("report: load generated report %s: %w", reportID, err)
+		}
+		reportGeneratedAt = generatedReport.GeneratedAt
+	}
+
 	var findings []ResolvedFinding
 	var reportAssets []Asset
 	var revisionIDs []string
@@ -196,7 +208,9 @@ func LoadInput(
 		Findings: findings, Coverage: coverage, ReleasedVersions: releasedVersions,
 		HeaderImagePosition: headerPosition, Installation: installation,
 		NISTCrosswalkVersion: crosswalkVersion, NISTRevision: nistRevision,
-		NISTCWEVersion: cweVersion,
+		NISTCWEVersion:    cweVersion,
+		ReportID:          reportID,
+		ReportGeneratedAt: reportGeneratedAt,
 	}
 	if coverImage != nil {
 		in.CoverImageID = coverImage.ID

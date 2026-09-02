@@ -408,6 +408,54 @@ func TestLoadInputPopulatesReleasedVersions(t *testing.T) {
 	}
 }
 
+// TestLoadInputPopulatesReleaseIdentifierFromReportID is task REPORT-SIGNED-IMPORT item 1's own
+// proof for LoadInput's half of the release identifier: reportID names a real generated_report row,
+// so LoadInput must read that row's own id and generated_at back into Input, unchanged by time.Now()
+// (Resolve's own purity requirement, this field's own doc comment) -- and an empty reportID (a
+// caller with no report context, e.g. a preview) must leave both empty, not read some other row's
+// data by accident.
+func TestLoadInputPopulatesReleaseIdentifierFromReportID(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+
+	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+
+	withReport, _, _, err := LoadInput(ctx, st, e.ID, profileID, r.ID, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatalf("LoadInput (with reportID): %v", err)
+	}
+	if withReport.ReportID != r.ID {
+		t.Errorf("ReportID = %q, want %q", withReport.ReportID, r.ID)
+	}
+	if withReport.ReportGeneratedAt != r.GeneratedAt {
+		t.Errorf("ReportGeneratedAt = %q, want %q (the row's own generated_at, not time.Now())",
+			withReport.ReportGeneratedAt, r.GeneratedAt)
+	}
+
+	withoutReport, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatalf("LoadInput (without reportID): %v", err)
+	}
+	if withoutReport.ReportID != "" || withoutReport.ReportGeneratedAt != "" {
+		t.Errorf("ReportID/ReportGeneratedAt = %q/%q, want both empty for an empty reportID",
+			withoutReport.ReportID, withoutReport.ReportGeneratedAt)
+	}
+}
+
 // TestLoadInputResolvesCoverAndHeaderImages is Part C3's own required proof for loadCoverAndHeaderImages:
 // neither configured resolves to nothing; the installation's own default applies when the engagement
 // has no override of its own; an engagement override takes precedence over that default,

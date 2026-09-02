@@ -585,6 +585,30 @@ func TestResolveImageFieldsEmptyByDefault(t *testing.T) {
 	}
 }
 
+func TestResolveBuildsReleaseIdentifierFromReportIDAndGeneratedAt(t *testing.T) {
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: store.Client{},
+		Engagement:        store.Engagement{Code: "2026-001"},
+		ReportID:          "01M1HX2XX14XETV6DW1YSZYTKE",
+		ReportGeneratedAt: "2026-09-02T17:00:00Z",
+	})
+	const want = "2026-001 / 01M1HX2XX14XETV6DW1YSZYTKE / 2026-09-02T17:00:00Z"
+	if doc.ReleaseIdentifier != want {
+		t.Errorf("ReleaseIdentifier = %q, want %q", doc.ReleaseIdentifier, want)
+	}
+}
+
+func TestResolveReleaseIdentifierEmptyWithoutReportID(t *testing.T) {
+	doc := Resolve(Input{
+		Profile: store.ReportProfile{Name: "x"}, Client: store.Client{},
+		Engagement: store.Engagement{Code: "2026-001"},
+	})
+	if doc.ReleaseIdentifier != "" {
+		t.Errorf("ReleaseIdentifier = %q, want empty when Input.ReportID is empty (no persisted row to name)",
+			doc.ReleaseIdentifier)
+	}
+}
+
 func TestResolveCopiesReportNarrativeFields(t *testing.T) {
 	doc := Resolve(Input{
 		Profile: store.ReportProfile{Name: "x"},

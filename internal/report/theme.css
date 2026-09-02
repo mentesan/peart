@@ -200,6 +200,11 @@ h5 { font-size: 9.5pt; margin-top: 8pt; color: #334155; }
 
 #cover h1 { border: none; font-size: 26pt; margin-top: 1cm; }
 
+/* The release identifier (task REPORT-SIGNED-IMPORT item 1) is a pointer back to this document's
+ * own PEART record, not part of the cover's own narrative -- small and muted the same way a
+ * document footer would be, never competing with the client name or the authorizers list above it. */
+#cover .release-identifier { font-size: 8pt; color: #64748b; margin-top: 0.6cm; }
+
 /* Reported directly: the Confidentiality section's own paragraph (the engagement's free-text
    confidentiality_text, distinct from ConfidentialityLabel's short per-profile stamp elsewhere) reads
    like a legal notice, not body prose -- italic is what marks it as boilerplate at a glance.
