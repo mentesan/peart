@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,7 +93,7 @@ func TestLoadInputPopulatesFindingImages(t *testing.T) {
 	profileID := "profile-" + e.ID
 	mustInsertReportProfile(t, db, profileID)
 
-	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot, t.TempDir())
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", renditionRoot, t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput: %v", err)
 	}
@@ -155,7 +156,7 @@ func TestLoadInputReadsRemediationDueOnLive(t *testing.T) {
 	mustInsertReportProfile(t, db, profileID)
 	renditionRoot := t.TempDir()
 
-	beforeRelease, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot, t.TempDir())
+	beforeRelease, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", renditionRoot, t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput (before release): %v", err)
 	}
@@ -185,7 +186,7 @@ func TestLoadInputReadsRemediationDueOnLive(t *testing.T) {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 
-	afterRelease, _, _, err := LoadInput(ctx, st, e.ID, profileID, renditionRoot, t.TempDir())
+	afterRelease, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", renditionRoot, t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput (after release): %v", err)
 	}
@@ -194,6 +195,161 @@ func TestLoadInputReadsRemediationDueOnLive(t *testing.T) {
 	}
 	if afterRelease.Findings[0].RemediationDueOn == nil {
 		t.Fatal("RemediationDueOn after release = nil, want it fixed: LoadInput must read it live, not off the frozen snapshot")
+	}
+}
+
+// TestLoadInputUsesFrozenNISTProvenanceForReleasedReport is task COMPLIANCE-FROZEN-PROVENANCE's own
+// central behavioral proof: a released report's own provenance line cites what that release actually
+// froze, never whatever the live crosswalk says today, while a document with no report context at
+// all (the ordinary "generate a fresh one" path every other loader_test.go case already exercises)
+// keeps reading live, completely unaffected. Checked at both format writers (HTML and Markdown), the
+// ticket's own explicit success criterion -- this is the caller-facing text PEART actually presents,
+// not just LoadInput's own three internal fields.
+//
+// The embedded crosswalk (catalogs/crosswalks/cwe-nist-800-53-rev5-1.0.yaml, real 1.0/5/4.20) cannot
+// be changed at test time, so "a crosswalk version bump happened after this release" is simulated the
+// other way around: the frozen row is force-set, by raw SQL, to values standing in for what an
+// earlier crosswalk would have looked like -- the same "raw SQL for otherwise-unreachable fixture
+// state" precedent mustInsertRawReleaser above already follows, since no production API can rewrite an
+// already-frozen row (migrations/0022's own doc comment: "o congelado fica congelado"). Whichever
+// direction the simulated change points, the property under test is the same: the released report's
+// own re-render must show the frozen numbers, and a draft must show the real, live ones, regardless of
+// what the frozen row happens to hold.
+func TestLoadInputUsesFrozenNISTProvenanceForReleasedReport(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a, err := st.CreateAsset(ctx, e.ID, store.AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "SQL injection in login", Severity: domain.SeverityCritical,
+		ExecutiveSummary:     "The login endpoint is vulnerable to SQL injection.",
+		TechnicalDescription: "The password parameter is concatenated directly into the query.",
+		Recommendation:       "Use parameterized queries throughout.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	// A curated override, not a real CWE-linked technique, is the cheapest way to give this finding a
+	// non-empty composed NIST control -- exactly report_test.go's own precedent
+	// (TestReleaseGeneratedReportFreezesComplianceControls) for the identical need.
+	if _, err := st.UpsertComplianceControlOverride(ctx, e.ID, f.ID, store.ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "SC-8", Op: "add", Relation: "mitigates", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride: %v", err)
+	}
+
+	pub, err := st.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+
+	renditionRoot, installationRoot := t.TempDir(), t.TempDir()
+
+	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+
+	// Pending, not yet released: the exact call queue.go's own run() makes for every ordinary
+	// generation, before FinalizeGeneratedReport/ReleaseGeneratedReport ever run. Provenance must stay
+	// live here -- this, not the empty-reportID case below, is the case production code actually hits
+	// on every single generation.
+	pending, _, _, err := LoadInput(ctx, st, e.ID, profileID, r.ID, renditionRoot, installationRoot)
+	if err != nil {
+		t.Fatalf("LoadInput (pending, not yet released): %v", err)
+	}
+	if pending.NISTCrosswalkVersion != "1.0" || pending.NISTRevision != "5" || pending.NISTCWEVersion != "4.20" {
+		t.Fatalf("pending report NIST provenance = %s/%s/%s, want the live crosswalk's real 1.0/5/4.20",
+			pending.NISTCrosswalkVersion, pending.NISTRevision, pending.NISTCWEVersion)
+	}
+
+	if _, err := st.FinalizeGeneratedReport(
+		ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir(),
+	); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := mustInsertRawReleaser(t, db)
+	if _, err := st.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	if _, err := db.ExecContext(ctx, `
+		UPDATE generated_report_compliance_control
+		SET crosswalk_version = '0.9', nist_revision = '4', cwe_version = '4.19'
+		WHERE report_id = ?`, r.ID,
+	); err != nil {
+		t.Fatalf("simulate a stale frozen crosswalk provenance: %v", err)
+	}
+
+	released, _, _, err := LoadInput(ctx, st, e.ID, profileID, r.ID, renditionRoot, installationRoot)
+	if err != nil {
+		t.Fatalf("LoadInput (released report): %v", err)
+	}
+	if released.NISTCrosswalkVersion != "0.9" || released.NISTRevision != "4" || released.NISTCWEVersion != "4.19" {
+		t.Fatalf("released report NIST provenance = %s/%s/%s, want the frozen 0.9/4/4.19, not the live crosswalk",
+			released.NISTCrosswalkVersion, released.NISTRevision, released.NISTCWEVersion)
+	}
+
+	draft, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", renditionRoot, installationRoot)
+	if err != nil {
+		t.Fatalf("LoadInput (draft, no report context): %v", err)
+	}
+	if draft.NISTCrosswalkVersion != "1.0" || draft.NISTRevision != "5" || draft.NISTCWEVersion != "4.20" {
+		t.Fatalf(
+			"draft NIST provenance = %s/%s/%s, want the live crosswalk's real 1.0/5/4.20, unaffected by the frozen mutation",
+			draft.NISTCrosswalkVersion, draft.NISTRevision, draft.NISTCWEVersion)
+	}
+
+	const wantFrozenLine = "NIST 800-53 rev4, PEART crosswalk v0.9, CWE 4.19"
+	const wantLiveLine = "NIST 800-53 rev5, PEART crosswalk v1.0, CWE 4.20"
+
+	releasedHTML, err := GenerateHTML(Resolve(released), EvidencePaths{})
+	if err != nil {
+		t.Fatalf("GenerateHTML (released): %v", err)
+	}
+	if !strings.Contains(releasedHTML, wantFrozenLine) {
+		t.Errorf("released report HTML does not contain the frozen provenance line %q:\n%s", wantFrozenLine, releasedHTML)
+	}
+	if strings.Contains(releasedHTML, wantLiveLine) {
+		t.Errorf("released report HTML contains the live provenance line %q, want the frozen one instead", wantLiveLine)
+	}
+
+	draftHTML, err := GenerateHTML(Resolve(draft), EvidencePaths{})
+	if err != nil {
+		t.Fatalf("GenerateHTML (draft): %v", err)
+	}
+	if !strings.Contains(draftHTML, wantLiveLine) {
+		t.Errorf("draft HTML does not contain the live provenance line %q:\n%s", wantLiveLine, draftHTML)
+	}
+
+	releasedMD, err := GenerateMarkdown(Resolve(released))
+	if err != nil {
+		t.Fatalf("GenerateMarkdown (released): %v", err)
+	}
+	if !strings.Contains(releasedMD, wantFrozenLine) {
+		t.Errorf("released report Markdown does not contain the frozen provenance line %q:\n%s", wantFrozenLine, releasedMD)
+	}
+
+	draftMD, err := GenerateMarkdown(Resolve(draft))
+	if err != nil {
+		t.Fatalf("GenerateMarkdown (draft): %v", err)
+	}
+	if !strings.Contains(draftMD, wantLiveLine) {
+		t.Errorf("draft Markdown does not contain the live provenance line %q:\n%s", wantLiveLine, draftMD)
 	}
 }
 
@@ -216,7 +372,7 @@ func TestLoadInputPopulatesReleasedVersions(t *testing.T) {
 	profileID := "profile-" + e.ID
 	mustInsertReportProfile(t, db, profileID)
 
-	before, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), t.TempDir())
+	before, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput (before release): %v", err)
 	}
@@ -239,7 +395,7 @@ func TestLoadInputPopulatesReleasedVersions(t *testing.T) {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 
-	after, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), t.TempDir())
+	after, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput (after release): %v", err)
 	}
@@ -275,7 +431,7 @@ func TestLoadInputResolvesCoverAndHeaderImages(t *testing.T) {
 	installationRoot := t.TempDir()
 
 	// Neither installation nor engagement has anything: both empty, position defaults to "left".
-	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), installationRoot)
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), installationRoot)
 	if err != nil {
 		t.Fatalf("LoadInput (neither): %v", err)
 	}
@@ -299,7 +455,7 @@ func TestLoadInputResolvesCoverAndHeaderImages(t *testing.T) {
 		t.Fatalf("SetHeaderImagePosition: %v", err)
 	}
 
-	in, assets, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), installationRoot)
+	in, assets, _, err := LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), installationRoot)
 	if err != nil {
 		t.Fatalf("LoadInput (installation default): %v", err)
 	}
@@ -329,7 +485,7 @@ func TestLoadInputResolvesCoverAndHeaderImages(t *testing.T) {
 		t.Fatalf("SetEngagementHeaderImagePosition: %v", err)
 	}
 
-	in, assets, _, err = LoadInput(ctx, st, e.ID, profileID, t.TempDir(), installationRoot)
+	in, assets, _, err = LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), installationRoot)
 	if err != nil {
 		t.Fatalf("LoadInput (engagement override): %v", err)
 	}
@@ -446,7 +602,7 @@ func TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques(t *testing.T) {
 	profileID := "profile-" + e.ID
 	mustInsertReportProfile(t, db, profileID)
 
-	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), t.TempDir())
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput: %v", err)
 	}
@@ -551,7 +707,7 @@ func TestLoadInputComposesCuratedOverridesIntoNISTControls(t *testing.T) {
 	profileID := "profile-" + e.ID
 	mustInsertReportProfile(t, db, profileID)
 
-	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, t.TempDir(), t.TempDir())
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), t.TempDir())
 	if err != nil {
 		t.Fatalf("LoadInput: %v", err)
 	}

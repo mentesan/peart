@@ -357,15 +357,20 @@ type Input struct {
 	Findings   []ResolvedFinding
 	Coverage   []store.Coverage
 
-	// NISTCrosswalkVersion, NISTRevision and NISTCWEVersion are compliance.NISTCrosswalk's own
-	// Version, NISTRevision and CWEVersion, loaded once by LoadInput and copied here rather than
-	// re-read per finding: every finding's own NIST controls provenance line cites the same
-	// crosswalk, so there is exactly one answer for the whole document, computed once. Empty when
-	// LoadInput could not load the crosswalk at all (compliance.LoadNISTCrosswalk failing is a real
-	// error LoadInput returns, so these only stay empty in a test that builds Input by hand without
-	// setting them). NISTCWEVersion (task COMPLIANCE-PROVENANCE-LICENSE) is the crosswalk's own
-	// cwe_version, never hard-coded in a writer: buildNISTProvenance reads it from here exactly like
-	// the other two, so the report always cites whatever the embedded crosswalk itself declares.
+	// NISTCrosswalkVersion, NISTRevision and NISTCWEVersion are the three axes every finding's own
+	// NIST controls provenance line cites, so there is exactly one answer for the whole document,
+	// computed once by LoadInput and copied here rather than re-read per finding. Ordinarily
+	// compliance.NISTCrosswalk's own live Version, NISTRevision and CWEVersion; empty when LoadInput
+	// could not load the crosswalk at all (compliance.LoadNISTCrosswalk failing is a real error
+	// LoadInput returns, so these only stay empty in a test that builds Input by hand without setting
+	// them). NISTCWEVersion (task COMPLIANCE-PROVENANCE-LICENSE) is the crosswalk's own cwe_version,
+	// never hard-coded in a writer: buildNISTProvenance reads it from here exactly like the other two,
+	// so the report always cites whatever the embedded crosswalk itself declares.
+	//
+	// For a report that has already been released (task COMPLIANCE-FROZEN-PROVENANCE), LoadInput sets
+	// all three from that release's own frozen generated_report_compliance_control rows instead of the
+	// live crosswalk -- store.NISTProvenanceForReport's own doc comment covers why, and why empty
+	// there is a legitimate, "nothing to cite" outcome, never a signal to fall back to live.
 	NISTCrosswalkVersion, NISTRevision, NISTCWEVersion string
 
 	// ReleasedVersions is the engagement's own release history (store.ListReleasedReportVersions),

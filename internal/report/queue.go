@@ -130,7 +130,8 @@ func (q *Queue) run(ctx context.Context, j job) {
 		}
 	}
 
-	in, assets, revisionIDs, err := LoadInput(ctx, q.store, j.EngagementID, j.ProfileID, q.renditionRoot, q.installationRoot)
+	in, assets, revisionIDs, err :=
+		LoadInput(ctx, q.store, j.EngagementID, j.ProfileID, j.ReportID, q.renditionRoot, q.installationRoot)
 	if err != nil {
 		fail("não foi possível carregar os dados do engajamento", err)
 		return

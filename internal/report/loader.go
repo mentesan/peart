@@ -49,8 +49,16 @@ const loadPageSize = 200
 // task 7.5's delivery manifest, docs/prd.md section 12.1's "revisões incluídas." It is not part of
 // Input or ResolvedFinding -- Resolve has no use for a revision's own id, only its content -- so
 // LoadInput hands it back separately, for FinalizeGeneratedReport to record once rendering succeeds.
+// reportID is the row this document is being assembled for -- queue.go's own job.ReportID for an
+// ordinary generation, empty for a caller with no report context at all (a test that never creates a
+// generated_report row). It exists so a document assembled for a report that turns out to already be
+// released (task COMPLIANCE-FROZEN-PROVENANCE) cites that release's own frozen NIST crosswalk
+// provenance rather than whatever the live crosswalk says today -- see the NIST provenance block
+// below. An ordinary, still-unreleased generation (every call queue.go's run() makes today) is
+// unaffected: reportID then names a freshly created, unreleased row, and provenance stays live exactly
+// as before this parameter existed.
 func LoadInput(
-	ctx context.Context, st *store.Store, engagementID, profileID, renditionRoot, installationRoot string,
+	ctx context.Context, st *store.Store, engagementID, profileID, reportID, renditionRoot, installationRoot string,
 ) (Input, []Asset, []string, error) {
 	profile, err := st.GetReportProfile(ctx, profileID)
 	if err != nil {
@@ -101,14 +109,34 @@ func LoadInput(
 	}
 
 	// nistCrosswalk is loaded once for the whole document, not per finding, purely to report its own
-	// Version/NISTRevision as this document's provenance line (in): every finding's own composed
-	// controls below load and derive against the same crosswalk again, inside
-	// st.ComposedNISTControls, since that call is also the one place overrides get applied and there
-	// is no cheaper way to get both without loading it twice -- compliance.LoadNISTCrosswalk parses a
-	// small embedded file with no per-call variance, so the duplicate load costs nothing that matters.
+	// Version/NISTRevision/CWEVersion as this document's live provenance line (in) -- overridden below
+	// when reportID names an already-released report. Every finding's own composed controls below load
+	// and derive against the same crosswalk again, inside st.ComposedNISTControls, since that call is
+	// also the one place overrides get applied and there is no cheaper way to get both without loading
+	// it twice -- compliance.LoadNISTCrosswalk parses a small embedded file with no per-call variance,
+	// so the duplicate load costs nothing that matters.
 	nistCrosswalk, err := compliance.LoadNISTCrosswalk()
 	if err != nil {
 		return Input{}, nil, nil, fmt.Errorf("report: load NIST crosswalk: %w", err)
+	}
+	crosswalkVersion := nistCrosswalk.Version
+	nistRevision := nistCrosswalk.NISTRevision
+	cweVersion := nistCrosswalk.CWEVersion
+
+	// A report already released cites its own frozen provenance instead of the live crosswalk above --
+	// task COMPLIANCE-FROZEN-PROVENANCE: a crosswalk version bump after release must never change what
+	// an already-released report is understood to have cited, the same "o congelado fica congelado"
+	// rule the frozen compliance controls themselves already follow (freezeComplianceControlsAtRelease's
+	// own doc comment). Only the document-level provenance LINE branches this way; every finding's own
+	// NISTControls below still composes live -- that is this task's own explicit restriction, not an
+	// oversight, and unaffected by what reportID's release state happens to be.
+	if reportID != "" {
+		if frozenCrosswalkVersion, frozenNISTRevision, frozenCWEVersion, released, err :=
+			st.NISTProvenanceForReport(ctx, engagementID, reportID); err != nil {
+			return Input{}, nil, nil, fmt.Errorf("report: load NIST provenance of report %s: %w", reportID, err)
+		} else if released {
+			crosswalkVersion, nistRevision, cweVersion = frozenCrosswalkVersion, frozenNISTRevision, frozenCWEVersion
+		}
 	}
 
 	var findings []ResolvedFinding
@@ -167,8 +195,8 @@ func LoadInput(
 		Client: client, Contacts: contacts, Engagement: engagement, Assets: assets,
 		Findings: findings, Coverage: coverage, ReleasedVersions: releasedVersions,
 		HeaderImagePosition: headerPosition, Installation: installation,
-		NISTCrosswalkVersion: nistCrosswalk.Version, NISTRevision: nistCrosswalk.NISTRevision,
-		NISTCWEVersion: nistCrosswalk.CWEVersion,
+		NISTCrosswalkVersion: crosswalkVersion, NISTRevision: nistRevision,
+		NISTCWEVersion: cweVersion,
 	}
 	if coverImage != nil {
 		in.CoverImageID = coverImage.ID
