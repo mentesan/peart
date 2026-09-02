@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/migrations"
 )
 
@@ -369,5 +370,103 @@ func TestCheckMigratedOnNeverMigratedDatabase(t *testing.T) {
 	err = CheckMigrated(ctx, db)
 	if err == nil {
 		t.Fatal("CheckMigrated succeeded, want an error: Migrate was never run against this database")
+	}
+}
+
+// TestMigrateBackfillsCWEVersionFromCrosswalkVersion is migrations/0023's own required proof (task
+// COMPLIANCE-FROZEN-PROVENANCE): a generated_report_compliance_control row already frozen under the
+// v1.0 crosswalk, written before this migration ever ran (so it has no cwe_version of its own yet),
+// gets backfilled to 4.20 -- the only value the v1.0 crosswalk has ever declared -- not left blank
+// and not some other guessed value. Every migration up to but excluding 0023 is applied directly
+// (applyFile, the same technique TestMigrateForeignKeyRebuildPreservesChildRow already uses) so the
+// fixture below sits on a schema built the normal way; everything but the one row under test is
+// created through the real Store API once that schema exists, rather than hand-written raw SQL for
+// tables 0023 does not touch at all.
+func TestMigrateBackfillsCWEVersionFromCrosswalkVersion(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "peart.db")
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, db) })
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("Conn: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, conn) })
+
+	const targetMigration = "0023_generated_report_compliance_control_cwe_version.sql"
+	names, err := embeddedNames()
+	if err != nil {
+		t.Fatalf("embeddedNames: %v", err)
+	}
+	for _, name := range names {
+		if name == targetMigration {
+			break
+		}
+		raw, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if err := applyFile(ctx, conn, name, string(raw)); err != nil {
+			t.Fatalf("apply %s: %v", name, err)
+		}
+	}
+
+	s := New(db)
+	c, err := s.CreateClient(ctx, ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := s.CreateEngagement(ctx, EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a, err := s.CreateAsset(ctx, e.ID, AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	f, err := s.CreateFinding(ctx, e.ID, FindingInput{
+		AssetID: a.ID, Title: "A finding", Severity: domain.SeverityHigh,
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+
+	// The row 0023 must backfill, written the way freezeComplianceControlsAtRelease itself did before
+	// this migration existed: no cwe_version column to set yet.
+	if _, err := conn.ExecContext(ctx, `
+		INSERT INTO generated_report_compliance_control
+			(id, report_id, finding_id, framework, control, relation, confidence, condition,
+			 curated, crosswalk_version, nist_revision)
+		VALUES ('gc1', ?, ?, 'NIST-800-53', 'SC-8', 'mitigates', 'high', '', 0, '1.0', '5')`,
+		r.ID, f.ID,
+	); err != nil {
+		t.Fatalf("seed pre-0023 frozen row: %v", err)
+	}
+
+	raw, err := migrations.FS.ReadFile(targetMigration)
+	if err != nil {
+		t.Fatalf("read %s: %v", targetMigration, err)
+	}
+	if err := applyFile(ctx, conn, targetMigration, string(raw)); err != nil {
+		t.Fatalf("apply %s: %v", targetMigration, err)
+	}
+
+	var cweVersion string
+	if err := db.QueryRowContext(ctx,
+		`SELECT cwe_version FROM generated_report_compliance_control WHERE id = 'gc1'`,
+	).Scan(&cweVersion); err != nil {
+		t.Fatalf("read backfilled cwe_version: %v", err)
+	}
+	if cweVersion != "4.20" {
+		t.Errorf("cwe_version after migrating 0023 = %q, want the backfilled 4.20", cweVersion)
 	}
 }

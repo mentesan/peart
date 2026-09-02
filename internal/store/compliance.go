@@ -359,10 +359,10 @@ func freezeComplianceControlsAtRelease(ctx context.Context, tx *sql.Tx, s *Store
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO generated_report_compliance_control
 					(id, report_id, finding_id, framework, control, relation, confidence, condition,
-					 curated, crosswalk_version, nist_revision)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					 curated, crosswalk_version, nist_revision, cwe_version)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				id, reportID, findingID, c.Framework, c.ControlID, c.Relation, c.Confidence, c.Condition,
-				curated, crosswalk.Version, crosswalk.NISTRevision,
+				curated, crosswalk.Version, crosswalk.NISTRevision, crosswalk.CWEVersion,
 			); err != nil {
 				return fmt.Errorf(
 					"insert frozen compliance control %s/%s of finding %s: %w", c.Framework, c.ControlID, findingID, err)
@@ -379,11 +379,11 @@ func freezeComplianceControlsAtRelease(ctx context.Context, tx *sql.Tx, s *Store
 // exactly what a specific, already-released report said, permanently -- reading it again next year
 // returns the same rows even if the crosswalk or a finding's own overrides have changed since.
 type GeneratedReportComplianceControl struct {
-	ID, ReportID, FindingID         string
-	Framework, Control              string
-	Relation, Confidence, Condition string
-	Curated                         bool
-	CrosswalkVersion, NISTRevision  string
+	ID, ReportID, FindingID                    string
+	Framework, Control                         string
+	Relation, Confidence, Condition            string
+	Curated                                    bool
+	CrosswalkVersion, NISTRevision, CWEVersion string
 }
 
 // ListGeneratedReportComplianceControls returns every compliance control reportID's own release
@@ -393,7 +393,7 @@ func (s *Store) ListGeneratedReportComplianceControls(
 ) (out []GeneratedReportComplianceControl, err error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, report_id, finding_id, framework, control, relation, confidence, condition,
-		       curated, crosswalk_version, nist_revision
+		       curated, crosswalk_version, nist_revision, cwe_version
 		FROM generated_report_compliance_control
 		WHERE report_id = ?
 		ORDER BY finding_id, framework, control`, reportID)
@@ -409,7 +409,7 @@ func (s *Store) ListGeneratedReportComplianceControls(
 		var curated int
 		if err := rows.Scan(
 			&c.ID, &c.ReportID, &c.FindingID, &c.Framework, &c.Control, &c.Relation, &c.Confidence, &c.Condition,
-			&curated, &c.CrosswalkVersion, &c.NISTRevision,
+			&curated, &c.CrosswalkVersion, &c.NISTRevision, &c.CWEVersion,
 		); err != nil {
 			return nil, fmt.Errorf("store: list frozen compliance controls of report %s: %w", reportID, err)
 		}
@@ -420,6 +420,49 @@ func (s *Store) ListGeneratedReportComplianceControls(
 		return nil, fmt.Errorf("store: list frozen compliance controls of report %s: %w", reportID, err)
 	}
 	return out, nil
+}
+
+// NISTProvenanceForReport resolves reportID's own document-level crosswalk provenance for
+// internal/report/loader.go (task COMPLIANCE-FROZEN-PROVENANCE): released is true once reportID has
+// been released at least once (store.GeneratedReport.ReleasedAt), in which case crosswalkVersion,
+// nistRevision and cweVersion are exactly what freezeComplianceControlsAtRelease froze for it --
+// empty when that release's own manifest derived zero controls across every finding, which is not an
+// error, just nothing to cite. Every row a single release ever writes shares the same three values
+// (freezeComplianceControlsAtRelease loads the crosswalk once per release, not once per row), so any
+// one row answers for the whole report; LIMIT 1 is deliberate, not an arbitrary pick.
+//
+// released is false for a report never yet released -- the three strings are then always empty and
+// meaningless, and the caller (LoadInput) is expected to fall back to the live crosswalk, exactly its
+// own existing, correct behaviour for a draft. The caller must never treat "released but nothing
+// frozen" and "not released" the same way: the first still means "use these three strings, even
+// though empty" (buildNISTProvenance's own tudo-ou-nada rule then omits the whole provenance line,
+// never a partial citation), the second means "use the live crosswalk instead" -- collapsing the two
+// would either wrongly cite the live crosswalk for an already-released report, or wrongly blank the
+// provenance of a report still in draft.
+func (s *Store) NISTProvenanceForReport(
+	ctx context.Context, engagementID, reportID string,
+) (crosswalkVersion, nistRevision, cweVersion string, released bool, err error) {
+	r, err := s.GetGeneratedReport(ctx, engagementID, reportID)
+	if err != nil {
+		return "", "", "", false, fmt.Errorf("store: NIST provenance of report %s: %w", reportID, err)
+	}
+	if r.ReleasedAt == nil {
+		return "", "", "", false, nil
+	}
+
+	err = s.db.QueryRowContext(ctx, `
+		SELECT crosswalk_version, nist_revision, cwe_version
+		FROM generated_report_compliance_control
+		WHERE report_id = ?
+		LIMIT 1`, reportID,
+	).Scan(&crosswalkVersion, &nistRevision, &cweVersion)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", true, nil
+	}
+	if err != nil {
+		return "", "", "", true, fmt.Errorf("store: NIST provenance of report %s: %w", reportID, err)
+	}
+	return crosswalkVersion, nistRevision, cweVersion, true, nil
 }
 
 // ComplianceReviewFinding is one finding's own live, composed compliance-controls view, as the

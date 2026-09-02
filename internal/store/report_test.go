@@ -800,9 +800,112 @@ func TestReleaseGeneratedReportFreezesComplianceControls(t *testing.T) {
 	if !row.Curated {
 		t.Error("frozen row Curated = false, want true: this control only exists because of the override")
 	}
-	if row.CrosswalkVersion == "" || row.NISTRevision == "" {
-		t.Errorf("frozen row provenance = %q/%q, want both set", row.CrosswalkVersion, row.NISTRevision)
+	if row.CrosswalkVersion == "" || row.NISTRevision == "" || row.CWEVersion == "" {
+		t.Errorf("frozen row provenance = %q/%q/%q, want all three axes set",
+			row.CrosswalkVersion, row.NISTRevision, row.CWEVersion)
 	}
+}
+
+// TestNISTProvenanceForReport is store.NISTProvenanceForReport's own required proof, the function
+// internal/report/loader.go calls to decide whether a document's provenance line cites the live
+// crosswalk or what a release already froze (task COMPLIANCE-FROZEN-PROVENANCE): a report never
+// released reports released=false with nothing to cite (the caller falls back to live on its own); a
+// released report with a frozen manifest reports released=true and the exact three axes that release
+// froze; a released report whose own manifest derived zero controls across every finding (curated is
+// never applied here, so this finding has nothing at all) reports released=true with all three axes
+// empty -- the tudo-ou-nada case that must never be confused with "not released," since the caller
+// branches on released alone, never on whether the three strings happen to be non-empty.
+func TestNISTProvenanceForReport(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+
+	t.Run("not released", func(t *testing.T) {
+		f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+		if _, err := s.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+			t.Fatalf("Publish: %v", err)
+		}
+		r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+		if err != nil {
+			t.Fatalf("CreateGeneratedReport: %v", err)
+		}
+		cw, rev, cweV, released, err := s.NISTProvenanceForReport(ctx, e.ID, r.ID)
+		if err != nil {
+			t.Fatalf("NISTProvenanceForReport: %v", err)
+		}
+		if released || cw != "" || rev != "" || cweV != "" {
+			t.Errorf("NISTProvenanceForReport (not released) = %q/%q/%q released=%v, want all empty, released=false",
+				cw, rev, cweV, released)
+		}
+	})
+
+	t.Run("released with a frozen control", func(t *testing.T) {
+		f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+		if _, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+			Framework: "NIST-800-53", Control: "SC-8", Op: "add", Relation: "mitigates", Confidence: "high",
+		}, nil); err != nil {
+			t.Fatalf("UpsertComplianceControlOverride: %v", err)
+		}
+		pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+		if err != nil {
+			t.Fatalf("Publish: %v", err)
+		}
+		r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+		if err != nil {
+			t.Fatalf("CreateGeneratedReport: %v", err)
+		}
+		if _, err := s.FinalizeGeneratedReport(
+			ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir(),
+		); err != nil {
+			t.Fatalf("FinalizeGeneratedReport: %v", err)
+		}
+		releaser := "releaser-frozen"
+		insertRawUser(t, s, releaser)
+		if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+			t.Fatalf("ReleaseGeneratedReport: %v", err)
+		}
+		cw, rev, cweV, released, err := s.NISTProvenanceForReport(ctx, e.ID, r.ID)
+		if err != nil {
+			t.Fatalf("NISTProvenanceForReport: %v", err)
+		}
+		if !released || cw == "" || rev == "" || cweV == "" {
+			t.Errorf("NISTProvenanceForReport (released, frozen) = %q/%q/%q released=%v, want all three set, released=true",
+				cw, rev, cweV, released)
+		}
+	})
+
+	t.Run("released with zero derived controls", func(t *testing.T) {
+		f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+		pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+		if err != nil {
+			t.Fatalf("Publish: %v", err)
+		}
+		r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+		if err != nil {
+			t.Fatalf("CreateGeneratedReport: %v", err)
+		}
+		if _, err := s.FinalizeGeneratedReport(
+			ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir(),
+		); err != nil {
+			t.Fatalf("FinalizeGeneratedReport: %v", err)
+		}
+		releaser := "releaser-empty"
+		insertRawUser(t, s, releaser)
+		if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+			t.Fatalf("ReleaseGeneratedReport: %v", err)
+		}
+		cw, rev, cweV, released, err := s.NISTProvenanceForReport(ctx, e.ID, r.ID)
+		if err != nil {
+			t.Fatalf("NISTProvenanceForReport: %v", err)
+		}
+		if !released || cw != "" || rev != "" || cweV != "" {
+			t.Errorf(
+				"NISTProvenanceForReport (released, nothing frozen) = %q/%q/%q released=%v, want all empty, released=true",
+				cw, rev, cweV, released)
+		}
+	})
 }
 
 // TestReleasedReportComplianceControlsStayFrozenAfterOverrideChanges is task
