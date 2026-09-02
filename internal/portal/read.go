@@ -715,6 +715,15 @@ type PortalReport struct {
 	ID, Format, Locale, SHA256 string
 	SizeBytes                  int64
 	GeneratedAt                string
+
+	// Signed, SignedProvider and SignedAt are task REPORT-SIGNED-IMPORT item 4's own highlight: when
+	// true, SHA256/SizeBytes above already name the signed artefact (generated_report_signature),
+	// never the PEART-generated one -- the portal only ever exposes the hash of whichever bytes it
+	// will actually serve on download, so there is exactly one hash here, never two to compare
+	// against each other. SignedProvider/SignedAt are empty unless Signed.
+	Signed         bool
+	SignedProvider string
+	SignedAt       string
 }
 
 // ListReports returns every report released to actor's client for engagementID, newest first --
@@ -724,14 +733,20 @@ type PortalReport struct {
 // client returns an empty list, the same shape ListFindings uses. Not itself audited, the same
 // reasoning ListEngagements documents.
 //
-// Downloading a report's bytes (GET /reports/{reportId}/download) is out of this task's scope --
-// see the final report -- so storage_path, size the file actually is on disk, and decryption are
-// not read here at all.
+// The LEFT JOIN to generated_report_signature is item 4's own "todos os liberados, com destaque nos
+// assinados": every released report stays listed and downloadable regardless of whether it has a
+// signed artefact (never only the signed ones), and COALESCE prefers the signature's own sha256/
+// size_bytes over the generated report's whenever one exists, since GetReportContent (download.go)
+// serves the signed bytes in that case -- the two must always agree on which hash names what a
+// download will actually return.
 func (r *ReadService) ListReports(ctx context.Context, actor Actor, engagementID string) ([]PortalReport, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT gr.id, gr.format, gr.locale, gr.sha256, gr.size_bytes, gr.generated_at
+		SELECT gr.id, gr.format, gr.locale,
+		       COALESCE(grs.sha256, gr.sha256), COALESCE(grs.size_bytes, gr.size_bytes), gr.generated_at,
+		       grs.provider, grs.signed_at
 		FROM generated_report gr
 		JOIN engagement e ON e.id = gr.engagement_id
+		LEFT JOIN generated_report_signature grs ON grs.generated_report_id = gr.id
 		WHERE gr.engagement_id = ? AND e.client_id = ? AND gr.released_at IS NOT NULL
 		ORDER BY gr.generated_at DESC, gr.id DESC`, engagementID, actor.ClientID)
 	if err != nil {
@@ -742,8 +757,14 @@ func (r *ReadService) ListReports(ctx context.Context, actor Actor, engagementID
 	var reports []PortalReport
 	for rows.Next() {
 		var rep PortalReport
-		if err := rows.Scan(&rep.ID, &rep.Format, &rep.Locale, &rep.SHA256, &rep.SizeBytes, &rep.GeneratedAt); err != nil {
+		var provider, signedAt sql.NullString
+		if err := rows.Scan(
+			&rep.ID, &rep.Format, &rep.Locale, &rep.SHA256, &rep.SizeBytes, &rep.GeneratedAt, &provider, &signedAt,
+		); err != nil {
 			return nil, fmt.Errorf("portal: list reports of engagement %s: %w", engagementID, err)
+		}
+		if provider.Valid {
+			rep.Signed, rep.SignedProvider, rep.SignedAt = true, provider.String, signedAt.String
 		}
 		reports = append(reports, rep)
 	}

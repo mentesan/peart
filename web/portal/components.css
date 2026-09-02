@@ -362,6 +362,22 @@
   border: 1px solid var(--color-border);
 }
 
+/* The "assinado digitalmente" seal (task REPORT-SIGNED-IMPORT item 4): the same badge shape as
+   .peart-under-revision-badge above, but the low-severity green -- already a dual-theme-safe custom
+   property, not a colour invented for this one badge -- reads as a positive, verified state rather
+   than the neutral one that badge signals. */
+.peart-signed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  font-size: var(--font-size-sm);
+  background: var(--color-surface);
+  color: var(--color-severity-low-on-surface);
+  border: 1px solid var(--color-severity-low);
+}
+
 /* Finding detail (step 4). */
 
 /* Previous/Next between findings of the same engagement, reported directly as missing (only the

@@ -348,8 +348,13 @@ export async function collectAllPages(pager) {
  * @property {ReportFormat} format
  * @property {string} locale
  * @property {number} size_bytes
- * @property {string} sha256 Lets the client verify the file was not altered after delivery.
+ * @property {string} sha256 Names whichever bytes this milestone actually serves: the signed
+ *   artefact's own hash when signed is true, the PEART-generated one otherwise.
  * @property {string} generated_at
+ * @property {boolean} signed task REPORT-SIGNED-IMPORT: true when this milestone has an
+ *   externally-signed artefact imported; downloading it returns that artefact's own bytes.
+ * @property {string} signed_provider External signing provider's own name. Empty unless signed.
+ * @property {string} signed_at Operator-supplied, not verified by PEART. Empty unless signed.
  */
 
 // ---------------------------------------------------------------------------------------------

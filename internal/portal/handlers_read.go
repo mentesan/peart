@@ -295,6 +295,13 @@ type portalReportResponse struct {
 	SizeBytes   int64  `json:"size_bytes"`
 	SHA256      string `json:"sha256"`
 	GeneratedAt string `json:"generated_at"`
+	// Signed, SignedProvider and SignedAt are task REPORT-SIGNED-IMPORT item 4's own highlight: the
+	// front end shows the "assinado digitalmente" seal only when Signed is true, with
+	// SignedProvider/SignedAt beside it. SHA256/SizeBytes above already name the signed artefact in
+	// that case (ReadService.ListReports' own doc comment).
+	Signed         bool   `json:"signed"`
+	SignedProvider string `json:"signed_provider"`
+	SignedAt       string `json:"signed_at"`
 }
 
 func listReportsHandler(readSvc *ReadService) http.HandlerFunc {
@@ -310,6 +317,7 @@ func listReportsHandler(readSvc *ReadService) http.HandlerFunc {
 			out[i] = portalReportResponse{
 				ID: rep.ID, Format: rep.Format, Locale: rep.Locale,
 				SizeBytes: rep.SizeBytes, SHA256: rep.SHA256, GeneratedAt: rep.GeneratedAt,
+				Signed: rep.Signed, SignedProvider: rep.SignedProvider, SignedAt: rep.SignedAt,
 			}
 		}
 		writeJSON(w, http.StatusOK, out)

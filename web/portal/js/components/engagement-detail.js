@@ -301,7 +301,8 @@ export class PeartEngagementDetail extends BaseElement {
         <thead>
           <tr>
             <th>${this.t("engagementDetail.formatHeader")}</th><th>${this.t("engagementDetail.generatedAtHeader")}</th>
-            <th>${this.t("engagementDetail.sizeHeader")}</th><th>SHA-256</th><th></th>
+            <th>${this.t("engagementDetail.sizeHeader")}</th><th>SHA-256</th>
+            <th>${this.t("engagementDetail.signedHeader")}</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -311,6 +312,11 @@ export class PeartEngagementDetail extends BaseElement {
               <td>${formatGeneratedAt(r.generated_at)}</td>
               <td>${r.size_bytes.toLocaleString()} ${this.t("engagementDetail.bytesSuffix")}</td>
               <td class="peart-report-hash">${r.sha256}</td>
+              <td>${r.signed
+                ? html`<span class="peart-signed-badge">
+                    ${this.t("engagementDetail.signedBadge")} — ${r.signed_provider}, ${r.signed_at}
+                  </span>`
+                : ""}</td>
               <td><a href=${api.reportDownloadURL(r.id)}>${this.t("common.download")}</a></td>
             </tr>
           `)}

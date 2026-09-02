@@ -532,5 +532,18 @@ components:
         size_bytes: { type: integer }
         sha256:
           type: string
-          description: Lets the client verify the file was not altered after delivery.
+          description: |
+            Lets the client verify the file was not altered after delivery. Names whichever bytes
+            this milestone actually serves: the signed artefact's own hash when signed is true,
+            the PEART-generated one otherwise. Never both -- there is exactly one hash here.
         generated_at: { type: string, format: date-time }
+        signed:
+          type: boolean
+          description: True when this milestone has an externally-signed artefact imported (task
+            REPORT-SIGNED-IMPORT); downloading it returns that artefact's own bytes.
+        signed_provider:
+          type: string
+          description: External signing provider's own name. Empty unless signed.
+        signed_at:
+          type: string
+          description: Operator-supplied, not verified by PEART. Empty unless signed.

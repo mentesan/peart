@@ -742,6 +742,51 @@ func TestListReportsOnlyReleased(t *testing.T) {
 	}
 }
 
+// TestListReportsIncludesSignedMetadata is task REPORT-SIGNED-IMPORT item 4's own required proof
+// for the list side: a milestone with a signed artefact imported reports signed=true with its own
+// provider/signed_at, and its own SHA256 -- not the generated report's -- while a milestone with
+// none stays exactly as it always has.
+func TestListReportsIncludesSignedMetadata(t *testing.T) {
+	st, db, rs := newTestReadFixture(t)
+	client := mustCreateTestClient(t, st, "Acme")
+	e := mustCreateTestEngagement(t, st, client.ID, nil)
+	insertRawGeneratedReport(t, st, db, "report-1", e.ID, "pdf", true)
+	insertRawGeneratedReport(t, st, db, "report-2", e.ID, "pdf", true)
+	now := time.Now().UTC().Format(time.RFC3339)
+	if _, err := db.ExecContext(context.Background(), `
+		INSERT INTO generated_report_signature (
+			id, generated_report_id, storage_path, size_bytes, sha256, enc_scheme,
+			provider, signed_at, reference, imported_at
+		) VALUES ('sig-1', 'report-1', 'report-1-signed', 200, 'signedhash', 'none', 'ICP-Brasil', ?, '', ?)`,
+		now, now,
+	); err != nil {
+		t.Fatalf("insert generated_report_signature: %v", err)
+	}
+
+	got, err := rs.ListReports(context.Background(), testActor(client.ID), e.ID)
+	if err != nil {
+		t.Fatalf("ListReports: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got = %+v, want 2 reports", got)
+	}
+	var signed, unsigned PortalReport
+	for _, rep := range got {
+		if rep.ID == "report-1" {
+			signed = rep
+		} else {
+			unsigned = rep
+		}
+	}
+	if !signed.Signed || signed.SignedProvider != "ICP-Brasil" ||
+		signed.SHA256 != "signedhash" || signed.SizeBytes != 200 {
+		t.Errorf("signed report = %+v, want signed=true, provider ICP-Brasil, its own sha256/size_bytes", signed)
+	}
+	if unsigned.Signed || unsigned.SignedProvider != "" || unsigned.SHA256 != "deadbeef" {
+		t.Errorf("unsigned report = %+v, want signed=false and the generated report's own sha256", unsigned)
+	}
+}
+
 func TestListReportsScopedToClientReturnsEmpty(t *testing.T) {
 	st, db, rs := newTestReadFixture(t)
 	clientA := mustCreateTestClient(t, st, "Acme")

@@ -18,13 +18,11 @@ import (
 // actively misleading here: the artifact exists and belongs to the caller, it is simply
 // unreadable by a process built to never hold the key.
 //
-// Nothing in this codebase yet writes an evidence_rendition or a released generated_report row at
-// all -- task 6.3's own note, still true -- so this is not a bug reachable today. It is a
-// documented boundary for whoever builds that writer: ADR 0008 defaults enc_scheme to 'age' for
-// every artifact table, evidence, evidence_rendition and generated_report alike, with no exception
-// carved out for the two this file serves. A rendition or a portal-bound report has to be written
-// with enc_scheme = 'none' specifically, or the portal can never serve it -- see the final report
-// for task 6.5, which raises this rather than resolving it unilaterally.
+// Not reachable today in practice: every writer of an evidence_rendition, a released
+// generated_report or a generated_report_signature row (internal/store's own rendition.go,
+// report.go and report_signature.go) fixes enc_scheme to 'none' unconditionally, exactly because
+// each exists only to be served by this process (ADR 0007, docs/security.md section 7.1). This
+// error stays as the documented boundary for a future artifact table that does not.
 var ErrArtifactEncrypted = errors.New("portal: artifact is encrypted; this process holds no key to decrypt it")
 
 // PortalRenditionContent is what GetRenditionContent returns for api/openapi-portal.yaml's
@@ -94,19 +92,28 @@ type PortalReportContent struct {
 // baixáveis" -- names both, not one implying the other. A report withdrawn between the two calls
 // must refuse the download exactly as if it had never been released.
 //
+// task REPORT-SIGNED-IMPORT item 4: a milestone with an imported signed artefact
+// (generated_report_signature) serves that artefact's own bytes here instead of the PEART-generated
+// ones -- the signed copy is the deliverable once one exists -- while a milestone with none serves
+// exactly what it always has. ListReports' own SHA256/SizeBytes already reflect this same choice, so
+// what a client reads in the list and what this route actually returns can never disagree about
+// which bytes they are describing.
+//
 // Every call is audited, success or denial: docs/security.md section 9's own minimum list names
 // "download de relatório" directly, distinct from the generation event a later, internal-surface
 // task will audit on its own side.
 func (r *ReadService) GetReportContent(ctx context.Context, actor Actor, reportID string) (PortalReportContent, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT gr.storage_path, gr.enc_scheme, gr.format
+		SELECT gr.storage_path, gr.enc_scheme, gr.format, grs.storage_path
 		FROM generated_report gr
 		JOIN engagement e ON e.id = gr.engagement_id
+		LEFT JOIN generated_report_signature grs ON grs.generated_report_id = gr.id
 		WHERE gr.id = ? AND e.client_id = ? AND gr.released_at IS NOT NULL`,
 		reportID, actor.ClientID)
 
 	var storagePath, encScheme, format string
-	if err := row.Scan(&storagePath, &encScheme, &format); err != nil {
+	var signedStoragePath sql.NullString
+	if err := row.Scan(&storagePath, &encScheme, &format, &signedStoragePath); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			r.auditReportAccess(ctx, actor, reportID, store.AuditResultDenied)
 		}
@@ -116,10 +123,15 @@ func (r *ReadService) GetReportContent(ctx context.Context, actor Actor, reportI
 		return PortalReportContent{}, fmt.Errorf("portal: get report %s: %w", reportID, ErrArtifactEncrypted)
 	}
 
-	// G304 false positive: same pattern as GetRenditionContent above -- storagePath is
-	// generated_report.storage_path, server-assigned, never a client-supplied filename; reportID is
-	// only a bound SQL parameter.
-	data, err := os.ReadFile(filepath.Join(r.reportRoot, storagePath)) //nolint:gosec
+	servePath := storagePath
+	if signedStoragePath.Valid {
+		servePath = signedStoragePath.String
+	}
+
+	// G304 false positive: same pattern as GetRenditionContent above -- servePath is either
+	// generated_report.storage_path or generated_report_signature.storage_path, both server-assigned,
+	// never a client-supplied filename; reportID is only a bound SQL parameter.
+	data, err := os.ReadFile(filepath.Join(r.reportRoot, servePath)) //nolint:gosec
 	if err != nil {
 		return PortalReportContent{}, fmt.Errorf("portal: read report %s: %w", reportID, err)
 	}
