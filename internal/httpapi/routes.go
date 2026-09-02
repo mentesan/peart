@@ -30,6 +30,7 @@ func RegisterHealthRoute(r *Router) {
 func AllRoutePatterns() []string {
 	r := NewRouter()
 	RegisterHealthRoute(r)
+	RegisterPortfolioRoutes(r, (*store.Store)(nil))
 	RegisterAuthRoutes(r, (*AuthService)(nil), nil)
 	RegisterEngagementRoutes(r, (*store.Store)(nil), "", "", "")
 	RegisterFindingRoutes(r, (*store.Store)(nil), "")

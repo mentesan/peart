@@ -36,6 +36,7 @@ security:
 
 tags:
   - name: auth
+  - name: portfolio
   - name: clients
   - name: engagements
   - name: frameworks
@@ -946,6 +947,40 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InstallationSettings" }
+
+  # ------------------------------------------------------------------ portfolio
+
+  /portfolio/dashboard:
+    get:
+      tags: [portfolio]
+      summary: The Painel's own one-shot portfolio aggregate
+      description: |
+        Every widget the portfolio home renders (task PAINEL), authorization-scoped: a pentester
+        always sees only engagements they are a member of; an admin sees every engagement by
+        default, narrowed to their own membership with scope=mine. Nothing here is stored --
+        every number is read live from an existing column (engagement status, coverage,
+        finding severity/disposition/verification_status/remediation_due_on, generated_report
+        status, finding_revision/retest timestamps).
+      parameters:
+        - name: scope
+          in: query
+          description: |
+            "mine" narrows an admin's own view to their own membership. Has no effect for a
+            pentester, who is always scoped to their own membership regardless of this parameter.
+          schema: { type: string, enum: [all, mine] }
+        - name: last_engagement
+          in: query
+          description: |
+            The client-resolved "last engagement" id (web/js/nav-state.js's own
+            lastEngagementId(), read from localStorage) to hydrate into the resume strip.
+            An id outside scope, or naming nothing, produces a null resume, never an error.
+          schema: { type: string }
+      responses:
+        "200":
+          description: The portfolio dashboard aggregate
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PortfolioDashboard" }
 
   # ------------------------------------------------------------------ engagements
 
@@ -3568,6 +3603,128 @@ components:
               description: |
                 Most recent finding activity, or the engagement's own updated_at when it has no
                 finding yet. Never null.
+
+    PortfolioResume:
+      type: object
+      description: The "retomar de onde parou" strip, hydrated for one client-resolved engagement id.
+      properties:
+        engagement_id: { type: string }
+        engagement_title: { type: string }
+        client_name: { type: string }
+        last_activity_at: { type: string, format: date-time }
+        coverage_tested: { type: integer }
+        coverage_total: { type: integer }
+
+    PortfolioKPIs:
+      type: object
+      description: |
+        The top KPI row. engagements_by_status carries planning/in_progress/reporting (closed is
+        out of the portfolio's own "ativos" scope); ready_to_release_engagements is the subset of
+        the reporting count that has at least one generated_report ready and not yet released --
+        "'A liberar' não é status próprio," the ticket's own wording; the plain "reporting" count
+        minus this one is "em revisão."
+      required:
+        - engagements_by_status
+        - ready_to_release_engagements
+        - open_findings_total
+        - open_findings_by_severity
+        - reports_ready_to_release
+        - overdue_retest_count
+      properties:
+        engagements_by_status:
+          type: object
+          additionalProperties: { type: integer }
+        ready_to_release_engagements: { type: integer }
+        open_findings_total: { type: integer }
+        open_findings_by_severity: { $ref: "#/components/schemas/SeverityCounts" }
+        reports_ready_to_release:
+          type: integer
+          description: Counts generated_report rows, not engagements.
+        overdue_retest_count: { type: integer }
+
+    PortfolioEngagement:
+      type: object
+      description: One row of the "Engajamentos ativos" list.
+      required:
+        - id
+        - title
+        - client_id
+        - client_name
+        - status
+        - ready_to_release
+        - test_window_start
+        - test_window_end
+        - coverage_tested
+        - coverage_total
+        - findings_total
+        - severity_counts
+        - last_activity_at
+      properties:
+        id: { type: string }
+        title: { type: string }
+        client_id: { type: string }
+        client_name: { type: string }
+        status: { $ref: "#/components/schemas/EngagementStatus" }
+        ready_to_release: { type: boolean }
+        test_window_start: { type: string, format: date-time, nullable: true }
+        test_window_end: { type: string, format: date-time, nullable: true }
+        coverage_tested: { type: integer }
+        coverage_total: { type: integer }
+        findings_total: { type: integer }
+        severity_counts: { $ref: "#/components/schemas/SeverityCounts" }
+        last_activity_at: { type: string, format: date-time }
+
+    PortfolioAttentionItem:
+      type: object
+      description: One "Precisa de atenção" row.
+      required: [kind, engagement_id, engagement_title, client_name, detail]
+      properties:
+        kind:
+          type: string
+          enum: [overdue_retest, no_disposition, report_to_release, window_ending]
+        engagement_id: { type: string }
+        engagement_title: { type: string }
+        client_name: { type: string }
+        subject_id: { type: string }
+        title: { type: string }
+        detail: { type: string }
+
+    PortfolioActivityItem:
+      type: object
+      description: |
+        One "Atividade recente" row, read from an existing table's own actor+timestamp columns
+        (finding.created_by/at, finding_revision.created_by/at, generated_report.generated_by/at,
+        retest.performed_by/at) -- never the audit trail, which does not record these event kinds.
+      required: [kind, engagement_id, engagement_title, client_name, actor_display_name, subject, occurred_at]
+      properties:
+        kind:
+          type: string
+          enum: [finding_created, finding_published, report_frozen, retest_recorded]
+        engagement_id: { type: string }
+        engagement_title: { type: string }
+        client_name: { type: string }
+        actor_user_id: { type: string, nullable: true }
+        actor_display_name: { type: string }
+        subject: { type: string }
+        occurred_at: { type: string, format: date-time }
+
+    PortfolioDashboard:
+      type: object
+      required: [resume, kpis, engagements, attention, activity]
+      properties:
+        resume:
+          allOf: [{ $ref: "#/components/schemas/PortfolioResume" }]
+          nullable: true
+        kpis: { $ref: "#/components/schemas/PortfolioKPIs" }
+        engagements:
+          type: array
+          items: { $ref: "#/components/schemas/PortfolioEngagement" }
+        attention:
+          type: array
+          items: { $ref: "#/components/schemas/PortfolioAttentionItem" }
+        activity:
+          type: array
+          items: { $ref: "#/components/schemas/PortfolioActivityItem" }
 
     EngagementInput:
       type: object

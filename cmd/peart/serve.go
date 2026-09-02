@@ -287,6 +287,7 @@ type serveDeps struct {
 // of its own; the coverage test does exactly that.
 func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
 	httpapi.RegisterHealthRoute(apiRouter)
+	httpapi.RegisterPortfolioRoutes(apiRouter, deps.st)
 	httpapi.RegisterAuthRoutes(apiRouter, deps.authSvc, locales.FS)
 	httpapi.RegisterEngagementRoutes(apiRouter, deps.st, deps.evidenceRoot, deps.renditionRoot, deps.reportRoot)
 	httpapi.RegisterFindingRoutes(apiRouter, deps.st, deps.evidenceRoot)
