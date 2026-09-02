@@ -97,7 +97,18 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 
 	// Task 11.1's own finding-create form: the library picker it left empty should now offer the
 	// item just edited above. loginTestAccount exposes no engagement id to build the URL from
-	// directly, so this follows the panel's own "Findings" link instead, the same as a real user.
+	// directly, so this follows the same links a real user would, the same as a real user.
+	//
+	// task BROWSER-SUITE-GREEN: "/" no longer lists a direct Findings link per row (task PAINEL
+	// retired PeartEngagementPanel, which used to); the seeded engagement's own row on the new
+	// portfolio dashboard offers "Details" (/engagement.html?id=...) and "Cockpit" only, and
+	// engagement-detail.js's own summary view is where the Findings link now actually lives. This
+	// test predates PAINEL and was never updated -- waiting on a findings link that never appears
+	// on "/" any more waited out the full BrowserTestTimeout deterministically, not a load-dependent
+	// flake. Reaching findings.html through Details first is what every other webtest file PAINEL's
+	// own commit already touched does (framework_link_test.go's own "Details" navigation, among
+	// others).
+	//
 	// The seeded engagement has no asset yet either, so PeartFindingCreate forces its own asset
 	// creation step open first (task 11.1's own behavior) before the finding form -- and the
 	// library picker inside it -- ever appears. Since task 13.3 removed the toggle that used to hide
@@ -105,6 +116,9 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	var findingCreateHTML string
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
+		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		WaitForLocationContaining("/engagement.html?id="),
 		chromedp.WaitVisible(`a[href^="/findings.html?engagement="]`, chromedp.ByQuery),
 		chromedp.Click(`a[href^="/findings.html?engagement="]`, chromedp.ByQuery),
 		OpenFindingCreate(),
