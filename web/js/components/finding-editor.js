@@ -143,6 +143,12 @@ export class PeartFindingEditor extends BaseElement {
     this.autoEdit = false;
     this._autoEditDone = false;
     this.highlightFields = "";
+    // Which findingId _load() last actually loaded (task FINDINGS-REDESIGN): findings-list.js's own
+    // master-detail host reuses one instance of this element across selection changes rather than
+    // mounting a fresh one per finding, so willUpdate below needs its own record of "have I already
+    // loaded this one" that survives independently of the findingId property itself, which by the
+    // time willUpdate runs already holds the new value.
+    this._loadedFindingId = "";
     /**
      * The techniques this finding satisfies, in the finding's own order: _links[0] is the primary
      * one, whose tab holds the editable field -- the finding's own content. The rest are references.
@@ -305,6 +311,27 @@ export class PeartFindingEditor extends BaseElement {
     }
   }
 
+  /** Reloads when findingId changes to a different, non-empty id on an already-connected instance
+   * (task FINDINGS-REDESIGN): findings-list.js's own master-detail host reuses one
+   * <peart-finding-editor> across selection changes rather than mounting a fresh one per finding,
+   * and connectedCallback's own _load() call only ever fires once per instance, which would
+   * otherwise leave this element showing whichever finding it first loaded forever.
+   *
+   * The host is the one required to have already resolved any edit in progress (stopEditing(),
+   * releasing the lock) before it ever changes finding-id -- see that method's own doc comment. This
+   * only defends the same guarantee a second way: _editing is forced off and any lock-renewal timer
+   * stopped here regardless, since by contract there should be nothing left to save or release by
+   * the time a new id arrives, and an id change is not itself a save -- any draft still sitting in
+   * _form is simply dropped, never persisted from here. */
+  willUpdate(changed) {
+    if (!changed.has("findingId")) return;
+    if (!this.findingId || this.findingId === this._loadedFindingId) return;
+    this._stopRenewal();
+    this._editing = false;
+    this._lockConflict = null;
+    this._load();
+  }
+
   /** Pushes _evidenceCollapsed to whichever <peart-evidence-annotator> currently matches this
    * element's own findingId, every render: that sibling can mount after this element does (document
    * order in finding.html), or not exist yet at all the first few renders, so a one-time push in
@@ -425,6 +452,7 @@ export class PeartFindingEditor extends BaseElement {
       this._errorMessage = this.t("findingEditor.noneSelected");
       return;
     }
+    this._loadedFindingId = this.findingId;
     this._status = "loading";
     try {
       this._finding = await api.getFinding(this.findingId);
@@ -1010,6 +1038,43 @@ export class PeartFindingEditor extends BaseElement {
     return JSON.stringify(this._form) !== JSON.stringify(this._savedForm);
   }
 
+  /** Public alias of _isDirty (task FINDINGS-REDESIGN): findings-list.js's own master-detail host
+   * reads this before switching the docked finding, to decide whether stopEditing() even has
+   * anything to save or discard. */
+  get isDirty() {
+    return this._isDirty;
+  }
+
+  /** Public alias of _editing: whether this element currently holds the edit lock and shows the
+   * editable form, the thing a host needs to know before it may switch which finding is docked --
+   * a read-only view has nothing to save and no lock to release. */
+  get isEditing() {
+    return this._editing;
+  }
+
+  /** Public, read-only access to the last-loaded/last-saved finding (task FINDINGS-REDESIGN): a
+   * host that just called stopEditing() successfully can read the fields its own list row shows
+   * (title, severity, publication_state, updated_at) straight from here to patch that row in place,
+   * the same "no reason to reload the whole list for one row" reasoning _onPublished already uses
+   * for a publish. null before the first load resolves. */
+  get finding() {
+    return this._finding;
+  }
+
+  /** Saves the current draft if there are unsaved changes, otherwise does nothing. For a host that
+   * needs the server to have the latest content before acting on it -- findings-list.js's own
+   * Publish button flushing pending edits before it validates (task FINDINGS-REDESIGN) -- never for
+   * this element's own UI, whose Save button and Ctrl/Cmd+Enter both call _save() directly so a
+   * pentester who wants to force a round trip on unchanged content still can. Does not stop editing
+   * or release the lock either way; stopEditing() below is for that.
+   * @returns {Promise<boolean>} true if nothing was dirty or the save just succeeded, false if a
+   *   save was attempted and failed (_saveError carries why, exactly as after a direct _save()). */
+  async saveIfDirty() {
+    if (!this._isDirty) return true;
+    await this._save();
+    return !this._saveError;
+  }
+
   _buildInput() {
     /** @type {Record<string, unknown>} */
     const input = {
@@ -1073,11 +1138,26 @@ export class PeartFindingEditor extends BaseElement {
    * one click again, while "Salvar" without leaving stays meaningful on its own for a long session:
    * it persists progress without releasing the lock, this releases the lock and always persists
    * first. Bailing out on a save error leaves editing on, lock and all, so the pentester can fix
-   * whatever the server rejected instead of losing it a second, more silent way. */
-  async _stopEditing() {
-    if (this._isDirty) {
+   * whatever the server rejected instead of losing it a second, more silent way.
+   *
+   * Public (task FINDINGS-REDESIGN): findings-list.js's own master-detail host calls this before
+   * docking a different finding, or before closing/collapsing the detail pane, so a lock this
+   * element acquired never outlives the finding it was acquired for -- the same "Concluir edição"
+   * sequence, just triggered by navigation instead of a click. `discard: true` is the one path this
+   * class has never had before: the host already asked the pentester (a confirm dialog it owns, not
+   * this element's concern) and they chose to throw the draft away rather than save it, so the save
+   * step is skipped outright and whatever is in _form is simply never persisted -- _editing turning
+   * off is what makes the read-only view stop reading it, and the next _startEditing() rebuilds
+   * _form fresh from the server's own row regardless, so nothing here needs to reset it by hand.
+   * @param {{discard?: boolean}} [options]
+   * @returns {Promise<boolean>} true once editing has stopped and the lock is released (or was
+   *   never held); false only when discard is not set and a save was attempted and failed --
+   *   editing stays on, the lock stays held, and the caller must not proceed with whatever it meant
+   *   to do next. */
+  async stopEditing({ discard = false } = {}) {
+    if (!discard && this._isDirty) {
       await this._save();
-      if (this._saveError) return;
+      if (this._saveError) return false;
     }
     this._stopRenewal();
     this._editing = false;
@@ -1088,11 +1168,24 @@ export class PeartFindingEditor extends BaseElement {
       // docs/ux-flows.md section 5 already accepts as the fallback for an abandoned session.
     }
     this._finding = await api.getFinding(this.findingId).catch(() => this._finding);
+    return true;
   }
 
   // DELETE /findings/{id} (task 14.9) already refuses a published finding with a clear 422; this
   // button is only offered for a draft one (see _renderReadOnly's own guard), so that refusal
   // should never actually fire from here -- it stays server side as the real guarantee regardless.
+  /** Navigating to /findings.html on a successful delete makes sense for finding.html, the only
+   * caller this ever had until task FINDINGS-REDESIGN: that page is about one finding and nothing
+   * else, so once it is gone there is nothing left on screen to show. It is the wrong move once
+   * findings-list.js docks this element instead of opening it as a separate page (task
+   * FINDINGS-REDESIGN) -- that page already IS /findings.html, and navigating to the URL it is
+   * already on would hard-reload the whole master-detail screen, losing scroll position and list
+   * state for no reason a page that never left needs. peart-finding-deleted is a cancelable event
+   * (the same "dispatch, then check what dispatchEvent returned" contract native events like submit
+   * already use) for exactly that fork: findings-list.js's own listener calls preventDefault() and
+   * clears its own selection and reloads its own list in place instead; finding.html adds no
+   * listener at all, so its own behavior -- navigate away -- is unchanged, by default, not by
+   * special-casing either caller here. */
   async _delete() {
     if (!window.confirm(this.t("findingEditor.deleteConfirm"))) return;
     this._deleting = true;
@@ -1100,7 +1193,12 @@ export class PeartFindingEditor extends BaseElement {
     const engagementId = this._finding.engagement_id;
     try {
       await api.deleteFinding(this.findingId);
-      window.location.href = `/findings.html?engagement=${encodeURIComponent(engagementId)}`;
+      const event = new CustomEvent("peart-finding-deleted", {
+        bubbles: true, composed: true, cancelable: true, detail: { findingId: this.findingId, engagementId },
+      });
+      if (this.dispatchEvent(event)) {
+        window.location.href = `/findings.html?engagement=${encodeURIComponent(engagementId)}`;
+      }
     } catch (err) {
       this._deleteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       this._deleting = false;
@@ -1362,7 +1460,7 @@ export class PeartFindingEditor extends BaseElement {
         type="button"
         class="peart-button peart-button--secondary peart-finding-stop-editing"
         ?disabled=${this._saving}
-        @click=${() => this._stopEditing()}
+        @click=${() => this.stopEditing()}
       >
         ${this.t("findingEditor.finishEditing")}
       </button>

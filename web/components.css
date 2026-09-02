@@ -263,87 +263,6 @@
   background: var(--color-border);
 }
 
-.peart-row--overdue td:first-child {
-  border-left: 3px solid var(--color-severity-high);
-}
-
-/* Fase 22's own "quando a linha da tabela for Expandida, altere a cor de fundo da linha": a light
-   blue tint (the brand color's own family, not a made-up gray) so an expanded row stays visually
-   distinct from an ordinary hovered one -- set on the cells, not the row, so it wins over
-   .peart-table tbody tr:hover's own background instead of being painted under it. */
-.peart-row--expanded > td {
-  background: var(--color-info-bg);
-}
-
-/* The findings table's own fixed-width columns (task 17.7, widened again in task 18.2): every
-   column but Title (the one <col> with no width of its own, and so the one that absorbs whatever
-   space the fixed columns do not claim) is a short, bounded value -- an id, a badge, a handful of
-   enum words, a timestamp -- pinning them narrow is what actually gives Title more room, not just
-   tighter cell padding. Sized against the pt-BR catalogue's own words, not the English ones: task
-   17.7's own first pass sized these against English text ("Vulnerability", "Expand"/"Edit"), which
-   wrapped once tested against pt-BR's longer equivalents ("Vulnerabilidade", "Expandir"/"Editar").
-   Scoped to .peart-findings-table specifically, not the shared .peart-table base rule every other
-   table in this codebase (client list, user list, coverage matrix...) also uses: table-layout:
-   fixed with no matching <colgroup> would visually break any of those instead of helping them.
-*/
-.peart-findings-table {
-  table-layout: fixed;
-  /* Matches .peart-finding-form .peart-field's own font-size: xs (the New/Edit Finding screen's
-     fix) -- reported directly as the next place the same "two sizes on one screen" split showed up,
-     the table's own .peart-table default (--font-size-sm) next to that now-compact form. Scoped
-     here rather than on .peart-table itself for the same reason: client list, user list and the
-     coverage matrix all share that base rule and were never part of the report. */
-  font-size: var(--font-size-xs);
-}
-
-/* .peart-button and .peart-severity-badge both hardcode their own font-size (see .peart-button's
-   own doc comment above), so neither shrinks with the table's own font-size just from inheriting it
-   -- this is what actually pulls Expand/Edit/Delete/Publish and the Severity column's own badge down
-   to match the row text they sit beside. Scoped to the table, not the shared .peart-severity-badge
-   rule itself: the same element also renders the header's own severity filter chips (task 16.3),
-   which were never part of this report either. */
-.peart-findings-table .peart-button,
-.peart-findings-table .peart-severity-badge {
-  font-size: var(--font-size-xs);
-}
-
-/* Widths trimmed again once .peart-findings-table's own font-size dropped to --font-size-xs: the
-   pt-BR words these were sized against (see task 17.7's own comment above) got visibly narrower
-   without the fixed columns following, reported directly as excess dead space between Edit/ID,
-   Class/Severity and State/Verification/Updated at. Still sized against pt-BR, still leaving each
-   column its own margin rather than shrinking to the exact pixel its longest word needs -- a value
-   like "Pendências" or "Parcialmente corrigido" wrapping to a second line is accepted already
-   (table-layout: fixed only ever wraps, never overflows), just not pushed any closer to that edge
-   than it already was. */
-.peart-findings-col-actions { width: 9rem; }
-.peart-findings-col-id { width: 7.5rem; }
-.peart-findings-col-class { width: 8rem; }
-.peart-findings-col-severity { width: 7.5rem; }
-.peart-findings-col-state { width: 7rem; }
-.peart-findings-col-verification { width: 6rem; }
-.peart-findings-col-updated { width: 8rem; }
-/* Fase 21's own "coloque o botão de excluir na linha (tabela) ... à extrema direita, após o campo
-   atualizado em": a ninth column, draft rows only -- .peart-findings-delete only ever renders for
-   one, the same guard the button already had inside the edit form it moved out of. */
-.peart-findings-col-delete { width: 6rem; }
-
-.peart-findings-table td {
-  overflow-wrap: break-word;
-}
-
-/* Fase 22's own follow-up: "esse botão 'ver lista completa' está ocupando um espaço precioso de
-   uma linha inteira" -- true elimination, not a smaller button in the same spot: the toggle moves
-   into the Delete column's own header cell, which the table already renders on every page load
-   regardless, so this adds no height of its own the way even a link on its own row still would. */
-.peart-findings-view-toggle-cell {
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-}
-
-.peart-findings-view-toggle-cell .peart-button--link {
-  font-weight: inherit;
-}
-
 .peart-row--inactive {
   color: var(--color-text-muted);
 }
@@ -2672,13 +2591,274 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   background: var(--color-surface);
 }
 
-/* The findings list's own action row (task FINAL-3b). findings.html names itself in the chrome
-   header, so this row carries no heading of its own the way .peart-page-head does on reports.html --
-   only the primary action, on the right, where that pattern puts it. */
-.peart-findings-head {
+/* Findings, master-detail (task FINDINGS-REDESIGN, mockups/peart-findings.html). Replaces the old
+ * table-that-opened-a-drawer-over-itself: a list column always visible on the left and a detail
+ * column on the right, each scrolling on its own, so reaching another finding never means closing
+ * whatever is open first. peart-findings-list is the host element itself, light DOM (no shadow
+ * root), so these rules target the custom element tag directly the same way .app-content--cockpit
+ * targets peart-cockpit -- its own render() output becomes these children directly, no wrapper div
+ * needed.
+ *
+ * The fixed-height frame is the same chain task FINAL-5a already established for the cockpit
+ * (web/findings.html's own app-page--fixed/app-content--findings, mirroring
+ * app-content--cockpit exactly): every link in the chain is a flex column, min-height: 0, so the
+ * innermost scroll container measures against the viewport instead of its own content.
+ */
+.peart-findings-list-toolbar {
+  flex: none;
+}
+
+.peart-findings-md {
+  display: grid;
+  grid-template-columns: 23.75rem 1fr;
+  flex: 1;
+  min-height: 0;
+}
+
+.peart-findings-list-pane {
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.peart-findings-row {
+  display: grid;
+  grid-template-columns: 3px 1fr auto;
+  align-items: center;
+  gap: 0 var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+  cursor: pointer;
+  position: relative;
+}
+
+.peart-findings-row:hover {
+  background: var(--color-surface-sunk);
+}
+
+/* Accent-wash fill plus a left bar (task LINK-CONSISTENCY-adjacent shape, .peart-crumbs' own
+   "second channel" discipline does not apply here -- selection is not a severity or a status, it
+   needs no label, only a strong-enough visual difference from an ordinary hovered row). */
+.peart-findings-row--selected {
+  background: var(--color-selected);
+}
+
+.peart-findings-row--selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--color-brand);
+}
+
+.peart-findings-row-stripe {
+  align-self: stretch;
+  border-radius: 0 3px 3px 0;
+}
+
+.peart-findings-row--critical .peart-findings-row-stripe { background: var(--color-severity-critical); }
+.peart-findings-row--high .peart-findings-row-stripe     { background: var(--color-severity-high); }
+.peart-findings-row--medium .peart-findings-row-stripe   { background: var(--color-severity-medium); }
+.peart-findings-row--low .peart-findings-row-stripe      { background: var(--color-severity-low); }
+.peart-findings-row--info .peart-findings-row-stripe     { background: var(--color-severity-info); }
+
+.peart-findings-row-mid {
+  min-width: 0;
+  padding-left: var(--space-3);
+}
+
+.peart-findings-row-id {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peart-findings-row-title {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.peart-findings-row-right {
   display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--space-3);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+/* The technique badge (item 3): a compact green box carrying the linked-technique count, styled
+   like the asset chip elsewhere in this codebase (.peart-asset-chip) but its own class -- a
+   technique count and an asset selection are different data, and the two must stay free to diverge
+   visually later even though they read alike today. */
+.peart-findings-techchip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 0.65625rem;
+  font-weight: var(--font-weight-semibold);
+  border-radius: 0.375rem;
+  padding: 1px var(--space-2);
+  background: color-mix(in srgb, var(--color-severity-low) 16%, transparent);
+  color: var(--color-severity-low-on-surface);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.peart-findings-techchip:hover {
+  border-color: var(--color-severity-low);
+}
+
+.peart-findings-techchip:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+/* A finding with no linked technique: a dashed, colorless outline rather than the green fill, so a
+   coverage/compliance gap reads at a glance across a long list -- item 3's own "as lacunas ficarem
+   óbvias de relance" requirement. Never clickable: there is nothing to reveal. */
+.peart-findings-techchip--none {
+  background: transparent;
+  color: var(--color-text-faint);
+  border: 1px dashed var(--color-border-strong);
+  cursor: default;
+}
+
+.peart-findings-techcodes {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3) 0 calc(3px + var(--space-3) + var(--space-3));
+}
+
+.peart-findings-techcodes code {
+  font-family: var(--font-mono);
+  font-size: 0.65625rem;
+  background: var(--color-surface-sunk);
+  color: var(--color-text-muted);
+  border-radius: 0.3125rem;
+  padding: 1px var(--space-2);
+}
+
+.peart-findings-detail-pane {
+  overflow-y: auto;
+  min-height: 0;
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.peart-findings-detail-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  flex: none;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+}
+
+.peart-findings-detail-nav {
+  display: flex;
+  gap: var(--space-1);
+  flex: none;
+}
+
+.peart-findings-detail-arrow {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-size-lg);
+  line-height: 1;
+}
+
+.peart-findings-detail-position {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.peart-findings-detail-grow {
+  flex: 1;
+}
+
+.peart-findings-detail-body {
+  padding: var(--space-5);
+  flex: 1;
+}
+
+/* The docked editor's own footer actions (finding-editor.js's public renderFooterActions(), the
+   same template finding-drawer.js already places in a real .peart-drawer-foot for the Cockpit and
+   finding.html) sit in the detail pane's own sticky header here instead, next to the nav arrows and
+   Publish -- there is no modal foot to put them in once the editor is docked rather than shown in a
+   dialog, and the mockup draws exactly this: Editar/Concluir/Salvar beside the nav controls, not
+   below the content. */
+.peart-findings-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.peart-findings-empty-detail {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-sm);
+  padding: var(--space-5);
+}
+
+@media (max-width: 65rem) {
+  .peart-findings-md {
+    grid-template-columns: 20rem 1fr;
+  }
+}
+
+/* Narrow: one column at a time, the same "screen, not a document" collapse task FINAL-5a's own
+   cockpit breakpoint uses (app-content--findings' own media query in shell.css), so both only ever
+   apply together. peart-findings-detail-open, toggled in updated() from whether a finding is
+   selected or being created, is what decides which pane a narrow viewport actually shows -- the
+   host element's own class, since render() has no wrapping div of its own to carry it instead. */
+@media (max-width: 900px) {
+  .peart-findings-md {
+    grid-template-columns: 1fr;
+  }
+
+  .peart-findings-detail-pane {
+    display: none;
+  }
+
+  peart-findings-list.peart-findings-detail-open .peart-findings-list-pane {
+    display: none;
+  }
+
+  peart-findings-list.peart-findings-detail-open .peart-findings-detail-pane {
+    display: flex;
+  }
+}
+
+.peart-findings-detail-back {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .peart-findings-detail-back {
+    display: inline-flex;
+  }
 }
 
 /* The evidence heading separates two surfaces that were separate elements on the page this replaced.
