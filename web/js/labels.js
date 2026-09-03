@@ -56,6 +56,16 @@ export function verificationLabels() {
 }
 
 /** @returns {Record<string, string>} */
+export function dispositionLabels() {
+  return {
+    none: t("disposition.none"),
+    risk_accepted: t("disposition.riskAccepted"),
+    false_positive: t("disposition.falsePositive"),
+    out_of_scope: t("disposition.outOfScope"),
+  };
+}
+
+/** @returns {Record<string, string>} */
 export function coverageStatusLabels() {
   return {
     tested_no_finding: t("coverageStatus.testedNoFinding"),

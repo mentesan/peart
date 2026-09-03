@@ -170,16 +170,14 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	watcher.Assert(t)
 
 	// The imported finding really landed in the target engagement, not just claimed to in the
-	// result panel: navigate to findings.html and read it back through the real list.
+	// result panel: navigate to findings.html and read it back through the real list. Nothing is
+	// selected here, so this reads it off the overview table (task FINDINGS-LAYOUT-OVERVIEW's own
+	// entry-state table) rather than the master-detail list-pane a selection would be needed for.
 	var findingsPageText string
 	if err := chromedp.Run(ctx,
-		// Desktop width, not chromedp's own narrower default: task FINDINGS-REDESIGN's own responsive
-		// collapse (components.css) hides .peart-findings-list-pane below 900px once a finding
-		// auto-selects into the detail pane (peart-findings-detail-open), which the list-pane wait
-		// right below would otherwise hang on forever.
 		DesktopViewport(),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(`.peart-findings-list-pane`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-findings-overview-row`, chromedp.ByQuery),
 		chromedp.Text(`body`, &findingsPageText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (verify findings list): %v", err)

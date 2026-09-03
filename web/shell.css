@@ -539,6 +539,17 @@ body > peart-skip-link {
   font-size: var(--font-size-sm);
 }
 
+/* findings-list.js's own "Novo achado" (task FINDINGS-LAYOUT-OVERVIEW), portalled here via
+ * lit-html's own render() into #findings-header-actions the same way #findings-header-filters
+ * already is -- a plain <div>, empty on every other page. margin-left: auto is what pushes it to
+ * the far end of .app-topbar's own flex row, past the filters, so it reads as the page's own
+ * primary action rather than one more filter control. */
+.app-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
 
 /* Narrow: the sidebar is a drawer rather than a column, opened by the burger in the top bar. A rail
    of icons and an off-canvas drawer are answers to two different problems, so collapsing has no

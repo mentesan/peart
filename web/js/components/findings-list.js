@@ -3,7 +3,7 @@ import { html } from "lit";
 import { render } from "lit-html";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { classLabels, publicationLabels } from "../labels.js";
+import { classLabels, dispositionLabels, publicationLabels, verificationLabels } from "../labels.js";
 import "./severity-badge.js";
 import "./list-state.js";
 import "./finding-editor.js";
@@ -50,6 +50,17 @@ const SCROLL_NEAR_END_PX = 300;
  *
  * Reads engagement-id off itself, falling back to the engagement query string parameter -- this
  * page has no client-side router (ADR 0014) to pass it any other way, exactly as before.
+ *
+ * Task FINDINGS-LAYOUT-OVERVIEW adds a second layout mode in front of the master-detail one: arriving
+ * with nothing selected now shows a single, full-width, fully-detailed table (_renderOverviewTable)
+ * instead of the narrow list beside an empty "select a finding" pane -- the same _selectedId/_creating
+ * state that already decided what the detail column shows now also decides which of the two modes
+ * render() produces, with no state of its own to add or keep in sync. First-page auto-selection is
+ * retired along with it (see _loadNextPage's own doc comment): the overview table is the entry point
+ * now, not a placeholder to skip past on the way into master-detail. "Novo achado" moves out of the
+ * former .peart-list-toolbar strip (removed along with the row count it also carried) and into the
+ * topbar's own #findings-header-actions, portalled the same way the filter row already is, so it
+ * stays reachable in both modes without render() repeating it.
  *
  * @element peart-findings-list
  * @attr {string} engagement-id
@@ -192,10 +203,9 @@ export class PeartFindingsList extends BaseElement {
   }
 
   // _reload starts loading the filtered list from scratch. It never touches _selectedId itself --
-  // the very first load (nothing selected yet) auto-selects the first row once the first page
-  // lands, in _loadNextPage below, and every other caller that needs a different selection (a filter
-  // change, a successful creation) sets it explicitly around its own _reload() call instead, so this
-  // one method does not have to guess which behavior the caller wants.
+  // a caller that needs a particular selection (a filter change clearing it, a successful creation
+  // leaving it alone) sets it explicitly around its own _reload() call instead, so this one method
+  // does not have to guess which behavior the caller wants.
   _reload() {
     if (!this.engagementId) {
       this._status = "error";
@@ -208,19 +218,21 @@ export class PeartFindingsList extends BaseElement {
     this._expandedTechniqueIds = new Set();
     this._techniqueLinksByFindingId = new Map();
     this._pager = api.listFindings(this.engagementId, this._currentFilters());
-    this._loadNextPage(true);
+    this._loadNextPage();
   }
 
   /** Asks the pager for one more page (item 2's own infinite scroll, replacing the old "carregar
    * mais" button): the pager's own contract (api.js's paginate()) never reports "no more pages" on
    * the same call that hands back the last page's items, only on the following call, with an empty
    * result -- so this simply tries again on every near-the-end scroll and _hasMore stops it once
-   * that call comes back with nothing. isFirstPage auto-selects the first row once, only on the very
-   * first page of a fresh _reload(), and only if nothing is already selected or being created --
-   * every subsequent page (or a first page loaded with something already selected, e.g. right after
-   * creating a finding) leaves the selection exactly as the caller left it.
-   * @param {boolean} [isFirstPage] */
-  async _loadNextPage(isFirstPage = false) {
+   * that call comes back with nothing.
+   *
+   * Task FINDINGS-LAYOUT-OVERVIEW retires the first-page auto-selection this used to do: the wide
+   * overview table (_renderOverviewTable) is now the entry state, and auto-selecting the first row
+   * would have skipped straight past it into master-detail on every load, never showing the overview
+   * at all. A deep link's own ?id= is unaffected -- connectedCallback sets _selectedId from the URL
+   * before this ever runs, and this method never overwrites a selection it did not itself make. */
+  async _loadNextPage() {
     if (!this._pager || this._loadingMore) return;
     this._loadingMore = true;
     try {
@@ -233,9 +245,6 @@ export class PeartFindingsList extends BaseElement {
       this._items = [...this._items, ...value];
       this._hasMore = true;
       this._status = this._items.length === 0 ? "empty" : "ready";
-      if (isFirstPage && !this._selectedId && !this._creating && this._items.length > 0) {
-        this._selectedId = this._items[0].id;
-      }
     } catch (err) {
       this._status = "error";
       this._errorMessage = api.apiErrorMessage(err, this.t("findingsList.loadError"));
@@ -509,14 +518,22 @@ export class PeartFindingsList extends BaseElement {
   // updated is what keeps the header's own filter controls in sync with this component's own state
   // (portalled into #findings-header-filters, findings.html's own static header markup, since those
   // filters only mean anything next to a findings list and findings.html is the one page that mounts
-  // one -- unchanged from before this redesign) and what toggles peart-findings-detail-open on this
-  // element's own host classList, the narrow-viewport switch between the list and the detail pane
-  // (components.css' own media query): render() has no wrapping div of its own to carry that class
-  // on instead, so the host element carries it directly, the same way a page-level body class would.
+  // one -- unchanged from before this redesign), portals "Novo achado" into #findings-header-actions
+  // the same way (task FINDINGS-LAYOUT-OVERVIEW: it used to live in the now-retired toolbar strip
+  // below the header, and stays reachable in both layout modes by living in the header itself, which
+  // render() always keeps mounted regardless of which mode is showing), and toggles two host
+  // classList markers: peart-findings-detail-open, the narrow-viewport switch between the list and
+  // the detail pane (components.css' own media query, unchanged), and peart-findings-overview, the
+  // wide-table entry state this task adds -- render() has no wrapping div of its own to carry either
+  // class on instead, so the host element carries them directly, the same way a page-level body
+  // class would.
   updated() {
-    const target = document.getElementById("findings-header-filters");
-    if (target) render(this._renderHeaderFilters(), target);
+    const filtersTarget = document.getElementById("findings-header-filters");
+    if (filtersTarget) render(this._renderHeaderFilters(), filtersTarget);
+    const actionsTarget = document.getElementById("findings-header-actions");
+    if (actionsTarget) render(this._renderHeaderActions(), actionsTarget);
     this.classList.toggle("peart-findings-detail-open", !!this._selectedId || this._creating);
+    this.classList.toggle("peart-findings-overview", !this._selectedId && !this._creating);
   }
 
   _renderHeaderFilters() {
@@ -554,15 +571,53 @@ export class PeartFindingsList extends BaseElement {
     `;
   }
 
+  /** "Novo achado" (task FINDINGS-LAYOUT-OVERVIEW): portalled into the topbar's own
+   * #findings-header-actions rather than rendered inline, so it stays visible in both layout modes
+   * without render() having to repeat it in each branch below. */
+  _renderHeaderActions() {
+    return html`
+      <button
+        class="peart-button peart-button--primary peart-findings-new"
+        type="button"
+        @click=${() => this._openCreate()}
+      >
+        ${this.t("findingCreate.heading")}
+      </button>
+    `;
+  }
+
+  /** Two layout modes, both governed by the selection state that already existed
+   * (task FINDINGS-LAYOUT-OVERVIEW): overview (!_selectedId && !_creating) is a single full-width
+   * column with the wide, fully-detailed table (_renderOverviewTable) and no detail pane at all;
+   * master-detail (_selectedId or _creating) is the narrow list beside the detail pane, unchanged
+   * from before this task. The confirm-switch dialog is rendered in both, cheap and inert until
+   * showModal() -- _resolveEditorBeforeLeaving only ever needs it while an editor is actually
+   * docked, which only happens in master-detail, but keeping it unconditional avoids any ordering
+   * question about whether it exists yet at the moment a mode switch reaches for it. */
   render() {
     return html`
-      <div class="peart-list-toolbar peart-findings-list-toolbar">
-        <span class="peart-list-toolbar-count">${this._tCount("findingsList.countLabel", this._items.length)}</span>
-        <span class="peart-list-toolbar-grow"></span>
-        <button class="peart-button peart-button--primary peart-findings-new" type="button" @click=${this._openCreate}>
-          ${this.t("findingCreate.heading")}
-        </button>
-      </div>
+      ${!this._selectedId && !this._creating ? this._renderOverviewTable() : this._renderMasterDetail()}
+      <dialog class="peart-drawer peart-findings-confirm-switch" @close=${this._onConfirmDialogClose}>
+        <div class="peart-drawer-body">
+          <p>${this.t("findingsList.unsavedChangesPrompt")}</p>
+        </div>
+        <footer class="peart-drawer-foot">
+          <button type="button" class="peart-button peart-button--secondary" @click=${() => this._resolveConfirm("cancel")}>
+            ${this.t("common.cancel")}
+          </button>
+          <button type="button" class="peart-button peart-button--danger" @click=${() => this._resolveConfirm("discard")}>
+            ${this.t("findingsList.discardButton")}
+          </button>
+          <button type="button" class="peart-button peart-button--primary" @click=${() => this._resolveConfirm("save")}>
+            ${this.t("findingsList.saveAndContinueButton")}
+          </button>
+        </footer>
+      </dialog>
+    `;
+  }
+
+  _renderMasterDetail() {
+    return html`
       <div class="peart-findings-md">
         <div class="peart-findings-list-pane" @scroll=${this._onListScroll}>
           ${this._status === "loading" && this._items.length === 0
@@ -593,22 +648,6 @@ export class PeartFindingsList extends BaseElement {
         </div>
         <div class="peart-findings-detail-pane">${this._renderDetail()}</div>
       </div>
-      <dialog class="peart-drawer peart-findings-confirm-switch" @close=${this._onConfirmDialogClose}>
-        <div class="peart-drawer-body">
-          <p>${this.t("findingsList.unsavedChangesPrompt")}</p>
-        </div>
-        <footer class="peart-drawer-foot">
-          <button type="button" class="peart-button peart-button--secondary" @click=${() => this._resolveConfirm("cancel")}>
-            ${this.t("common.cancel")}
-          </button>
-          <button type="button" class="peart-button peart-button--danger" @click=${() => this._resolveConfirm("discard")}>
-            ${this.t("findingsList.discardButton")}
-          </button>
-          <button type="button" class="peart-button peart-button--primary" @click=${() => this._resolveConfirm("save")}>
-            ${this.t("findingsList.saveAndContinueButton")}
-          </button>
-        </footer>
-      </dialog>
     `;
   }
 
@@ -660,6 +699,25 @@ export class PeartFindingsList extends BaseElement {
     `;
   }
 
+  /** The overview table's own Techniques cell (task FINDINGS-LAYOUT-OVERVIEW): the same chip and
+   * count as _renderTechniqueBadge, but never a button -- the overview table has nowhere to render
+   * the expanded codes underneath it (_renderTechniqueCodes assumes a sibling row in the narrow
+   * master-detail list it is never part of here), so wiring the identical click handler in without
+   * that home would be a dead click, not a smaller version of the real feature. The drill-down stays
+   * where it already lives, on a finding actually being worked in master-detail.
+   * @param {import("../api.js").FindingSummary} f */
+  _renderTechniqueCountCell(f) {
+    const count = f.technique_count ?? 0;
+    if (count === 0) {
+      return html`<span class="peart-findings-techchip peart-findings-techchip--none">${this.t("findingsList.noTechniqueBadge")}</span>`;
+    }
+    return html`
+      <span class="peart-findings-techchip" aria-label=${this._tCount("findingsList.techniqueCountLabel", count)}>
+        ◈ ${count}
+      </span>
+    `;
+  }
+
   /** @param {string} id */
   _renderTechniqueCodes(id) {
     if (this._techniqueLoadingIds.has(id)) {
@@ -670,6 +728,97 @@ export class PeartFindingsList extends BaseElement {
       <div class="peart-findings-techcodes">
         ${links.map((link) => html`<code>${link.technique_external_id}</code>`)}
       </div>
+    `;
+  }
+
+  /**
+   * The overview table (task FINDINGS-LAYOUT-OVERVIEW): a full-width, fully-detailed alternative to
+   * the narrow master-detail list, shown whenever nothing is selected and nothing is being created.
+   * Every column comes straight off FindingSummary, the same shape the narrow list's own _renderRow
+   * already reads -- no second fetch, no backend change. Loading/error/empty states mirror
+   * _renderMasterDetail's own list pane exactly, just inside this table's own scroll container
+   * instead of .peart-findings-list-pane.
+   */
+  _renderOverviewTable() {
+    return html`
+      <div class="peart-findings-overview-scroll" @scroll=${this._onListScroll}>
+        ${this._status === "loading" && this._items.length === 0
+          ? html`<peart-list-state state="loading" message=${this.t("findingsList.loadingFindings")}></peart-list-state>`
+          : ""}
+        ${this._status === "error"
+          ? html`<peart-list-state
+              state="error"
+              message=${this._errorMessage}
+              @peart-retry=${this._reload}
+            ></peart-list-state>`
+          : ""}
+        ${this._status === "empty"
+          ? html`<peart-list-state state="empty" message=${this.t("findingsList.emptyFiltered")}>
+              ${this._hasActiveFilters
+                ? html`<button
+                    slot="action"
+                    type="button"
+                    class="peart-button peart-button--secondary peart-findings-clear-filters"
+                    @click=${this._clearFilters}
+                  >
+                    ${this.t("common.clearFilters")}
+                  </button>`
+                : ""}
+            </peart-list-state>`
+          : ""}
+        ${this._items.length > 0
+          ? html`
+              <table class="peart-table peart-findings-overview-table">
+                <thead>
+                  <tr>
+                    <th>${this.t("field.displayId")}</th>
+                    <th>${this.t("field.title")}</th>
+                    <th>${this.t("field.severity")}</th>
+                    <th>${this.t("field.class")}</th>
+                    <th>${this.t("field.verificationStatus")}</th>
+                    <th>${this.t("field.disposition")}</th>
+                    <th>${this.t("findingsList.stateLabel")}</th>
+                    <th>${this.t("findingsList.techniquesHeader")}</th>
+                    <th>${this.t("findingsList.overdueHeader")}</th>
+                    <th>${this.t("field.updatedAt")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${this._items.map((f) => this._renderOverviewRow(f))}
+                </tbody>
+              </table>
+            `
+          : ""}
+      </div>
+    `;
+  }
+
+  /** @param {import("../api.js").FindingSummary} f */
+  _renderOverviewRow(f) {
+    const severity = f.severity_adjusted ?? f.severity;
+    /** @param {KeyboardEvent} e */
+    const onKeydown = (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      this._selectFinding(f.id);
+    };
+    return html`
+      <tr class="peart-findings-overview-row" tabindex="0" @click=${() => this._selectFinding(f.id)} @keydown=${onKeydown}>
+        <td>${f.display_id}</td>
+        <td>${f.title}</td>
+        <td><peart-severity-badge severity=${severity}></peart-severity-badge></td>
+        <td>${classLabels()[f.class] ?? f.class}</td>
+        <td>${verificationLabels()[f.verification_status] ?? f.verification_status}</td>
+        <td>${dispositionLabels()[f.disposition] ?? f.disposition}</td>
+        <td>${publicationLabels()[f.publication_state] ?? f.publication_state}</td>
+        <td>${this._renderTechniqueCountCell(f)}</td>
+        <td>
+          ${f.remediation_due_on
+            ? html`<span class=${f.is_overdue ? "peart-finding-overdue-notice" : ""}>${f.remediation_due_on}</span>`
+            : "—"}
+        </td>
+        <td>${f.updated_at ? f.updated_at.slice(0, 10) : ""}</td>
+      </tr>
     `;
   }
 

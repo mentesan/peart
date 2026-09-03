@@ -39,11 +39,13 @@ func TestKitViewShowsDraftAndPublishedFindingsWithEvidence(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(`.peart-findings-row`, chromedp.ByQuery),
 		// Selecting the row is enough (task FINDINGS-REDESIGN): the detail pane mounts
 		// peart-evidence-annotator alongside the editor regardless of edit/view mode, unlike the old
-		// table's own per-row toggle-edit sub-row.
-		chromedp.Click(`.peart-findings-row`, chromedp.ByQuery),
+		// table's own per-row toggle-edit sub-row. Specifically the critical one (task
+		// FINDINGS-LAYOUT-OVERVIEW's own SelectFindingFromOverview, matching the seed's own "—
+		// critical" title suffix): that is the row this test's own setup left as a draft, the one
+		// that stays a draft after Publish above only touches "high".
+		SelectFindingFromOverview("— critical"),
 		chromedp.WaitVisible(`peart-findings-list peart-evidence-annotator`, chromedp.ByQuery),
 		chromedp.Evaluate(`(async () => {
 			const annotator = document.querySelector('peart-findings-list peart-evidence-annotator');

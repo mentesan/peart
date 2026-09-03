@@ -570,10 +570,21 @@ func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
 
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
-		// Selecting the row is the only action: task FINDINGS-REDESIGN's docked detail pane shows the
-		// full finding, evidence included, with no separate expand step.
-		chromedp.Click(".peart-findings-row", chromedp.ByQuery),
+		// Selecting the row is the only action needed to reach the item: task FINDINGS-REDESIGN's
+		// docked detail pane shows the full finding, evidence included, with no separate expand step.
+		// Task FINDINGS-LAYOUT-OVERVIEW: the one row starts out in the overview table, not the
+		// master-detail list, since nothing is selected on arrival any more -- this engagement has
+		// exactly one finding, so any overview row found is unambiguously it.
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-findings-overview-row").click()`, nil),
+		// The list itself is collapsed by default in the docked editor (task shipped 2026-08-17, "Split
+		// evidence paste zone and toggle out to each host's own layout"), unrelated to and predating
+		// this assertion -- expanding it is what this test's own doc comment above always meant by
+		// "the thumbnail must already be part of the list render itself," it just never got updated for
+		// the toggle when that later task shipped. finding-editor.js's own toggle button, not
+		// evidence-annotator's readonly one (the docked pane is never readonly).
+		chromedp.WaitVisible(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

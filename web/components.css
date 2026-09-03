@@ -2624,10 +2624,6 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
  * app-content--cockpit exactly): every link in the chain is a flex column, min-height: 0, so the
  * innermost scroll container measures against the viewport instead of its own content.
  */
-.peart-findings-list-toolbar {
-  flex: none;
-}
-
 .peart-findings-md {
   display: grid;
   grid-template-columns: 23.75rem 1fr;
@@ -2640,6 +2636,44 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   background: var(--color-surface);
   overflow-y: auto;
   min-height: 0;
+}
+
+/* The overview table (task FINDINGS-LAYOUT-OVERVIEW): the entry-state alternative to
+ * .peart-findings-md above, a single full-width column instead of the narrow list beside a detail
+ * pane. peart-findings-list itself is already the flex column app-content--findings hands every
+ * mode (shell.css), so this scroll container just has to fill it, flex: 1 + min-height: 0, the same
+ * two rules every other link in that chain already carries. overflow: auto covers both axes on
+ * purpose: the table is wide (many columns, .peart-table's own house pattern, not the narrow card
+ * shape other screens use) and needs to scroll sideways without ever taking the page itself with
+ * it, and vertical scroll stays contained here too, the same "screen, not a document" rule the
+ * master-detail list pane beside it already follows.
+ */
+.peart-findings-overview-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--color-surface);
+}
+
+.peart-findings-overview-table {
+  width: 100%;
+  min-width: 60rem;
+  border-collapse: collapse;
+}
+
+.peart-findings-overview-row {
+  cursor: pointer;
+}
+
+.peart-findings-overview-row:hover {
+  background: var(--color-surface-sunk);
+}
+
+/* The global :focus-visible rule (shell.css) already outlines this on tab, positive offset and
+ * all -- overridden to sit inside the row instead, since a positive offset around a full-width
+ * table row would otherwise draw the ring half-hidden under the row above or below it. */
+.peart-findings-overview-row:focus-visible {
+  outline-offset: -2px;
 }
 
 .peart-findings-row {

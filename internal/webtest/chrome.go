@@ -221,8 +221,20 @@ func WaitForLocationContaining(want string) chromedp.Action {
 // findingsRowExpr is the JS expression that finds the findings.html row (.peart-findings-row) whose
 // own text contains text -- undefined if none matches. OpenFindingEditor below is its first caller;
 // findings_test.go's own badge, publish and unsaved-changes-switch tests need the same lookup again.
+// Only ever matches once something is already selected: this is the narrow master-detail list's own
+// row shape, .peart-findings-md, not the wide overview table findings.html now shows before that.
 func findingsRowExpr(text string) string {
 	return fmt.Sprintf(`Array.from(document.querySelectorAll(".peart-findings-row"))
+		.find((r) => r.textContent.includes(%q))`, text)
+}
+
+// findingsOverviewRowExpr is findingsRowExpr's own counterpart for findings.html's overview table
+// (task FINDINGS-LAYOUT-OVERVIEW, .peart-findings-overview-row): the wide, fully-detailed table
+// shown whenever nothing is selected, which first-page auto-selection used to skip past on every
+// load before this task retired it. Reaching master-detail at all now means clicking a row here
+// first -- SelectFindingFromOverview and OpenFindingEditor below are the two sanctioned ways.
+func findingsOverviewRowExpr(text string) string {
+	return fmt.Sprintf(`Array.from(document.querySelectorAll(".peart-findings-overview-row"))
 		.find((r) => r.textContent.includes(%q))`, text)
 }
 
@@ -232,20 +244,47 @@ func findingsRowExpr(text string) string {
 // detail pane currently shows," used by findings_test.go's own navigation and lock tests.
 const findingIDExpr = `document.querySelector("peart-finding-editor")?.getAttribute("finding-id")`
 
-// OpenFindingEditor selects the findings.html row whose own text contains rowText (task
-// FINDINGS-REDESIGN's master-detail list, .peart-findings-row, replacing the old
-// table.peart-table) and clicks "Editar" in the docked detail pane's own footer, entering edit
-// mode on it -- the in-page equivalent of what used to open the modal drawer this list no longer
-// mounts.
-func OpenFindingEditor(rowText string) chromedp.Action {
-	expr := findingsRowExpr(rowText)
+// SelectFindingFromOverview clicks the overview table's own row whose text contains rowText (task
+// FINDINGS-LAYOUT-OVERVIEW), entering master-detail read-only on it -- the entry point every
+// findings.html test now has to go through deliberately for a specific finding, since first-page
+// auto-selection no longer does it on arrival. Waits for the transition into master-detail
+// (.peart-findings-row, the narrow list) to actually complete, not just for the click to fire; a
+// caller that also wants to enter edit mode is OpenFindingEditor below, not this plus a second step,
+// since re-clicking the same, already-selected row a second time in the narrow list is a silent
+// no-op (_selectFinding's own early return) that would only obscure a real failure to select.
+func SelectFindingFromOverview(rowText string) chromedp.Action {
+	expr := findingsOverviewRowExpr(rowText)
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
-			chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
+			chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 			// Existence first, then the click: the row is looked up while the list may still be
 			// reloading, and calling .click() on the find()'s own undefined throws instead of waiting.
 			chromedp.Poll(`!!(`+expr+`)`, nil),
 			chromedp.Evaluate(expr+".click()", nil),
+			chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
+		)
+	})
+}
+
+// OpenFindingEditor selects the findings.html row whose own text contains rowText and clicks
+// "Editar" in the docked detail pane's own footer, entering edit mode on it -- the in-page
+// equivalent of what used to open the modal drawer this list no longer mounts.
+//
+// Task FINDINGS-LAYOUT-OVERVIEW retired first-page auto-selection: arriving at findings.html shows
+// the wide overview table now (.peart-findings-overview-row), not the master-detail split, until
+// something is actually selected. Every current caller reaches this fresh off a Navigate (or a
+// CloseFindingDrawer, which drops the selection and returns to the overview table exactly the same
+// way), so this always goes through SelectFindingFromOverview first; there is no caller today that
+// invokes this while master-detail is already showing a different finding, and if one ever needs
+// to, findingsRowExpr's own narrow-list lookup right after is what that case would extend.
+func OpenFindingEditor(rowText string) chromedp.Action {
+	expr := findingsRowExpr(rowText)
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		if err := chromedp.Run(ctx, SelectFindingFromOverview(rowText)); err != nil {
+			return err
+		}
+		return chromedp.Run(ctx,
+			chromedp.Poll(`!!(`+expr+`)`, nil),
 			chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
 			chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
 			chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),

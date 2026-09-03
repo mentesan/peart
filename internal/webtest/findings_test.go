@@ -50,6 +50,10 @@ import (
 // created -- one row per severity -- through web/js/components/findings-list.js's own infinite
 // scroll pager, with zero CSP violations or console errors. There is no "recent" view to switch out
 // of anymore (see this file's own doc comment): every seeded finding is already on the page.
+//
+// Task FINDINGS-LAYOUT-OVERVIEW makes the overview table (.peart-findings-overview-row) the entry
+// state this reads its row count from, not the narrow master-detail list -- nothing here selects a
+// finding, so the master-detail list never mounts at all.
 func TestFindingsListRendersSeededFindings(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -65,8 +69,8 @@ func TestFindingsListRendersSeededFindings(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &rowCount),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-overview-row").length`, &rowCount),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -78,13 +82,14 @@ func TestFindingsListRendersSeededFindings(t *testing.T) {
 }
 
 // TestFindingsListSeverityFilterNarrowsResults exercises the plan's own acceptance line ("filtro por
-// severidade, classe e estado") against the severity half, and item 2's own "mudar um filtro reinicia
-// a lista" in the same run: checking exactly one severity box must leave exactly the one seeded
-// finding of that severity, and it must also become the one thing selected in the detail pane --
-// whatever was auto-selected before the filter changed cannot possibly still be in the new list, so
-// _loadNextPage's own fresh auto-select landing on the filtered set (not on nothing, and not still
-// pointing at a finding that just filtered away) is what actually proves the list reset rather than
-// merely re-rendered around a stale selection.
+// severidade, classe e estado") against the severity half: checking exactly one severity box must
+// leave exactly the one seeded finding of that severity in the overview table (task
+// FINDINGS-LAYOUT-OVERVIEW's own entry-state table, .peart-findings-overview-row, shown here since
+// nothing is selected). Item 2's own "mudar um filtro reinicia a lista" no longer has an
+// auto-selected row to prove itself against -- FINDINGS-LAYOUT-OVERVIEW retires first-page
+// auto-selection along with the toolbar it used to live beside -- so what is left to check is the
+// filtered count and that the one remaining row is really the critical one, not a different filter
+// bug that happened to also leave one row.
 func TestFindingsListSeverityFilterNarrowsResults(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -97,31 +102,31 @@ func TestFindingsListSeverityFilterNarrowsResults(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var rowCount int
-	var selectedRowClass string
+	var badgeSeverity string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		// The severity filter (task 15.5, joined by class/state in task 16.3) is portalled into the
 		// page header, not this element's own light DOM: #findings-header-filters
 		// button:has(peart-severity-badge[severity="critical"]) finds the chip by the severity it
 		// carries, independent of its own label text or locale.
 		chromedp.Click(`#findings-header-filters button:has(peart-severity-badge[severity="critical"])`, chromedp.ByQuery),
-		chromedp.Poll(`document.querySelectorAll(".peart-findings-row").length === 1`, nil),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &rowCount),
-		chromedp.WaitVisible(`.peart-findings-row--selected`, chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector(".peart-findings-row--selected").className`, &selectedRowClass),
+		chromedp.Poll(`document.querySelectorAll(".peart-findings-overview-row").length === 1`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-overview-row").length`, &rowCount),
+		chromedp.Evaluate(
+			`document.querySelector(".peart-findings-overview-row peart-severity-badge")?.getAttribute("severity")`,
+			&badgeSeverity,
+		),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
 	if rowCount != 1 {
-		t.Errorf("rows after checking severity=critical = %d, want 1", rowCount)
+		t.Errorf("overview rows after checking severity=critical = %d, want 1", rowCount)
 	}
-	if !strings.Contains(selectedRowClass, "peart-findings-row--critical") {
-		t.Errorf("selected row's own class = %q, want it to carry peart-findings-row--critical: the filter"+
-			" change must reset selection to the new filtered set, not keep pointing at a finding that filtered away",
-			selectedRowClass)
+	if badgeSeverity != "critical" {
+		t.Errorf("the one remaining row's own severity badge = %q, want %q", badgeSeverity, "critical")
 	}
 	watcher.Assert(t)
 }
@@ -140,11 +145,15 @@ func TestFindingsListEmptyStateOffersClearFilters(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
+	// Task FINDINGS-LAYOUT-OVERVIEW: nothing here ever selects a row, so this stays in the overview
+	// table (.peart-findings-overview-row) throughout -- both the empty state and the row count after
+	// clearing filters are read from it, never the master-detail .peart-findings-row this test never
+	// enters.
 	var afterFilterRows, afterClearRows int
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		// Every seeded finding is class=vulnerability; "observation" must yield nothing.
 		chromedp.Evaluate(`(() => {
 			const select = document.querySelector('select[name="class"]');
@@ -152,10 +161,10 @@ func TestFindingsListEmptyStateOffersClearFilters(t *testing.T) {
 			select.dispatchEvent(new Event("change", { bubbles: true }));
 		})()`, nil),
 		chromedp.WaitVisible(".peart-list-state--empty", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &afterFilterRows),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-overview-row").length`, &afterFilterRows),
 		chromedp.Click(".peart-findings-clear-filters", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &afterClearRows),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-overview-row").length`, &afterClearRows),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -220,6 +229,11 @@ func TestFindingsListMasterDetailIndependentScrollOverBrowser(t *testing.T) {
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		// Task FINDINGS-LAYOUT-OVERVIEW retired first-page auto-selection: arriving with nothing
+		// selected now shows the wide overview table, not the master-detail split this test is about,
+		// so a row has to be picked explicitly -- any one will do, this test only checks scroll CSS.
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-findings-overview-row").click()`, nil),
 		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
 		chromedp.WaitVisible("peart-finding-editor", chromedp.ByQuery),
 		chromedp.Evaluate(`document.documentElement.scrollHeight`, &pageScrollHeight),
@@ -280,6 +294,11 @@ func TestFindingsDetailHeadAndActionsStayFixedWhileBodyScrollsOverBrowser(t *tes
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		// Task FINDINGS-LAYOUT-OVERVIEW retired first-page auto-selection: this test is about the
+		// master-detail pane specifically, which now only mounts once a row is picked -- any one, the
+		// checks below don't care which finding.
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-findings-overview-row").click()`, nil),
 		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-findings-detail-actions", chromedp.ByQuery),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector(".peart-findings-detail-pane")).overflow`, &paneOverflow),
@@ -372,22 +391,26 @@ func TestFindingsListInfiniteScrollLoadsNextPageOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
+	// Task FINDINGS-LAYOUT-OVERVIEW: nothing here selects a finding, so the pager and its
+	// scroll-triggered loading are exercised against the overview table (.peart-findings-overview-row
+	// / .peart-findings-overview-scroll) rather than the master-detail list -- _onListScroll and
+	// _loadNextPage are the identical, unchanged handlers either container binds to.
 	var rowsAfterFirstPage, rowsAfterScroll int
 	var noLoadMoreButton bool
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
-		chromedp.Poll(`document.querySelectorAll(".peart-findings-row").length >= 50`, nil),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &rowsAfterFirstPage),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelectorAll(".peart-findings-overview-row").length >= 50`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-overview-row").length`, &rowsAfterFirstPage),
 		chromedp.Evaluate(`!document.querySelector(".peart-findings-load-more")`, &noLoadMoreButton),
 		chromedp.Evaluate(`(() => {
-			const pane = document.querySelector(".peart-findings-list-pane");
+			const pane = document.querySelector(".peart-findings-overview-scroll");
 			pane.scrollTop = pane.scrollHeight;
 			pane.dispatchEvent(new Event("scroll"));
 		})()`, nil),
-		chromedp.Poll(`document.querySelectorAll(".peart-findings-row").length === 55`, nil),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &rowsAfterScroll),
+		chromedp.Poll(`document.querySelectorAll(".peart-findings-overview-row").length === 55`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-overview-row").length`, &rowsAfterScroll),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -449,7 +472,11 @@ func TestFindingsListTechniqueBadgeOverBrowser(t *testing.T) {
 	if err := chromedp.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
+		// Task FINDINGS-LAYOUT-OVERVIEW: this test is about the narrow master-detail list's own row
+		// badges (findingsRowExpr, .peart-findings-row), which only mount once something is selected
+		// -- which one does not matter here, the list itself shows every row's own badge regardless of
+		// which is currently open in the detail pane.
+		SelectFindingFromOverview(linkedTitle),
 		// A seeded finding with no technique at all shows the dashed empty state, not a "0" count.
 		chromedp.Evaluate(
 			findingsRowExpr("— critical")+`.querySelector(".peart-findings-techchip--none").textContent.trim()`, &noTechText),
@@ -505,8 +532,15 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
+		// Task FINDINGS-LAYOUT-OVERVIEW retired first-page auto-selection: arriving with nothing
+		// selected shows the overview table, not the master-detail this test needs -- filtering down
+		// to the one high-severity finding there first, then clicking that one remaining row, is what
+		// enters master-detail on it deterministically.
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		chromedp.Click(`#findings-header-filters button:has(peart-severity-badge[severity="high"])`, chromedp.ByQuery),
+		chromedp.Poll(`document.querySelectorAll(".peart-findings-overview-row").length === 1`, nil),
+		chromedp.Evaluate(`document.querySelector(".peart-findings-overview-row").click()`, nil),
+		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelectorAll(".peart-findings-row").length === 1`, nil),
 		chromedp.WaitVisible(".peart-findings-detail-position", chromedp.ByQuery),
 		chromedp.Text(".peart-findings-detail-position", &positionAlone, chromedp.ByQuery),
@@ -532,9 +566,15 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 	if err := chromedp.Run(ctx,
 		// Unchecking the same chip with nothing else checked clears the filter entirely (_toggleSeverity's
 		// own array logic), the same click a pentester would make to go back to seeing everything.
+		// _toggleSeverity always clears _selectedId before reloading, same as every other filter
+		// change (task FINDINGS-REDESIGN's own item 2), so this also lands back in the overview table
+		// with five rows -- clicking the first one re-enters master-detail deterministically at
+		// position 1 of 5, which is what the "2 of 5" assertion after one next-click below depends on.
 		chromedp.Click(`#findings-header-filters button:has(peart-severity-badge[severity="high"])`, chromedp.ByQuery),
-		chromedp.Poll(`document.querySelectorAll(".peart-findings-row").length === 5`, nil),
+		chromedp.Poll(`document.querySelectorAll(".peart-findings-overview-row").length === 5`, nil),
+		chromedp.Evaluate(`document.querySelector(".peart-findings-overview-row").click()`, nil),
 		chromedp.WaitVisible("peart-finding-editor", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelectorAll(".peart-findings-row").length === 5`, nil),
 		chromedp.Evaluate(findingIDExpr, &idBeforeNext),
 	); err != nil {
 		t.Fatalf("chromedp.Run (clear filter): %v", err)
@@ -764,8 +804,10 @@ func TestFindingsListRepublishFromDetailPaneOverBrowser(t *testing.T) {
 	if err := chromedp.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
-		chromedp.Evaluate(findingsRowExpr("editado")+".click()", nil),
+		// Task FINDINGS-LAYOUT-OVERVIEW: select the edited finding from the overview table first --
+		// nothing is selected on arrival any more, so the master-detail row this used to click
+		// straight away does not exist yet.
+		SelectFindingFromOverview("editado"),
 		chromedp.WaitVisible(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
@@ -892,8 +934,9 @@ func TestFindingsListPublishIncompleteOpensHighlightedEditOverBrowser(t *testing
 	if err := chromedp.Run(browserCtx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
-		chromedp.Evaluate(findingsRowExpr("Achado incompleto")+".click()", nil),
+		// Task FINDINGS-LAYOUT-OVERVIEW: select the incomplete finding from the overview table first
+		// -- nothing is selected on arrival any more.
+		SelectFindingFromOverview("Achado incompleto"),
 		chromedp.WaitVisible(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
