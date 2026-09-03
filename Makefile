@@ -32,6 +32,9 @@ clean: ## Remove build output
 .PHONY: check
 check: fmt-check line-length vet lint js-syntax secrets vuln spec portal-guard test i18n-check ## Everything CI runs
 
+.PHONY: check-fast
+check-fast: fmt-check line-length vet lint js-syntax secrets vuln spec portal-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+
 .PHONY: fmt
 fmt: ## Format the code
 	gofmt -w .

@@ -226,3 +226,77 @@ motivo. Não edite o antigo: o histórico de por que se pensava diferente é par
 - [ ] Migration acompanha atualização de `docs/data-model.md` quando muda invariante ou estado
 - [ ] Alteração de rota acompanha atualização da spec correspondente
 - [ ] Commit com `Signed-off-by` (DCO)
+
+# Paridade entre `make check` e a CI
+
+`make check` deve rodar exatamente o que a CI roda; verde local tem que significar verde na CI. Todo
+check que a CI reprova é um alvo do Makefile e entra no `make check`; a CI invoca os alvos do
+Makefile, nunca duplica a lógica em shell. Ao adicionar um check novo ao pipeline, adicione-o nos dois
+no mesmo commit. Essa paridade já quebrou uma vez, com o line-length e os guards de contrato do portal
+morando só no `ci.yml`: a CI ficou vermelha por muitos commits sem que o `make check` local acusasse
+nada, e o sinal chegou como enxurrada de email em vez de falha visível no loop.
+
+`make check-fast` é o loop rotineiro: os mesmos gates de `make check`, trocando `test` por
+`test-short` — a suíte de browser (`internal/webtest`, `internal/portaltest`) fica de fora, coberta
+pelo job `browser` isolado da CI (runner dedicado, serializado, com retry), não pelo loop local. Use
+`make check` completo antes de um marco ou quando a mudança toca código browser-facing
+(`web/findings.html`, o portal, componente em `web/js/components/`, qualquer coisa que a suíte de
+browser exercita de fato); `make check-fast` no dia a dia, confiando no job `browser` da CI como rede
+e na notificação de falha do próprio GitHub. `check-fast` não substitui `check` como gate de release:
+ele é a via rápida que abre mão da garantia de browser em troca de velocidade, nunca o critério final
+antes de um push que a CI vai revisar de qualquer forma.
+
+# Verificação por mutação
+
+Todo guard, check ou teste que prova um comportamento deve ser provado ao contrário antes de ser
+aceito: introduza temporariamente o defeito que ele deveria pegar, confirme que ele reprova nomeando
+esse defeito, e só então restaure. Um check que sempre passa é falsa sensação de segurança, não
+proteção. Vale para teste de unidade, guard de CI e trava de contrato por igual.
+
+# Performance e determinismo da suíte de teste
+
+Verificação por tarefa é dirigida, não a suíte inteira. Rode os testes do pacote (ou pacotes) que a
+mudança toca (`go test -short -race ./internal/<pacote>/...`), e, para sanidade mais ampla,
+`make test-short`. O `make check` completo, que inclui a suíte de browser, é ocasional (antes de um
+marco, ou quando a mudança mexe em código de browser), nunca a cada tarefa; a CI roda o conjunto
+completo a cada push e é a rede de segurança para isso. Rodar a suíte de browser inteira em toda
+tarefa é desperdício que trava o trabalho.
+
+Setup de teste que hasheia senha usa parâmetros rápidos de Argon2id (`Time: 1, MemoryKiB: 8*1024,
+Threads: 1, KeyLen: 32, SaltLen: 16`), nunca `auth.DefaultPasswordParams` (o valor de produção,
+memória-dura), exceto nos testes que de fato afirmam sobre custo, formato PHC ou timing real do
+Argon2. Parâmetros de produção no setup de teste levam os pacotes pesados (`httpapi`, `webtest`,
+`portal`) ao teto de 600s do `go test` sob `-race`. Parâmetros de teste nunca vazam para binário de
+produção (`cmd/`).
+
+O loop rápido local é `make test-short` (só unidade e integração, `-short -race`, browser pulado); o
+`make test` completo, com a suíte de browser, é cinto-e-suspensório ocasional. A CI roda a suíte de
+browser num job isolado e com retry, num runner dedicado. Localmente, testes de browser (chromedp)
+deixam processos Chrome órfãos em sessões longas ou sob contenção, o que aparece como timeout falso;
+antes de suspeitar do código, `pkill -f -i chrome` e re-rode.
+
+Não fabrique número de medição. Se um benchmark não medir limpo (carga de máquina, processo morto por
+pressão externa), diga isso com clareza e cite o que já é conhecido; nunca invente um valor plausível.
+
+# Ciclo de vida de transação
+
+O `WithTx` tolera `sql.ErrTxDone` no rollback do caminho de erro, porque o `database/sql` já faz
+rollback automático quando o contexto da transação é cancelado; sem essa tolerância, o rollback duplo
+afoga a causa real (`context canceled`) sob a mensagem enganosa de "transaction already committed or
+rolled back", mandando quem depura para o lado errado. Princípio geral: não trate o fechamento de uma
+transação duas vezes; deixe o erro real subir nomeado.
+
+# Line-length grandfathered
+
+As 120 colunas são enforçadas apenas em linha nova, via baseline commitado (`.line-length-allow`); não
+reformate o legado em massa. Editar uma linha longa legada obriga a trazê-la para dentro do limite (o
+baseline é um ratchet que só encolhe). String literal de conteúdo (help de CLI, mensagem de erro, dado
+de fixture) que fica pior quebrada é candidata legítima a permanecer no baseline, não a ser retorcida.
+
+# Fronteiras conscientes
+
+O que fica de fora do escopo é dito explicitamente, no ticket e no corpo do commit, nunca deixado
+implícito. "library_item não ganha o campo porque risco é específico do engajamento", "matriz de
+framework demovida, não deletada", "Commit() intocado porque a hipótese do ticket não se comprovou na
+investigação" são fronteiras registradas, não omissões. O que não é nomeado vira omissão silenciosa
+que morde três meses depois; nomear é o que separa uma decisão de um esquecimento.
