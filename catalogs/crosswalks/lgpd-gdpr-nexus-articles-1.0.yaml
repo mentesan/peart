@@ -1,0 +1,36 @@
+# LGPD/GDPR nexus -> article table (PEART).
+#
+# Provenance / license (task COMPLIANCE-LGPD-GDPR-CROSSWALK, mirroring
+# cwe-nist-800-53-rev5-1.0.yaml's own header):
+#   - Lei 13.709/2018 (LGPD) and Regulamento (UE) 2016/679 (GDPR) are law, public texts; the article
+#     numbers below are facts, not PEART's own work.
+#   - This table -- which article each nexus potentially relates to, per law -- is PEART's own
+#     work-product: derived and curated, reviewed with a certified DPO, frozen 2026-09. "nexo
+#     regulatório potencial", not certification: a row names a POTENTIAL relation between a nexus and
+#     an article, never proof that the article applies or was infringed.
+#   - License: this table (the mapping itself, not the law article numbers it cites) is licensed
+#     CC-BY-4.0 (catalogs/LICENSE-CATALOGS, licenses/CC-BY-4.0.txt) -- the same reasoning as the NIST
+#     crosswalk: neither a law's own public text nor an article citation (a fact) carries a
+#     ShareAlike obligation for this table to inherit, so CC-BY keeps it citable and adoptable
+#     without a share-alike condition it has no source to owe, while still requiring attribution
+#     back to PEART.
+#
+# The four "posture" dimensions this crosswalk's own sibling file (cwe-lgpd-gdpr-nexus-1.0.yaml)
+# never derives from a finding -- ERASURE, RECORDS, INTL-TRANSFER, PRIVACY-BY-DESIGN -- are
+# deliberately absent from this table too: they belong to the DPO's own handbook page, not to a
+# per-finding derivation table keyed by nexus.
+#
+# Schema per row:
+#   nexus: the nexus id -- SEC | CONF | MIN | STOR | INCIDENT, the same closed set
+#     cwe-lgpd-gdpr-nexus-1.0.yaml's own links draw from
+#   lgpd_article: the LGPD (Lei 13.709/2018) article citation for this nexus
+#   gdpr_article: the GDPR (Regulamento (UE) 2016/679) article citation for this nexus
+version: "1.0"
+lgpd_law: "Lei 13.709/2018"
+gdpr_law: "Regulamento (UE) 2016/679"
+nexus_articles:
+  - { nexus: "SEC",      lgpd_article: "Art. 46",     gdpr_article: "Art. 32" }
+  - { nexus: "CONF",     lgpd_article: "Art. 6, VII",  gdpr_article: "Art. 5(1)(f)" }
+  - { nexus: "MIN",      lgpd_article: "Art. 6, III",  gdpr_article: "Art. 5(1)(c)" }
+  - { nexus: "STOR",     lgpd_article: "Art. 15–16",   gdpr_article: "Art. 5(1)(e)" }
+  - { nexus: "INCIDENT", lgpd_article: "Art. 48",      gdpr_article: "Arts. 33–34" }

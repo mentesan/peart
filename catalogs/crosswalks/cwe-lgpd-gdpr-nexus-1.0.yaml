@@ -1,0 +1,127 @@
+# CWE -> LGPD/GDPR privacy-nexus crosswalk (PEART).
+#
+# Provenance / license (task COMPLIANCE-LGPD-GDPR-CROSSWALK fixes the axes explicitly, mirroring
+# cwe-nist-800-53-rev5-1.0.yaml's own header, none of them tied to any specific mapping below):
+#   - CWE identifiers reference MITRE CWE 4.20 (cwe_version below); MITRE holds the CWE trademark.
+#   - This crosswalk is PEART's own work-product, and -- unlike the NIST crosswalk -- relates to no
+#     external authority's own mapping: it is derived and curated entirely by PEART, reviewed with a
+#     certified DPO, frozen 2026-09. "nexo regulatório potencial, não certificação": a nexus names a
+#     POTENTIAL connection between a technical weakness and a privacy-law concern, never proof that
+#     personal data was involved, that a violation occurred, or that a notification duty exists. See
+#     PrivacyReadingCaveat and PrivacyCrosswalkLimitations (internal/compliance/privacy.go) for the
+#     exact wording a report prints wherever a nexus from this file is shown.
+#   - License: this crosswalk (the mapping itself, not the CWE identifiers it references) is licensed
+#     CC-BY-4.0 (catalogs/LICENSE-CATALOGS, licenses/CC-BY-4.0.txt) -- the same reasoning as the NIST
+#     crosswalk: CWE is MITRE's own referenced facts, not reproduced content, so it carries no
+#     ShareAlike obligation for this crosswalk to inherit; CC-BY keeps the map citable and adoptable
+#     without a share-alike condition it has no source to owe, while still requiring attribution back
+#     to PEART.
+#
+# Coverage: 70 of the 81 distinct CWEs in the technique catalogue are mapped; 11 are DELIBERATELY
+# blank (absent = blank = honest coverage, no forced nexus). The blanks, with the reason, are listed
+# at the end of this file for auditability. The 81-CWE universe is exactly the one
+# cwe-nist-800-53-rev5-1.0.yaml also covers (each crosswalk maps or blanks that CWE independently --
+# a CWE mapped by one and blank in the other is expected, not a defect); nist_test.go's own sibling
+# in this package proves the two crosswalks' own CWE sets are identical.
+#
+# Nota metodológica: certas falhas de autorização (CWE-639, CWE-862, CWE-863) podem também ter nexo
+# potencial com MIN quando a exploração expõe atributos além do necessário à finalidade ou ao perfil
+# de acesso. Deliberadamente NÃO marcado como nexo abaixo -- fica como observação neste cabeçalho,
+# para não virar nexo automático a partir de um padrão puramente sintático (o mesmo raciocínio de
+# "relacionar, não certificar" aplicado à própria curadoria: adicionar MIN aqui exigiria, caso a
+# caso, saber se a exploração de fato leu atributos além do necessário, o que este crosswalk não tem
+# como determinar a partir do CWE isolado).
+#
+# Schema per link:
+#   cwe: the CWE id
+#   nexos: one or more nexus refs (union) -- { nexus: SEC | CONF | MIN | STOR | INCIDENT }; the
+#     INCIDENT nexus alone carries an extra "properties" list, drawn from
+#     confidentiality | integrity | availability, naming which CIA property the incident nexus
+#     itself concerns
+#   confidence: high | conditional -- one value for the whole link, covering every nexus it names
+#   condition: required when confidence == conditional (the context in which the link holds;
+#     typically "quando o alvo contém dado pessoal" unless a more specific condition applies)
+#   justification: short, revisable
+version: "1.0"
+cwe_version: "4.20"
+mappings:
+  - { cwe: "CWE-20",  nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "validação é medida de segurança; cond. quando alcança dado pessoal/fronteira" }
+  - { cwe: "CWE-22",  nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "leitura de arquivos pode expor dado pessoal" }
+  - { cwe: "CWE-74",  nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "guarda-chuva de injeção" }
+  - { cwe: "CWE-78",  nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "comprometimento pode alcançar dado pessoal" }
+  - { cwe: "CWE-79",  nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "roubo de sessão/dado no cliente" }
+  - { cwe: "CWE-89",  nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality, integrity, availability]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "banco com dado pessoal: leitura, alteração e destruição" }
+  - { cwe: "CWE-90",  nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "diretório pode conter dado pessoal" }
+  - { cwe: "CWE-93",  nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "manipulação de cabeçalho/log" }
+  - { cwe: "CWE-94",  nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "execução pode alcançar dado pessoal" }
+  - { cwe: "CWE-97",  nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "injeção server-side" }
+  - { cwe: "CWE-113", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "manipulação de resposta" }
+  - { cwe: "CWE-134", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "pode vazar memória" }
+  - { cwe: "CWE-200", nexos: [{nexus: CONF}, {nexus: SEC}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "exposição de informação; confidencialidade limpa" }
+  - { cwe: "CWE-201", nexos: [{nexus: CONF}, {nexus: MIN}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "envia mais dado do que necessário" }
+  - { cwe: "CWE-203", nexos: [{nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "canal lateral vaza informação" }
+  - { cwe: "CWE-204", nexos: [{nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "resposta diferencia estados, vaza informação" }
+  - { cwe: "CWE-209", nexos: [{nexus: CONF}, {nexus: SEC}, {nexus: MIN}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "erro pode incluir campos pessoais indevidos; MIN de confiança média" }
+  - { cwe: "CWE-235", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "manejo de parâmetro extra" }
+  - { cwe: "CWE-269", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "privilégio indevido alcança dado" }
+  - { cwe: "CWE-284", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: high, justification: "acesso indevido a dado" }
+  - { cwe: "CWE-287", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "autenticação fraca protege dado pessoal" }
+  - { cwe: "CWE-288", nexos: [{nexus: SEC}], confidence: high, justification: "desvio de autenticação" }
+  - { cwe: "CWE-294", nexos: [{nexus: SEC}], confidence: high, justification: "replay de autenticação" }
+  - { cwe: "CWE-306", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "função crítica sem autenticação" }
+  - { cwe: "CWE-307", nexos: [{nexus: SEC}], confidence: high, justification: "força bruta de credencial" }
+  - { cwe: "CWE-308", nexos: [{nexus: SEC}], confidence: high, justification: "fator único" }
+  - { cwe: "CWE-319", nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "transmissão em claro de dado pessoal" }
+  - { cwe: "CWE-327", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "cripto quebrada sobre dado pessoal" }
+  - { cwe: "CWE-328", nexos: [{nexus: SEC}], confidence: high, justification: "hash fraco de credencial" }
+  - { cwe: "CWE-330", nexos: [{nexus: SEC}], confidence: high, justification: "aleatoriedade fraca em token/sessão" }
+  - { cwe: "CWE-345", nexos: [{nexus: SEC}, {nexus: INCIDENT, properties: [integrity]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "alteração não autorizada de dado" }
+  - { cwe: "CWE-346", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "validação de origem" }
+  - { cwe: "CWE-347", nexos: [{nexus: SEC}, {nexus: INCIDENT, properties: [integrity]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "integridade por assinatura comprometida" }
+  - { cwe: "CWE-352", nexos: [{nexus: SEC}, {nexus: INCIDENT, properties: [integrity]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "ação não intencional altera dado" }
+  - { cwe: "CWE-362", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "integridade sob concorrência" }
+  - { cwe: "CWE-384", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "sequestro de sessão alcança conta/dado" }
+  - { cwe: "CWE-400", nexos: [{nexus: SEC}, {nexus: INCIDENT, properties: [availability]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "indisponibilidade relevante do tratamento" }
+  - { cwe: "CWE-434", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "upload leva a comprometimento" }
+  - { cwe: "CWE-444", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "conflito de parsing pode dessincronizar dado" }
+  - { cwe: "CWE-472", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "adulteração de parâmetro leva a authz" }
+  - { cwe: "CWE-488", nexos: [{nexus: CONF}, {nexus: SEC}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "vazamento de dado entre usuários; sinal forte" }
+  - { cwe: "CWE-502", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "desserialização leva a comprometimento" }
+  - { cwe: "CWE-521", nexos: [{nexus: SEC}], confidence: high, justification: "requisito de senha fraco" }
+  - { cwe: "CWE-524", nexos: [{nexus: CONF}, {nexus: STOR}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "cache de dado sensível prolonga disponibilidade" }
+  - { cwe: "CWE-525", nexos: [{nexus: CONF}, {nexus: STOR}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "cache de navegador retém dado pessoal" }
+  - { cwe: "CWE-552", nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "arquivos expostos podem conter dado pessoal" }
+  - { cwe: "CWE-611", nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "XXE pode exfiltrar arquivos/dado pessoal" }
+  - { cwe: "CWE-613", nexos: [{nexus: SEC}], confidence: high, justification: "sessão não expira" }
+  - { cwe: "CWE-614", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: high, justification: "cookie sensível trafega em claro" }
+  - { cwe: "CWE-639", nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "acesso a dado pessoal de outro titular; sinal forte" }
+  - { cwe: "CWE-640", nexos: [{nexus: SEC}], confidence: high, justification: "recuperação de senha fraca" }
+  - { cwe: "CWE-643", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "injeção pode expor dado" }
+  - { cwe: "CWE-668", nexos: [{nexus: CONF}, {nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "exposição de recurso; cond. dado pessoal" }
+  - { cwe: "CWE-732", nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "permissão indevida sobre arquivo com dado" }
+  - { cwe: "CWE-749", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "método perigoso exposto" }
+  - { cwe: "CWE-770", nexos: [{nexus: SEC}, {nexus: INCIDENT, properties: [availability]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "indisponibilidade do tratamento" }
+  - { cwe: "CWE-829", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "script de terceiro pode skimming de dado pessoal" }
+  - { cwe: "CWE-862", nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "autorização ausente expõe dado" }
+  - { cwe: "CWE-863", nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "autorização incorreta expõe dado" }
+  - { cwe: "CWE-915", nexos: [{nexus: SEC}, {nexus: INCIDENT, properties: [integrity]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "alteração não autorizada de campos, incl. pessoais" }
+  - { cwe: "CWE-918", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "SSRF alcança dado interno" }
+  - { cwe: "CWE-922", nexos: [{nexus: SEC}, {nexus: CONF}, {nexus: INCIDENT, properties: [confidentiality]}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "armazenamento inseguro de dado pessoal" }
+  - { cwe: "CWE-942", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "CORS permissivo pode expor dado cross-origin" }
+  - { cwe: "CWE-1004", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "XSS captura cookie, alcança conta/dado" }
+  - { cwe: "CWE-1104", nexos: [{nexus: SEC}], confidence: high, justification: "componente vulnerável leva a comprometimento" }
+  - { cwe: "CWE-1188", nexos: [{nexus: SEC}], confidence: high, justification: "configuração padrão insegura" }
+  - { cwe: "CWE-1321", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "pode escalar a comprometimento" }
+  - { cwe: "CWE-1336", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "SSTI leva a RCE/dado" }
+  - { cwe: "CWE-1385", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "CSWSH alcança dado da sessão" }
+  - { cwe: "CWE-1392", nexos: [{nexus: SEC}], confidence: high, justification: "credencial padrão" }
+
+# Deliberately blank (11) — considered and left with no privacy nexus, honest coverage:
+#   CWE-367            : race condition / TOCTOU, sem nexo técnico limpo de proteção de dados
+#   CWE-436, CWE-441   : guarda-chuva (interpretação/proxy não intencional), sem nexo limpo
+#   CWE-601            : redirecionamento aberto — vetor de phishing, sem nexo de proteção do dado
+#   CWE-610            : referência a esfera errada, guarda-chuva, sem nexo limpo
+#   CWE-693            : falha de mecanismo de proteção, meta/guarda-chuva
+#   CWE-840, CWE-841   : lógica de negócio / workflow, sem nexo técnico limpo de proteção de dados
+#   CWE-1021, CWE-1022 : clickjacking / tabnabbing — redress de UI, sem nexo de proteção do dado
+#   CWE-1236           : CSV/formula injection — alvo é app de planilha a jusante, sem nexo limpo

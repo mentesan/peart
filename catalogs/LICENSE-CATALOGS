@@ -2,10 +2,11 @@ PEART - Licensing and attribution for content under catalogs/
 
 All data and content files under catalogs/ (security testing frameworks,
 techniques, and methodologies) are licensed under the Creative Commons
-Attribution-ShareAlike 4.0 International license (CC-BY-SA-4.0), EXCEPT the CWE
--> NIST SP 800-53 crosswalk (catalogs/crosswalks/), which is CC-BY-4.0 -- see
-below. The full license texts are in licenses/CC-BY-SA-4.0.txt and
-licenses/CC-BY-4.0.txt.
+Attribution-ShareAlike 4.0 International license (CC-BY-SA-4.0), EXCEPT the
+crosswalks under catalogs/crosswalks/ (CWE -> NIST SP 800-53, and CWE ->
+LGPD/GDPR privacy nexus plus its own nexus -> article table), which are all
+CC-BY-4.0 -- see below. The full license texts are in
+licenses/CC-BY-SA-4.0.txt and licenses/CC-BY-4.0.txt.
 
 This licensing of the content is independent from the license of the PEART source
 code, which is AGPL-3.0-only (see LICENSE).
@@ -29,6 +30,17 @@ condition it has no source to owe, while still requiring attribution to PEART:
   rev5 crosswalk (mapping to CWE 4.20): a relation, not a certification. Curated
   and frozen with a certified DPO; see the file's own header for scope, coverage,
   and version provenance.
+
+- catalogs/crosswalks/cwe-lgpd-gdpr-nexus-1.0.yaml - PEART CWE -> LGPD/GDPR
+  privacy-nexus crosswalk (mapping to CWE 4.20): a potential regulatory
+  connection, not a certification and not a finding of infringement. Curated
+  and frozen with a certified DPO; see the file's own header for scope,
+  coverage, and version provenance.
+
+- catalogs/crosswalks/lgpd-gdpr-nexus-articles-1.0.yaml - PEART nexus -> article
+  table for LGPD (Lei 13.709/2018) and GDPR (Regulamento (UE) 2016/679), the
+  crosswalk above's own sibling. Curated and frozen with a certified DPO; see
+  the file's own header for scope and version provenance.
 
 Technique and methodology text may reference OWASP identifiers, test names, and
 mappings (WSTG, ASVS, CWE). Such references and mappings are provided for
