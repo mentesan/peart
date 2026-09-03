@@ -1398,9 +1398,19 @@
   box-shadow: none;
 }
 
+/* Reported directly: a tall, full-page capture in this wide-and-short box, under the base rule's
+   own object-fit: cover, scales to fill and crops top and bottom -- the logo and URL bar gone,
+   only a band from the middle left. contain shows the whole capture instead, letterboxed on
+   whichever axis does not match the box; --color-surface fills the letterbox rather than leaving
+   it transparent (the card sits on --color-surface-raised, one step lighter, so a visible seam
+   would otherwise show where the image ends). The stacked 3rem square and the annotator's own
+   picker thumb (both below/elsewhere) keep the base rule's cover unchanged: neither is tall enough
+   for this to matter, and cropping a square thumbnail to its own aspect ratio is correct there. */
 .peart-evidence-list--row .peart-evidence-thumb {
   width: 100%;
   max-height: 10rem;
+  object-fit: contain;
+  background: var(--color-surface);
 }
 
 /* Stacked layout keeps each item a horizontal row (the base .peart-evidence-item rule): the
