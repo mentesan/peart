@@ -8,6 +8,165 @@ import (
 	"github.com/mentesan/peart/internal/compliance"
 )
 
+// ---------------------------------------------------------------------------------------------
+// Compliance framework selection (task SELECTION-1)
+// ---------------------------------------------------------------------------------------------
+
+func TestGetEnabledComplianceFrameworksDefaultsToNISTOnly(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	got, err := s.GetEnabledComplianceFrameworks(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("GetEnabledComplianceFrameworks: %v", err)
+	}
+	if len(got) != 1 || got[0] != compliance.FrameworkNIST80053 {
+		t.Fatalf("got = %v, want exactly [%s] for an engagement with no opt-in rows", got, compliance.FrameworkNIST80053)
+	}
+}
+
+// TestGetEnabledComplianceFrameworksOrderedAfterOptIn is the mutation-verified proof of this
+// package's own ordering promise: NIST always first (the implicit baseline), the opt-in rows after
+// it in a stable order -- alphabetical here, with GDPR sorting before LGPD -- and no duplicate even
+// when the caller names the same framework twice in one call.
+func TestGetEnabledComplianceFrameworksOrderedAfterOptIn(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	if err := s.SetEngagementComplianceFrameworks(ctx, e.ID,
+		[]string{compliance.FrameworkLGPD, compliance.FrameworkGDPR, compliance.FrameworkLGPD},
+	); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks: %v", err)
+	}
+
+	got, err := s.GetEnabledComplianceFrameworks(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("GetEnabledComplianceFrameworks: %v", err)
+	}
+	want := []string{compliance.FrameworkNIST80053, compliance.FrameworkGDPR, compliance.FrameworkLGPD}
+	if len(got) != len(want) {
+		t.Fatalf("got = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got = %v, want %v", got, want)
+		}
+	}
+}
+
+// TestSetEngagementComplianceFrameworksReplacesNotAccumulates confirms the delete-then-insert shape
+// SetEngagementFrameworks already gives engagement_framework: a second call replaces the opt-in set
+// outright, it does not merge with or add to the first.
+func TestSetEngagementComplianceFrameworksReplacesNotAccumulates(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	if err := s.SetEngagementComplianceFrameworks(ctx, e.ID, []string{compliance.FrameworkLGPD}); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks (first): %v", err)
+	}
+	if err := s.SetEngagementComplianceFrameworks(ctx, e.ID, []string{compliance.FrameworkGDPR}); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks (second): %v", err)
+	}
+
+	got, err := s.GetEnabledComplianceFrameworks(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("GetEnabledComplianceFrameworks: %v", err)
+	}
+	want := []string{compliance.FrameworkNIST80053, compliance.FrameworkGDPR}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("got = %v, want %v (LGPD from the first call must be gone, not merged)", got, want)
+	}
+
+	// Empty is a valid third call: "opt out of everything, only NIST."
+	if err := s.SetEngagementComplianceFrameworks(ctx, e.ID, nil); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks (empty): %v", err)
+	}
+	got, err = s.GetEnabledComplianceFrameworks(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("GetEnabledComplianceFrameworks: %v", err)
+	}
+	if len(got) != 1 || got[0] != compliance.FrameworkNIST80053 {
+		t.Fatalf("got = %v after clearing, want exactly [%s]", got, compliance.FrameworkNIST80053)
+	}
+}
+
+func TestSetEngagementComplianceFrameworksRejectsNIST(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	err := s.SetEngagementComplianceFrameworks(ctx, e.ID, []string{compliance.FrameworkNIST80053})
+	if !errors.Is(err, ErrComplianceFrameworkAlwaysOn) {
+		t.Fatalf("SetEngagementComplianceFrameworks(NIST) = %v, want ErrComplianceFrameworkAlwaysOn", err)
+	}
+
+	// The refusal must not have written anything -- a rejected call leaves the set exactly as it was.
+	got, err := s.GetEnabledComplianceFrameworks(ctx, e.ID)
+	if err != nil {
+		t.Fatalf("GetEnabledComplianceFrameworks: %v", err)
+	}
+	if len(got) != 1 || got[0] != compliance.FrameworkNIST80053 {
+		t.Fatalf("got = %v after a refused call, want unchanged [%s]", got, compliance.FrameworkNIST80053)
+	}
+}
+
+func TestSetEngagementComplianceFrameworksRejectsUnknown(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	err := s.SetEngagementComplianceFrameworks(ctx, e.ID, []string{"ISO-27001"})
+	if !errors.Is(err, ErrUnknownComplianceFramework) {
+		t.Fatalf("SetEngagementComplianceFrameworks(ISO-27001) = %v, want ErrUnknownComplianceFramework", err)
+	}
+}
+
+func TestSetEngagementComplianceFrameworksUnknownEngagement(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	err := s.SetEngagementComplianceFrameworks(ctx, "does-not-exist", []string{compliance.FrameworkLGPD})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("SetEngagementComplianceFrameworks(unknown engagement) = %v, want ErrNotFound", err)
+	}
+}
+
+// TestEngagementComplianceFrameworkCascadeDeletesWithEngagement proves
+// engagement_compliance_framework's own ON DELETE CASCADE: deleting the engagement leaves no
+// orphaned row behind, the same guarantee engagement_framework already has and
+// TestCloneEngagementCopiesShellAndResetsState's own sibling assertion covers for the clone side.
+func TestEngagementComplianceFrameworkCascadeDeletesWithEngagement(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	if err := s.SetEngagementComplianceFrameworks(ctx, e.ID, []string{compliance.FrameworkLGPD}); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks: %v", err)
+	}
+	if err := s.DeleteEngagement(ctx, e.ID); err != nil {
+		t.Fatalf("DeleteEngagement: %v", err)
+	}
+
+	var count int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM engagement_compliance_framework WHERE engagement_id = ?`, e.ID,
+	).Scan(&count); err != nil {
+		t.Fatalf("count remaining rows: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("engagement_compliance_framework has %d row(s) after deleting the engagement, want 0", count)
+	}
+}
+
 func TestUpsertComplianceControlOverrideRoundTrips(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

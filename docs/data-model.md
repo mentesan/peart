@@ -433,6 +433,20 @@ individualmente antes do vencimento natural. Uma linha por token emitido, não u
 resetar segundo fator emite um token novo sem apagar o antigo, que só perde relevância porque a
 conta já não está mais no estado pendente para o qual foi emitido.
 
+**Seleção de frameworks de compliance (`engagement_compliance_framework`, migração 0025).** Guarda
+só as escolhas opt-in por engajamento (hoje, LGPD e/ou GDPR) — NIST 800-53 nunca é uma linha aqui,
+é implícito e sempre faz parte do conjunto habilitado (`store.GetEnabledComplianceFrameworks`).
+Tabela vazia para um engajamento significa "só NIST", o comportamento de todo engajamento que já
+existia antes desta migração, sem backfill nenhum. A alternativa considerada — linha explícita de
+NIST, semeada em `CreateEngagement` e no clone — foi descartada porque obrigaria a distinguir
+"conjunto vazio de propósito" de "nunca configurado" e a tocar dois caminhos sensíveis só para
+manter essa distinção; com NIST implícito o conjunto habilitado é sempre `{NIST} ∪ linhas`, sem
+ambiguidade. NIST desligável (engajamento só-privacidade) é um querer futuro real, não implementado
+agora — quando chegar, reabre este modelo trocando o implícito por um conjunto totalmente explícito.
+`framework` é `TEXT` puro, sem `FK` nem `CHECK` do conjunto, a mesma escolha de
+`compliance_control_override.framework` (migração 0022): o conjunto válido é constante de código
+(`internal/httpapi/compliance.go`'s own `optInComplianceFrameworks`), nunca a forma da tabela.
+
 ---
 
 ## 9. Busca full-text

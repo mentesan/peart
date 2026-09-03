@@ -759,6 +759,9 @@ func (s *Store) CloneEngagement(
 		if err := cloneEngagementFrameworks(ctx, tx, sourceID, clone.ID); err != nil {
 			return err
 		}
+		if err := cloneEngagementComplianceFrameworks(ctx, tx, sourceID, clone.ID); err != nil {
+			return err
+		}
 		assetIDMap, err := cloneEngagementAssets(ctx, tx, s, sourceID, clone.ID, now)
 		if err != nil {
 			return err
@@ -854,6 +857,45 @@ func cloneEngagementFrameworks(ctx context.Context, tx *sql.Tx, sourceID, cloneI
 			cloneID, f.id, f.position,
 		); err != nil {
 			return fmt.Errorf("insert cloned framework: %w", err)
+		}
+	}
+	return nil
+}
+
+// cloneEngagementComplianceFrameworks copies every engagement_compliance_framework row of sourceID
+// to cloneID (task SELECTION-1) -- without this, cloning an engagement with LGPD or GDPR opted in
+// would silently drop that choice, the clone reading back as "only NIST" (the always-implicit
+// baseline, GetEnabledComplianceFrameworks' own doc comment) even though the source had opted into
+// more. No position column here, unlike cloneEngagementFrameworks: engagement_compliance_framework
+// is an unordered set, not an ordered adoption list.
+func cloneEngagementComplianceFrameworks(ctx context.Context, tx *sql.Tx, sourceID, cloneID string) error {
+	var frameworks []string
+	if err := func() (err error) {
+		rows, err := tx.QueryContext(ctx,
+			`SELECT framework FROM engagement_compliance_framework WHERE engagement_id = ? ORDER BY framework`, sourceID,
+		)
+		if err != nil {
+			return fmt.Errorf("list compliance frameworks of engagement %s: %w", sourceID, err)
+		}
+		defer func() { err = errors.Join(err, rows.Close()) }()
+		for rows.Next() {
+			var f string
+			if err := rows.Scan(&f); err != nil {
+				return fmt.Errorf("scan compliance framework of engagement %s: %w", sourceID, err)
+			}
+			frameworks = append(frameworks, f)
+		}
+		return rows.Err()
+	}(); err != nil {
+		return err
+	}
+
+	for _, f := range frameworks {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO engagement_compliance_framework (engagement_id, framework) VALUES (?, ?)`,
+			cloneID, f,
+		); err != nil {
+			return fmt.Errorf("insert cloned compliance framework: %w", err)
 		}
 	}
 	return nil

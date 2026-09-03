@@ -3,12 +3,165 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/report"
 	"github.com/mentesan/peart/internal/store"
 )
+
+// ---------------------------------------------------------------------------------------------
+// GET/PUT engagement compliance-framework selection (task SELECTION-1)
+// ---------------------------------------------------------------------------------------------
+
+func TestGetEngagementComplianceFrameworksDefaultsToNISTOnly(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/compliance-frameworks", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[engagementComplianceFrameworksResponse](t, rec)
+	if len(got.Frameworks) != 1 || got.Frameworks[0] != "NIST-800-53" {
+		t.Fatalf("Frameworks = %v, want exactly [NIST-800-53]", got.Frameworks)
+	}
+}
+
+func TestSetEngagementComplianceFrameworksEchoesEnabledSet(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/compliance-frameworks", &admin,
+		map[string]any{"frameworks": []string{"LGPD"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[engagementComplianceFrameworksResponse](t, rec)
+	if len(got.Frameworks) != 2 || got.Frameworks[0] != "NIST-800-53" || got.Frameworks[1] != "LGPD" {
+		t.Fatalf("Frameworks = %v, want [NIST-800-53 LGPD]", got.Frameworks)
+	}
+
+	// A fresh GET reads back exactly what the PUT just wrote, not a value only the PUT's own
+	// response happens to carry.
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/compliance-frameworks", &admin, nil)
+	got = decodeBody[engagementComplianceFrameworksResponse](t, rec)
+	if len(got.Frameworks) != 2 || got.Frameworks[1] != "LGPD" {
+		t.Fatalf("Frameworks after GET = %v, want [NIST-800-53 LGPD]", got.Frameworks)
+	}
+}
+
+// TestSetEngagementComplianceFrameworksRejectsNIST is the HTTP-level proof of
+// store.ErrComplianceFrameworkAlwaysOn's own reasoning, caught here by
+// setEngagementComplianceFrameworksBody.validate before the request ever reaches the store: NIST is
+// always enabled and this route is not where it gets toggled. Asserts on the FieldError's own
+// message, not just the 422 status: naming NIST is rejected for a different, more specific reason
+// than naming an unrecognized framework, and only checking the status code would not tell the two
+// apart if the specific branch ever silently fell through to the generic one.
+func TestSetEngagementComplianceFrameworksRejectsNIST(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/compliance-frameworks", &admin,
+		map[string]any{"frameworks": []string{"NIST-800-53"}})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	prob := decodeBody[Problem](t, rec)
+	if len(prob.Errors) != 1 || !strings.Contains(prob.Errors[0].Message, "always enabled") {
+		t.Fatalf("Errors = %+v, want a message naming NIST as always enabled", prob.Errors)
+	}
+}
+
+func TestSetEngagementComplianceFrameworksRejectsUnknown(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/compliance-frameworks", &admin,
+		map[string]any{"frameworks": []string{"ISO-27001"}})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEngagementComplianceFrameworksUnknownEngagementNotFound(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/does-not-exist/compliance-frameworks", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("GET status = %d, want 404", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodPut, "/engagements/does-not-exist/compliance-frameworks", &admin,
+		map[string]any{"frameworks": []string{"LGPD"}})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("PUT status = %d, want 404", rec.Code)
+	}
+}
+
+// TestEngagementComplianceFrameworksNonMemberGetsNotFoundNotForbidden matches every other
+// engagement-scoped route's own negation-by-default stance (requireEngagement): a pentester who is
+// not a member of the engagement sees not found, never forbidden -- the two must read identically to
+// someone probing for engagement ids that do not exist at all.
+func TestEngagementComplianceFrameworksNonMemberGetsNotFoundNotForbidden(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	nonMember := pentesterActor(memberOf("some-other-engagement-id"))
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/compliance-frameworks", &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET status = %d, want 404", rec.Code)
+	}
+	rec = doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/compliance-frameworks", &nonMember,
+		map[string]any{"frameworks": []string{"LGPD"}})
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("PUT status = %d, want 404", rec.Code)
+	}
+}
+
+// TestEngagementComplianceFrameworksMemberPentesterAllowed is the positive half of the
+// Authenticated() stance the ticket explicitly asks for: unlike PUT /engagements/{id}/frameworks
+// (AdminOnly, an installation-wide catalogue assignment), this route is available to any actor who
+// is a member of the engagement, admin or pentester alike.
+func TestEngagementComplianceFrameworksMemberPentesterAllowed(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	member := pentesterActor(memberOf(e.ID))
+
+	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/compliance-frameworks", &member,
+		map[string]any{"frameworks": []string{"GDPR"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/compliance-frameworks", &member, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestEngagementComplianceFrameworksRequiresAuthentication(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+
+	rec := doRequest(t, mux, http.MethodGet, "/engagements/"+e.ID+"/compliance-frameworks", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
 
 // ---------------------------------------------------------------------------------------------
 // GET/PUT/DELETE compliance controls and overrides

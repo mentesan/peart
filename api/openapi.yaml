@@ -1364,6 +1364,46 @@ paths:
                 type: array
                 items: { $ref: "#/components/schemas/Framework" }
 
+  /engagements/{engagementId}/compliance-frameworks:
+    parameters:
+      - $ref: "#/components/parameters/EngagementId"
+    get:
+      tags: [engagements]
+      summary: Get the engagement's own enabled compliance-framework set
+      description: |
+        Task SELECTION-1's own foundation route. NIST-800-53 is always part of the set -- it is the
+        installation's own always-on baseline, never a per-engagement opt-in row -- followed by
+        whichever opt-in frameworks (LGPD, GDPR) the engagement has enabled. Foundation only: nothing
+        in the report or the interface reads this yet, so enabling LGPD or GDPR here has no visible
+        effect until a later task wires it in.
+      responses:
+        "200":
+          description: The engagement's own enabled compliance frameworks, NIST included
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EngagementComplianceFrameworks" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [engagements]
+      summary: Replace the engagement's own opt-in compliance-framework set
+      description: |
+        Replaces, not merges: frameworks names the complete desired opt-in set (LGPD and/or GDPR),
+        and an empty array is valid, meaning "opt out of everything, only NIST." NIST-800-53 itself
+        is not a valid value here -- it is always enabled and cannot be toggled through this route.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EngagementComplianceFrameworksInput" }
+      responses:
+        "200":
+          description: The engagement's own enabled compliance frameworks, after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EngagementComplianceFrameworks" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+
   /engagements/{engagementId}/members:
     parameters:
       - $ref: "#/components/parameters/EngagementId"
@@ -4537,6 +4577,29 @@ components:
         controls:
           type: array
           items: { $ref: "#/components/schemas/ComposedControl" }
+
+    EngagementComplianceFrameworks:
+      type: object
+      description: |
+        An engagement's own full enabled compliance-framework set (task SELECTION-1). NIST-800-53 is
+        always present, first: it is the installation's own always-on baseline, never a
+        per-engagement opt-in row. The rest are whichever opt-in frameworks the engagement enabled.
+      properties:
+        frameworks:
+          type: array
+          items: { type: string, enum: [NIST-800-53, LGPD, GDPR] }
+
+    EngagementComplianceFrameworksInput:
+      type: object
+      required: [frameworks]
+      description: |
+        The complete desired opt-in set, replacing whatever the engagement had before -- an empty
+        array means "only NIST." NIST-800-53 is not a valid value here: it is always enabled and this
+        route does not toggle it.
+      properties:
+        frameworks:
+          type: array
+          items: { type: string, enum: [LGPD, GDPR] }
 
     Retest:
       type: object

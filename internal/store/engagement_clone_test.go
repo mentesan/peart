@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/mentesan/peart/internal/compliance"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -67,6 +68,9 @@ func TestCloneEngagementCopiesShellAndResetsState(t *testing.T) {
 	insertRawFramework(t, s, frameworkID)
 	if _, err := s.SetEngagementFrameworks(ctx, source.ID, []string{frameworkID}); err != nil {
 		t.Fatalf("SetEngagementFrameworks: %v", err)
+	}
+	if err := s.SetEngagementComplianceFrameworks(ctx, source.ID, []string{compliance.FrameworkLGPD}); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks: %v", err)
 	}
 
 	assetA, err := s.CreateAsset(ctx, source.ID, AssetInput{
@@ -173,6 +177,18 @@ func TestCloneEngagementCopiesShellAndResetsState(t *testing.T) {
 	}
 	if len(cloneFrameworks) != 1 || cloneFrameworks[0].ID != frameworkID {
 		t.Fatalf("cloned frameworks = %+v, want [%s]", cloneFrameworks, frameworkID)
+	}
+
+	// --- compliance framework selection (task SELECTION-1) ---
+	cloneComplianceFrameworks, err := s.GetEnabledComplianceFrameworks(ctx, clone.ID)
+	if err != nil {
+		t.Fatalf("GetEnabledComplianceFrameworks: %v", err)
+	}
+	wantCompliance := []string{compliance.FrameworkNIST80053, compliance.FrameworkLGPD}
+	if len(cloneComplianceFrameworks) != len(wantCompliance) ||
+		cloneComplianceFrameworks[0] != wantCompliance[0] || cloneComplianceFrameworks[1] != wantCompliance[1] {
+		t.Fatalf("cloned compliance frameworks = %v, want %v (LGPD opt-in must survive the clone)",
+			cloneComplianceFrameworks, wantCompliance)
 	}
 
 	// --- assets: same content, new ids ---

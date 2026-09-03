@@ -15,7 +15,21 @@ import (
 // other engagement-scoped finding route already relies on (RegisterFindingRoutes' own doc comment),
 // and the review route reuses requireReportScope (reports.go) for the identical reasoning applied to
 // a report instead of a finding.
+//
+// GET/PUT /engagements/{engagementId}/compliance-frameworks (task SELECTION-1) are the same
+// Authenticated() stance as every other engagement-scoped route that is not itself a management
+// action restricted to admins (requireEngagement below draws the actual line: a pentester sees and
+// sets this only for an engagement they are a member of). This is deliberately foundation only --
+// nothing here reads engagement_compliance_framework except this file's own handlers, and neither
+// derives from nor feeds internal/report: an engagement with LGPD enabled renders a report identical
+// to one without, until a future task wires DerivePrivacyNexuses into the report path.
 func RegisterComplianceRoutes(r *Router, st *store.Store) {
+	r.HandleFunc(
+		"GET /engagements/{engagementId}/compliance-frameworks",
+		Authenticated(), getEngagementComplianceFrameworksHandler(st))
+	r.HandleFunc(
+		"PUT /engagements/{engagementId}/compliance-frameworks",
+		Authenticated(), setEngagementComplianceFrameworksHandler(st))
 	r.HandleFunc(
 		"GET /findings/{findingId}/compliance-controls", Authenticated(), getFindingComplianceControlsHandler(st))
 	r.HandleFunc(
@@ -24,6 +38,122 @@ func RegisterComplianceRoutes(r *Router, st *store.Store) {
 		"DELETE /findings/{findingId}/compliance-overrides/{overrideId}",
 		Authenticated(), removeComplianceOverrideHandler(st))
 	r.HandleFunc("GET /reports/{reportId}/compliance-review", Authenticated(), complianceReviewHandler(st))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Engagement compliance-framework selection (task SELECTION-1)
+// ---------------------------------------------------------------------------------------------
+
+// optInComplianceFrameworks is the closed set PUT /engagements/{id}/compliance-frameworks accepts in
+// its own request body, api/openapi.yaml's EngagementComplianceFrameworksInput.frameworks enum: only
+// compliance.FrameworkLGPD and compliance.FrameworkGDPR. compliance.FrameworkNIST80053 is
+// deliberately absent -- NIST is the installation's own always-on baseline, never a per-engagement
+// toggle, store.GetEnabledComplianceFrameworks' own doc comment explains why -- so naming it here
+// fails validation with its own distinct message, not the generic "not a recognized value" every
+// other unknown value gets. Mirrors validComplianceFrameworks (above, PUT
+// /findings/{id}/compliance-overrides' own accepted set) in shape, kept separate on purpose: the two
+// routes validate different things (a NIST control override vs. an engagement's own privacy-law
+// opt-in) and would only ever coincidentally share a set today.
+var optInComplianceFrameworks = map[string]bool{
+	compliance.FrameworkLGPD: true,
+	compliance.FrameworkGDPR: true,
+}
+
+// engagementComplianceFrameworksResponse is api/openapi.yaml's EngagementComplianceFrameworks
+// schema: the engagement's own full enabled set, NIST included, exactly what
+// store.GetEnabledComplianceFrameworks itself returns.
+type engagementComplianceFrameworksResponse struct {
+	Frameworks []string `json:"frameworks"`
+}
+
+func getEngagementComplianceFrameworksHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		frameworks, err := st.GetEnabledComplianceFrameworks(r.Context(), engagementID)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, engagementComplianceFrameworksResponse{Frameworks: frameworks})
+	}
+}
+
+// setEngagementComplianceFrameworksBody is api/openapi.yaml's
+// EngagementComplianceFrameworksInput, decoded for PUT /engagements/{id}/compliance-frameworks:
+// Frameworks is the desired opt-in set, LGPD/GDPR only -- never NIST, never the full enabled set
+// GET's own response carries, since NIST is not this route's to toggle.
+type setEngagementComplianceFrameworksBody struct {
+	Frameworks []string `json:"frameworks"`
+}
+
+// validate applies the same "reject in validation, not as an opaque store error or a 500 constraint
+// violation" treatment complianceOverrideBody.validate already gives PUT
+// /findings/{id}/compliance-overrides: compliance.FrameworkNIST80053 gets its own message (it is a
+// recognized value, just not a togglable one here), anything else outside optInComplianceFrameworks
+// gets the generic one.
+func (b setEngagementComplianceFrameworksBody) validate() []FieldError {
+	for _, f := range b.Frameworks {
+		if f == compliance.FrameworkNIST80053 {
+			return []FieldError{{
+				Field: "frameworks", Code: "invalid",
+				Message: "NIST-800-53 is always enabled and cannot be toggled",
+			}}
+		}
+		if !optInComplianceFrameworks[f] {
+			return []FieldError{{
+				Field: "frameworks", Code: "invalid",
+				Message: "frameworks may only name LGPD or GDPR",
+			}}
+		}
+	}
+	return nil
+}
+
+func setEngagementComplianceFrameworksHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		engagementID := r.PathValue("engagementId")
+		if _, err := requireEngagement(r.Context(), st, actor, engagementID); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body setEngagementComplianceFrameworksBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		if errs := body.validate(); len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		if err := st.SetEngagementComplianceFrameworks(r.Context(), engagementID, body.Frameworks); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		frameworks, err := st.GetEnabledComplianceFrameworks(r.Context(), engagementID)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, engagementComplianceFrameworksResponse{Frameworks: frameworks})
+	}
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1680,6 +1680,26 @@ export function replaceEngagementFrameworks(engagementId, frameworkIds) {
   return request("PUT", `/engagements/${seg(engagementId)}/frameworks`, { body: { framework_ids: frameworkIds } });
 }
 
+/**
+ * The engagement's own full enabled compliance-framework set, NIST-800-53 always included -- it is
+ * the installation's own always-on baseline, never a per-engagement opt-in row (task SELECTION-1's
+ * own store.GetEnabledComplianceFrameworks). This is foundation only: no screen calls this yet.
+ * @param {string} engagementId @returns {Promise<{frameworks: string[]}>}
+ */
+export function getEngagementComplianceFrameworks(engagementId) {
+  return request("GET", `/engagements/${seg(engagementId)}/compliance-frameworks`);
+}
+
+/**
+ * Replaces the engagement's own opt-in compliance-framework set (LGPD/GDPR only -- NIST is not a
+ * toggle here) and returns the resulting full enabled set, NIST included. An empty array is valid
+ * and means "only NIST." This is foundation only: no screen calls this yet.
+ * @param {string} engagementId @param {string[]} frameworks @returns {Promise<{frameworks: string[]}>}
+ */
+export function setEngagementComplianceFrameworks(engagementId, frameworks) {
+  return request("PUT", `/engagements/${seg(engagementId)}/compliance-frameworks`, { body: { frameworks } });
+}
+
 /** @param {string} engagementId @returns {Promise<EngagementMember[]>} */
 export function listEngagementMembers(engagementId) {
   return request("GET", `/engagements/${seg(engagementId)}/members`);

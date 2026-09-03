@@ -10,6 +10,143 @@ import (
 	"github.com/mentesan/peart/internal/compliance"
 )
 
+// optInComplianceFrameworks is the closed set of framework identifiers
+// SetEngagementComplianceFrameworks accepts as a per-engagement opt-in row: compliance.FrameworkLGPD
+// and compliance.FrameworkGDPR today. compliance.FrameworkNIST80053 is deliberately absent -- it is
+// never a row in engagement_compliance_framework, see GetEnabledComplianceFrameworks' own doc
+// comment -- so naming it here is rejected with ErrComplianceFrameworkAlwaysOn, not silently treated
+// as unknown. Mirrors internal/httpapi/compliance.go's own optInComplianceFrameworks var, kept
+// separate on purpose: this is the store's own independent validation, not a shared reference to the
+// HTTP layer's copy, the same defense-in-depth SetEngagementFrameworks already gives
+// ErrUnknownFramework against a caller that skipped the HTTP layer entirely.
+var optInComplianceFrameworks = map[string]bool{
+	compliance.FrameworkLGPD: true,
+	compliance.FrameworkGDPR: true,
+}
+
+// ErrComplianceFrameworkAlwaysOn means SetEngagementComplianceFrameworks was asked to toggle
+// compliance.FrameworkNIST80053. NIST is implicit and always part of the enabled set (see
+// GetEnabledComplianceFrameworks), never a per-engagement opt-in row, so naming it here is a
+// validation error, not a silently accepted no-op or a duplicate row.
+var ErrComplianceFrameworkAlwaysOn = errors.New("store: NIST-800-53 is always enabled and cannot be toggled")
+
+// ErrUnknownComplianceFramework means SetEngagementComplianceFrameworks was asked to enable a
+// framework outside optInComplianceFrameworks. A future framework (a third privacy law, ISO 27001)
+// is added by extending that set, never by relaxing this check.
+var ErrUnknownComplianceFramework = errors.New("store: not a known opt-in compliance framework")
+
+// GetEnabledComplianceFrameworks returns the full set of compliance frameworks engagementID has
+// enabled: compliance.FrameworkNIST80053 always first, since NIST is the installation's own
+// always-on baseline and never a row in engagement_compliance_framework (docs/data-model.md section
+// 8's own note on this table explains why: an explicit NIST row would have to be seeded in both
+// CreateEngagement and the engagement clone, and would force a distinction between "no opt-in
+// frameworks" and "never configured" that the implicit model never needs to draw), followed by
+// engagementID's own opt-in rows in a stable, deterministic order (alphabetical, via ORDER BY) with
+// no duplicate. An engagement with no rows returns exactly {NIST-800-53} -- "só NIST," the same
+// behaviour every engagement created before this table existed already has, unconditionally.
+//
+// The caller is expected to have already confirmed engagementID exists and is visible to the actor
+// (requireEngagement, the same precondition ListEngagementFrameworks relies its own caller for):
+// this is a plain read with no existence check of its own, and would otherwise return {NIST-800-53}
+// for a made-up id, indistinguishable from a real engagement with no opt-in rows.
+//
+// Extension point for a future NIST-disable feature (a privacy-only engagement, a real want not yet
+// asked for): that would replace this implicit-always-NIST model with an explicit set, most likely
+// by writing compliance.FrameworkNIST80053 itself as an ordinary opt-in row and dropping the
+// unconditional prefix below -- not by adding a second flag alongside the existing one.
+func (s *Store) GetEnabledComplianceFrameworks(ctx context.Context, engagementID string) (out []string, err error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT framework FROM engagement_compliance_framework WHERE engagement_id = ? ORDER BY framework`,
+		engagementID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: enabled compliance frameworks of engagement %s: %w", engagementID, err)
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+
+	out = []string{compliance.FrameworkNIST80053}
+	for rows.Next() {
+		var f string
+		if err := rows.Scan(&f); err != nil {
+			return nil, fmt.Errorf("store: enabled compliance frameworks of engagement %s: %w", engagementID, err)
+		}
+		// Defensive: SetEngagementComplianceFrameworks never writes NIST as a row, so this never
+		// fires against data this package itself wrote, only against a hypothetical row written some
+		// other way -- skipping it here is what keeps the promise of no duplicate in that case too.
+		if f == compliance.FrameworkNIST80053 {
+			continue
+		}
+		out = append(out, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: enabled compliance frameworks of engagement %s: %w", engagementID, err)
+	}
+	return out, nil
+}
+
+// SetEngagementComplianceFrameworks replaces engagementID's own opt-in compliance-framework rows
+// with exactly frameworks, deduplicated, inside one transaction (delete-then-insert, the same shape
+// SetEngagementFrameworks already gives engagement_framework). An empty frameworks is valid and
+// means "opt out of everything, only NIST" -- clearing the table, not an error.
+//
+// Returns ErrNotFound if engagementID does not name an existing Engagement, ErrComplianceFrameworkAlwaysOn
+// if frameworks names compliance.FrameworkNIST80053 (never a toggle), or ErrUnknownComplianceFramework
+// naming the first offending value if frameworks names anything outside optInComplianceFrameworks.
+// Callers read the resulting enabled set back with GetEnabledComplianceFrameworks rather than this
+// function returning it directly, since GetEnabledComplianceFrameworks alone knows how to prepend
+// the implicit NIST baseline.
+func (s *Store) SetEngagementComplianceFrameworks(ctx context.Context, engagementID string, frameworks []string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var exists int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT count(*) FROM engagement WHERE id = ?`, engagementID,
+		).Scan(&exists); err != nil {
+			return fmt.Errorf("check engagement %s exists: %w", engagementID, err)
+		}
+		if exists == 0 {
+			return ErrNotFound
+		}
+
+		deduped := make([]string, 0, len(frameworks))
+		seen := make(map[string]bool, len(frameworks))
+		for _, f := range frameworks {
+			if seen[f] {
+				continue
+			}
+			seen[f] = true
+			deduped = append(deduped, f)
+		}
+
+		for _, f := range deduped {
+			if f == compliance.FrameworkNIST80053 {
+				return fmt.Errorf("%w: %s", ErrComplianceFrameworkAlwaysOn, f)
+			}
+			if !optInComplianceFrameworks[f] {
+				return fmt.Errorf("%w: %s", ErrUnknownComplianceFramework, f)
+			}
+		}
+
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM engagement_compliance_framework WHERE engagement_id = ?`, engagementID,
+		); err != nil {
+			return fmt.Errorf("clear compliance frameworks of engagement %s: %w", engagementID, err)
+		}
+		for _, f := range deduped {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO engagement_compliance_framework (engagement_id, framework) VALUES (?, ?)`,
+				engagementID, f,
+			); err != nil {
+				return fmt.Errorf("insert compliance framework %s of engagement %s: %w", f, engagementID, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("store: set compliance frameworks of engagement %s: %w", engagementID, err)
+	}
+	return nil
+}
+
 // ComplianceControlOverride is one specialist's own curated correction to a finding's derived
 // compliance controls (task COMPLIANCE-OVERRIDE-CHECKPOINT), mirroring
 // migrations/0022_compliance_control_override.sql column for column. Relation and Confidence are
