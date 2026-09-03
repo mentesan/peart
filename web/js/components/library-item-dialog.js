@@ -2,13 +2,13 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { fieldLabels, classLabels, severityLabels } from "../labels.js";
+import { renderLibraryItemFields } from "./library-item-fields.js";
 
 /**
  * PeartLibraryItemDialog is a native <dialog> a caller opens with `open(prefill)`, pre-filled from
- * whatever finding fields are in scope at the time -- library-list.js's own inline "Novo item de
- * biblioteca" form always starts blank, but this is for the opposite direction: "this finding would
- * make a good reusable template," decided while looking at a real one. Reported directly ("criar um
+ * whatever finding fields are in scope at the time -- library-list.js's own create drawer always
+ * starts blank, but this is for the opposite direction: "this finding would make a good reusable
+ * template," decided while looking at a real one. Reported directly ("criar um
  * item de biblioteca à partir de um achado em qualquer estado, inclusive que esteja sendo editado"),
  * so this mounts identically in finding-create.js's own pre-submit form, finding-editor.js's editing
  * form, and finding-editor.js's read-only view -- the three places a finding's own fields live in
@@ -29,6 +29,11 @@ import { fieldLabels, classLabels, severityLabels } from "../labels.js";
  * Evidence is deliberately not part of this dialog: library items have no capacity to store an
  * image at all today (evidence is always encrypted per-engagement, and a library item is global,
  * with no engagement of its own) -- a real capability, not a UI gap, and out of scope here.
+ *
+ * Task REDESIGN-LIBRARY converges this dialog's own ten fields with library-list.js's own
+ * create/edit drawer onto library-item-fields.js's shared renderLibraryItemFields, rather than the
+ * two forms drifting a third time. Every field id here (library-dialog-*) is unchanged by that
+ * extraction -- internal/webtest's own selectors depend on them.
  *
  * @element peart-library-item-dialog
  * @fires peart-library-item-created
@@ -140,9 +145,6 @@ export class PeartLibraryItemDialog extends BaseElement {
   }
 
   render() {
-    const fields = fieldLabels();
-    const classes = classLabels();
-    const severities = severityLabels();
     return html`
       <dialog class="peart-library-item-dialog">
         <h3>${this.t("library.addFromFindingHeading")}</h3>
@@ -156,92 +158,27 @@ export class PeartLibraryItemDialog extends BaseElement {
           : html`
               <form class="peart-finding-form peart-form-2col" @submit=${this._submit}>
                 ${this.formError(this._error, "peart-field--wide")}
-                <div class="peart-field">
-                  <label for="library-dialog-title">${fields.title}</label>
-                  <input
-                    id="library-dialog-title" type="text" required
-                    .value=${this._title}
-                    @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
-                  >
-                </div>
-                <div class="peart-field">
-                  <label for="library-dialog-class">${this.t("field.class")}</label>
-                  <select
-                    id="library-dialog-class"
-                    @change=${(/** @type {Event} */ e) => { this._class = /** @type {HTMLSelectElement} */ (e.target).value; }}
-                  >
-                    ${Object.entries(classes).map(([value, label]) => html`
-                      <option value=${value} ?selected=${value === this._class}>${label}</option>
-                    `)}
-                  </select>
-                </div>
-                <div class="peart-field">
-                  <label for="library-dialog-severity">${this.t("field.severity")}</label>
-                  <select
-                    id="library-dialog-severity"
-                    @change=${(/** @type {Event} */ e) => { this._severity = /** @type {HTMLSelectElement} */ (e.target).value; }}
-                  >
-                    ${Object.entries(severities).map(([value, label]) => html`
-                      <option value=${value} ?selected=${value === this._severity}>${label}</option>
-                    `)}
-                  </select>
-                </div>
-                <div class="peart-field">
-                  <label for="library-dialog-tags">${this.t("library.tagsLabel")}</label>
-                  <input
-                    id="library-dialog-tags" type="text"
-                    .value=${this._tags}
-                    @input=${(/** @type {InputEvent} */ e) => { this._tags = /** @type {HTMLInputElement} */ (e.target).value; }}
-                  >
-                </div>
-                <div class="peart-field">
-                  <label for="library-dialog-executive-summary">${fields.executive_summary}</label>
-                  <textarea
-                    id="library-dialog-executive-summary"
-                    .value=${this._executiveSummary}
-                    @input=${(/** @type {InputEvent} */ e) => { this._executiveSummary = /** @type {HTMLTextAreaElement} */ (e.target).value; }}
-                  ></textarea>
-                </div>
-                <div class="peart-field">
-                  <label for="library-dialog-technical-description">${fields.technical_description}</label>
-                  <textarea
-                    id="library-dialog-technical-description"
-                    .value=${this._technicalDescription}
-                    @input=${(/** @type {InputEvent} */ e) => { this._technicalDescription = /** @type {HTMLTextAreaElement} */ (e.target).value; }}
-                  ></textarea>
-                </div>
-                <div class="peart-field">
-                  <label for="library-dialog-recommendation">${fields.recommendation}</label>
-                  <textarea
-                    id="library-dialog-recommendation"
-                    .value=${this._recommendation}
-                    @input=${(/** @type {InputEvent} */ e) => { this._recommendation = /** @type {HTMLTextAreaElement} */ (e.target).value; }}
-                  ></textarea>
-                </div>
-                <div class="peart-field">
-                  <label for="library-dialog-references-note">${fields.references_note}</label>
-                  <textarea
-                    id="library-dialog-references-note"
-                    .value=${this._referencesNote}
-                    @input=${(/** @type {InputEvent} */ e) => { this._referencesNote = /** @type {HTMLTextAreaElement} */ (e.target).value; }}
-                  ></textarea>
-                </div>
-                <div class="peart-field">
-                  <label for="library-dialog-defense-note">${fields.defense_note}</label>
-                  <textarea
-                    id="library-dialog-defense-note"
-                    .value=${this._defenseNote}
-                    @input=${(/** @type {InputEvent} */ e) => { this._defenseNote = /** @type {HTMLTextAreaElement} */ (e.target).value; }}
-                  ></textarea>
-                </div>
-                <div class="peart-field">
-                  <label for="library-dialog-exploitation-steps">${fields.exploitation_steps}</label>
-                  <textarea
-                    id="library-dialog-exploitation-steps"
-                    .value=${this._exploitationSteps}
-                    @input=${(/** @type {InputEvent} */ e) => { this._exploitationSteps = /** @type {HTMLTextAreaElement} */ (e.target).value; }}
-                  ></textarea>
-                </div>
+                ${renderLibraryItemFields(
+                  {
+                    title: this._title, klass: this._class, severity: this._severity, tags: this._tags,
+                    executiveSummary: this._executiveSummary, technicalDescription: this._technicalDescription,
+                    recommendation: this._recommendation, referencesNote: this._referencesNote,
+                    defenseNote: this._defenseNote, exploitationSteps: this._exploitationSteps,
+                  },
+                  {
+                    idPrefix: "library-dialog",
+                    onTitle: (v) => { this._title = v; },
+                    onClass: (v) => { this._class = /** @type {import("../api.js").FindingClass} */ (v); },
+                    onSeverity: (v) => { this._severity = /** @type {import("../api.js").Severity} */ (v); },
+                    onTags: (v) => { this._tags = v; },
+                    onExecutiveSummary: (v) => { this._executiveSummary = v; },
+                    onTechnicalDescription: (v) => { this._technicalDescription = v; },
+                    onRecommendation: (v) => { this._recommendation = v; },
+                    onReferencesNote: (v) => { this._referencesNote = v; },
+                    onDefenseNote: (v) => { this._defenseNote = v; },
+                    onExploitationSteps: (v) => { this._exploitationSteps = v; },
+                  },
+                )}
                 <div class="peart-field--wide peart-library-item-dialog-actions">
                   <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
                     ${this._saving ? this.t("common.saving") : this.t("library.createButton")}

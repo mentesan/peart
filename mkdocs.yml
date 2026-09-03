@@ -1,0 +1,193 @@
+# PEART handbook — public documentation site.
+# English is the default (served at root); Brazilian Portuguese is the alternate (served under /pt/).
+# Source lives in handbook/ so the repo's engineering docs in docs/ (ADRs, security.md, PRD) stay
+# separate. The handbook's Security & Compliance section distils and cites docs/security.md and the
+# ADRs; it does not restate them, so the normative source stays in engineering.
+
+site_name: PEART
+site_description: Pentest execution and reporting, self-hosted and offline.
+# site_url: https://peart.minima.net.br   # set when the domain is decided
+repo_url: https://github.com/mentesan/peart
+docs_dir: handbook
+copyright: "PEART — AGPL-3.0. Catalog content under its own licenses (see Licensing)."
+
+theme:
+  name: material
+  language: en
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: { icon: material/weather-sunny, name: Light mode }
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+
+extra_css:
+  - assets/brand.css
+
+plugins:
+  - search
+  # Brazilian Portuguese as an alternate language. Each page has a base file (English, the default)
+  # and an optional .pt.md translation; a missing translation falls back to English.
+  - i18n:
+      docs_structure: suffix
+      languages:
+        - locale: en
+          default: true
+          name: English
+        - locale: pt
+          name: Português (Brasil)
+          # Section labels and every explicit leaf title in the nav. Each leaf maps to the exact H1
+          # of its .pt.md so the sidebar label and the page title match. i18n does a string
+          # replacement per entry; keys must match the English nav text exactly.
+          nav_translations:
+            Home: Início
+            Overview: Visão geral
+            Philosophy: Filosofia
+            Architecture at a glance: Arquitetura de relance
+            Installation: Instalação
+            Prerequisites and platforms: Pré-requisitos e plataformas
+            Direct install (binary, go install, from source): Instalação direta
+            First run and configuration: Primeira execução e configuração
+            Running as a service (systemd): Rodar como serviço (systemd)
+            TLS and reverse proxy: TLS e proxy reverso
+            Data directory and backups: Diretório de dados e backups
+            Upgrading: Atualização
+            Container install: Instalação por container
+            Verifying the install: Verificar a instalação
+            Getting started: Primeiros passos
+            Client, engagement, asset: Cliente, engajamento, ativo
+            Running a methodology in the cockpit: Executar uma metodologia no cockpit
+            Recording a finding with evidence: Registrar um achado com evidência
+            Generating and releasing a report: Gerar e liberar um relatório
+            Concepts: Conceitos
+            Clients, engagements, assets: Clientes, engajamentos, ativos
+            Methodologies and techniques: Metodologias e técnicas
+            Findings, severity, disposition, retest: Achados, severidade, disposição, reteste
+            Panel and cockpit: Painel e cockpit
+            Reports, freeze, release: Relatórios, congelamento, liberação
+            User guide: Guia de uso
+            Methodologies and catalogs: Metodologias e catálogos
+            Linking techniques and editing findings: Vincular técnicas e editar achados
+            Evidence and the annotator: Evidências e o anotador
+            Clone and retest: Clonar e retestar
+            Releasing a report and its language: Liberar um relatório e seu idioma
+            Users, roles, permissions: Usuários, papéis, permissões
+            Reference: Referência
+            peart CLI: CLI do peart
+            peart-portal CLI: CLI do peart-portal
+            Configuration and environment: Configuração e ambiente
+            Catalog YAML format: Formato YAML do catálogo
+            Data model and migrations: Modelo de dados e migrações
+            Locales and report i18n: Locales e i18n de relatório
+            Security and compliance: Segurança e conformidade
+            Security posture and principles: Postura e princípios de segurança
+            Application security architecture: Arquitetura de segurança da aplicação
+            Encryption and cryptographic erasure: Cifragem e destruição criptográfica
+            Authentication and 2FA: Autenticação e 2FA
+            Development-lifecycle security: Segurança do ciclo de desenvolvimento
+            Data and privacy (for DPOs): Dados e privacidade (para DPOs)
+            Compliance mapping (NIST, ISO, LGPD, CIS): Mapeamento de conformidade
+            Catalog provenance and licenses: Proveniência e licenças dos catálogos
+            Audit trail: Trilha de auditoria
+            Reporting a vulnerability: Reportar uma vulnerabilidade
+            Operations: Operação
+            Host hardening: Endurecimento do host
+            Backup and restore: Backup e restore
+            Logs and observability: Logs e observabilidade
+            Contributing: Contribuição
+            Development setup and make check: Setup de desenvolvimento e make check
+            Proposing a technique or methodology: Propor uma técnica ou metodologia
+            Conventions and tests: Convenções e testes
+            Licensing: Licenciamento
+            Releases: Releases
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc: { permalink: true }
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.details
+
+nav:
+  - Home: index.md
+  - Overview:
+      - overview/index.md
+      - Philosophy: overview/philosophy.md
+      - Architecture at a glance: overview/architecture.md
+  - Installation:
+      - installation/index.md
+      - Prerequisites and platforms: installation/prerequisites.md
+      - Direct install (binary, go install, from source): installation/direct.md
+      - First run and configuration: installation/configuration.md
+      - Running as a service (systemd): installation/service.md
+      - TLS and reverse proxy: installation/tls.md
+      - Data directory and backups: installation/data-and-backups.md
+      - Upgrading: installation/upgrading.md
+      - Container install: installation/container.md
+      - Verifying the install: installation/verifying.md
+  - Getting started:
+      - getting-started/index.md
+      - Client, engagement, asset: getting-started/first-engagement.md
+      - Running a methodology in the cockpit: getting-started/cockpit.md
+      - Recording a finding with evidence: getting-started/first-finding.md
+      - Generating and releasing a report: getting-started/first-report.md
+  - Concepts:
+      - concepts/index.md
+      - Clients, engagements, assets: concepts/engagements.md
+      - Methodologies and techniques: concepts/methodologies.md
+      - Findings, severity, disposition, retest: concepts/findings.md
+      - Panel and cockpit: concepts/panel-and-cockpit.md
+      - Reports, freeze, release: concepts/reports.md
+  - User guide:
+      - guide/index.md
+      - Methodologies and catalogs: guide/methodologies.md
+      - Linking techniques and editing findings: guide/findings.md
+      - Evidence and the annotator: guide/evidence.md
+      - Clone and retest: guide/clone-retest.md
+      - Releasing a report and its language: guide/reports.md
+      - Users, roles, permissions: guide/users.md
+  - Reference:
+      - reference/index.md
+      - peart CLI: reference/cli-peart.md
+      - peart-portal CLI: reference/cli-portal.md
+      - Configuration and environment: reference/configuration.md
+      - Catalog YAML format: reference/catalog-format.md
+      - Data model and migrations: reference/data-model.md
+      - Locales and report i18n: reference/i18n.md
+  - Security and compliance:
+      - security/index.md
+      - Security posture and principles: security/posture.md
+      - Application security architecture: security/architecture.md
+      - Encryption and cryptographic erasure: security/encryption.md
+      - Authentication and 2FA: security/authentication.md
+      - Development-lifecycle security: security/sdlc.md
+      - Data and privacy (for DPOs): security/privacy.md
+      - Compliance mapping (NIST, ISO, LGPD, CIS): security/compliance-mapping.md
+      - Catalog provenance and licenses: security/provenance.md
+      - Audit trail: security/audit-trail.md
+      - Reporting a vulnerability: security/disclosure.md
+  - Operations:
+      - operations/index.md
+      - Host hardening: operations/hardening.md
+      - Backup and restore: operations/backup-restore.md
+      - Logs and observability: operations/observability.md
+  - Contributing:
+      - contributing/index.md
+      - Development setup and make check: contributing/dev-setup.md
+      - Proposing a technique or methodology: contributing/catalogs.md
+      - Conventions and tests: contributing/conventions.md
+  - Licensing:
+      - licensing/index.md
+  - Releases:
+      - releases/index.md
+      - Changelog: releases/changelog.md

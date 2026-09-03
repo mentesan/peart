@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
 )
 
@@ -24,6 +25,12 @@ func tableContainsTextExpr(want string) string {
 // purpose ("task 11.4's own library screen is what populates the list this renders, empty for
 // now"): the item created here is what PeartFindingCreate's own library picker should offer once
 // it loads.
+//
+// Task REDESIGN-LIBRARY brings the create/edit half of this test to the house drawer pattern
+// (user-list.js's REDESIGN-USERS, client-list.js's CLIENTS-REDESIGN): the always-open inline form
+// and the in-place edit row are both gone, replaced by a toolbar button opening a `.peart-drawer`
+// for create, and a per-row "Edit" button opening the SAME drawer pre-filled -- `_editingId` decides
+// which. The list itself is now a `.peart-table--card`, asserted below.
 func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)
@@ -51,37 +58,47 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	}
 
 	const originalTitle = "Reflected XSS in search box"
+	var drawerOpenBeforeClick, drawerOpenAfterClick bool
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
 		chromedp.Click(`a[href="/library.html"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector("peart-library-list dialog.peart-drawer[open]")`, &drawerOpenBeforeClick),
+		chromedp.Click(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-drawer[open] input[name="title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector("peart-library-list dialog.peart-drawer[open]")`, &drawerOpenAfterClick),
 		setInputValue(`input[name="title"]`, originalTitle),
 		setInputValue(`input[name="tags"]`, "web, xss"),
-		chromedp.Click(`peart-library-list form button[type="submit"]`, chromedp.ByQuery),
-		// The <table> container itself can appear, then get its rows replaced again once _load's
-		// own re-fetch (triggered by the same submit) resolves -- waiting on the table alone would
-		// risk clicking "Edit" against a row about to be swapped out from under it. Polling for the
-		// created title's own text is what actually waits for that reload to have settled.
+		// Scoped through .peart-drawer-foot: nothing else on this screen has a submit button, but
+		// every other REDESIGN drawer test scopes the same way, and matching that convention costs
+		// nothing here.
+		chromedp.Click(`peart-library-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		// The drawer's own submit closes it and reloads the whole list (this._load()); polling the
+		// table's own text is what actually waits for that round trip to settle, the same reasoning
+		// this test already needed before the redesign, now against the card table instead of an
+		// inline row.
 		chromedp.Poll(tableContainsTextExpr(originalTitle), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (create library item): %v", err)
 	}
+	if drawerOpenBeforeClick {
+		t.Error("the create drawer is open before anyone asked for it; the roster is what this screen opens on")
+	}
+	if !drawerOpenAfterClick {
+		t.Error(`"Novo item" did not open the create drawer`)
+	}
 
 	const editedTitle = "Stored XSS in profile bio"
 	if err := chromedp.Run(ctx,
+		// Exactly one row exists at this point (the item just created), so its own single "Edit"
+		// button is unambiguous by position.
 		chromedp.Click(`peart-library-list tbody button`, chromedp.ByQuery),
-		// The create form's own title input is already on screen; the edit row's title input needs
-		// its own selector -- it is the second input named "title" on the page.
-		chromedp.WaitVisible(`peart-library-list tbody input[name="title"]`, chromedp.ByQuery),
-		setInputValue(`peart-library-list tbody input[name="title"]`, editedTitle),
-		chromedp.Click(`peart-library-list tbody button[type="submit"]`, chromedp.ByQuery),
-		// _submitEdit collapses the edit row (_editingId = "") as soon as the PATCH itself succeeds,
-		// then separately awaits _load()'s own re-fetch before the table's fresh data actually
-		// renders -- two distinct reactive updates. Waiting only for the edit row to disappear (as
-		// an earlier version of this test did) proves the first, not the second: reading the table
-		// right then can still show the pre-edit row, exactly the same class of race task 11.3's own
-		// commit already found and fixed once for PeartEngagementPanel. Polling for the edited
-		// title's own text is what actually waits for the reload to have settled.
+		// The edit drawer opens pre-filled with the SAME field id the create drawer just used
+		// (library-item-fields.js's own idPrefix "library-drawer" for this host) -- proving _editingId
+		// really did switch this into edit mode against the same markup, not a second form.
+		chromedp.WaitVisible(`.peart-drawer[open] input#library-drawer-title`, chromedp.ByQuery),
+		setInputValue(`input#library-drawer-title`, editedTitle),
+		chromedp.Click(`peart-library-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
 		chromedp.Poll(tableContainsTextExpr(editedTitle), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit library item): %v", err)
@@ -93,6 +110,12 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	}
 	if strings.Contains(tableHTML, originalTitle) {
 		t.Errorf("library table still contains the original title %q after editing:\n%s", originalTitle, tableHTML)
+	}
+	if !strings.Contains(tableHTML, "peart-table--card") {
+		t.Errorf("library list is not a card table (.peart-table--card):\n%s", tableHTML)
+	}
+	if strings.Contains(tableHTML, `class="peart-finding-form`) {
+		t.Errorf("library list still renders the old inline form/edit-row markup:\n%s", tableHTML)
 	}
 
 	// Task 11.1's own finding-create form: the library picker it left empty should now offer the
@@ -141,4 +164,61 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	}
 
 	watcher.Assert(t)
+}
+
+// TestLibraryDrawerAccessibleNameAndEscapeOverBrowser is task REDESIGN-LIBRARY's own required a11y
+// proof for the new drawer: the dialog's own aria-labelledby resolves to real, visible heading text
+// (never a blank or missing accessible name), the heading itself switches between create and edit,
+// and Escape closes it -- a native <dialog>'s own built-in behaviour (user-list.js's own doc comment:
+// "the focus trap, Esc, and focus returning ... are the browser's job rather than this element's"),
+// asserted here rather than merely trusted, since it is the one part of "foco/Esc da drawer" this
+// element could still get wrong (e.g. a non-dialog element, or showModal never called).
+func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	baseURL, admin := newLoginTestServer(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
+	if err := chromedp.Run(ctx,
+		DesktopViewport(),
+		chromedp.Navigate(baseURL+"/"),
+		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
+		setInputValue(`input[name="email"]`, admin.Email),
+		setInputValue(`input[name="password"]`, admin.Password),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
+		setInputValue(`input[name="code"]`, code),
+		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/library.html"]`, chromedp.ByQuery),
+		chromedp.Click(`a[href="/library.html"]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (login and navigate): %v", err)
+	}
+
+	var accessibleName string
+	if err := chromedp.Run(ctx,
+		chromedp.WaitVisible(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.Click(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-library-list dialog.peart-drawer[open]`, chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const dialog = document.querySelector("peart-library-list dialog.peart-drawer[open]");
+			const labelId = dialog.getAttribute("aria-labelledby");
+			return labelId ? (document.getElementById(labelId)?.textContent ?? "").trim() : "";
+		})()`, &accessibleName),
+		chromedp.KeyEvent(kb.Escape),
+		chromedp.WaitNotPresent(`peart-library-list dialog.peart-drawer[open]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open drawer, read accessible name, press Escape): %v", err)
+	}
+	watcher.Assert(t)
+
+	if accessibleName == "" {
+		t.Error("the drawer's own aria-labelledby does not resolve to any visible text")
+	}
 }

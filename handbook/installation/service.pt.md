@@ -1,0 +1,48 @@
+# Rodar como serviço (systemd)
+
+Uma instalação bare-metal roda os três processos como serviços systemd. As units estão em
+`deploy/systemd/`: `peart.service`, `peart-portal.service` e `peart-render.service`. Instale-as, depois
+defina os arquivos de ambiente por serviço sob `/etc/peart` (`peart.env`, `portal.env`, `render.env`).
+
+```
+sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now peart-render.service
+sudo systemctl enable --now peart.service
+sudo systemctl enable --now peart-portal.service
+```
+
+O `peart.service` declara `Wants=peart-render.service`, então o renderizador sobe junto com a superfície
+interna. Cada unit roda como seu próprio usuário (`peart`, `peart-portal`, `peart-render`) e carrega o
+endurecimento padrão do systemd (`NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, um filtro de
+chamadas de sistema `@system-service`, e por aí).
+
+## O isolamento de rede do renderizador não é opcional
+
+O `peart-render.service` carrega duas diretivas que são o equivalente bare-metal da rede
+`internal: true` do caminho por container:
+
+```
+PrivateNetwork=yes
+IPAddressDeny=any
+```
+
+O renderizador processa HTML derivado de conteúdo hostil, e não pode ser capaz de alcançar a internet nem
+o endpoint de metadados da nuvem. Remover qualquer uma das diretivas reabre em silêncio uma superfície de
+server-side request forgery. Essa é a terceira camada de defesa do pipeline de renderização, e é um
+requisito, não um botão de ajuste. O renderizador também roda com `MemoryDenyWriteExecute=yes`.
+
+## O que cada unit pode tocar
+
+As units codificam as fronteiras de confiança como permissões de arquivo:
+
+- `peart.service` tem `ReadWritePaths=/var/lib/peart` (banco, evidências, renditions, relatórios,
+  trabalho).
+- `peart-portal.service` tem `ReadWritePaths=/var/lib/peart/db` apenas. Ele precisa de escrita no
+  diretório do banco puramente porque o SQLite em modo WAL escreve arquivos companheiros para leitores; a
+  imposição de somente leitura é a string de conexão `mode=ro`, não o sistema de arquivos. Ele nunca
+  recebe o diretório de evidências nem a chave.
+- `peart-render.service` trabalha a partir de `/var/lib/peart/work` e lê o token do seu ambiente.
+
+A chave mestra é somente leitura e mora fora de `/var/lib/peart`, então um backup do diretório de dados
+nunca pode contê-la.

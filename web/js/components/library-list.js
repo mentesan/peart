@@ -3,6 +3,7 @@ import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { classLabels, severityLabels } from "../labels.js";
+import { renderLibraryItemFields } from "./library-item-fields.js";
 import "./list-state.js";
 
 /**
@@ -21,11 +22,21 @@ import "./list-state.js";
  *
  * Task 14.6 removes this element's own `<h2>` heading: `web/library.html` now shows the same text
  * condensed into the page's own header, alongside "PEART".
+ *
+ * Task REDESIGN-LIBRARY brings this screen to the house pattern REDESIGN-USERS established
+ * (user-list.js) and CLIENTS-REDESIGN (client-list.js) already followed: the always-open inline
+ * create form and the in-place edit row both go, replaced by a card table as the primary content and
+ * a single `.peart-drawer` for both create and edit -- `_editingId` empty means create, set means
+ * edit, the same one-flag switch client-list.js's own drawer already uses. The field markup itself
+ * moves to library-item-fields.js's shared renderLibraryItemFields, so this drawer and
+ * peart-library-item-dialog.js's own "add from finding" dialog render the identical ten fields
+ * rather than two forms that can drift.
  */
 export class PeartLibraryList extends BaseElement {
   static properties = {
     _status: { state: true },
     _items: { state: true },
+    _editingId: { state: true },
     _title: { state: true },
     _class: { state: true },
     _severity: { state: true },
@@ -36,11 +47,8 @@ export class PeartLibraryList extends BaseElement {
     _defenseNote: { state: true },
     _exploitationSteps: { state: true },
     _tags: { state: true },
-    _creating: { state: true },
-    _createError: { state: true },
-    _editingId: { state: true },
-    _editSaving: { state: true },
-    _editError: { state: true },
+    _saving: { state: true },
+    _formError: { state: true },
   };
 
   constructor() {
@@ -48,6 +56,9 @@ export class PeartLibraryList extends BaseElement {
     this._status = "loading";
     /** @type {Array<import("../api.js").LibraryItem>} */
     this._items = [];
+    // "" means the drawer is either closed or in create mode; an item id means it is editing that
+    // item -- client-list.js's own _editingId convention.
+    this._editingId = "";
     this._title = "";
     /** @type {import("../api.js").FindingClass} */
     this._class = "vulnerability";
@@ -60,11 +71,8 @@ export class PeartLibraryList extends BaseElement {
     this._defenseNote = "";
     this._exploitationSteps = "";
     this._tags = "";
-    this._creating = false;
-    this._createError = "";
-    this._editingId = "";
-    this._editSaving = false;
-    this._editError = "";
+    this._saving = false;
+    this._formError = "";
   }
 
   async connectedCallback() {
@@ -90,76 +98,95 @@ export class PeartLibraryList extends BaseElement {
       .filter((t) => t !== "");
   }
 
-  /** @param {SubmitEvent} event */
-  async _submitCreate(event) {
-    event.preventDefault();
-    this._createError = "";
-    this._creating = true;
-    try {
-      await api.createLibraryItem({
-        title: this._title, class: this._class, severity: this._severity,
-        executive_summary: this._executiveSummary || undefined,
-        technical_description: this._technicalDescription || undefined,
-        recommendation: this._recommendation || undefined,
-        references_note: this._referencesNote || undefined,
-        defense_note: this._defenseNote || undefined,
-        exploitation_steps: this._exploitationSteps || undefined,
-        tags: this._parseTags(this._tags),
-      });
-      this._title = "";
-      this._executiveSummary = "";
-      this._technicalDescription = "";
-      this._recommendation = "";
-      this._referencesNote = "";
-      this._defenseNote = "";
-      this._exploitationSteps = "";
-      this._tags = "";
-      await this._load();
-    } catch (err) {
-      this._createError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
-    } finally {
-      this._creating = false;
-    }
+  /** @returns {HTMLDialogElement | null} */
+  _drawer() {
+    return /** @type {HTMLDialogElement | null} */ (this.querySelector("dialog.peart-drawer"));
   }
 
-  /** @param {import("../api.js").LibraryItem} item */
-  _startEdit(item) {
+  /** Resets the form to a blank item and opens the drawer in create mode. A stale error from a
+   * previous attempt belongs to that attempt, not this one. */
+  _openCreateDrawer() {
+    this._editingId = "";
+    this._title = "";
+    this._class = "vulnerability";
+    this._severity = "medium";
+    this._executiveSummary = "";
+    this._technicalDescription = "";
+    this._recommendation = "";
+    this._referencesNote = "";
+    this._defenseNote = "";
+    this._exploitationSteps = "";
+    this._tags = "";
+    this._formError = "";
+    this._drawer()?.showModal();
+  }
+
+  /** Opens the drawer in edit mode for item, pre-filled from it.
+   * @param {import("../api.js").LibraryItem} item */
+  _openEditDrawer(item) {
     this._editingId = item.id;
-    this._editError = "";
+    this._title = item.title;
+    this._class = /** @type {import("../api.js").FindingClass} */ (item.class ?? "vulnerability");
+    this._severity = item.severity;
+    this._executiveSummary = item.executive_summary ?? "";
+    this._technicalDescription = item.technical_description ?? "";
+    this._recommendation = item.recommendation ?? "";
+    this._referencesNote = item.references_note ?? "";
+    this._defenseNote = item.defense_note ?? "";
+    this._exploitationSteps = item.exploitation_steps ?? "";
+    this._tags = (item.tags ?? []).join(", ");
+    this._formError = "";
+    this._drawer()?.showModal();
   }
 
-  /** @param {SubmitEvent} event @param {import("../api.js").LibraryItem} item */
-  async _submitEdit(event, item) {
+  _closeDrawer() {
+    this._drawer()?.close();
+  }
+
+  /** @returns {import("../api.js").LibraryItemInput} */
+  _buildInput() {
+    return {
+      title: this._title, class: this._class, severity: this._severity,
+      executive_summary: this._executiveSummary || undefined,
+      technical_description: this._technicalDescription || undefined,
+      recommendation: this._recommendation || undefined,
+      references_note: this._referencesNote || undefined,
+      defense_note: this._defenseNote || undefined,
+      exploitation_steps: this._exploitationSteps || undefined,
+      tags: this._parseTags(this._tags),
+    };
+  }
+
+  /** @param {SubmitEvent} event */
+  async _submitForm(event) {
     event.preventDefault();
-    const form = /** @type {HTMLFormElement} */ (event.target);
-    const data = new FormData(form);
-    this._editError = "";
-    this._editSaving = true;
+    this._formError = "";
+    this._saving = true;
     try {
-      await api.updateLibraryItem(item.id, {
-        title: /** @type {string} */ (data.get("title")),
-        class: /** @type {import("../api.js").FindingClass} */ (data.get("class")),
-        severity: /** @type {import("../api.js").Severity} */ (data.get("severity")),
-        executive_summary: /** @type {string} */ (data.get("executive_summary")) || undefined,
-        technical_description: /** @type {string} */ (data.get("technical_description")) || undefined,
-        recommendation: /** @type {string} */ (data.get("recommendation")) || undefined,
-        references_note: /** @type {string} */ (data.get("references_note")) || undefined,
-        defense_note: /** @type {string} */ (data.get("defense_note")) || undefined,
-        exploitation_steps: /** @type {string} */ (data.get("exploitation_steps")) || undefined,
-        tags: this._parseTags(/** @type {string} */ (data.get("tags")) ?? ""),
-      });
-      this._editingId = "";
+      if (this._editingId) {
+        await api.updateLibraryItem(this._editingId, this._buildInput());
+        this.notify(this.t("common.savedToast"));
+      } else {
+        await api.createLibraryItem(this._buildInput());
+        this.notify(this.t("common.createdToast"));
+      }
       await this._load();
+      this._closeDrawer();
     } catch (err) {
-      this._editError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      this._formError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
-      this._editSaving = false;
+      this._saving = false;
     }
   }
 
   render() {
     return html`
-      ${this._renderCreateForm()}
+      <div class="peart-list-toolbar">
+        <button class="peart-button peart-button--primary" type="button" @click=${this._openCreateDrawer}>
+          ${this.t("library.addItemButton")}
+        </button>
+      </div>
+      ${this._renderDrawer()}
       ${this._status === "loading"
         ? html`<peart-list-state state="loading" message=${this.t("library.loading")}></peart-list-state>`
         : ""}
@@ -177,125 +204,11 @@ export class PeartLibraryList extends BaseElement {
     `;
   }
 
-  _renderCreateForm() {
+  _renderTable() {
     const classes = classLabels();
     const severities = severityLabels();
     return html`
-      <form class="peart-finding-form peart-form-2col" @submit=${this._submitCreate}>
-        <h3 class="peart-field--wide">${this.t("library.createHeading")}</h3>
-        ${this.formError(this._createError, "peart-field--wide")}
-        <div class="peart-field">
-          <label for="library-title">${this.t("field.title")}</label>
-          <input
-            id="library-title" name="title" type="text" required
-            .value=${this._title}
-            @input=${(/** @type {InputEvent} */ e) => { this._title = /** @type {HTMLInputElement} */ (e.target).value; }}
-          >
-        </div>
-        <div class="peart-field">
-          <label for="library-class">${this.t("field.class")}</label>
-          <select
-            id="library-class" name="class"
-            @change=${(/** @type {Event} */ e) => { this._class = /** @type {HTMLSelectElement} */ (e.target).value; }}
-          >
-            ${Object.entries(classes).map(([value, label]) => html`
-              <option value=${value} ?selected=${value === this._class}>${label}</option>
-            `)}
-          </select>
-        </div>
-        <div class="peart-field">
-          <label for="library-severity">${this.t("field.severity")}</label>
-          <select
-            id="library-severity" name="severity"
-            @change=${(/** @type {Event} */ e) => {
-              this._severity = /** @type {HTMLSelectElement} */ (e.target).value;
-            }}
-          >
-            ${Object.entries(severities).map(([value, label]) => html`
-              <option value=${value} ?selected=${value === this._severity}>${label}</option>
-            `)}
-          </select>
-        </div>
-        <div class="peart-field">
-          <label for="library-tags">${this.t("library.tagsLabel")}</label>
-          <input
-            id="library-tags" name="tags" type="text"
-            .value=${this._tags}
-            @input=${(/** @type {InputEvent} */ e) => { this._tags = /** @type {HTMLInputElement} */ (e.target).value; }}
-          >
-        </div>
-        <div class="peart-field">
-          <label for="library-executive-summary">${this.t("field.executiveSummary")}</label>
-          <textarea
-            id="library-executive-summary" name="executive_summary"
-            .value=${this._executiveSummary}
-            @input=${(/** @type {InputEvent} */ e) => {
-              this._executiveSummary = /** @type {HTMLTextAreaElement} */ (e.target).value;
-            }}
-          ></textarea>
-        </div>
-        <div class="peart-field">
-          <label for="library-technical-description">${this.t("field.technicalDescription")}</label>
-          <textarea
-            id="library-technical-description" name="technical_description"
-            .value=${this._technicalDescription}
-            @input=${(/** @type {InputEvent} */ e) => {
-              this._technicalDescription = /** @type {HTMLTextAreaElement} */ (e.target).value;
-            }}
-          ></textarea>
-        </div>
-        <div class="peart-field">
-          <label for="library-recommendation">${this.t("field.recommendation")}</label>
-          <textarea
-            id="library-recommendation" name="recommendation"
-            .value=${this._recommendation}
-            @input=${(/** @type {InputEvent} */ e) => {
-              this._recommendation = /** @type {HTMLTextAreaElement} */ (e.target).value;
-            }}
-          ></textarea>
-        </div>
-        <div class="peart-field">
-          <label for="library-references-note">${this.t("field.referencesNote")}</label>
-          <textarea
-            id="library-references-note" name="references_note"
-            .value=${this._referencesNote}
-            @input=${(/** @type {InputEvent} */ e) => {
-              this._referencesNote = /** @type {HTMLTextAreaElement} */ (e.target).value;
-            }}
-          ></textarea>
-        </div>
-        <div class="peart-field">
-          <label for="library-defense-note">${this.t("field.defenseNote")}</label>
-          <textarea
-            id="library-defense-note" name="defense_note"
-            .value=${this._defenseNote}
-            @input=${(/** @type {InputEvent} */ e) => {
-              this._defenseNote = /** @type {HTMLTextAreaElement} */ (e.target).value;
-            }}
-          ></textarea>
-        </div>
-        <div class="peart-field">
-          <label for="library-exploitation-steps">${this.t("field.exploitationSteps")}</label>
-          <textarea
-            id="library-exploitation-steps" name="exploitation_steps"
-            .value=${this._exploitationSteps}
-            @input=${(/** @type {InputEvent} */ e) => {
-              this._exploitationSteps = /** @type {HTMLTextAreaElement} */ (e.target).value;
-            }}
-          ></textarea>
-        </div>
-        <div class="peart-field--wide">
-          <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._creating}>
-            ${this.t("library.createButton")}
-          </button>
-        </div>
-      </form>
-    `;
-  }
-
-  _renderTable() {
-    return html`
-      <table class="peart-table">
+      <table class="peart-table peart-table--card">
         <thead>
           <tr>
             <th>${this.t("field.title")}</th>
@@ -306,103 +219,73 @@ export class PeartLibraryList extends BaseElement {
           </tr>
         </thead>
         <tbody>
-          ${this._items.map((item) => this._renderItemRows(item))}
+          ${this._items.map(
+            (item) => html`
+              <tr>
+                <td>${item.title}</td>
+                <td>${classes[item.class ?? ""] ?? item.class}</td>
+                <td>${severities[item.severity]}</td>
+                <td class="peart-num">${item.usage_count}</td>
+                <td>
+                  <button class="peart-button peart-button--secondary" type="button" @click=${() => this._openEditDrawer(item)}>
+                    ${this.t("library.editButton")}
+                  </button>
+                </td>
+              </tr>
+            `,
+          )}
         </tbody>
       </table>
     `;
   }
 
-  /** @param {import("../api.js").LibraryItem} item */
-  _renderItemRows(item) {
-    const classes = classLabels();
-    const severities = severityLabels();
+  _renderDrawer() {
+    const isEdit = this._editingId !== "";
     return html`
-      <tr>
-        <td>${item.title}</td>
-        <td>${classes[item.class ?? ""] ?? item.class}</td>
-        <td>${severities[item.severity]}</td>
-        <td>${item.usage_count}</td>
-        <td>
-          <button class="peart-button peart-button--secondary" type="button" @click=${() => this._startEdit(item)}>
-            ${this.t("library.editButton")}
+      <dialog class="peart-drawer" aria-labelledby="library-drawer-title">
+        <header class="peart-drawer-head">
+          <h2 id="library-drawer-title">
+            ${isEdit ? this.t("library.editHeading") : this.t("library.createHeading")}
+          </h2>
+          <button class="peart-drawer-close" type="button" aria-label=${this.t("common.close")} @click=${this._closeDrawer}>
+            &times;
           </button>
-        </td>
-      </tr>
-      ${this._editingId === item.id ? this._renderEditRow(item) : ""}
-    `;
-  }
-
-  /** @param {import("../api.js").LibraryItem} item */
-  _renderEditRow(item) {
-    const classes = classLabels();
-    const severities = severityLabels();
-    return html`
-      <tr>
-        <td colspan="5">
-          <form class="peart-finding-form" @submit=${(/** @type {SubmitEvent} */ ev) => this._submitEdit(ev, item)}>
-            ${this.formError(this._editError, "peart-field--wide")}
-            <div class="peart-field peart-field--wide">
-              <label>${this.t("field.title")}</label>
-              <input name="title" type="text" required .value=${item.title}>
-            </div>
-            <div class="peart-field">
-              <label>${this.t("field.class")}</label>
-              <select name="class">
-                ${Object.entries(classes).map(([value, label]) => html`
-                  <option value=${value} ?selected=${value === item.class}>${label}</option>
-                `)}
-              </select>
-            </div>
-            <div class="peart-field">
-              <label>${this.t("field.severity")}</label>
-              <select name="severity">
-                ${Object.entries(severities).map(([value, label]) => html`
-                  <option value=${value} ?selected=${value === item.severity}>${label}</option>
-                `)}
-              </select>
-            </div>
-            <div class="peart-field">
-              <label>${this.t("library.tagsLabel")}</label>
-              <input name="tags" type="text" .value=${(item.tags ?? []).join(", ")}>
-            </div>
-            <div class="peart-field peart-field--wide">
-              <label>${this.t("field.executiveSummary")}</label>
-              <textarea name="executive_summary" .value=${item.executive_summary ?? ""}></textarea>
-            </div>
-            <div class="peart-field peart-field--wide">
-              <label>${this.t("field.technicalDescription")}</label>
-              <textarea name="technical_description" .value=${item.technical_description ?? ""}></textarea>
-            </div>
-            <div class="peart-field peart-field--wide">
-              <label>${this.t("field.recommendation")}</label>
-              <textarea name="recommendation" .value=${item.recommendation ?? ""}></textarea>
-            </div>
-            <div class="peart-field peart-field--wide">
-              <label>${this.t("field.referencesNote")}</label>
-              <textarea name="references_note" .value=${item.references_note ?? ""}></textarea>
-            </div>
-            <div class="peart-field peart-field--wide">
-              <label>${this.t("field.defenseNote")}</label>
-              <textarea name="defense_note" .value=${item.defense_note ?? ""}></textarea>
-            </div>
-            <div class="peart-field peart-field--wide">
-              <label>${this.t("field.exploitationSteps")}</label>
-              <textarea name="exploitation_steps" .value=${item.exploitation_steps ?? ""}></textarea>
-            </div>
-            <div class="peart-field--wide">
-              <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._editSaving}>
-                ${this.t("common.save")}
-              </button>
-              <button
-                class="peart-button peart-button--secondary" type="button"
-                @click=${() => { this._editingId = ""; }}
-              >
-                ${this.t("common.dismiss")}
-              </button>
-            </div>
-          </form>
-        </td>
-      </tr>
+        </header>
+        <form class="peart-drawer-form" @submit=${this._submitForm}>
+          <div class="peart-drawer-body">
+            ${this.formError(this._formError)}
+            ${renderLibraryItemFields(
+              {
+                title: this._title, klass: this._class, severity: this._severity, tags: this._tags,
+                executiveSummary: this._executiveSummary, technicalDescription: this._technicalDescription,
+                recommendation: this._recommendation, referencesNote: this._referencesNote,
+                defenseNote: this._defenseNote, exploitationSteps: this._exploitationSteps,
+              },
+              {
+                idPrefix: "library-drawer", autofocusTitle: true,
+                onTitle: (v) => { this._title = v; },
+                onClass: (v) => { this._class = /** @type {import("../api.js").FindingClass} */ (v); },
+                onSeverity: (v) => { this._severity = /** @type {import("../api.js").Severity} */ (v); },
+                onTags: (v) => { this._tags = v; },
+                onExecutiveSummary: (v) => { this._executiveSummary = v; },
+                onTechnicalDescription: (v) => { this._technicalDescription = v; },
+                onRecommendation: (v) => { this._recommendation = v; },
+                onReferencesNote: (v) => { this._referencesNote = v; },
+                onDefenseNote: (v) => { this._defenseNote = v; },
+                onExploitationSteps: (v) => { this._exploitationSteps = v; },
+              },
+            )}
+          </div>
+          <footer class="peart-drawer-foot">
+            <button class="peart-button peart-button--secondary" type="button" @click=${this._closeDrawer}>
+              ${this.t("common.cancel")}
+            </button>
+            <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._saving}>
+              ${this.t("common.save")}
+            </button>
+          </footer>
+        </form>
+      </dialog>
     `;
   }
 }

@@ -1,0 +1,18 @@
+/* PEART brand colours for the Material header and accents.
+   The header follows --md-primary-fg-color; links/hover follow --md-accent-fg-color.
+   Teal is the app's accent (light #0c6f78, dark #3fb9c4); the header sits on it. */
+
+:root {
+  --md-primary-fg-color:        #0c6f78;
+  --md-primary-fg-color--light: #0e8591;
+  --md-primary-fg-color--dark:  #0a5960;
+  --md-accent-fg-color:         #0c6f78;
+}
+
+/* Dark scheme: a deeper teal-slate header so it is not glaring, teal accents. */
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color:        #0e2a31;
+  --md-primary-fg-color--light: #0c6f78;
+  --md-primary-fg-color--dark:  #08313a;
+  --md-accent-fg-color:         #3fb9c4;
+}

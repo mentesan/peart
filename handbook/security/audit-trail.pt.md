@@ -1,0 +1,27 @@
+# Trilha de auditoria
+
+O PEART mantém uma trilha de auditoria porque o produto deliberadamente não se defende dos seus atores
+mais privilegiados, o operador do host e o administrador da instalação. A trilha não os impede; ela
+registra o que aconteceu, para que uma investigação tenha um relato verdadeiro.
+
+## Apenas de inserção
+
+A trilha de auditoria é uma tabela **apenas de inserção**: a aplicação nunca atualiza nem apaga uma linha
+dela. Um registro de auditoria, uma vez escrito, não é reescrito pelo mesmo sistema que o escreveu, o que
+é o que permite confiar nele como registro em vez de como uma visão mutável.
+
+## O que se audita, por regra
+
+O que se audita é definido por uma regra generativa, não por uma lista que alguém precisa lembrar de
+estender. Todo evento que muda estado relevante para segurança é registrado, então uma ação nova em uma
+dessas categorias já nasce auditada por construção, não por alguém lembrar de adicioná-la. Decisões de
+autenticação e autorização, mudanças na disposição de um achado, liberação de relatório e destruição de
+chave, tudo cai na trilha.
+
+## Identificadores, nunca conteúdo
+
+A trilha registra identificadores e nunca valores de conteúdo. Um registro de auditoria que copiasse o
+texto de um achado transformaria a tabela de auditoria numa segunda cópia não cifrada do ativo mais
+sensível, então ela registra qual registro mudou e por quem, não o que o texto dizia. Quando um
+engajamento é expurgado, a destruição da chave dele é ela mesma registrada, então o apagamento deixa
+rastro mesmo que o dado que ele apagou não deixe.

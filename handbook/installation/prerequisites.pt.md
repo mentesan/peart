@@ -1,0 +1,37 @@
+# Pré-requisitos e plataformas
+
+## Plataforma
+
+O PEART tem como alvo o Linux. Os binários são estáticos, Go puro e cross-compilados para `linux/amd64`
+e `linux/arm64`, então rodam sem runtime para instalar. macOS e os BSDs servem para desenvolvimento
+local; uma instalação de produção é Linux, porque o isolamento do sidecar e o endurecimento por systemd
+descritos aqui são mecanismos de Linux.
+
+## Usuários de sistema
+
+Uma instalação direta usa três usuários de sistema distintos, um por processo, para que as permissões de
+arquivo sejam uma segunda linha atrás das fronteiras arquiteturais:
+
+- `peart` para a superfície interna,
+- `peart-portal` para o portal, um usuário separado que nunca lê o diretório de evidências nem a chave,
+- `peart-render` para o sidecar de renderização.
+
+## Diretórios
+
+Os dados ficam sob `/var/lib/peart` (banco, evidências, renditions, relatórios, e o diretório de trabalho
+compartilhado que o renderizador usa). A configuração fica sob `/etc/peart`. A chave mestra fica em
+`/etc/peart/master.key`, **fora** do diretório de dados de propósito, para que um backup dos dados nunca
+a contenha. A [página de configuração](configuration.md) lista cada caminho.
+
+## O sidecar de renderização
+
+O sidecar roda o WeasyPrint sob Python. Ele precisa de Python 3 e da dependência nativa do próprio
+WeasyPrint, o Pango (no Debian e no Ubuntu os pacotes são algo como `libpango-1.0-0` e
+`libpangocairo-1.0-0`; confirme os nomes exatos para a sua distribuição). A imagem de container empacota
+tudo isso, então o caminho por container não precisa de nada disso no host.
+
+## Um proxy reverso para TLS
+
+Os servidores HTTP do próprio PEART não terminam TLS. Uma instalação de produção fica atrás de um proxy
+reverso que termina TLS na frente das duas superfícies; a [página de TLS](tls.md) cobre isso. Tenha um
+proxy (nginx, Caddy, ou uma borda como a Cloudflare) disponível.
