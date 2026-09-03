@@ -54,7 +54,7 @@ func TestFindingsListRendersSeededFindings(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -89,7 +89,7 @@ func TestFindingsListSeverityFilterNarrowsResults(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -133,7 +133,7 @@ func TestFindingsListEmptyStateOffersClearFilters(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -176,7 +176,7 @@ func TestFindingsListMissingEngagementShowsError(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -207,7 +207,7 @@ func TestFindingsListMasterDetailIndependentScrollOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -265,7 +265,7 @@ func TestFindingsDetailHeadAndActionsStayFixedWhileBodyScrollsOverBrowser(t *tes
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -365,7 +365,7 @@ func TestFindingsListInfiniteScrollLoadsNextPageOverBrowser(t *testing.T) {
 		}
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -435,7 +435,7 @@ func TestFindingsListTechniqueBadgeOverBrowser(t *testing.T) {
 		t.Fatalf("linked techniques = %d, want 2", len(links))
 	}
 
-	browserCtx, cancel := chromedp.NewContext(context.Background())
+	browserCtx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
@@ -493,7 +493,7 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -581,7 +581,7 @@ func TestEditFindingInDetailPaneOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -655,7 +655,7 @@ func TestFindingsListDeleteFromDetailPaneOverBrowser(t *testing.T) {
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -700,7 +700,7 @@ func TestFindingsListPublishFromDetailPaneOverBrowser(t *testing.T) {
 	// technical description, recommendation): no extra setup needed to make this one publishable.
 	findingID := app.Demo.FindingID["low"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -754,7 +754,7 @@ func TestFindingsListRepublishFromDetailPaneOverBrowser(t *testing.T) {
 		t.Fatalf("UpdateFinding: %v", err)
 	}
 
-	browserCtx, cancel := chromedp.NewContext(context.Background())
+	browserCtx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
@@ -799,7 +799,7 @@ func TestFindingsListPublishFlushesPendingChangesBeforeValidatingOverBrowser(t *
 	app := New(t)
 	findingID := app.Demo.FindingID["low"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -881,7 +881,7 @@ func TestFindingsListPublishIncompleteOpensHighlightedEditOverBrowser(t *testing
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	browserCtx, cancel := chromedp.NewContext(context.Background())
+	browserCtx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
@@ -944,7 +944,7 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 	highID := app.Demo.FindingID["high"]
 	lowID := app.Demo.FindingID["low"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

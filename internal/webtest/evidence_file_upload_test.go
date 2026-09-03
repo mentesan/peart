@@ -19,7 +19,7 @@ func TestEvidenceFileUploadInFindingEditorOverBrowser(t *testing.T) {
 	app := New(t)
 	evidenceFile := sampleAvatarPNGFile(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -59,7 +59,7 @@ func TestEvidenceFileUploadInFindingCreateOverBrowser(t *testing.T) {
 	app := New(t)
 	evidenceFile := sampleAvatarPNGFile(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

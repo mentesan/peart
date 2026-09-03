@@ -98,7 +98,7 @@ func TestCockpitNavigatorRendersStepsInExecutionOrderWithStatusAndBadge(t *testi
 		t.Fatalf("CreateFindingFromTechnique: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -183,7 +183,7 @@ func TestCockpitSelectingTechniqueUpdatesURLAndAriaCurrent(t *testing.T) {
 	}
 	target := f.techniqueIDs[0]
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -226,7 +226,7 @@ func TestCockpitAutoSelectsSingleAssetWhenNoneInURL(t *testing.T) {
 		t.Fatalf("BindEngagementMethodology: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -260,7 +260,7 @@ func TestCockpitShowsBindUIWhenNoMethodologyBound(t *testing.T) {
 	app := New(t)
 	f := setupCockpitFixture(t, app) // Imports the plane; deliberately does not bind it.
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -344,7 +344,7 @@ func TestCockpitDetailPaneShowsSelectedTechniqueAndSwapsOnClick(t *testing.T) {
 		t.Fatalf("fixture's first technique %s has no references, expected the bundled catalogue to carry one", first)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -427,7 +427,7 @@ func TestCockpitDetailPaneLoadsFromDeepLink(t *testing.T) {
 		t.Fatalf("GetTechnique: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -474,7 +474,7 @@ func TestCockpitDetailPaneResyncsOnPopState(t *testing.T) {
 		t.Fatalf("GetTechnique(second): %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -539,7 +539,7 @@ func TestCockpitExecutionCommitsStatusWithoutReasonImmediately(t *testing.T) {
 	target := f.techniqueIDs[0]
 	targetRow := cockpitTechniqueRowSelector(target)
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -602,7 +602,7 @@ func TestCockpitExecutionRequiresReasonForNotApplicable(t *testing.T) {
 	targetRow := cockpitTechniqueRowSelector(target)
 	const reasonText = "Out of scope for this asset."
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -686,7 +686,7 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 		t.Fatalf("BuildFindingDefaultsFromTechnique: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -830,7 +830,7 @@ func TestCockpitFixedShellScrollsInsideEachPanelOverBrowser(t *testing.T) {
 		t.Fatalf("BindEngagementMethodology: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -929,7 +929,7 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 		t.Fatalf("LinkTechnique: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()

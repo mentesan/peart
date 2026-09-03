@@ -56,7 +56,7 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 		t.Fatalf("write catalogue file: %v", err)
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

@@ -77,7 +77,7 @@ func TestPainelResumeStripFollowsLastVisitedEngagementOverBrowser(t *testing.T) 
 		[]domain.Severity{domain.SeverityCritical})
 	setFindingsUpdatedAt(t, app, untouched.ID, "2099-01-01T00:00:00Z")
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -130,7 +130,7 @@ func TestPainelResumeCardShrinksBesideActionsColumnOverBrowser(t *testing.T) {
 
 	resumed := mustCreateEngagementWithFindings(t, app, "Engajamento visitado", domain.EngagementInProgress, nil)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

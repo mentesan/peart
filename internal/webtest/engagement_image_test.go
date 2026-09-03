@@ -19,7 +19,7 @@ func TestEngagementReportImagesOverBrowser(t *testing.T) {
 	coverFile := sampleBrandingPNGFile(t, "engagement-cover.png", 10, 5)
 	headerFile := sampleBrandingPNGFile(t, "engagement-header.png", 6, 3)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

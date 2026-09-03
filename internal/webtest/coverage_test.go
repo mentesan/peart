@@ -95,7 +95,7 @@ func TestCoverageMatrixShowsGroupedCategoriesWithCounts(t *testing.T) {
 	app := New(t)
 	seedCoverageFixture(t, app, app.Demo.EngagementID)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -137,7 +137,7 @@ func TestCoverageMatrixPicksAssetWhenNoneSelected(t *testing.T) {
 	app := New(t)
 	seedCoverageFixture(t, app, app.Demo.EngagementID)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -176,7 +176,7 @@ func TestCoverageMatrixBulkApplyInformsWrittenAndPreserved(t *testing.T) {
 	app := New(t)
 	seedCoverageFixture(t, app, app.Demo.EngagementID)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -222,7 +222,7 @@ func TestCoverageMatrixIndividualEditRequiresReasonAndSaves(t *testing.T) {
 	app := New(t)
 	seedCoverageFixture(t, app, app.Demo.EngagementID)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -301,7 +301,7 @@ func TestCoverageMatrixIndividualEditWithNoExistingRowSaves(t *testing.T) {
 	app := New(t)
 	seedCoverageFixture(t, app, app.Demo.EngagementID)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

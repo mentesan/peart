@@ -53,7 +53,7 @@ func TestMethodologyListShowsCatalogueOverBrowser(t *testing.T) {
 		t.Fatalf("CreateMethodology: %v", err)
 	}
 
-	cctx, cancel := chromedp.NewContext(context.Background())
+	cctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
 	defer cancel()
@@ -124,7 +124,7 @@ func TestMethodologyDetailDrawerOverBrowser(t *testing.T) {
 	firstStepTitle := detail.Steps[0].Title
 	firstTechniqueExternalID := detail.Steps[0].Techniques[0].ExternalID
 
-	cctx, cancel := chromedp.NewContext(context.Background())
+	cctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
 	defer cancel()
@@ -190,7 +190,7 @@ func TestDeleteMethodologyOverBrowser(t *testing.T) {
 		t.Fatalf("CreateMethodology: %v", err)
 	}
 
-	cctx, cancel := chromedp.NewContext(context.Background())
+	cctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
 	defer cancel()
@@ -239,7 +239,7 @@ func TestDeleteMethodologyInUseOverBrowser(t *testing.T) {
 		t.Fatalf("BindEngagementMethodology: %v", err)
 	}
 
-	cctx, cancel := chromedp.NewContext(context.Background())
+	cctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
 	defer cancel()

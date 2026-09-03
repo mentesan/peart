@@ -20,7 +20,7 @@ func TestFindingTechniquesIsChildOfMainColumnOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -73,7 +73,7 @@ func TestFindingCreateTechniquesIsChildOfMainColumnOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -138,7 +138,7 @@ func TestFindingTechniqueChipOmitsFullTitleFromBodyOverBrowser(t *testing.T) {
 		t.Fatalf("fixture technique has no title/external_id to assert against: %+v", technique)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -181,7 +181,7 @@ func TestFindingRemediationDaysInputHasNoSpinnerAppearanceOverBrowser(t *testing
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

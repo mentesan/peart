@@ -19,7 +19,7 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -89,7 +89,7 @@ func TestChangeOwnLocaleOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -145,7 +145,7 @@ func TestUploadAndRemoveOwnAvatarFromProfileOverBrowser(t *testing.T) {
 	baseURL, admin := newLoginTestServer(t)
 	avatarFile := sampleAvatarPNGFile(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

@@ -44,7 +44,7 @@ func TestCockpitTechniqueFindingsListScopedToTechnique(t *testing.T) {
 		t.Fatalf("CreateFindingFromTechnique (other): %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -109,7 +109,7 @@ func TestCockpitTechniqueFindingsRowOpensEditDrawerAndReloadsOnClose(t *testing.
 		t.Fatalf("CreateFindingFromTechnique: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -202,7 +202,7 @@ func TestCockpitTechniqueFindingsDeleteStaysInCockpit(t *testing.T) {
 		t.Fatalf("CreateFindingFromTechnique: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()

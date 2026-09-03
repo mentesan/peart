@@ -36,7 +36,7 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -136,7 +136,7 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -222,7 +222,7 @@ func TestFindingEditorCvssNonV31VectorStaysFreeText(t *testing.T) {
 
 	const v4Vector = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -291,7 +291,7 @@ func TestFindingEditorCvssDrivesSeverityOverBrowser(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["low"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -363,7 +363,7 @@ func TestFindingRailSeverityAndCvssPresentationOverBrowser(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["high"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

@@ -29,7 +29,7 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -119,7 +119,7 @@ func TestAddToLibraryWhileEditingFindingOverBrowser(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["low"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -175,7 +175,7 @@ func TestAddToLibraryFromReadOnlyFindingOverBrowser(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["high"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

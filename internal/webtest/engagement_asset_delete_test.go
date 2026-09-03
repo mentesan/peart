@@ -40,7 +40,7 @@ func TestEngagementDetailAssetDeleteCascadesDraftFindingsOverBrowser(t *testing.
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -113,7 +113,7 @@ func TestEngagementDetailAssetDeleteBlockedByPublishedFindingOverBrowser(t *test
 		t.Fatalf("Publish: %v", err)
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

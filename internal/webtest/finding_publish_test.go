@@ -52,7 +52,7 @@ func TestFindingPublishDialogShowsIrreversibleWarningAndClosesOnCancel(t *testin
 	app := New(t)
 	findingID := app.Demo.FindingID["medium"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -98,7 +98,7 @@ func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["info"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -173,7 +173,7 @@ func TestFindingPublishAfterEditShowsChangedFieldsList(t *testing.T) {
 		t.Fatalf("UpdateFinding: %v", err)
 	}
 
-	browserCtx, cancel := chromedp.NewContext(context.Background())
+	browserCtx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
@@ -222,7 +222,7 @@ func TestFindingPublishMissingRequiredFieldShowsError(t *testing.T) {
 		t.Fatalf("UpdateFinding: %v", err)
 	}
 
-	browserCtx, cancel := chromedp.NewContext(context.Background())
+	browserCtx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()

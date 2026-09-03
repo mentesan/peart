@@ -21,7 +21,7 @@ func TestFindingTopStacksTechniquesThenTitleOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -129,7 +129,7 @@ func TestFindingCreateAssetChipSwitcherOverBrowser(t *testing.T) {
 				}
 			}
 
-			ctx, cancel := chromedp.NewContext(context.Background())
+			ctx, cancel := newBrowserContext(context.Background())
 			defer cancel()
 			ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 			defer cancel()
@@ -195,7 +195,7 @@ func TestFindingCreateAssetSwitcherSearchFiltersAndPicksOverBrowser(t *testing.T
 		t.Fatalf("CreateAsset(%s): %v", targetName, err)
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -242,7 +242,7 @@ func TestFindingCreateExtraFieldsFilledFirstOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -301,7 +301,7 @@ func TestSeverityPillActiveColorIsBaseNotOnSurfaceOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

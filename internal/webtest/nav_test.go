@@ -45,7 +45,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, account := newLoginTestServer(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -158,7 +158,7 @@ func TestNavSidebarStatesOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -216,7 +216,7 @@ func TestNavSidebarStatesOverBrowser(t *testing.T) {
 
 	// Narrow: the sidebar is a drawer the burger opens and Escape closes. Its own browser context,
 	// because the viewport is a property of the whole session and this half is about the other one.
-	narrowCtx, cancelNarrow := chromedp.NewContext(context.Background())
+	narrowCtx, cancelNarrow := newBrowserContext(context.Background())
 	defer cancelNarrow()
 	narrowCtx, cancelNarrowTimeout := context.WithTimeout(narrowCtx, BrowserTestTimeout)
 	defer cancelNarrowTimeout()
@@ -261,7 +261,7 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 
 	read := func(t *testing.T, user DemoUser) (hrefs []string, labels []string) {
 		t.Helper()
-		ctx, cancel := chromedp.NewContext(context.Background())
+		ctx, cancel := newBrowserContext(context.Background())
 		defer cancel()
 		ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 		defer cancel()
@@ -348,7 +348,7 @@ func TestNavCockpitItemOpensLastVisitedEngagementOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -405,7 +405,7 @@ func TestNavFindingsItemOpensLastVisitedEngagementOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -463,7 +463,7 @@ func TestNavEngagementDetailPageRemembersItsOwnIDForCockpitOverBrowser(t *testin
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

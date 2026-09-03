@@ -72,7 +72,7 @@ func TestFindingEditorShowsReadOnlyDetail(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -126,7 +126,7 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -212,7 +212,7 @@ func TestFindingEditorRiskFieldSavesAndAppearsInPreview(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -278,7 +278,7 @@ func TestFindingEditorStopEditingSavesUnsavedChangeFirst(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["medium"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -338,7 +338,7 @@ func TestFindingEditorExtraFieldsToggle(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -435,7 +435,7 @@ func TestFindingEditorExtraFieldsFilledFirstOverBrowser(t *testing.T) {
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -487,7 +487,7 @@ func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -541,7 +541,7 @@ func TestFindingEditorRemediationDueDaysDefaultsAndIsEditable(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["critical"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -604,7 +604,7 @@ func TestFindingEditorSeverityChangeOverwritesRemediationDueDays(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["critical"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -652,7 +652,7 @@ func TestFindingEditorShowsHolderWhenLockedByAnotherUser(t *testing.T) {
 
 	acquireLockOverHTTP(t, app, app.Demo.Pentester, app.Demo.FindingID["medium"])
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -693,7 +693,7 @@ func TestFindingEditorLockedNoticeDistinguishesOwnLockFromAnothers(t *testing.T)
 	// kept here as the control half of the same proof.
 	acquireLockOverHTTP(t, app, app.Demo.Pentester, app.Demo.FindingID["medium"])
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -750,7 +750,7 @@ func TestFindingEditorRenewalKeepsEditingAlive(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -790,7 +790,7 @@ func TestFindingEditorMissingIdShowsError(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -823,7 +823,7 @@ func TestDeleteFindingOverBrowser(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["info"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -864,7 +864,7 @@ func TestFindingEditorShowsOneTitleWhileEditingOverBrowser(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["high"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -919,7 +919,7 @@ func TestFindingCreateHasTheSameStickyFooterOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

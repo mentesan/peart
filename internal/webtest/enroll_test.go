@@ -104,7 +104,7 @@ func TestEnrollInviteFlowOverBrowser(t *testing.T) {
 	baseURL, st := newEnrollTestServer(t)
 	rawToken := mustSeedInactiveAccount(t, st, "invited@example.com", "Convidada")
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -209,7 +209,7 @@ func TestEnrollPasswordResetFlowOverBrowser(t *testing.T) {
 		t.Fatalf("webtest: reset password: %v", err)
 	}
 
-	browserCtx, cancel := chromedp.NewContext(context.Background())
+	browserCtx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()

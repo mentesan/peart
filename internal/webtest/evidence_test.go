@@ -106,7 +106,7 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["critical"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -179,7 +179,7 @@ func TestEvidenceAnnotatorPasteFromHTMLClipboardUploads(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["medium"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -219,7 +219,7 @@ func TestEvidenceAnnotatorDeleteOverBrowser(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["high"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -264,7 +264,7 @@ func TestEvidenceAnnotatorUndo(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["medium"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -326,7 +326,7 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["high"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -387,7 +387,7 @@ func TestEvidencePasteOpensCanvasDirectly(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["low"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -427,7 +427,7 @@ func TestEvidenceCollapsedByDefaultWithAlwaysAvailablePasteZone(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["info"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -475,7 +475,7 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["critical"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -545,7 +545,7 @@ func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -592,7 +592,7 @@ func TestEvidenceAnnotationPickerSwitchesBetweenPastedScreenshots(t *testing.T) 
 	app := New(t)
 	findingID := app.Demo.FindingID["low"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -687,7 +687,7 @@ func TestEvidenceAnnotationSplitComesBeforeTheFullerList(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["low"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -731,7 +731,7 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["high"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -795,7 +795,7 @@ func TestFindingCreateEvidencePasteInActionsRowAndAnnotationBelowRecommendation(
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -856,7 +856,7 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["high"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	// 30s, not this file's usual 20s: paste, two zoom clicks (each waited on individually) and a
 	// mouse-drag draw is more round trips than most tests here, so it is the first to run out of
@@ -940,7 +940,7 @@ func TestEvidenceAnnotatorDrawerToolbar(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["medium"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -996,7 +996,7 @@ func TestEvidencePasteOpensAnnotatorDrawer(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -1057,7 +1057,7 @@ func TestFindingEditorMainColumnContainsItsContent(t *testing.T) {
 	app := New(t)
 	findingID := app.Demo.FindingID["high"]
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

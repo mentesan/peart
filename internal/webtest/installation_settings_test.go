@@ -47,7 +47,7 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 	coverFile := sampleBrandingPNGFile(t, "cover.png", 12, 6)
 	headerFile := sampleBrandingPNGFile(t, "header.png", 8, 4)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

@@ -40,7 +40,7 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 	app := New(t)
 	mustCreateContentTestFramework(t, app, "content-editable")
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -138,7 +138,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 	app := New(t)
 	mustCreateContentTestFramework(t, app, "deactivatable")
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -248,7 +248,7 @@ func TestFrameworkContentEditingHiddenWhenAdopted(t *testing.T) {
 		t.Fatalf("adopt framework: %v", err)
 	}
 
-	cctx, cancel := chromedp.NewContext(context.Background())
+	cctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
 	defer cancel()
@@ -289,7 +289,7 @@ func TestEditAndDeleteCategoryOverBrowser(t *testing.T) {
 	app := New(t)
 	mustCreateContentTestFramework(t, app, "category-editable")
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

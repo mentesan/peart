@@ -40,7 +40,7 @@ func RequireChrome(t *testing.T) {
 	}
 
 	chromeCheckOnce.Do(func() {
-		ctx, cancel := chromedp.NewContext(context.Background())
+		ctx, cancel := newBrowserContext(context.Background())
 		defer cancel()
 		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
@@ -49,6 +49,25 @@ func RequireChrome(t *testing.T) {
 	if chromeCheckErr != nil {
 		t.Skipf("no working Chrome/Chromium found, skipping browser test: %v (see internal/webtest's "+
 			"package doc comment for how to install one locally)", chromeCheckErr)
+	}
+}
+
+// newBrowserContext is what every browser test uses instead of a bare
+// chromedp.NewContext(context.Background()): it launches Chrome with an explicit WindowSize above
+// shell.css's own 900px "fixed shell" breakpoint, rather than trusting chromedp's own
+// DefaultExecAllocatorOptions to pick a window on its own. That default is undocumented and, on at
+// least one dev machine's Chrome build, drifted narrower than 900px -- silently collapsing every
+// fixed master-detail/cockpit layout to a genuine 0x0 box and hanging every WaitVisible against it
+// for the full BrowserTestTimeout, with no error naming the real cause. A test that wants a
+// different window (mobile-narrow, a specific desktop width) still overrides this with its own
+// explicit chromedp.EmulateViewport right after NewContext, exactly as before.
+func newBrowserContext(parent context.Context) (context.Context, context.CancelFunc) {
+	allocCtx, allocCancel := chromedp.NewExecAllocator(parent,
+		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.WindowSize(1280, 900))...)
+	ctx, cancel := chromedp.NewContext(allocCtx)
+	return ctx, func() {
+		cancel()
+		allocCancel()
 	}
 }
 
@@ -119,7 +138,7 @@ func browserCanReadTemp() bool {
 		return false
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

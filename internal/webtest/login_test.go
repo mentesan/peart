@@ -192,7 +192,7 @@ func TestLoginFullFlowOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, account := newLoginTestServer(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -264,7 +264,7 @@ func TestLoginKeyboardOnlyOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, account := newLoginTestServer(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -322,7 +322,7 @@ func TestLoginInvalidCredentialsAnnounceErrorViaAlert(t *testing.T) {
 	RequireChrome(t)
 	baseURL, account := newLoginTestServer(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

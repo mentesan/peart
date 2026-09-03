@@ -37,7 +37,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 		t.Fatalf("CreateFindingFromTechnique: %v", err)
 	}
 
-	browserCtx, cancel := chromedp.NewContext(context.Background())
+	browserCtx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
@@ -177,7 +177,7 @@ func TestFindingTechniquesVisibleWhileCreatingOverBrowser(t *testing.T) {
 	}
 	target := f.techniqueIDs[0]
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -263,7 +263,7 @@ func TestFindingCreateRendersTheSharedRailOverBrowser(t *testing.T) {
 		t.Fatalf("BindEngagementMethodology: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -343,7 +343,7 @@ func TestFindingCreateLinksASecondTechniqueBeforeSavingOverBrowser(t *testing.T)
 	}
 	seeded := f.techniqueIDs[0]
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()

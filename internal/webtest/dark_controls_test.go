@@ -25,7 +25,7 @@ func TestColorSchemeFollowsThemeOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -72,7 +72,7 @@ func TestCoverageControlsMatchThemedFieldBackgroundInDarkOverBrowser(t *testing.
 	app := New(t)
 	seedCoverageFixture(t, app, app.Demo.EngagementID)
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()

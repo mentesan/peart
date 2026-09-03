@@ -59,7 +59,7 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -241,7 +241,7 @@ func TestEngagementDashboardAutoOpensEditDrawerFromURLOverBrowser(t *testing.T) 
 			// pages LoginAs's own doc comment warns loses its race against peart-header-identity's
 			// own GET /auth/session in practice -- TestNavSidebarItemsAndAdminGateOverBrowser already
 			// isolates its own per-role reads the same way, for the same reason.
-			ctx, cancel := chromedp.NewContext(context.Background())
+			ctx, cancel := newBrowserContext(context.Background())
 			defer cancel()
 			ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 			defer cancel()

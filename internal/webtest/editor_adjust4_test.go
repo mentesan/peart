@@ -29,7 +29,7 @@ func TestFindingEditorCvssVectorDisplayHasNoPrefix(t *testing.T) {
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -75,7 +75,7 @@ func TestFindingRailDispositionLabelsAndOrder(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -134,7 +134,7 @@ func TestFindingRailMappingsCardHasNoLiveLegend(t *testing.T) {
 		t.Fatalf("CreateFindingFromTechnique: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -176,7 +176,7 @@ func TestFindingTechniqueAddPickerContainedInCard(t *testing.T) {
 		t.Fatalf("BindEngagementMethodology: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -218,7 +218,7 @@ func TestFindingDrawerActionsLiveInRealFooter(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -265,7 +265,7 @@ func TestFindingRailDraftBadgeCarriesWarningClass(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()

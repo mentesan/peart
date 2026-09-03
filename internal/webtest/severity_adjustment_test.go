@@ -28,7 +28,7 @@ func TestFindingRailAdjustmentRowShowsNoneWhenEmptyOverBrowser(t *testing.T) {
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -70,7 +70,7 @@ func TestFindingRailAdjustmentSaveAndClearOverBrowser(t *testing.T) {
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -159,7 +159,7 @@ func TestFindingRailAdjustmentRequiresReasonOverBrowser(t *testing.T) {
 		t.Fatalf("CreateFinding: %v", err)
 	}
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()
@@ -223,7 +223,7 @@ func TestFindingCreateAdjustmentSavesAgainstDraftOverBrowser(t *testing.T) {
 	const title = "Adjustment saved from the creation screen"
 	const reason = "Rebaixado, não explorável sem credencial interna"
 
-	ctxB, cancel := chromedp.NewContext(context.Background())
+	ctxB, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
 	defer cancel()

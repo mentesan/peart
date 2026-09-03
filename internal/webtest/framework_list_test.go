@@ -63,7 +63,7 @@ func TestFrameworkListShowsCardsAndBadgesOverBrowser(t *testing.T) {
 		t.Fatalf("adopt source framework: %v", err)
 	}
 
-	cctx, cancel := chromedp.NewContext(context.Background())
+	cctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
 	defer cancel()
@@ -131,7 +131,7 @@ func TestFrameworkDetailDrawerOverBrowser(t *testing.T) {
 		t.Fatalf("CreateFramework: %v", err)
 	}
 
-	cctx, cancel := chromedp.NewContext(context.Background())
+	cctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
 	defer cancel()
@@ -203,7 +203,7 @@ func TestFrameworkDetailDrawerReadOnlyForNonAdminOverBrowser(t *testing.T) {
 			app.Demo.Pentester.Role, domain.UserRolePentester)
 	}
 
-	cctx, cancel := chromedp.NewContext(context.Background())
+	cctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
 	defer cancel()

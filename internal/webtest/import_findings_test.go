@@ -62,7 +62,7 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 		t.Fatalf("CreateFinding (skipped): %v", err)
 	}
 
-	ctx, cancel := chromedp.NewContext(context.Background())
+	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
@@ -215,7 +215,7 @@ func TestFindingsCardImportEntryPointGatedByRoleOverBrowser(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx, cancel := chromedp.NewContext(context.Background())
+			ctx, cancel := newBrowserContext(context.Background())
 			defer cancel()
 			ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 			defer cancel()
