@@ -309,6 +309,94 @@ func TestBindEngagementMethodologyUnknownID(t *testing.T) {
 	}
 }
 
+func TestDeleteMethodology(t *testing.T) {
+	st := newMethodologyTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	m, err := st.CreateMethodology(context.Background(),
+		store.MethodologyInput{Slug: "delete-me", Title: "T", Version: "1.0"})
+	if err != nil {
+		t.Fatalf("CreateMethodology: %v", err)
+	}
+
+	rec := doRequest(t, mux, http.MethodDelete, "/methodologies/"+m.ID, &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+
+	getRec := doRequest(t, mux, http.MethodGet, "/methodologies/"+m.ID, &admin, nil)
+	if getRec.Code != http.StatusNotFound {
+		t.Fatalf("GET after delete status = %d, want 404", getRec.Code)
+	}
+}
+
+// TestDeleteMethodologySystemOriginRefused proves the bundled baseline methodology -- origin
+// "system", reimport would only recreate it -- cannot be deleted through the route.
+func TestDeleteMethodologySystemOriginRefused(t *testing.T) {
+	st := newMethodologyTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodDelete, "/methodologies/peart-web-baseline", &admin, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+
+	getRec := doRequest(t, mux, http.MethodGet, "/methodologies/peart-web-baseline", &admin, nil)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET after a refused delete status = %d, want 200 (methodology must survive)", getRec.Code)
+	}
+}
+
+// TestDeleteMethodologyAdoptedRefused proves a methodology an engagement has adopted cannot be
+// deleted through the route, with a friendly message a client can surface rather than a raw 500.
+func TestDeleteMethodologyAdoptedRefused(t *testing.T) {
+	st := newMethodologyTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	m, err := st.CreateMethodology(context.Background(),
+		store.MethodologyInput{Slug: "adopted", Title: "T", Version: "1.0"})
+	if err != nil {
+		t.Fatalf("CreateMethodology: %v", err)
+	}
+	if err := st.BindEngagementMethodology(context.Background(), e.ID, m.ID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	rec := doRequest(t, mux, http.MethodDelete, "/methodologies/"+m.ID, &admin, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+	prob := decodeBody[Problem](t, rec)
+	if prob.Detail == "no such resource" || prob.Detail == "" {
+		t.Errorf("detail = %q, want a message naming why the methodology cannot be deleted", prob.Detail)
+	}
+}
+
+func TestDeleteMethodologyNotFound(t *testing.T) {
+	st := newMethodologyTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodDelete, "/methodologies/does-not-exist", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteMethodologyRequiresAuthentication(t *testing.T) {
+	st := newMethodologyTestStore(t)
+	mux := newTestMux(t, st)
+
+	rec := doRequest(t, mux, http.MethodDelete, "/methodologies/peart-web-baseline", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
 func TestBindEngagementMethodologyRequiresAuthentication(t *testing.T) {
 	st := newMethodologyTestStore(t)
 	mux := newTestMux(t, st)

@@ -1828,6 +1828,19 @@ paths:
               schema: { $ref: "#/components/schemas/MethodologyDetail" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [methodologies]
+      summary: Delete a user-authored methodology
+      description: |
+        Deletable only when origin is "user": the embedded baseline (origin "system") is refused
+        with 409, since reimport would only recreate it. Also refused with 409 when an engagement
+        has adopted the methodology, or when one of its steps is still referenced by execution
+        coverage or a finding's own technique links -- the message names which. Its own steps and
+        technique links are removed together with it.
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
 
   /engagements/{engagementId}/methodology:
     parameters:

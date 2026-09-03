@@ -8,15 +8,20 @@ import (
 )
 
 // RegisterMethodologyRoutes registers the methodology catalogue's own read routes
-// (GET /methodologies, GET /methodologies/{ref}) plus the engagement-scoped pair that reads and
-// sets which methodology an engagement has adopted (GET and PUT
-// /engagements/{engagementId}/methodology). The catalogue routes are Authenticated(), not scoped to
-// an engagement, the same "global to the installation" shape RegisterTechniqueRoutes' own
-// GET /techniques already has; the engagement-scoped pair additionally requires requireEngagement,
+// (GET /methodologies, GET /methodologies/{ref}), DELETE /methodologies/{ref} (METHODOLOGY-DELETE),
+// plus the engagement-scoped pair that reads and sets which methodology an engagement has adopted
+// (GET and PUT /engagements/{engagementId}/methodology). The catalogue routes are Authenticated(),
+// not scoped to an engagement, the same "global to the installation" shape RegisterTechniqueRoutes'
+// own GET /techniques already has, and the same authorization RegisterLibraryRoutes' own
+// POST/PATCH /library/items already use for mutating a shared, cross-engagement catalogue a
+// pentester authors day to day -- there is no admin-only create/update/clone route of this
+// catalogue's own to mirror instead, store.CreateMethodology/UpdateMethodology/CloneMethodology
+// having no HTTP surface yet. The engagement-scoped pair additionally requires requireEngagement,
 // the same belonging check RegisterCoverageRoutes' own routes already apply.
 func RegisterMethodologyRoutes(r *Router, st *store.Store) {
 	r.HandleFunc("GET /methodologies", Authenticated(), listMethodologiesHandler(st))
 	r.HandleFunc("GET /methodologies/{ref}", Authenticated(), getMethodologyHandler(st))
+	r.HandleFunc("DELETE /methodologies/{ref}", Authenticated(), deleteMethodologyHandler(st))
 	r.HandleFunc("GET /engagements/{engagementId}/methodology", Authenticated(), getEngagementMethodologyHandler(st))
 	r.HandleFunc("PUT /engagements/{engagementId}/methodology", Authenticated(), bindEngagementMethodologyHandler(st))
 }
@@ -168,6 +173,28 @@ func getMethodologyHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, newMethodologyDetailResponse(detail))
+	}
+}
+
+// deleteMethodologyHandler serves DELETE /methodologies/{ref}: removes a user-authored methodology,
+// ref being either its own id or its slug, resolved by store.DeleteMethodology the same way
+// getMethodologyHandler resolves ref for a read. Refused with a 409 naming the reason when ref does
+// not name a "user"-origin methodology (store.ErrMethodologyNotDeletable) or when an engagement has
+// adopted it, or one of its steps is still referenced by execution coverage or a finding
+// (store.ErrMethodologyInUse) -- both mapped by storeErrorProblem; a ref that resolves to nothing
+// is a 404 via store.ErrNotFound, the same mapping every other catalogue lookup already gets.
+func deleteMethodologyHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		if err := st.DeleteMethodology(r.Context(), r.PathValue("ref")); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

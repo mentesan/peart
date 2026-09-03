@@ -74,6 +74,19 @@ var (
 	// ErrStepTechniqueReorderMismatch means ReorderStepTechniques was not given exactly the step's
 	// own current technique links, each named once.
 	ErrStepTechniqueReorderMismatch = errors.New("store: reorder must include exactly the step's own current technique links, each once")
+	// ErrMethodologyNotDeletable means DeleteMethodology was asked to remove a methodology whose
+	// Origin is not "user". A system-origin methodology is the embedded baseline;
+	// ImportBundledMethodologies would only recreate it on the next reimport, so deleting it would
+	// be an illusion.
+	ErrMethodologyNotDeletable = errors.New("store: only a user-authored methodology can be deleted")
+	// ErrMethodologyInUse means DeleteMethodology was asked to remove a methodology an engagement
+	// has adopted (engagement_methodology), or one of whose steps is still referenced by execution
+	// coverage or a finding's own technique links (execution_coverage, finding_technique) -- the
+	// same two protections methodology_id and methodology_step_id's own ON DELETE RESTRICT already
+	// enforce at the database level, checked here explicitly first so the caller gets a message
+	// naming the reason instead of a raw constraint failure.
+	ErrMethodologyInUse = errors.New(
+		"store: methodology is adopted by an engagement or in use by execution coverage or a finding")
 )
 
 // resolveMethodologyID resolves ref -- a methodology's own id or slug -- to its id. Tried as an id
@@ -361,6 +374,73 @@ func (s *Store) CloneMethodology(ctx context.Context, sourceRef string, in Metho
 		return Methodology{}, fmt.Errorf("store: clone methodology %s: %w", sourceRef, err)
 	}
 	return m, nil
+}
+
+// DeleteMethodology removes the user-authored methodology identified by ref, along with its own
+// steps and technique links (methodology_step and methodology_step_technique both cascade away
+// with it). Refused with ErrMethodologyNotDeletable if ref does not name a "user"-origin
+// methodology, and with ErrMethodologyInUse if an engagement has adopted it
+// (engagement_methodology) or any of its steps is still referenced by execution coverage or a
+// finding's own technique links (execution_coverage, finding_technique). The pre-check and the
+// delete run inside one transaction, so nothing can adopt or reference the methodology between the
+// check and the DELETE.
+func (s *Store) DeleteMethodology(ctx context.Context, ref string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		id, err := resolveMethodologyID(ctx, tx, ref)
+		if err != nil {
+			return err
+		}
+		header, err := getMethodologyHeader(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if header.Origin != "user" {
+			return fmt.Errorf("%w: %s", ErrMethodologyNotDeletable, ref)
+		}
+
+		var adopted int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT count(*) FROM engagement_methodology WHERE methodology_id = ?`, id,
+		).Scan(&adopted); err != nil {
+			return fmt.Errorf("check engagement adoption of methodology %s: %w", id, err)
+		}
+		if adopted > 0 {
+			return fmt.Errorf("%w: methodology %s is adopted by an engagement", ErrMethodologyInUse, ref)
+		}
+
+		var coverageInUse int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT count(*) FROM execution_coverage
+			WHERE methodology_step_id IN (SELECT id FROM methodology_step WHERE methodology_id = ?)`, id,
+		).Scan(&coverageInUse); err != nil {
+			return fmt.Errorf("check execution coverage of methodology %s: %w", id, err)
+		}
+		if coverageInUse > 0 {
+			return fmt.Errorf("%w: methodology %s has execution coverage recorded against one of its steps",
+				ErrMethodologyInUse, ref)
+		}
+
+		var findingInUse int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT count(*) FROM finding_technique
+			WHERE methodology_step_id IN (SELECT id FROM methodology_step WHERE methodology_id = ?)`, id,
+		).Scan(&findingInUse); err != nil {
+			return fmt.Errorf("check finding technique links of methodology %s: %w", id, err)
+		}
+		if findingInUse > 0 {
+			return fmt.Errorf("%w: methodology %s has a finding linked to one of its steps", ErrMethodologyInUse, ref)
+		}
+
+		result, err := tx.ExecContext(ctx, `DELETE FROM methodology WHERE id = ?`, id)
+		if err != nil {
+			return fmt.Errorf("delete methodology %s: %w", id, err)
+		}
+		return requireRowsAffected(result)
+	})
+	if err != nil {
+		return fmt.Errorf("store: delete methodology %s: %w", ref, err)
+	}
+	return nil
 }
 
 // MethodologyStepInput is AddStep's own input.

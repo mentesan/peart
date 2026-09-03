@@ -5,6 +5,9 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
+
+	"github.com/mentesan/peart/internal/domain"
 )
 
 func mustCreateMethodology(t *testing.T, s *Store, in MethodologyInput) Methodology {
@@ -452,5 +455,135 @@ func TestGetMethodologyAmbiguousSlug(t *testing.T) {
 
 	if _, err := s.GetMethodology(ctx, "shared"); !errors.Is(err, ErrMethodologyAmbiguousRef) {
 		t.Errorf("err = %v, want ErrMethodologyAmbiguousRef", err)
+	}
+}
+
+// TestDeleteMethodology proves the success path: a user-authored methodology, adopted by nobody
+// and with no step in use, is removed along with its own steps (methodology_step's own ON DELETE
+// CASCADE), and a second delete reports ErrNotFound rather than silently succeeding again.
+func TestDeleteMethodology(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	m := mustCreateMethodology(t, s, MethodologyInput{Slug: "delete-me", Title: "T", Version: "1.0"})
+	mustAddStep(t, s, m.ID, MethodologyStepInput{Position: 0, Title: "A"})
+
+	if err := s.DeleteMethodology(ctx, m.ID); err != nil {
+		t.Fatalf("DeleteMethodology: %v", err)
+	}
+
+	if _, err := s.GetMethodology(ctx, m.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetMethodology after delete: err = %v, want ErrNotFound", err)
+	}
+	var stepCount int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT count(*) FROM methodology_step WHERE methodology_id = ?`, m.ID,
+	).Scan(&stepCount); err != nil {
+		t.Fatalf("count steps: %v", err)
+	}
+	if stepCount != 0 {
+		t.Errorf("step count = %d, want 0 (cascade)", stepCount)
+	}
+
+	if err := s.DeleteMethodology(ctx, m.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second delete err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDeleteMethodologySystemOriginNotDeletable proves a system-origin methodology -- the embedded
+// baseline ImportBundledMethodologies would only recreate -- is refused, left untouched.
+func TestDeleteMethodologySystemOriginNotDeletable(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	m := mustCreateMethodology(t, s, MethodologyInput{Slug: "system-methodology", Title: "T", Version: "1.0"})
+	if _, err := s.db.ExecContext(ctx, `UPDATE methodology SET origin = 'system' WHERE id = ?`, m.ID); err != nil {
+		t.Fatalf("mark methodology as system-origin: %v", err)
+	}
+
+	if err := s.DeleteMethodology(ctx, m.ID); !errors.Is(err, ErrMethodologyNotDeletable) {
+		t.Errorf("err = %v, want ErrMethodologyNotDeletable", err)
+	}
+	if _, err := s.GetMethodology(ctx, m.ID); err != nil {
+		t.Errorf("methodology should still exist after a refused delete: %v", err)
+	}
+}
+
+// TestDeleteMethodologyAdoptedInUse proves a methodology an engagement has adopted
+// (engagement_methodology) is refused rather than deleted out from under it.
+func TestDeleteMethodologyAdoptedInUse(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	client := mustCreateClient(t, s)
+	engagement := mustCreateEngagement(t, s, client.ID)
+	m := mustCreateMethodology(t, s, MethodologyInput{Slug: "adopted", Title: "T", Version: "1.0"})
+	if err := s.BindEngagementMethodology(ctx, engagement.ID, m.ID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	if err := s.DeleteMethodology(ctx, m.ID); !errors.Is(err, ErrMethodologyInUse) {
+		t.Errorf("err = %v, want ErrMethodologyInUse", err)
+	}
+	if _, err := s.GetMethodology(ctx, m.ID); err != nil {
+		t.Errorf("methodology should still exist after a refused delete: %v", err)
+	}
+}
+
+// TestDeleteMethodologyExecutionCoverageInUse proves a methodology with a step execution coverage
+// already references is refused, the same protection methodology_step_id's own ON DELETE RESTRICT
+// gives execution_coverage, checked here explicitly so the error names the reason.
+func TestDeleteMethodologyExecutionCoverageInUse(t *testing.T) {
+	ctx := context.Background()
+	s := newTechniqueLibrary(t)
+	client := mustCreateClient(t, s)
+	engagement := mustCreateEngagement(t, s, client.ID)
+	asset := mustCreateAsset(t, s, engagement.ID)
+	m := mustCreateMethodology(t, s, MethodologyInput{Slug: "covered", Title: "T", Version: "1.0"})
+	step := mustAddStep(t, s, m.ID, MethodologyStepInput{Position: 0, Title: "A"})
+	techID := techniqueIDByExternalID(t, s, "TECH-CONF-001")
+	mustLinkTechnique(t, s, step.ID, techID, 0)
+
+	if _, err := s.SetExecutionCoverage(ctx, engagement.ID, asset.ID, step.ID, techID,
+		ExecutionCoverageInput{Status: domain.CoverageTestedNoFinding}, nil,
+	); err != nil {
+		t.Fatalf("SetExecutionCoverage: %v", err)
+	}
+
+	if err := s.DeleteMethodology(ctx, m.ID); !errors.Is(err, ErrMethodologyInUse) {
+		t.Errorf("err = %v, want ErrMethodologyInUse", err)
+	}
+	if _, err := s.GetMethodology(ctx, m.ID); err != nil {
+		t.Errorf("methodology should still exist after a refused delete: %v", err)
+	}
+}
+
+// TestDeleteMethodologyFindingTechniqueInUse proves a methodology with a step a finding_technique
+// row references is refused, the same protection methodology_step_id's own ON DELETE RESTRICT
+// gives finding_technique. The link is written directly via SQL rather than through LinkTechnique,
+// which also upserts execution_coverage for the same cell (LinkTechnique's own doc comment: "an
+// engagement that has a finding ... has, by definition, tested it") -- going through it here would
+// exercise the execution_coverage guard too and leave the finding_technique guard itself unproven.
+func TestDeleteMethodologyFindingTechniqueInUse(t *testing.T) {
+	ctx := context.Background()
+	s := newTechniqueLibrary(t)
+	client := mustCreateClient(t, s)
+	engagement := mustCreateEngagement(t, s, client.ID)
+	asset := mustCreateAsset(t, s, engagement.ID)
+	m := mustCreateMethodology(t, s, MethodologyInput{Slug: "in-finding", Title: "T", Version: "1.0"})
+	step := mustAddStep(t, s, m.ID, MethodologyStepInput{Position: 0, Title: "A"})
+	techID := techniqueIDByExternalID(t, s, "TECH-CONF-001")
+
+	finding := mustCreateFinding(t, s, engagement.ID, asset.ID)
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO finding_technique (id, finding_id, technique_id, methodology_step_id, position, created_at)
+		VALUES (?, ?, ?, ?, 0, ?)`,
+		s.ids.NewULID(time.Now().UTC()), finding.ID, techID, step.ID, formatTime(time.Now().UTC()),
+	); err != nil {
+		t.Fatalf("insert finding_technique link: %v", err)
+	}
+
+	if err := s.DeleteMethodology(ctx, m.ID); !errors.Is(err, ErrMethodologyInUse) {
+		t.Errorf("err = %v, want ErrMethodologyInUse", err)
+	}
+	if _, err := s.GetMethodology(ctx, m.ID); err != nil {
+		t.Errorf("methodology should still exist after a refused delete: %v", err)
 	}
 }

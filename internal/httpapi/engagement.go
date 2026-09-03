@@ -100,6 +100,10 @@ func storeErrorProblem(ctx context.Context, err error) Problem {
 		return Conflict("a framework with this family, version and locale already exists")
 	case errors.Is(err, store.ErrMethodologyAmbiguousRef):
 		return Conflict("slug matches more than one methodology version; use its id instead")
+	case errors.Is(err, store.ErrMethodologyNotDeletable):
+		return Conflict("only a user-authored methodology can be deleted")
+	case errors.Is(err, store.ErrMethodologyInUse):
+		return Conflict("methodology is adopted by an engagement or in use by execution coverage or a finding")
 	case errors.Is(err, store.ErrCategoryCodeConflict):
 		return Conflict("a category with this code already exists in this framework")
 	case errors.Is(err, store.ErrTestCaseCodeConflict):
