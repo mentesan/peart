@@ -225,8 +225,14 @@ func TestFindingsListMasterDetailIndependentScrollOverBrowser(t *testing.T) {
 		chromedp.Evaluate(`document.documentElement.scrollHeight`, &pageScrollHeight),
 		chromedp.Evaluate(`window.innerHeight`, &viewportHeight),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector(".peart-findings-list-pane")).overflowY`, &listOverflowY),
+		// task FINDINGS-DETAIL-STICKY-FOOTER moved the detail pane's own scroll from the pane itself
+		// (overflow: hidden now, so its head and footer actions can hold still) to
+		// .peart-findings-detail-body, the child between them -- see
+		// TestFindingsDetailHeadAndActionsStayFixedWhileBodyScrollsOverBrowser for that structural
+		// proof in full; this test's own concern is narrower, that the detail side scrolls
+		// independently of the list side at all, wherever inside it that scroll container now lives.
 		chromedp.Evaluate(
-			`getComputedStyle(document.querySelector(".peart-findings-detail-pane")).overflowY`, &detailOverflowY),
+			`getComputedStyle(document.querySelector(".peart-findings-detail-body")).overflowY`, &detailOverflowY),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -240,7 +246,105 @@ func TestFindingsListMasterDetailIndependentScrollOverBrowser(t *testing.T) {
 		t.Errorf("list pane overflow-y = %q, want it independently scrollable", listOverflowY)
 	}
 	if detailOverflowY != "auto" && detailOverflowY != "scroll" {
-		t.Errorf("detail pane overflow-y = %q, want it independently scrollable", detailOverflowY)
+		t.Errorf("detail body overflow-y = %q, want it independently scrollable", detailOverflowY)
+	}
+}
+
+// TestFindingsDetailHeadAndActionsStayFixedWhileBodyScrollsOverBrowser is task
+// FINDINGS-DETAIL-STICKY-FOOTER's own required structural proof: the docked detail pane's own three
+// flex children each hold their assigned role -- .peart-findings-detail-head and
+// .peart-findings-detail-actions both flex: none (never sharing the body's own scroll),
+// .peart-findings-detail-body the one actual scroll container between them (overflow-y: auto),
+// and .peart-findings-detail-pane itself no longer scrolling at all (overflow: hidden, the bug this
+// task fixes at the root: a bare `overflow-y: auto` on the pane used to let the whole thing scroll as
+// one block, carrying the footer actions off screen with everything else in normal flow). Checked
+// against every computed style a regression could quietly touch, not just that the CSS rule text
+// exists in the stylesheet -- reverting overflow to the pane, or dropping flex: none from the footer,
+// must fail this test, not merely look wrong in a screenshot nobody runs here.
+func TestFindingsDetailHeadAndActionsStayFixedWhileBodyScrollsOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var paneOverflow, headFlexGrow, headFlexShrink string
+	var bodyOverflowY string
+	var actionsFlexGrow, actionsFlexShrink string
+	var actionsInsideBody bool
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-findings-detail-actions", chromedp.ByQuery),
+		chromedp.Evaluate(`getComputedStyle(document.querySelector(".peart-findings-detail-pane")).overflow`, &paneOverflow),
+		chromedp.Evaluate(
+			`getComputedStyle(document.querySelector(".peart-findings-detail-head")).flexGrow`, &headFlexGrow),
+		chromedp.Evaluate(
+			`getComputedStyle(document.querySelector(".peart-findings-detail-head")).flexShrink`, &headFlexShrink),
+		chromedp.Evaluate(
+			`getComputedStyle(document.querySelector(".peart-findings-detail-body")).overflowY`, &bodyOverflowY),
+		chromedp.Evaluate(
+			`getComputedStyle(document.querySelector(".peart-findings-detail-actions")).flexGrow`, &actionsFlexGrow),
+		chromedp.Evaluate(
+			`getComputedStyle(document.querySelector(".peart-findings-detail-actions")).flexShrink`, &actionsFlexShrink),
+		chromedp.Evaluate(
+			`!!document.querySelector(".peart-findings-detail-body .peart-findings-detail-actions")`, &actionsInsideBody),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if paneOverflow != "hidden" {
+		t.Errorf(
+			"detail pane computed overflow = %q, want %q -- it must not scroll as a whole any more", paneOverflow, "hidden",
+		)
+	}
+	if headFlexGrow != "0" || headFlexShrink != "0" {
+		t.Errorf("detail head flex-grow/flex-shrink = %q/%q, want 0/0 (flex: none)", headFlexGrow, headFlexShrink)
+	}
+	if bodyOverflowY != "auto" && bodyOverflowY != "scroll" {
+		t.Errorf("detail body overflow-y = %q, want it to be the pane's own scroll container", bodyOverflowY)
+	}
+	if actionsFlexGrow != "0" || actionsFlexShrink != "0" {
+		t.Errorf("detail actions flex-grow/flex-shrink = %q/%q, want 0/0 (flex: none), pinned to the pane's own bottom",
+			actionsFlexGrow, actionsFlexShrink)
+	}
+	if actionsInsideBody {
+		t.Error(
+			"detail actions is nested inside detail body -- it would scroll away with the content instead of staying fixed",
+		)
+	}
+
+	// The narrow breakpoint (max-width: 900px) swaps the list pane out for the detail pane entirely
+	// via peart-findings-detail-open, a state-driven host class untouched by this task, and also
+	// deliberately gives up the fixed-shell frame altogether (shell.css's own app-page--fixed media
+	// query: "the page goes back to being a document") -- pinning the pane to viewport height there
+	// would stack several few-centimetre scroll containers fighting the page's own scroll. So the
+	// actions bar is not expected to stay within the fold at this width the way it does at desktop
+	// width; what this checks is only that the pane toggle itself still works and the bar is still
+	// really there, in the document, not display:none'd away or otherwise dropped.
+	var narrowDisplay string
+	var actionsExist bool
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(375, 800),
+		chromedp.Evaluate(`getComputedStyle(document.querySelector(".peart-findings-list-pane")).display`, &narrowDisplay),
+		chromedp.Evaluate(`!!document.querySelector(".peart-findings-detail-actions")`, &actionsExist),
+	); err != nil {
+		t.Fatalf("chromedp.Run (narrow viewport): %v", err)
+	}
+	if narrowDisplay != "none" {
+		t.Errorf(
+			"list pane display at 375px = %q, want %q: the narrow breakpoint shows one pane at a time", narrowDisplay, "none",
+		)
+	}
+	if !actionsExist {
+		t.Error("detail actions is gone at the narrow breakpoint, want it still present in the document")
 	}
 }
 

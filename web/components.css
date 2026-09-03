@@ -2765,8 +2765,13 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   padding: 1px var(--space-2);
 }
 
+/* task FINDINGS-DETAIL-STICKY-FOOTER: the pane itself no longer scrolls -- overflow: hidden, not
+   auto -- so its own three flex children (head, body, actions) can each hold still while only the
+   body between them scrolls. The same column-flex-with-a-scrolling-middle-child shape
+   .peart-drawer/.peart-drawer-body already give the Cockpit and finding.html's own drawer; this is
+   that pattern reaching the docked panel, which never had it. */
 .peart-findings-detail-pane {
-  overflow-y: auto;
+  overflow: hidden;
   min-height: 0;
   background: var(--color-bg);
   display: flex;
@@ -2814,22 +2819,31 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   flex: 1;
 }
 
+/* The pane's own scroll container now that .peart-findings-detail-pane itself is overflow: hidden
+   (task FINDINGS-DETAIL-STICKY-FOOTER) -- min-height: 0 is what lets a flex child actually shrink
+   and scroll instead of growing to fit its content and pushing .peart-findings-detail-actions below
+   it, out of view. */
 .peart-findings-detail-body {
   padding: var(--space-5);
   flex: 1;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 /* The docked editor's own footer actions (finding-editor.js's public renderFooterActions(), the
    same template finding-drawer.js already places in a real .peart-drawer-foot for the Cockpit and
-   finding.html) sit in the detail pane's own sticky header here instead, next to the nav arrows and
-   Publish -- there is no modal foot to put them in once the editor is docked rather than shown in a
-   dialog, and the mockup draws exactly this: Editar/Concluir/Salvar beside the nav controls, not
-   below the content. */
+   finding.html): a real footer bar here too now (task FINDINGS-DETAIL-STICKY-FOOTER), flex: none so
+   it never shares the body's own scroll, with the drawer foot's own border/background/padding so it
+   reads as a bar anchored to the pane rather than the last bit of scrollable content. */
 .peart-findings-detail-actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
+  padding: var(--space-3) var(--space-6);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
 }
 
 .peart-findings-empty-detail {
