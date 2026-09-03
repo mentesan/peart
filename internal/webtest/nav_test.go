@@ -259,7 +259,7 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
 
-	read := func(t *testing.T, user DemoUser) []string {
+	read := func(t *testing.T, user DemoUser) (hrefs []string, labels []string) {
 		t.Helper()
 		ctx, cancel := chromedp.NewContext(context.Background())
 		defer cancel()
@@ -268,7 +268,6 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 
 		watcher := NewWatcher(ctx, t)
 
-		var hrefs []string
 		if err := chromedp.Run(ctx,
 			DesktopViewport(),
 			LoginAs(app.BaseURL(), user),
@@ -279,20 +278,29 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 			chromedp.Sleep(1500*time.Millisecond),
 			chromedp.Evaluate(`Array.from(document.querySelectorAll(".app-sidebar .app-nav-item"))
 				.map((a) => a.getAttribute("href"))`, &hrefs),
+			chromedp.Evaluate(`Array.from(document.querySelectorAll(".app-sidebar .app-nav-item-label"))
+				.map((el) => el.textContent.trim())`, &labels),
 		); err != nil {
 			t.Fatalf("chromedp.Run: %v", err)
 		}
 		watcher.Assert(t)
-		return hrefs
+		return hrefs, labels
 	}
 
 	// Cockpit's and Findings' own hrefs are both "/" here, same as Painel's: each read() runs in a
 	// fresh browser context with nothing yet in localStorage for nav-state.js's own lastEngagementId
 	// to return, so each item falls back to the engagement panel exactly as task NAV-2 (Cockpit) and
 	// task FINDINGS-NAV-ITEM (Findings) specify for that case. The three "/" entries are not a typo.
-	adminItems := read(t, app.Demo.Admin)
+	//
+	// task FRAMEWORKS-RENAME: index 4 is the item this task renamed (web/methodologies.html ->
+	// web/frameworks.html, "Metodologias" -> "Frameworks") -- frameworksItemIndex names it once so
+	// both the href list below and the label check that follows agree on which position it is,
+	// rather than a magic 4 repeated in two places.
+	const frameworksItemIndex = 4
+
+	adminItems, adminLabels := read(t, app.Demo.Admin)
 	wantAdmin := []string{
-		"/", "/clients.html", "/", "/", "/methodologies.html", "/library.html", "/users.html", "/settings.html",
+		"/", "/clients.html", "/", "/", "/frameworks.html", "/library.html", "/users.html", "/settings.html",
 	}
 	if len(adminItems) != len(wantAdmin) {
 		t.Fatalf("admin sidebar items = %v, want %v", adminItems, wantAdmin)
@@ -303,9 +311,19 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 			break
 		}
 	}
+	// The rest of this test reads by position, not label text, deliberately (this file's own
+	// TestNavCockpitItemOpensLastVisitedEngagementOverBrowser doc comment explains why: it keeps
+	// every other assertion here locale-independent). This one item is the exception: the whole
+	// point of task FRAMEWORKS-RENAME was the label itself, not only the URL, so it is worth
+	// pinning down explicitly, against the English fixture this suite already runs under
+	// (TestHeaderShowsPeartAndScreenTitleOverBrowser asserts the same locale-specific English text
+	// for the page title this item leads to).
+	if adminLabels[frameworksItemIndex] != "Frameworks" {
+		t.Errorf("nav item %d label = %q, want %q", frameworksItemIndex, adminLabels[frameworksItemIndex], "Frameworks")
+	}
 
-	pentesterItems := read(t, app.Demo.Pentester)
-	wantPentester := []string{"/", "/clients.html", "/", "/", "/methodologies.html", "/library.html"}
+	pentesterItems, pentesterLabels := read(t, app.Demo.Pentester)
+	wantPentester := []string{"/", "/clients.html", "/", "/", "/frameworks.html", "/library.html"}
 	if len(pentesterItems) != len(wantPentester) {
 		t.Fatalf("pentester sidebar items = %v, want %v (no admin screens)", pentesterItems, wantPentester)
 	}
@@ -314,6 +332,9 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 			t.Errorf("pentester sidebar items = %v, want %v", pentesterItems, wantPentester)
 			break
 		}
+	}
+	if pentesterLabels[frameworksItemIndex] != "Frameworks" {
+		t.Errorf("nav item %d label = %q, want %q", frameworksItemIndex, pentesterLabels[frameworksItemIndex], "Frameworks")
 	}
 }
 

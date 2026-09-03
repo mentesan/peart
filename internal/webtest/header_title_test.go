@@ -31,7 +31,7 @@ func TestHeaderShowsPeartAndScreenTitleOverBrowser(t *testing.T) {
 	}{
 		{"/clients.html", "Clients"},
 		{"/users.html", "Users"},
-		{"/methodologies.html", "Methodologies"},
+		{"/frameworks.html", "Frameworks"},
 		{"/library.html", "Library"},
 		{"/profile.html", "Your profile"},
 		{"/findings.html?engagement=" + app.Demo.EngagementID, "Findings"},

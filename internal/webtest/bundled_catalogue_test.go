@@ -37,7 +37,7 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`a[href="/methodologies.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/frameworks.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
@@ -49,11 +49,11 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 	var pageText string
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/methodologies.html"]`, chromedp.ByQuery),
+		chromedp.Click(`a[href="/frameworks.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-framework-list table`, chromedp.ByQuery),
 		chromedp.Text(`peart-framework-list`, &pageText, chromedp.ByQuery),
 	); err != nil {
-		t.Fatalf("chromedp.Run (navigate to methodologies): %v", err)
+		t.Fatalf("chromedp.Run (navigate to frameworks): %v", err)
 	}
 	if !strings.Contains(pageText, bundledName) {
 		t.Fatalf("bundled catalogues section does not list %q:\n%s", bundledName, pageText)
@@ -110,8 +110,8 @@ func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`a[href="/methodologies.html"]`, chromedp.ByQuery),
-		chromedp.Click(`a[href="/methodologies.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/frameworks.html"]`, chromedp.ByQuery),
+		chromedp.Click(`a[href="/frameworks.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-framework-list table`, chromedp.ByQuery),
 		chromedp.Evaluate(bundledImportButtonExpr(bundledName)+".click()", nil),
 		chromedp.Poll(`document.querySelectorAll("peart-framework-list table").length >= 2`, nil),

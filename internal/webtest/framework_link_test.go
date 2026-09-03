@@ -42,7 +42,7 @@ func frameworkCheckboxSelector(name, version string) string {
 }
 
 // TestImportAndLinkFrameworkOverBrowser is task 11.3's own end-to-end proof for both halves:
-// PeartFrameworkList (web/methodologies.html) really reaches POST /frameworks/import, and (task
+// PeartFrameworkList (web/frameworks.html) really reaches POST /frameworks/import, and (task
 // PAINEL relocates this second half from the retired PeartEngagementPanel to
 // PeartEngagementDetail's own settings section) the engagement detail page's own checklist really
 // reaches PUT /engagements/{id}/frameworks -- neither had any path through the interface before
@@ -73,7 +73,7 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
 		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`a[href="/methodologies.html"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`a[href="/frameworks.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
@@ -81,7 +81,7 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	var frameworkListHTML string
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/methodologies.html"]`, chromedp.ByQuery),
+		chromedp.Click(`a[href="/frameworks.html"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="catalogue"]`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`input[name="catalogue"]`, []string{catalogueFile}, chromedp.ByQuery),
 		chromedp.Click(`peart-framework-list button[type="submit"]`, chromedp.ByQuery),

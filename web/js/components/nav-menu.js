@@ -49,6 +49,13 @@ import {
  * second glyph in front of the mark read as a stray ">" glued onto its own front, and the mark was
  * already the one fixed thing on screen in both states, expanded or down to the icon rail, so it is
  * what a caller reaches for either way.
+ *
+ * Task FRAMEWORKS-RENAME fixes the item that used to point at web/methodologies.html, labelled
+ * "Metodologias": that screen (PeartFrameworkList) has always managed frameworks (WSTG/ASVS
+ * taxonomy), never store.Methodology's own execution plan, so it now reads "Frameworks" and points
+ * at web/frameworks.html, its own ICONS key renamed methodologies -> frameworks alongside it. The
+ * i18n key nav.methodologies is deliberately left unclaimed -- task METHODOLOGIES-SCREEN's own new
+ * item, for the concept this one was never actually about, is what uses it.
  */
 
 /** @param {string} d @returns {unknown} one stroked path, the shape every icon here is made of. */
@@ -66,7 +73,7 @@ const ICONS = {
   clients: icon(svg`<path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h.01M15 17h.01"/>`),
   cockpit: icon(svg`<path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>`),
   findings: icon(svg`<path d="M12 3 22 20 2 20Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>`),
-  methodologies: icon(svg`<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>`),
+  frameworks: icon(svg`<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>`),
   library: icon(svg`<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>`),
   users: icon(svg`<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z
     M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>`),
@@ -146,7 +153,7 @@ export class PeartNav extends BaseElement {
         matchPath: "/findings.html",
         label: this.t("nav.findings"), icon: ICONS.findings,
       },
-      { href: "/methodologies.html", label: this.t("nav.methodologies"), icon: ICONS.methodologies },
+      { href: "/frameworks.html", label: this.t("nav.frameworks"), icon: ICONS.frameworks },
       { href: "/library.html", label: this.t("nav.library"), icon: ICONS.library },
     ];
     const adminItems = this._isAdmin

@@ -255,7 +255,7 @@ var inlineHandlerAttr = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
 var shellPages = []string{
 	"index.html", "login.html", "enroll.html", "components.html",
 	"findings.html", "finding.html", "coverage.html", "clients.html", "users.html", "profile.html",
-	"methodologies.html", "library.html", "engagement.html", "reports.html", "kit.html", "settings.html",
+	"frameworks.html", "library.html", "engagement.html", "reports.html", "kit.html", "settings.html",
 	"cockpit.html",
 }
 

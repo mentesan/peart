@@ -78,8 +78,9 @@ function compareByEffectiveDate(a, b) {
  * is Authenticated(), not AdminOnly() -- any role may see the installation's own catalogue -- so
  * _allFrameworks loads unconditionally, outside the _isAdmin block; only the PUT itself, and
  * therefore the checkbox form this expands into per row, is admin-only. Importing a new framework
- * into the catalogue is task 11.3's other half, web/methodologies.html (PeartFrameworkList); this
- * element only ever picks from what that page already lists.
+ * into the catalogue is task 11.3's other half, web/frameworks.html (PeartFrameworkList, renamed
+ * from web/methodologies.html by task FRAMEWORKS-RENAME); this element only ever picks from what
+ * that page already lists.
  *
  * Task 12.1 adds a third outbound link, next to findings.html and coverage.html: engagement.html
  * (PeartEngagementDetail), the only place title, status, dates, scope and methodology text, and an

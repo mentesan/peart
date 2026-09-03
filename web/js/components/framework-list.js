@@ -26,8 +26,15 @@ import "./list-state.js";
  * findings-list.js's own expand/collapse (task 13.2) already uses, reused here rather than a fourth
  * variant of the same gesture.
  *
- * Task 14.6 removes this element's own `<h2>` heading: `web/methodologies.html` now shows the same
+ * Task 14.6 removes this element's own `<h2>` heading: `web/frameworks.html` now shows the same
  * text condensed into the page's own header, alongside "PEART".
+ *
+ * Task FRAMEWORKS-RENAME moves this element's own i18n namespace from the misnamed
+ * `methodologies.*` to `frameworks.*` -- this screen has always managed frameworks
+ * (WSTG/ASVS-style taxonomy), never store.Methodology's own execution plan (`/methodologies`,
+ * the cockpit's own adopted plan), and the page it lives on moves from web/methodologies.html to
+ * web/frameworks.html alongside it. Purely a rename: no behaviour, route, or displayed English/
+ * Portuguese wording changes.
  *
  * Task 14.7 adds editing and deriving: `PATCH /frameworks/{id}` and `POST /frameworks/{id}/derive`
  * both existed at the store layer, tested, with no route reaching either before this task.
@@ -303,7 +310,7 @@ export class PeartFrameworkList extends BaseElement {
 
   /** @param {{id: string, name: string}} cat @param {string} frameworkId */
   async _deleteCategory(cat, frameworkId) {
-    if (!window.confirm(this.t("methodologies.deleteCategoryConfirm"))) return;
+    if (!window.confirm(this.t("frameworks.deleteCategoryConfirm"))) return;
     try {
       await api.deleteCategory(cat.id);
       const known = this._categoriesByFramework.get(frameworkId) ?? [];
@@ -423,7 +430,7 @@ export class PeartFrameworkList extends BaseElement {
 
   /** @param {import("../api.js").TestCase} tc @param {string} frameworkId */
   async _deactivateTestCase(tc, frameworkId) {
-    if (!window.confirm(this.t("methodologies.deactivateTestCaseConfirm"))) return;
+    if (!window.confirm(this.t("frameworks.deactivateTestCaseConfirm"))) return;
     try {
       await api.updateTestCase(tc.id, { title: tc.title, description: tc.description, is_active: false });
       await this._loadTestCases(frameworkId);
@@ -466,7 +473,7 @@ export class PeartFrameworkList extends BaseElement {
   _startDerive(f) {
     this._editingId = "";
     this._derivingId = f.id;
-    this._deriveName = `${f.name} (${this.t("methodologies.deriveCopySuffix")})`;
+    this._deriveName = `${f.name} (${this.t("frameworks.deriveCopySuffix")})`;
     this._deriveFamily = "";
     this._deriveVersion = f.version;
     this._deriveLocale = f.locale;
@@ -501,17 +508,17 @@ export class PeartFrameworkList extends BaseElement {
       ${this._isAdmin && this._bundled.length > 0 ? this._renderBundled() : ""}
       ${this._isAdmin ? this._renderImportForm() : ""}
       ${this._status === "loading"
-        ? html`<peart-list-state state="loading" message=${this.t("methodologies.loading")}></peart-list-state>`
+        ? html`<peart-list-state state="loading" message=${this.t("frameworks.loading")}></peart-list-state>`
         : ""}
       ${this._status === "error"
         ? html`<peart-list-state
             state="error"
-            message=${this.t("methodologies.loadError")}
+            message=${this.t("frameworks.loadError")}
             @peart-retry=${this._load}
           ></peart-list-state>`
         : ""}
       ${this._status === "empty"
-        ? html`<peart-list-state state="empty" message=${this.t("methodologies.empty")}></peart-list-state>`
+        ? html`<peart-list-state state="empty" message=${this.t("frameworks.empty")}></peart-list-state>`
         : ""}
       ${this._status === "ready" ? this._renderTable() : ""}
     `;
@@ -519,14 +526,14 @@ export class PeartFrameworkList extends BaseElement {
 
   _renderBundled() {
     return html`
-      <h3>${this.t("methodologies.bundledHeading")}</h3>
-      <p>${this.t("methodologies.bundledIntro")}</p>
+      <h3>${this.t("frameworks.bundledHeading")}</h3>
+      <p>${this.t("frameworks.bundledIntro")}</p>
       <table class="peart-table">
         <thead>
           <tr>
-            <th>${this.t("methodologies.nameLabel")}</th>
-            <th>${this.t("methodologies.versionLabel")}</th>
-            <th>${this.t("methodologies.licenseLabel")}</th>
+            <th>${this.t("frameworks.nameLabel")}</th>
+            <th>${this.t("frameworks.versionLabel")}</th>
+            <th>${this.t("frameworks.licenseLabel")}</th>
             <th></th>
           </tr>
         </thead>
@@ -543,7 +550,7 @@ export class PeartFrameworkList extends BaseElement {
                     ?disabled=${this._importingBundledKey === this._bundledKey(c)}
                     @click=${() => this._importBundled(c)}
                   >
-                    ${this.t("methodologies.importBundledButton")}
+                    ${this.t("frameworks.importBundledButton")}
                   </button>
                 </td>
               </tr>
@@ -557,14 +564,14 @@ export class PeartFrameworkList extends BaseElement {
   _renderImportForm() {
     return html`
       <form @submit=${this._submitImport}>
-        <h3>${this.t("methodologies.importHeading")}</h3>
+        <h3>${this.t("frameworks.importHeading")}</h3>
         ${this.formError(this._importError)}
         <div class="peart-field">
-          <label for="framework-file">${this.t("methodologies.fileLabel")}</label>
+          <label for="framework-file">${this.t("frameworks.fileLabel")}</label>
           <input id="framework-file" name="catalogue" type="file" accept=".yaml,.yml" required>
         </div>
         <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._importing}>
-          ${this.t("methodologies.importButton")}
+          ${this.t("frameworks.importButton")}
         </button>
       </form>
     `;
@@ -576,9 +583,9 @@ export class PeartFrameworkList extends BaseElement {
         <thead>
           <tr>
             <th></th>
-            <th>${this.t("methodologies.nameLabel")}</th>
-            <th>${this.t("methodologies.versionLabel")}</th>
-            <th>${this.t("methodologies.testCaseCountLabel")}</th>
+            <th>${this.t("frameworks.nameLabel")}</th>
+            <th>${this.t("frameworks.versionLabel")}</th>
+            <th>${this.t("frameworks.testCaseCountLabel")}</th>
             ${this._isAdmin ? html`<th></th>` : ""}
           </tr>
         </thead>
@@ -600,8 +607,8 @@ export class PeartFrameworkList extends BaseElement {
             @click=${() => this._toggleTestCases(f.id)}
           >
             ${this._expandedIds.has(f.id)
-              ? this.t("methodologies.collapseButton")
-              : this.t("methodologies.expandButton")}
+              ? this.t("frameworks.collapseButton")
+              : this.t("frameworks.expandButton")}
           </button>
         </td>
         <td>${f.name}</td>
@@ -624,7 +631,7 @@ export class PeartFrameworkList extends BaseElement {
                   class="peart-button peart-button--secondary" type="button"
                   @click=${() => this._startDerive(f)}
                 >
-                  ${this.t("methodologies.deriveButton")}
+                  ${this.t("frameworks.deriveButton")}
                 </button>
               </td>
             `
@@ -645,7 +652,7 @@ export class PeartFrameworkList extends BaseElement {
           <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitEdit(e, f.id)}>
             ${this.formError(this._editError)}
             <div class="peart-field">
-              <label for="framework-edit-name">${this.t("methodologies.nameLabel")}</label>
+              <label for="framework-edit-name">${this.t("frameworks.nameLabel")}</label>
               <input
                 id="framework-edit-name" name="name" type="text" required
                 .value=${this._editName}
@@ -683,10 +690,10 @@ export class PeartFrameworkList extends BaseElement {
       <tr class="peart-framework-derive-row">
         <td colspan=${colspan}>
           <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitDerive(e, f.id)}>
-            <p>${this.t("methodologies.deriveIntro")}</p>
+            <p>${this.t("frameworks.deriveIntro")}</p>
             ${this.formError(this._deriveError)}
             <div class="peart-field">
-              <label for="framework-derive-name">${this.t("methodologies.nameLabel")}</label>
+              <label for="framework-derive-name">${this.t("frameworks.nameLabel")}</label>
               <input
                 id="framework-derive-name" name="name" type="text" required
                 .value=${this._deriveName}
@@ -696,7 +703,7 @@ export class PeartFrameworkList extends BaseElement {
               >
             </div>
             <div class="peart-field">
-              <label for="framework-derive-family">${this.t("methodologies.familyLabel")}</label>
+              <label for="framework-derive-family">${this.t("frameworks.familyLabel")}</label>
               <input
                 id="framework-derive-family" name="family" type="text" required
                 .value=${this._deriveFamily}
@@ -706,7 +713,7 @@ export class PeartFrameworkList extends BaseElement {
               >
             </div>
             <div class="peart-field">
-              <label for="framework-derive-version">${this.t("methodologies.versionLabel")}</label>
+              <label for="framework-derive-version">${this.t("frameworks.versionLabel")}</label>
               <input
                 id="framework-derive-version" name="version" type="text" required
                 .value=${this._deriveVersion}
@@ -716,7 +723,7 @@ export class PeartFrameworkList extends BaseElement {
               >
             </div>
             <div class="peart-field">
-              <label for="framework-derive-locale">${this.t("methodologies.localeLabel")}</label>
+              <label for="framework-derive-locale">${this.t("frameworks.localeLabel")}</label>
               <input
                 id="framework-derive-locale" name="locale" type="text" required
                 .value=${this._deriveLocale}
@@ -726,7 +733,7 @@ export class PeartFrameworkList extends BaseElement {
               >
             </div>
             <button class="peart-button peart-button--primary" type="submit" ?disabled=${this._deriveSaving}>
-              ${this.t("methodologies.deriveButton")}
+              ${this.t("frameworks.deriveButton")}
             </button>
             <button class="peart-button peart-button--secondary" type="button" @click=${this._cancelDerive}>
               ${this.t("common.dismiss")}
@@ -751,12 +758,12 @@ export class PeartFrameworkList extends BaseElement {
                     .checked=${this._showInactiveIds.has(f.id)}
                     @change=${() => this._toggleShowInactive(f.id)}
                   >
-                  ${this.t("methodologies.showInactiveTestCasesLabel")}
+                  ${this.t("frameworks.showInactiveTestCasesLabel")}
                 </label>
               `
             : ""}
           ${this._testCasesLoadingIds.has(f.id)
-            ? html`<p>${this.t("methodologies.testCasesLoading")}</p>`
+            ? html`<p>${this.t("frameworks.testCasesLoading")}</p>`
             : this._testCasesErrors.has(f.id)
             ? html`<p class="peart-field-error">${this._testCasesErrors.get(f.id)}</p>`
             : this._renderTestCasesTable(f, this._testCasesByFramework.get(f.id) ?? [])}
@@ -773,7 +780,7 @@ export class PeartFrameworkList extends BaseElement {
     const categories = this._categoriesByFramework.get(frameworkId) ?? [];
     if (categories.length === 0) return "";
     return html`
-      <h4>${this.t("methodologies.categoriesHeading")}</h4>
+      <h4>${this.t("frameworks.categoriesHeading")}</h4>
       <ul class="peart-framework-categories-list">
         ${categories.map(
           (cat) =>
@@ -811,7 +818,7 @@ export class PeartFrameworkList extends BaseElement {
                       class="peart-button peart-button--danger" type="button"
                       @click=${() => this._deleteCategory(cat, frameworkId)}
                     >
-                      ${this.t("methodologies.deleteCategoryButton")}
+                      ${this.t("frameworks.deleteCategoryButton")}
                     </button>
                   </li>
                 `,
@@ -827,8 +834,8 @@ export class PeartFrameworkList extends BaseElement {
       <table class="peart-table">
         <thead>
           <tr>
-            <th>${this.t("methodologies.testCaseCodeLabel")}</th>
-            <th>${this.t("methodologies.testCaseCategoryLabel")}</th>
+            <th>${this.t("frameworks.testCaseCodeLabel")}</th>
+            <th>${this.t("frameworks.testCaseCategoryLabel")}</th>
             <th>${this.t("field.title")}</th>
             ${canEditContent ? html`<th></th>` : ""}
           </tr>
@@ -839,7 +846,7 @@ export class PeartFrameworkList extends BaseElement {
               <tr class=${c.is_active ? "" : "peart-row--inactive"}>
                 <td>${c.code}</td>
                 <td>${c.category_name}</td>
-                <td>${c.title}${c.is_active ? "" : ` (${this.t("methodologies.inactiveLabel")})`}</td>
+                <td>${c.title}${c.is_active ? "" : ` (${this.t("frameworks.inactiveLabel")})`}</td>
                 ${canEditContent
                   ? html`
                       <td>
@@ -855,7 +862,7 @@ export class PeartFrameworkList extends BaseElement {
                                 class="peart-button peart-button--secondary" type="button"
                                 @click=${() => this._deactivateTestCase(c, f.id)}
                               >
-                                ${this.t("methodologies.deactivateTestCaseButton")}
+                                ${this.t("frameworks.deactivateTestCaseButton")}
                               </button>
                             `
                           : html`
@@ -863,7 +870,7 @@ export class PeartFrameworkList extends BaseElement {
                                 class="peart-button peart-button--secondary" type="button"
                                 @click=${() => this._reactivateTestCase(c, f.id)}
                               >
-                                ${this.t("methodologies.reactivateTestCaseButton")}
+                                ${this.t("frameworks.reactivateTestCaseButton")}
                               </button>
                             `}
                       </td>
@@ -921,10 +928,10 @@ export class PeartFrameworkList extends BaseElement {
   _renderNewCategoryForm(frameworkId) {
     return html`
       <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitNewCategory(e, frameworkId)}>
-        <h4>${this.t("methodologies.newCategoryHeading")}</h4>
+        <h4>${this.t("frameworks.newCategoryHeading")}</h4>
         ${this.formError(this._newCategoryError)}
         <div class="peart-field">
-          <label for="new-category-code">${this.t("methodologies.categoryCodeLabel")}</label>
+          <label for="new-category-code">${this.t("frameworks.categoryCodeLabel")}</label>
           <input
             id="new-category-code" name="code" type="text" required
             .value=${this._newCategoryCode}
@@ -932,7 +939,7 @@ export class PeartFrameworkList extends BaseElement {
           >
         </div>
         <div class="peart-field">
-          <label for="new-category-name">${this.t("methodologies.testCaseCategoryLabel")}</label>
+          <label for="new-category-name">${this.t("frameworks.testCaseCategoryLabel")}</label>
           <input
             id="new-category-name" name="name" type="text" required
             .value=${this._newCategoryName}
@@ -940,7 +947,7 @@ export class PeartFrameworkList extends BaseElement {
           >
         </div>
         <button class="peart-button peart-button--secondary" type="submit" ?disabled=${this._newCategorySaving}>
-          ${this.t("methodologies.newCategoryButton")}
+          ${this.t("frameworks.newCategoryButton")}
         </button>
       </form>
     `;
@@ -952,9 +959,9 @@ export class PeartFrameworkList extends BaseElement {
     return html`
       <form @submit=${(/** @type {SubmitEvent} */ e) => this._submitNewTestCase(e, frameworkId)}>
         <h4>
-          ${this.t("methodologies.newTestCaseHeading")}
+          ${this.t("frameworks.newTestCaseHeading")}
           ${categories.length === 0
-            ? html`<span class="peart-field-hint-icon peart-field-hint-icon--warning" title=${this.t("methodologies.newTestCaseNoCategoryHint")}>?</span>`
+            ? html`<span class="peart-field-hint-icon peart-field-hint-icon--warning" title=${this.t("frameworks.newTestCaseNoCategoryHint")}>?</span>`
             : ""}
         </h4>
         ${this.formError(this._newTestCaseError)}
@@ -962,7 +969,7 @@ export class PeartFrameworkList extends BaseElement {
           ? ""
           : html`
               <div class="peart-field">
-                <label for="new-test-case-category">${this.t("methodologies.testCaseCategoryLabel")}</label>
+                <label for="new-test-case-category">${this.t("frameworks.testCaseCategoryLabel")}</label>
                 <select
                   id="new-test-case-category" name="category_id" required
                   @change=${(/** @type {Event} */ e) => {
@@ -976,7 +983,7 @@ export class PeartFrameworkList extends BaseElement {
                 </select>
               </div>
               <div class="peart-field">
-                <label for="new-test-case-code">${this.t("methodologies.testCaseCodeLabel")}</label>
+                <label for="new-test-case-code">${this.t("frameworks.testCaseCodeLabel")}</label>
                 <input
                   id="new-test-case-code" name="code" type="text" required
                   .value=${this._newTestCaseCode}
@@ -1002,7 +1009,7 @@ export class PeartFrameworkList extends BaseElement {
                 >
               </div>
               <button class="peart-button peart-button--secondary" type="submit" ?disabled=${this._newTestCaseSaving}>
-                ${this.t("methodologies.newTestCaseButton")}
+                ${this.t("frameworks.newTestCaseButton")}
               </button>
             `}
       </form>

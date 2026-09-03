@@ -53,7 +53,7 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/methodologies.html"),
+		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
 		// Not just chromedp.WaitVisible("peart-framework-list table"): the table exists (empty)
 		// before GET /frameworks resolves, and evaluating expandButtonExpr against that
 		// intermediate state finds no matching row, so .querySelectorAll throws on undefined --
@@ -156,7 +156,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/methodologies.html"),
+		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
 		// Not just chromedp.WaitVisible("peart-framework-list table"): the table exists (empty)
 		// before GET /frameworks resolves, and evaluating expandButtonExpr against that
 		// intermediate state finds no matching row, so .querySelectorAll throws on undefined --
@@ -277,7 +277,7 @@ func TestFrameworkContentEditingHiddenWhenAdopted(t *testing.T) {
 	var testCasesRowHTML string
 	if err := chromedp.Run(cctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/methodologies.html"),
+		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
 		// Not just chromedp.WaitVisible("peart-framework-list table"): the table exists (empty)
 		// before GET /frameworks resolves, and evaluating expandButtonExpr against that
 		// intermediate state finds no matching row, so .querySelectorAll throws on undefined --
@@ -326,7 +326,7 @@ func TestEditAndDeleteCategoryOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/methodologies.html"),
+		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
 		chromedp.Poll(`document.querySelector("peart-framework-list")?.textContent.includes("Content Test Framework")`, nil),
 		chromedp.Evaluate(expandButtonExpr+".click()", nil),
 		chromedp.WaitVisible(".peart-framework-test-cases-row table", chromedp.ByQuery),

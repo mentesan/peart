@@ -236,8 +236,9 @@ func importFrameworkHandler(st *store.Store) http.HandlerFunc {
 }
 
 // bundledCatalogueResponse describes one catalogue file catalogFS carries, parsed but not yet
-// imported: enough for methodologies.html to show what it is and let an administrator decide
-// whether to import it, and enough to name which one a follow-up POST /frameworks/bundled means.
+// imported: enough for frameworks.html (web/methodologies.html before task FRAMEWORKS-RENAME) to
+// show what it is and let an administrator decide whether to import it, and enough to name which
+// one a follow-up POST /frameworks/bundled means.
 type bundledCatalogueResponse struct {
 	Family      string `json:"family"`
 	Version     string `json:"version"`
