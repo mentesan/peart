@@ -2559,6 +2559,16 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   width: min(56rem, 96vw);
 }
 
+/* task LIBRARY-DRAWER-WIDTH: library-list.js's own create/edit drawer is .peart-drawer--wide, its
+   ten LibraryItemInput fields two columns wide (.peart-form-2col, reused as-is, never repainted).
+   .peart-field--long is library-item-fields.js's own layout-neutral mark on every textarea field --
+   no bare rule of its own anywhere -- so scoping the span here, under this drawer's own class, is
+   what keeps peart-library-item-dialog.js's identical fields (its own already-.peart-form-2col form,
+   task REDESIGN-LIBRARY) rendering exactly as they did before this task touched nothing of theirs. */
+.peart-library-drawer-fields .peart-field--long {
+  grid-column: 1 / -1;
+}
+
 /* The finding drawer (task FINAL-3b) is wider than the wide drawer. What it holds is not a form with
    a dozen fields: it is the whole finding -- the editor with its tiered fields and composition tabs,
    the evidence gallery under it and the publish panel -- which is the densest surface in the product

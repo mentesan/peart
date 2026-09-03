@@ -31,6 +31,16 @@ import "./list-state.js";
  * moves to library-item-fields.js's shared renderLibraryItemFields, so this drawer and
  * peart-library-item-dialog.js's own "add from finding" dialog render the identical ten fields
  * rather than two forms that can drift.
+ *
+ * Task LIBRARY-DRAWER-WIDTH widens this drawer to `.peart-drawer--wide` (56rem, the settings
+ * drawer's own width, not `.peart-drawer--finding`'s 72rem -- components.css's own comment on that
+ * modifier is explicit that it exists for the finding editor's density, "não um formulário com uma
+ * dúzia de campos," which is exactly what this one is) and lays its own fields out two columns wide
+ * (`.peart-form-2col`, reused as-is): title/class/severity/tags share a row two at a time, every
+ * textarea spans the full width via library-item-fields.js's own peart-field--long mark, made to
+ * mean something only inside `.peart-library-drawer-fields` (components.css) -- a scope
+ * peart-library-item-dialog.js never carries, so its own already-`.peart-form-2col` layout is
+ * unaffected by fields that now happen to be marked long right next to the ones it renders too.
  */
 export class PeartLibraryList extends BaseElement {
   static properties = {
@@ -242,7 +252,7 @@ export class PeartLibraryList extends BaseElement {
   _renderDrawer() {
     const isEdit = this._editingId !== "";
     return html`
-      <dialog class="peart-drawer" aria-labelledby="library-drawer-title">
+      <dialog class="peart-drawer peart-drawer--wide" aria-labelledby="library-drawer-title">
         <header class="peart-drawer-head">
           <h2 id="library-drawer-title">
             ${isEdit ? this.t("library.editHeading") : this.t("library.createHeading")}
@@ -253,28 +263,30 @@ export class PeartLibraryList extends BaseElement {
         </header>
         <form class="peart-drawer-form" @submit=${this._submitForm}>
           <div class="peart-drawer-body">
-            ${this.formError(this._formError)}
-            ${renderLibraryItemFields(
-              {
-                title: this._title, klass: this._class, severity: this._severity, tags: this._tags,
-                executiveSummary: this._executiveSummary, technicalDescription: this._technicalDescription,
-                recommendation: this._recommendation, referencesNote: this._referencesNote,
-                defenseNote: this._defenseNote, exploitationSteps: this._exploitationSteps,
-              },
-              {
-                idPrefix: "library-drawer", autofocusTitle: true,
-                onTitle: (v) => { this._title = v; },
-                onClass: (v) => { this._class = /** @type {import("../api.js").FindingClass} */ (v); },
-                onSeverity: (v) => { this._severity = /** @type {import("../api.js").Severity} */ (v); },
-                onTags: (v) => { this._tags = v; },
-                onExecutiveSummary: (v) => { this._executiveSummary = v; },
-                onTechnicalDescription: (v) => { this._technicalDescription = v; },
-                onRecommendation: (v) => { this._recommendation = v; },
-                onReferencesNote: (v) => { this._referencesNote = v; },
-                onDefenseNote: (v) => { this._defenseNote = v; },
-                onExploitationSteps: (v) => { this._exploitationSteps = v; },
-              },
-            )}
+            <div class="peart-form-2col peart-library-drawer-fields">
+              ${this.formError(this._formError, "peart-field--wide")}
+              ${renderLibraryItemFields(
+                {
+                  title: this._title, klass: this._class, severity: this._severity, tags: this._tags,
+                  executiveSummary: this._executiveSummary, technicalDescription: this._technicalDescription,
+                  recommendation: this._recommendation, referencesNote: this._referencesNote,
+                  defenseNote: this._defenseNote, exploitationSteps: this._exploitationSteps,
+                },
+                {
+                  idPrefix: "library-drawer", autofocusTitle: true,
+                  onTitle: (v) => { this._title = v; },
+                  onClass: (v) => { this._class = /** @type {import("../api.js").FindingClass} */ (v); },
+                  onSeverity: (v) => { this._severity = /** @type {import("../api.js").Severity} */ (v); },
+                  onTags: (v) => { this._tags = v; },
+                  onExecutiveSummary: (v) => { this._executiveSummary = v; },
+                  onTechnicalDescription: (v) => { this._technicalDescription = v; },
+                  onRecommendation: (v) => { this._recommendation = v; },
+                  onReferencesNote: (v) => { this._referencesNote = v; },
+                  onDefenseNote: (v) => { this._defenseNote = v; },
+                  onExploitationSteps: (v) => { this._exploitationSteps = v; },
+                },
+              )}
+            </div>
           </div>
           <footer class="peart-drawer-foot">
             <button class="peart-button peart-button--secondary" type="button" @click=${this._closeDrawer}>

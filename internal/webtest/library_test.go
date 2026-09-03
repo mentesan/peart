@@ -173,6 +173,14 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 // "the focus trap, Esc, and focus returning ... are the browser's job rather than this element's"),
 // asserted here rather than merely trusted, since it is the one part of "foco/Esc da drawer" this
 // element could still get wrong (e.g. a non-dialog element, or showModal never called).
+//
+// Task LIBRARY-DRAWER-WIDTH extends this same drawer-open flow with its own required structural
+// proof: the dialog itself is .peart-drawer--wide (56rem, not the base drawer's own narrower
+// width), its own fields sit inside the .peart-library-drawer-fields scope the two-column grid and
+// the peart-field--long span rule (components.css) both key off, and a long field (executive
+// summary) genuinely renders wider than a short one (title) sharing its own row -- proving the grid
+// really applies, not just that the right classes are present in markup with the CSS rule itself
+// silently not matching (a wrong selector, a typo) left uncaught.
 func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)
@@ -202,6 +210,9 @@ func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 	}
 
 	var accessibleName string
+	var isWide bool
+	var longFieldCount int
+	var titleWidth, executiveSummaryWidth float64
 	if err := chromedp.Run(ctx,
 		chromedp.WaitVisible(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
 		chromedp.Click(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
@@ -211,14 +222,49 @@ func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 			const labelId = dialog.getAttribute("aria-labelledby");
 			return labelId ? (document.getElementById(labelId)?.textContent ?? "").trim() : "";
 		})()`, &accessibleName),
+		chromedp.Evaluate(
+			`document.querySelector("peart-library-list dialog.peart-drawer[open]").classList.contains("peart-drawer--wide")`,
+			&isWide,
+		),
+		chromedp.Evaluate(
+			`document.querySelectorAll("peart-library-list .peart-library-drawer-fields .peart-field--long").length`,
+			&longFieldCount,
+		),
+		chromedp.Evaluate(`document.querySelector(
+			"peart-library-list .peart-library-drawer-fields input#library-drawer-title"
+		).closest(".peart-field").getBoundingClientRect().width`, &titleWidth),
+		chromedp.Evaluate(`document.querySelector(
+			"peart-library-list .peart-library-drawer-fields textarea#library-drawer-executive-summary"
+		).closest(".peart-field").getBoundingClientRect().width`, &executiveSummaryWidth),
 		chromedp.KeyEvent(kb.Escape),
 		chromedp.WaitNotPresent(`peart-library-list dialog.peart-drawer[open]`, chromedp.ByQuery),
 	); err != nil {
-		t.Fatalf("chromedp.Run (open drawer, read accessible name, press Escape): %v", err)
+		t.Fatalf("chromedp.Run (open drawer, read structure, press Escape): %v", err)
 	}
 	watcher.Assert(t)
 
 	if accessibleName == "" {
 		t.Error("the drawer's own aria-labelledby does not resolve to any visible text")
+	}
+	if !isWide {
+		t.Error("the library drawer is not .peart-drawer--wide")
+	}
+	// Ten LibraryItemInput fields, six of them textareas (library-item-fields.js's own field list):
+	// title, class, severity, tags are short; executive_summary, technical_description,
+	// recommendation, references_note, defense_note, exploitation_steps are all marked long.
+	const wantLongFields = 6
+	if longFieldCount != wantLongFields {
+		t.Errorf("long fields under .peart-library-drawer-fields = %d, want %d", longFieldCount, wantLongFields)
+	}
+	// A field spanning both grid columns is not merely "wider" than a one-column field by some
+	// margin -- at two equal-width columns plus one gap, it is close to double. 1.5x is comfortably
+	// above what layout noise (borders, scrollbar) could produce but well below 2x, so this catches
+	// the grid not applying at all (same width) without being brittle about the exact gap size.
+	if executiveSummaryWidth < titleWidth*1.5 {
+		t.Errorf(
+			"executive summary field width = %.0fpx, title field width = %.0fpx -- want the long field close to "+
+				"double, proving it actually spans both grid columns",
+			executiveSummaryWidth, titleWidth,
+		)
 	}
 }

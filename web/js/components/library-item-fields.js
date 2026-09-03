@@ -18,6 +18,14 @@ import { t } from "../i18n.js";
  * does, and internal/webtest's own selectors already depend on library-item-dialog.js's exact
  * "library-dialog-*" ids surviving this extraction unchanged.
  *
+ * Task LIBRARY-DRAWER-WIDTH marks every textarea field's own wrapper with peart-field--long, a
+ * layout-neutral class with no rule of its own anywhere in this file or its callers: it carries no
+ * meaning here, only a hook a caller-side grid can act on. library-list.js's own drawer, now
+ * .peart-drawer--wide with a two-column grid, is the only place that gives it one (a scoped
+ * grid-column: 1 / -1, components.css), which is exactly why library-item-dialog.js -- unchanged,
+ * no such grid of its own -- keeps rendering identically: the mark exists here, but nothing there
+ * reads it.
+ *
  * @param {{title: string, klass: string, severity: string, tags: string, executiveSummary: string,
  *   technicalDescription: string, recommendation: string, referencesNote: string, defenseNote: string,
  *   exploitationSteps: string}} model
@@ -71,7 +79,7 @@ export function renderLibraryItemFields(model, actions) {
         @input=${(/** @type {InputEvent} */ e) => actions.onTags(/** @type {HTMLInputElement} */ (e.target).value)}
       >
     </div>
-    <div class="peart-field">
+    <div class="peart-field peart-field--long">
       <label for=${id("executive-summary")}>${fields.executive_summary}</label>
       <textarea
         id=${id("executive-summary")} name="executive_summary"
@@ -80,7 +88,7 @@ export function renderLibraryItemFields(model, actions) {
           actions.onExecutiveSummary(/** @type {HTMLTextAreaElement} */ (e.target).value)}
       ></textarea>
     </div>
-    <div class="peart-field">
+    <div class="peart-field peart-field--long">
       <label for=${id("technical-description")}>${fields.technical_description}</label>
       <textarea
         id=${id("technical-description")} name="technical_description"
@@ -89,7 +97,7 @@ export function renderLibraryItemFields(model, actions) {
           actions.onTechnicalDescription(/** @type {HTMLTextAreaElement} */ (e.target).value)}
       ></textarea>
     </div>
-    <div class="peart-field">
+    <div class="peart-field peart-field--long">
       <label for=${id("recommendation")}>${fields.recommendation}</label>
       <textarea
         id=${id("recommendation")} name="recommendation"
@@ -98,7 +106,7 @@ export function renderLibraryItemFields(model, actions) {
           actions.onRecommendation(/** @type {HTMLTextAreaElement} */ (e.target).value)}
       ></textarea>
     </div>
-    <div class="peart-field">
+    <div class="peart-field peart-field--long">
       <label for=${id("references-note")}>${fields.references_note}</label>
       <textarea
         id=${id("references-note")} name="references_note"
@@ -107,7 +115,7 @@ export function renderLibraryItemFields(model, actions) {
           actions.onReferencesNote(/** @type {HTMLTextAreaElement} */ (e.target).value)}
       ></textarea>
     </div>
-    <div class="peart-field">
+    <div class="peart-field peart-field--long">
       <label for=${id("defense-note")}>${fields.defense_note}</label>
       <textarea
         id=${id("defense-note")} name="defense_note"
@@ -116,7 +124,7 @@ export function renderLibraryItemFields(model, actions) {
           actions.onDefenseNote(/** @type {HTMLTextAreaElement} */ (e.target).value)}
       ></textarea>
     </div>
-    <div class="peart-field">
+    <div class="peart-field peart-field--long">
       <label for=${id("exploitation-steps")}>${fields.exploitation_steps}</label>
       <textarea
         id=${id("exploitation-steps")} name="exploitation_steps"
