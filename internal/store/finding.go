@@ -810,6 +810,12 @@ type FindingFilter struct {
 	PublicationState   domain.PublicationState
 	Overdue            *bool
 	Query              string
+	// TechniqueID filters to findings linked to that technique via finding_technique -- the same
+	// table execution-rollup's own by_technique count is built from (task COCKPIT-TECHNIQUE-
+	// FINDINGS), not FindingOriginTechniqueID (the technique a finding was created from). A finding
+	// can satisfy a technique without having been born from it, and the two would otherwise diverge
+	// from the rollup's own count for that technique.
+	TechniqueID string
 }
 
 // FindingSort names the allowed values of api/openapi.yaml's "sort" query parameter on
@@ -966,6 +972,16 @@ func listFindingIDs(ctx context.Context, q querier, engagementID string, filter 
 	if filter.Query != "" {
 		b.WriteString(` AND (title LIKE '%' || ? || '%' OR display_id LIKE '%' || ? || '%')`)
 		args = append(args, filter.Query, filter.Query)
+	}
+	if filter.TechniqueID != "" {
+		// EXISTS, not a JOIN: a finding linked to the same technique from two different methodology
+		// steps (finding_technique's own unique index is on (finding_id, technique_id,
+		// methodology_step_id), a step can differ) must still surface exactly once here, the same
+		// count execution-rollup's by_technique already gives per technique.
+		b.WriteString(` AND EXISTS (
+			SELECT 1 FROM finding_technique ft WHERE ft.finding_id = finding.id AND ft.technique_id = ?
+		)`)
+		args = append(args, filter.TechniqueID)
 	}
 
 	if after != "" {

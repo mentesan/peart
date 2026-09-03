@@ -524,6 +524,120 @@ func TestListFindingsFiltersByQueryOnTitleOrDisplayID(t *testing.T) {
 	}
 }
 
+// TestListFindingsFilterByTechniqueID is task COCKPIT-TECHNIQUE-FINDINGS' own required proof:
+// FindingFilter.TechniqueID reads from finding_technique (a finding's own links), never
+// origin_technique_id (where it was born from) -- a finding linked to a technique it did not
+// originate from must still surface, the same "count links, not origins" rule
+// ExecutionFindingRollup's own doc comment already states for by_technique. A finding linked to the
+// same technique twice, through two different methodology steps, must surface exactly once: EXISTS
+// rather than a JOIN is what this test actually proves, not merely documents.
+func TestListFindingsFilterByTechniqueID(t *testing.T) {
+	ctx := context.Background()
+	f := setupExecutionFixture(t)
+
+	confStep := f.stepByTitle(t, "Configuration and deployment")
+	confTechnique := confStep.Techniques[0].TechniqueID
+	authnStep := f.stepByTitle(t, "Authentication")
+	authnTechnique := authnStep.Techniques[0].TechniqueID
+
+	f1 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F1 double-linked"})
+	f2 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F2 other technique"})
+	mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F3 unlinked"})
+
+	// f1 satisfies confTechnique through two different steps -- the double-link the EXISTS clause
+	// (not a JOIN) must not double-count.
+	if _, err := f.s.LinkTechnique(ctx, f1.ID, confTechnique, confStep.ID); err != nil {
+		t.Fatalf("LinkTechnique(f1, confTechnique, confStep): %v", err)
+	}
+	if _, err := f.s.LinkTechnique(ctx, f1.ID, confTechnique, authnStep.ID); err != nil {
+		t.Fatalf("LinkTechnique(f1, confTechnique, authnStep): %v", err)
+	}
+	if _, err := f.s.LinkTechnique(ctx, f2.ID, authnTechnique, authnStep.ID); err != nil {
+		t.Fatalf("LinkTechnique(f2, authnTechnique, authnStep): %v", err)
+	}
+	// f3 is linked to nothing, deliberately -- the unfiltered control.
+
+	confList, err := f.s.ListFindings(ctx, f.engagementID, FindingFilter{TechniqueID: confTechnique}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings(TechniqueID: confTechnique): %v", err)
+	}
+	if len(confList) != 1 || confList[0].ID != f1.ID {
+		t.Fatalf(
+			"ListFindings(TechniqueID: confTechnique) = %+v, want exactly [f1], not doubled by the second link", confList,
+		)
+	}
+
+	authnList, err := f.s.ListFindings(ctx, f.engagementID, FindingFilter{TechniqueID: authnTechnique}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings(TechniqueID: authnTechnique): %v", err)
+	}
+	if len(authnList) != 1 || authnList[0].ID != f2.ID {
+		t.Fatalf("ListFindings(TechniqueID: authnTechnique) = %+v, want exactly [f2]", authnList)
+	}
+
+	allList, err := f.s.ListFindings(ctx, f.engagementID, FindingFilter{}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings(no filter): %v", err)
+	}
+	if len(allList) != 3 {
+		t.Fatalf("ListFindings(no filter) = %d, want 3: an empty TechniqueID must not restrict anything", len(allList))
+	}
+}
+
+// TestListFindingsFilterByTechniqueIDMatchesRollupCount is the consistency proof the ticket itself
+// names: the filtered list's own length must equal ExecutionFindingRollup's own by_technique[id].Total
+// for the identical state, because both now derive from finding_technique -- the same source, not
+// two independent counts that could quietly drift for a finding covering a technique it was not
+// born from.
+func TestListFindingsFilterByTechniqueIDMatchesRollupCount(t *testing.T) {
+	ctx := context.Background()
+	f := setupExecutionFixture(t)
+
+	confStep := f.stepByTitle(t, "Configuration and deployment")
+	confTechnique := confStep.Techniques[0].TechniqueID
+	authnStep := f.stepByTitle(t, "Authentication")
+	authnTechnique := authnStep.Techniques[0].TechniqueID
+
+	f1 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F1"})
+	f2 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F2"})
+	f3 := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID, FindingInput{Title: "F3"})
+
+	link := func(findingID, techniqueID, stepID string) {
+		t.Helper()
+		if _, err := f.s.LinkTechnique(ctx, findingID, techniqueID, stepID); err != nil {
+			t.Fatalf("LinkTechnique(%s): %v", findingID, err)
+		}
+	}
+	link(f1.ID, confTechnique, confStep.ID)
+	link(f2.ID, confTechnique, confStep.ID)
+	link(f2.ID, confTechnique, authnStep.ID) // same technique, second step: still one finding for confTechnique
+	link(f3.ID, authnTechnique, authnStep.ID)
+
+	_, byTechnique, err := f.s.ExecutionFindingRollup(ctx, f.engagementID, "")
+	if err != nil {
+		t.Fatalf("ExecutionFindingRollup: %v", err)
+	}
+	confRollup, ok := byTechnique[confTechnique]
+	if !ok {
+		t.Fatalf("byTechnique has no entry for confTechnique %s: %+v", confTechnique, byTechnique)
+	}
+
+	confList, err := f.s.ListFindings(ctx, f.engagementID, FindingFilter{TechniqueID: confTechnique}, "", "", 50)
+	if err != nil {
+		t.Fatalf("ListFindings(TechniqueID: confTechnique): %v", err)
+	}
+	if len(confList) != confRollup.Total {
+		t.Fatalf(
+			"ListFindings(TechniqueID: confTechnique) has %d finding(s), want it to equal the rollup's own "+
+				"by_technique total %d",
+			len(confList), confRollup.Total,
+		)
+	}
+	if confRollup.Total != 2 {
+		t.Fatalf("byTechnique[confTechnique].Total = %d, want 2 (f1 and f2, this test's own fixture)", confRollup.Total)
+	}
+}
+
 // mustSetRemediationDueOn writes remediation_due_on directly, bypassing every public write path:
 // task 16.7 makes the column derived and write-once, by ReleaseGeneratedReport at first release, so
 // a test that needs a finding with a specific due date to exercise overdueExpr or the sort key

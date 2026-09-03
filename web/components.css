@@ -5558,56 +5558,44 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   resize: vertical;
 }
 
-.peart-cockpit-finding-created-link {
-  margin-top: var(--space-2);
-}
-
-/* The findings card's own severity tags: the same five tokens the sevbar and the badges use, as a
-   tinted label rather than a solid fill, because here the number is beside the word and the colour
-   only has to group them. */
-.peart-cockpit-sevtags {
+/* The findings card's own list (task COCKPIT-TECHNIQUE-FINDINGS): each row is a real button, the
+   same "list item wraps a real interactive element" shape .peart-cockpit-technique-item/
+   .peart-cockpit-technique already give the navigator, not a div with a role and a hand-rolled
+   keydown handler. */
+.peart-cockpit-technique-findings-list {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: var(--space-1);
-  margin-bottom: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
 }
 
-.peart-cockpit-sevtag {
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
+.peart-cockpit-technique-finding {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.peart-cockpit-sevtag--critical {
-  color: var(--color-severity-critical);
-  background: color-mix(in srgb, var(--color-severity-critical) 14%, transparent);
+.peart-cockpit-technique-finding:hover,
+.peart-cockpit-technique-finding:focus-visible {
+  border-color: var(--color-border-strong);
+  background: var(--color-selected);
 }
 
-.peart-cockpit-sevtag--high {
-  color: var(--color-severity-high);
-  background: color-mix(in srgb, var(--color-severity-high) 14%, transparent);
-}
-
-.peart-cockpit-sevtag--medium {
-  color: var(--color-severity-medium);
-  background: color-mix(in srgb, var(--color-severity-medium) 14%, transparent);
-}
-
-.peart-cockpit-sevtag--low {
-  color: var(--color-severity-low);
-  background: color-mix(in srgb, var(--color-severity-low) 14%, transparent);
-}
-
-.peart-cockpit-sevtag--info {
-  color: var(--color-severity-info);
-  background: color-mix(in srgb, var(--color-severity-info) 14%, transparent);
-}
-
-.peart-cockpit-technique-findings-count {
-  margin: 0 0 var(--space-2);
-  font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
+.peart-cockpit-technique-finding-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .peart-cockpit-finding-open {

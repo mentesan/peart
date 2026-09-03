@@ -625,6 +625,62 @@ func TestListFindingsRejectsInvalidSortValue(t *testing.T) {
 	}
 }
 
+// TestListFindingsTechniqueIDFilterViaHTTP is task COCKPIT-TECHNIQUE-FINDINGS' own HTTP-level proof:
+// GET /engagements/{id}/findings?technique_id=... reaches store.FindingFilter.TechniqueID and returns
+// only findings linked to that technique -- the cockpit's own "Achados desta técnica" card is this
+// route's first real caller.
+func TestListFindingsTechniqueIDFilterViaHTTP(t *testing.T) {
+	f := setupFindingTechniqueRoutes(t)
+	ctx := context.Background()
+
+	if _, err := f.st.LinkTechnique(ctx, f.findingID, f.techniqueID, f.stepID); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+
+	rec := doRequest(t, f.mux, http.MethodGet,
+		"/engagements/"+f.engagementID+"/findings?technique_id="+f.techniqueID, &f.admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	page := decodeBody[Page[findingSummaryResponse]](t, rec)
+	if len(page.Items) != 1 || page.Items[0].ID != f.findingID {
+		t.Fatalf("items = %+v, want exactly [%s]", page.Items, f.findingID)
+	}
+
+	// otherTechID is a real technique this finding is not linked to -- the negative half.
+	rec = doRequest(t, f.mux, http.MethodGet,
+		"/engagements/"+f.engagementID+"/findings?technique_id="+f.otherTechID, &f.admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	page = decodeBody[Page[findingSummaryResponse]](t, rec)
+	if len(page.Items) != 0 {
+		t.Fatalf("items = %+v, want none: this finding is not linked to otherTechID", page.Items)
+	}
+}
+
+// TestListFindingsRejectsMalformedTechniqueID proves the format check task COCKPIT-TECHNIQUE-FINDINGS
+// asks for: technique_id gets the same looksLikeULID shape check DecodeCursor (page.go) already
+// applies, and a value that fails it is a clean 422 with a FieldError, never a 500 -- proven against a
+// value shaped like a SQL-injection attempt, not just an arbitrary short string, since the field this
+// rejects reaches a bound parameter inside a raw EXISTS clause (finding.go's own listFindingIDs).
+func TestListFindingsRejectsMalformedTechniqueID(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodGet,
+		"/engagements/"+e.ID+"/findings?technique_id=not-a-real-id", &admin, nil)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	prob := decodeBody[Problem](t, rec)
+	if len(prob.Errors) != 1 || prob.Errors[0].Field != "technique_id" {
+		t.Fatalf("Errors = %+v, want exactly one FieldError on technique_id", prob.Errors)
+	}
+}
+
 // ---------------------------------------------------------------------------------------------
 // Severity adjustment
 // ---------------------------------------------------------------------------------------------

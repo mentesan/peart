@@ -7,6 +7,7 @@ import { coverageStatusLabels, engagementStatusLabels, severityLabels } from "..
 import { renderCrumbs } from "../crumbs.js";
 import "./finding-drawer.js";
 import "./list-state.js";
+import "./severity-badge.js";
 
 /** @param {string} stepId @param {string} techniqueId @returns {string} */
 function coverageKey(stepId, techniqueId) {
@@ -113,6 +114,28 @@ function safeHref(url) {
  * _commitCoverage's own single-row merge -- so the navigator's dot and badge catch up with no
  * reload, exactly as they did when the form lived here.
  *
+ * Task COCKPIT-TECHNIQUE-FINDINGS closes a gap FINAL-4 left open: the findings card showed only a
+ * count and severity tags, sourced from execution-rollup's own by_technique entry, with no way back
+ * to an existing finding once the session's own ephemeral "open in editor" link (_createdFindingId,
+ * shown only right after creating one, gone on reload) was gone. That count also duplicated the step
+ * rollup's own "N ACHADOS" beside it -- the same number, two places, for a step with one technique.
+ *
+ * The fix is a real list, from api.listFindings' own new technique_id filter
+ * (internal/store.FindingFilter.TechniqueID), never origin_technique_id: it reads finding_technique,
+ * the identical table by_technique's own count is built from, so the list's own length and the
+ * rollup's own number agree by construction -- which is what makes dropping the duplicate count
+ * safe rather than merely cosmetic. _findingsByTechnique loads alongside the technique detail in
+ * _loadTechniqueDetail, under the same _detailSeq staleness guard, and each row opens
+ * peart-finding-drawer in edit mode (_editingFindingId, finding-id set, no `creating`) rather than
+ * navigating to /finding.html -- the whole point is never leaving the cockpit to revisit a finding.
+ * Closing either drawer (_onFindingDrawerClosed) reloads the list, so a created, edited or deleted
+ * finding is reflected with no manual reload; a delete additionally reaches _onFindingDeleted, which
+ * suppresses finding-editor.js's own default navigate-away (the same suppression findings-list.js
+ * already applies to its own docked editor) and refreshes coverage/rollup too, since finding_technique's
+ * own ON DELETE CASCADE (migrations/0021) drops the link a deleted finding held, which is what the
+ * badge counts -- the coverage cell's own status is not reverted by a delete the way UnlinkTechnique's
+ * own revertCoverageIfLastFinding reverts it, a separate, pre-existing gap this task does not close.
+ *
  * @element peart-cockpit
  * @attr {string} engagement-id
  * @attr {string} asset-id
@@ -140,7 +163,10 @@ export class PeartCockpit extends BaseElement {
     _coverageError: { state: true },
     _reasonError: { state: true },
     _creatingFinding: { state: true },
-    _createdFindingId: { state: true },
+    _editingFindingId: { state: true },
+    _findingsByTechnique: { state: true },
+    _findingsByTechniqueStatus: { state: true },
+    _findingsByTechniqueError: { state: true },
     _engagement: { state: true },
     _client: { state: true },
     _severityCounts: { state: true },
@@ -185,10 +211,18 @@ export class PeartCockpit extends BaseElement {
     // Whether the finding drawer is open on the selected technique (task FINAL-4). The form itself,
     // its defaults fetch and its validation all live in peart-finding-create now.
     this._creatingFinding = false;
-    // Set from peart-finding-created, for the optional "open in editor" link -- cleared by the same
-    // _loadTechniqueDetail reset every other draft field is, so it never survives a technique switch
-    // and points at the wrong finding.
-    this._createdFindingId = "";
+    // Non-empty while the finding drawer is open in edit mode on one of _findingsByTechnique's own
+    // rows (task COCKPIT-TECHNIQUE-FINDINGS) -- mutually exclusive with _creatingFinding, reset by
+    // the same _loadTechniqueDetail reset every other draft field is, so it never survives a
+    // technique switch and points at the wrong finding.
+    this._editingFindingId = "";
+    // The selected technique's own findings, via finding_technique (task COCKPIT-TECHNIQUE-
+    // FINDINGS) -- the same source execution-rollup's own by_technique count is built from, so the
+    // list and the badge agree by construction. See _loadFindingsForTechnique.
+    /** @type {import("../api.js").FindingSummary[]} */
+    this._findingsByTechnique = [];
+    this._findingsByTechniqueStatus = "idle";
+    this._findingsByTechniqueError = "";
     this._onPopState = this._onPopState.bind(this);
     // The head's own trail and identity line (task FINAL-5b). Both are labels, not data the cockpit
     // works on: a failure to read either leaves the head reading "Cockpit" and changes nothing else.
@@ -222,6 +256,12 @@ export class PeartCockpit extends BaseElement {
     // other screen already reacts to, and reacting to it the same way keeps one contract.
     this._onFindingCreated = this._onFindingCreated.bind(this);
     document.addEventListener("peart-finding-created", this._onFindingCreated);
+    // finding-editor.js's own peart-finding-deleted (cancelable): its default action navigates away
+    // to /findings.html, which would abandon the cockpit entirely for a delete performed through
+    // this element's own in-place edit drawer (task COCKPIT-TECHNIQUE-FINDINGS). Suppressed the same
+    // way findings-list.js already suppresses it for its own docked editor -- see _onFindingDeleted.
+    this._onFindingDeleted = this._onFindingDeleted.bind(this);
+    this.addEventListener("peart-finding-deleted", this._onFindingDeleted);
     const params = new URLSearchParams(location.search);
     if (!this.engagementId) this.engagementId = params.get("engagement") || "";
     if (!this.assetId) this.assetId = params.get("asset") || "";
@@ -234,6 +274,7 @@ export class PeartCockpit extends BaseElement {
     super.disconnectedCallback();
     window.removeEventListener("popstate", this._onPopState);
     document.removeEventListener("peart-finding-created", this._onFindingCreated);
+    this.removeEventListener("peart-finding-deleted", this._onFindingDeleted);
   }
 
   /** Re-reads step/technique from the URL and reloads the detail pane whenever the browser's own
@@ -472,13 +513,19 @@ export class PeartCockpit extends BaseElement {
     this._coverageError = "";
     this._reasonError = "";
     this._creatingFinding = false;
-    this._createdFindingId = "";
+    this._editingFindingId = "";
     if (!this._selectedTechniqueId) {
       this._detailStatus = "idle";
+      this._findingsByTechnique = [];
+      this._findingsByTechniqueStatus = "idle";
       return;
     }
     const seq = ++this._detailSeq;
     this._detailStatus = "loading";
+    // Fired alongside the technique detail fetch below, not awaited before it: both are selection-
+    // scoped reads that share _detailSeq as their staleness guard, the same "two GETs in flight
+    // together" shape _load's own methodology/coverage/techniques fetches already use.
+    this._loadFindingsForTechnique();
     try {
       const detail = await api.getTechnique(this._selectedTechniqueId, document.documentElement.lang);
       if (seq !== this._detailSeq) return; // superseded by a later selection; discard.
@@ -488,6 +535,36 @@ export class PeartCockpit extends BaseElement {
       if (seq !== this._detailSeq) return;
       this._detailStatus = "error";
       this._detailError = api.apiErrorMessage(err, this.t("cockpit.detailError"));
+    }
+  }
+
+  /**
+   * Fetches _selectedTechniqueId's own findings via technique_id (task COCKPIT-TECHNIQUE-FINDINGS):
+   * finding_technique links, the same source execution-rollup's own by_technique count derives from
+   * -- never origin_technique_id, which would drift from that count for a finding that satisfies this
+   * technique without having been born from it. Guarded by _detailSeq exactly like
+   * _loadTechniqueDetail's own technique-detail fetch: a response for a technique the pentester has
+   * since clicked away from is discarded, never applied over a newer selection's own state.
+   *
+   * Also the "keep the list live" refresh: called again, with _detailSeq unchanged, from
+   * _onFindingDrawerClosed and from _onFindingCreated's own existing refetch point, so a finding
+   * created, edited or deleted through the drawer appears or disappears here without a manual
+   * reload.
+   */
+  async _loadFindingsForTechnique() {
+    const seq = this._detailSeq;
+    this._findingsByTechniqueStatus = "loading";
+    try {
+      const findings = await api.collectAllPages(
+        api.listFindings(this.engagementId, { asset_id: this.assetId, technique_id: this._selectedTechniqueId }),
+      );
+      if (seq !== this._detailSeq) return;
+      this._findingsByTechnique = findings;
+      this._findingsByTechniqueStatus = "ready";
+    } catch (err) {
+      if (seq !== this._detailSeq) return;
+      this._findingsByTechniqueStatus = "error";
+      this._findingsByTechniqueError = api.apiErrorMessage(err, this.t("cockpit.finding.listError"));
     }
   }
 
@@ -1002,45 +1079,23 @@ export class PeartCockpit extends BaseElement {
     `;
   }
 
-  /** The findings card: what this technique has already produced on this asset, and the gesture that
-   * adds another. The count and its severity breakdown come from the execution rollup's own
-   * by_technique entry, where the server counts each finding once per technique -- safe to show as
-   * it stands, unlike a sum across techniques (see _loadFindingSeverities).
+  /** The findings card: what this technique has already produced on this asset, listed by
+   * severity and title (task COCKPIT-TECHNIQUE-FINDINGS), and the gesture that adds another. The
+   * list is _findingsByTechnique, loaded via technique_id (the same finding_technique source
+   * execution-rollup's own by_technique count is built from) rather than the rollup entry's own
+   * count -- there is no separate "N findings" figure here any more, deliberately: the list's own
+   * length already says that, and repeating it as a number beside "N ACHADOS" in the step rollup
+   * below is exactly the duplication this task removes at the root, not just hides.
    *
-   * The list of findings themselves is deliberately not here: nothing in this codebase reads back
-   * "the findings linked to this technique", and inventing a fetch for a card would be a data change
-   * in a task that is a visual one. What is shown is what is known.
-   *
-   * A finding created for the currently selected technique in this same session also gets an "open
-   * in editor" link, so the pentester can come back to it without hunting for it in the findings
-   * list (task FINAL-4, unchanged here). */
+   * Each row opens the shared drawer in edit mode (_openFinding, _editingFindingId) rather than
+   * navigating to /finding.html: the whole point is coming back to a technique's own findings without
+   * leaving the cockpit. */
   _renderFindingCreate() {
-    const entry = this._rollupByTechniqueId.get(this._selectedTechniqueId);
-    const counts = entry?.by_severity ?? {};
-    const total = entry?.total ?? 0;
-    const severities = severityLabels();
     return html`
       <section class="peart-card peart-cockpit-card">
         <div class="peart-card-head"><h3>${this.t("cockpit.execution.findingsCard")}</h3></div>
         <div class="peart-card-body">
-          ${total === 0
-            ? html`<p class="peart-card-empty">${this.t("cockpit.noFindingsForTechnique")}</p>`
-            : html`
-                <p class="peart-cockpit-technique-findings-count">
-                  ${total} ${this.t("cockpit.metric.findings")}
-                </p>
-                <div class="peart-cockpit-sevtags">
-                  ${Object.entries(counts)
-                    .filter(([, n]) => n > 0)
-                    .map(
-                      ([severity, n]) => html`
-                        <span class="peart-cockpit-sevtag peart-cockpit-sevtag--${severity}">
-                          ${severities[severity] ?? severity} ${n}
-                        </span>
-                      `,
-                    )}
-                </div>
-              `}
+          ${this._renderFindingsByTechnique()}
           <button
             type="button"
             class="peart-button peart-button--primary peart-cockpit-finding-open"
@@ -1049,13 +1104,6 @@ export class PeartCockpit extends BaseElement {
             ${this.t("cockpit.finding.create")}
           </button>
           <p class="peart-cockpit-hint">${this.t("cockpit.finding.createHint")}</p>
-          ${this._createdFindingId
-            ? html`
-                <p class="peart-cockpit-finding-created-link">
-                  <a class="peart-button" href="/finding.html?id=${this._createdFindingId}">${this.t("common.edit")}</a>
-                </p>
-              `
-            : ""}
         </div>
       </section>
       ${this._creatingFinding
@@ -1070,14 +1118,70 @@ export class PeartCockpit extends BaseElement {
             ></peart-finding-drawer>
           `
         : ""}
+      ${this._editingFindingId
+        ? html`
+            <peart-finding-drawer
+              open-on-load
+              finding-id=${this._editingFindingId}
+              engagement-id=${this.engagementId}
+              @peart-finding-drawer-closed=${this._onFindingDrawerClosed}
+            ></peart-finding-drawer>
+          `
+        : ""}
     `;
+  }
+
+  /** Dispatches the findings list by _findingsByTechniqueStatus, the same loading/error/ready shape
+   * every other selection-scoped fetch in this element already follows (_renderDetail). */
+  _renderFindingsByTechnique() {
+    if (this._findingsByTechniqueStatus === "loading") {
+      return html`<peart-list-state state="loading" message=${this.t("cockpit.finding.listLoading")}></peart-list-state>`;
+    }
+    if (this._findingsByTechniqueStatus === "error") {
+      return html`
+        <peart-list-state
+          state="error" message=${this._findingsByTechniqueError} @peart-retry=${this._loadFindingsForTechnique}
+        ></peart-list-state>
+      `;
+    }
+    if (this._findingsByTechnique.length === 0) {
+      return html`<p class="peart-card-empty">${this.t("cockpit.noFindingsForTechnique")}</p>`;
+    }
+    return html`
+      <ul class="peart-cockpit-technique-findings-list">
+        ${repeat(
+          this._findingsByTechnique,
+          (finding) => finding.id,
+          (finding) => html`
+            <li class="peart-cockpit-technique-finding-item">
+              <button
+                type="button" class="peart-cockpit-technique-finding"
+                @click=${() => this._openFinding(finding)}
+              >
+                <peart-severity-badge severity=${finding.severity_adjusted ?? finding.severity}></peart-severity-badge>
+                <span class="peart-cockpit-technique-finding-title">${finding.title}</span>
+              </button>
+            </li>
+          `,
+        )}
+      </ul>
+    `;
+  }
+
+  /** Opens the shared drawer in edit mode on finding -- one of _findingsByTechnique's own rows.
+   * Mutually exclusive with the create drawer: clicking a row while creation is somehow still open
+   * closes that one out first, so the two never both mount at once.
+   * @param {import("../api.js").FindingSummary} finding */
+  _openFinding(finding) {
+    this._creatingFinding = false;
+    this._editingFindingId = finding.id;
   }
 
   /** Opens the shared drawer in creation on the selected technique. Everything the form needs is an
    * attribute rather than a URL parameter: the drawer opens over the cockpit without navigating, so
    * the technique the pentester is standing on is still selected behind it when it closes. */
   async _openCreateFinding() {
-    this._createdFindingId = "";
+    this._editingFindingId = "";
     this._creatingFinding = true;
     await this.updateComplete;
     /** @type {import("./finding-drawer.js").PeartFindingDrawer | null} */
@@ -1085,11 +1189,40 @@ export class PeartCockpit extends BaseElement {
     await drawer?.open();
   }
 
-  /** Closing the drawer only unmounts it. The coverage and the rollup were already refreshed by
-   * _onFindingCreated, if anything was created at all -- closing with nothing created must not cost
-   * two GETs. */
-  _onFindingDrawerClosed() {
+  /** Closing either drawer (creation or edit) unmounts it and refreshes this technique's own findings
+   * list (task COCKPIT-TECHNIQUE-FINDINGS), so a finding created, edited or deleted through it
+   * appears or disappears here without a manual reload. Coverage and the rollup are not refetched
+   * here: a plain close changes neither (only a create, already handled by _onFindingCreated, or a
+   * delete, by _onFindingDeleted, can) -- doing it unconditionally here would cost two extra GETs on
+   * the far more common "opened it, looked, closed it" path. */
+  async _onFindingDrawerClosed() {
     this._creatingFinding = false;
+    this._editingFindingId = "";
+    await this._loadFindingsForTechnique();
+  }
+
+  /**
+   * finding-editor.js's own peart-finding-deleted (cancelable), reached only through the edit drawer
+   * this task adds: prevented so the cockpit is never abandoned for a delete performed in place (see
+   * this class's own connectedCallback for why). A deleted finding's own finding_technique rows are
+   * cascade-deleted with it (migrations/0021), which is what the badge and by_technique's own count
+   * actually track, so unlike an ordinary close this also refreshes coverage and the rollup, not only
+   * the findings list -- closing the drawer through its own close() is what then triggers
+   * _onFindingDrawerClosed's own list reload, the same single unmount path every other close already
+   * goes through.
+   * @param {CustomEvent<{findingId?: string}>} event
+   */
+  async _onFindingDeleted(event) {
+    event.preventDefault();
+    try {
+      await this._reloadCoverageAndRollup();
+    } catch (err) {
+      this._coverageError = api.apiErrorMessage(err, this.t("cockpit.loadError"));
+    }
+    this.requestUpdate();
+    /** @type {import("./finding-drawer.js").PeartFindingDrawer | null} */
+    const drawer = this.querySelector("peart-finding-drawer");
+    drawer?.close();
   }
 
   /**
@@ -1097,21 +1230,22 @@ export class PeartCockpit extends BaseElement {
    * finding was written by api.createFindingFromTechnique, which also turned the (asset, step,
    * technique) coverage row tested_with_finding, so what has to catch up here is coverage and the
    * rollup -- refetched wholesale by _reloadCoverageAndRollup, see its own doc comment for why this
-   * is never a single-row merge. No page reload: the navigator's own dot and badge simply re-render.
+   * is never a single-row merge -- and the technique's own findings list (task COCKPIT-TECHNIQUE-
+   * FINDINGS), so the new finding appears in the card without a manual reload. No page reload: the
+   * navigator's own dot and badge simply re-render.
    *
-   * The drawer closes on success. The finding exists and is linked; a pentester who wants to keep
-   * refining it has the "open in editor" link this leaves behind, which is the same shape the
-   * quick-capture form ended on.
-   * @param {CustomEvent<{findingId?: string}>} event
+   * The drawer closes on success. The finding exists and is linked, and now shows in the list this
+   * card renders, so there is no separate "open in editor" link to leave behind any more -- the same
+   * row-click path every other finding in the list already opens through.
    */
-  async _onFindingCreated(event) {
-    this._createdFindingId = event.detail?.findingId ?? "";
+  async _onFindingCreated() {
     this._creatingFinding = false;
     try {
       await this._reloadCoverageAndRollup();
     } catch (err) {
       this._coverageError = api.apiErrorMessage(err, this.t("cockpit.loadError"));
     }
+    await this._loadFindingsForTechnique();
     // The head's own severity bar counts the same finding that just changed the coverage, and it is
     // counted from the findings list rather than from the rollup, so it needs its own refresh.
     await this._loadFindingSeverities();

@@ -724,7 +724,7 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 	}
 
 	var badge string
-	var createdHref string
+	var listedTitle string
 	if err := chromedp.Run(ctxB,
 		// The severity pill control (task EDITOR-RAIL-UNIFY); the hidden input under it is what the
 		// form submits, so what reaches the server is unchanged.
@@ -736,21 +736,32 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 		SubmitFinding(),
 		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "tested_with_finding"), nil),
 		chromedp.Text(targetRow+" .peart-cockpit-finding-badge", &badge, chromedp.ByQuery),
-		chromedp.AttributeValue(
-			".peart-cockpit-finding-created-link a", "href", &createdHref, nil, chromedp.ByQuery,
-		),
+		// The ephemeral "open in editor" link is gone (task COCKPIT-TECHNIQUE-FINDINGS): the created
+		// finding now shows as a real row in the findings card's own list, the same list every other
+		// finding on this technique appears in, not a one-time link that vanished on reload.
+		chromedp.WaitVisible(".peart-cockpit-technique-finding", chromedp.ByQuery),
+		chromedp.Text(".peart-cockpit-technique-finding-title", &listedTitle, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (pick severity and create): %v", err)
 	}
 	if strings.TrimSpace(badge) != "1" {
 		t.Errorf("finding-count badge after creating = %q, want %q", badge, "1")
 	}
-
-	const createdLinkPrefix = "/finding.html?id="
-	if !strings.HasPrefix(createdHref, createdLinkPrefix) {
-		t.Fatalf("open-in-editor link href = %q, want it to start with %q", createdHref, createdLinkPrefix)
+	if strings.TrimSpace(listedTitle) != defaults.Title {
+		t.Errorf("findings list row title = %q, want the created finding's own title %q", listedTitle, defaults.Title)
 	}
-	findingID := strings.TrimPrefix(createdHref, createdLinkPrefix)
+
+	// technique_id (task COCKPIT-TECHNIQUE-FINDINGS' own store.FindingFilter.TechniqueID) is what the
+	// list itself is built from; using it here too, rather than scraping an id out of the DOM, is what
+	// proves the row just asserted above and the finding this then inspects are the same one.
+	listed, err := app.Store.ListFindings(ctx, app.Demo.EngagementID, store.FindingFilter{TechniqueID: target}, "", "", 10)
+	if err != nil {
+		t.Fatalf("ListFindings(TechniqueID): %v", err)
+	}
+	if len(listed) != 1 {
+		t.Fatalf("ListFindings(TechniqueID: %s) = %+v, want exactly 1", target, listed)
+	}
+	findingID := listed[0].ID
 
 	finding, err := app.Store.GetFinding(ctx, app.Demo.EngagementID, findingID)
 	if err != nil {

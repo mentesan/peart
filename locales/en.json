@@ -79,6 +79,8 @@
   "cockpit.finding.create": "Create finding from technique",
   "cockpit.finding.createHint": "Pre-fills title, description, recommendation and references from the technique, in the engagement's report locale.",
   "cockpit.finding.created": "Finding created.",
+  "cockpit.finding.listError": "Could not load findings for this technique.",
+  "cockpit.finding.listLoading": "Loading findings...",
   "cockpit.loadError": "Could not load the cockpit.",
   "cockpit.loading": "Loading the methodology...",
   "cockpit.methodologyEmpty": "This methodology has no steps.",

@@ -79,6 +79,8 @@
   "cockpit.finding.create": "Criar achado desta técnica",
   "cockpit.finding.createHint": "Pré-preenche título, descrição, recomendação e referências a partir da técnica, no locale de relatório do engajamento.",
   "cockpit.finding.created": "Achado criado.",
+  "cockpit.finding.listError": "Não foi possível carregar os achados desta técnica.",
+  "cockpit.finding.listLoading": "Carregando achados...",
   "cockpit.loadError": "Não foi possível carregar o cockpit.",
   "cockpit.loading": "Carregando a metodologia...",
   "cockpit.methodologyEmpty": "Esta metodologia não tem passos.",

@@ -2135,6 +2135,13 @@ paths:
         - name: asset_id
           in: query
           schema: { type: string }
+        - name: technique_id
+          in: query
+          description: |
+            Only findings linked to this technique via finding_technique -- the same table
+            execution-rollup's own by_technique count is built from, not the technique a finding was
+            originally created from.
+          schema: { type: string }
         - name: severity
           in: query
           schema:

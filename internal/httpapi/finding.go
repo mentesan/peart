@@ -512,6 +512,20 @@ func listFindingsHandler(st *store.Store) http.HandlerFunc {
 		var errs []FieldError
 		filter := store.FindingFilter{AssetID: q.Get("asset_id"), Query: q.Get("q")}
 
+		// technique_id (task COCKPIT-TECHNIQUE-FINDINGS) gets the same format check DecodeCursor
+		// (page.go) already applies to a cursor -- looksLikeULID, this package's own established
+		// shape for "malformed id is a 422, never a 500 constraint surprise" -- rather than passing an
+		// arbitrary string straight into the store's own EXISTS filter unexamined.
+		if raw := q.Get("technique_id"); raw != "" {
+			if !looksLikeULID(raw) {
+				errs = append(errs, FieldError{
+					Field: "technique_id", Code: "invalid", Message: "technique_id is not a well-formed id",
+				})
+			} else {
+				filter.TechniqueID = raw
+			}
+		}
+
 		for _, raw := range q["severity"] {
 			sev, err := domain.ParseSeverity(raw)
 			if err != nil {
