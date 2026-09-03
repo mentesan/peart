@@ -3920,10 +3920,14 @@ components:
         family: { type: string }
         locale: { type: string }
         is_seed: { type: boolean }
+        is_active: { type: boolean }
         test_case_count: { type: integer }
         derived_from_id:
           type: [string, "null"]
           description: Set when this framework was created by POST .../derive. Provenance only.
+        source_url:
+          type: [string, "null"]
+          description: The catalogue file's own optional source.url, when it named one.
         is_adopted:
           type: boolean
           description: |

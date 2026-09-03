@@ -4250,6 +4250,16 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   background: var(--color-selected);
 }
 
+/* task FRAMEWORKS-RESTYLE-1: a framework row can carry up to four .peart-role-badge pills at once
+   (derived/built-in, adopted, inactive) -- inline-block alone leaves them touching with no gap, so
+   this wrapper is the generic "stack several pills in one cell" layout, not framework-specific,
+   reusable by any future screen that shows more than one badge per row. */
+.peart-row-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
 .peart-role-badge--muted {
   color: var(--color-text-muted);
   background: var(--color-surface-sunk);

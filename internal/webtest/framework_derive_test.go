@@ -10,25 +10,46 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
 )
 
+// frameworkDrawerSel is peart-framework-list's own open detail drawer -- task FRAMEWORKS-RESTYLE-1's
+// replacement for the retired .peart-framework-test-cases-row wrapper, shared across every test file
+// in this package that needs to scope a query to it, both to avoid repeating the selector and to
+// keep every line under this repository's own 120-column limit.
+const frameworkDrawerSel = `peart-framework-list dialog.peart-drawer[open]`
+
 // frameworkRowButtonExpr finds a button by its own text, inside the row whose text contains name --
-// the same "walk up from a stable text match" approach frameworkCheckboxSelector (framework_link_test.go)
-// already uses, robust against catalogue and column ordering.
+// scoped to the card list's own table.peart-table--card (task FRAMEWORKS-RESTYLE-1), not the detail
+// drawer's own inner test-cases table, which renders its own <tr> rows once open and would otherwise
+// collide with a bare "tbody tr" selector.
 func frameworkRowButtonExpr(rowText, buttonText string) string {
 	return fmt.Sprintf(`Array.from(
-		Array.from(document.querySelectorAll("peart-framework-list table:last-of-type tbody tr"))
+		Array.from(document.querySelectorAll("peart-framework-list table.peart-table--card tbody tr"))
 			.find((tr) => tr.textContent.includes(%q))
 			.querySelectorAll("button")
 	).find((b) => b.textContent.trim() === %q)`, rowText, buttonText)
+}
+
+// frameworkDrawerButtonExpr finds a button by its own text inside the open detail drawer's own
+// footer -- Edit/Derive a copy/Close, task FRAMEWORKS-RESTYLE-1's own relocation target for what
+// used to be per-row buttons.
+func frameworkDrawerButtonExpr(buttonText string) string {
+	return fmt.Sprintf(`Array.from(
+		document.querySelector("peart-framework-list dialog.peart-drawer[open] footer").querySelectorAll("button")
+	).find((b) => b.textContent.trim() === %q)`, buttonText)
 }
 
 // TestDeriveAndEditFrameworkOverBrowser is task 14.7's own end-to-end proof:
 // PATCH /frameworks/{id} and POST /frameworks/{id}/derive both existed at the store layer, tested,
 // with no route or screen ever reaching either before this task. Imports a catalogue, derives a
 // copy of it, then edits the derived copy's own name -- the "cópia/edição" flow the operator asked
-// for -- and confirms the original's own name is untouched throughout.
+// for -- and confirms the original's own name is untouched throughout. Task FRAMEWORKS-RESTYLE-1
+// moves both actions from the row itself into the detail drawer's own footer, opened via "View" --
+// the drawer must be closed (Escape) between the derive and the edit, since PeartFrameworkList's own
+// _openDetail calls the native showModal() unconditionally, which throws if called on an already-
+// open <dialog>.
 func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	baseURL, admin := newLoginTestServer(t)
@@ -74,7 +95,9 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 	// no visible error at all.
 	const derivedName = "Our Custom Test Catalogue"
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(frameworkRowButtonExpr("Test Catalogue", "Derive a copy")+".click()", nil),
+		chromedp.Evaluate(frameworkRowButtonExpr("Test Catalogue", "View")+".click()", nil),
+		chromedp.WaitVisible(`peart-framework-list dialog.peart-drawer[open]`, chromedp.ByQuery),
+		chromedp.Evaluate(frameworkDrawerButtonExpr("Derive a copy")+".click()", nil),
 		chromedp.WaitVisible(`input[id="framework-derive-family"]`, chromedp.ByQuery),
 		setInputValue(`input[id="framework-derive-name"]`, derivedName),
 		setInputValue(`input[id="framework-derive-family"]`, "test-family-custom"),
@@ -82,13 +105,17 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-framework-list")?.textContent.includes(%q)`, derivedName,
 		), nil),
+		chromedp.KeyEvent(kb.Escape),
+		chromedp.WaitNotPresent(`peart-framework-list dialog.peart-drawer[open]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (derive copy): %v", err)
 	}
 
 	const renamedName = "Renamed Custom Catalogue"
 	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(frameworkRowButtonExpr(derivedName, "Edit")+".click()", nil),
+		chromedp.Evaluate(frameworkRowButtonExpr(derivedName, "View")+".click()", nil),
+		chromedp.WaitVisible(`peart-framework-list dialog.peart-drawer[open]`, chromedp.ByQuery),
+		chromedp.Evaluate(frameworkDrawerButtonExpr("Edit")+".click()", nil),
 		chromedp.WaitVisible(`input[id="framework-edit-name"]`, chromedp.ByQuery),
 		setInputValue(`input[id="framework-edit-name"]`, renamedName),
 		chromedp.Click(`.peart-framework-edit-row form button[type="submit"]`, chromedp.ByQuery),

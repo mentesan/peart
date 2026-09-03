@@ -60,16 +60,25 @@ func RegisterFrameworkRoutes(r *Router, st *store.Store, catalogFS fs.FS) {
 
 // frameworkResponse is api/openapi.yaml's Framework schema.
 type frameworkResponse struct {
-	ID            string  `json:"id"`
-	Slug          string  `json:"slug"`
-	Name          string  `json:"name"`
-	Version       string  `json:"version"`
-	Description   string  `json:"description"`
-	Family        string  `json:"family"`
-	Locale        string  `json:"locale"`
-	IsSeed        bool    `json:"is_seed"`
+	ID          string `json:"id"`
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description"`
+	Family      string `json:"family"`
+	Locale      string `json:"locale"`
+	IsSeed      bool   `json:"is_seed"`
+	// IsActive mirrors store.Framework.IsActive (task FRAMEWORKS-RESTYLE-1): the schema has always
+	// had this column, written true on create; nothing else writes it today, but the interface's own
+	// provenance badges read it here alongside IsSeed/IsAdopted rather than assuming it is always
+	// true.
+	IsActive      bool    `json:"is_active"`
 	TestCaseCount int     `json:"test_case_count"`
 	DerivedFromID *string `json:"derived_from_id"`
+	// SourceURL mirrors store.Framework.SourceURL (task FRAMEWORKS-RESTYLE-1): the same
+	// never-selected-back gap IsActive above closed, now closed for the catalogue's own optional
+	// source.url too, the detail drawer's own metadata being the first reader of either.
+	SourceURL *string `json:"source_url"`
 	// IsAdopted mirrors store.IsFrameworkAdopted: docs/framework-format.md section 4's freeze rule
 	// is derived from engagement_framework, not a column on this row, so the interface needs it
 	// spelled out here to know whether PATCH /frameworks/{id} (task 14.7) will succeed without
@@ -87,8 +96,8 @@ type frameworkResponse struct {
 func newFrameworkResponse(f store.Framework, isAdopted bool) frameworkResponse {
 	return frameworkResponse{
 		ID: f.ID, Slug: f.Slug, Name: f.Name, Version: f.Version, Description: f.Description,
-		Family: f.Family, Locale: f.Locale, IsSeed: f.IsSeed, TestCaseCount: f.TestCaseCount,
-		DerivedFromID: f.DerivedFromID, IsAdopted: isAdopted,
+		Family: f.Family, Locale: f.Locale, IsSeed: f.IsSeed, IsActive: f.IsActive, TestCaseCount: f.TestCaseCount,
+		DerivedFromID: f.DerivedFromID, SourceURL: f.SourceURL, IsAdopted: isAdopted,
 	}
 }
 

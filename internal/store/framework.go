@@ -21,18 +21,30 @@ import (
 // for a catalogue derived from an external methodology; DerivedFromID records which framework a
 // customised copy came from, when it came from one.
 type Framework struct {
-	ID            string
-	Slug          string
-	Name          string
-	Version       string
-	Description   string
-	IsSeed        bool
+	ID          string
+	Slug        string
+	Name        string
+	Version     string
+	Description string
+	IsSeed      bool
+	// IsActive mirrors framework.is_active (migrations/0001): written 1 at CreateFramework, never
+	// updated by any writer in this file today -- there is no "retire a framework" operation the way
+	// LibraryItem's own is_active has one. Read here anyway (task FRAMEWORKS-RESTYLE-1's own
+	// provenance badges) rather than left unselected, so a future writer of it needs to add no SELECT
+	// of its own, and so the field is honest about the column's real value instead of silently always
+	// true.
+	IsActive      bool
 	TestCaseCount int
 	Family        string
 	Locale        string
 	License       string
 	Attribution   string
 	DerivedFromID *string
+	// SourceURL is framework.source_url (migrations/0001): the catalogue file's own optional
+	// source.url, written at CreateFramework but -- like IsActive above -- never selected back
+	// before task FRAMEWORKS-RESTYLE-1, which is the first caller to need it (the detail drawer's
+	// own metadata).
+	SourceURL *string
 }
 
 // ListFrameworks returns every framework the installation has, keyset paginated by id (a ULID, so
@@ -40,9 +52,9 @@ type Framework struct {
 // stable order pagination can key off, not necessarily a display order.
 func (s *Store) ListFrameworks(ctx context.Context, after string, limit int) (frameworks []Framework, err error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed,
+		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed, f.is_active,
 		       (SELECT count(*) FROM test_case tc WHERE tc.framework_id = f.id AND tc.is_active = 1),
-		       f.family, f.locale, f.license, f.attribution, f.derived_from_id
+		       f.family, f.locale, f.license, f.attribution, f.derived_from_id, f.source_url
 		FROM framework f
 		WHERE ? = '' OR f.id > ?
 		ORDER BY f.id
@@ -58,13 +70,16 @@ func (s *Store) ListFrameworks(ctx context.Context, after string, limit int) (fr
 
 	for rows.Next() {
 		var f Framework
-		var derivedFromID sql.NullString
-		if err := rows.Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.TestCaseCount,
-			&f.Family, &f.Locale, &f.License, &f.Attribution, &derivedFromID); err != nil {
+		var derivedFromID, sourceURL sql.NullString
+		if err := rows.Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.IsActive, &f.TestCaseCount,
+			&f.Family, &f.Locale, &f.License, &f.Attribution, &derivedFromID, &sourceURL); err != nil {
 			return nil, fmt.Errorf("store: list frameworks: scan: %w", err)
 		}
 		if derivedFromID.Valid {
 			f.DerivedFromID = &derivedFromID.String
+		}
+		if sourceURL.Valid {
+			f.SourceURL = &sourceURL.String
 		}
 		frameworks = append(frameworks, f)
 	}
@@ -172,9 +187,9 @@ func (s *Store) ExportFramework(ctx context.Context, id string) ([]byte, error) 
 // (engagement_framework.position, then name to break ties deterministically).
 func (s *Store) ListEngagementFrameworks(ctx context.Context, engagementID string) (frameworks []Framework, err error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed,
+		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed, f.is_active,
 		       (SELECT count(*) FROM test_case tc WHERE tc.framework_id = f.id AND tc.is_active = 1),
-		       f.family, f.locale, f.license, f.attribution, f.derived_from_id
+		       f.family, f.locale, f.license, f.attribution, f.derived_from_id, f.source_url
 		FROM framework f
 		JOIN engagement_framework ef ON ef.framework_id = f.id
 		WHERE ef.engagement_id = ?
@@ -190,13 +205,16 @@ func (s *Store) ListEngagementFrameworks(ctx context.Context, engagementID strin
 
 	for rows.Next() {
 		var f Framework
-		var derivedFromID sql.NullString
-		if err := rows.Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.TestCaseCount,
-			&f.Family, &f.Locale, &f.License, &f.Attribution, &derivedFromID); err != nil {
+		var derivedFromID, sourceURL sql.NullString
+		if err := rows.Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.IsActive, &f.TestCaseCount,
+			&f.Family, &f.Locale, &f.License, &f.Attribution, &derivedFromID, &sourceURL); err != nil {
 			return nil, fmt.Errorf("store: list frameworks adopted by engagement %s: scan: %w", engagementID, err)
 		}
 		if derivedFromID.Valid {
 			f.DerivedFromID = &derivedFromID.String
+		}
+		if sourceURL.Valid {
+			f.SourceURL = &sourceURL.String
 		}
 		frameworks = append(frameworks, f)
 	}
@@ -313,19 +331,22 @@ func (s *Store) GetFramework(ctx context.Context, id string) (Framework, error) 
 
 func getFramework(ctx context.Context, q querier, id string) (Framework, error) {
 	var f Framework
-	var derivedFromID sql.NullString
+	var derivedFromID, sourceURL sql.NullString
 	err := q.QueryRowContext(ctx, `
-		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed,
+		SELECT f.id, f.slug, f.name, f.version, f.description, f.is_seed, f.is_active,
 		       (SELECT count(*) FROM test_case tc WHERE tc.framework_id = f.id AND tc.is_active = 1),
-		       f.family, f.locale, f.license, f.attribution, f.derived_from_id
+		       f.family, f.locale, f.license, f.attribution, f.derived_from_id, f.source_url
 		FROM framework f WHERE f.id = ?`, id,
-	).Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.TestCaseCount,
-		&f.Family, &f.Locale, &f.License, &f.Attribution, &derivedFromID)
+	).Scan(&f.ID, &f.Slug, &f.Name, &f.Version, &f.Description, &f.IsSeed, &f.IsActive, &f.TestCaseCount,
+		&f.Family, &f.Locale, &f.License, &f.Attribution, &derivedFromID, &sourceURL)
 	if err != nil {
 		return Framework{}, fmt.Errorf("store: get framework %s: %w", id, wrapNotFound(err))
 	}
 	if derivedFromID.Valid {
 		f.DerivedFromID = &derivedFromID.String
+	}
+	if sourceURL.Valid {
+		f.SourceURL = &sourceURL.String
 	}
 	return f, nil
 }
@@ -380,7 +401,7 @@ func (s *Store) createFramework(ctx context.Context, cat *framework.Catalogue, i
 		now := formatTime(time.Now().UTC())
 		fw = Framework{
 			ID: s.ids.NewULID(time.Now().UTC()), Slug: frameworkSlug(cat.Family, cat.Version, cat.Locale),
-			Name: cat.Name, Version: cat.Version, Description: cat.Description, IsSeed: isSeed,
+			Name: cat.Name, Version: cat.Version, Description: cat.Description, IsSeed: isSeed, IsActive: true,
 			Family: cat.Family, Locale: cat.Locale, License: cat.Source.License,
 			Attribution: cat.Source.Attribution, DerivedFromID: derivedFromID,
 		}
@@ -388,6 +409,7 @@ func (s *Store) createFramework(ctx context.Context, cat *framework.Catalogue, i
 		var sourceURL, derivedFrom any
 		if cat.Source.URL != "" {
 			sourceURL = cat.Source.URL
+			fw.SourceURL = &cat.Source.URL
 		}
 		if derivedFromID != nil {
 			derivedFrom = *derivedFromID

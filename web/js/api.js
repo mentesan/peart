@@ -498,8 +498,10 @@ export async function collectAllPages(pager) {
  * @property {string} family
  * @property {string} locale
  * @property {boolean} is_seed
+ * @property {boolean} is_active
  * @property {number} test_case_count
  * @property {string | null} derived_from_id
+ * @property {string | null} source_url
  * @property {boolean} is_adopted
  */
 

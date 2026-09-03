@@ -88,6 +88,68 @@ func TestCreateFrameworkIsSeedFlag(t *testing.T) {
 	}
 }
 
+// TestCreateFrameworkIsActiveFlag proves Framework.IsActive round-trips true both on the value
+// CreateFramework hands back directly (its own in-memory struct literal, not read back from the
+// row it just wrote) and on a fresh GetFramework -- task FRAMEWORKS-RESTYLE-1's own addition:
+// framework.is_active existed in the schema and was written 1 at insert, but no store method ever
+// selected it back before this.
+func TestCreateFrameworkIsActiveFlag(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	fw, err := s.CreateFramework(ctx, testCatalogue("active-family", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	if !fw.IsActive {
+		t.Error("CreateFramework's own returned IsActive = false, want true")
+	}
+
+	reloaded, err := s.GetFramework(ctx, fw.ID)
+	if err != nil {
+		t.Fatalf("GetFramework: %v", err)
+	}
+	if !reloaded.IsActive {
+		t.Error("GetFramework's own IsActive = false, want true")
+	}
+}
+
+// TestCreateFrameworkSourceURL proves Framework.SourceURL round-trips both on CreateFramework's own
+// returned value and a fresh GetFramework, the same gap task FRAMEWORKS-RESTYLE-1 closed for
+// IsActive: framework.source_url existed in the schema and was written at insert, but no store
+// method ever selected it back before this (the detail drawer's own metadata is the first reader).
+// A catalogue with no source.url at all (testCatalogue's own default) must leave it nil, not "".
+func TestCreateFrameworkSourceURL(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	withURL := testCatalogue("source-url-family", "1.0", "en")
+	withURL.Source.URL = "https://owasp.org/www-project-web-security-testing-guide/"
+	fw, err := s.CreateFramework(ctx, withURL, false)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	if fw.SourceURL == nil || *fw.SourceURL != withURL.Source.URL {
+		t.Errorf("CreateFramework's own returned SourceURL = %v, want %q", fw.SourceURL, withURL.Source.URL)
+	}
+
+	reloaded, err := s.GetFramework(ctx, fw.ID)
+	if err != nil {
+		t.Fatalf("GetFramework: %v", err)
+	}
+	if reloaded.SourceURL == nil || *reloaded.SourceURL != withURL.Source.URL {
+		t.Errorf("GetFramework's own SourceURL = %v, want %q", reloaded.SourceURL, withURL.Source.URL)
+	}
+
+	withoutURL, err := s.CreateFramework(ctx, testCatalogue("no-source-url-family", "1.0", "en"), false)
+	if err != nil {
+		t.Fatalf("CreateFramework (no source url): %v", err)
+	}
+	if withoutURL.SourceURL != nil {
+		t.Errorf("SourceURL = %q, want nil when the catalogue names none", *withoutURL.SourceURL)
+	}
+}
+
 func TestCreateFrameworkRejectsDuplicateIdentity(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

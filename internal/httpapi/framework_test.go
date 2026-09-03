@@ -57,7 +57,7 @@ func TestFrameworkResponseFieldNames(t *testing.T) {
 	resp := newFrameworkResponse(store.Framework{
 		ID: "fw-1", Slug: "wstg", Name: "OWASP WSTG", Version: "4.2",
 		Description: "Web Security Testing Guide", Family: "owasp-wstg", Locale: "en",
-		IsSeed: true, TestCaseCount: 42, DerivedFromID: &sourceID,
+		IsSeed: true, IsActive: true, TestCaseCount: 42, DerivedFromID: &sourceID,
 	}, true)
 	raw, err := json.Marshal(resp)
 	if err != nil {
@@ -69,7 +69,7 @@ func TestFrameworkResponseFieldNames(t *testing.T) {
 	}
 	for _, field := range []string{
 		"id", "slug", "name", "version", "description", "family", "locale",
-		"is_seed", "test_case_count", "derived_from_id", "is_adopted",
+		"is_seed", "is_active", "test_case_count", "derived_from_id", "source_url", "is_adopted",
 	} {
 		if _, ok := decoded[field]; !ok {
 			t.Errorf("response missing field %q: %s", field, raw)
