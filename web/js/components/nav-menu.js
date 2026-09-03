@@ -54,8 +54,13 @@ import {
  * "Metodologias": that screen (PeartFrameworkList) has always managed frameworks (WSTG/ASVS
  * taxonomy), never store.Methodology's own execution plan, so it now reads "Frameworks" and points
  * at web/frameworks.html, its own ICONS key renamed methodologies -> frameworks alongside it. The
- * i18n key nav.methodologies is deliberately left unclaimed -- task METHODOLOGIES-SCREEN's own new
- * item, for the concept this one was never actually about, is what uses it.
+ * i18n key nav.methodologies is deliberately left unclaimed for what it was always meant to name.
+ *
+ * Task METHODOLOGIES-SCREEN claims it: a new item, right after Frameworks (its conceptual
+ * neighbour -- both are catalogues, one of checklist taxonomy, one of ordered execution plans),
+ * pointing at the URL FRAMEWORKS-RENAME freed the same way, web/methodologies.html, now
+ * PeartMethodologyList. Its own ICONS.methodologies is a fresh icon (three linked dots, an ordered
+ * route), never the frameworks bars this key used to draw before the rename moved it away.
  */
 
 /** @param {string} d @returns {unknown} one stroked path, the shape every icon here is made of. */
@@ -74,6 +79,8 @@ const ICONS = {
   cockpit: icon(svg`<path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>`),
   findings: icon(svg`<path d="M12 3 22 20 2 20Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>`),
   frameworks: icon(svg`<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>`),
+  methodologies: icon(svg`<circle cx="5" cy="6" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="18" r="2"/>
+    <path d="M6.7 7.4 10.3 10.6M13.7 13.4 17.3 16.6"/>`),
   library: icon(svg`<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>`),
   users: icon(svg`<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z
     M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>`),
@@ -154,6 +161,7 @@ export class PeartNav extends BaseElement {
         label: this.t("nav.findings"), icon: ICONS.findings,
       },
       { href: "/frameworks.html", label: this.t("nav.frameworks"), icon: ICONS.frameworks },
+      { href: "/methodologies.html", label: this.t("nav.methodologies"), icon: ICONS.methodologies },
       { href: "/library.html", label: this.t("nav.library"), icon: ICONS.library },
     ];
     const adminItems = this._isAdmin

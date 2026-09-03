@@ -18,7 +18,7 @@ import "embed"
 //
 //go:embed index.html login.html enroll.html components.html findings.html finding.html coverage.html
 //go:embed clients.html users.html profile.html frameworks.html library.html engagement.html
-//go:embed reports.html kit.html settings.html cockpit.html
+//go:embed reports.html kit.html settings.html cockpit.html methodologies.html
 //go:embed shell.css tokens.css components.css js vendor assets fonts
 var FS embed.FS
 

@@ -6002,3 +6002,57 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Methodology catalogue (task METHODOLOGIES-SCREEN): the detail drawer's own read-only step
+   sequence, in the position order GET /methodologies/{ref} already returns it -- the same order
+   the cockpit's own navigator renders, minus the cockpit's own execution progress, which belongs
+   to one engagement's run through the plan, not to the catalogue entry itself. */
+.peart-methodology-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.peart-methodology-step {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.peart-methodology-step:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.peart-methodology-step-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.peart-methodology-step-position {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-methodology-step h3 {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.peart-methodology-step-objective {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+}
+
+.peart-methodology-step-techniques {
+  list-style: disc;
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}

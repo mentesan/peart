@@ -1865,6 +1865,28 @@ export function listMethodologies() {
 }
 
 /**
+ * Resolves ref -- a methodology's own id or slug -- to its full detail: header plus every step, in
+ * position order, each with its own technique links, also in position order. A slug matching more
+ * than one version is a 409, naming the id as the way to disambiguate.
+ * @param {string} ref @returns {Promise<MethodologyDetail>}
+ */
+export function getMethodology(ref) {
+  return request("GET", `/methodologies/${seg(ref)}`);
+}
+
+/**
+ * Deletes the "user"-origin methodology ref names, along with its own steps and technique links.
+ * Refused with 409 when ref names a "system"-origin methodology (the embedded baseline; reimport
+ * would only recreate it) or when an engagement has adopted it, or one of its steps is still
+ * referenced by execution coverage or a finding's own technique links -- err.detail
+ * (apiErrorMessage) names which.
+ * @param {string} ref @returns {Promise<void>}
+ */
+export function deleteMethodology(ref) {
+  return request("DELETE", `/methodologies/${seg(ref)}`);
+}
+
+/**
  * Resolves the methodology adopted by engagementId, steps and their own technique links in position
  * order -- the execution order the cockpit renders, never reordered client-side. 404 means no
  * methodology is bound yet, not a request error: a caller reaching this from the cockpit renders a
