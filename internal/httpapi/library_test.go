@@ -166,3 +166,62 @@ func TestUpdateLibraryItemOmittingIsActiveDoesNotRetireIt(t *testing.T) {
 		t.Fatalf("items = %+v, want the item still active and searchable", page.Items)
 	}
 }
+
+func TestDeleteLibraryItem(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	created := decodeBody[libraryItemResponse](t,
+		doRequest(t, mux, http.MethodPost, "/library/items", &admin, map[string]any{"title": "Draft", "severity": "low"}))
+
+	rec := doRequest(t, mux, http.MethodDelete, "/library/items/"+created.ID, &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+
+	listRec := doRequest(t, mux, http.MethodGet, "/library/items", &admin, nil)
+	page := decodeBody[Page[libraryItemResponse]](t, listRec)
+	if len(page.Items) != 0 {
+		t.Fatalf("items = %+v, want the deleted item gone", page.Items)
+	}
+}
+
+// A pentester may delete a library item directly, the same reachability
+// TestCreateLibraryItemReachableByPentester already establishes for create: this route is
+// Authenticated(), not AdminOnly().
+func TestDeleteLibraryItemReachableByPentester(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	pentester := mustCreateActorWithAccount(t, st, domain.UserRolePentester, nil)
+
+	created := decodeBody[libraryItemResponse](t,
+		doRequest(t, mux, http.MethodPost, "/library/items", &pentester,
+			map[string]any{"title": "SQLi", "severity": "critical"}))
+
+	rec := doRequest(t, mux, http.MethodDelete, "/library/items/"+created.ID, &pentester, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteLibraryItemNotFound(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodDelete, "/library/items/does-not-exist", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteLibraryItemRequiresAuthentication(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+
+	rec := doRequest(t, mux, http.MethodDelete, "/library/items/does-not-exist", nil, nil)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}

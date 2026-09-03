@@ -10,6 +10,8 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
 )
 
 // tableContainsTextExpr is a chromedp.Poll predicate: true once peart-library-list's own <tbody>
@@ -266,5 +268,82 @@ func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 				"double, proving it actually spans both grid columns",
 			executiveSummaryWidth, titleWidth,
 		)
+	}
+}
+
+// TestDeleteLibraryItemOverBrowser is task LIBRARY-ITEM-DELETE's own required proof: "Excluir"
+// lives in the edit drawer's own footer, never the create drawer and never the list's own card
+// (library-list.js's own doc comment: the footer of an already-open edit drawer is a destination a
+// caller reaches on purpose, not one a stray click on a row could trigger), confirms with
+// window.confirm, and on success both closes the drawer and reloads the list -- the item's own row
+// gone from it.
+func TestDeleteLibraryItemOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+
+	toDelete, err := app.Store.CreateLibraryItem(ctx, store.LibraryItemInput{
+		Title: "Delete Me Library Item", Severity: domain.SeverityHigh,
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateLibraryItem: %v", err)
+	}
+
+	cctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(cctx, t)
+
+	var deleteButtonInCreateDrawer bool
+	if err := chromedp.Run(cctx,
+		DesktopViewport(),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/library.html"),
+		chromedp.WaitVisible(`peart-library-list table.peart-table--card`, chromedp.ByQuery),
+		chromedp.Poll(tableContainsTextExpr(toDelete.Title), nil),
+		// The create drawer never offers "Excluir": nothing to delete yet, and never the list's own
+		// card either -- library-list.js's own _renderRow has no delete button at all, only "Edit".
+		chromedp.Click(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-drawer[open] input[name="title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const footer = document.querySelector("peart-library-list .peart-drawer[open] .peart-drawer-foot");
+			return !!Array.from(footer.querySelectorAll("button")).find((b) => b.textContent.trim() === "Delete");
+		})()`, &deleteButtonInCreateDrawer),
+		chromedp.KeyEvent(kb.Escape),
+		chromedp.WaitNotPresent(`peart-library-list dialog.peart-drawer[open]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (check create drawer has no delete button): %v", err)
+	}
+	if deleteButtonInCreateDrawer {
+		t.Error("the create drawer offers a Delete button; it should only ever appear in the edit drawer")
+	}
+
+	if err := chromedp.Run(cctx,
+		// Exactly one row exists, so its own single "Edit" button is unambiguous by position, the
+		// same reasoning TestCreateEditLibraryItemAndUseInFindingOverBrowser already uses.
+		chromedp.Click(`peart-library-list tbody button`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-drawer[open] input#library-drawer-title`, chromedp.ByQuery),
+		chromedp.Evaluate(`window.confirm = () => true`, nil),
+		chromedp.Evaluate(`Array.from(
+			document.querySelectorAll("peart-library-list .peart-drawer[open] .peart-drawer-foot button")
+		).find((b) => b.textContent.trim() === "Delete").click()`, nil),
+		chromedp.WaitVisible(`.peart-toast--success`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`peart-library-list dialog.peart-drawer[open]`, chromedp.ByQuery),
+		chromedp.Poll(fmt.Sprintf(
+			`!document.querySelector("peart-library-list tbody")?.textContent.includes(%q)`, toDelete.Title,
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (delete library item): %v", err)
+	}
+	watcher.Assert(t)
+
+	items, err := app.Store.ListLibraryItems(ctx, store.LibraryItemFilter{Query: toDelete.Title}, "", 10)
+	if err != nil {
+		t.Fatalf("ListLibraryItems: %v", err)
+	}
+	if len(items) != 0 {
+		t.Errorf("library items matching %q = %d, want 0 (really deleted, not just hidden)", toDelete.Title, len(items))
 	}
 }

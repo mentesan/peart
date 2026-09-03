@@ -622,6 +622,8 @@
   "library.addItemButton": "Novo item",
   "library.createButton": "Criar item",
   "library.createHeading": "Novo item de biblioteca",
+  "library.deleteButton": "Excluir",
+  "library.deleteConfirm": "Excluir este item de biblioteca permanentemente? Qualquer achado já criado a partir dele mantém seu próprio conteúdo, perdendo só o vínculo com este modelo. Não pode ser desfeito.",
   "library.editButton": "Editar",
   "library.editHeading": "Editar item de biblioteca",
   "library.empty": "Nenhum item de biblioteca ainda.",

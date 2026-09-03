@@ -2384,6 +2384,15 @@ export function updateLibraryItem(itemId, input) {
   return request("PATCH", `/library/items/${seg(itemId)}`, { body: input });
 }
 
+/**
+ * No "in use" guard: library_item_tag and library_item_mapping cascade with the item, and any
+ * finding already created from it keeps its own content, only losing the provenance link.
+ * @param {string} itemId @returns {Promise<void>}
+ */
+export function deleteLibraryItem(itemId) {
+  return request("DELETE", `/library/items/${seg(itemId)}`);
+}
+
 // ---------------------------------------------------------------------------------------------
 // profiles
 // ---------------------------------------------------------------------------------------------

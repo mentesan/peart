@@ -41,6 +41,15 @@ import "./list-state.js";
  * mean something only inside `.peart-library-drawer-fields` (components.css) -- a scope
  * peart-library-item-dialog.js never carries, so its own already-`.peart-form-2col` layout is
  * unaffected by fields that now happen to be marked long right next to the ones it renders too.
+ *
+ * Task LIBRARY-ITEM-DELETE adds "Excluir" to the edit drawer's own footer -- edit mode only
+ * (`isEdit`), never the create drawer, and never the card in the list itself: the footer of an
+ * already-open drawer is a deliberate destination a caller reaches only after choosing to edit a
+ * specific item, not a click a stray tap on a card row could trigger by accident. Confirms with
+ * window.confirm, then closes the drawer and reloads the list, the same shape client-list.js's own
+ * _delete and methodology-list.js's own _delete already use. No "in use" refusal to handle: unlike
+ * those two, store.DeleteLibraryItem has none -- migrations/0001's own CASCADE (tags, mappings) and
+ * SET NULL (a finding's own library_item_id) already make the delete safe by schema alone.
  */
 export class PeartLibraryList extends BaseElement {
   static properties = {
@@ -167,6 +176,24 @@ export class PeartLibraryList extends BaseElement {
     };
   }
 
+  /** Deletes itemId, confirming first: a real, irreversible action, the same window.confirm gate
+   * client-list.js's own _delete and methodology-list.js's own _delete already use. No "in use"
+   * check to report -- store.DeleteLibraryItem has none, migrations/0001's own CASCADE and SET NULL
+   * already make the delete safe by schema -- so the only failure worth a message here is a genuine
+   * request error, surfaced the same way every other row action in this codebase already does.
+   * @param {string} itemId */
+  async _delete(itemId) {
+    if (!window.confirm(this.t("library.deleteConfirm"))) return;
+    try {
+      await api.deleteLibraryItem(itemId);
+      await this._load();
+      this._closeDrawer();
+      this.notify(this.t("common.removedToast"));
+    } catch (err) {
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    }
+  }
+
   /** @param {SubmitEvent} event */
   async _submitForm(event) {
     event.preventDefault();
@@ -289,6 +316,16 @@ export class PeartLibraryList extends BaseElement {
             </div>
           </div>
           <footer class="peart-drawer-foot">
+            ${isEdit
+              ? html`
+                  <button
+                    class="peart-button peart-button--danger" type="button"
+                    @click=${() => this._delete(this._editingId)}
+                  >
+                    ${this.t("library.deleteButton")}
+                  </button>
+                `
+              : ""}
             <button class="peart-button peart-button--secondary" type="button" @click=${this._closeDrawer}>
               ${this.t("common.cancel")}
             </button>

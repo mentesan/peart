@@ -134,6 +134,104 @@ func TestUpdateLibraryItemDoesNotAffectExistingFindings(t *testing.T) {
 	}
 }
 
+// TestDeleteLibraryItem proves the CASCADE half of task LIBRARY-ITEM-DELETE's own schema guarantee
+// (migrations/0001): deleting the item removes it, and its own tags and mappings go with it --
+// library_item_tag.item_id and library_item_mapping.item_id are both ON DELETE CASCADE.
+func TestDeleteLibraryItem(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	item, err := s.CreateLibraryItem(ctx, LibraryItemInput{
+		Title: "Reflected XSS", Severity: domain.SeverityHigh,
+		Tags:     []string{"web", "xss"},
+		Mappings: []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-79", Label: "Cross-site Scripting"}},
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateLibraryItem: %v", err)
+	}
+
+	if err := s.DeleteLibraryItem(ctx, item.ID); err != nil {
+		t.Fatalf("DeleteLibraryItem: %v", err)
+	}
+
+	var itemCount, tagCount, mappingCount int
+	if err := s.db.QueryRowContext(
+		ctx, `SELECT count(*) FROM library_item WHERE id = ?`, item.ID,
+	).Scan(&itemCount); err != nil {
+		t.Fatalf("count library_item: %v", err)
+	}
+	if itemCount != 0 {
+		t.Errorf("library_item count = %d, want 0", itemCount)
+	}
+	if err := s.db.QueryRowContext(
+		ctx, `SELECT count(*) FROM library_item_tag WHERE item_id = ?`, item.ID,
+	).Scan(&tagCount); err != nil {
+		t.Fatalf("count library_item_tag: %v", err)
+	}
+	if tagCount != 0 {
+		t.Errorf("library_item_tag count = %d, want 0 (cascade)", tagCount)
+	}
+	if err := s.db.QueryRowContext(
+		ctx, `SELECT count(*) FROM library_item_mapping WHERE item_id = ?`, item.ID,
+	).Scan(&mappingCount); err != nil {
+		t.Fatalf("count library_item_mapping: %v", err)
+	}
+	if mappingCount != 0 {
+		t.Errorf("library_item_mapping count = %d, want 0 (cascade)", mappingCount)
+	}
+}
+
+// TestDeleteLibraryItemSetsFindingLibraryItemIDNull proves the SET NULL half: a finding already
+// created from the item survives the item's own deletion, content unchanged, only losing the
+// provenance pointer -- exactly the ticket's own "achado que veio dele apenas perde o link... o
+// achado não quebra."
+func TestDeleteLibraryItemSetsFindingLibraryItemIDNull(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+
+	item, err := s.CreateLibraryItem(ctx, LibraryItemInput{
+		Title: "Reflected XSS", Severity: domain.SeverityHigh, TechnicalDescription: "technical v1",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateLibraryItem: %v", err)
+	}
+	f, err := s.CreateFindingFromLibraryItem(ctx, e.ID, a.ID, item.ID, nil)
+	if err != nil {
+		t.Fatalf("CreateFindingFromLibraryItem: %v", err)
+	}
+	if f.LibraryItemID == nil || *f.LibraryItemID != item.ID {
+		t.Fatalf("finding's own LibraryItemID = %v, want %q before the item is deleted", f.LibraryItemID, item.ID)
+	}
+
+	if err := s.DeleteLibraryItem(ctx, item.ID); err != nil {
+		t.Fatalf("DeleteLibraryItem: %v", err)
+	}
+
+	reloaded, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v, want the finding to survive the library item's own deletion", err)
+	}
+	if reloaded.LibraryItemID != nil {
+		t.Errorf(
+			"LibraryItemID = %q after the source item was deleted, want nil (ON DELETE SET NULL)",
+			*reloaded.LibraryItemID,
+		)
+	}
+	if reloaded.Title != "Reflected XSS" || reloaded.TechnicalDescription != "technical v1" {
+		t.Errorf("finding's own content changed after its source library item was deleted: %+v", reloaded)
+	}
+}
+
+func TestDeleteLibraryItemNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	if err := s.DeleteLibraryItem(ctx, "does-not-exist"); err == nil {
+		t.Fatal("err = nil, want an error for an unknown item")
+	}
+}
+
 func TestListLibraryItemsFiltersByQuery(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

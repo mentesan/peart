@@ -143,6 +143,28 @@ func (s *Store) UpdateLibraryItem(ctx context.Context, id string, in LibraryItem
 	return item, nil
 }
 
+// DeleteLibraryItem removes the library item identified by id. Its own tags and mappings cascade
+// away with it (library_item_tag.item_id and library_item_mapping.item_id are both ON DELETE
+// CASCADE, migrations/0001); a finding created from it keeps its own content unchanged -- copied at
+// creation time and never referenced afterward, CreateFindingFromLibraryItem's own doc comment
+// already establishes this -- and loses only the provenance pointer, library_item_id set to NULL by
+// that same column's own ON DELETE SET NULL. No "in use" guard: unlike store.DeleteMethodology,
+// nothing can break by deleting a library item, so the schema's own two FK actions are the whole
+// implementation; this method is the DELETE statement they act on.
+func (s *Store) DeleteLibraryItem(ctx context.Context, id string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `DELETE FROM library_item WHERE id = ?`, id)
+		if err != nil {
+			return fmt.Errorf("delete library item %s: %w", id, err)
+		}
+		return requireRowsAffected(result)
+	})
+	if err != nil {
+		return fmt.Errorf("store: delete library item %s: %w", id, err)
+	}
+	return nil
+}
+
 func getLibraryItem(ctx context.Context, q querier, id string) (LibraryItem, error) {
 	var item LibraryItem
 	var class, severity string

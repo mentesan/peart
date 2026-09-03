@@ -622,6 +622,8 @@
   "library.addItemButton": "New item",
   "library.createButton": "Create item",
   "library.createHeading": "New library item",
+  "library.deleteButton": "Delete",
+  "library.deleteConfirm": "Delete this library item permanently? Any finding already created from it keeps its own content, only losing the link back to this template. This cannot be undone.",
   "library.editButton": "Edit",
   "library.editHeading": "Edit library item",
   "library.empty": "No library item yet.",

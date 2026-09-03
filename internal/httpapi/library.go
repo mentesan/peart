@@ -8,16 +8,22 @@ import (
 )
 
 // RegisterLibraryRoutes registers the finding library, task 9.13: docs/prd.md section 9,
-// "modelos reutilizáveis... entre engajamentos." All three routes are Authenticated(), not
+// "modelos reutilizáveis... entre engajamentos." All four routes are Authenticated(), not
 // AdminOnly(): unlike report profiles and frameworks (installation-wide configuration, admin
 // territory), the library exists to solve a pentester's own daily friction -- README's own "O
 // problema": achados equivalentes reescritos do zero a cada engajamento -- so the pentester who
 // wrote a good finding is exactly who should be able to save it as a reusable template, not
 // someone who has to ask an admin to do it for them.
+//
+// Task LIBRARY-ITEM-DELETE adds DELETE, with no extra guard of its own: migrations/0001 already
+// makes deleting a library item safe by schema alone (library_item_tag and library_item_mapping
+// cascade, finding.library_item_id sets to NULL), unlike store.DeleteMethodology's own "adopted or
+// in use" refusal, so this route has nothing to check beyond whether the item exists.
 func RegisterLibraryRoutes(r *Router, st *store.Store) {
 	r.HandleFunc("GET /library/items", Authenticated(), listLibraryItemsHandler(st))
 	r.HandleFunc("POST /library/items", Authenticated(), createLibraryItemHandler(st))
 	r.HandleFunc("PATCH /library/items/{itemId}", Authenticated(), updateLibraryItemHandler(st))
+	r.HandleFunc("DELETE /library/items/{itemId}", Authenticated(), deleteLibraryItemHandler(st))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -199,5 +205,25 @@ func updateLibraryItemHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, newLibraryItemResponse(item))
+	}
+}
+
+// deleteLibraryItemHandler serves DELETE /library/items/{itemId}: removes the item outright, its
+// own tags and mappings cascading with it and any finding created from it kept, only losing the
+// provenance pointer (store.DeleteLibraryItem's own doc comment). A missing itemId is a 404 via
+// storeErrorProblem's own store.ErrNotFound mapping, the same as every other not-found in this
+// package; there is no 409 to map here, since nothing about deleting a library item can conflict.
+func deleteLibraryItemHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		if err := st.DeleteLibraryItem(r.Context(), r.PathValue("itemId")); err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

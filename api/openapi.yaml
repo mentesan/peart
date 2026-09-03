@@ -2969,6 +2969,16 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LibraryItem" }
+    delete:
+      tags: [library]
+      summary: Delete a library item
+      description: |
+        No "in use" guard: library_item_tag and library_item_mapping cascade with the item, and
+        any finding already created from it keeps its own content -- copied at creation time, never
+        referenced afterward -- only losing the provenance link (library_item_id set to NULL).
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   # ------------------------------------------------------------------ profiles
 
