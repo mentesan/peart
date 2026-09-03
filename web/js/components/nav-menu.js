@@ -23,14 +23,16 @@ import {
  * not a feature anyone visits day to day, and listing it once confused its demo widgets for the real
  * Clients screen.
  *
- * Cockpit is the one exception (task NAV-2): it is always of one engagement too, but is common
- * enough a destination that going without it in the menu at all was the wrong trade. The honest
- * answer this element gives is the last engagement any page's own URL named, remembered by browser
- * (nav-state.js's own rememberEngagementFromURL, called below on every mount) -- never invented, and
- * never validated here either: an id for an engagement since deleted is still handed to
- * cockpit.html?engagement=, which already redirects a bad id on its own, the same way a stale
- * bookmark would. With nothing remembered yet, the item falls back to "/", the engagement panel that
- * is the only place to choose one in the first place.
+ * Cockpit (task NAV-2) and Findings (task FINDINGS-NAV-ITEM) are the two exceptions: both are always
+ * of one engagement too, but each is a common enough destination that going without it in the menu
+ * at all was the wrong trade -- findings.html was reachable only by already being on an engagement's
+ * own page and hunting for its link there, the exact asymmetry Cockpit itself used to have before
+ * NAV-2. The honest answer this element gives either one is the last engagement any page's own URL
+ * named, remembered by browser (nav-state.js's own rememberEngagementFromURL, called below on every
+ * mount) -- never invented, and never validated here either: an id for an engagement since deleted is
+ * still handed straight through, which each destination page already shows its own error state for,
+ * the same way a stale bookmark would. With nothing remembered yet, both items fall back to "/", the
+ * engagement panel that is the only place to choose one in the first place.
  *
  * "Usuários" and "Configurações" are admin-only, decided by this element's own GET /auth/session --
  * the same call PeartHeaderIdentity makes for its own reasons. A failed fetch here redirects nowhere:
@@ -63,6 +65,7 @@ const ICONS = {
     <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>`),
   clients: icon(svg`<path d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M15 9h.01M9 13h.01M15 13h.01M9 17h.01M15 17h.01"/>`),
   cockpit: icon(svg`<path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>`),
+  findings: icon(svg`<path d="M12 3 22 20 2 20Z"/><path d="M12 9v4"/><path d="M12 17h.01"/>`),
   methodologies: icon(svg`<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>`),
   library: icon(svg`<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>`),
   users: icon(svg`<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z
@@ -137,6 +140,11 @@ export class PeartNav extends BaseElement {
         // engagement, not whether Cockpit itself is the page on screen.
         matchPath: "/cockpit.html",
         label: this.t("nav.cockpit"), icon: ICONS.cockpit,
+      },
+      {
+        href: engagementId ? `/findings.html?engagement=${engagementId}` : "/",
+        matchPath: "/findings.html",
+        label: this.t("nav.findings"), icon: ICONS.findings,
       },
       { href: "/methodologies.html", label: this.t("nav.methodologies"), icon: ICONS.methodologies },
       { href: "/library.html", label: this.t("nav.library"), icon: ICONS.library },

@@ -286,13 +286,13 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 		return hrefs
 	}
 
-	// Cockpit's own href is "/" here, same as Painel's: each read() runs in a fresh browser context
-	// with nothing yet in localStorage for nav-state.js's own lastEngagementId to return, so the item
-	// falls back to the engagement panel exactly as task NAV-2 specifies for that case. The two "/"
-	// entries are not a typo.
+	// Cockpit's and Findings' own hrefs are both "/" here, same as Painel's: each read() runs in a
+	// fresh browser context with nothing yet in localStorage for nav-state.js's own lastEngagementId
+	// to return, so each item falls back to the engagement panel exactly as task NAV-2 (Cockpit) and
+	// task FINDINGS-NAV-ITEM (Findings) specify for that case. The three "/" entries are not a typo.
 	adminItems := read(t, app.Demo.Admin)
 	wantAdmin := []string{
-		"/", "/clients.html", "/", "/methodologies.html", "/library.html", "/users.html", "/settings.html",
+		"/", "/clients.html", "/", "/", "/methodologies.html", "/library.html", "/users.html", "/settings.html",
 	}
 	if len(adminItems) != len(wantAdmin) {
 		t.Fatalf("admin sidebar items = %v, want %v", adminItems, wantAdmin)
@@ -305,7 +305,7 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 	}
 
 	pentesterItems := read(t, app.Demo.Pentester)
-	wantPentester := []string{"/", "/clients.html", "/", "/methodologies.html", "/library.html"}
+	wantPentester := []string{"/", "/clients.html", "/", "/", "/methodologies.html", "/library.html"}
 	if len(pentesterItems) != len(wantPentester) {
 		t.Fatalf("pentester sidebar items = %v, want %v (no admin screens)", pentesterItems, wantPentester)
 	}
@@ -372,6 +372,63 @@ func TestNavCockpitItemOpensLastVisitedEngagementOverBrowser(t *testing.T) {
 	}
 	if currentOnCockpitPage != "page" {
 		t.Errorf("Cockpit item's aria-current while on cockpit.html = %q, want %q", currentOnCockpitPage, "page")
+	}
+}
+
+// TestNavFindingsItemOpensLastVisitedEngagementOverBrowser is task FINDINGS-NAV-ITEM's own required
+// proof, the same shape TestNavCockpitItemOpensLastVisitedEngagementOverBrowser already gives
+// Cockpit: Findings has no engagement of its own to lead to either, so it opens whichever one a
+// page's own URL most recently named. Findings is always the fourth item (Painel, Clientes, Cockpit,
+// Achados, ...), read by position for the same locale-independence reason.
+func TestNavFindingsItemOpensLastVisitedEngagementOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := chromedp.NewContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const findingsItemExpr = `document.querySelectorAll(".app-sidebar .app-nav-item")[3]`
+
+	var hrefBeforeVisit, hrefAfterCockpitVisit, currentOnFindingsPage string
+	if err := chromedp.Run(ctx,
+		DesktopViewport(),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/clients.html"),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Evaluate(findingsItemExpr+`.getAttribute("href")`, &hrefBeforeVisit),
+
+		// A page whose own URL already names an engagement is what teaches the nav item which one to
+		// open next -- cockpit.html?engagement=, the same convention findings.html and coverage.html
+		// share, exercised the other direction from the Cockpit test above.
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Navigate(app.BaseURL()+"/clients.html"),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Evaluate(findingsItemExpr+`.getAttribute("href")`, &hrefAfterCockpitVisit),
+
+		// aria-current follows the path alone, not the query string it now carries.
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".app-sidebar .app-nav-item", chromedp.ByQuery),
+		chromedp.Evaluate(findingsItemExpr+`.getAttribute("aria-current")`, &currentOnFindingsPage),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if hrefBeforeVisit != "/" {
+		t.Errorf("Findings href with nothing remembered yet = %q, want the engagement panel \"/\"", hrefBeforeVisit)
+	}
+	wantHref := "/findings.html?engagement=" + app.Demo.EngagementID
+	if hrefAfterCockpitVisit != wantHref {
+		t.Errorf("Findings href after visiting cockpit.html?engagement=... = %q, want %q",
+			hrefAfterCockpitVisit, wantHref)
+	}
+	if currentOnFindingsPage != "page" {
+		t.Errorf("Findings item's aria-current while on findings.html = %q, want %q", currentOnFindingsPage, "page")
 	}
 }
 
