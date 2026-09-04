@@ -941,6 +941,91 @@ func TestBuildNISTProvenance(t *testing.T) {
 	}
 }
 
+// TestBuildPrivacyArticlesTextAffirmsHighConfidenceAndSoftensConditional is task PRIVACY-CROSSWALK's
+// own required proof, buildNISTControlsText's own counterpart: a high-confidence article is stated as
+// a potential nexus, full stop; a conditional one is never stated with that same firmness, and names
+// its own condition. Every sentence names framework's own law throughout one call -- "nexo
+// potencial," never "relacionado" the way a NIST mitigates/supports link is, since a privacy nexus
+// carries no relation at all.
+func TestBuildPrivacyArticlesTextAffirmsHighConfidenceAndSoftensConditional(t *testing.T) {
+	controls := []compliance.ComposedControl{
+		{Framework: "LGPD", ControlID: "Art. 6, VII", Confidence: "high"},
+		{Framework: "LGPD", ControlID: "Art. 46", Confidence: "high"},
+		{
+			Framework: "LGPD", ControlID: "Art. 48", Confidence: "conditional",
+			Condition: "quando o alvo contém dado pessoal",
+		},
+	}
+
+	gotEN := buildPrivacyArticlesText(compliance.FrameworkLGPD, controls, enLabels)
+	if !strings.Contains(gotEN, "Potential nexus with Art. 6, VII, Art. 46 under LGPD.") {
+		t.Errorf("en text = %q, want the affirmed sentence naming both high-confidence articles", gotEN)
+	}
+	if !strings.Contains(gotEN, "Conditional nexus with Art. 48 under LGPD (quando o alvo contém dado pessoal).") {
+		t.Errorf("en text = %q, want the conditional sentence naming Art. 48 and its own condition", gotEN)
+	}
+
+	gotPT := buildPrivacyArticlesText(compliance.FrameworkLGPD, controls, ptBRLabels)
+	if !strings.Contains(gotPT, "Nexo potencial com Art. 6, VII, Art. 46 da LGPD.") {
+		t.Errorf("pt-BR text = %q, want the affirmed sentence naming both high-confidence articles", gotPT)
+	}
+	if !strings.Contains(gotPT, "Nexo condicional com Art. 48 da LGPD (quando o alvo contém dado pessoal).") {
+		t.Errorf("pt-BR text = %q, want the conditional sentence naming Art. 48 and its own condition", gotPT)
+	}
+
+	gdprPT := buildPrivacyArticlesText(compliance.FrameworkGDPR,
+		[]compliance.ComposedControl{{Framework: "GDPR", ControlID: "Art. 32", Confidence: "high"}}, ptBRLabels)
+	if !strings.Contains(gdprPT, "Nexo potencial com Art. 32 do GDPR.") {
+		t.Errorf("pt-BR GDPR text = %q, want the gendered \"do GDPR\" connector, not \"da GDPR\"", gdprPT)
+	}
+}
+
+func TestBuildPrivacyArticlesTextEmptyWhenNothingDerived(t *testing.T) {
+	if got := buildPrivacyArticlesText(compliance.FrameworkLGPD, nil, enLabels); got != "" {
+		t.Errorf("buildPrivacyArticlesText(LGPD, nil, ...) = %q, want empty", got)
+	}
+}
+
+// TestBuildPrivacyProvenance is buildNISTProvenance's own counterpart, one axis fewer (privacy has no
+// revision axis) and a law reference resolved by framework rather than supplied by the caller: the
+// same "no partial citation" rule applies, an empty crosswalk or CWE version omits the whole line.
+func TestBuildPrivacyProvenance(t *testing.T) {
+	tests := []struct {
+		name                         string
+		framework                    string
+		crosswalkVersion, cweVersion string
+		want                         string
+	}{
+		{
+			name: "LGPD, all axes present", framework: compliance.FrameworkLGPD,
+			crosswalkVersion: "1.0", cweVersion: "4.20",
+			want: "Lei 13.709/2018, PEART crosswalk v1.0, CWE 4.20",
+		},
+		{
+			name: "GDPR, all axes present", framework: compliance.FrameworkGDPR,
+			crosswalkVersion: "1.0", cweVersion: "4.20",
+			want: "Regulamento (UE) 2016/679, PEART crosswalk v1.0, CWE 4.20",
+		},
+		{
+			name: "empty crosswalk version omits the whole line", framework: compliance.FrameworkLGPD,
+			cweVersion: "4.20", want: "",
+		},
+		{
+			name: "empty CWE version omits the whole line", framework: compliance.FrameworkLGPD,
+			crosswalkVersion: "1.0", want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := buildPrivacyProvenance(tt.framework, tt.crosswalkVersion, tt.cweVersion, enLabels)
+			if got != tt.want {
+				t.Errorf("buildPrivacyProvenance(%q, %q, %q, ...) = %q, want %q",
+					tt.framework, tt.crosswalkVersion, tt.cweVersion, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestNISTProvenanceReachesBothWriters is task COMPLIANCE-PROVENANCE-LICENSE's own required
 // end-to-end proof, one layer above TestBuildNISTProvenance's unit coverage and
 // TestGenerateHTMLRendersNISTControlsLine/TestGenerateMarkdownRendersNISTControlsLine's own
@@ -1101,5 +1186,87 @@ func TestResolveOmitsNISTControlsWhenNoneDerived(t *testing.T) {
 	d := doc.AssetGroups[0].Details[0]
 	if len(d.ComplianceBlocks) != 0 {
 		t.Errorf("ComplianceBlocks = %+v, want none when nothing was derived", d.ComplianceBlocks)
+	}
+	if doc.PrivacyNoticeActive {
+		t.Error("PrivacyNoticeActive = true, want false: {NIST} alone must never trigger the privacy notice")
+	}
+}
+
+// TestResolveActivatesPrivacyNoticeWhenAnyPrivacyBlockRenders is task PRIVACY-CROSSWALK item 7's own
+// required proof: a finding with at least one non-empty LGPD or GDPR compliance block turns on the
+// once-per-document privacy notice, copying compliance.PrivacyReadingCaveat and
+// compliance.PrivacyCrosswalkLimitations verbatim -- the DPO's own homologation condition, "renderizou
+// bloco de privacidade -> imprime os dois textos."
+func TestResolveActivatesPrivacyNoticeWhenAnyPrivacyBlockRenders(t *testing.T) {
+	in := Input{
+		Profile:    store.ReportProfile{Name: "Test"},
+		Engagement: store.Engagement{ReportLocale: "en"},
+		Assets:     []store.Asset{{ID: "asset-1", Name: "Website"}},
+		ComplianceProvenance: map[string]store.FrameworkProvenance{
+			compliance.FrameworkLGPD: {CrosswalkVersion: "1.0", CWEVersion: "4.20"},
+		},
+		Findings: []ResolvedFinding{
+			{
+				Snapshot: domain.FindingSnapshot{
+					DisplayID: "F-1", Title: "Weak transport", Class: domain.FindingClassVulnerability,
+					Severity: domain.SeverityMedium, AssetID: "asset-1",
+					ExecutiveSummary: "x", TechnicalDescription: "x", Recommendation: "x",
+				},
+				ComplianceBlocks: []FindingComplianceBlock{{
+					Framework: compliance.FrameworkLGPD,
+					Controls:  []compliance.ComposedControl{{Framework: "LGPD", ControlID: "Art. 46", Confidence: "high"}},
+				}},
+			},
+		},
+	}
+
+	doc := Resolve(in)
+	if !doc.PrivacyNoticeActive {
+		t.Fatal("PrivacyNoticeActive = false, want true: a finding rendered a non-empty LGPD block")
+	}
+	if doc.PrivacyCaveatText != compliance.PrivacyReadingCaveat {
+		t.Errorf("PrivacyCaveatText = %q, want compliance.PrivacyReadingCaveat verbatim", doc.PrivacyCaveatText)
+	}
+	if doc.PrivacyLimitationsText != compliance.PrivacyCrosswalkLimitations {
+		t.Errorf(
+			"PrivacyLimitationsText = %q, want compliance.PrivacyCrosswalkLimitations verbatim", doc.PrivacyLimitationsText,
+		)
+	}
+}
+
+// TestResolveOmitsPrivacyNoticeWhenFrameworkEnabledButNothingDerived is the privacy honest-blank
+// case's own Resolve()-level proof, mirroring TestResolveOmitsNISTControlsWhenNoneDerived: an LGPD
+// block with zero composed controls -- LoadInput's own shape for an enabled framework that derived
+// nothing for this finding -- must neither render a compliance block nor turn on the privacy notice.
+func TestResolveOmitsPrivacyNoticeWhenFrameworkEnabledButNothingDerived(t *testing.T) {
+	in := Input{
+		Profile:    store.ReportProfile{Name: "Test"},
+		Engagement: store.Engagement{ReportLocale: "en"},
+		Assets:     []store.Asset{{ID: "asset-1", Name: "Website"}},
+		Findings: []ResolvedFinding{
+			{
+				Snapshot: domain.FindingSnapshot{
+					DisplayID: "F-1", Title: "Open redirect", Class: domain.FindingClassVulnerability,
+					Severity: domain.SeverityLow, AssetID: "asset-1",
+					ExecutiveSummary: "x", TechnicalDescription: "x", Recommendation: "x",
+				},
+				ComplianceBlocks: []FindingComplianceBlock{{Framework: compliance.FrameworkLGPD}},
+			},
+		},
+	}
+
+	doc := Resolve(in)
+	d := doc.AssetGroups[0].Details[0]
+	if len(d.ComplianceBlocks) != 0 {
+		t.Errorf("ComplianceBlocks = %+v, want none when the LGPD block derived nothing", d.ComplianceBlocks)
+	}
+	if doc.PrivacyNoticeActive {
+		t.Error("PrivacyNoticeActive = true, want false: an enabled-but-empty LGPD block must not trigger the notice")
+	}
+	if doc.PrivacyCaveatText != "" || doc.PrivacyLimitationsText != "" {
+		t.Errorf(
+			"PrivacyCaveatText/PrivacyLimitationsText = %q/%q, want both empty",
+			doc.PrivacyCaveatText, doc.PrivacyLimitationsText,
+		)
 	}
 }

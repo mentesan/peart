@@ -42,6 +42,9 @@ func GenerateMarkdown(doc Document) (string, error) {
 	if sectionActive(doc.Sections, SectionFindingsDetail) {
 		writeMarkdownFindingsDetail(&b, doc, labels)
 	}
+	if doc.PrivacyNoticeActive {
+		writeMarkdownPrivacyNotice(&b, doc, labels)
+	}
 	if sectionActive(doc.Sections, SectionCoverageAnnex) {
 		writeMarkdownCoverageAnnex(&b, doc, labels)
 	}
@@ -182,6 +185,15 @@ func writeMarkdownFindingsDetail(b *strings.Builder, doc Document, labels Labels
 			writeMarkdownFindingDetail(b, d, labels)
 		}
 	}
+}
+
+// writeMarkdownPrivacyNotice mirrors html.go's own privacy-notice section (task PRIVACY-CROSSWALK):
+// doc.PrivacyCaveatText and doc.PrivacyLimitationsText, already-fixed DPO-approved prose, printed
+// verbatim exactly once, under this section's own translated heading -- never once per finding, never
+// once per compliance block. Called only when doc.PrivacyNoticeActive is true (GenerateMarkdown's own
+// caller), the same gate the html.go template's {{if .PrivacyNoticeActive}} checks.
+func writeMarkdownPrivacyNotice(b *strings.Builder, doc Document, labels Labels) {
+	fmt.Fprintf(b, "## %s\n\n%s\n\n%s\n\n", labels.SectionPrivacyNotice, doc.PrivacyCaveatText, doc.PrivacyLimitationsText)
 }
 
 func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail, labels Labels) {

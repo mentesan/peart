@@ -809,6 +809,223 @@ func TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques(t *testing.T) {
 	}
 }
 
+// privacyBlockOf returns f's own compliance.FrameworkLGPD or FrameworkGDPR block, mirroring
+// nistControlsOf's own lookup shape but returning the whole FindingComplianceBlock, since a privacy
+// assertion typically needs both Controls and to confirm the block exists at all.
+func privacyBlockOf(f ResolvedFinding, framework string) (FindingComplianceBlock, bool) {
+	for _, block := range f.ComplianceBlocks {
+		if block.Framework == framework {
+			return block, true
+		}
+	}
+	return FindingComplianceBlock{}, false
+}
+
+// TestLoadInputComposesLivePrivacyArticlesForEnabledFramework is task PRIVACY-CROSSWALK's own
+// required live-path proof, one layer above TestComposedPrivacyArticlesDerivesFromLinkedTechniques
+// (internal/store): an engagement with LGPD enabled (task SELECTION-1's own API), a finding linked to
+// TECH-CONF-001, composes a real LGPD block through LoadInput's own per-enabled-framework loop
+// (task SELECTION-2, unchanged by this task) -- the compositor case that loop always called but
+// always got nil, nil back from before this task landed. GDPR stays absent: SetEngagementComplianceFrameworks
+// was only ever asked to enable LGPD, and the live per-finding loop iterates enabledFrameworks alone,
+// never every framework a compositor happens to exist for.
+func TestLoadInputComposesLivePrivacyArticlesForEnabledFramework(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+	if _, err := store.ImportBundledTechniques(ctx, st); err != nil {
+		t.Fatalf("ImportBundledTechniques: %v", err)
+	}
+	if _, err := store.ImportBundledMethodologies(ctx, st); err != nil {
+		t.Fatalf("ImportBundledMethodologies: %v", err)
+	}
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a, err := st.CreateAsset(ctx, e.ID, store.AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	if err := st.SetEngagementComplianceFrameworks(ctx, e.ID, []string{compliance.FrameworkLGPD}); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks: %v", err)
+	}
+
+	m, err := st.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	step, tech, ok := findMethodologyTechnique(m, "TECH-CONF-001")
+	if !ok {
+		t.Fatal("TECH-CONF-001 not found in the bundled methodology")
+	}
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "Weak transport", Severity: domain.SeverityMedium,
+		ExecutiveSummary: "x", TechnicalDescription: "x", Recommendation: "x",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	if _, err := st.LinkTechnique(ctx, f.ID, tech, step); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+	if _, err := st.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatalf("LoadInput: %v", err)
+	}
+	if len(in.Findings) != 1 {
+		t.Fatalf("Findings = %d, want 1", len(in.Findings))
+	}
+	lgpd, ok := privacyBlockOf(in.Findings[0], compliance.FrameworkLGPD)
+	if !ok || len(lgpd.Controls) != 3 {
+		t.Fatalf("LGPD block = %+v ok=%v, want 3 composed articles", lgpd, ok)
+	}
+	if _, ok := privacyBlockOf(in.Findings[0], compliance.FrameworkGDPR); ok {
+		t.Error("a GDPR block is present, want none: GDPR was never enabled for this engagement")
+	}
+	lgpdProvenance := in.ComplianceProvenance[compliance.FrameworkLGPD]
+	if lgpdProvenance.CrosswalkVersion == "" || lgpdProvenance.CWEVersion == "" {
+		t.Errorf("ComplianceProvenance[LGPD] = %+v, want the live privacy crosswalk's own axes", lgpdProvenance)
+	}
+
+	doc := Resolve(in)
+	if !doc.PrivacyNoticeActive {
+		t.Fatal("PrivacyNoticeActive = false, want true: the LGPD block composed real articles")
+	}
+	html, err := GenerateHTML(doc, EvidencePaths{})
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if !strings.Contains(html, "Nexo potencial") && !strings.Contains(html, "Potential nexus") {
+		t.Errorf("HTML does not mention the LGPD nexus wording:\n%s", html)
+	}
+	if got := strings.Count(html, compliance.PrivacyReadingCaveat); got != 1 {
+		t.Errorf("PrivacyReadingCaveat appears %d times in HTML, want exactly once", got)
+	}
+	if got := strings.Count(html, compliance.PrivacyCrosswalkLimitations); got != 1 {
+		t.Errorf("PrivacyCrosswalkLimitations appears %d times in HTML, want exactly once", got)
+	}
+
+	md, err := GenerateMarkdown(doc)
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	if got := strings.Count(md, compliance.PrivacyReadingCaveat); got != 1 {
+		t.Errorf("PrivacyReadingCaveat appears %d times in Markdown, want exactly once", got)
+	}
+	if got := strings.Count(md, compliance.PrivacyCrosswalkLimitations); got != 1 {
+		t.Errorf("PrivacyCrosswalkLimitations appears %d times in Markdown, want exactly once", got)
+	}
+}
+
+// TestLoadInputRendersFrozenPrivacyArticlesForReleasedReport is task PRIVACY-CROSSWALK's own
+// required frozen-render proof, extending TestLoadInputRendersFrozenControlsForReleasedReport
+// (task SELECTION-2-FREEZE) to a real second framework: a report released while LGPD is enabled
+// freezes LGPD's own composed articles alongside NIST's; toggling LGPD back off afterward -- the
+// ticket's own explicit "ligar/desligar framework pós-release não altera o liberado" requirement --
+// must not remove the LGPD block from the already-released report's own re-render, since the
+// released path reads frozenControlsByFinding, never enabledFrameworks.
+func TestLoadInputRendersFrozenPrivacyArticlesForReleasedReport(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+	if _, err := store.ImportBundledTechniques(ctx, st); err != nil {
+		t.Fatalf("ImportBundledTechniques: %v", err)
+	}
+	if _, err := store.ImportBundledMethodologies(ctx, st); err != nil {
+		t.Fatalf("ImportBundledMethodologies: %v", err)
+	}
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a, err := st.CreateAsset(ctx, e.ID, store.AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	if err := st.SetEngagementComplianceFrameworks(ctx, e.ID, []string{compliance.FrameworkLGPD}); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks: %v", err)
+	}
+
+	m, err := st.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	step, tech, ok := findMethodologyTechnique(m, "TECH-CONF-001")
+	if !ok {
+		t.Fatal("TECH-CONF-001 not found in the bundled methodology")
+	}
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "Weak transport", Severity: domain.SeverityMedium,
+		ExecutiveSummary: "x", TechnicalDescription: "x", Recommendation: "x",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	if _, err := st.LinkTechnique(ctx, f.ID, tech, step); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+	pub, err := st.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+	renditionRoot, installationRoot := t.TempDir(), t.TempDir()
+
+	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := st.FinalizeGeneratedReport(
+		ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir(),
+	); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := mustInsertRawReleaser(t, db)
+	if _, err := st.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	// Toggle LGPD back off after release -- the released report must be entirely unaffected.
+	if err := st.SetEngagementComplianceFrameworks(ctx, e.ID, nil); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks (disable LGPD): %v", err)
+	}
+
+	released, _, _, err := LoadInput(ctx, st, e.ID, profileID, r.ID, renditionRoot, installationRoot)
+	if err != nil {
+		t.Fatalf("LoadInput (released report): %v", err)
+	}
+	lgpd, ok := privacyBlockOf(released.Findings[0], compliance.FrameworkLGPD)
+	if !ok || len(lgpd.Controls) != 3 {
+		t.Fatalf(
+			"released report's own LGPD block = %+v ok=%v, want 3 frozen articles even after LGPD was disabled",
+			lgpd, ok,
+		)
+	}
+
+	doc := Resolve(released)
+	if !doc.PrivacyNoticeActive {
+		t.Error("PrivacyNoticeActive = false, want true: the released report still carries its own frozen LGPD block")
+	}
+}
+
 // TestLoadInputComposesCuratedOverridesIntoNISTControls is task COMPLIANCE-OVERRIDE-CHECKPOINT's own
 // end-to-end proof that a specialist's curation actually reaches the report, not just the database:
 // starting from the exact same two-technique fixture

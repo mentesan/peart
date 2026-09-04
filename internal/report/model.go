@@ -271,6 +271,25 @@ type Document struct {
 	// tabulate yet, and a writer must never render an empty version-history table for that reason.
 	VersionHistory []VersionEntry
 
+	// PrivacyNoticeActive is true once at least one finding rendered an LGPD or GDPR compliance block
+	// (task PRIVACY-CROSSWALK), computed in Resolve after AssetGroups is built -- an engagement that
+	// enabled a privacy framework but whose findings' CWEs map to no privacy nexus at all leaves this
+	// false, the same "buildComplianceText decides per block whether anything actually renders" gate
+	// the per-finding blocks themselves already follow. False, and PrivacyCaveatText/
+	// PrivacyLimitationsText both empty, for every {NIST}-only engagement -- every engagement before
+	// this task, and every one that never opts into a privacy framework afterward: this is not
+	// inertia by construction, unlike every prior compliance ticket in this line, privacy becomes
+	// visible in the report for the first time once an engagement does opt in.
+	PrivacyNoticeActive bool
+	// PrivacyCaveatText and PrivacyLimitationsText are compliance.PrivacyReadingCaveat and
+	// compliance.PrivacyCrosswalkLimitations verbatim, copied through unchanged whenever
+	// PrivacyNoticeActive is true, empty otherwise -- DPO-approved fixed wording (task PRIVACY-
+	// CROSSWALK), never translated per Locale and never touched by an override, the same reason
+	// buildPrivacyArticlesText/buildPrivacyProvenance have no curated-disclosure branch. A writer
+	// prints both, in this order, exactly once per document, gated on PrivacyNoticeActive alone --
+	// never once per finding, never once per compliance block.
+	PrivacyCaveatText, PrivacyLimitationsText string
+
 	// GroupByAsset is false whenever there is at most one asset: docs/prd.md section 11, "com
 	// Ativo único, o agrupamento é suprimido para não criar hierarquia visual desnecessária." A
 	// writer must not render an asset heading for any group in AssetGroups when this is false,
@@ -495,6 +514,11 @@ func Resolve(in Input) Document {
 	doc.ScopeWindowSentence = buildScopeWindowSentence(doc.Cover.TestWindowStart, doc.Cover.TestWindowEnd, labels)
 	doc.FindingsSummaryIntro, doc.FindingsSummaryCounts = buildFindingsSummary(doc.AssetGroups, labels)
 	doc.VersionHistory = buildVersionHistory(in.ReleasedVersions)
+	if hasPrivacyComplianceBlock(doc.AssetGroups) {
+		doc.PrivacyNoticeActive = true
+		doc.PrivacyCaveatText = compliance.PrivacyReadingCaveat
+		doc.PrivacyLimitationsText = compliance.PrivacyCrosswalkLimitations
+	}
 
 	if sectionActive(doc.Sections, SectionCoverageAnnex) {
 		switch in.Profile.CoverageDetail {
@@ -506,6 +530,26 @@ func Resolve(in Input) Document {
 	}
 
 	return doc
+}
+
+// hasPrivacyComplianceBlock reports whether any finding in groups rendered at least one LGPD or GDPR
+// compliance block -- Resolve's own gate for whether the once-per-document privacy notice
+// (compliance.PrivacyReadingCaveat plus compliance.PrivacyCrosswalkLimitations, task PRIVACY-CROSSWALK)
+// prints at all. Scans the already-built AssetGroups rather than in.Findings directly: a framework
+// enabled but composing nothing for every finding (no CWE maps to a privacy nexus) must not trigger
+// the notice either, and AssetGroups' own Details[].ComplianceBlocks already reflects buildComplianceText's
+// own "empty text, no block" filtering (buildFindingDetail), so this never has to repeat that check.
+func hasPrivacyComplianceBlock(groups []AssetGroup) bool {
+	for _, g := range groups {
+		for _, d := range g.Details {
+			for _, b := range d.ComplianceBlocks {
+				if b.Framework == compliance.FrameworkLGPD || b.Framework == compliance.FrameworkGDPR {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func sectionActive(sections []SectionKey, key SectionKey) bool {
@@ -861,17 +905,90 @@ func buildNISTControlsText(controls []compliance.ComposedControl, labels Labels)
 	return strings.Join(sentences, " ")
 }
 
+// buildPrivacyArticlesText composes the discrete LGPD/GDPR article line a finding's detail renders
+// just under its title (task PRIVACY-CROSSWALK), PrivacyArticles' own counterpart to
+// buildNISTControlsText: "nexo potencial, não infração" -- controls carries an article per
+// potentially-related nexus, never a certification that the article was actually violated or that
+// personal data was even involved (compliance.PrivacyReadingCaveat, printed once elsewhere in the
+// document, is what carries that disclaimer). framework picks the law phrase (labels.PrivacyLawLGPD
+// or PrivacyLawGDPR) every sentence this call produces uses throughout, since one call always
+// concerns exactly one law -- a finding with both LGPD and GDPR blocks gets two separate calls, one
+// per RenderedComplianceBlock, never a mixed sentence naming both laws at once.
+//
+// A high-confidence link states the potential nexus directly, comma-joined into one sentence naming
+// every one of them; a conditional link is never stated with that same firmness, the same "relacionar,
+// não certificar" reasoning buildNISTControlsText already follows for NIST -- each renders its own
+// softer sentence naming the one condition under which the crosswalk says the nexus holds. Returns ""
+// when controls is empty, the honest-blank case ResolveArticles itself already produces for a finding
+// whose CWEs map to no privacy nexus, or whose nexuses resolve to no article for this framework.
+//
+// Unlike buildNISTControlsText, there is no trailing curated-disclosure sentence: LGPD and GDPR have
+// no override route yet (task PRIVACY-CROSSWALK's own explicit boundary, httpapi's own
+// validComplianceFrameworks stays {NIST}), so every control this function ever sees has Curated
+// false, and there is nothing to disclose.
+func buildPrivacyArticlesText(framework string, controls []compliance.ComposedControl, labels Labels) string {
+	if len(controls) == 0 {
+		return ""
+	}
+	lawPhrase := labels.PrivacyLawLGPD
+	if framework == compliance.FrameworkGDPR {
+		lawPhrase = labels.PrivacyLawGDPR
+	}
+
+	var affirmed []string
+	var conditionalSentences []string
+	for _, c := range controls {
+		if c.Confidence == "high" {
+			affirmed = append(affirmed, c.ControlID)
+			continue
+		}
+		conditional := fmt.Sprintf(labels.PrivacyArticlesConditional, lawPhrase, c.ControlID, c.Condition)
+		conditionalSentences = append(conditionalSentences, conditional)
+	}
+
+	var sentences []string
+	if len(affirmed) > 0 {
+		sentences = append(sentences, fmt.Sprintf(labels.PrivacyArticlesAffirmed, lawPhrase, strings.Join(affirmed, ", ")))
+	}
+	sentences = append(sentences, conditionalSentences...)
+	return strings.Join(sentences, " ")
+}
+
+// buildPrivacyProvenance composes LGPD/GDPR's own citable source line (task PRIVACY-CROSSWALK),
+// buildNISTProvenance's own counterpart: crosswalkVersion and cweVersion are the privacy crosswalk's
+// own two axes (live: compliance.LoadPrivacyCrosswalk; released: the frozen row's own
+// crosswalk_version/cwe_version, store.FrameworkProvenance -- the same released/draft split
+// SELECTION-2-FREEZE already gives NIST). The law reference itself (compliance.LawLGPD or LawGDPR) is
+// not one of provenance's own stored axes -- frozenProvenanceAxesForFramework's own doc comment
+// explains why: it is a fixed Go constant, never versioned per release, so it is resolved here, by
+// framework, at render time, identically for a draft and for a report released any number of years
+// ago. Empty when either axis is empty, the same "no partial citation" rule buildNISTProvenance
+// already follows.
+func buildPrivacyProvenance(framework, crosswalkVersion, cweVersion string, labels Labels) string {
+	if crosswalkVersion == "" || cweVersion == "" {
+		return ""
+	}
+	lawReference := compliance.LawLGPD
+	if framework == compliance.FrameworkGDPR {
+		lawReference = compliance.LawGDPR
+	}
+	return fmt.Sprintf(labels.PrivacyProvenanceFormat, lawReference, crosswalkVersion, cweVersion)
+}
+
 // buildComplianceText is buildFindingDetail's own dispatch point (task SELECTION-2), one per
 // compliance framework, mirroring store.ComposedControlsForFramework's own dispatch exactly:
-// compliance.FrameworkNIST80053 is the only framework with a composer today (buildNISTControlsText,
-// unchanged, so NIST's own text is byte-identical to before this dispatch existed), and any other
-// framework -- store.ComposedControlsForFramework already returns nil for it -- renders no text
-// here either, never an error. Extending this to a new framework is one more case, matching the
-// store's own dispatch one for one.
+// compliance.FrameworkNIST80053 reaches buildNISTControlsText, unchanged, so NIST's own text stays
+// byte-identical to before this dispatch existed; FrameworkLGPD/FrameworkGDPR reach
+// buildPrivacyArticlesText (task PRIVACY-CROSSWALK); any other framework -- store.
+// ComposedControlsForFramework already returns nil for it -- renders no text here either, never an
+// error. Extending this to a new framework is one more case, matching the store's own dispatch one
+// for one.
 func buildComplianceText(framework string, controls []compliance.ComposedControl, labels Labels) string {
 	switch framework {
 	case compliance.FrameworkNIST80053:
 		return buildNISTControlsText(controls, labels)
+	case compliance.FrameworkLGPD, compliance.FrameworkGDPR:
+		return buildPrivacyArticlesText(framework, controls, labels)
 	default:
 		return ""
 	}
@@ -879,12 +996,10 @@ func buildComplianceText(framework string, controls []compliance.ComposedControl
 
 // buildComplianceProvenance is buildComplianceText's own provenance-line counterpart, dispatched the
 // same way, reading framework's own entry out of provenance (Input.ComplianceProvenance, task
-// SELECTION-2-FREEZE's own generalization of what used to be three flat NIST-only strings) --
-// framework's own three provenance axes are the only ones this codebase loads today; a future
-// framework's own provenance shape is unknown and deliberately not guessed at here -- task
-// PRIVACY-CROSSWALK adds its own case, with its own axes, when it lands. provenance[framework] on a
-// map with no entry for framework is Go's own zero value, FrameworkProvenance{}'s three empty
-// strings, which buildNISTProvenance already treats as "nothing to cite" rather than a partial one.
+// SELECTION-2-FREEZE's own generalization of what used to be three flat NIST-only strings).
+// provenance[framework] on a map with no entry for framework is Go's own zero value,
+// FrameworkProvenance{}'s three empty strings, which buildNISTProvenance/buildPrivacyProvenance both
+// already treat as "nothing to cite" rather than a partial one.
 func buildComplianceProvenance(
 	framework string, provenance map[string]store.FrameworkProvenance, labels Labels,
 ) string {
@@ -892,6 +1007,9 @@ func buildComplianceProvenance(
 	case compliance.FrameworkNIST80053:
 		p := provenance[framework]
 		return buildNISTProvenance(p.NISTRevision, p.CrosswalkVersion, p.CWEVersion, labels)
+	case compliance.FrameworkLGPD, compliance.FrameworkGDPR:
+		p := provenance[framework]
+		return buildPrivacyProvenance(framework, p.CrosswalkVersion, p.CWEVersion, labels)
 	default:
 		return ""
 	}

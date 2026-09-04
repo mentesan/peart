@@ -847,13 +847,16 @@ func TestReleaseGeneratedReportFreezesComplianceControls(t *testing.T) {
 	}
 }
 
-// TestReleaseGeneratedReportSkipsFreezingFrameworkWithNoCompositor is task SELECTION-2-FREEZE's own
-// required proof for the tx-level dispatch's tolerant default: LGPD, enabled via
-// SetEngagementComplianceFrameworks (task SELECTION-1's own API, reachable today with no UI in front
-// of it), has no compositor yet (task PRIVACY-CROSSWALK) -- releasing a report on an engagement with
-// LGPD enabled must not error, and must freeze zero LGPD rows, while the engagement's own always-on
-// NIST still freezes normally alongside it.
-func TestReleaseGeneratedReportSkipsFreezingFrameworkWithNoCompositor(t *testing.T) {
+// TestReleaseGeneratedReportSkipsFreezingFrameworkWithNoDerivableNexus is task SELECTION-2-FREEZE's
+// own required proof for the tx-level dispatch's tolerant default, still valid after task
+// PRIVACY-CROSSWALK gave LGPD a real compositor: a finding with no linked technique has no CWEs at
+// all, so composePrivacyArticles derives nothing for it regardless of framework -- releasing a report
+// on an engagement with LGPD enabled must not error, and must freeze zero LGPD rows for this finding,
+// while the engagement's own always-on NIST still freezes normally alongside it (also nothing here,
+// same reason: no CWEs, no derivation, only the curated override). See
+// TestReleaseGeneratedReportFreezesPrivacyArticlesPerFramework below for the positive case, a finding
+// whose linked technique's own CWEs do derive something.
+func TestReleaseGeneratedReportSkipsFreezingFrameworkWithNoDerivableNexus(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
@@ -893,6 +896,89 @@ func TestReleaseGeneratedReportSkipsFreezingFrameworkWithNoCompositor(t *testing
 	}
 	if len(frozen) != 1 || frozen[0].Framework != "NIST-800-53" {
 		t.Fatalf("frozen = %+v, want exactly the one NIST-800-53 row, LGPD frozen nothing", frozen)
+	}
+}
+
+// TestReleaseGeneratedReportFreezesPrivacyArticlesPerFramework is task PRIVACY-CROSSWALK's own
+// required freeze-side proof: an engagement with LGPD enabled, releasing a report over a finding
+// linked to TECH-CONF-001 (real CWEs the embedded privacy crosswalk derives three articles from, per
+// TestComposedPrivacyArticlesDerivesFromLinkedTechniques), must freeze the LGPD rows alongside NIST's
+// own, each with framework="LGPD", crosswalk_version/cwe_version from the privacy crosswalk (not
+// NIST's), and nist_revision empty -- frozenProvenanceAxesForFramework's own privacy case. Also
+// proves ComplianceProvenanceForReport resolves NIST and LGPD as two independent entries rather than
+// collapsing into one document-level triple: reverting that function back to a single LIMIT 1 read
+// would pick whichever framework SQLite happens to return first and misreport the other.
+func TestReleaseGeneratedReportFreezesPrivacyArticlesPerFramework(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	if err := s.SetEngagementComplianceFrameworks(ctx, e.ID, []string{compliance.FrameworkLGPD}); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks: %v", err)
+	}
+	stepID, techID := mustFindBundledTechnique(t, s, "TECH-CONF-001")
+	if _, err := s.LinkTechnique(ctx, f.ID, techID, stepID); err != nil {
+		t.Fatalf("LinkTechnique (TECH-CONF-001): %v", err)
+	}
+
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-lgpd-real"
+	insertRawUser(t, s, releaser)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	frozen, err := s.ListGeneratedReportComplianceControls(ctx, r.ID)
+	if err != nil {
+		t.Fatalf("ListGeneratedReportComplianceControls: %v", err)
+	}
+	var lgpdRows []GeneratedReportComplianceControl
+	for _, row := range frozen {
+		if row.Framework == compliance.FrameworkLGPD {
+			lgpdRows = append(lgpdRows, row)
+		}
+	}
+	if len(lgpdRows) != 3 {
+		t.Fatalf("frozen LGPD rows = %+v, want exactly 3 (CONF, INCIDENT, SEC articles)", lgpdRows)
+	}
+	privacyCrosswalk, err := compliance.LoadPrivacyCrosswalk()
+	if err != nil {
+		t.Fatalf("LoadPrivacyCrosswalk: %v", err)
+	}
+	for _, row := range lgpdRows {
+		if row.CrosswalkVersion != privacyCrosswalk.Version || row.CWEVersion != privacyCrosswalk.CWEVersion {
+			t.Errorf("frozen LGPD row %+v, want crosswalk_version %q and cwe_version %q",
+				row, privacyCrosswalk.Version, privacyCrosswalk.CWEVersion)
+		}
+		if row.NISTRevision != "" {
+			t.Errorf("frozen LGPD row %+v, want nist_revision empty", row)
+		}
+	}
+
+	provenance, released, err := s.ComplianceProvenanceForReport(ctx, e.ID, r.ID)
+	if err != nil {
+		t.Fatalf("ComplianceProvenanceForReport: %v", err)
+	}
+	if !released {
+		t.Fatalf("released = false, want true")
+	}
+	lgpd, ok := provenance[compliance.FrameworkLGPD]
+	if !ok || lgpd.CrosswalkVersion != privacyCrosswalk.Version ||
+		lgpd.CWEVersion != privacyCrosswalk.CWEVersion || lgpd.NISTRevision != "" {
+		t.Errorf("provenance[LGPD] = %+v ok=%v, want the privacy crosswalk's own axes, NISTRevision empty", lgpd, ok)
 	}
 }
 

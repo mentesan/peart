@@ -353,14 +353,14 @@ func TestComposedNISTControlsAppliesOverrides(t *testing.T) {
 }
 
 // TestComposedControlsForFrameworkDispatches is task SELECTION-2's own required proof for the
-// dispatch point internal/report's live compliance path relies on: NIST-800-53 reaches
-// ComposedNISTControls (same override applied, same result), and a framework with no compositor yet
-// -- LGPD, opt-in since SELECTION-1, ahead of task PRIVACY-CROSSWALK actually giving it one -- comes
-// back empty, not an error, the same "nothing composed yet" a caller must be able to tell apart from
-// a real failure.
+// dispatch point internal/report's live compliance path relies on, extended by task PRIVACY-CROSSWALK:
+// NIST-800-53 reaches ComposedNISTControls (same override applied, same result), LGPD and GDPR both
+// reach ComposedPrivacyArticles (same derivation applied, same result), and an unknown framework comes
+// back empty, not an error -- the "nothing composed yet" a caller must be able to tell apart from a
+// real failure.
 func TestComposedControlsForFrameworkDispatches(t *testing.T) {
 	ctx := context.Background()
-	s := newTestStoreWithSchema(t)
+	s := newMethodologyLibrary(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
 	a := mustCreateAsset(t, s, e.ID)
@@ -371,6 +371,10 @@ func TestComposedControlsForFrameworkDispatches(t *testing.T) {
 		Relation: "mitigates", Confidence: "high",
 	}, nil); err != nil {
 		t.Fatalf("UpsertComplianceControlOverride: %v", err)
+	}
+	stepID, techID := mustFindBundledTechnique(t, s, "TECH-CONF-001")
+	if _, err := s.LinkTechnique(ctx, f.ID, techID, stepID); err != nil {
+		t.Fatalf("LinkTechnique (TECH-CONF-001): %v", err)
 	}
 
 	nist, err := s.ComposedControlsForFramework(ctx, e.ID, f.ID, compliance.FrameworkNIST80053)
@@ -388,11 +392,156 @@ func TestComposedControlsForFrameworkDispatches(t *testing.T) {
 		t.Fatalf("ComposedControlsForFramework(NIST) = %+v, want exactly one curated SC-8 control", nist)
 	}
 
-	lgpd, err := s.ComposedControlsForFramework(ctx, e.ID, f.ID, compliance.FrameworkLGPD)
-	if err != nil {
-		t.Fatalf("ComposedControlsForFramework(LGPD): %v", err)
+	for _, fw := range []string{compliance.FrameworkLGPD, compliance.FrameworkGDPR} {
+		viaDispatch, err := s.ComposedControlsForFramework(ctx, e.ID, f.ID, fw)
+		if err != nil {
+			t.Fatalf("ComposedControlsForFramework(%s): %v", fw, err)
+		}
+		viaDirect, err := s.ComposedPrivacyArticles(ctx, e.ID, f.ID, fw)
+		if err != nil {
+			t.Fatalf("ComposedPrivacyArticles(%s): %v", fw, err)
+		}
+		if !reflect.DeepEqual(viaDispatch, viaDirect) {
+			t.Errorf(
+				"ComposedControlsForFramework(%s) = %+v, want the same as ComposedPrivacyArticles %+v",
+				fw, viaDispatch, viaDirect,
+			)
+		}
+		if len(viaDispatch) == 0 {
+			t.Errorf("ComposedControlsForFramework(%s) = empty, want TECH-CONF-001's own CWEs to derive something", fw)
+		}
 	}
-	if len(lgpd) != 0 {
-		t.Errorf("ComposedControlsForFramework(LGPD) = %+v, want empty: no compositor exists yet", lgpd)
+
+	unknown, err := s.ComposedControlsForFramework(ctx, e.ID, f.ID, "ISO-27001")
+	if err != nil {
+		t.Fatalf("ComposedControlsForFramework(unknown): %v", err)
+	}
+	if len(unknown) != 0 {
+		t.Errorf("ComposedControlsForFramework(unknown) = %+v, want empty: no compositor exists for it", unknown)
+	}
+}
+
+// mustFindBundledTechnique returns the (step, technique) cell in the bundled "peart-web-baseline"
+// methodology whose technique carries externalID, so a test can link a real, bundled technique (and
+// the CWEs its own catalogue entry names) without hardcoding a store-generated ULID. s must already
+// be seeded via newMethodologyLibrary.
+func mustFindBundledTechnique(t *testing.T, s *Store, externalID string) (stepID, techniqueID string) {
+	t.Helper()
+	m, err := s.GetMethodology(context.Background(), "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	for _, step := range m.Steps {
+		for _, link := range step.Techniques {
+			if link.ExternalID == externalID {
+				return step.ID, link.TechniqueID
+			}
+		}
+	}
+	t.Fatalf("%s not found in the bundled methodology", externalID)
+	return "", ""
+}
+
+// TestComposedPrivacyArticlesDerivesFromLinkedTechniques is task PRIVACY-CROSSWALK's own required
+// end-to-end proof, ComposedNISTControls' own derivation proof
+// (TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques, internal/report/loader_test.go) mirrored
+// for privacy: TECH-CONF-001 carries CWE-319 (conditional: SEC, CONF, INCIDENT with a confidentiality
+// property), CWE-614 (high: SEC, CONF) and CWE-1004 (conditional: SEC, CONF) in the real, embedded
+// privacy crosswalk (catalogs/crosswalks/cwe-lgpd-gdpr-nexus-1.0.yaml) -- CWE-614's own high
+// confidence must win the SEC/CONF tie-break over the two conditional links (strongerPrivacyLink),
+// while INCIDENT, named only by the conditional CWE-319, stays conditional. Resolved against the real
+// nexus-article table, this must derive exactly three articles per law, CONF/INCIDENT/SEC in that
+// order (ResolveArticles' own nexus-alphabetical sort): LGPD {Art. 6, VII; Art. 48; Art. 46}, GDPR
+// {Art. 5(1)(f); Arts. 33–34; Art. 32}. The INCIDENT article surviving this composition despite its
+// own DerivedArticle carrying a non-empty Properties list -- a field compliance.ComposedControl has
+// no place for -- is this test's own proof that the DerivedArticle -> ComposedControl mapping in
+// composePrivacyArticles does not choke on or silently drop the one nexus shaped differently from the
+// other four.
+func TestComposedPrivacyArticlesDerivesFromLinkedTechniques(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+
+	stepID, techID := mustFindBundledTechnique(t, s, "TECH-CONF-001")
+	if _, err := s.LinkTechnique(ctx, f.ID, techID, stepID); err != nil {
+		t.Fatalf("LinkTechnique (TECH-CONF-001): %v", err)
+	}
+
+	type wantArticle struct {
+		article, confidence, condition string
+	}
+	for _, tt := range []struct {
+		framework string
+		want      []wantArticle
+	}{
+		{
+			framework: compliance.FrameworkLGPD,
+			want: []wantArticle{
+				{"Art. 6, VII", "high", ""},
+				{"Art. 48", "conditional", "quando o alvo contém dado pessoal"},
+				{"Art. 46", "high", ""},
+			},
+		},
+		{
+			framework: compliance.FrameworkGDPR,
+			want: []wantArticle{
+				{"Art. 5(1)(f)", "high", ""},
+				{"Arts. 33–34", "conditional", "quando o alvo contém dado pessoal"},
+				{"Art. 32", "high", ""},
+			},
+		},
+	} {
+		t.Run(tt.framework, func(t *testing.T) {
+			got, err := s.ComposedPrivacyArticles(ctx, e.ID, f.ID, tt.framework)
+			if err != nil {
+				t.Fatalf("ComposedPrivacyArticles: %v", err)
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("ComposedPrivacyArticles(%s) = %+v, want %d articles", tt.framework, got, len(tt.want))
+			}
+			for i, w := range tt.want {
+				c := got[i]
+				if c.Framework != tt.framework || c.ControlID != w.article ||
+					c.Confidence != w.confidence || c.Condition != w.condition || c.Relation != "" || c.Curated {
+					t.Errorf(
+						"ComposedPrivacyArticles(%s)[%d] = %+v, want ControlID %q Confidence %q Condition %q",
+						tt.framework, i, c, w.article, w.confidence, w.condition,
+					)
+				}
+			}
+		})
+	}
+}
+
+// TestComposedPrivacyArticlesNoNexusForBlankCWEs is the honest-blank counterpart to
+// TestComposedPrivacyArticlesDerivesFromLinkedTechniques: TECH-INPV-007 carries only CWE-601 (URL
+// redirection to an untrusted site), one of the privacy crosswalk's own 11 deliberately blank CWEs
+// (cwe-lgpd-gdpr-nexus-1.0.yaml's own trailer, "sem nexo de proteção do dado") -- a finding linked to
+// it composes zero privacy articles for either law, not an error, the same honest-blank shape
+// ResolveArticles itself already produces for a nexus with nothing derived.
+func TestComposedPrivacyArticlesNoNexusForBlankCWEs(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+
+	stepID, techID := mustFindBundledTechnique(t, s, "TECH-INPV-007")
+	if _, err := s.LinkTechnique(ctx, f.ID, techID, stepID); err != nil {
+		t.Fatalf("LinkTechnique (TECH-INPV-007): %v", err)
+	}
+
+	for _, fw := range []string{compliance.FrameworkLGPD, compliance.FrameworkGDPR} {
+		got, err := s.ComposedPrivacyArticles(ctx, e.ID, f.ID, fw)
+		if err != nil {
+			t.Fatalf("ComposedPrivacyArticles(%s): %v", fw, err)
+		}
+		if len(got) != 0 {
+			t.Errorf("ComposedPrivacyArticles(%s) = %+v, want empty: CWE-601 is a deliberately blank privacy CWE", fw, got)
+		}
 	}
 }

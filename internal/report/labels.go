@@ -99,6 +99,37 @@ type Labels struct {
 	// marker. No placeholder: it names that a specialist reviewed the set, not which control.
 	NISTControlsAffirmed, NISTControlsConditional, NISTProvenanceFormat, NISTControlsCurated string
 
+	// PrivacyArticlesAffirmed, PrivacyArticlesConditional and PrivacyProvenanceFormat are
+	// buildPrivacyArticlesText/buildPrivacyProvenance's own fmt.Sprintf templates (task
+	// PRIVACY-CROSSWALK), LGPD/GDPR's own counterpart to the NISTControls* group above: a nexus is a
+	// potential regulatory connection, never a certification, so the wording says "nexo potencial"
+	// rather than stating a relation the way a NIST control's own mitigates/supports does. Both
+	// PrivacyArticlesAffirmed (%[1]s the law phrase, %[2]s a comma-joined article list) and
+	// PrivacyArticlesConditional (%[1]s the law phrase, %[2]s the article, %[3]s the condition) take
+	// PrivacyLawLGPD or PrivacyLawGDPR as their own law phrase, never a bare "LGPD"/"GDPR": pt-BR
+	// needs its own gendered preposition ("da LGPD" vs. "do GDPR"), which only the phrase itself, not
+	// the sentence template, can carry correctly for both laws at once. PrivacyProvenanceFormat cites
+	// the crosswalk along its own two axes (%[2]s the crosswalk's own version, %[3]s the CWE version)
+	// plus the law's own fixed citation (%[1]s, compliance.LawLGPD or LawGDPR, resolved by framework
+	// at render time, never stored per release) -- privacy has no revision axis the way NIST does, so
+	// this format takes one fewer placeholder than NISTProvenanceFormat. Unlike NISTControlsCurated,
+	// there is no trailing curated-disclosure sentence: LGPD/GDPR have no override route yet (task
+	// PRIVACY-CROSSWALK's own explicit boundary), so a privacy block's own controls are never Curated.
+	PrivacyArticlesAffirmed, PrivacyArticlesConditional, PrivacyProvenanceFormat string
+	// PrivacyLawLGPD and PrivacyLawGDPR are the law phrase PrivacyArticlesAffirmed/Conditional's own
+	// %[1]s substitutes, already carrying whatever connector this locale's grammar needs (pt-BR: "da
+	// LGPD"/"do GDPR"; en: plain "LGPD"/"GDPR", no connector needed) -- never resolved by the
+	// sentence template itself, so a locale with different grammar than pt-BR's own gendered
+	// prepositions could still be added without touching either format string.
+	PrivacyLawLGPD, PrivacyLawGDPR string
+	// SectionPrivacyNotice titles the once-per-document privacy notice section (task
+	// PRIVACY-CROSSWALK item 7): compliance.PrivacyReadingCaveat and
+	// compliance.PrivacyCrosswalkLimitations, DPO-approved fixed pt-BR wording printed verbatim under
+	// this heading regardless of Locale, exactly once, whenever Document.PrivacyNoticeActive is true.
+	// Unlike every other Section* label, the two paragraphs under it are never translated -- only the
+	// heading itself follows Locale, since the caveat text's own legal wording was homologated as-is.
+	SectionPrivacyNotice string
+
 	Class map[domain.FindingClass]string
 	// ClassAbbr is the findings-matrix table's own Class column caption -- OBS/Vuln/BUG, reported
 	// directly: the table's column is tight enough that the full word (Class, below) crowded the
@@ -190,6 +221,12 @@ var enLabels = Labels{
 	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, PEART crosswalk v%[2]s, CWE %[3]s",
 	NISTControlsCurated:     "This mapping was reviewed and curated by a specialist.",
 
+	PrivacyArticlesAffirmed:    "Potential nexus with %[2]s under %[1]s.",
+	PrivacyArticlesConditional: "Conditional nexus with %[2]s under %[1]s (%[3]s).",
+	PrivacyProvenanceFormat:    "%[1]s, PEART crosswalk v%[2]s, CWE %[3]s",
+	PrivacyLawLGPD:             "LGPD", PrivacyLawGDPR: "GDPR",
+	SectionPrivacyNotice: "Privacy compliance notice",
+
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerability",
 		domain.FindingClassObservation:   "Observation",
@@ -270,6 +307,12 @@ var ptBRLabels = Labels{
 	NISTControlsConditional: "Relacionado condicionalmente a %[1]s (%[2]s).",
 	NISTProvenanceFormat:    "NIST 800-53 rev%[1]s, crosswalk PEART v%[2]s, CWE %[3]s",
 	NISTControlsCurated:     "Este mapeamento foi revisado e curado por um especialista.",
+
+	PrivacyArticlesAffirmed:    "Nexo potencial com %[2]s %[1]s.",
+	PrivacyArticlesConditional: "Nexo condicional com %[2]s %[1]s (%[3]s).",
+	PrivacyProvenanceFormat:    "%[1]s, crosswalk PEART v%[2]s, CWE %[3]s",
+	PrivacyLawLGPD:             "da LGPD", PrivacyLawGDPR: "do GDPR",
+	SectionPrivacyNotice: "Aviso de conformidade de privacidade",
 
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerabilidade",

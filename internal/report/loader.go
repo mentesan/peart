@@ -140,6 +140,30 @@ func LoadInput(
 		},
 	}
 
+	// privacyCrosswalk is loaded once for the whole document too, the same "load once, not per
+	// finding" shape nistCrosswalk above already follows, but only when LGPD or GDPR is actually
+	// enabled (task PRIVACY-CROSSWALK): an engagement that never opts into either never touches this
+	// embedded file, and provenance gets no LGPD/GDPR entry at all -- buildComplianceProvenance's own
+	// zero-value handling then correctly omits a provenance line for a framework this document never
+	// composed anything for. Both LGPD and GDPR, when both are enabled, share the one load: they
+	// derive from the same crosswalk file (compliance.PrivacyCrosswalk's own doc comment,
+	// "law-agnostic"), only the law citation each one's own provenance line names differs, resolved
+	// by framework at render time (buildPrivacyProvenance), never stored here.
+	if hasPrivacyFramework(enabledFrameworks) {
+		privacyCrosswalk, err := compliance.LoadPrivacyCrosswalk()
+		if err != nil {
+			return Input{}, nil, nil, fmt.Errorf("report: load privacy crosswalk: %w", err)
+		}
+		for _, fw := range enabledFrameworks {
+			if fw != compliance.FrameworkLGPD && fw != compliance.FrameworkGDPR {
+				continue
+			}
+			provenance[fw] = store.FrameworkProvenance{
+				CrosswalkVersion: privacyCrosswalk.Version, CWEVersion: privacyCrosswalk.CWEVersion,
+			}
+		}
+	}
+
 	// released decides, below, both which provenance a finding's ComplianceBlocks cite and how those
 	// blocks are built at all: a report already released cites its own frozen provenance and its own
 	// frozen controls instead of the live crosswalk and a fresh live composition (task
@@ -307,6 +331,20 @@ func sortedFrameworkKeys(byFramework map[string][]compliance.ComposedControl) []
 		return keys[i] < keys[j]
 	})
 	return keys
+}
+
+// hasPrivacyFramework reports whether frameworks names LGPD or GDPR -- the guard LoadInput uses to
+// decide whether the privacy crosswalk is worth loading at all for this document's live provenance.
+// Mirrors internal/store/compliance.go's own hasEnabledPrivacyFramework, kept separate on purpose:
+// this package's own predicate over its own local enabledFrameworks slice, not a shared reference
+// across the store/report boundary.
+func hasPrivacyFramework(frameworks []string) bool {
+	for _, f := range frameworks {
+		if f == compliance.FrameworkLGPD || f == compliance.FrameworkGDPR {
+			return true
+		}
+	}
+	return false
 }
 
 // coverImageAssetID and headerImageAssetID are this document's own reserved evidence:<id> keys for

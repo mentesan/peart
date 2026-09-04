@@ -127,6 +127,13 @@ type pageView struct {
 	// []VersionEntry is used directly here -- no separate view type, no renderMarkdown pass.
 	VersionHistory []VersionEntry
 
+	// PrivacyNoticeActive/PrivacyCaveatText/PrivacyLimitationsText mirror Document's own fields
+	// verbatim (task PRIVACY-CROSSWALK): both texts are already-fixed DPO-approved prose, never
+	// markdown, so plain strings are enough -- html/template's own default escaping still applies,
+	// the same reasoning ScopeWindowSentence above already documents for an auto-composed sentence.
+	PrivacyNoticeActive                       bool
+	PrivacyCaveatText, PrivacyLimitationsText string
+
 	GroupByAsset bool
 	AssetGroups  []assetGroupView
 
@@ -325,7 +332,9 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 		ScopeWindowSentence: doc.ScopeWindowSentence, FindingsSummaryIntro: doc.FindingsSummaryIntro,
 		FindingsSummaryCounts: doc.FindingsSummaryCounts,
 		VersionHistory:        doc.VersionHistory,
-		GroupByAsset:          doc.GroupByAsset, AssetGroups: groups,
+		PrivacyNoticeActive:   doc.PrivacyNoticeActive,
+		PrivacyCaveatText:     doc.PrivacyCaveatText, PrivacyLimitationsText: doc.PrivacyLimitationsText,
+		GroupByAsset: doc.GroupByAsset, AssetGroups: groups,
 		Conclusion:                doc.Conclusion,
 		CoverageRows:              coverageRows,
 		CoverageCategorySummaries: doc.CoverageCategorySummaries,
@@ -789,6 +798,14 @@ const pageTemplateSource = `<!DOCTYPE html>
 </article>
 {{end}}
 {{end}}
+</section>
+{{end}}
+
+{{if .PrivacyNoticeActive}}
+<section id="privacy-notice">
+<h2>{{.Labels.SectionPrivacyNotice}}</h2>
+<p>{{.PrivacyCaveatText}}</p>
+<p>{{.PrivacyLimitationsText}}</p>
 </section>
 {{end}}
 

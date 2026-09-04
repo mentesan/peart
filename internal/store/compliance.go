@@ -410,20 +410,76 @@ func (s *Store) ComposedNISTControls(
 	return controls, nil
 }
 
+// ComposedPrivacyArticles returns findingID's own derived LGPD or GDPR article view:
+// DerivePrivacyNexuses's live output, resolved to framework's own law-specific articles via
+// ResolveArticles, scoped to engagementID. Derive-only, unlike ComposedNISTControls: LGPD and GDPR
+// have no override route yet (task PRIVACY-CROSSWALK's own explicit boundary --
+// httpapi's validComplianceFrameworks stays {NIST}), so there is no compliance.ComposeControls step
+// here, only a direct DerivedArticle -> ComposedControl mapping, every entry Curated false. framework
+// must be compliance.FrameworkLGPD or compliance.FrameworkGDPR; ComposedControlsForFramework is the
+// only caller, and it only ever reaches this function with one of the two.
+func (s *Store) ComposedPrivacyArticles(
+	ctx context.Context, engagementID, findingID, framework string,
+) ([]compliance.ComposedControl, error) {
+	if err := requireFindingInEngagement(ctx, s.db, engagementID, findingID); err != nil {
+		return nil, fmt.Errorf("store: compose %s articles of finding %s: %w", framework, findingID, err)
+	}
+	crosswalk, err := compliance.LoadPrivacyCrosswalk()
+	if err != nil {
+		return nil, fmt.Errorf("store: compose %s articles of finding %s: %w", framework, findingID, err)
+	}
+	table, err := compliance.LoadNexusArticleTable()
+	if err != nil {
+		return nil, fmt.Errorf("store: compose %s articles of finding %s: %w", framework, findingID, err)
+	}
+	controls, err := composePrivacyArticles(ctx, s.db, s, crosswalk, table, framework, findingID)
+	if err != nil {
+		return nil, fmt.Errorf("store: compose %s articles of finding %s: %w", framework, findingID, err)
+	}
+	return controls, nil
+}
+
+// composePrivacyArticles is ComposedPrivacyArticles' own tx-agnostic core, taking both a querier and
+// the privacy crosswalk/nexus-article table already loaded by the caller: freezeComplianceControlsAtRelease
+// (report.go) calls this once per finding per enabled privacy framework, inside the same transaction
+// the release itself commits or rolls back with, and loads both catalogues exactly once for the whole
+// release rather than once per finding -- the same shape composeNISTControls already follows for
+// nistCrosswalk.
+func composePrivacyArticles(
+	ctx context.Context, q querier, s *Store,
+	crosswalk compliance.PrivacyCrosswalk, table compliance.NexusArticleTable, framework, findingID string,
+) ([]compliance.ComposedControl, error) {
+	cwes, err := findingCWEs(ctx, q, s, findingID)
+	if err != nil {
+		return nil, err
+	}
+	nexuses := compliance.DerivePrivacyNexuses(crosswalk, cwes)
+	articles := compliance.ResolveArticles(framework, table, nexuses)
+
+	out := make([]compliance.ComposedControl, 0, len(articles))
+	for _, a := range articles {
+		out = append(out, compliance.ComposedControl{
+			Framework: a.Framework, ControlID: a.Article, Confidence: a.Confidence, Condition: a.Condition,
+		})
+	}
+	return out, nil
+}
+
 // ComposedControlsForFramework is the one dispatch point task SELECTION-2 adds so the report's own
 // live compliance path (internal/report/loader.go) can iterate GetEnabledComplianceFrameworks'
-// return value without a framework-specific call at each site. compliance.FrameworkNIST80053 is the
-// only framework with a compositor today (ComposedNISTControls, unchanged): every other enabled
-// framework -- an opt-in privacy framework SetEngagementComplianceFrameworks already lets a caller
-// turn on, ahead of task PRIVACY-CROSSWALK actually giving it one -- returns nil, nil, a legitimate
-// "nothing composed yet," not an error. Extending this to a new framework is one more case here,
-// nowhere else the report path has to change.
+// return value without a framework-specific call at each site. compliance.FrameworkNIST80053 reaches
+// ComposedNISTControls, compliance.FrameworkLGPD/FrameworkGDPR reach ComposedPrivacyArticles (task
+// PRIVACY-CROSSWALK); every other enabled framework returns nil, nil, a legitimate "nothing composed
+// yet," not an error. Extending this to a new framework is one more case here, nowhere else the
+// report path has to change.
 func (s *Store) ComposedControlsForFramework(
 	ctx context.Context, engagementID, findingID, framework string,
 ) ([]compliance.ComposedControl, error) {
 	switch framework {
 	case compliance.FrameworkNIST80053:
 		return s.ComposedNISTControls(ctx, engagementID, findingID)
+	case compliance.FrameworkLGPD, compliance.FrameworkGDPR:
+		return s.ComposedPrivacyArticles(ctx, engagementID, findingID, framework)
 	default:
 		return nil, nil
 	}
@@ -463,20 +519,25 @@ func composeNISTControls(
 }
 
 // composeControlsForFramework is freezeComplianceControlsAtRelease's own tx-level dispatch, mirroring
-// ComposedControlsForFramework's own shape one for one (task SELECTION-2-FREEZE): NIST-800-53 reaches
-// composeNISTControls, unchanged; any other enabled framework -- an opt-in privacy framework
-// SetEngagementComplianceFrameworks already lets a caller turn on, ahead of task PRIVACY-CROSSWALK
-// actually giving it a compositor -- returns nil, nil, the identical "nothing composed yet" the live
-// dispatch already gives it, so the freeze loop below simply writes no row for it. nistCrosswalk is
-// loaded once for the whole release (freezeComplianceControlsAtRelease's own caller), not once per
-// finding; a future framework's own compositor would take its own already-loaded crosswalk the same
-// way, added as one more parameter and one more case, never a per-finding load.
+// ComposedControlsForFramework's own shape one for one (task SELECTION-2-FREEZE, extended by task
+// PRIVACY-CROSSWALK): NIST-800-53 reaches composeNISTControls, unchanged; LGPD/GDPR reach
+// composePrivacyArticles; any other enabled framework returns nil, nil, the identical "nothing
+// composed yet" the live dispatch already gives it, so the freeze loop below simply writes no row for
+// it. nistCrosswalk/privacyCrosswalk/nexusArticleTable are loaded once for the whole release
+// (freezeComplianceControlsAtRelease's own caller), not once per finding; privacyCrosswalk and
+// nexusArticleTable are the zero value whenever neither LGPD nor GDPR is enabled, never dereferenced
+// in that case since this dispatch only reaches the privacy case when one of them is the framework
+// being frozen, which only happens when it is in the enabled set the caller loaded them for.
 func composeControlsForFramework(
-	ctx context.Context, q querier, s *Store, framework, findingID string, nistCrosswalk compliance.NISTCrosswalk,
+	ctx context.Context, q querier, s *Store, framework, findingID string,
+	nistCrosswalk compliance.NISTCrosswalk,
+	privacyCrosswalk compliance.PrivacyCrosswalk, nexusArticleTable compliance.NexusArticleTable,
 ) ([]compliance.ComposedControl, error) {
 	switch framework {
 	case compliance.FrameworkNIST80053:
 		return composeNISTControls(ctx, q, s, nistCrosswalk, findingID)
+	case compliance.FrameworkLGPD, compliance.FrameworkGDPR:
+		return composePrivacyArticles(ctx, q, s, privacyCrosswalk, nexusArticleTable, framework, findingID)
 	default:
 		return nil, nil
 	}
@@ -484,19 +545,38 @@ func composeControlsForFramework(
 
 // frozenProvenanceAxesForFramework returns the three provenance axes freezeComplianceControlsAtRelease
 // stamps on every row it inserts for framework, from crosswalks already loaded once for the whole
-// release. NIST is the only framework with a crosswalk today; nist_revision has no meaning outside
-// NIST (compliance.ComposedControl's own framework-scoped shape) and is always empty for anything
-// else -- a future framework's own case here would return its own crosswalk's version and CWE
-// version, with nist_revision staying empty unless that framework has an equivalent axis of its own.
+// release. nist_revision has no meaning outside NIST (compliance.ComposedControl's own
+// framework-scoped shape) and is always empty for anything else, including LGPD/GDPR: a privacy row's
+// crosswalk_version and cwe_version come from privacyCrosswalk instead of nistCrosswalk (task
+// PRIVACY-CROSSWALK), but nist_revision stays empty since privacy has no equivalent axis of its own.
+// The third citable privacy axis, the law reference itself (LawLGPD/LawGDPR), is not stored here at
+// all: it is a fixed Go constant, never versioned per release, so a report writer resolves it purely
+// from framework at render time (buildComplianceProvenance's own privacy case) rather than freezing
+// it into a column that would only ever hold one of two unchanging values.
 func frozenProvenanceAxesForFramework(
-	framework string, nistCrosswalk compliance.NISTCrosswalk,
+	framework string, nistCrosswalk compliance.NISTCrosswalk, privacyCrosswalk compliance.PrivacyCrosswalk,
 ) (crosswalkVersion, nistRevision, cweVersion string) {
 	switch framework {
 	case compliance.FrameworkNIST80053:
 		return nistCrosswalk.Version, nistCrosswalk.NISTRevision, nistCrosswalk.CWEVersion
+	case compliance.FrameworkLGPD, compliance.FrameworkGDPR:
+		return privacyCrosswalk.Version, "", privacyCrosswalk.CWEVersion
 	default:
 		return "", "", ""
 	}
+}
+
+// hasEnabledPrivacyFramework reports whether frameworks names LGPD or GDPR -- the guard
+// freezeComplianceControlsAtRelease uses to decide whether the privacy catalogues are worth loading
+// at all for this release. An engagement that never opts into either (every engagement before task
+// PRIVACY-CROSSWALK, and every {NIST}-only one after it) never touches either embedded file.
+func hasEnabledPrivacyFramework(frameworks []string) bool {
+	for _, f := range frameworks {
+		if f == compliance.FrameworkLGPD || f == compliance.FrameworkGDPR {
+			return true
+		}
+	}
+	return false
 }
 
 // freezeComplianceControlsAtRelease writes reportID's own generated_report_compliance_control rows,
@@ -558,13 +638,33 @@ func freezeComplianceControlsAtRelease(ctx context.Context, tx *sql.Tx, s *Store
 		return fmt.Errorf("freeze compliance controls of report %s: %w", reportID, err)
 	}
 
+	// privacyCrosswalk/nexusArticleTable are loaded once for the whole release too, but only when
+	// LGPD or GDPR is actually part of the enabled set this release captured above -- the ordinary
+	// {NIST}-only release never touches either embedded file (task PRIVACY-CROSSWALK).
+	var privacyCrosswalk compliance.PrivacyCrosswalk
+	var nexusArticleTable compliance.NexusArticleTable
+	if hasEnabledPrivacyFramework(enabledFrameworks) {
+		privacyCrosswalk, err = compliance.LoadPrivacyCrosswalk()
+		if err != nil {
+			return fmt.Errorf("freeze compliance controls of report %s: %w", reportID, err)
+		}
+		nexusArticleTable, err = compliance.LoadNexusArticleTable()
+		if err != nil {
+			return fmt.Errorf("freeze compliance controls of report %s: %w", reportID, err)
+		}
+	}
+
 	for _, findingID := range findingIDs {
 		for _, framework := range enabledFrameworks {
-			controls, err := composeControlsForFramework(ctx, tx, s, framework, findingID, nistCrosswalk)
+			controls, err := composeControlsForFramework(
+				ctx, tx, s, framework, findingID, nistCrosswalk, privacyCrosswalk, nexusArticleTable,
+			)
 			if err != nil {
 				return fmt.Errorf("freeze %s controls of finding %s: %w", framework, findingID, err)
 			}
-			crosswalkVersion, nistRevision, cweVersion := frozenProvenanceAxesForFramework(framework, nistCrosswalk)
+			crosswalkVersion, nistRevision, cweVersion := frozenProvenanceAxesForFramework(
+				framework, nistCrosswalk, privacyCrosswalk,
+			)
 			for _, c := range controls {
 				id := s.ids.NewULID(time.Now().UTC())
 				curated := 0
