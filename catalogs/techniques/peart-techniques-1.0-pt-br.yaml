@@ -1102,11 +1102,12 @@ techniques:
     references:
       - { title: "API9:2023 Improper Inventory Management", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/" }
       - { title: "Attack Surface Analysis Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Attack_Surface_Analysis_Cheat_Sheet.html" }
+      - { title: "Insufficient Technical Documentation", publisher: "MITRE", type: "article", url: "https://cwe.mitre.org/data/definitions/1059.html" }
     mappings:
       - { framework: APISEC, id: "API9:2023", version: "2023" }
       - { framework: ASVS, id: "V13.4.6", version: "5.0.0" }
-      - { framework: CWE, id: "CWE-1059", title: "Insufficient Technical Documentation" }
       - { framework: CWE, id: "CWE-489", title: "Active Debug Code" }
+      - { framework: CWE, id: "CWE-912", title: "Hidden Functionality" }
 
   - id: TECH-AUTHN-006
     title: Authentication Data Transport Protection
@@ -2781,7 +2782,7 @@ techniques:
       - { framework: APISEC, id: "API6:2023", version: "2023" }
       - { framework: ASVS, id: "V2.4.2", version: "5.0.0" }
       - { framework: CWE, id: "CWE-799", title: "Improper Control of Interaction Frequency" }
-      - { framework: CWE, id: "CWE-840", title: "Business Logic Errors" }
+      - { framework: CWE, id: "CWE-837", title: "Improper Enforcement of a Single, Unique Action" }
 
   - id: TECH-SESS-003
     title: Session Token Security and Hijack Resistance
