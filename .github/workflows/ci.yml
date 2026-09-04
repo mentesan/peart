@@ -117,6 +117,12 @@ jobs:
         # command this runs locally, not a second copy that can drift from it.
         run: make secrets
 
+      - name: Vendor byte-integrity
+        # `make vendor-guard`: recomputes sha256 for every file under web/vendor and
+        # web/portal/vendor and compares against web/vendor/SHA256SUMS -- offline, no npm, no
+        # network (ADR-0014's own "no build step" boundary), the same command this runs locally.
+        run: make vendor-guard
+
       - name: Tests (unit + integration, browser skipped)
         # `make test-short` runs js-syntax (every web/js and web/portal/js module parses as ESM,
         # about a second) and then `go test -short -race ./...`: every browser test honours

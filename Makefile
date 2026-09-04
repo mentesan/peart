@@ -30,10 +30,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax secrets vuln spec portal-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax secrets vuln spec portal-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 .PHONY: fmt
 fmt: ## Format the code
@@ -182,6 +182,39 @@ portal-guard: ## Portal contract carries no internal field, and writes only unde
 		/^    (put|patch|delete):/ { if (p !~ /^\/auth/) { print "write on non-auth portal path: " $$1 " " p; bad=1 } } \
 		END { exit bad } \
 	' api/openapi-portal.yaml
+
+.PHONY: vendor-guard
+# Byte-integrity tripwire over the vendored front-end dependencies (web/vendor/, web/portal/vendor/),
+# task S-02. web/vendor/MANIFEST.md documents provenance -- each file's own npm dist.integrity,
+# re-derivable by hand with `npm pack <name>@<version>` -- but until this target, nothing enforced
+# that the committed bytes still match what that file records; an unreviewed edit would only ever
+# have surfaced in a diff someone happened to read closely. Deliberately offline, no npm and no
+# network: the same ADR-0014 "no build step" boundary line-length and secrets already respect, and
+# not a substitute for MANIFEST.md's own provenance record -- this is a tripwire against drift, not
+# proof the bytes trace back to upstream, and does not defend against a single commit that edits a
+# vendored file and SHA256SUMS together.
+#
+# Three failure modes, all checked: sha256sum -c catches a changed hash ("FAILED") and a manifest
+# entry whose file is gone ("No such file or directory"); neither catches a new vendored file with no
+# manifest entry at all, since -c only ever checks what is already listed -- the find/comm below is
+# what that third case needs. web/vendor/SHA256SUMS covers both vendor trees in one file: two
+# physically separate copies of the same dependency (ADR 0007's "nada compartilhado além dos tokens
+# CSS"), one manifest, the same choice MANIFEST.md's own prose already made for documenting them.
+vendor-guard: ## Byte-integrity check for web/vendor and web/portal/vendor against SHA256SUMS
+	@sha256sum -c --quiet web/vendor/SHA256SUMS
+	@current=$$(find web/vendor web/portal/vendor -type f ! -name MANIFEST.md ! -name SHA256SUMS | sort); \
+	listed=$$(awk '{ sub(/^[^ ]+  /, ""); print }' web/vendor/SHA256SUMS | sort); \
+	extra=$$(comm -23 <(printf '%s\n' "$$current") <(printf '%s\n' "$$listed")); \
+	if [ -n "$$extra" ]; then \
+		echo "vendored file(s) not covered by web/vendor/SHA256SUMS:"; \
+		printf '%s\n' "$$extra"; \
+		echo "run 'make vendor-guard-baseline' and commit the regenerated SHA256SUMS."; \
+		exit 1; \
+	fi
+
+.PHONY: vendor-guard-baseline
+vendor-guard-baseline: ## Regenerate web/vendor/SHA256SUMS from the current tree (after a vendor version bump)
+	find web/vendor web/portal/vendor -type f ! -name MANIFEST.md ! -name SHA256SUMS | sort | xargs sha256sum > web/vendor/SHA256SUMS
 
 .PHONY: i18n-check
 i18n-check: ## Report interface catalogue keys missing from a translation. Warning only, never fails the build.

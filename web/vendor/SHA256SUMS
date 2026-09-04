@@ -1,0 +1,17 @@
+902f8d23ab8fb24afe05596988c22941f080ab58d263e419877006e58ea6c366  web/portal/vendor/@lit/reactive-element/css-tag.js
+76e9815ec67d16684bff1444224bf62532d6318dbd8f25e7c1e9546158b1335f  web/portal/vendor/@lit/reactive-element/reactive-element.js
+ee09e38303bb39c36959a961fb0a52663c798ee44493914472c3a61e84e55e3c  web/portal/vendor/lit-element/lit-element.js
+651fa2e2e2e4d9a97436aee49f4c13343e667ef5f3b31c29fb7e4acacbd2b580  web/portal/vendor/lit-html/is-server.js
+b878e7f95dec8a9b6e9b217faca6b6a11bad82ebc44c0caa77419ed83edd81f2  web/portal/vendor/lit-html/lit-html.js
+b1993a57ee9b162bc5af6b2f4bc44623c0bd3496be5119c83d5325b04093b65c  web/portal/vendor/lit/index.js
+902f8d23ab8fb24afe05596988c22941f080ab58d263e419877006e58ea6c366  web/vendor/@lit/reactive-element/css-tag.js
+76e9815ec67d16684bff1444224bf62532d6318dbd8f25e7c1e9546158b1335f  web/vendor/@lit/reactive-element/reactive-element.js
+ee09e38303bb39c36959a961fb0a52663c798ee44493914472c3a61e84e55e3c  web/vendor/lit-element/lit-element.js
+f7fb1154b8f72ed2cc08b05eaeed71c99270e9ad2d48620ed24688a1af4c2b62  web/vendor/lit-html/directive-helpers.js
+3344c4f41c69cd0701d3937e8f9ef90bd845614bf6456d0b8314b7c51d415b9d  web/vendor/lit-html/directive.js
+083140026ecd8665fedd15b17769f9d516252a9f1502f1e91e6967686ee82626  web/vendor/lit-html/directives/repeat.js
+651fa2e2e2e4d9a97436aee49f4c13343e667ef5f3b31c29fb7e4acacbd2b580  web/vendor/lit-html/is-server.js
+b878e7f95dec8a9b6e9b217faca6b6a11bad82ebc44c0caa77419ed83edd81f2  web/vendor/lit-html/lit-html.js
+1dd0dea44a8f3c956689a92360a16ccd7a412091c24906d5066196be45168ca0  web/vendor/lit/directives/repeat.js
+b1993a57ee9b162bc5af6b2f4bc44623c0bd3496be5119c83d5325b04093b65c  web/vendor/lit/index.js
+ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0  web/vendor/qrcode-generator/qrcode.mjs

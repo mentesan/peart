@@ -7,6 +7,11 @@ bytes below happen to be identical to `web/vendor/`'s own, because both were ven
 npm packages at the same version. Anyone can re-derive every file here from `npm pack <name>@<version>`
 and diff, the same discipline `web/vendor/MANIFEST.md` documents.
 
+Task S-02: this tree's own byte integrity is covered by `web/vendor/SHA256SUMS`, one manifest for
+both vendor trees (`make vendor-guard`) -- see that file's own doc comment for the procedure. Bumping
+a version here needs the same `make vendor-guard-baseline` regeneration `web/vendor/MANIFEST.md`
+describes.
+
 ## Lit 3.3.3 (BSD-3-Clause)
 
 | npm package | version | integrity (npm registry `dist.integrity`) |

@@ -11,6 +11,14 @@ which points at a `.map` file this project does not vendor (an optional devtools
 dependency; a browser's request for it 404s harmlessly). Anyone can re-derive every file here from
 `npm pack <name>@<version>` and diff.
 
+Task S-02: `SHA256SUMS`, next to this file, is a machine-checked tripwire over every file under
+`web/vendor/` and `web/portal/vendor/` (`make vendor-guard`, wired into `make check`/`check-fast`
+and the CI `go` job) — it catches an unreviewed byte changing, a new vendored file with no manifest
+entry, or an entry with no file behind it any more, all offline, no npm, no network. It is not proof
+of upstream provenance by itself; that stays this file's own `dist.integrity` record above, re-derived
+by hand. **Whenever a version here changes, run `make vendor-guard-baseline` and commit the
+regenerated `SHA256SUMS` alongside it.**
+
 ## Lit 3.3.3 (BSD-3-Clause)
 
 `lit` is the umbrella package PEART code imports as `"lit"`. Its own `index.js` re-exports from
