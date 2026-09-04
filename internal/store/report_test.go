@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mentesan/peart/internal/compliance"
 	"github.com/mentesan/peart/internal/domain"
 )
 
@@ -846,16 +847,68 @@ func TestReleaseGeneratedReportFreezesComplianceControls(t *testing.T) {
 	}
 }
 
-// TestNISTProvenanceForReport is store.NISTProvenanceForReport's own required proof, the function
-// internal/report/loader.go calls to decide whether a document's provenance line cites the live
-// crosswalk or what a release already froze (task COMPLIANCE-FROZEN-PROVENANCE): a report never
-// released reports released=false with nothing to cite (the caller falls back to live on its own); a
-// released report with a frozen manifest reports released=true and the exact three axes that release
-// froze; a released report whose own manifest derived zero controls across every finding (curated is
-// never applied here, so this finding has nothing at all) reports released=true with all three axes
-// empty -- the tudo-ou-nada case that must never be confused with "not released," since the caller
-// branches on released alone, never on whether the three strings happen to be non-empty.
-func TestNISTProvenanceForReport(t *testing.T) {
+// TestReleaseGeneratedReportSkipsFreezingFrameworkWithNoCompositor is task SELECTION-2-FREEZE's own
+// required proof for the tx-level dispatch's tolerant default: LGPD, enabled via
+// SetEngagementComplianceFrameworks (task SELECTION-1's own API, reachable today with no UI in front
+// of it), has no compositor yet (task PRIVACY-CROSSWALK) -- releasing a report on an engagement with
+// LGPD enabled must not error, and must freeze zero LGPD rows, while the engagement's own always-on
+// NIST still freezes normally alongside it.
+func TestReleaseGeneratedReportSkipsFreezingFrameworkWithNoCompositor(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	if err := s.SetEngagementComplianceFrameworks(ctx, e.ID, []string{compliance.FrameworkLGPD}); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks: %v", err)
+	}
+	if _, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "SC-8", Op: "add", Relation: "mitigates", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride: %v", err)
+	}
+
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-lgpd"
+	insertRawUser(t, s, releaser)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	frozen, err := s.ListGeneratedReportComplianceControls(ctx, r.ID)
+	if err != nil {
+		t.Fatalf("ListGeneratedReportComplianceControls: %v", err)
+	}
+	if len(frozen) != 1 || frozen[0].Framework != "NIST-800-53" {
+		t.Fatalf("frozen = %+v, want exactly the one NIST-800-53 row, LGPD frozen nothing", frozen)
+	}
+}
+
+// TestComplianceProvenanceForReport is store.ComplianceProvenanceForReport's own required proof
+// (task SELECTION-2-FREEZE, replacing NISTProvenanceForReport's own single, document-level triple),
+// the function internal/report/loader.go calls to decide whether a document's provenance line cites
+// the live crosswalk or what a release already froze: a report never released reports released=false
+// with nothing to cite (the caller falls back to live on its own); a released report with a frozen
+// NIST control reports released=true with NIST-800-53's own three axes in the map; a released report
+// whose own manifest derived zero controls across every finding (curated is never applied here, so
+// this finding has nothing at all) reports released=true with an empty map -- the tudo-ou-nada case
+// that must never be confused with "not released," since the caller branches on released alone,
+// never on whether the map happens to be non-empty. A missing key resolves to FrameworkProvenance's
+// own zero value (Go's own map semantics), which is exactly "nothing to cite for that framework,"
+// the same meaning an explicit empty entry would carry.
+func TestComplianceProvenanceForReport(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
@@ -871,13 +924,13 @@ func TestNISTProvenanceForReport(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateGeneratedReport: %v", err)
 		}
-		cw, rev, cweV, released, err := s.NISTProvenanceForReport(ctx, e.ID, r.ID)
+		provenance, released, err := s.ComplianceProvenanceForReport(ctx, e.ID, r.ID)
 		if err != nil {
-			t.Fatalf("NISTProvenanceForReport: %v", err)
+			t.Fatalf("ComplianceProvenanceForReport: %v", err)
 		}
-		if released || cw != "" || rev != "" || cweV != "" {
-			t.Errorf("NISTProvenanceForReport (not released) = %q/%q/%q released=%v, want all empty, released=false",
-				cw, rev, cweV, released)
+		if released || len(provenance) != 0 {
+			t.Errorf("ComplianceProvenanceForReport (not released) = %+v released=%v, want empty, released=false",
+				provenance, released)
 		}
 	})
 
@@ -906,13 +959,14 @@ func TestNISTProvenanceForReport(t *testing.T) {
 		if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
 			t.Fatalf("ReleaseGeneratedReport: %v", err)
 		}
-		cw, rev, cweV, released, err := s.NISTProvenanceForReport(ctx, e.ID, r.ID)
+		provenance, released, err := s.ComplianceProvenanceForReport(ctx, e.ID, r.ID)
 		if err != nil {
-			t.Fatalf("NISTProvenanceForReport: %v", err)
+			t.Fatalf("ComplianceProvenanceForReport: %v", err)
 		}
-		if !released || cw == "" || rev == "" || cweV == "" {
-			t.Errorf("NISTProvenanceForReport (released, frozen) = %q/%q/%q released=%v, want all three set, released=true",
-				cw, rev, cweV, released)
+		nist, ok := provenance["NIST-800-53"]
+		if !released || !ok || nist.CrosswalkVersion == "" || nist.NISTRevision == "" || nist.CWEVersion == "" {
+			t.Errorf("ComplianceProvenanceForReport (released, frozen) = %+v released=%v, want NIST all axes set",
+				provenance, released)
 		}
 	})
 
@@ -936,16 +990,82 @@ func TestNISTProvenanceForReport(t *testing.T) {
 		if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
 			t.Fatalf("ReleaseGeneratedReport: %v", err)
 		}
-		cw, rev, cweV, released, err := s.NISTProvenanceForReport(ctx, e.ID, r.ID)
+		provenance, released, err := s.ComplianceProvenanceForReport(ctx, e.ID, r.ID)
 		if err != nil {
-			t.Fatalf("NISTProvenanceForReport: %v", err)
+			t.Fatalf("ComplianceProvenanceForReport: %v", err)
 		}
-		if !released || cw != "" || rev != "" || cweV != "" {
+		if !released || len(provenance) != 0 {
 			t.Errorf(
-				"NISTProvenanceForReport (released, nothing frozen) = %q/%q/%q released=%v, want all empty, released=true",
-				cw, rev, cweV, released)
+				"ComplianceProvenanceForReport (released, nothing frozen) = %+v released=%v, want empty, released=true",
+				provenance, released)
 		}
 	})
+}
+
+// TestComplianceProvenanceForReportResolvesEachFrameworkIndependently is the mutation the ticket
+// itself names: reverting ComplianceProvenanceForReport back to a single, document-level LIMIT 1
+// read (task COMPLIANCE-FROZEN-PROVENANCE's own original shape) must fail this test. No second
+// compositor exists yet to freeze a real second framework (task PRIVACY-CROSSWALK), so a second
+// framework's own frozen row is inserted directly, the same "raw SQL for otherwise-unreachable
+// fixture state" this file's own TestLoadInputUsesFrozenNISTProvenanceForReleasedReport precedent
+// (internal/report/loader_test.go) already establishes: NIST and a synthetic "GDPR" row, deliberately
+// given distinct provenance triples, must each resolve to their own values, not one triple picked
+// arbitrarily from whichever row a LIMIT 1 happened to return first.
+func TestComplianceProvenanceForReportResolvesEachFrameworkIndependently(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	if _, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "SC-8", Op: "add", Relation: "mitigates", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride: %v", err)
+	}
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := "releaser-two-frameworks"
+	insertRawUser(t, s, releaser)
+	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO generated_report_compliance_control
+			(id, report_id, finding_id, framework, control, relation, confidence, condition,
+			 curated, crosswalk_version, nist_revision, cwe_version)
+		VALUES (?, ?, ?, 'GDPR', 'art-32', 'mitigates', 'high', '', 0, '2.0', '', '')`,
+		s.ids.NewULID(time.Now().UTC()), r.ID, f.ID,
+	); err != nil {
+		t.Fatalf("insert synthetic GDPR frozen row: %v", err)
+	}
+
+	provenance, released, err := s.ComplianceProvenanceForReport(ctx, e.ID, r.ID)
+	if err != nil {
+		t.Fatalf("ComplianceProvenanceForReport: %v", err)
+	}
+	if !released {
+		t.Fatal("released = false, want true")
+	}
+	nist, ok := provenance["NIST-800-53"]
+	if !ok || nist.CrosswalkVersion != "1.0" || nist.NISTRevision != "5" || nist.CWEVersion != "4.20" {
+		t.Errorf("NIST-800-53 provenance = %+v, want the real embedded crosswalk's own 1.0/5/4.20", nist)
+	}
+	gdpr, ok := provenance["GDPR"]
+	if !ok || gdpr.CrosswalkVersion != "2.0" || gdpr.NISTRevision != "" || gdpr.CWEVersion != "" {
+		t.Errorf("GDPR provenance = %+v, want CrosswalkVersion 2.0, NISTRevision/CWEVersion empty", gdpr)
+	}
 }
 
 // TestReleasedReportComplianceControlsStayFrozenAfterOverrideChanges is task

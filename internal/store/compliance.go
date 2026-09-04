@@ -54,8 +54,17 @@ var ErrUnknownComplianceFramework = errors.New("store: not a known opt-in compli
 // asked for): that would replace this implicit-always-NIST model with an explicit set, most likely
 // by writing compliance.FrameworkNIST80053 itself as an ordinary opt-in row and dropping the
 // unconditional prefix below -- not by adding a second flag alongside the existing one.
-func (s *Store) GetEnabledComplianceFrameworks(ctx context.Context, engagementID string) (out []string, err error) {
-	rows, err := s.db.QueryContext(ctx,
+func (s *Store) GetEnabledComplianceFrameworks(ctx context.Context, engagementID string) ([]string, error) {
+	return getEnabledComplianceFrameworks(ctx, s.db, engagementID)
+}
+
+// getEnabledComplianceFrameworks is GetEnabledComplianceFrameworks' own tx-agnostic core (task
+// SELECTION-2-FREEZE): freezeComplianceControlsAtRelease calls this inside the same transaction the
+// release itself commits or rolls back with, so the frameworks a release freezes are exactly the set
+// enabled at that instant, atomic with the release -- never a separate, unguarded read that could
+// observe a different set than the rows it goes on to write.
+func getEnabledComplianceFrameworks(ctx context.Context, q querier, engagementID string) (out []string, err error) {
+	rows, err := q.QueryContext(ctx,
 		`SELECT framework FROM engagement_compliance_framework WHERE engagement_id = ? ORDER BY framework`,
 		engagementID,
 	)
@@ -453,6 +462,43 @@ func composeNISTControls(
 	return compliance.ComposeControls(compliance.FrameworkNIST80053, derived, overrides), nil
 }
 
+// composeControlsForFramework is freezeComplianceControlsAtRelease's own tx-level dispatch, mirroring
+// ComposedControlsForFramework's own shape one for one (task SELECTION-2-FREEZE): NIST-800-53 reaches
+// composeNISTControls, unchanged; any other enabled framework -- an opt-in privacy framework
+// SetEngagementComplianceFrameworks already lets a caller turn on, ahead of task PRIVACY-CROSSWALK
+// actually giving it a compositor -- returns nil, nil, the identical "nothing composed yet" the live
+// dispatch already gives it, so the freeze loop below simply writes no row for it. nistCrosswalk is
+// loaded once for the whole release (freezeComplianceControlsAtRelease's own caller), not once per
+// finding; a future framework's own compositor would take its own already-loaded crosswalk the same
+// way, added as one more parameter and one more case, never a per-finding load.
+func composeControlsForFramework(
+	ctx context.Context, q querier, s *Store, framework, findingID string, nistCrosswalk compliance.NISTCrosswalk,
+) ([]compliance.ComposedControl, error) {
+	switch framework {
+	case compliance.FrameworkNIST80053:
+		return composeNISTControls(ctx, q, s, nistCrosswalk, findingID)
+	default:
+		return nil, nil
+	}
+}
+
+// frozenProvenanceAxesForFramework returns the three provenance axes freezeComplianceControlsAtRelease
+// stamps on every row it inserts for framework, from crosswalks already loaded once for the whole
+// release. NIST is the only framework with a crosswalk today; nist_revision has no meaning outside
+// NIST (compliance.ComposedControl's own framework-scoped shape) and is always empty for anything
+// else -- a future framework's own case here would return its own crosswalk's version and CWE
+// version, with nist_revision staying empty unless that framework has an equivalent axis of its own.
+func frozenProvenanceAxesForFramework(
+	framework string, nistCrosswalk compliance.NISTCrosswalk,
+) (crosswalkVersion, nistRevision, cweVersion string) {
+	switch framework {
+	case compliance.FrameworkNIST80053:
+		return nistCrosswalk.Version, nistCrosswalk.NISTRevision, nistCrosswalk.CWEVersion
+	default:
+		return "", "", ""
+	}
+}
+
 // freezeComplianceControlsAtRelease writes reportID's own generated_report_compliance_control rows,
 // ReleaseGeneratedReport's own helper (report.go) -- see that function's doc comment for the design
 // this implements. Idempotent per report, the same "only the first time" shape
@@ -462,7 +508,13 @@ func composeNISTControls(
 // fica congelado" applies to this table exactly as much as it does to finding_revision.
 // reportID's own manifest is joined through generated_report_revision -> finding_revision to reach
 // the finding ids it covers, the identical join fixRemediationDueOnForFirstRelease already uses.
-func freezeComplianceControlsAtRelease(ctx context.Context, tx *sql.Tx, s *Store, reportID string) error {
+//
+// engagementID is read once for the whole release, and the enabled framework set with it
+// (getEnabledComplianceFrameworks, task SELECTION-2-FREEZE) -- inside this same transaction, so the
+// set a release freezes is exactly what was enabled at that instant, atomic with the release itself.
+// Toggling a framework on or off after this release runs never touches what it already froze, the
+// same "o congelado fica congelado" guarantee every other frozen field in this table already gives.
+func freezeComplianceControlsAtRelease(ctx context.Context, tx *sql.Tx, s *Store, engagementID, reportID string) error {
 	var already int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT count(*) FROM generated_report_compliance_control WHERE report_id = ?`, reportID,
@@ -496,32 +548,40 @@ func freezeComplianceControlsAtRelease(ctx context.Context, tx *sql.Tx, s *Store
 		return nil
 	}
 
-	crosswalk, err := compliance.LoadNISTCrosswalk()
+	enabledFrameworks, err := getEnabledComplianceFrameworks(ctx, tx, engagementID)
+	if err != nil {
+		return fmt.Errorf("freeze compliance controls of report %s: %w", reportID, err)
+	}
+
+	nistCrosswalk, err := compliance.LoadNISTCrosswalk()
 	if err != nil {
 		return fmt.Errorf("freeze compliance controls of report %s: %w", reportID, err)
 	}
 
 	for _, findingID := range findingIDs {
-		controls, err := composeNISTControls(ctx, tx, s, crosswalk, findingID)
-		if err != nil {
-			return fmt.Errorf("freeze compliance controls of finding %s: %w", findingID, err)
-		}
-		for _, c := range controls {
-			id := s.ids.NewULID(time.Now().UTC())
-			curated := 0
-			if c.Curated {
-				curated = 1
+		for _, framework := range enabledFrameworks {
+			controls, err := composeControlsForFramework(ctx, tx, s, framework, findingID, nistCrosswalk)
+			if err != nil {
+				return fmt.Errorf("freeze %s controls of finding %s: %w", framework, findingID, err)
 			}
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO generated_report_compliance_control
-					(id, report_id, finding_id, framework, control, relation, confidence, condition,
-					 curated, crosswalk_version, nist_revision, cwe_version)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				id, reportID, findingID, c.Framework, c.ControlID, c.Relation, c.Confidence, c.Condition,
-				curated, crosswalk.Version, crosswalk.NISTRevision, crosswalk.CWEVersion,
-			); err != nil {
-				return fmt.Errorf(
-					"insert frozen compliance control %s/%s of finding %s: %w", c.Framework, c.ControlID, findingID, err)
+			crosswalkVersion, nistRevision, cweVersion := frozenProvenanceAxesForFramework(framework, nistCrosswalk)
+			for _, c := range controls {
+				id := s.ids.NewULID(time.Now().UTC())
+				curated := 0
+				if c.Curated {
+					curated = 1
+				}
+				if _, err := tx.ExecContext(ctx, `
+					INSERT INTO generated_report_compliance_control
+						(id, report_id, finding_id, framework, control, relation, confidence, condition,
+						 curated, crosswalk_version, nist_revision, cwe_version)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					id, reportID, findingID, c.Framework, c.ControlID, c.Relation, c.Confidence, c.Condition,
+					curated, crosswalkVersion, nistRevision, cweVersion,
+				); err != nil {
+					return fmt.Errorf(
+						"insert frozen compliance control %s/%s of finding %s: %w", c.Framework, c.ControlID, findingID, err)
+				}
 			}
 		}
 	}
@@ -578,47 +638,71 @@ func (s *Store) ListGeneratedReportComplianceControls(
 	return out, nil
 }
 
-// NISTProvenanceForReport resolves reportID's own document-level crosswalk provenance for
-// internal/report/loader.go (task COMPLIANCE-FROZEN-PROVENANCE): released is true once reportID has
-// been released at least once (store.GeneratedReport.ReleasedAt), in which case crosswalkVersion,
-// nistRevision and cweVersion are exactly what freezeComplianceControlsAtRelease froze for it --
-// empty when that release's own manifest derived zero controls across every finding, which is not an
-// error, just nothing to cite. Every row a single release ever writes shares the same three values
-// (freezeComplianceControlsAtRelease loads the crosswalk once per release, not once per row), so any
-// one row answers for the whole report; LIMIT 1 is deliberate, not an arbitrary pick.
+// FrameworkProvenance is one compliance framework's own crosswalk provenance -- the three axes a
+// report's own provenance line cites for that framework, generalizing what was, before task
+// SELECTION-2-FREEZE, a single triple assumed to hold for the whole document. NISTRevision has no
+// meaning outside compliance.FrameworkNIST80053 and is empty for any other framework, the same shape
+// generated_report_compliance_control's own nist_revision column already gives a non-NIST row.
+type FrameworkProvenance struct {
+	CrosswalkVersion, NISTRevision, CWEVersion string
+}
+
+// ComplianceProvenanceForReport resolves reportID's own frozen crosswalk provenance, one
+// FrameworkProvenance per framework the release actually froze rows for
+// (freezeComplianceControlsAtRelease), replacing NISTProvenanceForReport's own single, document-level
+// triple (task SELECTION-2-FREEZE): "every row shares the same three values" only holds within one
+// framework's own rows, not across the whole report, once a second framework can ever be frozen --
+// NIST and a privacy framework (task PRIVACY-CROSSWALK) would have unrelated crosswalks and versions,
+// and privacy has no nist_revision at all. Every real engagement today still resolves to at most
+// {NIST-800-53} in the returned map (privacy has no compositor yet, task PRIVACY-CROSSWALK), so this
+// is a structural generalization, not a behavioural one, for the only framework that exists in
+// practice.
 //
-// released is false for a report never yet released -- the three strings are then always empty and
-// meaningless, and the caller (LoadInput) is expected to fall back to the live crosswalk, exactly its
-// own existing, correct behaviour for a draft. The caller must never treat "released but nothing
-// frozen" and "not released" the same way: the first still means "use these three strings, even
-// though empty" (buildNISTProvenance's own tudo-ou-nada rule then omits the whole provenance line,
-// never a partial citation), the second means "use the live crosswalk instead" -- collapsing the two
-// would either wrongly cite the live crosswalk for an already-released report, or wrongly blank the
-// provenance of a report still in draft.
-func (s *Store) NISTProvenanceForReport(
+// released is true once reportID has been released at least once (store.GeneratedReport.ReleasedAt).
+// A framework absent from the returned map, for a released report, means that framework froze
+// nothing at that release -- not an error, just nothing to cite for it (buildComplianceProvenance's
+// own tudo-ou-nada rule then omits that framework's whole provenance line). released is false for a
+// report never yet released -- the map is then always empty and meaningless, and the caller
+// (LoadInput) is expected to fall back to the live crosswalk, its own existing, correct behaviour for
+// a draft. The caller must never treat "released but this framework froze nothing" and "not
+// released" the same way: the first still means "these are the frozen axes, even when absent," the
+// second means "use the live crosswalk instead" -- collapsing the two would either wrongly cite the
+// live crosswalk for an already-released report, or wrongly blank the provenance of a report still in
+// draft.
+func (s *Store) ComplianceProvenanceForReport(
 	ctx context.Context, engagementID, reportID string,
-) (crosswalkVersion, nistRevision, cweVersion string, released bool, err error) {
+) (out map[string]FrameworkProvenance, released bool, err error) {
 	r, err := s.GetGeneratedReport(ctx, engagementID, reportID)
 	if err != nil {
-		return "", "", "", false, fmt.Errorf("store: NIST provenance of report %s: %w", reportID, err)
+		return nil, false, fmt.Errorf("store: compliance provenance of report %s: %w", reportID, err)
 	}
 	if r.ReleasedAt == nil {
-		return "", "", "", false, nil
+		return nil, false, nil
 	}
 
-	err = s.db.QueryRowContext(ctx, `
-		SELECT crosswalk_version, nist_revision, cwe_version
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT framework, crosswalk_version, nist_revision, cwe_version
 		FROM generated_report_compliance_control
-		WHERE report_id = ?
-		LIMIT 1`, reportID,
-	).Scan(&crosswalkVersion, &nistRevision, &cweVersion)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", "", true, nil
-	}
+		WHERE report_id = ?`, reportID,
+	)
 	if err != nil {
-		return "", "", "", true, fmt.Errorf("store: NIST provenance of report %s: %w", reportID, err)
+		return nil, true, fmt.Errorf("store: compliance provenance of report %s: %w", reportID, err)
 	}
-	return crosswalkVersion, nistRevision, cweVersion, true, nil
+	defer func() { err = errors.Join(err, rows.Close()) }()
+
+	out = make(map[string]FrameworkProvenance)
+	for rows.Next() {
+		var framework string
+		var p FrameworkProvenance
+		if err := rows.Scan(&framework, &p.CrosswalkVersion, &p.NISTRevision, &p.CWEVersion); err != nil {
+			return nil, true, fmt.Errorf("store: compliance provenance of report %s: %w", reportID, err)
+		}
+		out[framework] = p
+	}
+	if err := rows.Err(); err != nil {
+		return nil, true, fmt.Errorf("store: compliance provenance of report %s: %w", reportID, err)
+	}
+	return out, true, nil
 }
 
 // ComplianceReviewFinding is one finding's own live, composed compliance-controls view, as the

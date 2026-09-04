@@ -138,16 +138,17 @@ func LoadInput(
 	// task COMPLIANCE-FROZEN-PROVENANCE: a crosswalk version bump after release must never change what
 	// an already-released report is understood to have cited, the same "o congelado fica congelado"
 	// rule the frozen compliance controls themselves already follow (freezeComplianceControlsAtRelease's
-	// own doc comment). Only the document-level provenance LINE branches this way; every finding's own
-	// ComplianceBlocks below still compose live -- that is this task's own explicit restriction, not an
-	// oversight, and unaffected by what reportID's release state happens to be. Task SELECTION-2-FREEZE,
-	// not this one, is what generalizes the frozen half beyond NIST.
+	// own doc comment). store.ComplianceProvenanceForReport (task SELECTION-2-FREEZE) generalizes this
+	// read to one FrameworkProvenance per frozen framework; NIST's own entry is pulled out here into the
+	// same three raw strings this function has always carried, since composing per finding below is
+	// still NIST-only and still live regardless of release state -- task SELECTION-2-FREEZE's own
+	// second commit is what makes both of those framework-general and frozen-aware.
 	if reportID != "" {
-		if frozenCrosswalkVersion, frozenNISTRevision, frozenCWEVersion, released, err :=
-			st.NISTProvenanceForReport(ctx, engagementID, reportID); err != nil {
-			return Input{}, nil, nil, fmt.Errorf("report: load NIST provenance of report %s: %w", reportID, err)
+		if frozenProvenance, released, err := st.ComplianceProvenanceForReport(ctx, engagementID, reportID); err != nil {
+			return Input{}, nil, nil, fmt.Errorf("report: load compliance provenance of report %s: %w", reportID, err)
 		} else if released {
-			crosswalkVersion, nistRevision, cweVersion = frozenCrosswalkVersion, frozenNISTRevision, frozenCWEVersion
+			nist := frozenProvenance[compliance.FrameworkNIST80053]
+			crosswalkVersion, nistRevision, cweVersion = nist.CrosswalkVersion, nist.NISTRevision, nist.CWEVersion
 		}
 	}
 
