@@ -1010,6 +1010,104 @@ techniques:
       - { framework: CWE, id: "CWE-200", title: "Exposure of Sensitive Information to an Unauthorized Actor" }
       - { framework: CWE, id: "CWE-201", title: "Insertion of Sensitive Information Into Sent Data" }
 
+  - id: TECH-API-004
+    title: Unsafe Upstream API Transport and Redirect Handling
+    applies_to: [rest_api, graphql]
+    objective: Determine whether the application, acting as a client of upstream or third-party APIs, protects those outbound calls with validated transport security and refuses to follow attacker-influenced redirects.
+    requirements:
+      - Knowledge of which upstream or third-party APIs the application consumes
+      - Ability to observe or influence upstream responses (test double, controlled endpoint, or proxy)
+      - Visibility into outbound request behavior (network capture, application logs, or upstream server logs)
+    procedure:
+      - Enumerate the upstream and third-party endpoints the application calls, including those whose URL is derived from configuration or from user-supplied input.
+      - Verify each outbound call uses HTTPS with certificate and hostname validation enabled, and that validation is not disabled by a permissive client setting.
+      - Point an upstream call at a controlled endpoint that returns a 3xx redirect to an internal or unexpected host and observe whether the client follows it.
+      - Where the upstream URL derives from user input or configuration, test whether it can be steered to an unintended scheme or host.
+      - Confirm whether redirect targets, if followed at all, are restricted to an allowlist of expected hosts and schemes.
+      - Stop when insecure transport or an unsafe redirect follow with a concrete consequence is demonstrated.
+    secure_behavior: Outbound calls to upstream APIs use HTTPS with full certificate and hostname validation, and the client either does not follow redirects or follows them only to an explicit allowlist of expected hosts and schemes.
+    evidence:
+      - List of upstream endpoints and their transport configuration
+      - Request and response showing the redirect that was or was not followed
+      - Certificate or hostname validation observation
+      - Affected upstream integration and security consequence
+    safety: Use controlled test endpoints for redirect and response manipulation; do not point production integrations at untrusted hosts or exfiltrate real upstream credentials.
+    remediation: Enforce HTTPS with certificate and hostname validation on every outbound API call, disable automatic redirect following or restrict it to an allowlist of expected hosts and schemes, and treat upstream URLs derived from input or configuration as untrusted.
+    references:
+      - { title: "API10:2023 Unsafe Consumption of APIs", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xaa-unsafe-consumption-of-apis/" }
+      - { title: "Server Side Request Forgery Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html" }
+      - { title: "Transport Layer Security Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html" }
+    mappings:
+      - { framework: APISEC, id: "API10:2023", version: "2023" }
+      - { framework: ASVS, id: "V15.3.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V12.1.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-295", title: "Improper Certificate Validation" }
+      - { framework: CWE, id: "CWE-319", title: "Cleartext Transmission of Sensitive Information" }
+
+  - id: TECH-API-005
+    title: Unsafe Upstream API Response Validation
+    applies_to: [rest_api, graphql]
+    objective: Determine whether the application validates and safely handles data received from upstream or third-party APIs before processing it, storing it, or passing it to a sensitive sink.
+    requirements:
+      - Knowledge of which upstream responses feed application logic, storage, or downstream sinks
+      - Ability to control or tamper with an upstream response (test double, controlled endpoint, or proxy)
+      - Visibility into how the application consumes the returned data
+    procedure:
+      - "Map each upstream response field to how the application uses it: rendered output, database write, authorization decision, or command and query construction."
+      - Return malformed, oversized, or unexpected content types from a controlled upstream and observe whether the application rejects them or processes them blindly.
+      - Inject payloads through upstream response fields toward the sinks identified, testing whether upstream data is trusted where user data would be validated.
+      - Test handling of upstream error responses and missing fields, checking for unsafe defaults or fail-open behavior.
+      - Stop when unvalidated upstream data reaching a sensitive sink with a concrete consequence is demonstrated.
+    secure_behavior: The application validates the schema, type, size, and content of upstream responses before use, applies the same neutralization to upstream data as to user input at every sink, and fails closed on malformed or missing responses.
+    evidence:
+      - Mapping of upstream fields to application sinks
+      - Tampered upstream response and the resulting application behavior
+      - Payload and the sink it reached
+      - Affected integration and security consequence
+    safety: Manipulate only controlled test doubles or endpoints; do not tamper with real third-party responses in production or corrupt persistent data.
+    remediation: Validate upstream responses against an expected schema and constraints before use, neutralize upstream data at every sink exactly as user input is neutralized, and fail closed when a response is malformed, oversized, or missing.
+    references:
+      - { title: "API10:2023 Unsafe Consumption of APIs", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xaa-unsafe-consumption-of-apis/" }
+      - { title: "Input Validation Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html" }
+      - { title: "Injection Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html" }
+    mappings:
+      - { framework: APISEC, id: "API10:2023", version: "2023" }
+      - { framework: ASVS, id: "V2.2.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-20", title: "Improper Input Validation" }
+      - { framework: CWE, id: "CWE-74", title: "Improper Neutralization of Special Elements in Output Used by a Downstream Component" }
+
+  - id: TECH-API-006
+    title: Deprecated and Non-Production API Exposure Testing
+    applies_to: [rest_api, graphql]
+    objective: Determine whether deprecated API versions, non-production environments, or undocumented endpoints remain reachable and expose weaker controls or sensitive data.
+    requirements:
+      - Knowledge of the API's documented versions and intended production surface
+      - Techniques to discover undocumented or legacy endpoints (enumeration, historical records, client analysis)
+      - A valid entry point to compare control strength across versions and environments
+    procedure:
+      - Enumerate reachable API versions, including older ones the documentation marks retired, and compare their authentication and authorization strength to the current version.
+      - Probe for non-production hosts and endpoints (staging, development, debug, internal) exposed on reachable infrastructure.
+      - Discover undocumented endpoints through client-side artifacts, historical references, and systematic enumeration.
+      - Assess whether legacy or non-production surfaces reach the same sensitive data as production while enforcing weaker controls.
+      - Verify whether an inventory and retirement process exists by checking whether deprecated surfaces are actually decommissioned.
+      - Stop when a reachable deprecated, non-production, or undocumented surface with a concrete consequence is demonstrated.
+    secure_behavior: The organization maintains an accurate inventory of API versions and environments, retires deprecated versions on a schedule, and keeps non-production and debug surfaces off reachable production infrastructure.
+    evidence:
+      - Inventory of reachable versions, environments, and undocumented endpoints
+      - Comparison of control strength across surfaces
+      - Sensitive data or weaker control reached through a legacy or non-production surface
+      - Affected surface and security consequence
+    safety: Treat data on non-production surfaces as potentially real; do not exfiltrate or modify it, and confirm scope covers discovered hosts before testing them.
+    remediation: Maintain a live inventory of API versions and environments, enforce a deprecation and retirement schedule, remove non-production and debug endpoints from reachable production infrastructure, and apply production-grade controls anywhere sensitive data is reachable.
+    references:
+      - { title: "API9:2023 Improper Inventory Management", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/" }
+      - { title: "Attack Surface Analysis Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Attack_Surface_Analysis_Cheat_Sheet.html" }
+    mappings:
+      - { framework: APISEC, id: "API9:2023", version: "2023" }
+      - { framework: ASVS, id: "V13.4.6", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-1059", title: "Insufficient Technical Documentation" }
+      - { framework: CWE, id: "CWE-489", title: "Active Debug Code" }
+
   - id: TECH-AUTHN-006
     title: Authentication Data Transport Protection
     applies_to: [web, rest_api, graphql]
@@ -2650,6 +2748,39 @@ techniques:
       - { framework: ASVS, id: "V2.3.4", version: "5.0.0" }
       - { framework: CWE, id: "CWE-345", title: "Insufficient Verification of Data Authenticity" }
       - { framework: CWE, id: "CWE-472", title: "External Control of Assumed-Immutable Web Parameter" }
+      - { framework: CWE, id: "CWE-840", title: "Business Logic Errors" }
+
+  - id: TECH-BUSL-007
+    title: Sensitive Business Flow Abuse Testing
+    applies_to: [web, rest_api, graphql]
+    objective: Determine whether a business flow of real value can be abused through automation or excessive access, causing business harm even when each individual request is technically well-formed and authorized.
+    requirements:
+      - Identification of business flows whose automation causes harm (purchase, booking, posting, referral, credit spend)
+      - A valid account or entry point permitted to exercise the flow
+      - Ability to script or replay the flow at controlled scale
+    procedure:
+      - Identify the flows whose value lies in being performed by humans at human scale, where mass automation causes financial, reputational, or availability harm.
+      - Model the flow end to end and locate the step that carries the business value and the controls, if any, that assume human pace.
+      - Exercise the flow programmatically at increasing rate and concurrency, observing whether anti-automation, sequencing, or quantity controls intervene.
+      - Test whether the harmful outcome (inventory hoarding, spam, credit drain, referral abuse) is reachable without triggering a control.
+      - "Distinguish this from raw resource exhaustion: the harm here is to the business process, not to compute capacity."
+      - Stop when the flow is shown abusable at scale with a concrete business consequence.
+    secure_behavior: Sensitive business flows are protected by controls proportional to their business risk, such as device and pattern-based anti-automation, rate and quantity limits tied to the flow rather than the endpoint, and human-verification steps where warranted.
+    evidence:
+      - Description of the flow and the business value at its core
+      - Automated exercise showing the abuse and its rate
+      - Controls that were absent or bypassed
+      - Business consequence demonstrated
+    safety: Bound rate and volume to what is agreed in scope; sensitive-flow abuse can create real orders, charges, or content, so coordinate with the client and use test accounts and reversible actions.
+    remediation: Identify sensitive business flows during design, apply anti-automation and pattern detection proportional to their risk, tie rate and quantity limits to the flow, and add human-verification or manual-review steps where automation harm is high.
+    references:
+      - { title: "API6:2023 Unrestricted Access to Sensitive Business Flows", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa6-unrestricted-access-to-sensitive-business-flows/" }
+      - { title: "Business Logic Security Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Business_Logic_Security_Cheat_Sheet.html" }
+      - { title: "Automated Threats to Web Applications", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-automated-threats-to-web-applications/" }
+    mappings:
+      - { framework: APISEC, id: "API6:2023", version: "2023" }
+      - { framework: ASVS, id: "V2.4.2", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-799", title: "Improper Control of Interaction Frequency" }
       - { framework: CWE, id: "CWE-840", title: "Business Logic Errors" }
 
   - id: TECH-SESS-003

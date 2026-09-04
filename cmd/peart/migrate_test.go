@@ -35,7 +35,7 @@ func TestRunMigrateAppliesEveryMigrationToAFreshDatabase(t *testing.T) {
 }
 
 // TestRunMigrateImportsTheBundledExecutionPlane is task HTTP-5's own required proof: a fresh
-// database, migrated once, already has the 99 bundled techniques and the bundled methodology
+// database, migrated once, already has the 103 bundled techniques and the bundled methodology
 // available -- the same content store.ImportBundledExecutionPlane's own tests assert, reached here
 // through the CLI path an operator actually runs instead of calling the store function directly.
 func TestRunMigrateImportsTheBundledExecutionPlane(t *testing.T) {
@@ -61,8 +61,8 @@ func TestRunMigrateImportsTheBundledExecutionPlane(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTechniques: %v", err)
 	}
-	if len(techniques) != 99 {
-		t.Errorf("len(techniques) = %d, want 99", len(techniques))
+	if len(techniques) != 103 {
+		t.Errorf("len(techniques) = %d, want 103", len(techniques))
 	}
 	if _, err := st.GetMethodology(ctx, "peart-web-baseline"); err != nil {
 		t.Errorf("GetMethodology(peart-web-baseline): %v", err)

@@ -54,7 +54,10 @@ func TestImportBundledMethodologiesInitial(t *testing.T) {
 		"Authentication", "Authorization", "Session management", "Input handling",
 		"Cryptography and data protection", "Business logic", "API specific", "Client side",
 	}
-	// The consolidated catalogue distributes all 99 techniques across the 11 steps; none is empty.
+	// The baseline methodology's 11 steps distribute the 99 techniques it references across the
+	// catalogue; none is empty. Four newer techniques (task API-SECURITY-GAPS: TECH-API-004,
+	// TECH-API-005, TECH-API-006, TECH-BUSL-007) exist in the catalogue but are not yet referenced
+	// by any methodology step, so this total intentionally stays 99, not the full catalogue count.
 	wantEmpty := map[string]bool{}
 
 	totalLinks := 0
@@ -97,8 +100,9 @@ func TestImportBundledMethodologiesInitial(t *testing.T) {
 // TestImportBundledMethodologiesInitialOWASPWSTG mirrors TestImportBundledMethodologiesInitial for the
 // second bundled methodology (task WSTG-METHODOLOGY): 12 steps in WSTG 4.2's own category order, each
 // technique linked to exactly one step, and no step accidentally left empty by the WSTG-derivation.
-// 78 of the catalogue's 99 techniques carry a WSTG mapping; the other 21 (async, cache, edge, most of
-// GraphQL, deserialization, multi-tenancy, WebAuthn, webhooks) intentionally sit outside this
+// 78 of the catalogue's 103 techniques carry a WSTG mapping; the other 25 (async, cache, edge, most
+// of GraphQL, deserialization, multi-tenancy, WebAuthn, webhooks, and task API-SECURITY-GAPS's own
+// four: TECH-API-004, TECH-API-005, TECH-API-006, TECH-BUSL-007) intentionally sit outside this
 // methodology -- they have no WSTG 4.2 category to belong to, not a gap in the derivation.
 func TestImportBundledMethodologiesInitialOWASPWSTG(t *testing.T) {
 	ctx := context.Background()
@@ -550,8 +554,8 @@ func TestImportBundledExecutionPlane(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportBundledExecutionPlane: %v", err)
 	}
-	if techResult.Inserted != 99 {
-		t.Errorf("techResult = %+v, want 99 inserted", techResult)
+	if techResult.Inserted != 103 {
+		t.Errorf("techResult = %+v, want 103 inserted", techResult)
 	}
 	if methResult.Created != 2 {
 		t.Errorf("methResult = %+v, want 2 created", methResult)

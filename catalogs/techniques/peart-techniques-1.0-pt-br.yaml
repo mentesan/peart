@@ -1010,6 +1010,104 @@ techniques:
       - { framework: CWE, id: "CWE-200", title: "Exposure of Sensitive Information to an Unauthorized Actor" }
       - { framework: CWE, id: "CWE-201", title: "Insertion of Sensitive Information Into Sent Data" }
 
+  - id: TECH-API-004
+    title: Unsafe Upstream API Transport and Redirect Handling
+    applies_to: [rest_api, graphql]
+    objective: "Determinar se a aplicação, atuando como cliente de APIs upstream ou de terceiros, protege essas chamadas de saída com segurança de transporte validada e recusa seguir redirecionamentos influenciados pelo atacante."
+    requirements:
+      - "Conhecimento de quais APIs upstream ou de terceiros a aplicação consome"
+      - "Capacidade de observar ou influenciar respostas upstream (test double, endpoint controlado ou proxy)"
+      - "Visibilidade sobre o comportamento de requisições de saída (captura de rede, logs da aplicação ou logs do servidor upstream)"
+    procedure:
+      - "Enumerar os endpoints upstream e de terceiros que a aplicação chama, incluindo aqueles cuja URL deriva de configuração ou de entrada fornecida pelo usuário."
+      - "Verificar se cada chamada de saída usa HTTPS com validação de certificado e de hostname habilitada, e se essa validação não é desabilitada por uma configuração permissiva do cliente."
+      - "Apontar uma chamada upstream para um endpoint controlado que retorne um redirecionamento 3xx para um host interno ou inesperado e observar se o cliente o segue."
+      - "Onde a URL upstream deriva de entrada do usuário ou de configuração, testar se ela pode ser direcionada para um esquema ou host não pretendido."
+      - "Confirmar se os destinos de redirecionamento, quando seguidos, são restritos a uma allowlist de hosts e esquemas esperados."
+      - "Parar quando transporte inseguro ou um redirecionamento inseguro seguido com uma consequência concreta for demonstrado."
+    secure_behavior: "Chamadas de saída a APIs upstream usam HTTPS com validação completa de certificado e hostname, e o cliente não segue redirecionamentos ou os segue apenas para uma allowlist explícita de hosts e esquemas esperados."
+    evidence:
+      - "Lista de endpoints upstream e sua configuração de transporte"
+      - "Requisição e resposta mostrando o redirecionamento que foi ou não seguido"
+      - "Observação de validação de certificado ou hostname"
+      - "Integração upstream afetada e consequência de segurança"
+    safety: "Usar endpoints de teste controlados para manipulação de redirecionamento e resposta; não apontar integrações de produção para hosts não confiáveis nem exfiltrar credenciais upstream reais."
+    remediation: "Impor HTTPS com validação de certificado e hostname em toda chamada de API de saída, desabilitar o seguimento automático de redirecionamentos ou restringi-lo a uma allowlist de hosts e esquemas esperados, e tratar URLs upstream derivadas de entrada ou configuração como não confiáveis."
+    references:
+      - { title: "API10:2023 Unsafe Consumption of APIs", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xaa-unsafe-consumption-of-apis/" }
+      - { title: "Server Side Request Forgery Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html" }
+      - { title: "Transport Layer Security Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html" }
+    mappings:
+      - { framework: APISEC, id: "API10:2023", version: "2023" }
+      - { framework: ASVS, id: "V15.3.2", version: "5.0.0" }
+      - { framework: ASVS, id: "V12.1.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-295", title: "Improper Certificate Validation" }
+      - { framework: CWE, id: "CWE-319", title: "Cleartext Transmission of Sensitive Information" }
+
+  - id: TECH-API-005
+    title: Unsafe Upstream API Response Validation
+    applies_to: [rest_api, graphql]
+    objective: "Determinar se a aplicação valida e trata com segurança os dados recebidos de APIs upstream ou de terceiros antes de processá-los, armazená-los ou repassá-los a um sink sensível."
+    requirements:
+      - "Conhecimento de quais respostas upstream alimentam a lógica da aplicação, o armazenamento ou sinks downstream"
+      - "Capacidade de controlar ou adulterar uma resposta upstream (test double, endpoint controlado ou proxy)"
+      - "Visibilidade sobre como a aplicação consome os dados retornados"
+    procedure:
+      - "Mapear cada campo da resposta upstream para o modo como a aplicação o usa: saída renderizada, escrita em banco de dados, decisão de autorização ou construção de comando e query."
+      - "Retornar de um upstream controlado conteúdo malformado, com tamanho excessivo ou de tipo inesperado e observar se a aplicação o rejeita ou o processa cegamente."
+      - "Injetar payloads pelos campos da resposta upstream em direção aos sinks identificados, testando se o dado upstream é confiado onde a entrada do usuário seria validada."
+      - "Testar o tratamento de respostas de erro e campos ausentes do upstream, verificando padrões inseguros ou comportamento que falha de forma aberta."
+      - "Parar quando dado upstream não validado alcançando um sink sensível com uma consequência concreta for demonstrado."
+    secure_behavior: "A aplicação valida o esquema, o tipo, o tamanho e o conteúdo das respostas upstream antes do uso, aplica a mesma neutralização ao dado upstream que aplicaria à entrada do usuário em cada sink, e falha de forma fechada diante de respostas malformadas ou ausentes."
+    evidence:
+      - "Mapeamento dos campos upstream para os sinks da aplicação"
+      - "Resposta upstream adulterada e o comportamento resultante da aplicação"
+      - "Payload e o sink alcançado"
+      - "Integração afetada e consequência de segurança"
+    safety: "Manipular apenas test doubles ou endpoints controlados; não adulterar respostas reais de terceiros em produção nem corromper dados persistentes."
+    remediation: "Validar respostas upstream contra um esquema e restrições esperados antes do uso, neutralizar o dado upstream em cada sink exatamente como a entrada do usuário é neutralizada, e falhar de forma fechada quando uma resposta for malformada, com tamanho excessivo ou ausente."
+    references:
+      - { title: "API10:2023 Unsafe Consumption of APIs", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xaa-unsafe-consumption-of-apis/" }
+      - { title: "Input Validation Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html" }
+      - { title: "Injection Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Injection_Prevention_Cheat_Sheet.html" }
+    mappings:
+      - { framework: APISEC, id: "API10:2023", version: "2023" }
+      - { framework: ASVS, id: "V2.2.1", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-20", title: "Improper Input Validation" }
+      - { framework: CWE, id: "CWE-74", title: "Improper Neutralization of Special Elements in Output Used by a Downstream Component" }
+
+  - id: TECH-API-006
+    title: Deprecated and Non-Production API Exposure Testing
+    applies_to: [rest_api, graphql]
+    objective: "Determinar se versões depreciadas da API, ambientes não produtivos ou endpoints não documentados permanecem alcançáveis e expõem controles mais fracos ou dados sensíveis."
+    requirements:
+      - "Conhecimento das versões documentadas da API e da superfície de produção pretendida"
+      - "Técnicas para descobrir endpoints não documentados ou legados (enumeração, registros históricos, análise de cliente)"
+      - "Um ponto de entrada válido para comparar a força dos controles entre versões e ambientes"
+    procedure:
+      - "Enumerar versões alcançáveis da API, incluindo versões antigas que a documentação marca como aposentadas, e comparar sua força de autenticação e autorização com a versão atual."
+      - "Sondar hosts e endpoints não produtivos (staging, desenvolvimento, debug, interno) expostos em infraestrutura alcançável."
+      - "Descobrir endpoints não documentados por meio de artefatos do lado do cliente, referências históricas e enumeração sistemática."
+      - "Avaliar se superfícies legadas ou não produtivas alcançam os mesmos dados sensíveis que a produção enquanto aplicam controles mais fracos."
+      - "Verificar se existe um processo de inventário e aposentadoria checando se superfícies depreciadas são de fato desativadas."
+      - "Parar quando uma superfície depreciada, não produtiva ou não documentada alcançável com uma consequência concreta for demonstrada."
+    secure_behavior: "A organização mantém um inventário preciso das versões e ambientes da API, aposenta versões depreciadas conforme um cronograma, e mantém superfícies não produtivas e de debug fora da infraestrutura de produção alcançável."
+    evidence:
+      - "Inventário de versões, ambientes e endpoints não documentados alcançáveis"
+      - "Comparação da força dos controles entre superfícies"
+      - "Dado sensível ou controle mais fraco alcançado por meio de uma superfície legada ou não produtiva"
+      - "Superfície afetada e consequência de segurança"
+    safety: "Tratar dados em superfícies não produtivas como potencialmente reais; não exfiltrá-los nem modificá-los, e confirmar que o escopo cobre os hosts descobertos antes de testá-los."
+    remediation: "Manter um inventário vivo das versões e ambientes da API, impor um cronograma de depreciação e aposentadoria, remover endpoints não produtivos e de debug da infraestrutura de produção alcançável, e aplicar controles de nível de produção onde quer que dados sensíveis sejam alcançáveis."
+    references:
+      - { title: "API9:2023 Improper Inventory Management", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/" }
+      - { title: "Attack Surface Analysis Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Attack_Surface_Analysis_Cheat_Sheet.html" }
+    mappings:
+      - { framework: APISEC, id: "API9:2023", version: "2023" }
+      - { framework: ASVS, id: "V13.4.6", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-1059", title: "Insufficient Technical Documentation" }
+      - { framework: CWE, id: "CWE-489", title: "Active Debug Code" }
+
   - id: TECH-AUTHN-006
     title: Authentication Data Transport Protection
     applies_to: [web, rest_api, graphql]
@@ -2650,6 +2748,39 @@ techniques:
       - { framework: ASVS, id: "V2.3.4", version: "5.0.0" }
       - { framework: CWE, id: "CWE-345", title: "Insufficient Verification of Data Authenticity" }
       - { framework: CWE, id: "CWE-472", title: "External Control of Assumed-Immutable Web Parameter" }
+      - { framework: CWE, id: "CWE-840", title: "Business Logic Errors" }
+
+  - id: TECH-BUSL-007
+    title: Sensitive Business Flow Abuse Testing
+    applies_to: [web, rest_api, graphql]
+    objective: "Determinar se um fluxo de negócio de valor real pode ser abusado por automação ou acesso excessivo, causando dano ao negócio mesmo quando cada requisição individual é tecnicamente bem formada e autorizada."
+    requirements:
+      - "Identificação de fluxos de negócio cuja automação causa dano (compra, reserva, publicação, indicação, gasto de crédito)"
+      - "Uma conta válida ou ponto de entrada permitido a exercer o fluxo"
+      - "Capacidade de roteirizar ou repetir o fluxo em escala controlada"
+    procedure:
+      - "Identificar os fluxos cujo valor está em serem realizados por humanos em ritmo humano, nos quais automação em massa causa dano financeiro, reputacional ou de disponibilidade."
+      - "Modelar o fluxo de ponta a ponta e localizar a etapa que carrega o valor de negócio e os controles, se houver, que pressupõem ritmo humano."
+      - "Exercer o fluxo de forma programática em taxa e concorrência crescentes, observando se controles de anti-automação, sequenciamento ou quantidade intervêm."
+      - "Testar se o resultado danoso (açambarcamento de estoque, spam, drenagem de crédito, abuso de indicação) é alcançável sem acionar um controle."
+      - "Distinguir isto de exaustão bruta de recursos: o dano aqui é ao processo de negócio, não à capacidade computacional."
+      - "Parar quando o fluxo for demonstrado abusável em escala com uma consequência concreta de negócio."
+    secure_behavior: "Fluxos de negócio sensíveis são protegidos por controles proporcionais ao seu risco de negócio, como anti-automação baseada em dispositivo e padrão, limites de taxa e quantidade vinculados ao fluxo em vez do endpoint, e etapas de verificação humana onde justificado."
+    evidence:
+      - "Descrição do fluxo e do valor de negócio em seu núcleo"
+      - "Execução automatizada mostrando o abuso e sua taxa"
+      - "Controles ausentes ou contornados"
+      - "Consequência de negócio demonstrada"
+    safety: "Limitar taxa e volume ao que está acordado no escopo; abuso de fluxo sensível pode criar pedidos, cobranças ou conteúdo reais, então coordenar com o cliente e usar contas de teste e ações reversíveis."
+    remediation: "Identificar fluxos de negócio sensíveis durante o design, aplicar detecção de anti-automação e de padrão proporcional ao seu risco, vincular limites de taxa e quantidade ao fluxo, e adicionar etapas de verificação humana ou revisão manual onde o dano de automação for alto."
+    references:
+      - { title: "API6:2023 Unrestricted Access to Sensitive Business Flows", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa6-unrestricted-access-to-sensitive-business-flows/" }
+      - { title: "Business Logic Security Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Business_Logic_Security_Cheat_Sheet.html" }
+      - { title: "Automated Threats to Web Applications", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-automated-threats-to-web-applications/" }
+    mappings:
+      - { framework: APISEC, id: "API6:2023", version: "2023" }
+      - { framework: ASVS, id: "V2.4.2", version: "5.0.0" }
+      - { framework: CWE, id: "CWE-799", title: "Improper Control of Interaction Frequency" }
       - { framework: CWE, id: "CWE-840", title: "Business Logic Errors" }
 
   - id: TECH-SESS-003

@@ -115,8 +115,8 @@ func TestListTechniques(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTechniques: %v", err)
 	}
-	if len(list) != 99 {
-		t.Fatalf("len(list) = %d, want 99", len(list))
+	if len(list) != 103 {
+		t.Fatalf("len(list) = %d, want 103", len(list))
 	}
 
 	for i := 1; i < len(list); i++ {

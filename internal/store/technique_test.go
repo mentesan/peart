@@ -376,14 +376,14 @@ func TestImportBundledTechniques(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ImportBundledTechniques: %v", err)
 		}
-		if result.Inserted != 99 || result.Updated != 0 || result.Skipped != 0 {
-			t.Errorf("result = %+v, want {Inserted:99 Updated:0 Skipped:0}", result)
+		if result.Inserted != 103 || result.Updated != 0 || result.Skipped != 0 {
+			t.Errorf("result = %+v, want {Inserted:103 Updated:0 Skipped:0}", result)
 		}
-		if got := countTechniques(t, s); got != 99 {
-			t.Errorf("technique count = %d, want 99", got)
+		if got := countTechniques(t, s); got != 103 {
+			t.Errorf("technique count = %d, want 103", got)
 		}
-		if got := countTechniqueLocales(t, s); got != 198 {
-			t.Errorf("technique_locale count = %d, want 198 (99 techniques x 2 locales)", got)
+		if got := countTechniqueLocales(t, s); got != 206 {
+			t.Errorf("technique_locale count = %d, want 206 (103 techniques x 2 locales)", got)
 		}
 
 		id, title, appliesToJSON, origin, edited, ok := techniqueRow(t, s, "TECH-CONF-001")
@@ -467,8 +467,8 @@ func TestImportBundledTechniques(t *testing.T) {
 		if err != nil {
 			t.Fatalf("second import: %v", err)
 		}
-		if result.Inserted != 0 || result.Updated != 99 || result.Skipped != 0 {
-			t.Errorf("result = %+v, want {Inserted:0 Updated:99 Skipped:0}", result)
+		if result.Inserted != 0 || result.Updated != 103 || result.Skipped != 0 {
+			t.Errorf("result = %+v, want {Inserted:0 Updated:103 Skipped:0}", result)
 		}
 		if got := countTechniques(t, s); got != beforeTechniques {
 			t.Errorf("technique count changed across reimport: %d -> %d", beforeTechniques, got)
