@@ -742,10 +742,31 @@ export class PeartCockpit extends BaseElement {
     return this._assets.find((asset) => asset.id === this.assetId)?.name ?? "";
   }
 
-  /** The command bar above the three panes: where this is (the trail and the engagement's own
-   * identity line) and where the engagement stands (how much of the methodology has been executed on
-   * this asset, and what has been found on it). Everything in it is measured, never illustrative --
-   * see _renderSeverityBar for the one number that could have been faked and is not. */
+  /** Whether methodology's own name should carry the "Custom" badge next to it in the navigator's
+   * pane head (task COCKPIT-METHODOLOGY-NAME): a locally-authored methodology (origin "user") or a
+   * system one an installation has since modified in place (edited), the same distinction
+   * methodology-list.js's own origin badge draws, but true for either condition rather than origin
+   * alone -- a bench running an edited copy of the stock baseline is not running the stock baseline
+   * any more, and the cockpit conducting execution against it should say so.
+   * @param {import("../api.js").MethodologyDetail} methodology @returns {boolean} */
+  _methodologyIsCustom(methodology) {
+    return methodology.origin === "user" || methodology.edited === true;
+  }
+
+  /** The command bar above the three panes: where this is (the trail, the engagement's own identity
+   * line, and the methodology it is being conducted against -- task COCKPIT-METHODOLOGY-NAME, so the
+   * screen that drives execution always names what it drives it against, not only the bind picker
+   * that disappears the moment binding succeeds) and where the engagement stands (how much of the
+   * methodology has been executed on this asset, and what has been found on it). Everything in it is
+   * measured, never illustrative -- see _renderSeverityBar for the one number that could have been
+   * faked and is not.
+   *
+   * The methodology line reads straight off this._methodology, never off the engagement fetch:
+   * _renderHead only ever runs from _renderShell, itself only reached once _load has already set
+   * this._methodology (the "ready" precondition), so it is always present here regardless of whether
+   * the separate, best-effort this._engagement fetch above it has resolved, is still in flight, or
+   * failed -- the two lines must not share a single point of failure just because they sit next to
+   * each other. */
   _renderHead() {
     const engagement = this._engagement;
     return html`
@@ -761,6 +782,11 @@ export class PeartCockpit extends BaseElement {
                   ${this.t("cockpit.reportLocale")} <code>${engagement.report_locale}</code>
                 </p>`
               : ""}
+            <p class="peart-cockpit-head-sub peart-cockpit-head-methodology">
+              ${this._methodology.title}${this._methodologyIsCustom(this._methodology)
+                ? html` <span class="peart-role-badge">${this.t("cockpit.methodologyCustomBadge")}</span>`
+                : ""}
+            </p>
           </div>
           ${this._renderHeadRollup()}
         </div>

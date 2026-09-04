@@ -83,6 +83,7 @@
   "cockpit.finding.listLoading": "Loading findings...",
   "cockpit.loadError": "Could not load the cockpit.",
   "cockpit.loading": "Loading the methodology...",
+  "cockpit.methodologyCustomBadge": "Custom",
   "cockpit.methodologyEmpty": "This methodology has no steps.",
   "cockpit.metric.findings": "findings",
   "cockpit.metric.tested": "tested",

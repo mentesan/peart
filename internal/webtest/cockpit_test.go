@@ -1263,3 +1263,177 @@ func TestCockpitTechniqueFilterMatchesCatalogueKeywords(t *testing.T) {
 	}
 	watcher.Assert(t)
 }
+
+// TestCockpitHeadShowsBoundMethodologyNameWithoutCustomBadge is task COCKPIT-METHODOLOGY-NAME's own
+// central acceptance line: once an engagement has adopted a methodology, the cockpit's own head
+// names it -- .peart-cockpit-head-methodology carries its title -- and, since the bundled baseline
+// is system-origin and unedited, carries no "Custom" badge next to it. The bind <select> this name
+// replaces is confirmed gone in TestCockpitShowsBindUIWhenNoMethodologyBound's own opposite state;
+// this is what proves the working state actually names what it used to only offer through that
+// picker.
+func TestCockpitHeadShowsBoundMethodologyNameWithoutCustomBadge(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	bound, err := app.Store.GetMethodology(ctx, f.methodologyID)
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var nameText string
+	var badgeExists bool
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(".peart-cockpit-head-methodology", chromedp.ByQuery),
+		chromedp.Text(".peart-cockpit-head-methodology", &nameText, chromedp.ByQuery),
+		chromedp.Evaluate(
+			`document.querySelector(".peart-cockpit-head-methodology .peart-role-badge") !== null`, &badgeExists,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if strings.TrimSpace(nameText) != bound.Title {
+		t.Errorf("methodology name = %q, want %q", strings.TrimSpace(nameText), bound.Title)
+	}
+	if badgeExists {
+		t.Error("Custom badge shown for a system-origin, unedited methodology, want none")
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitHeadShowsCustomBadgeForUserOriginMethodology proves the first of the two conditions
+// this task's own badge draws on: a methodology this installation authored itself (Origin "user",
+// store.CreateMethodology's own contract) reads as "Custom" in the cockpit head, not just as a bare
+// name indistinguishable from a stock catalogue entry.
+func TestCockpitHeadShowsCustomBadgeForUserOriginMethodology(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+
+	created, err := app.Store.CreateMethodology(ctx, store.MethodologyInput{
+		Slug: "cockpit-webtest-custom", Title: "Cockpit Webtest Custom Methodology", Version: "1.0",
+	})
+	if err != nil {
+		t.Fatalf("CreateMethodology: %v", err)
+	}
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, created.ID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var nameText, badgeText string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(".peart-cockpit-head-methodology", chromedp.ByQuery),
+		chromedp.Text(".peart-cockpit-head-methodology", &nameText, chromedp.ByQuery),
+		chromedp.Text(".peart-cockpit-head-methodology .peart-role-badge", &badgeText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if !strings.Contains(nameText, created.Title) {
+		t.Errorf("methodology name = %q, want it to contain %q", nameText, created.Title)
+	}
+	if strings.TrimSpace(badgeText) == "" {
+		t.Error("Custom badge is empty or missing for a user-origin methodology")
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitHeadShowsCustomBadgeForEditedMethodology proves the second of the two conditions: a
+// system-origin methodology an installation has since modified in place (methodology.edited) reads
+// as "Custom" too, even though its own origin is still "system" -- a bench running its own edited
+// copy of the stock baseline is not running the stock baseline any more, and the cockpit says so.
+// methodology.edited has no store method of its own to set (task 15.7's own scope stopped at
+// methodology_step); flipped directly through app.DB, the same "Store has no method for this yet"
+// gap App.DB's own doc comment names, mirroring internal/store's own
+// TestImportBundledMethodologiesEditedIsPreserved fixture setup for the identical column.
+func TestCockpitHeadShowsCustomBadgeForEditedMethodology(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	if _, err := app.DB.ExecContext(ctx,
+		`UPDATE methodology SET edited = 1 WHERE id = ?`, f.methodologyID,
+	); err != nil {
+		t.Fatalf("mark methodology edited: %v", err)
+	}
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var badgeText string
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(".peart-cockpit-head-methodology", chromedp.ByQuery),
+		chromedp.Text(".peart-cockpit-head-methodology .peart-role-badge", &badgeText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if strings.TrimSpace(badgeText) == "" {
+		t.Error("Custom badge is empty or missing for a system-origin methodology edited in place")
+	}
+	watcher.Assert(t)
+}
+
+// TestCockpitHeadShowsNoMethodologyNameWhenUnbound closes the loop the other three tests open: while
+// an engagement has nothing bound, the cockpit shows the bind flow (TestCockpitShowsBindUIWhenNoMethodologyBound),
+// and never a stale or empty methodology name where one would otherwise appear -- .peart-cockpit-
+// head-methodology (only ever rendered from _renderShell, itself only reached once a methodology has
+// loaded) simply does not exist in the DOM yet.
+func TestCockpitHeadShowsNoMethodologyNameWhenUnbound(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	setupCockpitFixture(t, app) // Imports the plane; deliberately does not bind it.
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var nameElementExists bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(".peart-cockpit-bind-select", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-cockpit-head-methodology") !== null`, &nameElementExists),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if nameElementExists {
+		t.Error(".peart-cockpit-head-methodology is present while unbound, want it absent (never an empty name)")
+	}
+	watcher.Assert(t)
+}
