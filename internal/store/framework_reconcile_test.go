@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/mentesan/peart/catalogs"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/framework"
 )
@@ -443,5 +444,93 @@ func TestUpsertSeedFrameworkRefusesWhenExistingIdentityIsNotASeed(t *testing.T) 
 
 	if _, _, err := s.UpsertSeedFramework(ctx, cat); !errors.Is(err, ErrFrameworkIdentityConflict) {
 		t.Fatalf("err = %v, want ErrFrameworkIdentityConflict: must never overwrite an administrator's own upload", err)
+	}
+}
+
+// TestUpsertSeedFrameworkReconcilesRealWSTGProvenanceFix is task WSTG-4.2-PROVENANCE-FIX's own
+// required integration proof, against the real command path this whole reconciliation feature
+// exists for: an installation that already imported the WSTG 4.2 catalogue before its own API
+// Testing section was corrected (five WSTG-APIT-*, "latest"-derived, trimmed to the one test that
+// genuinely exists in the stable 4.2 release, WSTG-APIT-01 "Testing GraphQL") must be able to
+// re-seed the corrected file without losing coverage already recorded against a since-removed code.
+//
+// The "before" state is built directly from the exact WSTG-APIT content the real file used to
+// carry, since a test cannot check out an old git revision of catalogs/owasp-wstg-4.2-en.yaml; the
+// "after" state is not a second synthetic catalogue but catalogs.FS's own currently-committed
+// owasp-wstg-4.2-en.yaml, parsed through the same framework.Import every real import path uses --
+// this is what proves the actual file this task corrected, not a stand-in for it, reconciles
+// cleanly.
+func TestUpsertSeedFrameworkReconcilesRealWSTGProvenanceFix(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	before := &framework.Catalogue{
+		Schema: framework.SupportedSchema, Family: "owasp-wstg", Version: "4.2", Locale: "en",
+		Name: "OWASP Web Security Testing Guide 4.2",
+		Source: framework.Source{
+			License:     "CC-BY-SA-4.0",
+			Attribution: "Derived from the OWASP Web Security Testing Guide, licensed under CC BY-SA 4.0.",
+		},
+		Categories: []framework.Category{
+			{
+				Code: "WSTG-APIT", Name: "API Testing",
+				Tests: []framework.TestCase{
+					{Code: "WSTG-APIT-01", Title: "API Reconnaissance"},
+					{Code: "WSTG-APIT-02", Title: "API Broken Object Level Authorization"},
+					{Code: "WSTG-APIT-03", Title: "Testing for Excessive Data Exposure"},
+					{Code: "WSTG-APIT-04", Title: "API Broken Function Level Authorization"},
+					{Code: "WSTG-APIT-99", Title: "Testing GraphQL"},
+				},
+			},
+		},
+	}
+	fw, _, err := s.UpsertSeedFramework(ctx, before)
+	if err != nil {
+		t.Fatalf("seed the pre-fix catalogue: %v", err)
+	}
+	apit02 := testCaseByCode(t, s, fw.ID, "WSTG-APIT-02")
+
+	client := mustCreateClient(t, s)
+	engagement := mustCreateEngagement(t, s, client.ID)
+	asset := mustCreateAsset(t, s, engagement.ID)
+	if _, err := s.SetCoverage(ctx, engagement.ID, asset.ID, apit02.ID,
+		CoverageInput{Status: domain.CoverageTestedNoFinding}, nil,
+	); err != nil {
+		t.Fatalf("SetCoverage against WSTG-APIT-02: %v", err)
+	}
+
+	data, err := catalogs.FS.ReadFile("owasp-wstg-4.2-en.yaml")
+	if err != nil {
+		t.Fatalf("read the real bundled catalogue: %v", err)
+	}
+	after, err := framework.Import(data)
+	if err != nil {
+		t.Fatalf("parse the real bundled catalogue: %v", err)
+	}
+
+	reconciled, outcome, err := s.UpsertSeedFramework(ctx, after)
+	if err != nil {
+		t.Fatalf("reimport the corrected WSTG 4.2 catalogue: %v", err)
+	}
+	if outcome != FrameworkImportReconciled {
+		t.Errorf("outcome = %v, want %v", outcome, FrameworkImportReconciled)
+	}
+	if reconciled.ID != fw.ID {
+		t.Errorf("framework id changed across the provenance fix reimport: %s -> %s", fw.ID, reconciled.ID)
+	}
+
+	if _, err := s.GetCoverage(ctx, engagement.ID, asset.ID, apit02.ID); err != nil {
+		t.Errorf("GetCoverage after reimport: %v, want the coverage row still intact", err)
+	}
+	if !testCaseRowExists(t, s, apit02.ID) {
+		t.Fatal("WSTG-APIT-02's own row was deleted, want deactivated in place: it is covered")
+	}
+	if testCaseIsActive(t, s, apit02.ID) {
+		t.Error("WSTG-APIT-02 is still active after the provenance fix removed it from the catalogue")
+	}
+
+	surviving := testCaseByCode(t, s, fw.ID, "WSTG-APIT-01")
+	if surviving.Title != "Testing GraphQL" {
+		t.Errorf("WSTG-APIT-01 title = %q, want %q (the corrected 4.2 content)", surviving.Title, "Testing GraphQL")
 	}
 }
