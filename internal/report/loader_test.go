@@ -272,9 +272,9 @@ func TestLoadInputUsesFrozenNISTProvenanceForReleasedReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadInput (pending, not yet released): %v", err)
 	}
-	if pending.NISTCrosswalkVersion != "1.0" || pending.NISTRevision != "5" || pending.NISTCWEVersion != "4.20" {
-		t.Fatalf("pending report NIST provenance = %s/%s/%s, want the live crosswalk's real 1.0/5/4.20",
-			pending.NISTCrosswalkVersion, pending.NISTRevision, pending.NISTCWEVersion)
+	pendingNIST := pending.ComplianceProvenance[compliance.FrameworkNIST80053]
+	if pendingNIST.CrosswalkVersion != "1.0" || pendingNIST.NISTRevision != "5" || pendingNIST.CWEVersion != "4.20" {
+		t.Fatalf("pending report NIST provenance = %+v, want the live crosswalk's real 1.0/5/4.20", pendingNIST)
 	}
 
 	if _, err := st.FinalizeGeneratedReport(
@@ -299,19 +299,20 @@ func TestLoadInputUsesFrozenNISTProvenanceForReleasedReport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadInput (released report): %v", err)
 	}
-	if released.NISTCrosswalkVersion != "0.9" || released.NISTRevision != "4" || released.NISTCWEVersion != "4.19" {
-		t.Fatalf("released report NIST provenance = %s/%s/%s, want the frozen 0.9/4/4.19, not the live crosswalk",
-			released.NISTCrosswalkVersion, released.NISTRevision, released.NISTCWEVersion)
+	releasedNIST := released.ComplianceProvenance[compliance.FrameworkNIST80053]
+	if releasedNIST.CrosswalkVersion != "0.9" || releasedNIST.NISTRevision != "4" || releasedNIST.CWEVersion != "4.19" {
+		t.Fatalf("released report NIST provenance = %+v, want the frozen 0.9/4/4.19, not the live crosswalk", releasedNIST)
 	}
 
 	draft, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", renditionRoot, installationRoot)
 	if err != nil {
 		t.Fatalf("LoadInput (draft, no report context): %v", err)
 	}
-	if draft.NISTCrosswalkVersion != "1.0" || draft.NISTRevision != "5" || draft.NISTCWEVersion != "4.20" {
+	draftNIST := draft.ComplianceProvenance[compliance.FrameworkNIST80053]
+	if draftNIST.CrosswalkVersion != "1.0" || draftNIST.NISTRevision != "5" || draftNIST.CWEVersion != "4.20" {
 		t.Fatalf(
-			"draft NIST provenance = %s/%s/%s, want the live crosswalk's real 1.0/5/4.20, unaffected by the frozen mutation",
-			draft.NISTCrosswalkVersion, draft.NISTRevision, draft.NISTCWEVersion)
+			"draft NIST provenance = %+v, want the live crosswalk's real 1.0/5/4.20, unaffected by the frozen mutation",
+			draftNIST)
 	}
 
 	const wantFrozenLine = "NIST 800-53 rev4, PEART crosswalk v0.9, CWE 4.19"
@@ -351,6 +352,125 @@ func TestLoadInputUsesFrozenNISTProvenanceForReleasedReport(t *testing.T) {
 	if !strings.Contains(draftMD, wantLiveLine) {
 		t.Errorf("draft Markdown does not contain the live provenance line %q:\n%s", wantLiveLine, draftMD)
 	}
+}
+
+// TestLoadInputRendersFrozenControlsForReleasedReport is task SELECTION-2-FREEZE's own second
+// commit's central behavioral proof, the one the ticket itself calls out as not byte-identical
+// inertia: a curated override added AFTER a report's release must never change what that already-
+// released report goes on to render, while a fresh draft (or a later release) picks it up exactly as
+// COMPLIANCE-OVERRIDE-CHECKPOINT always intended. Before this task, ComplianceBlocks composed live
+// even for an already-released report (only the provenance line was frozen); this proves the controls
+// themselves are frozen too. Reverting the released/draft branch in loader.go back to always composing
+// live must break this test.
+func TestLoadInputRendersFrozenControlsForReleasedReport(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	a, err := st.CreateAsset(ctx, e.ID, store.AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "SQL injection in login", Severity: domain.SeverityCritical,
+		ExecutiveSummary:     "The login endpoint is vulnerable to SQL injection.",
+		TechnicalDescription: "The password parameter is concatenated directly into the query.",
+		Recommendation:       "Use parameterized queries throughout.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	if _, err := st.UpsertComplianceControlOverride(ctx, e.ID, f.ID, store.ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "SC-8", Op: "add", Relation: "mitigates", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride (SC-8, before release): %v", err)
+	}
+
+	pub, err := st.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+	renditionRoot, installationRoot := t.TempDir(), t.TempDir()
+
+	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := st.FinalizeGeneratedReport(
+		ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir(),
+	); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	releaser := mustInsertRawReleaser(t, db)
+	if _, err := st.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	// A second override, added after the release above already froze SC-8 alone -- the "drift" the
+	// ticket names explicitly. A fresh draft must see it; the already-released report must not.
+	if _, err := st.UpsertComplianceControlOverride(ctx, e.ID, f.ID, store.ComplianceControlOverrideInput{
+		Framework: "NIST-800-53", Control: "AC-3", Op: "add", Relation: "mitigates", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride (AC-3, after release): %v", err)
+	}
+
+	released, _, _, err := LoadInput(ctx, st, e.ID, profileID, r.ID, renditionRoot, installationRoot)
+	if err != nil {
+		t.Fatalf("LoadInput (released report): %v", err)
+	}
+	releasedControls := nistControlsOf(released.Findings[0])
+	if !controlIDsContain(releasedControls, "SC-8") {
+		t.Errorf("released report controls = %+v, want the frozen SC-8", releasedControls)
+	}
+	if controlIDsContain(releasedControls, "AC-3") {
+		t.Errorf(
+			"released report controls = %+v, want AC-3 absent -- it was overridden after release, "+
+				"the frozen snapshot must not pick it up", releasedControls)
+	}
+
+	draft, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", renditionRoot, installationRoot)
+	if err != nil {
+		t.Fatalf("LoadInput (draft, no report context): %v", err)
+	}
+	draftControls := nistControlsOf(draft.Findings[0])
+	if !controlIDsContain(draftControls, "SC-8") || !controlIDsContain(draftControls, "AC-3") {
+		t.Errorf("draft controls = %+v, want both SC-8 and the post-release AC-3, composed live", draftControls)
+	}
+
+	releasedHTML, err := GenerateHTML(Resolve(released), EvidencePaths{})
+	if err != nil {
+		t.Fatalf("GenerateHTML (released): %v", err)
+	}
+	if strings.Contains(releasedHTML, "AC-3") {
+		t.Errorf("released report HTML mentions AC-3, want only the frozen SC-8:\n%s", releasedHTML)
+	}
+
+	draftHTML, err := GenerateHTML(Resolve(draft), EvidencePaths{})
+	if err != nil {
+		t.Fatalf("GenerateHTML (draft): %v", err)
+	}
+	if !strings.Contains(draftHTML, "AC-3") {
+		t.Errorf("draft HTML does not mention the post-release AC-3:\n%s", draftHTML)
+	}
+}
+
+func controlIDsContain(controls []compliance.ComposedControl, id string) bool {
+	for _, c := range controls {
+		if c.ControlID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // TestLoadInputPopulatesReleasedVersions is the version-control table's own end-to-end proof: a
@@ -666,9 +786,9 @@ func TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadInput: %v", err)
 	}
-	if in.NISTCrosswalkVersion == "" || in.NISTRevision == "" || in.NISTCWEVersion == "" {
-		t.Error(
-			"NISTCrosswalkVersion/NISTRevision/NISTCWEVersion are empty, want the loaded crosswalk's own values")
+	nist := in.ComplianceProvenance[compliance.FrameworkNIST80053]
+	if nist.CrosswalkVersion == "" || nist.NISTRevision == "" || nist.CWEVersion == "" {
+		t.Error("ComplianceProvenance[NIST-800-53] is empty, want the loaded crosswalk's own values")
 	}
 	if len(in.Findings) != 1 {
 		t.Fatalf("Findings = %d, want 1", len(in.Findings))

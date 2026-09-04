@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/mentesan/peart/internal/compliance"
 	"github.com/mentesan/peart/internal/evidence"
@@ -110,9 +111,10 @@ func LoadInput(
 
 	// enabledFrameworks is engagementID's own compliance-framework set (task SELECTION-2), fetched
 	// once for the whole document, not per finding -- every finding below composes against the same
-	// set. Always includes compliance.FrameworkNIST80053 first (GetEnabledComplianceFrameworks' own
-	// doc comment); today it is the only entry any real engagement has, since nothing yet lets an
-	// operator opt into a privacy framework through the interface (task SELECTION-3, not landed).
+	// set when this document is still a draft (released is false below). Always includes
+	// compliance.FrameworkNIST80053 first (GetEnabledComplianceFrameworks' own doc comment); today it
+	// is the only entry any real engagement has, since nothing yet lets an operator opt into a
+	// privacy framework through the interface (task SELECTION-3, not landed).
 	enabledFrameworks, err := st.GetEnabledComplianceFrameworks(ctx, engagementID)
 	if err != nil {
 		return Input{}, nil, nil, fmt.Errorf(
@@ -120,35 +122,68 @@ func LoadInput(
 	}
 
 	// nistCrosswalk is loaded once for the whole document, not per finding, purely to report its own
-	// Version/NISTRevision/CWEVersion as this document's live provenance line (in) -- overridden below
-	// when reportID names an already-released report. Every finding's own composed controls below load
-	// and derive against the same crosswalk again, inside st.ComposedNISTControls, since that call is
-	// also the one place overrides get applied and there is no cheaper way to get both without loading
-	// it twice -- compliance.LoadNISTCrosswalk parses a small embedded file with no per-call variance,
-	// so the duplicate load costs nothing that matters.
+	// Version/NISTRevision/CWEVersion as this document's live provenance line -- overridden below when
+	// reportID names an already-released report. Every finding's own composed controls below load and
+	// derive against the same crosswalk again, inside st.ComposedControlsForFramework, since that call
+	// is also the one place overrides get applied and there is no cheaper way to get both without
+	// loading it twice -- compliance.LoadNISTCrosswalk parses a small embedded file with no per-call
+	// variance, so the duplicate load costs nothing that matters.
 	nistCrosswalk, err := compliance.LoadNISTCrosswalk()
 	if err != nil {
 		return Input{}, nil, nil, fmt.Errorf("report: load NIST crosswalk: %w", err)
 	}
-	crosswalkVersion := nistCrosswalk.Version
-	nistRevision := nistCrosswalk.NISTRevision
-	cweVersion := nistCrosswalk.CWEVersion
+	provenance := map[string]store.FrameworkProvenance{
+		compliance.FrameworkNIST80053: {
+			CrosswalkVersion: nistCrosswalk.Version,
+			NISTRevision:     nistCrosswalk.NISTRevision,
+			CWEVersion:       nistCrosswalk.CWEVersion,
+		},
+	}
 
-	// A report already released cites its own frozen provenance instead of the live crosswalk above --
-	// task COMPLIANCE-FROZEN-PROVENANCE: a crosswalk version bump after release must never change what
-	// an already-released report is understood to have cited, the same "o congelado fica congelado"
-	// rule the frozen compliance controls themselves already follow (freezeComplianceControlsAtRelease's
-	// own doc comment). store.ComplianceProvenanceForReport (task SELECTION-2-FREEZE) generalizes this
-	// read to one FrameworkProvenance per frozen framework; NIST's own entry is pulled out here into the
-	// same three raw strings this function has always carried, since composing per finding below is
-	// still NIST-only and still live regardless of release state -- task SELECTION-2-FREEZE's own
-	// second commit is what makes both of those framework-general and frozen-aware.
+	// released decides, below, both which provenance a finding's ComplianceBlocks cite and how those
+	// blocks are built at all: a report already released cites its own frozen provenance and its own
+	// frozen controls instead of the live crosswalk and a fresh live composition (task
+	// COMPLIANCE-FROZEN-PROVENANCE for the provenance half, generalized to the controls themselves by
+	// task SELECTION-2-FREEZE's own second commit) -- "o congelado fica congelado" now applies to what
+	// a finding's compliance section actually says, not only to the crosswalk line under it. An
+	// override edited after release, or a framework toggled on or off after release, changes what a
+	// fresh draft would compose but never what an already-released report goes on to render, for as
+	// long as it stays released. A report never yet released (released stays false) is entirely
+	// unaffected: provenance stays the live crosswalk above, and the per-finding loop below composes
+	// live, exactly as before this task.
+	var released bool
 	if reportID != "" {
-		if frozenProvenance, released, err := st.ComplianceProvenanceForReport(ctx, engagementID, reportID); err != nil {
+		var frozenProvenance map[string]store.FrameworkProvenance
+		frozenProvenance, released, err = st.ComplianceProvenanceForReport(ctx, engagementID, reportID)
+		if err != nil {
 			return Input{}, nil, nil, fmt.Errorf("report: load compliance provenance of report %s: %w", reportID, err)
-		} else if released {
-			nist := frozenProvenance[compliance.FrameworkNIST80053]
-			crosswalkVersion, nistRevision, cweVersion = nist.CrosswalkVersion, nist.NISTRevision, nist.CWEVersion
+		}
+		if released {
+			provenance = frozenProvenance
+		}
+	}
+
+	// frozenControlsByFinding groups reportID's own frozen rows by finding then framework, fetched
+	// once for the whole document -- the same "one read, not N" shape enabledFrameworks and
+	// nistCrosswalk above already follow -- rather than once per finding. Left nil when the report is
+	// not released; the per-finding loop below only ever consults it when released is true.
+	var frozenControlsByFinding map[string]map[string][]compliance.ComposedControl
+	if released {
+		frozenControls, err := st.ListGeneratedReportComplianceControls(ctx, reportID)
+		if err != nil {
+			return Input{}, nil, nil, fmt.Errorf("report: load frozen compliance controls of report %s: %w", reportID, err)
+		}
+		frozenControlsByFinding = make(map[string]map[string][]compliance.ComposedControl)
+		for _, c := range frozenControls {
+			byFramework, ok := frozenControlsByFinding[c.FindingID]
+			if !ok {
+				byFramework = make(map[string][]compliance.ComposedControl)
+				frozenControlsByFinding[c.FindingID] = byFramework
+			}
+			byFramework[c.Framework] = append(byFramework[c.Framework], compliance.ComposedControl{
+				Framework: c.Framework, ControlID: c.Control, Relation: c.Relation,
+				Confidence: c.Confidence, Condition: c.Condition, Curated: c.Curated,
+			})
 		}
 	}
 
@@ -197,18 +232,28 @@ func LoadInput(
 			images = append(images, FindingImage{ID: a.ID, Caption: a.Caption})
 		}
 
-		// One block per enabled framework (task SELECTION-2), regardless of whether that framework's
-		// own compositor -- store.ComposedControlsForFramework's own dispatch -- found anything to
-		// derive: buildComplianceText (model.go) is what decides per block whether any of this
-		// actually renders, the same gate a single always-present NIST block relied on before this
-		// loop existed.
+		// A released report's own ComplianceBlocks come from what that release actually froze
+		// (frozenControlsByFinding, grouped above), one block per framework that froze anything for
+		// this finding -- never from enabledFrameworks, which answers "enabled now," not "enabled and
+		// frozen then." A draft still composes live, one block per enabled framework regardless of
+		// whether that framework's own compositor -- store.ComposedControlsForFramework's own dispatch
+		// -- found anything to derive (task SELECTION-2), exactly as before this task:
+		// buildComplianceText (model.go) is what decides per block whether any of this actually
+		// renders, the same gate a single always-present NIST block relied on before that loop existed.
 		var complianceBlocks []FindingComplianceBlock
-		for _, fw := range enabledFrameworks {
-			controls, err := st.ComposedControlsForFramework(ctx, engagementID, f.ID, fw)
-			if err != nil {
-				return Input{}, nil, nil, fmt.Errorf("report: compose %s controls of finding %s: %w", fw, f.ID, err)
+		if released {
+			byFramework := frozenControlsByFinding[f.ID]
+			for _, fw := range sortedFrameworkKeys(byFramework) {
+				complianceBlocks = append(complianceBlocks, FindingComplianceBlock{Framework: fw, Controls: byFramework[fw]})
 			}
-			complianceBlocks = append(complianceBlocks, FindingComplianceBlock{Framework: fw, Controls: controls})
+		} else {
+			for _, fw := range enabledFrameworks {
+				controls, err := st.ComposedControlsForFramework(ctx, engagementID, f.ID, fw)
+				if err != nil {
+					return Input{}, nil, nil, fmt.Errorf("report: compose %s controls of finding %s: %w", fw, f.ID, err)
+				}
+				complianceBlocks = append(complianceBlocks, FindingComplianceBlock{Framework: fw, Controls: controls})
+			}
 		}
 
 		findings = append(findings, ResolvedFinding{
@@ -229,10 +274,9 @@ func LoadInput(
 		Client: client, Contacts: contacts, Engagement: engagement, Assets: assets,
 		Findings: findings, Coverage: coverage, ReleasedVersions: releasedVersions,
 		HeaderImagePosition: headerPosition, Installation: installation,
-		NISTCrosswalkVersion: crosswalkVersion, NISTRevision: nistRevision,
-		NISTCWEVersion:    cweVersion,
-		ReportID:          reportID,
-		ReportGeneratedAt: reportGeneratedAt,
+		ComplianceProvenance: provenance,
+		ReportID:             reportID,
+		ReportGeneratedAt:    reportGeneratedAt,
 	}
 	if coverImage != nil {
 		in.CoverImageID = coverImage.ID
@@ -241,6 +285,28 @@ func LoadInput(
 		in.HeaderImageID = headerImage.ID
 	}
 	return in, reportAssets, revisionIDs, nil
+}
+
+// sortedFrameworkKeys returns byFramework's own keys in a fixed, deterministic order --
+// compliance.FrameworkNIST80053 first when present, then every other key alphabetically -- the same
+// NIST-first order GetEnabledComplianceFrameworks already gives the live path, applied here to a
+// map's own inherently unordered keys so a released finding's frozen ComplianceBlocks render in the
+// identical order every time, not whatever Go's own map iteration happens to produce.
+func sortedFrameworkKeys(byFramework map[string][]compliance.ComposedControl) []string {
+	keys := make([]string, 0, len(byFramework))
+	for k := range byFramework {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i] == compliance.FrameworkNIST80053 {
+			return true
+		}
+		if keys[j] == compliance.FrameworkNIST80053 {
+			return false
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
 }
 
 // coverImageAssetID and headerImageAssetID are this document's own reserved evidence:<id> keys for

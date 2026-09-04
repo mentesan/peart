@@ -1022,12 +1022,12 @@ func TestNISTProvenanceReachesBothWriters(t *testing.T) {
 // verbatim.
 func TestResolveRendersNISTControlsWithProvenance(t *testing.T) {
 	in := Input{
-		Profile:              store.ReportProfile{Name: "Test"},
-		Engagement:           store.Engagement{ReportLocale: "en"},
-		Assets:               []store.Asset{{ID: "asset-1", Name: "Website"}},
-		NISTCrosswalkVersion: "1.0",
-		NISTRevision:         "5",
-		NISTCWEVersion:       "4.20",
+		Profile:    store.ReportProfile{Name: "Test"},
+		Engagement: store.Engagement{ReportLocale: "en"},
+		Assets:     []store.Asset{{ID: "asset-1", Name: "Website"}},
+		ComplianceProvenance: map[string]store.FrameworkProvenance{
+			"NIST-800-53": {CrosswalkVersion: "1.0", NISTRevision: "5", CWEVersion: "4.20"},
+		},
 		Findings: []ResolvedFinding{
 			{
 				Snapshot: domain.FindingSnapshot{

@@ -389,21 +389,22 @@ type Input struct {
 	Findings   []ResolvedFinding
 	Coverage   []store.Coverage
 
-	// NISTCrosswalkVersion, NISTRevision and NISTCWEVersion are the three axes every finding's own
-	// NIST controls provenance line cites, so there is exactly one answer for the whole document,
-	// computed once by LoadInput and copied here rather than re-read per finding. Ordinarily
-	// compliance.NISTCrosswalk's own live Version, NISTRevision and CWEVersion; empty when LoadInput
-	// could not load the crosswalk at all (compliance.LoadNISTCrosswalk failing is a real error
-	// LoadInput returns, so these only stay empty in a test that builds Input by hand without setting
-	// them). NISTCWEVersion (task COMPLIANCE-PROVENANCE-LICENSE) is the crosswalk's own cwe_version,
-	// never hard-coded in a writer: buildNISTProvenance reads it from here exactly like the other two,
-	// so the report always cites whatever the embedded crosswalk itself declares.
+	// ComplianceProvenance is one FrameworkProvenance per compliance framework a finding's own
+	// ComplianceBlocks may cite, keyed the same way store.ComplianceProvenanceForReport returns it
+	// (task SELECTION-2-FREEZE, generalizing what was three flat NIST-only strings): computed once by
+	// LoadInput and copied here rather than re-read per finding, since every finding cites the same
+	// document-wide answer for a given framework. NIST-800-53's own entry is ordinarily
+	// compliance.NISTCrosswalk's own live Version, NISTRevision and CWEVersion; absent entirely when
+	// LoadInput could not load the crosswalk at all (compliance.LoadNISTCrosswalk failing is a real
+	// error LoadInput returns, so this only happens in a test that builds Input by hand without
+	// setting it).
 	//
-	// For a report that has already been released (task COMPLIANCE-FROZEN-PROVENANCE), LoadInput sets
-	// all three from that release's own frozen generated_report_compliance_control rows instead of the
-	// live crosswalk -- store.NISTProvenanceForReport's own doc comment covers why, and why empty
-	// there is a legitimate, "nothing to cite" outcome, never a signal to fall back to live.
-	NISTCrosswalkVersion, NISTRevision, NISTCWEVersion string
+	// For a report that has already been released (task COMPLIANCE-FROZEN-PROVENANCE, generalized by
+	// SELECTION-2-FREEZE), LoadInput replaces this whole map with that release's own frozen
+	// store.ComplianceProvenanceForReport result instead of the live crosswalk -- that function's own
+	// doc comment covers why a framework absent from the map is a legitimate "nothing to cite"
+	// outcome, never a signal to fall back to live.
+	ComplianceProvenance map[string]store.FrameworkProvenance
 
 	// ReleasedVersions is the engagement's own release history (store.ListReleasedReportVersions),
 	// oldest first -- the source Resolve turns into Document.VersionHistory, computing each entry's
@@ -490,9 +491,7 @@ func Resolve(in Input) Document {
 		CoverageDetail:      in.Profile.CoverageDetail,
 	}
 
-	doc.AssetGroups = buildAssetGroups(
-		in.Assets, in.Findings, in.FieldDefaults, labels, in.NISTRevision, in.NISTCrosswalkVersion, in.NISTCWEVersion,
-	)
+	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults, labels, in.ComplianceProvenance)
 	doc.ScopeWindowSentence = buildScopeWindowSentence(doc.Cover.TestWindowStart, doc.Cover.TestWindowEnd, labels)
 	doc.FindingsSummaryIntro, doc.FindingsSummaryCounts = buildFindingsSummary(doc.AssetGroups, labels)
 	doc.VersionHistory = buildVersionHistory(in.ReleasedVersions)
@@ -604,7 +603,7 @@ func assetRefs(assets []store.Asset) []AssetRef {
 // field must never be rendered as a heading even though it is still populated.
 func buildAssetGroups(
 	assets []store.Asset, findings []ResolvedFinding, profileDefaults map[string]bool,
-	labels Labels, nistRevision, nistCrosswalkVersion, nistCWEVersion string,
+	labels Labels, provenance map[string]store.FrameworkProvenance,
 ) []AssetGroup {
 	if len(assets) <= 1 {
 		single := AssetGroup{}
@@ -613,9 +612,7 @@ func buildAssetGroups(
 		}
 		for _, f := range findings {
 			single.Matrix = append(single.Matrix, buildMatrixRow(f, profileDefaults))
-			single.Details = append(single.Details, buildFindingDetail(
-				f, profileDefaults, labels, nistRevision, nistCrosswalkVersion, nistCWEVersion,
-			))
+			single.Details = append(single.Details, buildFindingDetail(f, profileDefaults, labels, provenance))
 		}
 		return []AssetGroup{single}
 	}
@@ -636,9 +633,7 @@ func buildAssetGroups(
 			continue
 		}
 		g.Matrix = append(g.Matrix, buildMatrixRow(f, profileDefaults))
-		g.Details = append(g.Details, buildFindingDetail(
-			f, profileDefaults, labels, nistRevision, nistCrosswalkVersion, nistCWEVersion,
-		))
+		g.Details = append(g.Details, buildFindingDetail(f, profileDefaults, labels, provenance))
 	}
 
 	result := make([]AssetGroup, 0, len(order))
@@ -671,8 +666,7 @@ func buildMatrixRow(f ResolvedFinding, profileDefaults map[string]bool) MatrixRo
 }
 
 func buildFindingDetail(
-	f ResolvedFinding, profileDefaults map[string]bool, labels Labels,
-	nistRevision, nistCrosswalkVersion, nistCWEVersion string,
+	f ResolvedFinding, profileDefaults map[string]bool, labels Labels, provenance map[string]store.FrameworkProvenance,
 ) FindingDetail {
 	visible := findingVisibility(f, profileDefaults)
 	d := FindingDetail{
@@ -689,9 +683,9 @@ func buildFindingDetail(
 		if text == "" {
 			continue
 		}
-		provenance := buildComplianceProvenance(block.Framework, nistRevision, nistCrosswalkVersion, nistCWEVersion, labels)
+		line := buildComplianceProvenance(block.Framework, provenance, labels)
 		d.ComplianceBlocks = append(d.ComplianceBlocks, RenderedComplianceBlock{
-			Framework: block.Framework, ControlsText: text, Provenance: provenance,
+			Framework: block.Framework, ControlsText: text, Provenance: line,
 		})
 	}
 	if visible("severity_adjust_reason") {
@@ -884,16 +878,20 @@ func buildComplianceText(framework string, controls []compliance.ComposedControl
 }
 
 // buildComplianceProvenance is buildComplianceText's own provenance-line counterpart, dispatched the
-// same way. NIST's own three provenance axes (nistRevision/nistCrosswalkVersion/nistCWEVersion) are
-// the only ones this codebase loads today (Input's own doc comment, report/loader.go); a future
+// same way, reading framework's own entry out of provenance (Input.ComplianceProvenance, task
+// SELECTION-2-FREEZE's own generalization of what used to be three flat NIST-only strings) --
+// framework's own three provenance axes are the only ones this codebase loads today; a future
 // framework's own provenance shape is unknown and deliberately not guessed at here -- task
-// PRIVACY-CROSSWALK adds its own case, with its own axes, when it lands.
+// PRIVACY-CROSSWALK adds its own case, with its own axes, when it lands. provenance[framework] on a
+// map with no entry for framework is Go's own zero value, FrameworkProvenance{}'s three empty
+// strings, which buildNISTProvenance already treats as "nothing to cite" rather than a partial one.
 func buildComplianceProvenance(
-	framework, nistRevision, nistCrosswalkVersion, nistCWEVersion string, labels Labels,
+	framework string, provenance map[string]store.FrameworkProvenance, labels Labels,
 ) string {
 	switch framework {
 	case compliance.FrameworkNIST80053:
-		return buildNISTProvenance(nistRevision, nistCrosswalkVersion, nistCWEVersion, labels)
+		p := provenance[framework]
+		return buildNISTProvenance(p.NISTRevision, p.CrosswalkVersion, p.CWEVersion, labels)
 	default:
 		return ""
 	}
