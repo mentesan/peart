@@ -45,6 +45,7 @@ techniques:
       - { framework: WSTG, id: "WSTG-CONF-14", version: "4.2" }
       - { framework: WSTG, id: "WSTG-SESS-02", version: "4.2" }
       - { framework: WSTG, id: "WSTG-CRYP-01", version: "4.2" }
+      - { framework: APISEC, id: "API8:2023", version: "2023" }
       - { framework: ASVS, id: "V3.3.1", version: "5.0.0" }
       - { framework: ASVS, id: "V3.4.1", version: "5.0.0" }
       - { framework: ASVS, id: "V12.1.1", version: "5.0.0" }
@@ -84,6 +85,7 @@ techniques:
       - { title: "HTML5 Security Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html" }
     mappings:
       - { framework: WSTG, id: "WSTG-CLNT-07", version: "4.2" }
+      - { framework: APISEC, id: "API8:2023", version: "2023" }
       - { framework: ASVS, id: "V3.4.2", version: "5.0.0" }
       - { framework: ASVS, id: "V3.5.1", version: "5.0.0" }
       - { framework: CWE, id: "CWE-346", title: "Origin Validation Error" }
@@ -155,6 +157,7 @@ techniques:
     mappings:
       - { framework: WSTG, id: "WSTG-IDNT-04", version: "4.2" }
       - { framework: WSTG, id: "WSTG-ATHN-03", version: "4.2" }
+      - { framework: APISEC, id: "API2:2023", version: "2023" }
       - { framework: ASVS, id: "V2.4.1", version: "5.0.0" }
       - { framework: CWE, id: "CWE-204", title: "Observable Response Discrepancy" }
       - { framework: CWE, id: "CWE-307", title: "Improper Restriction of Excessive Authentication Attempts" }
@@ -300,6 +303,7 @@ techniques:
       - { title: "JSON Web Token", publisher: "IETF", type: "rfc", url: "https://www.rfc-editor.org/rfc/rfc7519" }
     mappings:
       - { framework: WSTG, id: "WSTG-SESS-10", version: "4.2" }
+      - { framework: APISEC, id: "API2:2023", version: "2023" }
       - { framework: ASVS, id: "V9.1.1", version: "5.0.0" }
       - { framework: ASVS, id: "V9.1.2", version: "5.0.0" }
       - { framework: ASVS, id: "V9.2.3", version: "5.0.0" }
@@ -434,7 +438,7 @@ techniques:
       - { title: "API1:2023 Broken Object Level Authorization", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/" }
     mappings:
       - { framework: WSTG, id: "WSTG-ATHZ-04", version: "4.2" }
-      - { framework: WSTG, id: "WSTG-APIT-02", version: "4.2" }
+      - { framework: APISEC, id: "API1:2023", version: "2023" }
       - { framework: ASVS, id: "V8.2.2", version: "5.0.0" }
       - { framework: ASVS, id: "V8.3.3", version: "5.0.0" }
       - { framework: CWE, id: "CWE-639", title: "Authorization Bypass Through User-Controlled Key" }
@@ -468,8 +472,8 @@ techniques:
       - { title: "API5:2023 Broken Function Level Authorization", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/" }
     mappings:
       - { framework: WSTG, id: "WSTG-ATHZ-03", version: "4.2" }
-      - { framework: WSTG, id: "WSTG-APIT-04", version: "4.2" }
       - { framework: WSTG, id: "WSTG-ATHZ-02", version: "4.2" }
+      - { framework: APISEC, id: "API5:2023", version: "2023" }
       - { framework: ASVS, id: "V8.2.1", version: "5.0.0" }
       - { framework: ASVS, id: "V8.3.1", version: "5.0.0" }
       - { framework: CWE, id: "CWE-862", title: "Missing Authorization" }
@@ -504,6 +508,7 @@ techniques:
       - { title: "API3:2023 Broken Object Property Level Authorization", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/" }
     mappings:
       - { framework: WSTG, id: "WSTG-INPV-20", version: "4.2" }
+      - { framework: APISEC, id: "API3:2023", version: "2023" }
       - { framework: ASVS, id: "V8.2.3", version: "5.0.0" }
       - { framework: CWE, id: "CWE-915", title: "Improperly Controlled Modification of Dynamically-Determined Object Attributes" }
 
@@ -535,8 +540,8 @@ techniques:
     references:
       - { title: "GraphQL Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/GraphQL_Cheat_Sheet.html" }
     mappings:
-      - { framework: WSTG, id: "WSTG-APIT-99", version: "4.2" }
-      - { framework: WSTG, id: "WSTG-APIT-04", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-APIT-01", version: "4.2" }
+      - { framework: APISEC, id: "API5:2023", version: "2023" }
       - { framework: ASVS, id: "V8.2.3", version: "5.0.0" }
       - { framework: ASVS, id: "V8.3.1", version: "5.0.0" }
       - { framework: CWE, id: "CWE-862", title: "Missing Authorization" }
@@ -833,6 +838,7 @@ techniques:
       - { title: "Server Side Request Forgery Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html" }
     mappings:
       - { framework: WSTG, id: "WSTG-INPV-19", version: "4.2" }
+      - { framework: APISEC, id: "API7:2023", version: "2023" }
       - { framework: ASVS, id: "V1.3.6", version: "5.0.0" }
       - { framework: CWE, id: "CWE-918", title: "Server-Side Request Forgery" }
 
@@ -939,6 +945,7 @@ techniques:
     mappings:
       - { framework: WSTG, id: "WSTG-BUSL-05", version: "4.2" }
       - { framework: WSTG, id: "WSTG-BUSL-07", version: "4.2" }
+      - { framework: APISEC, id: "API4:2023", version: "2023" }
       - { framework: ASVS, id: "V2.4.1", version: "5.0.0" }
       - { framework: ASVS, id: "V2.4.2", version: "5.0.0" }
       - { framework: CWE, id: "CWE-770", title: "Allocation of Resources Without Limits or Throttling" }
@@ -970,7 +977,7 @@ techniques:
       - { title: "API Reconnaissance", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/12-API_Testing/01-API_Reconnaissance" }
       - { title: "OWASP API Security Top 10 2023", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0x11-t10/" }
     mappings:
-      - { framework: WSTG, id: "WSTG-APIT-01", version: "4.2" }
+      - { framework: APISEC, id: "API9:2023", version: "2023" }
       - { framework: CWE, id: "CWE-200", title: "Exposure of Sensitive Information to an Unauthorized Actor" }
 
   - id: TECH-API-003
@@ -1001,7 +1008,7 @@ techniques:
       - { title: "Testing for Excessive Data Exposure", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/12-API_Testing/03-Testing_for_Excessive_Data_Exposure" }
       - { title: "API3:2023 Broken Object Property Level Authorization", publisher: "OWASP", type: "article", url: "https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/" }
     mappings:
-      - { framework: WSTG, id: "WSTG-APIT-03", version: "4.2" }
+      - { framework: APISEC, id: "API3:2023", version: "2023" }
       - { framework: ASVS, id: "V8.2.3", version: "5.0.0" }
       - { framework: ASVS, id: "V15.3.1", version: "5.0.0" }
       - { framework: CWE, id: "CWE-200", title: "Exposure of Sensitive Information to an Unauthorized Actor" }
@@ -1236,6 +1243,7 @@ techniques:
       - { title: "OpenID Connect Core 1.0", publisher: "OpenID Foundation", type: "standard", url: "https://openid.net/specs/openid-connect-core-1_0.html" }
     mappings:
       - { framework: WSTG, id: "WSTG-ATHZ-05", version: "4.2" }
+      - { framework: APISEC, id: "API2:2023", version: "2023" }
       - { framework: ASVS, id: "V10.2.1", version: "5.0.0" }
       - { framework: ASVS, id: "V10.4.1", version: "5.0.0" }
       - { framework: ASVS, id: "V10.4.6", version: "5.0.0" }
@@ -1503,6 +1511,7 @@ techniques:
     mappings:
       - { framework: WSTG, id: "WSTG-CONF-01", version: "4.2" }
       - { framework: WSTG, id: "WSTG-CONF-02", version: "4.2" }
+      - { framework: APISEC, id: "API8:2023", version: "2023" }
       - { framework: ASVS, id: "V13.4.2", version: "5.0.0" }
       - { framework: ASVS, id: "V15.2.3", version: "5.0.0" }
       - { framework: CWE, id: "CWE-1188", title: "Initialization of a Resource with an Insecure Default" }
@@ -3068,6 +3077,7 @@ techniques:
       - { title: "GraphQL Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/GraphQL_Cheat_Sheet.html" }
       - { title: "GraphQL Specification", publisher: "GraphQL Foundation", type: "standard", url: "https://spec.graphql.org/October2021/" }
     mappings:
+      - { framework: APISEC, id: "API4:2023", version: "2023" }
       - { framework: ASVS, id: "V4.3.1", version: "5.0.0" }
       - { framework: CWE, id: "CWE-400", title: "Uncontrolled Resource Consumption" }
       - { framework: CWE, id: "CWE-770", title: "Allocation of Resources Without Limits or Throttling" }
