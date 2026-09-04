@@ -72,6 +72,13 @@ PEART):
   Modifications: converted to the PEART framework catalogue format; requirement
   codes and texts structured for import. Not endorsed by OWASP.
 
+- catalogs/owasp-api-security-top-10-2023-en.yaml
+  OWASP API Security Top 10, 2023 edition.
+  (C) The OWASP Foundation. Licensed under CC-BY-SA-4.0.
+  Source: https://owasp.org/API-Security/editions/2023/en/
+  Modifications: converted to the PEART framework catalogue format; risk codes and
+  titles structured for import. Not endorsed by OWASP.
+
 - catalogs/methodologies/owasp-wstg-methodology-1.0-en.yaml
   Step structure derived from the OWASP Web Security Testing Guide, version 4.2.
   (C) The OWASP Foundation. Licensed under CC-BY-SA-4.0.

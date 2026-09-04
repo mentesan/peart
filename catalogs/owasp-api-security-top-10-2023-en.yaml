@@ -1,0 +1,78 @@
+schema: peart.framework/v1
+family: owasp-api-security-top-10
+version: "2023"
+locale: en
+name: OWASP API Security Top 10
+description: >
+  The OWASP API Security Top 10, 2023 edition: the ten most critical API security risks, adopted as a
+  coverage taxonomy for API engagements. A recognisable checklist, deliberately coarse at ten items;
+  finer procedure lives in the technique catalogue, which cross-references these risks.
+source:
+    url: https://owasp.org/API-Security/editions/2023/en/
+    license: CC-BY-SA-4.0
+    attribution: >
+        OWASP API Security Top 10, 2023 edition. (C) The OWASP Foundation. Licensed under CC-BY-SA-4.0.
+        Source: https://owasp.org/API-Security/editions/2023/en/
+        Modifications: converted to the PEART framework catalogue format; risk codes and titles structured
+        for import. Not endorsed by OWASP.
+    retrieved: "2026-09-04"
+suggested_asset_kinds: [api]
+categories:
+    - code: APISEC
+      name: OWASP API Security Top 10 (2023)
+      tests:
+        - code: "API1:2023"
+          title: Broken Object Level Authorization
+          description: |-
+            Object-level authorization is missing or improperly enforced, letting a caller reach objects
+            belonging to other users or tenants by manipulating identifiers.
+        - code: "API2:2023"
+          title: Broken Authentication
+          description: |-
+            Authentication mechanisms are implemented incorrectly, letting an attacker compromise
+            authentication tokens or exploit implementation flaws to assume other users' identities.
+        - code: "API3:2023"
+          title: Broken Object Property Level Authorization
+          description: |-
+            Individual object properties are read or written without checking whether the caller is
+            authorized for that specific property, exposing or letting an attacker modify data beyond
+            their own scope.
+        - code: "API4:2023"
+          title: Unrestricted Resource Consumption
+          description: |-
+            API requests consume resources such as network bandwidth, CPU, memory, or storage without
+            limits, letting an attacker exhaust capacity or drive up cost through excessive or automated
+            calls.
+        - code: "API5:2023"
+          title: Broken Function Level Authorization
+          description: |-
+            Access control policy for administrative or privileged functions is unclear or inconsistently
+            enforced, letting a regular user reach functions meant for a higher-privileged role.
+        - code: "API6:2023"
+          title: Unrestricted Access to Sensitive Business Flows
+          description: |-
+            A business flow with a sensitive real-world impact (purchasing, booking, posting) exposes no
+            control against excessive or automated use, letting an attacker harm the business through
+            scale or speed a human user would never reach.
+        - code: "API7:2023"
+          title: Server Side Request Forgery
+          description: |-
+            The API fetches a remote resource from a caller-supplied URL without validating the
+            destination, letting an attacker make the server reach internal services or unintended
+            destinations on its behalf.
+        - code: "API8:2023"
+          title: Security Misconfiguration
+          description: |-
+            The API stack (headers, permissions, unnecessary features, patching) is left with insecure
+            defaults or incomplete configuration, widening the attack surface without adding function.
+        - code: "API9:2023"
+          title: Improper Inventory Management
+          description: |-
+            The organization lacks an accurate, current inventory of API hosts, versions, and exposed
+            data flows, leaving deprecated or undocumented endpoints running and unmonitored.
+        - code: "API10:2023"
+          title: Unsafe Consumption of APIs
+          description: |-
+            Data or responses from third-party and integrated APIs are trusted without the same scrutiny
+            applied to direct user input, letting a compromised or malicious upstream API reach the
+            application.

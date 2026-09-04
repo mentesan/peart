@@ -11,7 +11,7 @@ import (
 	"github.com/mentesan/peart/internal/auth"
 )
 
-// TestImportBundledCatalogueOverBrowser is task 12.2's own end-to-end proof: catalogs/ ships three
+// TestImportBundledCatalogueOverBrowser is task 12.2's own end-to-end proof: catalogs/ ships several
 // real, already-tested catalogue files, embedded into the binary (catalogs.FS), but nothing in the
 // interface ever reached GET/POST /frameworks/bundled before this task -- the file upload form
 // (task 11.3) is a different, still-working path that needs a file on the caller's own machine
