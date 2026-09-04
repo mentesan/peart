@@ -1132,13 +1132,21 @@ var ErrFindingPublished = errors.New("store: finding has been published and cann
 // file after the transaction commits: a file removed before a commit that then rolled back would be
 // unrecoverable, while a file removed after a successful commit that fails to delete is merely an
 // orphan on disk, the same asymmetry DeleteEvidence's own doc comment already accepts.
+//
+// Coverage is stored, not derived, so every path that removes the last finding↔cell link is
+// responsible for re-evaluating that cell -- UnlinkTechnique already does this
+// (revertCoverageIfLastFinding), and this is the delete path's own equivalent. finding_technique's
+// own finding_id is ON DELETE CASCADE, so the cells this finding touched have to be read before the
+// delete, while the links naming them still exist; the revert itself runs after, in the same
+// transaction, so it counts the remaining findings on each cell without the one just deleted.
 func (s *Store) DeleteFinding(ctx context.Context, engagementID, findingID, evidenceRoot string) error {
 	var files []string
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var assetID string
 		var publishedRevisionID sql.NullString
 		if err := tx.QueryRowContext(ctx,
-			`SELECT published_revision_id FROM finding WHERE id = ? AND engagement_id = ?`, findingID, engagementID,
-		).Scan(&publishedRevisionID); err != nil {
+			`SELECT asset_id, published_revision_id FROM finding WHERE id = ? AND engagement_id = ?`, findingID, engagementID,
+		).Scan(&assetID, &publishedRevisionID); err != nil {
 			return wrapNotFound(err)
 		}
 		if publishedRevisionID.Valid {
@@ -1160,11 +1168,40 @@ func (s *Store) DeleteFinding(ctx context.Context, engagementID, findingID, evid
 			return fmt.Errorf("list evidence of finding %s: %w", findingID, err)
 		}
 
+		type coverageCell struct{ methodologyStepID, techniqueID string }
+		var cells []coverageCell
+		linkRows, err := tx.QueryContext(ctx,
+			`SELECT technique_id, methodology_step_id FROM finding_technique WHERE finding_id = ?`, findingID)
+		if err != nil {
+			return fmt.Errorf("list linked cells of finding %s: %w", findingID, err)
+		}
+		for linkRows.Next() {
+			var c coverageCell
+			if err := linkRows.Scan(&c.techniqueID, &c.methodologyStepID); err != nil {
+				return errors.Join(fmt.Errorf("scan linked cell of finding %s: %w", findingID, err), linkRows.Close())
+			}
+			cells = append(cells, c)
+		}
+		if err := errors.Join(linkRows.Err(), linkRows.Close()); err != nil {
+			return fmt.Errorf("list linked cells of finding %s: %w", findingID, err)
+		}
+
 		result, err := tx.ExecContext(ctx, `DELETE FROM finding WHERE id = ? AND engagement_id = ?`, findingID, engagementID)
 		if err != nil {
 			return fmt.Errorf("delete finding: %w", err)
 		}
-		return requireRowsAffected(result)
+		if err := requireRowsAffected(result); err != nil {
+			return err
+		}
+
+		for _, c := range cells {
+			if err := revertCoverageIfLastFinding(
+				ctx, tx, s, engagementID, assetID, c.methodologyStepID, c.techniqueID,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("store: delete finding %s in engagement %s: %w", findingID, engagementID, err)

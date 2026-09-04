@@ -267,6 +267,184 @@ func TestDeleteFindingNotFound(t *testing.T) {
 	}
 }
 
+// TestDeleteFindingRevertsCoverageOnLastFinding is task DELETE-FINDING-COVERAGE-REVERT's own
+// required proof, in the same shape TestLinkAndUnlinkDriveCoverage (finding_technique_test.go)
+// already uses for UnlinkTechnique: deleting the one finding on a cell reverts it to
+// tested_no_finding, but deleting one of two still leaves the cell at tested_with_finding, because
+// the other finding is still there. finding_technique.finding_id's own ON DELETE CASCADE is what
+// makes the ordering in DeleteFinding matter -- this only passes if the cells were captured before
+// the delete, not derived from what is left after.
+func TestDeleteFindingRevertsCoverageOnLastFinding(t *testing.T) {
+	ctx := context.Background()
+	f := setupFindingFromTechniqueFixture(t)
+
+	statusOfCell := func(t *testing.T) domain.CoverageStatus {
+		t.Helper()
+		rows, err := f.s.GetExecutionCoverage(ctx, f.engagementID, f.assetID)
+		if err != nil {
+			t.Fatalf("GetExecutionCoverage: %v", err)
+		}
+		for _, c := range rows {
+			if c.MethodologyStepID == f.stepID && c.TechniqueID == f.techniqueID {
+				return c.Status
+			}
+		}
+		return ""
+	}
+
+	first := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID,
+		FindingInput{Title: "First on the cell", Severity: domain.SeverityMedium})
+	second := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID,
+		FindingInput{Title: "Second on the cell", Severity: domain.SeverityLow})
+	if _, err := f.s.LinkTechnique(ctx, first.ID, f.techniqueID, f.stepID); err != nil {
+		t.Fatalf("LinkTechnique (first): %v", err)
+	}
+	if _, err := f.s.LinkTechnique(ctx, second.ID, f.techniqueID, f.stepID); err != nil {
+		t.Fatalf("LinkTechnique (second): %v", err)
+	}
+	if got := statusOfCell(t); got != domain.CoverageTestedWithFinding {
+		t.Fatalf("status after linking both = %q, want tested_with_finding", got)
+	}
+
+	if err := f.s.DeleteFinding(ctx, f.engagementID, first.ID, t.TempDir()); err != nil {
+		t.Fatalf("DeleteFinding (first): %v", err)
+	}
+	if got := statusOfCell(t); got != domain.CoverageTestedWithFinding {
+		t.Errorf("status with one finding still linked = %q, want it left at tested_with_finding", got)
+	}
+
+	if err := f.s.DeleteFinding(ctx, f.engagementID, second.ID, t.TempDir()); err != nil {
+		t.Fatalf("DeleteFinding (second): %v", err)
+	}
+	if got := statusOfCell(t); got != domain.CoverageTestedNoFinding {
+		t.Errorf("status after the last finding was deleted = %q, want tested_no_finding", got)
+	}
+}
+
+// TestDeleteFindingDoesNotOverwriteADeliberateCoverageStatus mirrors
+// TestUnlinkDoesNotOverwriteADeliberateCoverageStatus for the delete path: a cell someone marked
+// not_tested, with the reason that status requires, is a judgement about testing that deleting the
+// finding that once populated it must not erase. revertCoverageIfLastFinding's own guard (only
+// reverting from tested_with_finding) is what this proves for DeleteFinding specifically.
+func TestDeleteFindingDoesNotOverwriteADeliberateCoverageStatus(t *testing.T) {
+	ctx := context.Background()
+	f := setupFindingFromTechniqueFixture(t)
+
+	created := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID,
+		FindingInput{Title: "Linked then deleted", Severity: domain.SeverityLow})
+	if _, err := f.s.LinkTechnique(ctx, created.ID, f.techniqueID, f.stepID); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+
+	if _, err := f.s.SetExecutionCoverage(ctx, f.engagementID, f.assetID, f.stepID, f.techniqueID,
+		ExecutionCoverageInput{Status: domain.CoverageNotTested, Reason: "Out of the agreed window."}, nil,
+	); err != nil {
+		t.Fatalf("SetExecutionCoverage: %v", err)
+	}
+
+	if err := f.s.DeleteFinding(ctx, f.engagementID, created.ID, t.TempDir()); err != nil {
+		t.Fatalf("DeleteFinding: %v", err)
+	}
+
+	rows, err := f.s.GetExecutionCoverage(ctx, f.engagementID, f.assetID)
+	if err != nil {
+		t.Fatalf("GetExecutionCoverage: %v", err)
+	}
+	for _, c := range rows {
+		if c.MethodologyStepID == f.stepID && c.TechniqueID == f.techniqueID {
+			if c.Status != domain.CoverageNotTested {
+				t.Errorf("status = %q, want the deliberate not_tested left alone", c.Status)
+			}
+			if c.Reason != "Out of the agreed window." {
+				t.Errorf("reason = %q, want the recorded one kept", c.Reason)
+			}
+		}
+	}
+}
+
+// TestDeleteFindingRevertsEveryLinkedCell proves a finding linked to several cells reverts every
+// one it was the last finding on, not just the first captured -- the loop over the captured cells in
+// DeleteFinding, not a single revertCoverageIfLastFinding call.
+func TestDeleteFindingRevertsEveryLinkedCell(t *testing.T) {
+	ctx := context.Background()
+	f := setupFindingFromTechniqueFixture(t)
+	secondStepID, secondTechniqueID := f.secondTechnique(t)
+
+	statusOf := func(t *testing.T, stepID, techniqueID string) domain.CoverageStatus {
+		t.Helper()
+		rows, err := f.s.GetExecutionCoverage(ctx, f.engagementID, f.assetID)
+		if err != nil {
+			t.Fatalf("GetExecutionCoverage: %v", err)
+		}
+		for _, c := range rows {
+			if c.MethodologyStepID == stepID && c.TechniqueID == techniqueID {
+				return c.Status
+			}
+		}
+		return ""
+	}
+
+	created := mustCreateFindingWith(t, f.s, f.engagementID, f.assetID,
+		FindingInput{Title: "Linked to two cells", Severity: domain.SeverityHigh})
+	if _, err := f.s.LinkTechnique(ctx, created.ID, f.techniqueID, f.stepID); err != nil {
+		t.Fatalf("LinkTechnique (first): %v", err)
+	}
+	if _, err := f.s.LinkTechnique(ctx, created.ID, secondTechniqueID, secondStepID); err != nil {
+		t.Fatalf("LinkTechnique (second): %v", err)
+	}
+	if got := statusOf(t, f.stepID, f.techniqueID); got != domain.CoverageTestedWithFinding {
+		t.Fatalf("status of first cell after linking = %q, want tested_with_finding", got)
+	}
+	if got := statusOf(t, secondStepID, secondTechniqueID); got != domain.CoverageTestedWithFinding {
+		t.Fatalf("status of second cell after linking = %q, want tested_with_finding", got)
+	}
+
+	if err := f.s.DeleteFinding(ctx, f.engagementID, created.ID, t.TempDir()); err != nil {
+		t.Fatalf("DeleteFinding: %v", err)
+	}
+
+	if got := statusOf(t, f.stepID, f.techniqueID); got != domain.CoverageTestedNoFinding {
+		t.Errorf("status of first cell after delete = %q, want tested_no_finding", got)
+	}
+	if got := statusOf(t, secondStepID, secondTechniqueID); got != domain.CoverageTestedNoFinding {
+		t.Errorf("status of second cell after delete = %q, want tested_no_finding", got)
+	}
+}
+
+// TestDeleteFindingRefusedPublishedLeavesCoverageAlone proves the refusal (ErrFindingPublished) is
+// checked before anything about coverage runs: a published finding that is the only one on a cell
+// must leave that cell at tested_with_finding when the delete is refused, not revert it out from
+// under a report that still references it.
+func TestDeleteFindingRefusedPublishedLeavesCoverageAlone(t *testing.T) {
+	ctx := context.Background()
+	f := setupFindingFromTechniqueFixture(t)
+
+	created := mustCreateCompleteFinding(t, f.s, f.engagementID, f.assetID)
+	if _, err := f.s.LinkTechnique(ctx, created.ID, f.techniqueID, f.stepID); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+	if _, err := f.s.Publish(ctx, f.engagementID, created.ID, "", nil); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	err := f.s.DeleteFinding(ctx, f.engagementID, created.ID, t.TempDir())
+	if !errors.Is(err, ErrFindingPublished) {
+		t.Fatalf("DeleteFinding error = %v, want ErrFindingPublished", err)
+	}
+
+	rows, err := f.s.GetExecutionCoverage(ctx, f.engagementID, f.assetID)
+	if err != nil {
+		t.Fatalf("GetExecutionCoverage: %v", err)
+	}
+	for _, c := range rows {
+		if c.MethodologyStepID == f.stepID && c.TechniqueID == f.techniqueID {
+			if c.Status != domain.CoverageTestedWithFinding {
+				t.Errorf("status after a refused delete = %q, want tested_with_finding left alone", c.Status)
+			}
+		}
+	}
+}
+
 func TestCreateFindingSecondGetsNextSeq(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
