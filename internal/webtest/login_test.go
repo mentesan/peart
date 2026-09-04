@@ -43,8 +43,9 @@ const loginTestPassword = "correct horse battery staple"
 // one -- missing until this fix, a gap that turned a real bug report about the Edit button into a
 // silent hang against this harness specifically, not the real server, which already registers both),
 // UserRoutes and UserAvatarRoutes (task 10.2's own user management needs GET/POST /users, task
-// 11.6 adds the avatar sub-routes), FrameworkRoutes (task 11.3's own methodology screens) and
-// LibraryRoutes (task 11.4's own library screen), seeded with one already-active administrator and
+// 11.6 adds the avatar sub-routes), FrameworkRoutes (task 11.3's own methodology screens),
+// LibraryRoutes (task 11.4's own library screen) and ComplianceRoutes (task SELECTION-3's own
+// engagement compliance-framework opt-in section), seeded with one already-active administrator and
 // one engagement -- the state task 9.20's own bootstrap flow leaves an installation in once it has
 // actually been used, which is exactly what task 9.21 (login for an account that already exists)
 // needs to test against. Also carries one real recovery code (task RECOVERY-LOGIN), generated and
@@ -150,6 +151,9 @@ func newLoginTestServer(t *testing.T) (baseURL string, account loginTestAccount)
 	httpapi.RegisterEngagementImageRoutes(apiRouter, st, t.TempDir(), evidence.DefaultLimits)
 	httpapi.RegisterFrameworkRoutes(apiRouter, st, catalogs.FS)
 	httpapi.RegisterLibraryRoutes(apiRouter, st)
+	// Task SELECTION-3: the engagement's own compliance-framework opt-in section needs
+	// GET/PUT .../compliance-frameworks, absent until now since nothing exercised it here before.
+	httpapi.RegisterComplianceRoutes(apiRouter, st)
 	// Task PAINEL: "/" now mounts <peart-portfolio-dashboard>, whose own connectedCallback calls
 	// GET /portfolio/dashboard -- without this, every test that navigates here after login would
 	// see the dashboard's own error state forever, never its KPI grid.

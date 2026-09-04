@@ -157,6 +157,13 @@
   "compliance.sectionTitle": "Controles de compliance (NIST 800-53)",
   "compliance.undoButton": "Desfazer curadoria",
 
+  "complianceFrameworks.alwaysOnNote": "Sempre ligado",
+  "complianceFrameworks.freezeNote": "Um relatório já liberado mantém o conjunto de frameworks com que foi liberado; mudar aqui vale para rascunhos e liberações futuras, não altera um relatório já entregue.",
+  "complianceFrameworks.gdpr": "GDPR",
+  "complianceFrameworks.heading": "Frameworks de compliance",
+  "complianceFrameworks.lgpd": "LGPD",
+  "complianceFrameworks.nist": "NIST 800-53",
+
   "coverageMatrix.applying": "Aplicando...",
   "coverageMatrix.bulkApplyError": "Não foi possível aplicar a ação em massa.",
   "coverageMatrix.bulkPlaceholder": "Aplicar status a toda a categoria...",

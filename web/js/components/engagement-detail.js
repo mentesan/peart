@@ -59,6 +59,16 @@ function narrativeField(key) {
   return field;
 }
 
+// The three compliance-framework identifiers task SELECTION-1's own store.GetEnabledComplianceFrameworks
+// and api.getEngagementComplianceFrameworks/setEngagementComplianceFrameworks deal in verbatim
+// (internal/compliance's own FrameworkNIST80053/FrameworkLGPD/FrameworkGDPR Go constants) -- a fixed
+// three, not a catalogue to list and paginate the way _allFrameworks (taxonomy adoption) is, so they
+// are hardcoded here rather than fetched, the same "no shared frontend constants module yet" precedent
+// finding-editor.js's own inline "NIST-800-53" literal already set.
+const COMPLIANCE_FRAMEWORK_NIST = "NIST-800-53";
+const COMPLIANCE_FRAMEWORK_LGPD = "LGPD";
+const COMPLIANCE_FRAMEWORK_GDPR = "GDPR";
+
 /**
  * PeartEngagementDetail is task 12.1's own "o engagement precisa ser editável": GET/PATCH
  * /engagements/{id} and GET/POST/PATCH/DELETE /engagements/{id}/assets/{assetId} have existed,
@@ -149,6 +159,15 @@ export class PeartEngagementDetail extends BaseElement {
     _expandedFrameworkIds: { state: true },
     _frameworksSaving: { state: true },
     _frameworksError: { state: true },
+    // Task SELECTION-3: the engagement's own compliance-framework opt-in (NIST always on, LGPD/GDPR
+    // toggleable) -- a distinct concept from the taxonomy adoption above (WSTG/ASVS coverage vs.
+    // which crosswalks the report presents), so its own state mirrors the taxonomy block's shape
+    // rather than sharing it.
+    _complianceEnabled: { state: true },
+    _complianceOptIn: { state: true },
+    _complianceExpanded: { state: true },
+    _complianceSaving: { state: true },
+    _complianceError: { state: true },
   };
 
   constructor() {
@@ -198,6 +217,15 @@ export class PeartEngagementDetail extends BaseElement {
     this._expandedFrameworkIds = new Set();
     this._frameworksSaving = false;
     this._frameworksError = "";
+    // NIST is always present even before the first load resolves -- the implicit-always-on baseline
+    // (SELECTION-1's own model), never a state a failed or pending load should leave unrepresented.
+    /** @type {string[]} */
+    this._complianceEnabled = [COMPLIANCE_FRAMEWORK_NIST];
+    /** @type {Set<string>} */
+    this._complianceOptIn = new Set();
+    this._complianceExpanded = false;
+    this._complianceSaving = false;
+    this._complianceError = "";
     const params = new URLSearchParams(window.location.search);
     this._engagementId = params.get("id") ?? "";
     // Task CLONE-B2b's own two URL params, set only by _cloneEngagement's own navigation below, never
@@ -224,6 +252,7 @@ export class PeartEngagementDetail extends BaseElement {
     this._loadInstallationDefaults();
     this._loadSession();
     this._loadEngagementFrameworks();
+    this._loadComplianceFrameworks();
   }
 
   // Which frameworks this engagement has already adopted -- loaded unconditionally, unlike
@@ -236,6 +265,22 @@ export class PeartEngagementDetail extends BaseElement {
       this._expandedFrameworkIds = new Set(adopted.map((f) => f.id));
     } catch {
       // Left empty: the same "nothing to show" state as an engagement with no framework adopted.
+    }
+  }
+
+  // Task SELECTION-3: the engagement's own compliance-framework opt-in, loaded unconditionally like
+  // _loadEngagementFrameworks above -- both the read-only summary (every role) and the edit
+  // checklist (admin) need it before render. GET .../compliance-frameworks is Authenticated(), not
+  // AdminOnly(); the UI gates the edit checklist to admin anyway (this section's own doc comment on
+  // _renderComplianceFrameworks explains why), deliberately narrower than the API allows.
+  async _loadComplianceFrameworks() {
+    try {
+      const result = await api.getEngagementComplianceFrameworks(this._engagementId);
+      this._complianceEnabled = result.frameworks;
+      this._complianceOptIn = new Set(result.frameworks.filter((f) => f !== COMPLIANCE_FRAMEWORK_NIST));
+    } catch {
+      // Left at the constructor's own always-on-NIST default: the same "nothing beyond the baseline
+      // to show" tolerance _loadEngagementFrameworks follows on its own failure.
     }
   }
 
@@ -264,6 +309,35 @@ export class PeartEngagementDetail extends BaseElement {
       this._frameworksError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
       this._frameworksSaving = false;
+    }
+  }
+
+  /** @param {string} framework @param {boolean} checked */
+  _toggleComplianceChecked(framework, checked) {
+    const next = new Set(this._complianceOptIn);
+    if (checked) next.add(framework);
+    else next.delete(framework);
+    this._complianceOptIn = next;
+  }
+
+  // NIST never enters the request: setEngagementComplianceFrameworks accepts only the opt-in set
+  // (LGPD/GDPR), and _complianceOptIn itself never holds NIST (_toggleComplianceChecked is only ever
+  // wired to the LGPD/GDPR checkboxes, never the disabled NIST one). The response is the resulting
+  // full enabled set, NIST included, so _complianceEnabled is set from it directly rather than
+  // re-derived locally -- unlike _saveFrameworks' own taxonomy save, which has no such response to
+  // read back and instead trusts its own already-mutated local state.
+  async _saveComplianceFrameworks() {
+    this._complianceSaving = true;
+    this._complianceError = "";
+    try {
+      const result = await api.setEngagementComplianceFrameworks(this._engagementId, Array.from(this._complianceOptIn));
+      this._complianceEnabled = result.frameworks;
+      this._complianceExpanded = false;
+      this.notify(this.t("common.savedToast"));
+    } catch (err) {
+      this._complianceError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+    } finally {
+      this._complianceSaving = false;
     }
   }
 
@@ -634,6 +708,8 @@ export class PeartEngagementDetail extends BaseElement {
     return html`
       <h3>${this.t("panel.frameworksLabel")}</h3>
       ${this._renderFrameworks()}
+      <h3>${this.t("complianceFrameworks.heading")}</h3>
+      ${this._renderComplianceFrameworks()}
       <h3>${this.t("engagementEdit.reportImagesHeading")}</h3>
       ${this._renderReportImages()}
       ${this._isAdmin
@@ -694,6 +770,89 @@ export class PeartEngagementDetail extends BaseElement {
                     class="peart-button peart-button--primary" type="button"
                     ?disabled=${this._frameworksSaving}
                     @click=${this._saveFrameworks}
+                  >
+                    ${this.t("common.save")}
+                  </button>
+                `
+              : ""}
+          `
+        : ""}
+    `;
+  }
+
+  // Which compliance frameworks the report presents for this engagement -- NIST-800-53 always
+  // (SELECTION-1's own implicit-always-on baseline, never a toggle), LGPD/GDPR opt-in. A distinct
+  // concept from _renderFrameworks above (taxonomy/checklist coverage, not compliance crosswalks),
+  // so its own adjacent section rather than folded into that one, same toggle-checklist-save shape.
+  // Gated to admin for the edit checklist even though GET .../compliance-frameworks itself is
+  // Authenticated(): which crosswalks a report cites is engagement-scope policy, the same "lead/
+  // admin decision, not any operator's" reasoning _renderFrameworks' own PUT gate already applies to
+  // taxonomy adoption -- deliberately narrower than the API allows, easy to loosen later.
+  //
+  // A report already released keeps whatever it froze (task SELECTION-2-FREEZE): toggling here only
+  // ever changes what a draft or a future release presents, never rewrites a report already
+  // delivered -- complianceFrameworks.freezeNote says so once, plainly, since a save button that
+  // silently means "not retroactive" is the kind of thing an operator only discovers the hard way.
+  _renderComplianceFrameworks() {
+    return html`
+      <p class="peart-compliance-framework-freeze-note">${this.t("complianceFrameworks.freezeNote")}</p>
+      <ul class="peart-compliance-framework-checklist">
+        <li>${this.t("complianceFrameworks.nist")}</li>
+        ${this._complianceEnabled.includes(COMPLIANCE_FRAMEWORK_LGPD)
+          ? html`<li>${this.t("complianceFrameworks.lgpd")}</li>`
+          : ""}
+        ${this._complianceEnabled.includes(COMPLIANCE_FRAMEWORK_GDPR)
+          ? html`<li>${this.t("complianceFrameworks.gdpr")}</li>`
+          : ""}
+      </ul>
+      ${this._isAdmin
+        ? html`
+            <button
+              class="peart-button peart-button--secondary" type="button"
+              @click=${() => { this._complianceExpanded = !this._complianceExpanded; }}
+            >
+              ${this.t("panel.frameworksToggle")}
+            </button>
+            ${this._complianceExpanded
+              ? html`
+                  ${this.formError(this._complianceError)}
+                  <ul class="peart-compliance-framework-checklist">
+                    <li>
+                      <label>
+                        <input type="checkbox" checked disabled>
+                        ${this.t("complianceFrameworks.nist")}
+                      </label>
+                      <span class="peart-compliance-framework-note">
+                        ${this.t("complianceFrameworks.alwaysOnNote")}
+                      </span>
+                    </li>
+                    <li>
+                      <label>
+                        <input
+                          type="checkbox" .checked=${this._complianceOptIn.has(COMPLIANCE_FRAMEWORK_LGPD)}
+                          @change=${(/** @type {Event} */ ev) => this._toggleComplianceChecked(
+                            COMPLIANCE_FRAMEWORK_LGPD, /** @type {HTMLInputElement} */ (ev.target).checked,
+                          )}
+                        >
+                        ${this.t("complianceFrameworks.lgpd")}
+                      </label>
+                    </li>
+                    <li>
+                      <label>
+                        <input
+                          type="checkbox" .checked=${this._complianceOptIn.has(COMPLIANCE_FRAMEWORK_GDPR)}
+                          @change=${(/** @type {Event} */ ev) => this._toggleComplianceChecked(
+                            COMPLIANCE_FRAMEWORK_GDPR, /** @type {HTMLInputElement} */ (ev.target).checked,
+                          )}
+                        >
+                        ${this.t("complianceFrameworks.gdpr")}
+                      </label>
+                    </li>
+                  </ul>
+                  <button
+                    class="peart-button peart-button--primary" type="button"
+                    ?disabled=${this._complianceSaving}
+                    @click=${this._saveComplianceFrameworks}
                   >
                     ${this.t("common.save")}
                   </button>

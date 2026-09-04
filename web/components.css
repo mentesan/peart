@@ -1814,14 +1814,38 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   gap: var(--space-2);
 }
 
-/* PeartEngagementPanel's per-row framework checklist (task 11.3). */
-.peart-framework-checklist {
+/* PeartEngagementPanel's per-row framework checklist (task 11.3). PeartEngagementDetail's own
+   compliance-framework checklist (task SELECTION-3) reuses the identical layout under its own,
+   distinct class name -- a shared selector would collide with browser-test code that assumes
+   .peart-framework-checklist names only the taxonomy adoption list. */
+.peart-framework-checklist,
+.peart-compliance-framework-checklist {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   list-style: none;
   margin: 0 0 var(--space-3);
   padding: 0;
+}
+
+/* SELECTION-3's own one-line freeze-semantics caveat, same treatment
+   .peart-evidence-redaction-note already gives a short cautionary note above a control whose
+   consequence is not obvious from the control itself. */
+.peart-compliance-framework-freeze-note {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+/* SELECTION-3's own "always enabled" caption beside the disabled NIST checkbox. */
+.peart-compliance-framework-note {
+  margin-left: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
 }
 
 /* PeartUserList's per-row avatar thumbnail (task 11.6). */

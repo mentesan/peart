@@ -157,6 +157,13 @@
   "compliance.sectionTitle": "Compliance controls (NIST 800-53)",
   "compliance.undoButton": "Undo curation",
 
+  "complianceFrameworks.alwaysOnNote": "Always enabled",
+  "complianceFrameworks.freezeNote": "A report already released keeps the framework set it was released with; changing this here applies to drafts and future releases, not to a report already delivered.",
+  "complianceFrameworks.gdpr": "GDPR",
+  "complianceFrameworks.heading": "Compliance frameworks",
+  "complianceFrameworks.lgpd": "LGPD",
+  "complianceFrameworks.nist": "NIST 800-53",
+
   "coverageMatrix.applying": "Applying...",
   "coverageMatrix.bulkApplyError": "Could not apply the bulk action.",
   "coverageMatrix.bulkPlaceholder": "Apply a status to the whole category...",
