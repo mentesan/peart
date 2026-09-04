@@ -1095,7 +1095,12 @@ func TestImportBundledCatalogueRequiresAdmin(t *testing.T) {
 	}
 }
 
-func TestImportBundledCatalogueTwiceConflicts(t *testing.T) {
+// TestImportBundledCatalogueTwiceReconciles is task FRAMEWORK-REIMPORT-RECONCILE's own required
+// behavior change: reimporting the same bundled identity used to fail outright
+// (ErrFrameworkIdentityConflict, 409) -- exactly what stopped a corrected catalogue file (e.g. a
+// WSTG provenance fix) from ever reaching an installation that had already imported the broken one.
+// It now reconciles in place instead, preserving the framework's own id across both imports.
+func TestImportBundledCatalogueTwiceReconciles(t *testing.T) {
 	st := newTestStore(t)
 	mux := newTestMux(t, st)
 	admin := adminActor()
@@ -1105,9 +1110,29 @@ func TestImportBundledCatalogueTwiceConflicts(t *testing.T) {
 	if first.Code != http.StatusCreated {
 		t.Fatalf("first import status = %d, body = %s", first.Code, first.Body.String())
 	}
+	firstGot := decodeBody[frameworkResponse](t, first)
+
 	second := doRequest(t, mux, http.MethodPost, "/frameworks/bundled", &admin, body)
-	if second.Code != http.StatusConflict {
-		t.Fatalf("second import status = %d, want 409, body = %s", second.Code, second.Body.String())
+	if second.Code != http.StatusCreated {
+		t.Fatalf("second import status = %d, want 201 (reconciled), body = %s", second.Code, second.Body.String())
+	}
+	secondGot := decodeBody[frameworkResponse](t, second)
+	if secondGot.ID != firstGot.ID {
+		t.Errorf("framework id changed across reimport: %s -> %s", firstGot.ID, secondGot.ID)
+	}
+
+	// Reimporting must not have created a second row: GET /frameworks still lists exactly one
+	// framework of this identity.
+	listRec := doRequest(t, mux, http.MethodGet, "/frameworks", &admin, nil)
+	page := decodeBody[Page[frameworkResponse]](t, listRec)
+	count := 0
+	for _, fw := range page.Items {
+		if fw.ID == firstGot.ID {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("GET /frameworks shows the reimported catalogue %d times, want 1", count)
 	}
 }
 

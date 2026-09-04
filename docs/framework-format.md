@@ -121,8 +121,26 @@ reaproveitado por outro.
 
 ## 4. Versionamento e mutabilidade
 
-**Catálogo importado congela na primeira adoção.** Enquanto nenhum engajamento o adotou, ele pode
-ser corrigido ou reimportado à vontade. Depois que um engajamento o adota, ele é imutável.
+**Reimportar o catálogo semente corrige em vez de recusar.** O catálogo que a instalação embarca (o
+"seed", trazido por `cmd/peart seed -catalog` ou por `POST /frameworks/bundled`) reconcilia por
+identidade (`family`+`version`+`locale`) a cada reimport: `framework.id` e o `id` de toda categoria
+e teste de caso sobreviventes nunca mudam; `name`, `description` e proveniência são atualizados a
+partir do arquivo; um teste de caso que o arquivo não carrega mais e que já tem cobertura lançada
+(`coverage.test_case_id` ou `finding.origin_test_case_id`) vira `is_active = 0` em vez de ser
+apagado — a linha e a cobertura sobrevivem, só some da checklist ativa —; um teste de caso removido
+sem nenhuma referência é apagado de fato. Isso vale mesmo depois de um engajamento ter adotado o
+catálogo: a garantia que importa é que nenhum teste de caso já coberto perde seu id nem é apagado,
+não que a linha do catálogo fique congelada byte a byte. É o que torna possível corrigir a
+proveniência do WSTG (por exemplo, um mapeamento que apontava para um código que não existe na
+versão estável do guia) numa bancada que já importou, e já adotou, a versão anterior.
+
+Upload direto de arquivo por administrador (`POST /frameworks/import`) é uma operação diferente e
+continua recusando com conflito de identidade sempre que `family`+`version`+`locale` já existir,
+adotado ou não: um administrador subindo um arquivo cuja identidade colide com algo que já existe
+não está corrigindo o catálogo embarcado, está tentando criar uma identidade já em uso. A
+reconciliação acima só se aplica quando a linha existente já é, ela mesma, uma semente
+(`framework.is_seed`); se a identidade já pertence a um upload de administrador, o reimport do seed
+também recusa, para nunca sobrescrever silenciosamente um catálogo que alguém subiu manualmente.
 
 **Versão nova é um framework novo.** Importar a versão 5.0 do WSTG não altera a 4.2: cria uma linha
 nova, com a mesma `family`. Engajamentos antigos continuam apontando para a versão que adotaram, sem
@@ -157,8 +175,10 @@ Ordem de validação, cada passo antes do seguinte:
 4. **`schema` reconhecido.** Valor desconhecido é recusado com a versão suportada, e não ignorado.
 5. **Unicidade** de `code` de categoria e de teste dentro do catálogo.
 6. **Atribuição obrigatória** quando `source.license` for uma licença que a exige.
-7. **Conflito de identidade**: `family` mais `version` mais `locale` já existente é recusado, a
-   menos que o catálogo existente ainda não tenha sido adotado por nenhum engajamento.
+7. **Conflito de identidade**: `family` mais `version` mais `locale` já existente é recusado no
+   upload direto de administrador, incondicionalmente. No reimport do catálogo semente, a mesma
+   identidade reconcilia em vez de recusar — ver seção 4 —, adotado ou não, desde que a linha
+   existente já seja, ela mesma, uma semente; se não for, também recusa.
 8. **Conteúdo**: `title` e `description` são Markdown restrito, sujeitos às mesmas regras de
    qualquer conteúdo do sistema.
 

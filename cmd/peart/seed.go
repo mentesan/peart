@@ -178,13 +178,17 @@ func runSeed(ctx context.Context, cfg seedConfig, out io.Writer) error {
 	return nil
 }
 
-// seedCatalogue reads catalogPath and creates it as the installation's seed framework, is_seed
-// true. Adopting it into the engagement (the one INSERT into engagement_framework runSeed makes
-// directly over the raw *sql.DB store.Open already handed it) is the caller's own job: adopting a
-// framework into an engagement (PUT /engagements/{id}/frameworks in api/openapi.yaml) has no store
-// method of its own yet -- internal/store/framework.go's own ListEngagementFrameworks doc comment
-// says so directly -- the same gap internal/webtest/coverage_test.go's own seedCoverageFixture
-// already works around identically.
+// seedCatalogue reads catalogPath and creates or reconciles it as the installation's seed
+// framework, is_seed true, via store.UpsertSeedFramework: a fresh database gets the catalogue
+// inserted; re-running `peart seed` against a database that already has it (a corrected catalogue
+// file, or simply running the command twice) reconciles the existing row in place rather than
+// failing with ErrFrameworkIdentityConflict -- docs/framework-format.md section 4's own
+// "reimportado à vontade" reaching this CLI path too. Adopting it into the engagement (the one
+// INSERT into engagement_framework runSeed makes directly over the raw *sql.DB store.Open already
+// handed it) is the caller's own job: adopting a framework into an engagement (PUT
+// /engagements/{id}/frameworks in api/openapi.yaml) has no store method of its own yet -- internal/
+// store/framework.go's own ListEngagementFrameworks doc comment says so directly -- the same gap
+// internal/webtest/coverage_test.go's own seedCoverageFixture already works around identically.
 func seedCatalogue(ctx context.Context, st *store.Store, catalogPath string) (store.Framework, error) {
 	// G304 false positive: catalogPath is cmdSeed's own -catalog CLI flag, process-startup only,
 	// for the offline `peart seed` command.
@@ -196,9 +200,9 @@ func seedCatalogue(ctx context.Context, st *store.Store, catalogPath string) (st
 	if err != nil {
 		return store.Framework{}, fmt.Errorf("parse seed catalogue %s: %w", catalogPath, err)
 	}
-	fw, err := st.CreateFramework(ctx, cat, true)
+	fw, _, err := st.UpsertSeedFramework(ctx, cat)
 	if err != nil {
-		return store.Framework{}, fmt.Errorf("create seed catalogue: %w", err)
+		return store.Framework{}, fmt.Errorf("seed catalogue: %w", err)
 	}
 	return fw, nil
 }

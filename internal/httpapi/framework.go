@@ -330,10 +330,12 @@ type importBundledCatalogueBody struct {
 
 // importBundledCatalogueHandler imports the catalogFS file matching body's own family, version and
 // locale, exactly the way cmd/peart seed's own -catalog flag already imports the seed catalogue for
-// a demo installation -- isSeed true both times, since this is "a catalogue shipped with the
-// installation" (CreateFramework's own doc comment) either way, never a caller-supplied upload.
-// Every other validation (identity conflict, structural limits) is framework.Import's and
-// CreateFramework's own, unchanged from POST /frameworks/import.
+// a demo installation -- both go through store.UpsertSeedFramework, since this is "a catalogue
+// shipped with the installation" either way, never a caller-supplied upload. A first import creates
+// the framework; reimporting an identity already present (a corrected catalogue file reaching an
+// installation that already has the broken one) reconciles it in place instead of failing with 409,
+// docs/framework-format.md section 4's own "reimportado à vontade" now reachable here. Every other
+// validation (structural limits) is framework.Import's own, unchanged from POST /frameworks/import.
 func importBundledCatalogueHandler(st *store.Store, catalogFS fs.FS) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, prob, ok := requireRole(r); !ok {
@@ -370,13 +372,23 @@ func importBundledCatalogueHandler(st *store.Store, catalogFS fs.FS) http.Handle
 				continue
 			}
 
-			fw, err := st.CreateFramework(r.Context(), cat, true)
+			fw, outcome, err := st.UpsertSeedFramework(r.Context(), cat)
 			if err != nil {
 				WriteProblem(w, storeErrorProblem(r.Context(), err))
 				return
 			}
-			// A framework this request itself just created is never adopted yet.
-			writeJSON(w, http.StatusCreated, newFrameworkResponse(fw, false))
+			// A framework this request just created is never adopted yet; one it reconciled may
+			// already be, and that is no longer a reason to refuse (docs/framework-format.md
+			// section 4), so the response has to say so accurately rather than assume false.
+			adopted := false
+			if outcome == store.FrameworkImportReconciled {
+				adopted, err = st.IsFrameworkAdopted(r.Context(), fw.ID)
+				if err != nil {
+					WriteProblem(w, InternalError(r.Context(), err))
+					return
+				}
+			}
+			writeJSON(w, http.StatusCreated, newFrameworkResponse(fw, adopted))
 			return
 		}
 		WriteProblem(w, ValidationFailed("validation failed", []FieldError{

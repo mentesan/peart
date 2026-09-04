@@ -401,74 +401,355 @@ func frameworkSlug(family, version, locale string) string {
 // A family+version+locale identity already in use is refused with ErrFrameworkIdentityConflict --
 // docs/framework-format.md section 5 step 7's own conflict check, enforced here by
 // idx_framework_identity rather than a separate SELECT, so the check and the insert can never race
-// against a concurrent import of the same identity. The gentler half of step 7 -- silently
-// replacing an existing, still-unadopted catalogue of the same identity instead of refusing
-// outright -- is deliberately not implemented: docs/framework-format.md phrases that as
-// "reimportado à vontade," a distinct operation from a first import, and no caller of this method
-// exists yet to need it.
+// against a concurrent import of the same identity. The gentler half of step 7 -- reconciling an
+// existing catalogue of the same identity in place instead of refusing outright -- now exists as
+// UpsertSeedFramework, for the one caller that actually needs it: reimporting the installation's
+// own seed catalogue after a correction. This method keeps refusing outright on purpose: an
+// administrator's own upload (POST /frameworks/import) colliding with an existing identity is a
+// mistake to report, never content to silently merge, and DeriveFramework's own new identity is
+// meant to be genuinely new.
 func (s *Store) CreateFramework(ctx context.Context, cat *framework.Catalogue, isSeed bool) (Framework, error) {
 	return s.createFramework(ctx, cat, isSeed, nil)
 }
 
 func (s *Store) createFramework(ctx context.Context, cat *framework.Catalogue, isSeed bool, derivedFromID *string) (fw Framework, err error) {
 	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		now := formatTime(time.Now().UTC())
-		fw = Framework{
-			ID: s.ids.NewULID(time.Now().UTC()), Slug: frameworkSlug(cat.Family, cat.Version, cat.Locale),
-			Name: cat.Name, Version: cat.Version, Description: cat.Description, IsSeed: isSeed, IsActive: true,
-			Family: cat.Family, Locale: cat.Locale, License: cat.Source.License,
-			Attribution: cat.Source.Attribution, DerivedFromID: derivedFromID,
-		}
-
-		var sourceURL, derivedFrom any
-		if cat.Source.URL != "" {
-			sourceURL = cat.Source.URL
-			fw.SourceURL = &cat.Source.URL
-		}
-		if derivedFromID != nil {
-			derivedFrom = *derivedFromID
-		}
-		_, err := tx.ExecContext(ctx, `
-			INSERT INTO framework (
-				id, slug, name, version, description, source_url, is_seed, is_active,
-				family, locale, license, attribution, derived_from_id, created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
-			fw.ID, fw.Slug, fw.Name, fw.Version, fw.Description, sourceURL, fw.IsSeed,
-			fw.Family, fw.Locale, fw.License, fw.Attribution, derivedFrom, now, now,
-		)
-		if err != nil {
-			if isConstraintViolation(err) {
-				return fmt.Errorf("%w: family=%s version=%s locale=%s", ErrFrameworkIdentityConflict, fw.Family, fw.Version, fw.Locale)
-			}
-			return fmt.Errorf("insert framework: %w", err)
-		}
-
-		for _, category := range cat.Categories {
-			categoryID := s.ids.NewULID(time.Now().UTC())
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO test_case_category (id, framework_id, code, name) VALUES (?, ?, ?, ?)`,
-				categoryID, fw.ID, category.Code, category.Name,
-			); err != nil {
-				return fmt.Errorf("insert category %s: %w", category.Code, err)
-			}
-
-			for _, tc := range category.Tests {
-				if _, err := tx.ExecContext(ctx, `
-					INSERT INTO test_case (id, framework_id, category_id, code, title, description, is_active)
-					VALUES (?, ?, ?, ?, ?, ?, 1)`,
-					s.ids.NewULID(time.Now().UTC()), fw.ID, categoryID, tc.Code, tc.Title, tc.Description,
-				); err != nil {
-					return fmt.Errorf("insert test case %s: %w", tc.Code, err)
-				}
-			}
-			fw.TestCaseCount += len(category.Tests)
-		}
-		return nil
+		var innerErr error
+		fw, innerErr = insertFramework(ctx, tx, s, cat, isSeed, derivedFromID)
+		return innerErr
 	})
 	if err != nil {
 		return Framework{}, err
 	}
 	return fw, nil
+}
+
+// insertFramework is createFramework's own transaction body, pulled out on its own so
+// UpsertSeedFramework can run it inside a transaction it already opened -- to decide, atomically,
+// whether an identity is absent (insert) or present (reconcile), without a second caller ever able
+// to race between the lookup and the write.
+func insertFramework(
+	ctx context.Context, tx *sql.Tx, s *Store, cat *framework.Catalogue, isSeed bool, derivedFromID *string,
+) (Framework, error) {
+	now := formatTime(time.Now().UTC())
+	fw := Framework{
+		ID: s.ids.NewULID(time.Now().UTC()), Slug: frameworkSlug(cat.Family, cat.Version, cat.Locale),
+		Name: cat.Name, Version: cat.Version, Description: cat.Description, IsSeed: isSeed, IsActive: true,
+		Family: cat.Family, Locale: cat.Locale, License: cat.Source.License,
+		Attribution: cat.Source.Attribution, DerivedFromID: derivedFromID,
+	}
+
+	var sourceURL, derivedFrom any
+	if cat.Source.URL != "" {
+		sourceURL = cat.Source.URL
+		fw.SourceURL = &cat.Source.URL
+	}
+	if derivedFromID != nil {
+		derivedFrom = *derivedFromID
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO framework (
+			id, slug, name, version, description, source_url, is_seed, is_active,
+			family, locale, license, attribution, derived_from_id, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+		fw.ID, fw.Slug, fw.Name, fw.Version, fw.Description, sourceURL, fw.IsSeed,
+		fw.Family, fw.Locale, fw.License, fw.Attribution, derivedFrom, now, now,
+	)
+	if err != nil {
+		if isConstraintViolation(err) {
+			return Framework{}, fmt.Errorf("%w: family=%s version=%s locale=%s",
+				ErrFrameworkIdentityConflict, fw.Family, fw.Version, fw.Locale)
+		}
+		return Framework{}, fmt.Errorf("insert framework: %w", err)
+	}
+
+	for _, category := range cat.Categories {
+		categoryID := s.ids.NewULID(time.Now().UTC())
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO test_case_category (id, framework_id, code, name) VALUES (?, ?, ?, ?)`,
+			categoryID, fw.ID, category.Code, category.Name,
+		); err != nil {
+			return Framework{}, fmt.Errorf("insert category %s: %w", category.Code, err)
+		}
+
+		for _, tc := range category.Tests {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT INTO test_case (id, framework_id, category_id, code, title, description, is_active)
+				VALUES (?, ?, ?, ?, ?, ?, 1)`,
+				s.ids.NewULID(time.Now().UTC()), fw.ID, categoryID, tc.Code, tc.Title, tc.Description,
+			); err != nil {
+				return Framework{}, fmt.Errorf("insert test case %s: %w", tc.Code, err)
+			}
+		}
+		fw.TestCaseCount += len(category.Tests)
+	}
+	return fw, nil
+}
+
+// FrameworkImportOutcome names what UpsertSeedFramework actually did with the identity it was
+// asked to write.
+type FrameworkImportOutcome string
+
+const (
+	FrameworkImportCreated    FrameworkImportOutcome = "created"
+	FrameworkImportReconciled FrameworkImportOutcome = "reconciled"
+)
+
+// UpsertSeedFramework creates or reconciles the seed catalogue cat identifies by
+// (family, version, locale) -- the "reimportado à vontade" half of docs/framework-format.md section
+// 4 that CreateFramework's own doc comment says was deliberately left out until a caller needed it.
+// A caller now does: cmd/peart seed's own -catalog flag and POST /frameworks/bundled both import a
+// catalogue this codebase ships, not a caller-supplied upload, and both used to break outright on a
+// second import of an already-corrected file (ErrFrameworkIdentityConflict), which is exactly the
+// case a WSTG provenance fix needs to reach an installation that already imported the broken
+// version.
+//
+// Absent, the identity is inserted exactly as CreateFramework would (FrameworkImportCreated).
+// Present and itself a seed row (framework.is_seed), it is reconciled in place
+// (FrameworkImportReconciled, reconcileFramework): framework.id survives, name/description/license/
+// attribution/source_url are refreshed from cat, every category and test case in cat is upserted by
+// its own stable code preserving its id, a test case the file no longer carries is deactivated
+// (is_active = 0) rather than deleted whenever a coverage row or a finding's own origin still names
+// it, and deleted outright otherwise, and a category left with no test case afterward is deleted too
+// if nothing still references it.
+//
+// Present and not itself a seed row -- an administrator's own upload happens to occupy this exact
+// identity -- reconciliation is refused with ErrFrameworkIdentityConflict rather than silently
+// overwriting content this installation did not ship: reconciling is a promise this codebase can
+// keep about its own bundled content, never about a stranger's file that happens to collide with it.
+//
+// This runs regardless of adoption, on purpose (see docs/framework-format.md section 4): the
+// invariant that matters is that a covered test case never loses its id and is never deleted, not
+// that the catalogue row stays frozen byte for byte once an engagement has adopted it. Refusing
+// every reconciliation over an adopted framework would make it impossible to ever correct the seed
+// catalogue on the one installation that most needs the correction -- one that already imported and
+// already adopted the broken version.
+func (s *Store) UpsertSeedFramework(
+	ctx context.Context, cat *framework.Catalogue,
+) (fw Framework, outcome FrameworkImportOutcome, err error) {
+	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var id string
+		var isSeed bool
+		lookupErr := tx.QueryRowContext(ctx,
+			`SELECT id, is_seed FROM framework WHERE family = ? AND version = ? AND locale = ?`,
+			cat.Family, cat.Version, cat.Locale,
+		).Scan(&id, &isSeed)
+		switch {
+		case errors.Is(lookupErr, sql.ErrNoRows):
+			created, innerErr := insertFramework(ctx, tx, s, cat, true, nil)
+			if innerErr != nil {
+				return innerErr
+			}
+			fw = created
+			outcome = FrameworkImportCreated
+			return nil
+		case lookupErr != nil:
+			return fmt.Errorf("look up framework family=%s version=%s locale=%s: %w",
+				cat.Family, cat.Version, cat.Locale, lookupErr)
+		}
+
+		if !isSeed {
+			return fmt.Errorf("%w: family=%s version=%s locale=%s",
+				ErrFrameworkIdentityConflict, cat.Family, cat.Version, cat.Locale)
+		}
+
+		reconciled, innerErr := reconcileFramework(ctx, tx, s, id, cat)
+		if innerErr != nil {
+			return innerErr
+		}
+		fw = reconciled
+		outcome = FrameworkImportReconciled
+		return nil
+	})
+	if err != nil {
+		return Framework{}, "", fmt.Errorf("store: upsert seed framework family=%s version=%s locale=%s: %w",
+			cat.Family, cat.Version, cat.Locale, err)
+	}
+	return fw, outcome, nil
+}
+
+// reconcileFramework brings the framework identified by id in line with cat, preserving its own id
+// and the id of every category and test case cat still names -- the store/methodology_import.go
+// precedent (reconcileMethodologySteps) applied to the framework plane: upsert by stable code
+// (idx_category_code, idx_test_case_code), never delete-then-reinsert, because a coverage or finding
+// row keys against the id directly, not against a position this file could ever reconstruct.
+func reconcileFramework(
+	ctx context.Context, tx *sql.Tx, s *Store, id string, cat *framework.Catalogue,
+) (Framework, error) {
+	now := formatTime(time.Now().UTC())
+	var sourceURL any
+	if cat.Source.URL != "" {
+		sourceURL = cat.Source.URL
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE framework SET name = ?, description = ?, source_url = ?, license = ?, attribution = ?, updated_at = ?
+		WHERE id = ?`,
+		cat.Name, cat.Description, sourceURL, cat.Source.License, cat.Source.Attribution, now, id,
+	); err != nil {
+		return Framework{}, fmt.Errorf("update framework %s: %w", id, err)
+	}
+
+	keptCategories := make(map[string]bool, len(cat.Categories))
+	keptTestCases := make(map[string]bool)
+
+	for _, category := range cat.Categories {
+		categoryID, err := upsertCategory(ctx, tx, s, id, category)
+		if err != nil {
+			return Framework{}, err
+		}
+		keptCategories[categoryID] = true
+
+		for _, tc := range category.Tests {
+			tcID, err := upsertFrameworkTestCase(ctx, tx, s, id, categoryID, tc)
+			if err != nil {
+				return Framework{}, err
+			}
+			keptTestCases[tcID] = true
+		}
+	}
+
+	if err := reconcileSurplusTestCases(ctx, tx, id, keptTestCases); err != nil {
+		return Framework{}, err
+	}
+	if err := reconcileSurplusCategories(ctx, tx, id, keptCategories); err != nil {
+		return Framework{}, err
+	}
+
+	return getFramework(ctx, tx, id)
+}
+
+// upsertCategory writes category under frameworkID by its own stable code (idx_category_code),
+// preserving the id an existing row of that code already has -- the same "conflict clause never
+// touches id" shape upsertMethodologyStep already uses for the same reason.
+func upsertCategory(
+	ctx context.Context, tx *sql.Tx, s *Store, frameworkID string, category framework.Category,
+) (string, error) {
+	var categoryID string
+	err := tx.QueryRowContext(ctx, `
+		INSERT INTO test_case_category (id, framework_id, code, name) VALUES (?, ?, ?, ?)
+		ON CONFLICT (framework_id, code) DO UPDATE SET name = excluded.name
+		RETURNING id`,
+		s.ids.NewULID(time.Now().UTC()), frameworkID, category.Code, category.Name,
+	).Scan(&categoryID)
+	if err != nil {
+		return "", fmt.Errorf("upsert category %s of framework %s: %w", category.Code, frameworkID, err)
+	}
+	return categoryID, nil
+}
+
+// upsertFrameworkTestCase writes tc under frameworkID and categoryID by its own stable code
+// (idx_test_case_code), preserving the id an existing row of that code already has, and forcing
+// is_active = 1: a test case the file lists again after having been deactivated by a previous
+// reconcile (removed, then reinstated in a later correction) is live again, no separate reactivation
+// step required.
+func upsertFrameworkTestCase(
+	ctx context.Context, tx *sql.Tx, s *Store, frameworkID, categoryID string, tc framework.TestCase,
+) (string, error) {
+	var tcID string
+	err := tx.QueryRowContext(ctx, `
+		INSERT INTO test_case (id, framework_id, category_id, code, title, description, is_active)
+		VALUES (?, ?, ?, ?, ?, ?, 1)
+		ON CONFLICT (framework_id, code) DO UPDATE SET
+			category_id = excluded.category_id, title = excluded.title, description = excluded.description,
+			is_active = 1
+		RETURNING id`,
+		s.ids.NewULID(time.Now().UTC()), frameworkID, categoryID, tc.Code, tc.Title, tc.Description,
+	).Scan(&tcID)
+	if err != nil {
+		return "", fmt.Errorf("upsert test case %s of framework %s: %w", tc.Code, frameworkID, err)
+	}
+	return tcID, nil
+}
+
+// reconcileSurplusTestCases brings frameworkID's own test_case rows in line with kept, the set of
+// ids the reconcile above just wrote or refreshed: a row not in kept is one cat no longer carries.
+// Referenced by a coverage row (coverage.test_case_id) or a finding's own origin
+// (finding.origin_test_case_id), it is deactivated (is_active = 0) rather than deleted -- the row,
+// its id and the coverage or finding that names it all survive, only the checklist stops offering
+// it as active -- and deleted outright otherwise, since nothing depends on it. This is
+// docs/framework-format.md section 4's own coverage-safety guarantee, made concrete: a covered test
+// case never loses its id and is never removed, whether or not its framework has been adopted.
+func reconcileSurplusTestCases(ctx context.Context, tx *sql.Tx, frameworkID string, kept map[string]bool) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM test_case WHERE framework_id = ?`, frameworkID)
+	if err != nil {
+		return fmt.Errorf("list test cases of framework %s: %w", frameworkID, err)
+	}
+	var surplus []string
+	for rows.Next() {
+		var tcID string
+		if err := rows.Scan(&tcID); err != nil {
+			return errors.Join(fmt.Errorf("scan test case of framework %s: %w", frameworkID, err), rows.Close())
+		}
+		if !kept[tcID] {
+			surplus = append(surplus, tcID)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("list test cases of framework %s: %w", frameworkID, err)
+	}
+
+	for _, tcID := range surplus {
+		var referenced bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS(SELECT 1 FROM coverage WHERE test_case_id = ?)
+				OR EXISTS(SELECT 1 FROM finding WHERE origin_test_case_id = ?)`,
+			tcID, tcID,
+		).Scan(&referenced); err != nil {
+			return fmt.Errorf("check references to test case %s: %w", tcID, err)
+		}
+		if referenced {
+			if _, err := tx.ExecContext(ctx, `UPDATE test_case SET is_active = 0 WHERE id = ?`, tcID); err != nil {
+				return fmt.Errorf("deactivate test case %s: %w", tcID, err)
+			}
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM test_case WHERE id = ?`, tcID); err != nil {
+			return fmt.Errorf("delete test case %s: %w", tcID, err)
+		}
+	}
+	return nil
+}
+
+// reconcileSurplusCategories removes frameworkID's own test_case_category rows cat no longer names
+// (kept is the set reconcileFramework just wrote or refreshed) and that no test case, active or
+// deactivated, references any more. A surplus category still holding a test case
+// reconcileSurplusTestCases just deactivated is left in place on purpose: deleting it would cascade
+// onto that test case (test_case.category_id is ON DELETE CASCADE), destroying the very row the
+// coverage-safety guarantee above just preserved.
+func reconcileSurplusCategories(ctx context.Context, tx *sql.Tx, frameworkID string, kept map[string]bool) error {
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM test_case_category WHERE framework_id = ?`, frameworkID)
+	if err != nil {
+		return fmt.Errorf("list categories of framework %s: %w", frameworkID, err)
+	}
+	var surplus []string
+	for rows.Next() {
+		var catID string
+		if err := rows.Scan(&catID); err != nil {
+			return errors.Join(fmt.Errorf("scan category of framework %s: %w", frameworkID, err), rows.Close())
+		}
+		if !kept[catID] {
+			surplus = append(surplus, catID)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("list categories of framework %s: %w", frameworkID, err)
+	}
+
+	for _, catID := range surplus {
+		var hasTestCases bool
+		if err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS(SELECT 1 FROM test_case WHERE category_id = ?)`, catID,
+		).Scan(&hasTestCases); err != nil {
+			return fmt.Errorf("check test cases of category %s: %w", catID, err)
+		}
+		if hasTestCases {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM test_case_category WHERE id = ?`, catID); err != nil {
+			return fmt.Errorf("delete category %s: %w", catID, err)
+		}
+	}
+	return nil
 }
 
 // FrameworkUpdateInput is UpdateFramework's patch: the two fields docs/framework-format.md section
