@@ -151,13 +151,24 @@ type FindingDetail struct {
 	DispositionReason    string
 	Images               []FindingImage
 
-	// NISTControlsText is the pre-composed sentence(s) naming this finding's own derived NIST 800-53
-	// controls (buildNISTControlsText), empty when nothing was derived -- a writer gates the whole
-	// line on this being non-empty, the same "zero value renders nothing" rule every other optional
-	// field on this type already follows. NISTProvenance is the crosswalk's own citable source line
-	// ("NIST 800-53 rev5, PEART crosswalk v1.0"), meaningless and never rendered when
-	// NISTControlsText is itself empty.
-	NISTControlsText, NISTProvenance string
+	// ComplianceBlocks is one already-composed text/provenance pair per compliance framework that
+	// actually rendered something for this finding (task SELECTION-2, generalizing what was
+	// NISTControlsText/NISTProvenance): buildComplianceText/buildComplianceProvenance's own combined
+	// output, in the same deterministic order GetEnabledComplianceFrameworks returns (NIST first). A
+	// writer ranges over this rather than gating one flat pair on non-empty text; an enabled framework
+	// whose composed text came back empty (nothing derived, or no compositor at all yet) contributes
+	// no entry, the same "zero value renders nothing" rule this type's other optional fields follow.
+	ComplianceBlocks []RenderedComplianceBlock
+}
+
+// RenderedComplianceBlock is one compliance framework's own already-composed, locale-resolved plain
+// text -- never markdown -- ready for a writer to render verbatim: ControlsText names the framework's
+// own derived/curated controls for this finding (buildComplianceText), Provenance is that framework's
+// own citable crosswalk source line (buildComplianceProvenance), meaningless and never present here
+// when ControlsText is itself empty (buildFindingDetail only appends a block when there is text).
+type RenderedComplianceBlock struct {
+	Framework                string
+	ControlsText, Provenance string
 }
 
 // AssetGroup is one asset's own slice of the findings matrix and the detailed findings block. When
@@ -308,17 +319,29 @@ type ResolvedFinding struct {
 	// at a time, no manual reference required.
 	Images []FindingImage
 
-	// NISTControls is this finding's own final, curation-aware NIST 800-53 controls (task
-	// COMPLIANCE-NIST-SLICE, extended by COMPLIANCE-OVERRIDE-CHECKPOINT): store.FindingCWEs (every
-	// CWE the finding's linked techniques carry) run through compliance.DeriveNISTControls against
-	// the crosswalk, then composed with whatever the specialist has curated
-	// (store.ComposedNISTControls, compliance.ComposeControls). Computed fresh by LoadInput every
-	// time a report is generated, never stored on the finding itself and never part of Snapshot --
-	// "nada é gravado no achado; é computado." The derived half stays live (a catalogue or relinked-
-	// technique change is reflected the next time a report is generated for a still-draft finding);
-	// the curated half stays exactly what the specialist last set, until a release freezes the
-	// composed result into generated_report_compliance_control.
-	NISTControls []compliance.ComposedControl
+	// ComplianceBlocks is this finding's own final, curation-aware controls, one entry per compliance
+	// framework the engagement has enabled that actually composes something (task SELECTION-2,
+	// generalizing what was COMPLIANCE-NIST-SLICE's single NISTControls field): LoadInput iterates
+	// store.GetEnabledComplianceFrameworks and calls store.ComposedControlsForFramework once per
+	// framework per finding -- compliance.FrameworkNIST80053 is the only one with a compositor today,
+	// so this holds exactly what NISTControls used to, under the same framework name, and an enabled
+	// framework with no compositor yet (an opt-in privacy framework ahead of PRIVACY-CROSSWALK)
+	// contributes no block at all rather than an empty one. Computed fresh by LoadInput every time a
+	// report is generated, never stored on the finding itself and never part of Snapshot -- "nada é
+	// gravado no achado; é computado." The derived half of each block stays live (a catalogue or
+	// relinked-technique change is reflected the next time a report is generated for a still-draft
+	// finding); the curated half stays exactly what the specialist last set, until a release freezes
+	// the composed result into generated_report_compliance_control (NIST only, still, task
+	// SELECTION-2-FREEZE's own scope).
+	ComplianceBlocks []FindingComplianceBlock
+}
+
+// FindingComplianceBlock is one enabled compliance framework's own composed controls for a single
+// finding, the unit ResolvedFinding.ComplianceBlocks collects one of per framework that actually
+// composed something.
+type FindingComplianceBlock struct {
+	Framework string
+	Controls  []compliance.ComposedControl
 }
 
 // SeverityCount is one line of the findings summary's severity breakdown: Label is already resolved
@@ -467,8 +490,9 @@ func Resolve(in Input) Document {
 		CoverageDetail:      in.Profile.CoverageDetail,
 	}
 
-	nistProvenance := buildNISTProvenance(in.NISTRevision, in.NISTCrosswalkVersion, in.NISTCWEVersion, labels)
-	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults, labels, nistProvenance)
+	doc.AssetGroups = buildAssetGroups(
+		in.Assets, in.Findings, in.FieldDefaults, labels, in.NISTRevision, in.NISTCrosswalkVersion, in.NISTCWEVersion,
+	)
 	doc.ScopeWindowSentence = buildScopeWindowSentence(doc.Cover.TestWindowStart, doc.Cover.TestWindowEnd, labels)
 	doc.FindingsSummaryIntro, doc.FindingsSummaryCounts = buildFindingsSummary(doc.AssetGroups, labels)
 	doc.VersionHistory = buildVersionHistory(in.ReleasedVersions)
@@ -580,7 +604,7 @@ func assetRefs(assets []store.Asset) []AssetRef {
 // field must never be rendered as a heading even though it is still populated.
 func buildAssetGroups(
 	assets []store.Asset, findings []ResolvedFinding, profileDefaults map[string]bool,
-	labels Labels, nistProvenance string,
+	labels Labels, nistRevision, nistCrosswalkVersion, nistCWEVersion string,
 ) []AssetGroup {
 	if len(assets) <= 1 {
 		single := AssetGroup{}
@@ -589,7 +613,9 @@ func buildAssetGroups(
 		}
 		for _, f := range findings {
 			single.Matrix = append(single.Matrix, buildMatrixRow(f, profileDefaults))
-			single.Details = append(single.Details, buildFindingDetail(f, profileDefaults, labels, nistProvenance))
+			single.Details = append(single.Details, buildFindingDetail(
+				f, profileDefaults, labels, nistRevision, nistCrosswalkVersion, nistCWEVersion,
+			))
 		}
 		return []AssetGroup{single}
 	}
@@ -610,7 +636,9 @@ func buildAssetGroups(
 			continue
 		}
 		g.Matrix = append(g.Matrix, buildMatrixRow(f, profileDefaults))
-		g.Details = append(g.Details, buildFindingDetail(f, profileDefaults, labels, nistProvenance))
+		g.Details = append(g.Details, buildFindingDetail(
+			f, profileDefaults, labels, nistRevision, nistCrosswalkVersion, nistCWEVersion,
+		))
 	}
 
 	result := make([]AssetGroup, 0, len(order))
@@ -643,10 +671,10 @@ func buildMatrixRow(f ResolvedFinding, profileDefaults map[string]bool) MatrixRo
 }
 
 func buildFindingDetail(
-	f ResolvedFinding, profileDefaults map[string]bool, labels Labels, nistProvenance string,
+	f ResolvedFinding, profileDefaults map[string]bool, labels Labels,
+	nistRevision, nistCrosswalkVersion, nistCWEVersion string,
 ) FindingDetail {
 	visible := findingVisibility(f, profileDefaults)
-	nistText := buildNISTControlsText(f.NISTControls, labels)
 	d := FindingDetail{
 		MatrixRow:            buildMatrixRow(f, profileDefaults),
 		AssetID:              f.Snapshot.AssetID,
@@ -656,9 +684,15 @@ func buildFindingDetail(
 		Recommendation:       f.Snapshot.Recommendation,
 		Risk:                 f.Snapshot.Risk,
 	}
-	if nistText != "" {
-		d.NISTControlsText = nistText
-		d.NISTProvenance = nistProvenance
+	for _, block := range f.ComplianceBlocks {
+		text := buildComplianceText(block.Framework, block.Controls, labels)
+		if text == "" {
+			continue
+		}
+		provenance := buildComplianceProvenance(block.Framework, nistRevision, nistCrosswalkVersion, nistCWEVersion, labels)
+		d.ComplianceBlocks = append(d.ComplianceBlocks, RenderedComplianceBlock{
+			Framework: block.Framework, ControlsText: text, Provenance: provenance,
+		})
 	}
 	if visible("severity_adjust_reason") {
 		d.SeverityAdjustReason = f.Snapshot.SeverityAdjustReason
@@ -831,6 +865,38 @@ func buildNISTControlsText(controls []compliance.ComposedControl, labels Labels)
 		sentences = append(sentences, labels.NISTControlsCurated)
 	}
 	return strings.Join(sentences, " ")
+}
+
+// buildComplianceText is buildFindingDetail's own dispatch point (task SELECTION-2), one per
+// compliance framework, mirroring store.ComposedControlsForFramework's own dispatch exactly:
+// compliance.FrameworkNIST80053 is the only framework with a composer today (buildNISTControlsText,
+// unchanged, so NIST's own text is byte-identical to before this dispatch existed), and any other
+// framework -- store.ComposedControlsForFramework already returns nil for it -- renders no text
+// here either, never an error. Extending this to a new framework is one more case, matching the
+// store's own dispatch one for one.
+func buildComplianceText(framework string, controls []compliance.ComposedControl, labels Labels) string {
+	switch framework {
+	case compliance.FrameworkNIST80053:
+		return buildNISTControlsText(controls, labels)
+	default:
+		return ""
+	}
+}
+
+// buildComplianceProvenance is buildComplianceText's own provenance-line counterpart, dispatched the
+// same way. NIST's own three provenance axes (nistRevision/nistCrosswalkVersion/nistCWEVersion) are
+// the only ones this codebase loads today (Input's own doc comment, report/loader.go); a future
+// framework's own provenance shape is unknown and deliberately not guessed at here -- task
+// PRIVACY-CROSSWALK adds its own case, with its own axes, when it lands.
+func buildComplianceProvenance(
+	framework, nistRevision, nistCrosswalkVersion, nistCWEVersion string, labels Labels,
+) string {
+	switch framework {
+	case compliance.FrameworkNIST80053:
+		return buildNISTProvenance(nistRevision, nistCrosswalkVersion, nistCWEVersion, labels)
+	default:
+		return ""
+	}
 }
 
 // severitySummaryOrder is the findings-summary sentence's own fixed severity order, matching every

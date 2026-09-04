@@ -178,11 +178,12 @@ type findingDetailView struct {
 	Disposition                                            string
 	DispositionReason                                      template.HTML
 
-	// NISTControlsText and NISTProvenance are already-composed, locale-resolved plain text
-	// (buildNISTControlsText/buildNISTProvenance, model.go) -- never markdown, so never
-	// template.HTML: html/template's own default escaping is exactly right here, the same reason
-	// CVSSScore and RemediationDueOn above are plain string too.
-	NISTControlsText, NISTProvenance string
+	// ComplianceBlocks mirrors FindingDetail.ComplianceBlocks verbatim (model.go's own
+	// buildComplianceText/buildComplianceProvenance already produce already-composed,
+	// locale-resolved plain text -- never markdown, so never template.HTML: html/template's own
+	// default escaping is exactly right here, the same reason CVSSScore and RemediationDueOn above
+	// are plain string too).
+	ComplianceBlocks []RenderedComplianceBlock
 }
 
 type coverageRowView struct {
@@ -429,7 +430,7 @@ func buildFindingDetailView(
 		DefenseNote:          defenseNote, DeepeningImpact: deepeningImpact, ChainNote: chainNote,
 		RemediationDueOn: derefString(d.RemediationDueOn), Mappings: d.Mappings,
 		Disposition: d.Disposition, DispositionReason: dispositionReason,
-		NISTControlsText: d.NISTControlsText, NISTProvenance: d.NISTProvenance,
+		ComplianceBlocks: d.ComplianceBlocks,
 	}, nil
 }
 
@@ -761,8 +762,8 @@ const pageTemplateSource = `<!DOCTYPE html>
 <article id="finding-{{.DisplayID}}" class="finding">
 <h4 class="sev-{{if .SeverityAdjusted}}{{.SeverityAdjusted}}{{else}}{{.Severity}}{{end}}">{{.DisplayID}} — {{.Title}}</h4>
 <p>{{$.Labels.ClassLabel .Class}} · {{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}} · {{$.Labels.VerificationLabel .VerificationStatus}}</p>
-{{if .NISTControlsText}}<p class="nist-controls">{{.NISTControlsText}}<br>
-<span class="nist-provenance">{{.NISTProvenance}}</span></p>{{end}}
+{{range .ComplianceBlocks}}<p class="nist-controls">{{.ControlsText}}<br>
+<span class="nist-provenance">{{.Provenance}}</span></p>{{end}}
 <h5>{{$.Labels.HeadingExecutiveSummary}}</h5>
 {{.ExecutiveSummary}}
 <h5>{{$.Labels.HeadingTechnicalDescription}}</h5>

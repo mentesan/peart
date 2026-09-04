@@ -75,13 +75,17 @@ func TestGenerateMarkdownStructure(t *testing.T) {
 }
 
 // TestGenerateMarkdownRendersNISTControlsLine mirrors html_test.go's own
-// TestGenerateHTMLRendersNISTControlsLine for the Markdown/Kit path (task COMPLIANCE-NIST-SLICE):
-// FindingDetail.NISTControlsText/NISTProvenance both reach the output, right after the classification
-// line, and neither appears at all for a finding with nothing derived.
+// TestGenerateHTMLRendersNISTControlsLine for the Markdown/Kit path (task COMPLIANCE-NIST-SLICE,
+// generalized to ComplianceBlocks by task SELECTION-2): a finding's compliance block reaches the
+// output, right after the classification line, and none appears at all for a finding with nothing
+// derived.
 func TestGenerateMarkdownRendersNISTControlsLine(t *testing.T) {
 	doc := markdownTestDocument()
-	doc.AssetGroups[0].Details[0].NISTControlsText = "Related NIST 800-53 controls: SC-8."
-	doc.AssetGroups[0].Details[0].NISTProvenance = "NIST 800-53 rev5, PEART crosswalk v1.0"
+	doc.AssetGroups[0].Details[0].ComplianceBlocks = []RenderedComplianceBlock{{
+		Framework:    "NIST-800-53",
+		ControlsText: "Related NIST 800-53 controls: SC-8.",
+		Provenance:   "NIST 800-53 rev5, PEART crosswalk v1.0",
+	}}
 
 	out, err := GenerateMarkdown(doc)
 	if err != nil {

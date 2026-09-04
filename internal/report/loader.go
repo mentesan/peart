@@ -108,6 +108,17 @@ func LoadInput(
 		return Input{}, nil, nil, fmt.Errorf("report: load findings of engagement %s: %w", engagementID, err)
 	}
 
+	// enabledFrameworks is engagementID's own compliance-framework set (task SELECTION-2), fetched
+	// once for the whole document, not per finding -- every finding below composes against the same
+	// set. Always includes compliance.FrameworkNIST80053 first (GetEnabledComplianceFrameworks' own
+	// doc comment); today it is the only entry any real engagement has, since nothing yet lets an
+	// operator opt into a privacy framework through the interface (task SELECTION-3, not landed).
+	enabledFrameworks, err := st.GetEnabledComplianceFrameworks(ctx, engagementID)
+	if err != nil {
+		return Input{}, nil, nil, fmt.Errorf(
+			"report: load enabled compliance frameworks of engagement %s: %w", engagementID, err)
+	}
+
 	// nistCrosswalk is loaded once for the whole document, not per finding, purely to report its own
 	// Version/NISTRevision/CWEVersion as this document's live provenance line (in) -- overridden below
 	// when reportID names an already-released report. Every finding's own composed controls below load
@@ -128,8 +139,9 @@ func LoadInput(
 	// an already-released report is understood to have cited, the same "o congelado fica congelado"
 	// rule the frozen compliance controls themselves already follow (freezeComplianceControlsAtRelease's
 	// own doc comment). Only the document-level provenance LINE branches this way; every finding's own
-	// NISTControls below still composes live -- that is this task's own explicit restriction, not an
-	// oversight, and unaffected by what reportID's release state happens to be.
+	// ComplianceBlocks below still compose live -- that is this task's own explicit restriction, not an
+	// oversight, and unaffected by what reportID's release state happens to be. Task SELECTION-2-FREEZE,
+	// not this one, is what generalizes the frozen half beyond NIST.
 	if reportID != "" {
 		if frozenCrosswalkVersion, frozenNISTRevision, frozenCWEVersion, released, err :=
 			st.NISTProvenanceForReport(ctx, engagementID, reportID); err != nil {
@@ -184,9 +196,18 @@ func LoadInput(
 			images = append(images, FindingImage{ID: a.ID, Caption: a.Caption})
 		}
 
-		nistControls, err := st.ComposedNISTControls(ctx, engagementID, f.ID)
-		if err != nil {
-			return Input{}, nil, nil, fmt.Errorf("report: compose NIST controls of finding %s: %w", f.ID, err)
+		// One block per enabled framework (task SELECTION-2), regardless of whether that framework's
+		// own compositor -- store.ComposedControlsForFramework's own dispatch -- found anything to
+		// derive: buildComplianceText (model.go) is what decides per block whether any of this
+		// actually renders, the same gate a single always-present NIST block relied on before this
+		// loop existed.
+		var complianceBlocks []FindingComplianceBlock
+		for _, fw := range enabledFrameworks {
+			controls, err := st.ComposedControlsForFramework(ctx, engagementID, f.ID, fw)
+			if err != nil {
+				return Input{}, nil, nil, fmt.Errorf("report: compose %s controls of finding %s: %w", fw, f.ID, err)
+			}
+			complianceBlocks = append(complianceBlocks, FindingComplianceBlock{Framework: fw, Controls: controls})
 		}
 
 		findings = append(findings, ResolvedFinding{
@@ -197,7 +218,7 @@ func LoadInput(
 			RemediationDueOn:   f.RemediationDueOn,
 			FieldOverrides:     overrides,
 			Images:             images,
-			NISTControls:       nistControls,
+			ComplianceBlocks:   complianceBlocks,
 		})
 		revisionIDs = append(revisionIDs, *f.PublishedRevisionID)
 	}

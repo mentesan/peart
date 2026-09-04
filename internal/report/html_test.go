@@ -202,9 +202,11 @@ func TestGenerateHTMLResolvesAllowlistedEvidenceImage(t *testing.T) {
 // already uses in the interface.
 // TestGenerateHTMLRendersNISTControlsLine is task COMPLIANCE-NIST-SLICE's own required proof at the
 // actual HTML output layer, one step past TestResolveRendersNISTControlsWithProvenance (model_test.go):
-// FindingDetail.NISTControlsText/NISTProvenance actually reach the page, inside the discreet
-// .nist-controls markup, right under the title -- and are absent entirely, not rendered empty, for a
-// finding with nothing derived.
+// FindingDetail.ComplianceBlocks actually reach the page, inside the discreet .nist-controls markup,
+// right under the title -- and are absent entirely, not rendered empty, for a finding with nothing
+// derived. Task SELECTION-2 generalized the field from a single NISTControlsText/NISTProvenance pair
+// to a slice, but the markup for a lone NIST block stays byte-identical -- the whole point of that
+// task's own "prova de inércia."
 func TestGenerateHTMLRendersNISTControlsLine(t *testing.T) {
 	row := MatrixRow{DisplayID: "2026-001-01", Title: "Weak transport", Class: "vulnerability", Severity: "medium"}
 	withNIST := Document{
@@ -213,9 +215,12 @@ func TestGenerateHTMLRendersNISTControlsLine(t *testing.T) {
 		AssetGroups: []AssetGroup{{
 			Matrix: []MatrixRow{row},
 			Details: []FindingDetail{{
-				MatrixRow:        row,
-				NISTControlsText: "Related NIST 800-53 controls: SC-8.",
-				NISTProvenance:   "NIST 800-53 rev5, PEART crosswalk v1.0",
+				MatrixRow: row,
+				ComplianceBlocks: []RenderedComplianceBlock{{
+					Framework:    "NIST-800-53",
+					ControlsText: "Related NIST 800-53 controls: SC-8.",
+					Provenance:   "NIST 800-53 rev5, PEART crosswalk v1.0",
+				}},
 			}},
 		}},
 	}

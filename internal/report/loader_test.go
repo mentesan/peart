@@ -577,6 +577,18 @@ func findMethodologyTechnique(m store.MethodologyDetail, externalID string) (ste
 	return "", "", false
 }
 
+// nistControlsOf returns f's own NIST-800-53 block controls, the one entry
+// LoadInput's own per-framework loop (task SELECTION-2) always populates for every real engagement
+// today (GetEnabledComplianceFrameworks always includes NIST first) -- nil if somehow absent.
+func nistControlsOf(f ResolvedFinding) []compliance.ComposedControl {
+	for _, block := range f.ComplianceBlocks {
+		if block.Framework == compliance.FrameworkNIST80053 {
+			return block.Controls
+		}
+	}
+	return nil
+}
+
 // TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques is task COMPLIANCE-NIST-SLICE's own
 // required end-to-end proof: a finding linked to real, bundled techniques inherits their own CWEs
 // (catalogs/techniques), which internal/compliance's crosswalk turns into NIST 800-53 controls.
@@ -663,7 +675,7 @@ func TestLoadInputDerivesLiveNISTControlsFromLinkedTechniques(t *testing.T) {
 	}
 
 	got := make(map[string]bool)
-	for _, c := range in.Findings[0].NISTControls {
+	for _, c := range nistControlsOf(in.Findings[0]) {
 		got[c.ControlID] = true
 	}
 	want := map[string]bool{"SC-8": true, "SI-10(5)": true}
@@ -764,7 +776,7 @@ func TestLoadInputComposesCuratedOverridesIntoNISTControls(t *testing.T) {
 	}
 
 	byID := make(map[string]compliance.ComposedControl)
-	for _, ctl := range in.Findings[0].NISTControls {
+	for _, ctl := range nistControlsOf(in.Findings[0]) {
 		byID[ctl.ControlID] = ctl
 	}
 	if _, ok := byID["SC-8"]; ok {
@@ -783,5 +795,79 @@ func TestLoadInputComposesCuratedOverridesIntoNISTControls(t *testing.T) {
 	}
 	if !ia2.Curated {
 		t.Error("IA-2(8) is not marked Curated, want it curated -- it exists only because of the override")
+	}
+}
+
+// TestLoadInputSkipsEnabledFrameworkWithNoCompositor is task SELECTION-2's own required proof that
+// its per-framework loop is tolerant: an engagement with LGPD enabled (SetEngagementComplianceFrameworks,
+// task SELECTION-1's own API, reachable today with no UI in front of it) has no privacy compositor
+// yet (task PRIVACY-CROSSWALK, not landed) -- LoadInput must not error, and the resulting finding must
+// carry an LGPD block with no controls, which model.go's own buildComplianceText renders as nothing,
+// the same "nothing composed yet" store.ComposedControlsForFramework's own doc comment promises.
+func TestLoadInputSkipsEnabledFrameworkWithNoCompositor(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+
+	c, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	e, err := st.CreateEngagement(ctx, store.EngagementInput{ClientID: c.ID, Title: "Test engagement"})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	if err := st.SetEngagementComplianceFrameworks(ctx, e.ID, []string{compliance.FrameworkLGPD}); err != nil {
+		t.Fatalf("SetEngagementComplianceFrameworks: %v", err)
+	}
+	a, err := st.CreateAsset(ctx, e.ID, store.AssetInput{Name: "Website", Kind: domain.AssetKindWebApp})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+	f, err := st.CreateFinding(ctx, e.ID, store.FindingInput{
+		AssetID: a.ID, Title: "SQL injection in login", Severity: domain.SeverityCritical,
+		ExecutiveSummary:     "The login endpoint is vulnerable to SQL injection.",
+		TechnicalDescription: "The password parameter is concatenated directly into the query.",
+		Recommendation:       "Use parameterized queries throughout.",
+	}, nil)
+	if err != nil {
+		t.Fatalf("CreateFinding: %v", err)
+	}
+	if _, err := st.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	profileID := "profile-" + e.ID
+	mustInsertReportProfile(t, db, profileID)
+
+	in, _, _, err := LoadInput(ctx, st, e.ID, profileID, "", t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatalf("LoadInput: %v", err)
+	}
+	if len(in.Findings) != 1 {
+		t.Fatalf("Findings = %d, want 1", len(in.Findings))
+	}
+
+	blocksByFramework := make(map[string][]compliance.ComposedControl)
+	for _, block := range in.Findings[0].ComplianceBlocks {
+		blocksByFramework[block.Framework] = block.Controls
+	}
+	if _, ok := blocksByFramework[compliance.FrameworkNIST80053]; !ok {
+		t.Errorf("ComplianceBlocks = %+v, want a NIST-800-53 entry (always enabled)", blocksByFramework)
+	}
+	lgpdControls, ok := blocksByFramework[compliance.FrameworkLGPD]
+	if !ok {
+		t.Fatalf("ComplianceBlocks = %+v, want an LGPD entry (enabled via SetEngagementComplianceFrameworks)",
+			blocksByFramework)
+	}
+	if len(lgpdControls) != 0 {
+		t.Errorf("LGPD controls = %+v, want empty: no compositor exists for it yet", lgpdControls)
+	}
+
+	doc := Resolve(in)
+	d := doc.AssetGroups[0].Details[0]
+	for _, block := range d.ComplianceBlocks {
+		if block.Framework == compliance.FrameworkLGPD {
+			t.Errorf("rendered an LGPD compliance block %+v, want it skipped: no compositor exists for it yet", block)
+		}
 	}
 }

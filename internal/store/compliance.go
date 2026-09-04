@@ -401,6 +401,25 @@ func (s *Store) ComposedNISTControls(
 	return controls, nil
 }
 
+// ComposedControlsForFramework is the one dispatch point task SELECTION-2 adds so the report's own
+// live compliance path (internal/report/loader.go) can iterate GetEnabledComplianceFrameworks'
+// return value without a framework-specific call at each site. compliance.FrameworkNIST80053 is the
+// only framework with a compositor today (ComposedNISTControls, unchanged): every other enabled
+// framework -- an opt-in privacy framework SetEngagementComplianceFrameworks already lets a caller
+// turn on, ahead of task PRIVACY-CROSSWALK actually giving it one -- returns nil, nil, a legitimate
+// "nothing composed yet," not an error. Extending this to a new framework is one more case here,
+// nowhere else the report path has to change.
+func (s *Store) ComposedControlsForFramework(
+	ctx context.Context, engagementID, findingID, framework string,
+) ([]compliance.ComposedControl, error) {
+	switch framework {
+	case compliance.FrameworkNIST80053:
+		return s.ComposedNISTControls(ctx, engagementID, findingID)
+	default:
+		return nil, nil
+	}
+}
+
 // composeNISTControls is ComposedNISTControls' own tx-agnostic core, taking both a querier and the
 // crosswalk already loaded by the caller: freezeComplianceControlsAtRelease (report.go) calls this
 // once per finding in a release's own manifest, inside the same transaction the release itself

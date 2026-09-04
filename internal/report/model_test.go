@@ -948,8 +948,8 @@ func TestBuildNISTProvenance(t *testing.T) {
 // hand-typed) reaches the real output of BOTH writers with all three axes present, and dropping any
 // single axis (buildNISTProvenance's own empty-string contract) reaches both writers as an empty
 // provenance line -- never one silently missing just one axis. Both writers render whatever
-// FindingDetail.NISTProvenance holds unconditionally whenever NISTControlsText is non-empty (they do
-// not themselves re-derive or gate on provenance completeness, only model.go's buildFindingDetail
+// RenderedComplianceBlock.Provenance holds unconditionally whenever ControlsText is non-empty (they
+// do not themselves re-derive or gate on provenance completeness, only model.go's buildFindingDetail
 // does, by computing both together from the same finding), so this exercises exactly the writers'
 // own contract: pass through mode is the FindingDetail's, not the templates'.
 func TestNISTProvenanceReachesBothWriters(t *testing.T) {
@@ -973,7 +973,10 @@ func TestNISTProvenanceReachesBothWriters(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			provenance := buildNISTProvenance(tt.nistRevision, tt.crosswalkVersion, tt.cweVersion, enLabels)
 			detail := FindingDetail{
-				MatrixRow: row, NISTControlsText: "Related NIST 800-53 controls: SC-8.", NISTProvenance: provenance,
+				MatrixRow: row,
+				ComplianceBlocks: []RenderedComplianceBlock{{
+					Framework: "NIST-800-53", ControlsText: "Related NIST 800-53 controls: SC-8.", Provenance: provenance,
+				}},
 			}
 			doc := Document{
 				Sections:     []SectionKey{SectionFindingsMatrix, SectionFindingsDetail},
@@ -1032,13 +1035,16 @@ func TestResolveRendersNISTControlsWithProvenance(t *testing.T) {
 					Severity: domain.SeverityMedium, AssetID: "asset-1",
 					ExecutiveSummary: "x", TechnicalDescription: "x", Recommendation: "x",
 				},
-				NISTControls: []compliance.ComposedControl{
-					{ControlID: "SC-8", Relation: "mitigates", Confidence: "high"},
-					{
-						ControlID: "SC-13", Relation: "mitigates", Confidence: "conditional",
-						Condition: "when encryption serves a security purpose",
+				ComplianceBlocks: []FindingComplianceBlock{{
+					Framework: "NIST-800-53",
+					Controls: []compliance.ComposedControl{
+						{ControlID: "SC-8", Relation: "mitigates", Confidence: "high"},
+						{
+							ControlID: "SC-13", Relation: "mitigates", Confidence: "conditional",
+							Condition: "when encryption serves a security purpose",
+						},
 					},
-				},
+				}},
 			},
 		},
 	}
@@ -1048,21 +1054,29 @@ func TestResolveRendersNISTControlsWithProvenance(t *testing.T) {
 		t.Fatalf("AssetGroups = %+v, want exactly one group with one detail", doc.AssetGroups)
 	}
 	d := doc.AssetGroups[0].Details[0]
+	if len(d.ComplianceBlocks) != 1 {
+		t.Fatalf("ComplianceBlocks = %+v, want exactly one block", d.ComplianceBlocks)
+	}
+	block := d.ComplianceBlocks[0]
+	if block.Framework != "NIST-800-53" {
+		t.Errorf("Framework = %q, want NIST-800-53", block.Framework)
+	}
 
-	if !strings.Contains(d.NISTControlsText, "Related NIST 800-53 controls: SC-8.") {
-		t.Errorf("NISTControlsText = %q, want the affirmed sentence naming SC-8", d.NISTControlsText)
+	if !strings.Contains(block.ControlsText, "Related NIST 800-53 controls: SC-8.") {
+		t.Errorf("ControlsText = %q, want the affirmed sentence naming SC-8", block.ControlsText)
 	}
 	wantConditional := "Conditionally related to SC-13 (when encryption serves a security purpose)."
-	if !strings.Contains(d.NISTControlsText, wantConditional) {
-		t.Errorf("NISTControlsText = %q, want the conditional sentence naming SC-13", d.NISTControlsText)
+	if !strings.Contains(block.ControlsText, wantConditional) {
+		t.Errorf("ControlsText = %q, want the conditional sentence naming SC-13", block.ControlsText)
 	}
-	if d.NISTProvenance != "NIST 800-53 rev5, PEART crosswalk v1.0, CWE 4.20" {
-		t.Errorf("NISTProvenance = %q, want the crosswalk's own citable source, all three axes", d.NISTProvenance)
+	if block.Provenance != "NIST 800-53 rev5, PEART crosswalk v1.0, CWE 4.20" {
+		t.Errorf("Provenance = %q, want the crosswalk's own citable source, all three axes", block.Provenance)
 	}
 }
 
 // TestResolveOmitsNISTControlsWhenNoneDerived guards the honest-blank case at the Resolve() layer: a
-// finding whose CWEs the crosswalk has nothing for must render no NIST line at all, not an empty one.
+// finding whose CWEs the crosswalk has nothing for must render no compliance block at all, not an
+// empty one.
 func TestResolveOmitsNISTControlsWhenNoneDerived(t *testing.T) {
 	in := Input{
 		Profile:    store.ReportProfile{Name: "Test"},
@@ -1075,18 +1089,17 @@ func TestResolveOmitsNISTControlsWhenNoneDerived(t *testing.T) {
 					Severity: domain.SeverityLow, AssetID: "asset-1",
 					ExecutiveSummary: "x", TechnicalDescription: "x", Recommendation: "x",
 				},
-				// No NISTControls set: CWE-1021 (clickjacking) is one of the crosswalk's own
-				// deliberate blanks.
+				// A NIST block with no controls -- CWE-1021 (clickjacking) is one of the crosswalk's
+				// own deliberate blanks -- the same shape LoadInput's own per-framework loop always
+				// produces for an enabled framework that composed nothing.
+				ComplianceBlocks: []FindingComplianceBlock{{Framework: "NIST-800-53"}},
 			},
 		},
 	}
 
 	doc := Resolve(in)
 	d := doc.AssetGroups[0].Details[0]
-	if d.NISTControlsText != "" {
-		t.Errorf("NISTControlsText = %q, want empty when nothing was derived", d.NISTControlsText)
-	}
-	if d.NISTProvenance != "" {
-		t.Errorf("NISTProvenance = %q, want empty alongside an empty NISTControlsText", d.NISTProvenance)
+	if len(d.ComplianceBlocks) != 0 {
+		t.Errorf("ComplianceBlocks = %+v, want none when nothing was derived", d.ComplianceBlocks)
 	}
 }

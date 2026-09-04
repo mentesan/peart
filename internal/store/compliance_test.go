@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/mentesan/peart/internal/compliance"
@@ -348,5 +349,50 @@ func TestComposedNISTControlsAppliesOverrides(t *testing.T) {
 	}
 	if len(after) != 1 || after[0].ControlID != "SC-8" || !after[0].Curated {
 		t.Fatalf("ComposedNISTControls (with override) = %+v, want exactly one curated SC-8 control", after)
+	}
+}
+
+// TestComposedControlsForFrameworkDispatches is task SELECTION-2's own required proof for the
+// dispatch point internal/report's live compliance path relies on: NIST-800-53 reaches
+// ComposedNISTControls (same override applied, same result), and a framework with no compositor yet
+// -- LGPD, opt-in since SELECTION-1, ahead of task PRIVACY-CROSSWALK actually giving it one -- comes
+// back empty, not an error, the same "nothing composed yet" a caller must be able to tell apart from
+// a real failure.
+func TestComposedControlsForFrameworkDispatches(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+
+	if _, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+		Framework: compliance.FrameworkNIST80053, Control: "SC-8", Op: compliance.OpAdd,
+		Relation: "mitigates", Confidence: "high",
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride: %v", err)
+	}
+
+	nist, err := s.ComposedControlsForFramework(ctx, e.ID, f.ID, compliance.FrameworkNIST80053)
+	if err != nil {
+		t.Fatalf("ComposedControlsForFramework(NIST): %v", err)
+	}
+	direct, err := s.ComposedNISTControls(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("ComposedNISTControls: %v", err)
+	}
+	if !reflect.DeepEqual(nist, direct) {
+		t.Errorf("ComposedControlsForFramework(NIST) = %+v, want the same as ComposedNISTControls %+v", nist, direct)
+	}
+	if len(nist) != 1 || nist[0].ControlID != "SC-8" {
+		t.Fatalf("ComposedControlsForFramework(NIST) = %+v, want exactly one curated SC-8 control", nist)
+	}
+
+	lgpd, err := s.ComposedControlsForFramework(ctx, e.ID, f.ID, compliance.FrameworkLGPD)
+	if err != nil {
+		t.Fatalf("ComposedControlsForFramework(LGPD): %v", err)
+	}
+	if len(lgpd) != 0 {
+		t.Errorf("ComposedControlsForFramework(LGPD) = %+v, want empty: no compositor exists yet", lgpd)
 	}
 }
