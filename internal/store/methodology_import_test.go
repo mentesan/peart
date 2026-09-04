@@ -33,8 +33,9 @@ func TestImportBundledMethodologiesInitial(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ImportBundledMethodologies: %v", err)
 	}
-	if result.Created != 1 || result.Updated != 0 || result.Skipped != 0 {
-		t.Errorf("result = %+v, want {Created:1 Updated:0 Skipped:0}", result)
+	// Two bundled methodology files as of task WSTG-METHODOLOGY: peart-web-baseline and owasp-wstg.
+	if result.Created != 2 || result.Updated != 0 || result.Skipped != 0 {
+		t.Errorf("result = %+v, want {Created:2 Updated:0 Skipped:0}", result)
 	}
 
 	got, err := s.GetMethodology(ctx, "peart-web-baseline")
@@ -93,6 +94,69 @@ func TestImportBundledMethodologiesInitial(t *testing.T) {
 	}
 }
 
+// TestImportBundledMethodologiesInitialOWASPWSTG mirrors TestImportBundledMethodologiesInitial for the
+// second bundled methodology (task WSTG-METHODOLOGY): 12 steps in WSTG 4.2's own category order, each
+// technique linked to exactly one step, and no step accidentally left empty by the WSTG-derivation.
+// 78 of the catalogue's 99 techniques carry a WSTG mapping; the other 21 (async, cache, edge, most of
+// GraphQL, deserialization, multi-tenancy, WebAuthn, webhooks) intentionally sit outside this
+// methodology -- they have no WSTG 4.2 category to belong to, not a gap in the derivation.
+func TestImportBundledMethodologiesInitialOWASPWSTG(t *testing.T) {
+	ctx := context.Background()
+	s := newTechniqueLibrary(t)
+
+	if _, err := ImportBundledMethodologies(ctx, s); err != nil {
+		t.Fatalf("ImportBundledMethodologies: %v", err)
+	}
+
+	got, err := s.GetMethodology(ctx, "owasp-wstg")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	if got.Slug != "owasp-wstg" || got.Version != "1.0" || got.Origin != "system" || got.Edited {
+		t.Errorf("header = %+v, want slug=owasp-wstg version=1.0 origin=system edited=false", got.Methodology)
+	}
+	if len(got.Steps) != 12 {
+		t.Fatalf("len(steps) = %d, want 12", len(got.Steps))
+	}
+
+	wantTitlesInOrder := []string{
+		"Information gathering", "Configuration and deployment management", "Identity management",
+		"Authentication", "Authorization", "Session management", "Input validation", "Error handling",
+		"Weak cryptography", "Business logic", "Client-side", "API testing",
+	}
+
+	totalLinks := 0
+	seen := map[string]string{} // technique external id -> owning step title
+	for i, st := range got.Steps {
+		if st.Title != wantTitlesInOrder[i] {
+			t.Errorf("step %d title = %q, want %q", i, st.Title, wantTitlesInOrder[i])
+		}
+		if st.Position != i+1 {
+			t.Errorf("step %d (%s) position = %d, want %d", i, st.Title, st.Position, i+1)
+		}
+		if st.Origin != "system" || st.Edited {
+			t.Errorf("step %q origin/edited = %s/%v, want system/false", st.Title, st.Origin, st.Edited)
+		}
+		if len(st.Techniques) == 0 {
+			t.Errorf("step %q has no technique links, want at least one", st.Title)
+		}
+		totalLinks += len(st.Techniques)
+		for _, link := range st.Techniques {
+			if link.TechniqueID == "" || link.ExternalID == "" {
+				t.Errorf("step %q has an unresolved link: %+v", st.Title, link)
+			}
+			if owner, dup := seen[link.ExternalID]; dup {
+				t.Errorf("technique %s linked to both step %q and step %q, want exactly one step",
+					link.ExternalID, owner, st.Title)
+			}
+			seen[link.ExternalID] = st.Title
+		}
+	}
+	if totalLinks != 78 {
+		t.Errorf("total links = %d, want 78", totalLinks)
+	}
+}
+
 func TestImportBundledMethodologiesReimportIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	s := newMethodologyLibrary(t)
@@ -108,12 +172,12 @@ func TestImportBundledMethodologiesReimportIsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reimport: %v", err)
 	}
-	if result.Created != 0 || result.Updated != 1 || result.Skipped != 0 {
-		t.Errorf("result = %+v, want {Created:0 Updated:1 Skipped:0}", result)
+	if result.Created != 0 || result.Updated != 2 || result.Skipped != 0 {
+		t.Errorf("result = %+v, want {Created:0 Updated:2 Skipped:0}", result)
 	}
 
-	if got := countRows(t, s, `SELECT count(*) FROM methodology`); got != 1 {
-		t.Errorf("methodology count = %d, want 1", got)
+	if got := countRows(t, s, `SELECT count(*) FROM methodology`); got != 2 {
+		t.Errorf("methodology count = %d, want 2", got)
 	}
 	if got := countRows(t, s, `SELECT count(*) FROM methodology_step`); got != beforeStepCount {
 		t.Errorf("methodology_step count changed across reimport: %d -> %d", beforeStepCount, got)
@@ -383,8 +447,10 @@ func TestImportBundledMethodologiesEditedIsPreserved(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reimport: %v", err)
 	}
-	if result.Skipped != 1 || result.Created != 0 || result.Updated != 0 {
-		t.Errorf("result = %+v, want {Created:0 Updated:0 Skipped:1}", result)
+	// Only peart-web-baseline was edited above; owasp-wstg is still system-origin and unedited, so
+	// it gets reconciled (Updated:1) while the baseline is left alone (Skipped:1).
+	if result.Skipped != 1 || result.Created != 0 || result.Updated != 1 {
+		t.Errorf("result = %+v, want {Created:0 Updated:1 Skipped:1}", result)
 	}
 
 	after, err := s.GetMethodology(ctx, "peart-web-baseline")
@@ -487,8 +553,8 @@ func TestImportBundledExecutionPlane(t *testing.T) {
 	if techResult.Inserted != 99 {
 		t.Errorf("techResult = %+v, want 99 inserted", techResult)
 	}
-	if methResult.Created != 1 {
-		t.Errorf("methResult = %+v, want 1 created", methResult)
+	if methResult.Created != 2 {
+		t.Errorf("methResult = %+v, want 2 created", methResult)
 	}
 
 	if _, err := s.GetMethodology(ctx, "peart-web-baseline"); err != nil {

@@ -31,16 +31,15 @@ func setupExecutionFixture(t *testing.T) executionFixture {
 	a := mustCreateTestAsset(t, st, e.ID)
 	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
 
-	list, err := st.ListMethodologies(ctx)
-	if err != nil || len(list) == 0 {
-		t.Fatalf("ListMethodologies: %v, %+v", err, list)
-	}
-	if err := st.BindEngagementMethodology(ctx, e.ID, list[0].ID); err != nil {
-		t.Fatalf("BindEngagementMethodology: %v", err)
-	}
-	detail, err := st.GetMethodology(ctx, list[0].ID)
+	// Named explicitly (task WSTG-METHODOLOGY added a second bundled methodology,
+	// owasp-wstg, which sorts before peart-web-baseline in ListMethodologies' own ORDER BY slug):
+	// this fixture has always meant the baseline, not "whichever bundled methodology sorts first."
+	detail, err := st.GetMethodology(ctx, "peart-web-baseline")
 	if err != nil {
 		t.Fatalf("GetMethodology: %v", err)
+	}
+	if err := st.BindEngagementMethodology(ctx, e.ID, detail.ID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
 	}
 	var stepID, techniqueID string
 	for _, s := range detail.Steps {
@@ -231,11 +230,9 @@ func TestListExecutionCoverageOrder(t *testing.T) {
 	f := setupExecutionFixture(t)
 	ctx := context.Background()
 
-	list, err := f.st.ListMethodologies(ctx)
-	if err != nil || len(list) == 0 {
-		t.Fatalf("ListMethodologies: %v, %+v", err, list)
-	}
-	detail, err := f.st.GetMethodology(ctx, list[0].ID)
+	// The same methodology setupExecutionFixture bound to this engagement -- named explicitly, not
+	// "whichever bundled methodology sorts first" (see that fixture's own comment).
+	detail, err := f.st.GetMethodology(ctx, "peart-web-baseline")
 	if err != nil {
 		t.Fatalf("GetMethodology: %v", err)
 	}

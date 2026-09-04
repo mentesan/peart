@@ -9,9 +9,9 @@ import (
 )
 
 // newMethodologyTestStore returns a Store already populated by store.ImportBundledTechniques and
-// store.ImportBundledMethodologies, in that order -- the bundled methodology (peart-web-baseline)
-// references techniques by external_id, so it must be imported after them. Shared fixture every
-// test below builds on.
+// store.ImportBundledMethodologies, in that order -- both bundled methodologies (peart-web-baseline,
+// owasp-wstg as of task WSTG-METHODOLOGY) reference techniques by external_id, so they must be
+// imported after them. Shared fixture every test below builds on.
 func newMethodologyTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	ctx := context.Background()
@@ -35,11 +35,21 @@ func TestListMethodologies(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	got := decodeBody[methodologyListResponse](t, rec)
-	if len(got.Items) != 1 {
-		t.Fatalf("len(items) = %d, want 1 (peart-web-baseline)", len(got.Items))
+	// Two bundled methodologies as of task WSTG-METHODOLOGY (owasp-wstg, peart-web-baseline);
+	// checked by membership, not position -- ListMethodologies' own ORDER BY slug puts owasp-wstg
+	// first, and nothing about "GET /methodologies lists every bundled methodology" should depend
+	// on which one happens to sort first.
+	if len(got.Items) != 2 {
+		t.Fatalf("len(items) = %d, want 2 (owasp-wstg, peart-web-baseline)", len(got.Items))
 	}
-	if got.Items[0].Slug != "peart-web-baseline" {
-		t.Errorf("slug = %q, want peart-web-baseline", got.Items[0].Slug)
+	slugs := make(map[string]bool, len(got.Items))
+	for _, item := range got.Items {
+		slugs[item.Slug] = true
+	}
+	for _, want := range []string{"owasp-wstg", "peart-web-baseline"} {
+		if !slugs[want] {
+			t.Errorf("items = %+v, want slug %q present", got.Items, want)
+		}
 	}
 
 	// The store's own order must survive unreordered.
@@ -96,11 +106,14 @@ func TestGetMethodologyByID(t *testing.T) {
 	mux := newTestMux(t, st)
 	admin := adminActor()
 
-	list, err := st.ListMethodologies(context.Background())
-	if err != nil || len(list) == 0 {
-		t.Fatalf("ListMethodologies: %v, %+v", err, list)
+	// A real, known id: GetMethodology resolves "peart-web-baseline" by slug (resolveMethodologyID's
+	// own rule), which is what proves this request's own by-id lookup finds the same row -- not
+	// ListMethodologies' own first entry, whose identity depends on slug sort order.
+	baseline, err := st.GetMethodology(context.Background(), "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology (by slug, to get a real id): %v", err)
 	}
-	id := list[0].ID
+	id := baseline.ID
 
 	rec := doRequest(t, mux, http.MethodGet, "/methodologies/"+id, &admin, nil)
 	if rec.Code != http.StatusOK {
@@ -121,11 +134,11 @@ func TestGetMethodologyBySlug(t *testing.T) {
 	mux := newTestMux(t, st)
 	admin := adminActor()
 
-	list, err := st.ListMethodologies(context.Background())
-	if err != nil || len(list) == 0 {
-		t.Fatalf("ListMethodologies: %v, %+v", err, list)
+	baseline, err := st.GetMethodology(context.Background(), "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology (by slug, to get a real id): %v", err)
 	}
-	id := list[0].ID
+	id := baseline.ID
 	want := decodeBody[methodologyDetailResponse](t, doRequest(t, mux, http.MethodGet, "/methodologies/"+id, &admin, nil))
 
 	rec := doRequest(t, mux, http.MethodGet, "/methodologies/peart-web-baseline", &admin, nil)
@@ -214,11 +227,11 @@ func TestBindEngagementMethodology(t *testing.T) {
 	e := mustCreateTestEngagement(t, st)
 	admin := adminActor()
 
-	list, err := st.ListMethodologies(context.Background())
-	if err != nil || len(list) == 0 {
-		t.Fatalf("ListMethodologies: %v, %+v", err, list)
+	baseline, err := st.GetMethodology(context.Background(), "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology (by slug, to get a real id): %v", err)
 	}
-	methodologyID := list[0].ID
+	methodologyID := baseline.ID
 
 	rec := doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/methodology", &admin,
 		map[string]any{"methodology_id": methodologyID})

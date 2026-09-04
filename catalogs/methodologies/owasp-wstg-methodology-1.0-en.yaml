@@ -1,0 +1,67 @@
+schema: peart.methodology/v1
+family: owasp-wstg-methodology
+version: "1.0"
+locale: en
+name: OWASP WSTG Methodology
+source:
+    license: CC-BY-SA-4.0
+    attribution: >-
+        Derived from the OWASP Web Security Testing Guide, version 4.2, (C) The OWASP Foundation,
+        licensed under CC-BY-SA-4.0. Step structure follows the WSTG 4.2 category tree; step text is
+        original PEART work and technique membership is derived from the WSTG mappings each technique
+        carries. Modifications: reorganised into the PEART methodology format and sequenced for
+        engagement execution. Not endorsed by OWASP.
+    updated: "2026-09-04"
+methodology:
+    slug: owasp-wstg
+    title: OWASP WSTG Methodology
+    version: "1.0"
+    steps:
+        - position: 1
+          title: Information gathering
+          objective: Map the authorized attack surface through passive and active reconnaissance, covering platform and technology fingerprinting, exposed entry points, and metadata or content that discloses more than intended.
+          techniques: [TECH-INFO-001, TECH-INFO-002, TECH-INFO-003, TECH-INFO-004]
+        - position: 2
+          title: Configuration and deployment management
+          objective: Assess transport security, HTTP security headers, platform hardening, and deployment configuration for weaknesses that expose the application or its infrastructure independent of any single feature.
+          techniques: [TECH-CONF-001, TECH-CONF-003, TECH-CONF-004, TECH-CONF-005, TECH-CONF-006, TECH-CONF-007, TECH-CONF-008, TECH-CONF-009]
+        - position: 3
+          title: Identity management
+          objective: Examine the identity lifecycle, including role definitions, registration, provisioning, and account or username enumeration at the point identity is established.
+          techniques: [TECH-AUTHN-001, TECH-IDNT-001, TECH-IDNT-002, TECH-IDNT-003]
+        - position: 4
+          title: Authentication
+          objective: Test authentication strength across credential and lockout policy, multi-factor and passwordless authentication, account recovery, and token issuance.
+          techniques: [TECH-AUTHN-002, TECH-AUTHN-003, TECH-AUTHN-004, TECH-AUTHN-006, TECH-AUTHN-007, TECH-AUTHN-008, TECH-AUTHN-009, TECH-AUTHN-010]
+        - position: 5
+          title: Authorization
+          objective: Verify object-level, function-level, and cross-tenant access control across identities and privilege levels, including authorization bypass through direct object or path references.
+          techniques: [TECH-AUTHZ-001, TECH-AUTHZ-002, TECH-INPV-005, TECH-AUTHZ-003]
+        - position: 6
+          title: Session management
+          objective: Evaluate session fixation, rotation, lifecycle, token security, state handling, concurrency, and cross-site request forgery defenses across the authenticated session.
+          techniques: [TECH-AUTHN-005, TECH-SESS-001, TECH-SESS-002, TECH-CSRF-001, TECH-SESS-003, TECH-SESS-004, TECH-SESS-005]
+        - position: 7
+          title: Input validation
+          objective: Probe input handling for injection and unsafe processing, covering SQL, cross-site scripting, command, template, traversal, XML external entities, redirection, deserialization, and server-side request forgery.
+          techniques: [TECH-API-001, TECH-INPV-001, TECH-INPV-002, TECH-INPV-003, TECH-INPV-004, TECH-INPV-006, TECH-SSRF-001, TECH-INPV-009, TECH-INPV-010, TECH-INPV-011, TECH-INPV-012, TECH-INPV-013, TECH-INPV-014, TECH-INPV-015, TECH-INPV-016, TECH-INPV-017, TECH-INPV-018, TECH-INPV-019, TECH-INPV-020, TECH-INPV-021]
+        - position: 8
+          title: Error handling
+          objective: Check error and exception handling for information disclosure through stack traces, verbose messages, or inconsistent failure responses.
+          techniques: [TECH-ERRH-001]
+        - position: 9
+          title: Weak cryptography
+          objective: Assess cryptographic protection of sensitive data in transit and at rest, including weak primitives, padding oracles, and unencrypted channels.
+          techniques: [TECH-CRYP-001, TECH-CRYP-002, TECH-CRYP-003]
+        - position: 10
+          title: Business logic
+          objective: Test business-logic integrity, including workflow sequencing, state transitions, resource-consumption controls, and unrestricted file upload.
+          techniques: [TECH-FILE-001, TECH-BUSL-001, TECH-BUSL-002, TECH-BUSL-003, TECH-BUSL-004, TECH-BUSL-005, TECH-BUSL-006]
+        - position: 11
+          title: Client-side
+          objective: Test client-side security, including DOM-based issues, framing, cross-document messaging, cross-origin resource sharing, resource trust, and browser storage.
+          techniques: [TECH-CONF-002, TECH-INPV-007, TECH-CLNT-001, TECH-CLNT-002, TECH-CLNT-003, TECH-CLNT-004, TECH-CLNT-005, TECH-CLNT-006, TECH-CLNT-007]
+        - position: 12
+          title: API testing
+          objective: Test API-specific weaknesses at the API's own surface, including GraphQL query design and object- or property-level exposure not already covered as authorization or input validation.
+          techniques: [TECH-GRAPHQL-001, TECH-API-002, TECH-API-003]

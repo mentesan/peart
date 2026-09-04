@@ -32,11 +32,11 @@ func setupCockpitFixture(t *testing.T, app *App) cockpitFixture {
 	if _, _, err := store.ImportBundledExecutionPlane(ctx, app.Store); err != nil {
 		t.Fatalf("ImportBundledExecutionPlane: %v", err)
 	}
-	list, err := app.Store.ListMethodologies(ctx)
-	if err != nil || len(list) == 0 {
-		t.Fatalf("ListMethodologies: %v, %+v", err, list)
-	}
-	detail, err := app.Store.GetMethodology(ctx, list[0].ID)
+	// Named explicitly (task WSTG-METHODOLOGY added a second bundled methodology, owasp-wstg, which
+	// sorts before peart-web-baseline in ListMethodologies' own ORDER BY slug): every test in this
+	// file that builds on this fixture was written against the baseline's own 11-step shape, not
+	// "whichever bundled methodology happens to sort first."
+	detail, err := app.Store.GetMethodology(ctx, "peart-web-baseline")
 	if err != nil {
 		t.Fatalf("GetMethodology: %v", err)
 	}
@@ -62,7 +62,7 @@ func setupCockpitFixture(t *testing.T, app *App) cockpitFixture {
 	}
 
 	return cockpitFixture{
-		methodologyID: list[0].ID, stepID: stepID, stepTitles: stepTitles, techniqueIDs: techniqueIDs,
+		methodologyID: detail.ID, stepID: stepID, stepTitles: stepTitles, techniqueIDs: techniqueIDs,
 	}
 }
 
@@ -1023,15 +1023,15 @@ func TestCockpitTechniqueFilterNarrowsListAndPreservesSelection(t *testing.T) {
 	if _, _, err := store.ImportBundledExecutionPlane(ctx, app.Store); err != nil {
 		t.Fatalf("ImportBundledExecutionPlane: %v", err)
 	}
-	list, err := app.Store.ListMethodologies(ctx)
-	if err != nil || len(list) == 0 {
-		t.Fatalf("ListMethodologies: %v, %+v", err, list)
-	}
-	detail, err := app.Store.GetMethodology(ctx, list[0].ID)
+	// Named explicitly (task WSTG-METHODOLOGY added a second bundled methodology, owasp-wstg, which
+	// sorts before peart-web-baseline in ListMethodologies' own ORDER BY slug): this test's own
+	// fixture assumption below (TECH-CSRF-001 and TECH-INPV-002 in different steps) was verified
+	// against the baseline's own step shape, not "whichever bundled methodology sorts first."
+	detail, err := app.Store.GetMethodology(ctx, "peart-web-baseline")
 	if err != nil {
 		t.Fatalf("GetMethodology: %v", err)
 	}
-	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, list[0].ID); err != nil {
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, detail.ID); err != nil {
 		t.Fatalf("BindEngagementMethodology: %v", err)
 	}
 
@@ -1199,15 +1199,13 @@ func TestCockpitTechniqueFilterMatchesCatalogueKeywords(t *testing.T) {
 	if _, _, err := store.ImportBundledExecutionPlane(ctx, app.Store); err != nil {
 		t.Fatalf("ImportBundledExecutionPlane: %v", err)
 	}
-	list, err := app.Store.ListMethodologies(ctx)
-	if err != nil || len(list) == 0 {
-		t.Fatalf("ListMethodologies: %v, %+v", err, list)
-	}
-	detail, err := app.Store.GetMethodology(ctx, list[0].ID)
+	// Named explicitly -- see TestCockpitTechniqueFilterNarrowsListAndPreservesSelection's own
+	// comment on why this is "peart-web-baseline," not ListMethodologies' own first entry.
+	detail, err := app.Store.GetMethodology(ctx, "peart-web-baseline")
 	if err != nil {
 		t.Fatalf("GetMethodology: %v", err)
 	}
-	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, list[0].ID); err != nil {
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, detail.ID); err != nil {
 		t.Fatalf("BindEngagementMethodology: %v", err)
 	}
 

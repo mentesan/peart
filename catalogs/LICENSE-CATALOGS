@@ -72,5 +72,14 @@ PEART):
   Modifications: converted to the PEART framework catalogue format; requirement
   codes and texts structured for import. Not endorsed by OWASP.
 
+- catalogs/methodologies/owasp-wstg-methodology-1.0-en.yaml
+  Step structure derived from the OWASP Web Security Testing Guide, version 4.2.
+  (C) The OWASP Foundation. Licensed under CC-BY-SA-4.0.
+  Source: https://owasp.org/www-project-web-security-testing-guide/
+  Modifications: step titles follow the WSTG 4.2 category tree; step objectives are
+  original PEART text, and technique membership is derived from the WSTG mappings
+  each PEART technique already carries, not copied from WSTG prose. Not endorsed
+  by OWASP.
+
 CWE is a trademark of, and the CWE List is maintained by, The MITRE Corporation;
 CWE identifiers and names are referenced for interoperability.
