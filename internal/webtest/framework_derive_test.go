@@ -101,7 +101,13 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[id="framework-derive-family"]`, chromedp.ByQuery),
 		setInputValue(`input[id="framework-derive-name"]`, derivedName),
 		setInputValue(`input[id="framework-derive-family"]`, "test-family-custom"),
-		chromedp.Click(`.peart-framework-derive-row form button[type="submit"]`, chromedp.ByQuery),
+		// task FRAMEWORKS-RESTYLE-2: the derive form's own submit button is found off one of its own
+		// fields now, not the retired .peart-framework-derive-row wrapper.
+		chromedp.Evaluate(
+			`document.querySelector('input[id="framework-derive-family"]').closest("form")
+				.querySelector('button[type="submit"]').click()`,
+			nil,
+		),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-framework-list")?.textContent.includes(%q)`, derivedName,
 		), nil),
@@ -118,7 +124,13 @@ func TestDeriveAndEditFrameworkOverBrowser(t *testing.T) {
 		chromedp.Evaluate(frameworkDrawerButtonExpr("Edit")+".click()", nil),
 		chromedp.WaitVisible(`input[id="framework-edit-name"]`, chromedp.ByQuery),
 		setInputValue(`input[id="framework-edit-name"]`, renamedName),
-		chromedp.Click(`.peart-framework-edit-row form button[type="submit"]`, chromedp.ByQuery),
+		// task FRAMEWORKS-RESTYLE-2: same fix, for the edit form's own retired
+		// .peart-framework-edit-row wrapper.
+		chromedp.Evaluate(
+			`document.querySelector('input[id="framework-edit-name"]').closest("form")
+				.querySelector('button[type="submit"]').click()`,
+			nil,
+		),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-framework-list")?.textContent.includes(%q)`, renamedName,
 		), nil),

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/framework"
 )
 
@@ -34,7 +35,10 @@ func mustCreateContentTestFramework(t *testing.T, app *App, family string) {
 // inside it, then corrects an inherited test case's own title, all on a framework no engagement has
 // adopted. Task FRAMEWORKS-RESTYLE-1 moves these forms from an expandable table row into the detail
 // drawer, opened via "View" -- every selector below now scopes to frameworkDrawerSel rather than the
-// retired .peart-framework-test-cases-row wrapper.
+// retired .peart-framework-test-cases-row wrapper. Task FRAMEWORKS-RESTYLE-2 moves the edit-test-case
+// form specifically one step further, out of its own remaining <tr> and into the drawer body proper
+// (every other admin form's own home since phase 1) -- its submit button is found off the field
+// itself now, not a wrapper class the table row used to carry.
 func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -100,11 +104,19 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 			.querySelectorAll("button")
 	).find((b) => b.textContent.trim() === "Edit")`, frameworkDrawerSel+" table tbody tr")
 	const correctedTitle = "First test, corrected"
+	// task FRAMEWORKS-RESTYLE-2: the edit-test-case form left the test cases table's own <tr> for the
+	// drawer body, the same place every other admin form already renders, so its own submit button is
+	// found off the field itself (input[id="test-case-edit-title"]'s own <form>) rather than a wrapper
+	// class the table row used to carry.
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(editButtonExpr+".click()", nil),
 		chromedp.WaitVisible(`input[id="test-case-edit-title"]`, chromedp.ByQuery),
 		setInputValue(`input[id="test-case-edit-title"]`, correctedTitle),
-		chromedp.Click(`.peart-framework-edit-test-case-row button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Evaluate(
+			`document.querySelector('input[id="test-case-edit-title"]').closest("form")
+				.querySelector('button[type="submit"]').click()`,
+			nil,
+		),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector(%q)?.textContent.includes(%q)`, frameworkDrawerSel, correctedTitle,
 		), nil),
@@ -128,6 +140,119 @@ func TestAddCategoryAndTestCaseToDerivedFrameworkOverBrowser(t *testing.T) {
 		t.Errorf("test cases table still shows the original, uncorrected title:\n%s", drawerHTML)
 	}
 	watcher.Assert(t)
+}
+
+// TestEditTestCaseFormRendersInDrawerBodyNotTableRowOverBrowser is task FRAMEWORKS-RESTYLE-2's own
+// required structural proof: clicking "Edit" on a test case no longer expands a <tr><td colspan>
+// inside the test cases table (phase 1's own explicit compromise) -- it opens the same house form
+// section every other admin form in this drawer already uses, in the drawer body, with its own
+// section heading, and its own <form> is not a descendant of any <tr> at all.
+func TestEditTestCaseFormRendersInDrawerBodyNotTableRowOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	mustCreateContentTestFramework(t, app, "restyle2-structure")
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	editButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll(%q))
+			.find((tr) => tr.textContent.includes("T1"))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === "Edit")`, frameworkDrawerSel+" table tbody tr")
+
+	var headingText string
+	var formIsInsideRow bool
+	var formIsInsideDrawerBody bool
+	if err := chromedp.Run(ctx,
+		DesktopViewport(),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
+		chromedp.Poll(`document.querySelector("peart-framework-list")?.textContent.includes("Content Test Framework")`, nil),
+		chromedp.Evaluate(frameworkRowButtonExpr("Content Test Framework", "View")+".click()", nil),
+		chromedp.WaitVisible(frameworkDrawerSel, chromedp.ByQuery),
+		chromedp.Evaluate(editButtonExpr+".click()", nil),
+		chromedp.WaitVisible(`input[id="test-case-edit-title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(
+			`document.querySelector('input[id="test-case-edit-title"]').closest("form")
+				.querySelector("h4")?.textContent.trim()`,
+			&headingText,
+		),
+		chromedp.Evaluate(
+			`!!document.querySelector('input[id="test-case-edit-title"]').closest("tr")`,
+			&formIsInsideRow,
+		),
+		chromedp.Evaluate(
+			`!!document.querySelector('input[id="test-case-edit-title"]').closest(".peart-drawer-body")`,
+			&formIsInsideDrawerBody,
+		),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if headingText != "Edit test case" {
+		t.Errorf("edit-test-case form's own section heading = %q, want %q", headingText, "Edit test case")
+	}
+	if formIsInsideRow {
+		t.Error("edit-test-case form is still inside a <tr>, want it in the drawer body instead")
+	}
+	if !formIsInsideDrawerBody {
+		t.Error("edit-test-case form is not inside .peart-drawer-body, want it rendered there like every other admin form")
+	}
+}
+
+// TestReopeningDrawerClearsStaleEditTestCaseFormOverBrowser proves task FRAMEWORKS-RESTYLE-2's own
+// _openDetail reset: starting to edit a test case, then closing the drawer without submitting and
+// reopening it, must not leave that edit form open with its own stale title text. The old
+// <tr><td colspan> version this replaced could never leak this way -- _editingTestCaseId only ever
+// matched a specific row still on screen, so a closed drawer simply had no row left to match against.
+// The body-level form has no such row to scope itself to, so this reset is now load-bearing.
+func TestReopeningDrawerClearsStaleEditTestCaseFormOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	mustCreateContentTestFramework(t, app, "restyle2-reopen")
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	editButtonExpr := fmt.Sprintf(`Array.from(
+		Array.from(document.querySelectorAll(%q))
+			.find((tr) => tr.textContent.includes("T1"))
+			.querySelectorAll("button")
+	).find((b) => b.textContent.trim() === "Edit")`, frameworkDrawerSel+" table tbody tr")
+
+	var editFormPresentAfterReopen bool
+	if err := chromedp.Run(ctx,
+		DesktopViewport(),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/frameworks.html"),
+		chromedp.Poll(`document.querySelector("peart-framework-list")?.textContent.includes("Content Test Framework")`, nil),
+		chromedp.Evaluate(frameworkRowButtonExpr("Content Test Framework", "View")+".click()", nil),
+		chromedp.WaitVisible(frameworkDrawerSel, chromedp.ByQuery),
+		chromedp.Evaluate(editButtonExpr+".click()", nil),
+		chromedp.WaitVisible(`input[id="test-case-edit-title"]`, chromedp.ByQuery),
+		chromedp.KeyEvent(kb.Escape),
+		chromedp.WaitNotPresent(frameworkDrawerSel, chromedp.ByQuery),
+		chromedp.Evaluate(frameworkRowButtonExpr("Content Test Framework", "View")+".click()", nil),
+		chromedp.WaitVisible(frameworkDrawerSel, chromedp.ByQuery),
+		chromedp.Evaluate(`!!document.querySelector('input[id="test-case-edit-title"]')`, &editFormPresentAfterReopen),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if editFormPresentAfterReopen {
+		t.Error("edit-test-case form is still open after closing and reopening the drawer, want it cleared")
+	}
 }
 
 // TestDeactivateTestCaseOverBrowser proves the other half of task 15.7: turning off a test case a
