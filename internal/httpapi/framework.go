@@ -50,6 +50,7 @@ func RegisterFrameworkRoutes(r *Router, st *store.Store, catalogFS fs.FS) {
 	r.HandleFunc("GET /frameworks/{frameworkId}/export", Authenticated(), exportFrameworkHandler(st))
 	r.HandleFunc("GET /frameworks/{frameworkId}/test-cases", Authenticated(), listTestCasesHandler(st))
 	r.HandleFunc("PATCH /frameworks/{frameworkId}", AdminOnly(), updateFrameworkHandler(st))
+	r.HandleFunc("DELETE /frameworks/{frameworkId}", AdminOnly(), deleteFrameworkHandler(st))
 	r.HandleFunc("POST /frameworks/{frameworkId}/derive", AdminOnly(), deriveFrameworkHandler(st))
 	r.HandleFunc("POST /frameworks/{frameworkId}/categories", AdminOnly(), createCategoryHandler(st))
 	r.HandleFunc("POST /frameworks/{frameworkId}/test-cases", AdminOnly(), createTestCaseHandler(st))
@@ -426,6 +427,36 @@ func updateFrameworkHandler(st *store.Store) http.HandlerFunc {
 		}
 		// UpdateFramework only ever succeeds while unadopted.
 		writeJSON(w, http.StatusOK, newFrameworkResponse(fw, false))
+	}
+}
+
+// deleteFrameworkHandler is task FRAMEWORK-DELETE's DELETE /frameworks/{id}: store.DeleteFramework
+// only ever succeeds for a derived framework (derived_from_id IS NOT NULL) that is neither adopted
+// nor covered, closing the derive -> edit -> discard cycle this file's own deriveFrameworkHandler
+// opens. Every refusal is a 409 here, deliberately not the 422 store.ErrFrameworkAdopted gets
+// everywhere else in this file (a PATCH/POST blocked by adoption is an invalid field on that write;
+// a DELETE blocked by something that still depends on the resource is a conflict with its current
+// state) -- so store.ErrFrameworkAdopted is mapped locally, before falling through to
+// storeErrorProblem for store.ErrFrameworkNotDeletable (also 409, defensive: the UI never shows this
+// button for a non-derived framework), store.ErrFrameworkCovered (409, store.ErrFrameworkCovered's
+// own doc comment explains coverage.test_case_id's ON DELETE RESTRICT this pre-empts) and
+// store.ErrNotFound (404).
+func deleteFrameworkHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, prob, ok := requireRole(r); !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		if err := st.DeleteFramework(r.Context(), r.PathValue("frameworkId")); err != nil {
+			if errors.Is(err, store.ErrFrameworkAdopted) {
+				WriteProblem(w, Conflict("framework is adopted by an engagement and cannot be deleted"))
+				return
+			}
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

@@ -1799,6 +1799,16 @@ export function deriveFramework(frameworkId, input) {
 }
 
 /**
+ * Deletes a derived framework (derived_from_id set) -- the only shape this route accepts, refused
+ * with 409 otherwise, the same status adoption and existing coverage are refused with. Its own
+ * categories and test cases cascade away with it. Requires the admin role.
+ * @param {string} frameworkId @returns {Promise<void>}
+ */
+export function deleteFramework(frameworkId) {
+  return request("DELETE", `/frameworks/${seg(frameworkId)}`);
+}
+
+/**
  * Adds a category to frameworkId -- docs/framework-format.md section 4's "acrescentar checagens
  * próprias," the other half of createTestCase. Refused once the framework is adopted. Requires
  * the admin role.

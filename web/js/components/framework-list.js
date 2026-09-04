@@ -559,6 +559,26 @@ export class PeartFrameworkList extends BaseElement {
     }
   }
 
+  /** Deletes a derived framework from the detail drawer's own footer (task FRAMEWORK-DELETE). The
+   * button that calls this is only ever shown for f.derived_from_id && this._isAdmin && !f.is_adopted
+   * (_renderDetailDrawer, below), but the store's own guards -- not derived, adopted, or a test case
+   * already covered by an engagement -- are the real defense; a covered derived framework has no flag
+   * this list's own DTO carries, so the button can still appear for one, and store.ErrFrameworkCovered
+   * arrives as a 409 whose own detail names the reason, surfaced here the same way
+   * store.ErrMethodologyInUse already is for methodology-list.js's own _delete.
+   * @param {import("../api.js").Framework} f */
+  async _deleteFramework(f) {
+    if (!window.confirm(this.t("frameworks.deleteConfirm"))) return;
+    try {
+      await api.deleteFramework(f.id);
+      this._closeDetail();
+      await this._load();
+      this.notify(this.t("common.removedToast"));
+    } catch (err) {
+      this.notify(api.apiErrorMessage(err, this.t("common.unexpectedFailure")), "error");
+    }
+  }
+
   render() {
     return html`
       ${this._isAdmin && this._bundled.length > 0 ? this._renderBundled() : ""}
@@ -720,6 +740,15 @@ export class PeartFrameworkList extends BaseElement {
                   class="peart-button peart-button--secondary" type="button" @click=${() => this._startDerive(f)}
                 >
                   ${this.t("frameworks.deriveButton")}
+                </button>
+              `
+            : ""}
+          ${f && f.derived_from_id && this._isAdmin && !f.is_adopted
+            ? html`
+                <button
+                  class="peart-button peart-button--danger" type="button" @click=${() => this._deleteFramework(f)}
+                >
+                  ${this.t("frameworks.deleteButton")}
                 </button>
               `
             : ""}

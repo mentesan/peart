@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/framework"
 )
 
@@ -265,6 +266,231 @@ func TestUpdateFrameworkNotFound(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	_, err := s.UpdateFramework(ctx, "does-not-exist", FrameworkUpdateInput{Name: "x"})
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDeleteFrameworkRemovesCategoriesAndTestCases is task FRAMEWORK-DELETE's own happy path: a
+// derived, unadopted, uncovered framework is removed completely, together with every category and
+// test case the schema's own ON DELETE CASCADE ties to it.
+func TestDeleteFrameworkRemovesCategoriesAndTestCases(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	source, err := s.CreateFramework(ctx, testCatalogue("delete-source", "1.0", "en"), true)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	derived, err := s.DeriveFramework(ctx, source.ID, "delete-source-custom", "1.0", "en")
+	if err != nil {
+		t.Fatalf("DeriveFramework: %v", err)
+	}
+	derivedCases, err := s.ListTestCases(ctx, derived.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	if len(derivedCases) == 0 {
+		t.Fatalf("test setup broken: derived framework has no test cases")
+	}
+
+	if err := s.DeleteFramework(ctx, derived.ID); err != nil {
+		t.Fatalf("DeleteFramework: %v", err)
+	}
+
+	if _, err := s.GetFramework(ctx, derived.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetFramework after delete: err = %v, want ErrNotFound", err)
+	}
+	var categoryCount, testCaseCount int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM test_case_category WHERE framework_id = ?`, derived.ID).
+		Scan(&categoryCount); err != nil {
+		t.Fatalf("count test_case_category: %v", err)
+	}
+	if categoryCount != 0 {
+		t.Errorf("test_case_category row count after delete = %d, want 0 (ON DELETE CASCADE)", categoryCount)
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM test_case WHERE framework_id = ?`, derived.ID).
+		Scan(&testCaseCount); err != nil {
+		t.Fatalf("count test_case: %v", err)
+	}
+	if testCaseCount != 0 {
+		t.Errorf("test_case row count after delete = %d, want 0 (ON DELETE CASCADE)", testCaseCount)
+	}
+}
+
+// TestDeleteFrameworkClearsFindingOriginTestCaseID proves finding.origin_test_case_id's own ON
+// DELETE SET NULL: a finding raised from a test case of the deleted framework survives the delete,
+// losing only its own pointer back to the (now gone) test case that inspired it.
+func TestDeleteFrameworkClearsFindingOriginTestCaseID(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	source, err := s.CreateFramework(ctx, testCatalogue("origin-source", "1.0", "en"), true)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	derived, err := s.DeriveFramework(ctx, source.ID, "origin-source-custom", "1.0", "en")
+	if err != nil {
+		t.Fatalf("DeriveFramework: %v", err)
+	}
+	derivedCases, err := s.ListTestCases(ctx, derived.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	testCaseID := derivedCases[0].ID
+
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFindingWith(t, s, e.ID, a.ID, FindingInput{
+		Title: "Raised from a framework test case", Severity: domain.SeverityMedium,
+		OriginTestCaseID: &testCaseID,
+	})
+
+	if err := s.DeleteFramework(ctx, derived.ID); err != nil {
+		t.Fatalf("DeleteFramework: %v", err)
+	}
+
+	got, err := s.GetFinding(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("GetFinding after delete: %v", err)
+	}
+	if got.OriginTestCaseID != nil {
+		t.Errorf("OriginTestCaseID after delete = %v, want nil (ON DELETE SET NULL)", *got.OriginTestCaseID)
+	}
+}
+
+// TestDeleteFrameworkClearsDerivedFromIDOfChildren proves framework.derived_from_id's own ON DELETE
+// SET NULL: a framework derived from the one being deleted survives, losing only its own
+// provenance pointer -- it is an independent copy, and staying one is the whole point of deriving.
+func TestDeleteFrameworkClearsDerivedFromIDOfChildren(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	source, err := s.CreateFramework(ctx, testCatalogue("grandparent-source", "1.0", "en"), true)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	middle, err := s.DeriveFramework(ctx, source.ID, "grandparent-source-middle", "1.0", "en")
+	if err != nil {
+		t.Fatalf("DeriveFramework (middle): %v", err)
+	}
+	grandchild, err := s.DeriveFramework(ctx, middle.ID, "grandparent-source-grandchild", "1.0", "en")
+	if err != nil {
+		t.Fatalf("DeriveFramework (grandchild): %v", err)
+	}
+
+	if err := s.DeleteFramework(ctx, middle.ID); err != nil {
+		t.Fatalf("DeleteFramework: %v", err)
+	}
+
+	reloaded, err := s.GetFramework(ctx, grandchild.ID)
+	if err != nil {
+		t.Fatalf("GetFramework(grandchild) after delete: %v", err)
+	}
+	if reloaded.DerivedFromID != nil {
+		t.Errorf("DerivedFromID after delete = %v, want nil (ON DELETE SET NULL)", *reloaded.DerivedFromID)
+	}
+}
+
+// TestDeleteFrameworkRefusedWhenNotDerived covers both shapes of "not derived" DeleteFramework
+// refuses: the seed catalogue (reimport recreates it) and a framework imported directly from a
+// file (derived_from_id NULL either way, is_seed only tells them apart).
+func TestDeleteFrameworkRefusedWhenNotDerived(t *testing.T) {
+	cases := []struct {
+		name   string
+		isSeed bool
+	}{
+		{"seed", true},
+		{"imported, not derived", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			s := newTestStoreWithSchema(t)
+			fw, err := s.CreateFramework(ctx, testCatalogue("not-derived-"+tc.name, "1.0", "en"), tc.isSeed)
+			if err != nil {
+				t.Fatalf("CreateFramework: %v", err)
+			}
+
+			err = s.DeleteFramework(ctx, fw.ID)
+			if !errors.Is(err, ErrFrameworkNotDeletable) {
+				t.Fatalf("err = %v, want ErrFrameworkNotDeletable", err)
+			}
+
+			if _, err := s.GetFramework(ctx, fw.ID); err != nil {
+				t.Errorf("GetFramework after a refused delete: %v, want the framework to still exist", err)
+			}
+		})
+	}
+}
+
+func TestDeleteFrameworkRefusedWhenAdopted(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	source, err := s.CreateFramework(ctx, testCatalogue("frozen-delete-source", "1.0", "en"), true)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	derived, err := s.DeriveFramework(ctx, source.ID, "frozen-delete-derived", "1.0", "en")
+	if err != nil {
+		t.Fatalf("DeriveFramework: %v", err)
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO engagement_framework (engagement_id, framework_id, position) VALUES (?, ?, 0)`, e.ID, derived.ID,
+	); err != nil {
+		t.Fatalf("adopt: %v", err)
+	}
+
+	err = s.DeleteFramework(ctx, derived.ID)
+	if !errors.Is(err, ErrFrameworkAdopted) {
+		t.Fatalf("err = %v, want ErrFrameworkAdopted", err)
+	}
+	if _, err := s.GetFramework(ctx, derived.ID); err != nil {
+		t.Errorf("GetFramework after a refused delete: %v, want the framework to still exist", err)
+	}
+}
+
+// TestDeleteFrameworkRefusedWhenCovered proves the pre-check named in coverage.test_case_id's own
+// ON DELETE RESTRICT (migrations/0001_init.sql): a test case of the framework already has a
+// coverage row recorded against it, and the delete must be refused by name, not surface the
+// schema's own opaque constraint failure.
+func TestDeleteFrameworkRefusedWhenCovered(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	source, err := s.CreateFramework(ctx, testCatalogue("covered-delete-source", "1.0", "en"), true)
+	if err != nil {
+		t.Fatalf("CreateFramework: %v", err)
+	}
+	derived, err := s.DeriveFramework(ctx, source.ID, "covered-delete-derived", "1.0", "en")
+	if err != nil {
+		t.Fatalf("DeriveFramework: %v", err)
+	}
+	derivedCases, err := s.ListTestCases(ctx, derived.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	if _, err := s.SetCoverage(ctx, e.ID, a.ID, derivedCases[0].ID,
+		CoverageInput{Status: domain.CoverageTestedNoFinding}, nil,
+	); err != nil {
+		t.Fatalf("SetCoverage: %v", err)
+	}
+
+	err = s.DeleteFramework(ctx, derived.ID)
+	if !errors.Is(err, ErrFrameworkCovered) {
+		t.Fatalf("err = %v, want ErrFrameworkCovered", err)
+	}
+	if _, err := s.GetFramework(ctx, derived.ID); err != nil {
+		t.Errorf("GetFramework after a refused delete: %v, want the framework to still exist", err)
+	}
+}
+
+func TestDeleteFrameworkNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	err := s.DeleteFramework(ctx, "does-not-exist")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}

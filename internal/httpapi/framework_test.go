@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/framework"
 	"github.com/mentesan/peart/internal/store"
 )
@@ -398,6 +399,132 @@ func TestUpdateFrameworkRefusedWhenAdopted(t *testing.T) {
 	rec := doRequest(t, mux, http.MethodPatch, "/frameworks/"+fw.ID, &admin, map[string]any{"name": "Should not apply"})
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// mustDeriveTestFramework derives sourceID into a new, independent framework over the real
+// POST /frameworks/{id}/derive route -- the only shape DeleteFramework ever actually accepts,
+// derived_from_id set.
+func mustDeriveTestFramework(
+	t *testing.T, mux *http.ServeMux, admin *Actor, sourceID, family string,
+) frameworkResponse {
+	t.Helper()
+	rec := doRequest(t, mux, http.MethodPost, "/frameworks/"+sourceID+"/derive", admin, map[string]any{
+		"name": "Derived Copy", "family": family, "version": "1.0", "locale": "en",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("derive: status = %d, want 201, body = %s", rec.Code, rec.Body.String())
+	}
+	return decodeBody[frameworkResponse](t, rec)
+}
+
+// TestDeleteFrameworkOverHTTP is task FRAMEWORK-DELETE's own HTTP-level happy path: a derived,
+// unadopted, uncovered framework is removed with a 204.
+func TestDeleteFrameworkOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	source := mustCreateTestFramework(t, st, "delete-http-source-family")
+	admin := adminActor()
+	derived := mustDeriveTestFramework(t, mux, &admin, source.ID, "delete-http-derived-family")
+
+	rec := doRequest(t, mux, http.MethodDelete, "/frameworks/"+derived.ID, &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/frameworks/"+derived.ID+"/export", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("export after delete: status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestDeleteFrameworkRefusedWhenNotDerivedOverHTTP proves store.ErrFrameworkNotDeletable reaches
+// the caller as a 409, not an internal error: mustCreateTestFramework's own framework is never
+// derived (created straight through CreateFramework, the same shape an import produces).
+func TestDeleteFrameworkRefusedWhenNotDerivedOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	fw := mustCreateTestFramework(t, st, "delete-not-derived-family")
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodDelete, "/frameworks/"+fw.ID, &admin, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestDeleteFrameworkRefusedWhenAdoptedOverHTTP proves store.ErrFrameworkAdopted reaches the caller
+// as a 409 here, deliberately not the 422 it gets everywhere else in this file
+// (deleteFrameworkHandler's own doc comment explains why).
+func TestDeleteFrameworkRefusedWhenAdoptedOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	source := mustCreateTestFramework(t, st, "delete-adopted-source-family")
+	admin := adminActor()
+	derived := mustDeriveTestFramework(t, mux, &admin, source.ID, "delete-adopted-derived-family")
+	doRequest(t, mux, http.MethodPut, "/engagements/"+e.ID+"/frameworks", &admin, map[string]any{
+		"framework_ids": []string{derived.ID},
+	})
+
+	rec := doRequest(t, mux, http.MethodDelete, "/frameworks/"+derived.ID, &admin, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestDeleteFrameworkRefusedWhenCoveredOverHTTP proves store.ErrFrameworkCovered reaches the caller
+// as a 409: coverage.test_case_id's own ON DELETE RESTRICT (store.ErrFrameworkCovered's own doc
+// comment) must never surface as an opaque internal error. Coverage is set through the store
+// directly, not the real PUT /engagements/{id}/coverage route: that route writes updated_by against
+// user_account, and adminActor()'s own UserID ("admin-1") names no real row there -- the same gap
+// coverage_row_test.go's own package comment documents for setCoverageRowHandler.
+func TestDeleteFrameworkRefusedWhenCoveredOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	source := mustCreateTestFramework(t, st, "delete-covered-source-family")
+	admin := adminActor()
+	derived := mustDeriveTestFramework(t, mux, &admin, source.ID, "delete-covered-derived-family")
+	cases, err := st.ListTestCases(context.Background(), derived.ID, "", 50)
+	if err != nil {
+		t.Fatalf("ListTestCases: %v", err)
+	}
+	if _, err := st.SetCoverage(context.Background(), e.ID, a.ID, cases[0].ID,
+		store.CoverageInput{Status: domain.CoverageTestedNoFinding}, nil,
+	); err != nil {
+		t.Fatalf("SetCoverage: %v", err)
+	}
+
+	rec := doRequest(t, mux, http.MethodDelete, "/frameworks/"+derived.ID, &admin, nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteFrameworkNotFoundOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodDelete, "/frameworks/does-not-exist", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDeleteFrameworkRequiresAdmin(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	source := mustCreateTestFramework(t, st, "delete-forbidden-source-family")
+	admin := adminActor()
+	derived := mustDeriveTestFramework(t, mux, &admin, source.ID, "delete-forbidden-derived-family")
+	pentester := pentesterActor(nil)
+
+	rec := doRequest(t, mux, http.MethodDelete, "/frameworks/"+derived.ID, &pentester, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403, body = %s", rec.Code, rec.Body.String())
 	}
 }
 

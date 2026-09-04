@@ -324,6 +324,20 @@ var ErrCategoryCodeConflict = errors.New("store: a category with this code alrea
 // test case of the same framework (idx_test_case_code).
 var ErrTestCaseCodeConflict = errors.New("store: a test case with this code already exists in this framework")
 
+// ErrFrameworkNotDeletable means DeleteFramework was asked to remove a framework that is not a
+// derived copy (derived_from_id IS NULL): the seed catalogue (reimport recreates it) or one
+// imported directly from a file. Deletion closes the derive -> edit -> discard cycle task
+// FRAMEWORK-DELETE gives a customised copy; extending it to an imported, non-derived framework is
+// deliberately left for a future task to decide, not assumed here.
+var ErrFrameworkNotDeletable = errors.New("store: only a derived framework can be deleted")
+
+// ErrFrameworkCovered means DeleteFramework was refused because at least one of the framework's own
+// test cases already has a coverage row (coverage.test_case_id is ON DELETE RESTRICT,
+// migrations/0001_init.sql): the schema itself would refuse the cascade with an opaque constraint
+// error, so this is checked first and named.
+var ErrFrameworkCovered = errors.New(
+	"store: framework has test cases already covered by an engagement and cannot be deleted")
+
 // GetFramework returns the Framework identified by id, or ErrNotFound.
 func (s *Store) GetFramework(ctx context.Context, id string) (Framework, error) {
 	return getFramework(ctx, s.db, id)
@@ -503,6 +517,64 @@ func (s *Store) UpdateFramework(ctx context.Context, id string, in FrameworkUpda
 		return Framework{}, err
 	}
 	return fw, nil
+}
+
+// DeleteFramework removes the derived framework identified by id, together with its own categories
+// and test cases (test_case_category and test_case both cascade away with it, ON DELETE CASCADE).
+// A finding that originated from one of those test cases survives, its own OriginTestCaseID set to
+// NULL (finding.origin_test_case_id, ON DELETE SET NULL); a framework derived from this one survives
+// too, its own DerivedFromID set to NULL the same way -- neither is a reason to refuse the delete,
+// only provenance is lost.
+//
+// Refused with ErrFrameworkNotDeletable unless id names a derived framework (derived_from_id IS NOT
+// NULL) -- a seed or directly imported framework is not deletable here (see that error's own doc
+// comment) -- with ErrFrameworkAdopted once an engagement has adopted it, and with
+// ErrFrameworkCovered while any of its test cases already has a coverage row: coverage.test_case_id
+// is ON DELETE RESTRICT, so the cascade would otherwise fail as an opaque constraint error instead
+// of a named one. All three are pre-checked and the DELETE runs in the same transaction, so nothing
+// can adopt or cover the framework between the check and the delete.
+func (s *Store) DeleteFramework(ctx context.Context, id string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var derivedFromID sql.NullString
+		if err := tx.QueryRowContext(ctx,
+			`SELECT derived_from_id FROM framework WHERE id = ?`, id,
+		).Scan(&derivedFromID); err != nil {
+			return wrapNotFound(err)
+		}
+		if !derivedFromID.Valid {
+			return fmt.Errorf("%w: %s", ErrFrameworkNotDeletable, id)
+		}
+
+		adopted, err := isFrameworkAdopted(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if adopted {
+			return ErrFrameworkAdopted
+		}
+
+		var covered bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM coverage c JOIN test_case tc ON tc.id = c.test_case_id WHERE tc.framework_id = ?
+			)`, id,
+		).Scan(&covered); err != nil {
+			return fmt.Errorf("check coverage of framework %s: %w", id, err)
+		}
+		if covered {
+			return ErrFrameworkCovered
+		}
+
+		result, err := tx.ExecContext(ctx, `DELETE FROM framework WHERE id = ?`, id)
+		if err != nil {
+			return fmt.Errorf("delete framework: %w", err)
+		}
+		return requireRowsAffected(result)
+	})
+	if err != nil {
+		return fmt.Errorf("store: delete framework %s: %w", id, err)
+	}
+	return nil
 }
 
 // DeriveFramework creates an independent copy of sourceFrameworkID under a new family, version and
