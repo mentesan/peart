@@ -28,7 +28,7 @@ type techniqueLocaleEntry struct {
 
 // ImportBundledTechniques loads every technique file catalogs.TechniquesFS carries
 // (internal/techniques.Load), groups them by external id -- a technique's frozen spine (title,
-// applies_to, mappings, references) is identical across every locale translating it, guaranteed by
+// applies_to, keywords, mappings, references) is identical across every locale translating it, guaranteed by
 // internal/techniques' own TestFrozenSpineMatchesAcrossLocales, and asserted again here
 // defensively before a single row is written, since this importer has no way to know a future
 // caller will always hand it files that passed that test -- and writes each group's spine,
@@ -96,7 +96,7 @@ func importTechniqueGroup(ctx context.Context, s *Store, externalID string, grou
 	var outcome TechniqueWriteOutcome
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		tech, o, err := upsertTechniqueSpine(ctx, tx, s, TechniqueUpsertInput{
-			ExternalID: externalID, Title: spine.Title, AppliesTo: spine.AppliesTo,
+			ExternalID: externalID, Title: spine.Title, AppliesTo: spine.AppliesTo, Keywords: spine.Keywords,
 		})
 		if err != nil {
 			return err
@@ -129,12 +129,13 @@ func importTechniqueGroup(ctx context.Context, s *Store, externalID string, grou
 	return outcome, nil
 }
 
-// sameSpine reports whether a and b share the same frozen spine (id, title, applies_to,
+// sameSpine reports whether a and b share the same frozen spine (id, title, applies_to, keywords,
 // references, mappings) -- the same fields internal/techniques' own frozenTechnique projects,
 // mirrored here since that type is a test-only helper, unexported to its own package.
 func sameSpine(a, b techniques.Technique) bool {
 	return a.ID == b.ID && a.Title == b.Title &&
 		reflect.DeepEqual(a.AppliesTo, b.AppliesTo) &&
+		reflect.DeepEqual(a.Keywords, b.Keywords) &&
 		reflect.DeepEqual(a.References, b.References) &&
 		reflect.DeepEqual(a.Mappings, b.Mappings)
 }

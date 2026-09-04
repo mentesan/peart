@@ -28,6 +28,24 @@ func techniqueRow(t *testing.T, s *Store, externalID string) (id, title, applies
 	return id, title, appliesToJSON, origin, edited, true
 }
 
+// techniqueKeywords reads keywords back for externalID, decoded from JSON -- TECHNIQUE-KEYWORDS' own
+// read helper, kept separate from techniqueRow rather than added to its own five-value tuple, so the
+// existing call sites that do not care about keywords stay untouched.
+func techniqueKeywords(t *testing.T, s *Store, externalID string) []string {
+	t.Helper()
+	var keywordsJSON string
+	if err := s.db.QueryRowContext(context.Background(),
+		`SELECT keywords FROM technique WHERE external_id = ?`, externalID,
+	).Scan(&keywordsJSON); err != nil {
+		t.Fatalf("query keywords of technique %s: %v", externalID, err)
+	}
+	var keywords []string
+	if err := json.Unmarshal([]byte(keywordsJSON), &keywords); err != nil {
+		t.Fatalf("decode keywords of technique %s: %v", externalID, err)
+	}
+	return keywords
+}
+
 func countTechniques(t *testing.T, s *Store) int {
 	t.Helper()
 	var n int
@@ -131,7 +149,7 @@ func TestUpsertTechnique(t *testing.T) {
 	t.Run("insert when absent", func(t *testing.T) {
 		s := newTestStoreWithSchema(t)
 		tech, outcome, err := s.UpsertTechnique(ctx, TechniqueUpsertInput{
-			ExternalID: "TECH-TEST-001", Title: "Example", AppliesTo: []string{"web"},
+			ExternalID: "TECH-TEST-001", Title: "Example", AppliesTo: []string{"web"}, Keywords: []string{"XSS"},
 		})
 		if err != nil {
 			t.Fatalf("UpsertTechnique: %v", err)
@@ -145,19 +163,22 @@ func TestUpsertTechnique(t *testing.T) {
 		if !reflect.DeepEqual(tech.AppliesTo, []string{"web"}) {
 			t.Errorf("applies_to = %v, want [web]", tech.AppliesTo)
 		}
+		if !reflect.DeepEqual(tech.Keywords, []string{"XSS"}) {
+			t.Errorf("keywords = %v, want [XSS]", tech.Keywords)
+		}
 	})
 
 	t.Run("update when system and not edited", func(t *testing.T) {
 		s := newTestStoreWithSchema(t)
 		first, _, err := s.UpsertTechnique(ctx, TechniqueUpsertInput{
-			ExternalID: "TECH-TEST-002", Title: "Old", AppliesTo: []string{"web"},
+			ExternalID: "TECH-TEST-002", Title: "Old", AppliesTo: []string{"web"}, Keywords: []string{"old kw"},
 		})
 		if err != nil {
 			t.Fatalf("UpsertTechnique (create): %v", err)
 		}
 
 		second, outcome, err := s.UpsertTechnique(ctx, TechniqueUpsertInput{
-			ExternalID: "TECH-TEST-002", Title: "New", AppliesTo: []string{"rest_api"},
+			ExternalID: "TECH-TEST-002", Title: "New", AppliesTo: []string{"rest_api"}, Keywords: []string{"new kw"},
 		})
 		if err != nil {
 			t.Fatalf("UpsertTechnique (update): %v", err)
@@ -174,6 +195,12 @@ func TestUpsertTechnique(t *testing.T) {
 		if !reflect.DeepEqual(second.AppliesTo, []string{"rest_api"}) {
 			t.Errorf("applies_to = %v, want [rest_api]", second.AppliesTo)
 		}
+		if !reflect.DeepEqual(second.Keywords, []string{"new kw"}) {
+			t.Errorf(
+				"keywords = %v, want [new kw] -- a reimport must backfill keywords like every other spine field",
+				second.Keywords,
+			)
+		}
 	})
 
 	t.Run("skip when origin is user", func(t *testing.T) {
@@ -181,15 +208,16 @@ func TestUpsertTechnique(t *testing.T) {
 		id := s.ids.NewULID(time.Now().UTC())
 		now := formatTime(time.Now().UTC())
 		if _, err := s.db.ExecContext(ctx, `
-			INSERT INTO technique (id, external_id, title, applies_to, origin, edited, created_at, updated_at)
-			VALUES (?, ?, ?, ?, 'user', 0, ?, ?)`,
-			id, "TECH-TEST-003", "User authored", `["web"]`, now, now,
+			INSERT INTO technique (id, external_id, title, applies_to, keywords, origin, edited, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, 'user', 0, ?, ?)`,
+			id, "TECH-TEST-003", "User authored", `["web"]`, `["mine"]`, now, now,
 		); err != nil {
 			t.Fatalf("insert user-authored technique: %v", err)
 		}
 
 		tech, outcome, err := s.UpsertTechnique(ctx, TechniqueUpsertInput{
 			ExternalID: "TECH-TEST-003", Title: "Seed would overwrite", AppliesTo: []string{"rest_api"},
+			Keywords: []string{"seed would overwrite"},
 		})
 		if err != nil {
 			t.Fatalf("UpsertTechnique: %v", err)
@@ -200,27 +228,34 @@ func TestUpsertTechnique(t *testing.T) {
 		if tech.Title != "User authored" {
 			t.Errorf("title = %q, want unchanged %q", tech.Title, "User authored")
 		}
+		if !reflect.DeepEqual(tech.Keywords, []string{"mine"}) {
+			t.Errorf("keywords = %v, want unchanged [mine]", tech.Keywords)
+		}
 	})
 
 	t.Run("skip when edited", func(t *testing.T) {
 		s := newTestStoreWithSchema(t)
 		first, _, err := s.UpsertTechnique(ctx, TechniqueUpsertInput{
-			ExternalID: "TECH-TEST-004", Title: "Seed title", AppliesTo: []string{"web"},
+			ExternalID: "TECH-TEST-004", Title: "Seed title", AppliesTo: []string{"web"}, Keywords: []string{"seed kw"},
 		})
 		if err != nil {
 			t.Fatalf("UpsertTechnique (create): %v", err)
 		}
 		if _, err := s.db.ExecContext(ctx,
-			`UPDATE technique SET edited = 1, title = 'Customised' WHERE id = ?`, first.ID,
+			`UPDATE technique SET edited = 1, title = 'Customised', keywords = '["customised kw"]' WHERE id = ?`, first.ID,
 		); err != nil {
 			t.Fatalf("mark technique edited: %v", err)
 		}
 
 		tech, outcome, err := s.UpsertTechnique(ctx, TechniqueUpsertInput{
 			ExternalID: "TECH-TEST-004", Title: "Seed would overwrite", AppliesTo: []string{"graphql"},
+			Keywords: []string{"seed would overwrite"},
 		})
 		if err != nil {
 			t.Fatalf("UpsertTechnique: %v", err)
+		}
+		if !reflect.DeepEqual(tech.Keywords, []string{"customised kw"}) {
+			t.Errorf("keywords = %v, want unchanged [customised kw]", tech.Keywords)
 		}
 		if outcome != TechniqueSkipped {
 			t.Errorf("outcome = %v, want %v", outcome, TechniqueSkipped)
@@ -374,6 +409,49 @@ func TestImportBundledTechniques(t *testing.T) {
 		}
 		if got := len(fetchReferences(t, s, id)); got != 3 {
 			t.Errorf("references count = %d, want 3", got)
+		}
+
+		// TECH-CONF-001 authors no keywords of its own (its title already gives a search enough to
+		// match on); TECH-INPV-001 does (task TECHNIQUE-KEYWORDS), so this is also the proof that a
+		// real, bundled technique's own keywords survive the import, not just an inline fixture's.
+		if got := techniqueKeywords(t, s, "TECH-CONF-001"); len(got) != 0 {
+			t.Errorf("TECH-CONF-001 keywords = %v, want none authored", got)
+		}
+		if got := techniqueKeywords(t, s, "TECH-INPV-001"); !reflect.DeepEqual(got, []string{
+			"SQLi", "SQL injection", "injection SQL", "blind SQL",
+		}) {
+			t.Errorf("TECH-INPV-001 keywords = %v, want the catalogue's own SQLi aliases", got)
+		}
+	})
+
+	t.Run("keywords backfill on reimport of a system, non-edited technique", func(t *testing.T) {
+		// Simulates an installation that imported the catalogue before task TECHNIQUE-KEYWORDS
+		// existed: TECH-INPV-001 already present, origin=system, edited=false, but with no keywords
+		// (the migration's own DEFAULT '[]' for every pre-existing row). A reimport must backfill
+		// keywords exactly like it already backfills title and applies_to for the same provenance.
+		s := newTestStoreWithSchema(t)
+		id := s.ids.NewULID(time.Now().UTC())
+		now := formatTime(time.Now().UTC())
+		if _, err := s.db.ExecContext(ctx, `
+			INSERT INTO technique (id, external_id, title, applies_to, keywords, origin, edited, created_at, updated_at)
+			VALUES (?, 'TECH-INPV-001', 'stale title', '[]', '[]', 'system', 0, ?, ?)`,
+			id, now, now,
+		); err != nil {
+			t.Fatalf("insert pre-existing technique with no keywords: %v", err)
+		}
+
+		result, err := ImportBundledTechniques(ctx, s)
+		if err != nil {
+			t.Fatalf("ImportBundledTechniques: %v", err)
+		}
+		if result.Updated == 0 {
+			t.Errorf("result = %+v, want at least one updated", result)
+		}
+
+		got := techniqueKeywords(t, s, "TECH-INPV-001")
+		want := []string{"SQLi", "SQL injection", "injection SQL", "blind SQL"}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("keywords after reimport = %v, want backfilled to %v", got, want)
 		}
 	})
 

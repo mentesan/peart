@@ -56,6 +56,7 @@ techniques:
   - id: TECH-CONF-002
     title: CORS Policy Validation Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["CORS", "cross-origin"]
     objective: Determine whether the Cross-Origin Resource Sharing policy allows an untrusted origin to read sensitive responses or perform credentialed browser interactions.
     requirements:
       - Browser-accessible endpoint returning potentially sensitive data
@@ -127,6 +128,7 @@ techniques:
   - id: TECH-AUTHN-001
     title: Authentication Enumeration and Rate-Limit Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["user enumeration", "username enumeration", "brute force", "credential stuffing", "enumeração de usuário", "força bruta"]
     objective: Determine whether authentication and recovery interfaces disclose valid identities or permit repeated attempts without effective resistance.
     requirements:
       - At least one known valid test account
@@ -197,6 +199,7 @@ techniques:
   - id: TECH-AUTHN-003
     title: Multi-Factor Authentication Bypass Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["MFA", "2FA", "OTP", "TOTP", "bypass de MFA"]
     objective: Determine whether multi-factor authentication can be skipped, replayed, downgraded, reset, or bypassed through alternate authentication and recovery paths.
     requirements:
       - Designated MFA-enabled test account
@@ -234,6 +237,7 @@ techniques:
   - id: TECH-AUTHN-004
     title: Password Reset and Recovery Token Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["password reset", "forgot password", "account recovery", "recuperação de senha"]
     objective: Determine whether account recovery tokens or workflows can be predicted, leaked, reused, redirected, or abused to reset another user's credentials.
     requirements:
       - Designated test accounts with controlled email addresses or recovery channels
@@ -266,6 +270,7 @@ techniques:
   - id: TECH-AUTHN-005
     title: JWT and Bearer Token Handling Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["JWT", "JWS", "bearer token", "alg none", "none algorithm"]
     objective: Determine whether bearer tokens are securely created, validated, scoped, expired, and invalidated without trusting attacker-controlled token attributes.
     requirements:
       - Designated authenticated test accounts
@@ -369,6 +374,7 @@ techniques:
   - id: TECH-CSRF-001
     title: Cross-Site Request Forgery Testing
     applies_to: [web]
+    keywords: ["CSRF", "XSRF", "cross site request forgery"]
     objective: Determine whether a third-party origin can cause an authenticated browser to perform a sensitive action without the user's explicit intent.
     requirements:
       - Authenticated test account
@@ -402,6 +408,7 @@ techniques:
   - id: TECH-AUTHZ-001
     title: Horizontal Object Authorization Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["IDOR", "BOLA", "insecure direct object reference", "horizontal privilege escalation", "quebra de autorização"]
     objective: Determine whether one authenticated identity can read, modify, or delete an object owned by another identity or tenant.
     requirements:
       - Two test identities with equivalent roles but separate ownership scopes
@@ -435,6 +442,7 @@ techniques:
   - id: TECH-AUTHZ-002
     title: Vertical Function Authorization Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["BFLA", "privilege escalation", "vertical privilege escalation", "forced browsing", "escalonamento de privilégio"]
     objective: Determine whether a lower-privileged identity can invoke functions or operations reserved for a higher-privileged role.
     requirements:
       - Test identities representing at least two privilege levels
@@ -469,6 +477,7 @@ techniques:
   - id: TECH-API-001
     title: Mass Assignment Testing
     applies_to: [rest_api, graphql]
+    keywords: ["mass assignment", "BOPLA", "autobinding", "object injection", "atribuição em massa"]
     objective: Determine whether clients can set protected object properties that should be controlled exclusively by the server.
     requirements:
       - Test identity with limited privileges
@@ -535,6 +544,7 @@ techniques:
   - id: TECH-INPV-001
     title: SQL Injection Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["SQLi", "SQL injection", "injection SQL", "blind SQL"]
     objective: Determine whether untrusted input can alter the structure or behavior of a server-side SQL statement.
     requirements:
       - Identified input points that may reach persistent storage or query functions
@@ -565,6 +575,7 @@ techniques:
   - id: TECH-INPV-002
     title: Cross-Site Scripting Context Testing
     applies_to: [web]
+    keywords: ["XSS", "stored XSS", "reflected XSS", "DOM XSS", "cross site scripting"]
     objective: Determine whether attacker-controlled input reaches an executable browser context without context-appropriate output encoding or sanitization.
     requirements:
       - Identified reflected, stored, or DOM-based input path
@@ -600,6 +611,7 @@ techniques:
   - id: TECH-INPV-003
     title: OS Command Injection Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["RCE", "command injection", "shell injection", "execução remota"]
     objective: Determine whether untrusted input can alter an operating-system command or introduce additional command execution on the server.
     requirements:
       - Identified input potentially reaching an operating-system process
@@ -631,6 +643,7 @@ techniques:
   - id: TECH-INPV-004
     title: Server-Side Template Injection Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["SSTI", "template injection", "RCE"]
     objective: Determine whether attacker-controlled input is evaluated as server-side template syntax rather than rendered only as data.
     requirements:
       - Input reflected in server-rendered output, notifications, documents, or generated content
@@ -663,6 +676,7 @@ techniques:
   - id: TECH-INPV-005
     title: Path Traversal and Local File Inclusion Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["LFI", "RFI", "directory traversal", "path traversal", "file inclusion", "dot dot slash"]
     objective: Determine whether an input controlling a filename or path can escape its intended directory or include an unauthorized local resource.
     requirements:
       - Identified filename, path, template, locale, export, download, or resource parameter
@@ -696,6 +710,7 @@ techniques:
   - id: TECH-INPV-006
     title: XML External Entity Testing
     applies_to: [web, rest_api]
+    keywords: ["XXE", "XML injection", "entidade externa"]
     objective: Determine whether an XML parser resolves attacker-controlled external entities or unsafe document type definitions.
     requirements:
       - Endpoint or upload feature that processes XML
@@ -728,6 +743,7 @@ techniques:
   - id: TECH-INPV-007
     title: Open Redirect Testing
     applies_to: [web]
+    keywords: ["open redirect", "redirect", "redirecionamento aberto"]
     objective: Determine whether attacker-controlled input can redirect a user from a trusted application to an untrusted destination.
     requirements:
       - Identified redirect, return, callback, continuation, or navigation parameter
@@ -760,6 +776,7 @@ techniques:
   - id: TECH-INPV-008
     title: Insecure Deserialization Testing
     applies_to: [web, rest_api]
+    keywords: ["deserialization", "desserialização", "object injection", "gadget chain"]
     objective: Determine whether attacker-controlled serialized data can alter trusted object state, instantiate unexpected types, or trigger unsafe behavior during deserialization.
     requirements:
       - Identified serialized object, state parameter, cookie, message, upload, or API field
@@ -791,6 +808,7 @@ techniques:
   - id: TECH-SSRF-001
     title: Server-Side Request Forgery Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["SSRF", "server side request forgery"]
     objective: Determine whether attacker-controlled input can cause the server to initiate unintended requests to internal, local, cloud metadata, or arbitrary external destinations.
     requirements:
       - Feature that accepts a URL, host, callback, import source, webhook, or remote resource
@@ -821,6 +839,7 @@ techniques:
   - id: TECH-FILE-001
     title: File Upload Validation Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["file upload", "unrestricted upload", "webshell", "upload malicioso"]
     objective: Determine whether uploaded files can bypass type, content, name, size, storage, or execution controls.
     requirements:
       - Authorized upload functionality
@@ -889,6 +908,7 @@ techniques:
   - id: TECH-BUSL-002
     title: Resource Consumption and Anti-Automation Testing
     applies_to: [web, rest_api, graphql]
+    keywords: ["rate limiting", "DoS", "anti-automation", "captcha", "limitação de taxa"]
     objective: Determine whether costly operations can be automated or amplified to consume disproportionate compute, memory, storage, bandwidth, external-service quota, or financial resources.
     requirements:
       - Identified expensive, repeatable, bulk, search, export, upload, messaging, or asynchronous operation
@@ -956,6 +976,7 @@ techniques:
   - id: TECH-API-003
     title: Excessive Data Exposure
     applies_to: [rest_api, graphql]
+    keywords: ["excessive data exposure", "over-fetching", "data leakage", "vazamento de dados"]
     objective: Determine whether API responses disclose fields or records beyond those required and authorized for the requesting user, operation, or client context.
     requirements:
       - Dedicated test accounts with representative roles
@@ -1025,6 +1046,7 @@ techniques:
   - id: TECH-AUTHN-007
     title: Default and Initial Credential Validation
     applies_to: [web, rest_api, graphql]
+    keywords: ["default credentials", "default password", "credencial padrão", "senha padrão"]
     objective: Determine whether vendor, built-in, deployment, or newly provisioned accounts retain default, shared, empty, or predictably generated credentials.
     requirements:
       - Identified application or platform and relevant vendor documentation
@@ -1173,6 +1195,7 @@ techniques:
   - id: TECH-AUTHZ-003
     title: OAuth and OpenID Connect Flow Security
     applies_to: [web, rest_api, graphql]
+    keywords: ["OAuth", "OIDC", "OpenID"]
     objective: Determine whether OAuth 2.x or OpenID Connect authorization flows allow account confusion, unauthorized token issuance, credential leakage, grant interception, scope escalation, or token use by an unintended client or resource server.
     requirements:
       - Identified authorization server, clients, redirect URIs, and protected resources
@@ -1223,6 +1246,7 @@ techniques:
   - id: TECH-CLNT-001
     title: Client-Side Markup and Code Injection
     applies_to: [web]
+    keywords: ["DOM XSS", "DOM-based XSS", "client-side injection", "injeção client-side"]
     objective: Determine whether attacker-controlled data reaches JavaScript, HTML, CSS, or client-side template sinks and is interpreted as active content.
     requirements:
       - Authorized browser-based test environment
@@ -1258,6 +1282,7 @@ techniques:
   - id: TECH-CLNT-002
     title: Client-Side Resource Trust and Script Inclusion
     applies_to: [web]
+    keywords: ["SRI", "subresource integrity", "magecart", "skimming", "supply chain", "cadeia de suprimento"]
     objective: Determine whether an attacker can influence client-side resource locations or obtain sensitive information through cross-origin script inclusion.
     requirements:
       - Intercepting proxy and browser developer tools
@@ -1322,6 +1347,7 @@ techniques:
   - id: TECH-CLNT-004
     title: WebSocket Security Controls
     applies_to: [web]
+    keywords: ["CSWSH", "websocket hijacking", "websocket"]
     objective: Determine whether WebSocket handshakes and messages enforce authentication, origin validation, authorization, input validation, and session lifecycle controls.
     requirements:
       - Dedicated test accounts with distinct roles
@@ -1355,6 +1381,7 @@ techniques:
   - id: TECH-CLNT-005
     title: Cross-Origin Web Messaging
     applies_to: [web]
+    keywords: ["postMessage", "web messaging"]
     objective: Determine whether cross-document messages are securely sent, validated, and processed without trusting malicious origins or unsafe message content.
     requirements:
       - Tester-controlled origin or local proof page
@@ -1484,6 +1511,7 @@ techniques:
   - id: TECH-CONF-004
     title: Exposed Files, Backups, and Permission Weaknesses
     applies_to: [web, rest_api, graphql]
+    keywords: ["exposed files", ".git", "backup files", "arquivos expostos", "backup"]
     objective: Determine whether file handling, residual artifacts, unreferenced resources, or permissions expose source code, configuration, credentials, data, or unintended functionality.
     requirements:
       - Authorized application base paths and hosts
@@ -1626,6 +1654,7 @@ techniques:
   - id: TECH-CONF-008
     title: Content Security Policy Effectiveness
     applies_to: [web]
+    keywords: ["CSP", "content security policy"]
     objective: Determine whether the Content Security Policy is consistently enforced and meaningfully restricts script execution, resource loading, framing, and other relevant browser capabilities.
     requirements:
       - Representative public and authenticated web pages
@@ -1726,6 +1755,7 @@ techniques:
   - id: TECH-CRYP-002
     title: Sensitive Data over Unencrypted Channels
     applies_to: [web, rest_api, graphql]
+    keywords: ["cleartext", "plaintext", "no TLS", "HTTP", "texto claro", "sem TLS"]
     objective: Determine whether credentials, session tokens, personal data, or other sensitive information can be transmitted through unencrypted or downgradeable channels.
     requirements:
       - Representative application and API endpoints
@@ -1758,6 +1788,7 @@ techniques:
   - id: TECH-CRYP-003
     title: Weak Cryptographic Primitives
     applies_to: [web, rest_api, graphql]
+    keywords: ["weak crypto", "weak hash", "MD5", "SHA1", "weak cipher", "cripto fraca"]
     objective: Determine whether security-sensitive functions rely on obsolete algorithms, unsafe modes, predictable randomness, inadequate key sizes, or custom cryptographic constructions.
     requirements:
       - Representative tokens, encrypted values, hashes, signatures, or protocol samples
@@ -1965,6 +1996,7 @@ techniques:
   - id: TECH-INFO-003
     title: Server, Framework, and Application Fingerprinting
     applies_to: [web, rest_api, graphql]
+    keywords: ["fingerprinting", "banner grabbing", "version disclosure", "impressão digital"]
     objective: Determine the probable web server, runtime, framework, application product, and version using multiple independent indicators without treating a single banner as conclusive.
     requirements:
       - Authorized application endpoints
@@ -2114,6 +2146,7 @@ techniques:
   - id: TECH-INPV-011
     title: Server-Side Includes Injection
     applies_to: [web]
+    keywords: ["SSI", "server-side includes"]
     objective: Determine whether user-controlled content is interpreted as a Server-Side Includes directive by the web server.
     requirements:
       - Input reflected or stored in server-rendered content
@@ -2212,6 +2245,7 @@ techniques:
   - id: TECH-INPV-014
     title: Server-Side Code Injection
     applies_to: [web, rest_api, graphql]
+    keywords: ["RCE", "code injection", "injeção de código"]
     objective: Determine whether untrusted input is evaluated as source code or an executable language expression by the server.
     requirements:
       - Suspected dynamic evaluation or scripting sink
@@ -2312,6 +2346,7 @@ techniques:
   - id: TECH-INPV-017
     title: HTTP Response Splitting
     applies_to: [web, rest_api, graphql]
+    keywords: ["CRLF", "CRLF injection", "response splitting"]
     objective: Determine whether untrusted input can introduce carriage-return or line-feed sequences into HTTP response headers and create additional headers or response content.
     requirements:
       - Input reflected into a response header
@@ -2345,6 +2380,7 @@ techniques:
   - id: TECH-INPV-018
     title: HTTP Request Smuggling
     applies_to: [web, rest_api, graphql]
+    keywords: ["request smuggling", "desync", "HRS", "smuggling"]
     objective: Determine whether front-end and back-end HTTP processors disagree about request boundaries, enabling one request to affect interpretation of the next.
     requirements:
       - Explicit authorization for desynchronization testing
@@ -2383,6 +2419,7 @@ techniques:
   - id: TECH-INPV-019
     title: Host Header Trust
     applies_to: [web, rest_api, graphql]
+    keywords: ["host header injection", "host header poisoning", "host header"]
     objective: Determine whether attacker-controlled host information influences security decisions, absolute URLs, password-reset links, routing, cache keys, or tenant selection.
     requirements:
       - Authorized application hosts
@@ -2416,6 +2453,7 @@ techniques:
   - id: TECH-INPV-020
     title: Spreadsheet Formula Injection
     applies_to: [web, rest_api, graphql]
+    keywords: ["CSV injection", "formula injection", "injeção CSV"]
     objective: Determine whether attacker-controlled values exported to CSV or spreadsheet files are interpreted as formulas by spreadsheet applications.
     requirements:
       - Authorized export or reporting workflow
@@ -2841,6 +2879,7 @@ techniques:
   - id: TECH-CACHE-001
     title: Web Cache Poisoning
     applies_to: [web, rest_api, graphql]
+    keywords: ["cache poisoning", "envenenamento de cache"]
     objective: Determine whether attacker-controlled input excluded from the cache key can alter a cached response subsequently served to other requests.
     requirements:
       - Confirmed use of a CDN, reverse proxy, gateway, or shared cache
@@ -2872,6 +2911,7 @@ techniques:
   - id: TECH-CACHE-002
     title: Web Cache Deception
     applies_to: [web, rest_api]
+    keywords: ["cache deception", "engano de cache"]
     objective: Determine whether a shared cache stores authenticated or user-specific content under a URL that an attacker can later retrieve without authorization.
     requirements:
       - Dedicated authenticated test account
@@ -2904,6 +2944,7 @@ techniques:
   - id: TECH-EDGE-001
     title: Direct Origin Access and Edge Bypass
     applies_to: [web, rest_api, graphql]
+    keywords: ["WAF bypass", "CDN bypass", "origin IP", "IP de origem"]
     objective: Determine whether an authorized origin server can be reached directly, bypassing security controls enforced only by a CDN, WAF, reverse proxy, load balancer, or API gateway.
     requirements:
       - Confirmed authorization for the suspected origin addresses
@@ -3098,6 +3139,7 @@ techniques:
   - id: TECH-TENANT-001
     title: Tenant Context Enforcement
     applies_to: [web, rest_api, graphql]
+    keywords: ["multi-tenancy", "cross-tenant", "tenant isolation", "multi-inquilino", "isolamento de tenant"]
     objective: Determine whether the application derives and enforces tenant context from trusted identity information instead of accepting manipulable tenant identifiers.
     requirements:
       - Dedicated accounts in at least two controlled tenants
@@ -3129,6 +3171,7 @@ techniques:
   - id: TECH-TENANT-002
     title: Shared Resource Tenant Isolation
     applies_to: [web, rest_api, graphql]
+    keywords: ["multi-tenancy", "cross-tenant", "tenant isolation"]
     objective: Determine whether shared caches, files, exports, search indexes, sessions, generated artifacts, or storage namespaces can expose or mix resources across tenants.
     requirements:
       - Dedicated accounts in two controlled tenants
@@ -3194,6 +3237,7 @@ techniques:
   - id: TECH-WEBAUTHN-001
     title: WebAuthn Credential Registration
     applies_to: [web]
+    keywords: ["passkey", "FIDO2", "WebAuthn"]
     objective: Determine whether new WebAuthn credentials are securely bound to the authenticated account, relying party, registration challenge, and intended authenticator policy.
     requirements:
       - Dedicated test account
@@ -3227,6 +3271,7 @@ techniques:
   - id: TECH-WEBAUTHN-002
     title: WebAuthn Assertion Verification
     applies_to: [web]
+    keywords: ["passkey", "FIDO2", "WebAuthn"]
     objective: Determine whether WebAuthn authentication assertions are completely validated and resistant to replay, ceremony substitution, and weakened user-verification requirements.
     requirements:
       - Dedicated account with a registered test credential
@@ -3260,6 +3305,7 @@ techniques:
   - id: TECH-WEBAUTHN-003
     title: Passkey Recovery and Downgrade
     applies_to: [web]
+    keywords: ["passkey", "FIDO2", "downgrade"]
     objective: Determine whether account recovery, fallback authentication, credential removal, or device-loss workflows undermine the assurance provided by WebAuthn credentials.
     requirements:
       - Dedicated account with multiple controlled authentication methods

@@ -29,6 +29,7 @@ type techniqueSummaryResponse struct {
 	ExternalID string   `json:"external_id"`
 	Title      string   `json:"title"`
 	AppliesTo  []string `json:"applies_to"`
+	Keywords   []string `json:"keywords"`
 }
 
 // newTechniqueSummaryResponse converts t into the response shape GET /techniques returns.
@@ -37,7 +38,13 @@ func newTechniqueSummaryResponse(t store.TechniqueSummary) techniqueSummaryRespo
 	if appliesTo == nil {
 		appliesTo = []string{}
 	}
-	return techniqueSummaryResponse{ID: t.ID, ExternalID: t.ExternalID, Title: t.Title, AppliesTo: appliesTo}
+	keywords := t.Keywords
+	if keywords == nil {
+		keywords = []string{}
+	}
+	return techniqueSummaryResponse{
+		ID: t.ID, ExternalID: t.ExternalID, Title: t.Title, AppliesTo: appliesTo, Keywords: keywords,
+	}
 }
 
 // techniqueListResponse is GET /techniques' own envelope: every technique the installation has, in

@@ -544,6 +544,8 @@ export async function collectAllPages(pager) {
  * @property {string} external_id Stable identifier from the technique catalogue file.
  * @property {string} title
  * @property {string[]} applies_to
+ * @property {string[]} keywords Acronyms and synonyms this technique is also known by (task
+ *   TECHNIQUE-KEYWORDS), absent from both id and title -- e.g. "XSS", "IDOR", "SQLi".
  */
 
 /**

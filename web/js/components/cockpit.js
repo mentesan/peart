@@ -383,16 +383,20 @@ export class PeartCockpit extends BaseElement {
       this._methodology = methodology;
       this._techniqueTitleById = new Map(techniques.map((technique) => [technique.id, technique.title]));
       // COCKPIT-TECHNIQUE-FILTER: reuses the same techniques array _techniqueTitleById is built
-      // from, no second fetch. Matches on external_id, title and applies_to -- a real acronym not
-      // spelled out in either (XSS, SQLi, IDOR) will not match by acronym here; that is camada 2's
-      // own catalogue-level keywords field, a separate ticket. When the summary gains `keywords`,
-      // append `+ " " + technique.keywords.join(" ")` below -- the filter itself does not change,
-      // only what is in the haystack.
+      // from, no second fetch. Matches on external_id, title, applies_to and keywords (task
+      // TECHNIQUE-KEYWORDS) -- the catalogue-authored acronyms/synonyms a technique is also known
+      // by, absent from both id and title (XSS, SQLi, IDOR), which no plain id/title/applies_to
+      // match would ever catch.
       this._techniqueSearchById = new Map(
-        techniques.map((technique) => [
-          technique.id,
-          `${technique.external_id} ${technique.title} ${(technique.applies_to || []).join(" ")}`.toLowerCase(),
-        ]),
+        techniques.map((technique) => {
+          const haystack = [
+            technique.external_id,
+            technique.title,
+            (technique.applies_to || []).join(" "),
+            (technique.keywords || []).join(" "),
+          ].join(" ");
+          return [technique.id, haystack.toLowerCase()];
+        }),
       );
       this._status = "ready";
       // A deep link or a reload with ?technique= already in the URL (connectedCallback's own read)

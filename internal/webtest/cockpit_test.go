@@ -1183,3 +1183,85 @@ func TestCockpitTechniqueFilterNarrowsListAndPreservesSelection(t *testing.T) {
 		)
 	}
 }
+
+// TestCockpitTechniqueFilterMatchesCatalogueKeywords is task TECHNIQUE-KEYWORDS' own required
+// browser proof: the acronyms a pentester actually types -- "xss", "idor", "sqli" -- are nowhere in
+// TECH-INPV-002's own id or title ("Cross-Site Scripting Context Testing"), TECH-AUTHZ-001's
+// ("Horizontal Object Authorization Testing") or TECH-INPV-001's ("SQL Injection Testing"), so only a
+// catalogue-authored keyword makes them findable. "xss" also matches TECH-CLNT-001 through its own
+// "DOM XSS" keyword, proving the match is keyword-driven, not a coincidence of one technique's own
+// title. "ssrf" still works (TECH-SSRF-001's own external_id, task COCKPIT-TECHNIQUE-FILTER), proving
+// this task only added a fourth field to the search haystack, never touched the other three.
+func TestCockpitTechniqueFilterMatchesCatalogueKeywords(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	if _, _, err := store.ImportBundledExecutionPlane(ctx, app.Store); err != nil {
+		t.Fatalf("ImportBundledExecutionPlane: %v", err)
+	}
+	list, err := app.Store.ListMethodologies(ctx)
+	if err != nil || len(list) == 0 {
+		t.Fatalf("ListMethodologies: %v, %+v", err, list)
+	}
+	detail, err := app.Store.GetMethodology(ctx, list[0].ID)
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, list[0].ID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	xssID, _, ok := techniqueIDByExternalID(detail, "TECH-INPV-002")
+	if !ok {
+		t.Fatal("TECH-INPV-002 not found in the bundled methodology")
+	}
+	domXSSID, _, ok := techniqueIDByExternalID(detail, "TECH-CLNT-001")
+	if !ok {
+		t.Fatal("TECH-CLNT-001 not found in the bundled methodology")
+	}
+	idorID, _, ok := techniqueIDByExternalID(detail, "TECH-AUTHZ-001")
+	if !ok {
+		t.Fatal("TECH-AUTHZ-001 not found in the bundled methodology")
+	}
+	sqliID, _, ok := techniqueIDByExternalID(detail, "TECH-INPV-001")
+	if !ok {
+		t.Fatal("TECH-INPV-001 not found in the bundled methodology")
+	}
+	ssrfID, _, ok := techniqueIDByExternalID(detail, "TECH-SSRF-001")
+	if !ok {
+		t.Fatal("TECH-SSRF-001 not found in the bundled methodology")
+	}
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctxB, t)
+
+	row := func(techniqueID string) string {
+		return `.peart-cockpit-technique[data-technique-id="` + techniqueID + `"]`
+	}
+	const filterInput = `.peart-cockpit-navigator .peart-list-toolbar-search`
+
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(row(xssID), chromedp.ByQuery),
+
+		setInputValue(filterInput, "xss"),
+		chromedp.WaitVisible(row(xssID), chromedp.ByQuery),
+		chromedp.WaitVisible(row(domXSSID), chromedp.ByQuery),
+
+		setInputValue(filterInput, "idor"),
+		chromedp.WaitVisible(row(idorID), chromedp.ByQuery),
+
+		setInputValue(filterInput, "sqli"),
+		chromedp.WaitVisible(row(sqliID), chromedp.ByQuery),
+
+		setInputValue(filterInput, "ssrf"),
+		chromedp.WaitVisible(row(ssrfID), chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+}

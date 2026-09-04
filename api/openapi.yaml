@@ -4034,6 +4034,10 @@ components:
         applies_to:
           type: array
           items: { type: string }
+        keywords:
+          type: array
+          items: { type: string }
+          description: Acronyms and synonyms this technique is also known by, absent from its own id and title.
 
     Technique:
       type: object

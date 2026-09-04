@@ -64,6 +64,14 @@ type Technique struct {
 	// AppliesTo lists which asset kinds this technique is relevant to, each one of "web",
 	// "rest_api" or "graphql", frozen across locales.
 	AppliesTo []string `yaml:"applies_to"`
+	// Keywords lists acronyms and synonyms this technique is also known by, absent from both its
+	// own ID and Title (e.g. "XSS", "IDOR", "SQLi" -- task TECHNIQUE-KEYWORDS), frozen across
+	// locales like every other spine field: an acronym does not translate, and where a locale does
+	// have a useful synonym of its own, that synonym lives in the same shared list rather than a
+	// second, per-locale one. Optional in the catalogue file; absent means no keyword authored for
+	// this technique, not an error -- most techniques' own title or id already gives a search
+	// enough to match on.
+	Keywords []string `yaml:"keywords,omitempty"`
 	// References lists further reading this technique points to, frozen across locales.
 	References []Reference `yaml:"references,omitempty"`
 	// Mappings lists the checklist entries and weaknesses this technique corresponds to, frozen

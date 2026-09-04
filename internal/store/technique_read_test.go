@@ -140,6 +140,27 @@ func TestListTechniques(t *testing.T) {
 	if !reflect.DeepEqual(confOne.AppliesTo, []string{"web", "rest_api", "graphql"}) {
 		t.Errorf("applies_to = %v", confOne.AppliesTo)
 	}
+	if len(confOne.Keywords) != 0 {
+		t.Errorf("TECH-CONF-001 keywords = %v, want none authored", confOne.Keywords)
+	}
+
+	// TECH-AUTHZ-001 is task TECHNIQUE-KEYWORDS' own end-to-end proof at the summary layer: IDOR is
+	// nowhere in its id or title, so only a keyword match reaches it.
+	var authzOne *TechniqueSummary
+	for i := range list {
+		if list[i].ExternalID == "TECH-AUTHZ-001" {
+			authzOne = &list[i]
+		}
+	}
+	if authzOne == nil {
+		t.Fatalf("TECH-AUTHZ-001 not found in list")
+	}
+	wantKeywords := []string{
+		"IDOR", "BOLA", "insecure direct object reference", "horizontal privilege escalation", "quebra de autorização",
+	}
+	if !reflect.DeepEqual(authzOne.Keywords, wantKeywords) {
+		t.Errorf("TECH-AUTHZ-001 keywords = %v, want %v", authzOne.Keywords, wantKeywords)
+	}
 }
 
 func TestGetTechnique(t *testing.T) {

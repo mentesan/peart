@@ -10,7 +10,7 @@ import (
 )
 
 // Technique is one row of the technique table: PEART's own frozen spine for a testing procedure --
-// title, applies_to, mappings and references, identical across every locale translating it
+// title, applies_to, keywords, mappings and references, identical across every locale translating it
 // (internal/techniques.Technique's own doc comment). Origin distinguishes a technique PEART ships
 // ("system") from one an installation wrote or customised ("user"); Edited marks a system technique
 // an installation has since modified in place, so a later reimport of the same ExternalID knows not
@@ -20,6 +20,7 @@ type Technique struct {
 	ExternalID string
 	Title      string
 	AppliesTo  []string
+	Keywords   []string
 	Origin     string
 	Edited     bool
 	CreatedAt  string
@@ -81,14 +82,16 @@ type TechniqueUpsertInput struct {
 	ExternalID string
 	Title      string
 	AppliesTo  []string
+	Keywords   []string
 }
 
 // UpsertTechnique creates or updates the technique identified by in.ExternalID, honouring
 // provenance: absent, it is inserted with Origin "system" and Edited false, returning
-// TechniqueInserted; present with Origin "system" and Edited false, its spine (title, applies_to)
-// is overwritten from in, returning TechniqueUpdated; present with Origin "user" or Edited true, it
-// is left untouched, returning TechniqueSkipped -- an installation's own customisation, or a
-// technique it wrote itself, is never silently overwritten by a reimport of the bundled seed.
+// TechniqueInserted; present with Origin "system" and Edited false, its spine (title, applies_to,
+// keywords) is overwritten from in, returning TechniqueUpdated; present with Origin "user" or
+// Edited true, it is left untouched, returning TechniqueSkipped -- an installation's own
+// customisation, or a technique it wrote itself, is never silently overwritten by a reimport of the
+// bundled seed.
 func (s *Store) UpsertTechnique(ctx context.Context, in TechniqueUpsertInput) (tech Technique, outcome TechniqueWriteOutcome, err error) {
 	err = s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var innerErr error
@@ -106,6 +109,10 @@ func upsertTechniqueSpine(ctx context.Context, tx *sql.Tx, s *Store, in Techniqu
 	if err != nil {
 		return Technique{}, "", fmt.Errorf("encode applies_to of technique %s: %w", in.ExternalID, err)
 	}
+	keywords, err := marshalStringList(in.Keywords)
+	if err != nil {
+		return Technique{}, "", fmt.Errorf("encode keywords of technique %s: %w", in.ExternalID, err)
+	}
 
 	var id, origin string
 	var edited bool
@@ -117,12 +124,12 @@ func upsertTechniqueSpine(ctx context.Context, tx *sql.Tx, s *Store, in Techniqu
 		now := formatTime(time.Now().UTC())
 		tech := Technique{
 			ID: s.ids.NewULID(time.Now().UTC()), ExternalID: in.ExternalID, Title: in.Title,
-			AppliesTo: in.AppliesTo, Origin: "system", Edited: false, CreatedAt: now, UpdatedAt: now,
+			AppliesTo: in.AppliesTo, Keywords: in.Keywords, Origin: "system", Edited: false, CreatedAt: now, UpdatedAt: now,
 		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO technique (id, external_id, title, applies_to, origin, edited, created_at, updated_at)
-			VALUES (?, ?, ?, ?, 'system', 0, ?, ?)`,
-			tech.ID, tech.ExternalID, tech.Title, appliesTo, now, now,
+			INSERT INTO technique (id, external_id, title, applies_to, keywords, origin, edited, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, 'system', 0, ?, ?)`,
+			tech.ID, tech.ExternalID, tech.Title, appliesTo, keywords, now, now,
 		); err != nil {
 			return Technique{}, "", fmt.Errorf("insert technique %s: %w", in.ExternalID, err)
 		}
@@ -141,8 +148,8 @@ func upsertTechniqueSpine(ctx context.Context, tx *sql.Tx, s *Store, in Techniqu
 
 	now := formatTime(time.Now().UTC())
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE technique SET title = ?, applies_to = ?, updated_at = ? WHERE id = ?`,
-		in.Title, appliesTo, now, id,
+		`UPDATE technique SET title = ?, applies_to = ?, keywords = ?, updated_at = ? WHERE id = ?`,
+		in.Title, appliesTo, keywords, now, id,
 	); err != nil {
 		return Technique{}, "", fmt.Errorf("update technique %s: %w", in.ExternalID, err)
 	}
@@ -155,16 +162,19 @@ func upsertTechniqueSpine(ctx context.Context, tx *sql.Tx, s *Store, in Techniqu
 
 func getTechnique(ctx context.Context, q querier, id string) (Technique, error) {
 	var t Technique
-	var appliesTo string
+	var appliesTo, keywords string
 	err := q.QueryRowContext(ctx, `
-		SELECT id, external_id, title, applies_to, origin, edited, created_at, updated_at
+		SELECT id, external_id, title, applies_to, keywords, origin, edited, created_at, updated_at
 		FROM technique WHERE id = ?`, id,
-	).Scan(&t.ID, &t.ExternalID, &t.Title, &appliesTo, &t.Origin, &t.Edited, &t.CreatedAt, &t.UpdatedAt)
+	).Scan(&t.ID, &t.ExternalID, &t.Title, &appliesTo, &keywords, &t.Origin, &t.Edited, &t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return Technique{}, fmt.Errorf("store: get technique %s: %w", id, wrapNotFound(err))
 	}
 	if err := json.Unmarshal([]byte(appliesTo), &t.AppliesTo); err != nil {
 		return Technique{}, fmt.Errorf("store: get technique %s: decode applies_to: %w", id, err)
+	}
+	if err := json.Unmarshal([]byte(keywords), &t.Keywords); err != nil {
+		return Technique{}, fmt.Errorf("store: get technique %s: decode keywords: %w", id, err)
 	}
 	return t, nil
 }

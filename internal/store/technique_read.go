@@ -21,16 +21,20 @@ type TechniqueSummary struct {
 	ExternalID string
 	Title      string
 	AppliesTo  []string
+	// Keywords lists acronyms and synonyms this technique is also known by (task TECHNIQUE-
+	// KEYWORDS), absent from both ID and Title -- the cockpit's own live technique filter matches
+	// against this alongside ID, Title and AppliesTo. Empty for a technique with none authored.
+	Keywords []string
 }
 
 // ListTechniques returns every technique the installation has, ordered by external_id. locale is
 // accepted for symmetry with GetTechnique's own signature, but does not filter or change anything
-// here: title and applies_to are the frozen spine, identical across every locale that translates a
-// technique (migrations/0017_execution_plane.sql's own header comment), so there is nothing about
-// this listing for a locale to affect.
+// here: title, applies_to and keywords are the frozen spine, identical across every locale that
+// translates a technique (migrations/0017_execution_plane.sql's own header comment), so there is
+// nothing about this listing for a locale to affect.
 func (s *Store) ListTechniques(ctx context.Context, locale string) (list []TechniqueSummary, err error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, external_id, title, applies_to FROM technique ORDER BY external_id`,
+		`SELECT id, external_id, title, applies_to, keywords FROM technique ORDER BY external_id`,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("store: list techniques: %w", err)
@@ -41,12 +45,15 @@ func (s *Store) ListTechniques(ctx context.Context, locale string) (list []Techn
 
 	for rows.Next() {
 		var t TechniqueSummary
-		var appliesTo string
-		if err := rows.Scan(&t.ID, &t.ExternalID, &t.Title, &appliesTo); err != nil {
+		var appliesTo, keywords string
+		if err := rows.Scan(&t.ID, &t.ExternalID, &t.Title, &appliesTo, &keywords); err != nil {
 			return nil, fmt.Errorf("store: list techniques: scan: %w", err)
 		}
 		if err := json.Unmarshal([]byte(appliesTo), &t.AppliesTo); err != nil {
 			return nil, fmt.Errorf("store: list techniques: decode applies_to of %s: %w", t.ExternalID, err)
+		}
+		if err := json.Unmarshal([]byte(keywords), &t.Keywords); err != nil {
+			return nil, fmt.Errorf("store: list techniques: decode keywords of %s: %w", t.ExternalID, err)
 		}
 		list = append(list, t)
 	}

@@ -52,6 +52,12 @@ func TestListTechniques(t *testing.T) {
 	if first.Title == "" || len(first.AppliesTo) == 0 {
 		t.Errorf("first item looks incomplete: %+v", first)
 	}
+	// TECH-API-001, the alphabetically-first external_id, authors keywords of its own (task
+	// TECHNIQUE-KEYWORDS) -- this is the summary response's own proof that keywords reach GET
+	// /techniques, not just store.ListTechniques.
+	if len(first.Keywords) == 0 {
+		t.Errorf("first item (%s) has no keywords, want the catalogue's own authored aliases", first.ExternalID)
+	}
 }
 
 func TestListTechniquesRequiresAuthentication(t *testing.T) {

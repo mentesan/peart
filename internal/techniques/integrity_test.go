@@ -196,6 +196,7 @@ type frozenTechnique struct {
 	ID         string
 	Title      string
 	AppliesTo  []string
+	Keywords   []string
 	References []Reference
 	Mappings   []Mapping
 }
@@ -203,7 +204,8 @@ type frozenTechnique struct {
 // frozenProjection extracts tc's own frozen spine, leaving out the seven translatable fields.
 func frozenProjection(tc Technique) frozenTechnique {
 	return frozenTechnique{
-		ID: tc.ID, Title: tc.Title, AppliesTo: tc.AppliesTo, References: tc.References, Mappings: tc.Mappings,
+		ID: tc.ID, Title: tc.Title, AppliesTo: tc.AppliesTo, Keywords: tc.Keywords,
+		References: tc.References, Mappings: tc.Mappings,
 	}
 }
 
@@ -222,7 +224,7 @@ func idSet(m map[string]Technique) map[string]bool {
 // today's actual state, English only -- has nothing to compare and passes trivially; the moment a
 // second locale joins the same (family, version), this starts checking that its own technique id set
 // matches the first locale's, and that every shared id's own frozen spine (id, title, applies_to,
-// references, mappings) is deep-equal between the two.
+// keywords, references, mappings) is deep-equal between the two.
 func TestFrozenSpineMatchesAcrossLocales(t *testing.T) {
 	files := loadTestFiles(t)
 
