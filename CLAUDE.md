@@ -162,6 +162,15 @@ defesa principal.
 **Excluir o reteste mais recente** precisa recalcular o estado a partir do anterior. É o caso que
 se esquece.
 
+**Todo caminho que remove o último vínculo achado↔célula tem que reavaliar a célula.** Cobertura
+(`execution_coverage`) é status armazenado, não derivado, de propósito, para sobreviver a estados
+manuais como `not_applicable`. `UnlinkTechnique` reavalia via `revertCoverageIfLastFinding`;
+`DeleteFinding` não reavaliava (task DELETE-FINDING-COVERAGE-REVERT) porque `finding_technique.
+finding_id` é `ON DELETE CASCADE` — o vínculo que diz quais células o achado tocava some junto com
+o achado, então a célula fica presa em `tested_with_finding` para sempre. Qualquer caminho novo de
+remoção (operação em lote, endpoint futuro) tem que capturar as células antes do delete e chamar
+`revertCoverageIfLastFinding` depois, na mesma transação, ou reintroduz o mesmo bug.
+
 **Cookie `Secure` em `http://localhost`.** Chrome e Firefox tratam `localhost` como origem
 "potencialmente confiável" e armazenam um cookie `Secure` mesmo sem TLS; o Safari não dá essa
 concessão e descarta o cookie em silêncio. Um `Secure: true` fixo faz o CSRF e a sessão nunca se
