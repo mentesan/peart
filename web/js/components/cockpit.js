@@ -170,6 +170,7 @@ export class PeartCockpit extends BaseElement {
     _engagement: { state: true },
     _client: { state: true },
     _severityCounts: { state: true },
+    _techniqueFilter: { state: true },
   };
 
   constructor() {
@@ -243,6 +244,15 @@ export class PeartCockpit extends BaseElement {
     this._findingCountByTechniqueId = new Map();
     /** @type {Map<string, string>} */
     this._techniqueTitleById = new Map();
+    // COCKPIT-TECHNIQUE-FILTER's own search index, one lowercase haystack per technique -- built
+    // alongside _techniqueTitleById in _load(), never reactive on its own for the same reason that
+    // Map is not (every write to it happens alongside a reactive property write that already
+    // triggers the re-render this filter's own matches need).
+    /** @type {Map<string, string>} */
+    this._techniqueSearchById = new Map();
+    // "" means no filter: the navigator renders every step, untouched, exactly as it did before this
+    // task. Trimmed and lowercased for comparison only, never for what the input itself displays.
+    this._techniqueFilter = "";
   }
 
   async connectedCallback() {
@@ -372,6 +382,18 @@ export class PeartCockpit extends BaseElement {
       const [, techniques] = await Promise.all([coverageAndRollupPromise, techniquesPromise]);
       this._methodology = methodology;
       this._techniqueTitleById = new Map(techniques.map((technique) => [technique.id, technique.title]));
+      // COCKPIT-TECHNIQUE-FILTER: reuses the same techniques array _techniqueTitleById is built
+      // from, no second fetch. Matches on external_id, title and applies_to -- a real acronym not
+      // spelled out in either (XSS, SQLi, IDOR) will not match by acronym here; that is camada 2's
+      // own catalogue-level keywords field, a separate ticket. When the summary gains `keywords`,
+      // append `+ " " + technique.keywords.join(" ")` below -- the filter itself does not change,
+      // only what is in the haystack.
+      this._techniqueSearchById = new Map(
+        techniques.map((technique) => [
+          technique.id,
+          `${technique.external_id} ${technique.title} ${(technique.applies_to || []).join(" ")}`.toLowerCase(),
+        ]),
+      );
       this._status = "ready";
       // A deep link or a reload with ?technique= already in the URL (connectedCallback's own read)
       // must not leave the center pane on its idle placeholder until a fresh click supplies one.
@@ -471,6 +493,31 @@ export class PeartCockpit extends BaseElement {
       if (status === "tested_no_finding" || status === "tested_with_finding") tested++;
     }
     return { tested, total: step.techniques.length };
+  }
+
+  /** event.target.value, trimmed and lowercased, is the comparison term every match below runs
+   * against; _techniqueFilter itself keeps the raw value, so the input always echoes back exactly
+   * what was typed. @returns {string} */
+  _normalizedFilter() {
+    return this._techniqueFilter.trim().toLowerCase();
+  }
+
+  /** @param {InputEvent} event */
+  _onTechniqueFilterInput(event) {
+    this._techniqueFilter = /** @type {HTMLInputElement} */ (event.target).value;
+  }
+
+  /** Whether technique's own search haystack (_techniqueSearchById) contains term -- term is
+   * assumed already normalized (_normalizedFilter), never re-trimmed or re-lowercased here, so a
+   * caller filtering many techniques against the same term does that work once, not per technique.
+   * @param {string} techniqueId @param {string} term @returns {boolean} */
+  _techniqueMatchesFilter(techniqueId, term) {
+    return (this._techniqueSearchById.get(techniqueId) || "").includes(term);
+  }
+
+  /** @param {import("../api.js").MethodologyStep} step @param {string} term @returns {boolean} */
+  _stepMatchesFilter(step, term) {
+    return step.techniques.some((technique) => this._techniqueMatchesFilter(technique.technique_id, term));
   }
 
   /** Writes stepId/techniqueId into the URL (`?step=&technique=`) via pushState -- a real history
@@ -634,17 +681,35 @@ export class PeartCockpit extends BaseElement {
 
   _renderShell() {
     const methodology = /** @type {import("../api.js").MethodologyDetail} */ (this._methodology);
+    const filterTerm = this._normalizedFilter();
+    const visibleSteps = filterTerm
+      ? methodology.steps.filter((step) => this._stepMatchesFilter(step, filterTerm))
+      : methodology.steps;
     return html`
       ${this._renderHead()}
       <div class="peart-cockpit">
         <nav class="peart-cockpit-navigator" aria-label=${this.t("cockpit.navigatorTitle")}>
           <div class="peart-cockpit-pane-head">
             <h2>${this.t("cockpit.navigatorTitle")} · ${this.t("cockpit.navigatorOrder")}</h2>
+            ${methodology.steps.length === 0
+              ? ""
+              : html`
+                  <input
+                    class="peart-list-toolbar-search"
+                    type="search"
+                    placeholder=${this.t("cockpit.navigatorFilterPlaceholder")}
+                    aria-label=${this.t("cockpit.navigatorFilterAriaLabel")}
+                    .value=${this._techniqueFilter}
+                    @input=${this._onTechniqueFilterInput}
+                  />
+                `}
           </div>
           <div class="peart-cockpit-pane-body">
             ${methodology.steps.length === 0
               ? html`<p class="peart-cockpit-placeholder">${this.t("cockpit.methodologyEmpty")}</p>`
-              : repeat(methodology.steps, (step) => step.id, (step) => this._renderStep(step))}
+              : visibleSteps.length === 0
+                ? html`<p class="peart-cockpit-placeholder">${this.t("cockpit.navigatorFilterEmpty")}</p>`
+                : repeat(visibleSteps, (step) => step.id, (step) => this._renderStep(step, filterTerm))}
           </div>
         </nav>
         <section class="peart-cockpit-detail" aria-label=${this.t("cockpit.detailTitle")}>
@@ -773,10 +838,17 @@ export class PeartCockpit extends BaseElement {
     `;
   }
 
-  /** @param {import("../api.js").MethodologyStep} step */
-  _renderStep(step) {
+  /** Rollup ("x/y") and the progress bar are always computed from step's own full technique list,
+   * never from the filtered subset below: the filter is a navigation lens, not a recount -- a
+   * pentester typing "cross" mid-step must not see that step's own total silently shrink. See this
+   * class's own top doc comment for _stepProgress; filterTerm only decides which <li> rows render.
+   * @param {import("../api.js").MethodologyStep} step @param {string} [filterTerm] */
+  _renderStep(step, filterTerm = "") {
     const { tested, total } = this._stepProgress(step);
     const pct = total === 0 ? 0 : Math.round((tested / total) * 100);
+    const techniques = filterTerm
+      ? step.techniques.filter((technique) => this._techniqueMatchesFilter(technique.technique_id, filterTerm))
+      : step.techniques;
     return html`
       <section class="peart-cockpit-step" data-step-id=${step.id}>
         <header class="peart-cockpit-step-header">
@@ -789,7 +861,7 @@ export class PeartCockpit extends BaseElement {
         </div>
         <ul class="peart-cockpit-technique-list">
           ${repeat(
-            step.techniques,
+            techniques,
             (technique) => technique.technique_id,
             (technique) => this._renderTechnique(step, technique),
           )}

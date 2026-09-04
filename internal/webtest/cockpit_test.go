@@ -990,3 +990,196 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 		}
 	}
 }
+
+// techniqueIDByExternalID returns the store-generated technique id and its own step id for
+// externalID, scanning every step of detail -- so a test can address a specific, real bundled
+// technique (e.g. TECH-CSRF-001) by its own catalogue-stable external id, never a store-generated
+// ULID hardcoded in the test.
+func techniqueIDByExternalID(detail store.MethodologyDetail, externalID string) (techniqueID, stepID string, ok bool) {
+	for _, step := range detail.Steps {
+		for _, link := range step.Techniques {
+			if link.ExternalID == externalID {
+				return link.TechniqueID, step.ID, true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// TestCockpitTechniqueFilterNarrowsListAndPreservesSelection is task COCKPIT-TECHNIQUE-FILTER's own
+// required end-to-end proof, against three real bundled techniques: TECH-CSRF-001 ("Cross-Site
+// Request Forgery Testing") and TECH-INPV-002 ("Cross-Site Scripting Context Testing") sit in two
+// different methodology steps and both match "cross" (case-insensitively) by title; TECH-SSRF-001
+// matches "ssrf" by its own external_id, not its title ("Server-Side Request Forgery Testing"),
+// proving the search index really does cover external_id and not just title. A filter that matches
+// nothing shows the panel's own empty state; clearing the filter restores every step and technique;
+// selecting a technique before it gets filtered out keeps its own detail open and its own row
+// aria-current once the filter is cleared again -- the filter is a lens over the list, never a
+// second source of truth for what is selected.
+func TestCockpitTechniqueFilterNarrowsListAndPreservesSelection(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	if _, _, err := store.ImportBundledExecutionPlane(ctx, app.Store); err != nil {
+		t.Fatalf("ImportBundledExecutionPlane: %v", err)
+	}
+	list, err := app.Store.ListMethodologies(ctx)
+	if err != nil || len(list) == 0 {
+		t.Fatalf("ListMethodologies: %v, %+v", err, list)
+	}
+	detail, err := app.Store.GetMethodology(ctx, list[0].ID)
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, list[0].ID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	csrfID, csrfStepID, ok := techniqueIDByExternalID(detail, "TECH-CSRF-001")
+	if !ok {
+		t.Fatal("TECH-CSRF-001 not found in the bundled methodology")
+	}
+	xssID, xssStepID, ok := techniqueIDByExternalID(detail, "TECH-INPV-002")
+	if !ok {
+		t.Fatal("TECH-INPV-002 not found in the bundled methodology")
+	}
+	ssrfID, _, ok := techniqueIDByExternalID(detail, "TECH-SSRF-001")
+	if !ok {
+		t.Fatal("TECH-SSRF-001 not found in the bundled methodology")
+	}
+	if csrfStepID == xssStepID {
+		t.Fatal("fixture assumption broken: TECH-CSRF-001 and TECH-INPV-002 must be in different steps " +
+			"for this test to prove a whole step disappears/reappears with the filter")
+	}
+
+	totalTechniques := 0
+	for _, step := range detail.Steps {
+		totalTechniques += len(step.Techniques)
+	}
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+	watcher := NewWatcher(ctxB, t)
+
+	row := func(techniqueID string) string {
+		return `.peart-cockpit-technique[data-technique-id="` + techniqueID + `"]`
+	}
+	const filterInput = `.peart-cockpit-navigator .peart-list-toolbar-search`
+
+	stepCount := func(stepID string) string {
+		return `.peart-cockpit-step[data-step-id="` + stepID + `"] .peart-cockpit-step-count`
+	}
+
+	var ariaLabel string
+	var detailTitleWhileHiddenByFilter string
+	var ssrfAbsentDuringCross bool
+	var csrfAbsentDuringSSRF, xssAbsentDuringSSRF bool
+	var visibleAfterCross int
+	var emptyStateText string
+	var techniqueCountOnEmptyFilter int
+	var visibleAfterClear int
+	var csrfAriaCurrentAfterClear string
+	var csrfStepCountBefore, csrfStepCountDuringFilter string
+
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(row(csrfID), chromedp.ByQuery),
+		chromedp.AttributeValue(filterInput, "aria-label", &ariaLabel, nil, chromedp.ByQuery),
+		chromedp.Text(stepCount(csrfStepID), &csrfStepCountBefore, chromedp.ByQuery),
+
+		// Select TECH-CSRF-001 before ever filtering, so later steps can prove selection survives
+		// being hidden by the filter.
+		chromedp.Click(row(csrfID), chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-cockpit-detail-title", chromedp.ByQuery),
+
+		// "CROSS" (uppercase, case-insensitive) must match both TECH-CSRF-001 and TECH-INPV-002, in
+		// their own two different steps, and must not match TECH-SSRF-001 at all. The step's own
+		// "x/y" rollup must read exactly as it did before filtering -- the filter is a navigation
+		// lens over which rows render, never a recount of the step it narrows.
+		setInputValue(filterInput, "CROSS"),
+		chromedp.WaitVisible(row(csrfID), chromedp.ByQuery),
+		chromedp.WaitVisible(row(xssID), chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-cockpit-technique").length`, &visibleAfterCross),
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q) === null`, row(ssrfID)), &ssrfAbsentDuringCross),
+		chromedp.Text(stepCount(csrfStepID), &csrfStepCountDuringFilter, chromedp.ByQuery),
+
+		// "ssrf" matches TECH-SSRF-001 by external_id alone (its title has no "ssrf" substring),
+		// hides TECH-CSRF-001's own row and step -- the selected technique disappears from the list
+		// entirely, proving the filter never mutates selection state on its own.
+		setInputValue(filterInput, "ssrf"),
+		chromedp.WaitVisible(row(ssrfID), chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q) === null`, row(csrfID)), &csrfAbsentDuringSSRF),
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q) === null`, row(xssID)), &xssAbsentDuringSSRF),
+		// The detail pane is untouched by the filter: still showing TECH-CSRF-001's own title even
+		// though its row is no longer in the navigator at all.
+		chromedp.Text(".peart-cockpit-detail-title", &detailTitleWhileHiddenByFilter, chromedp.ByQuery),
+
+		// A filter matching nothing shows the panel's own empty state, not a blank list.
+		setInputValue(filterInput, "zzz-nothing-matches-zzz"),
+		chromedp.WaitVisible(".peart-cockpit-navigator .peart-cockpit-placeholder", chromedp.ByQuery),
+		chromedp.Text(".peart-cockpit-navigator .peart-cockpit-placeholder", &emptyStateText, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-cockpit-technique").length`, &techniqueCountOnEmptyFilter),
+
+		// Clearing the filter restores the full list, and TECH-CSRF-001's own row is aria-current
+		// again -- the selection made before any filtering survived the whole round trip.
+		setInputValue(filterInput, ""),
+		chromedp.WaitVisible(row(csrfID), chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-cockpit-technique").length`, &visibleAfterClear),
+		chromedp.AttributeValue(row(csrfID), "aria-current", &csrfAriaCurrentAfterClear, nil, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if strings.TrimSpace(ariaLabel) == "" {
+		t.Error("the filter input has no aria-label, want an accessible name")
+	}
+	if !strings.Contains(detailTitleWhileHiddenByFilter, "Cross-Site Request Forgery") {
+		t.Errorf(
+			"detail title = %q, want TECH-CSRF-001's own title, unaffected by later filtering", detailTitleWhileHiddenByFilter,
+		)
+	}
+	// >= 2, not == 2: the bundled catalogue has at least one other "Cross-..." technique title
+	// (TECH-CLNT-005, "Cross-Origin Web Messaging") that legitimately matches too -- this asserts the
+	// two named techniques are among the matches (WaitVisible above already proved that), not that
+	// they are the only ones, which would make this test brittle against unrelated catalogue edits.
+	if visibleAfterCross < 2 {
+		t.Errorf(`visible technique rows while filtering "CROSS" = %d, want at least 2 (CSRF and XSS)`, visibleAfterCross)
+	}
+	if !ssrfAbsentDuringCross {
+		t.Error(`TECH-SSRF-001's own row is present while filtering "CROSS", want it absent`)
+	}
+	if csrfStepCountDuringFilter != csrfStepCountBefore {
+		t.Errorf(
+			`TECH-CSRF-001's own step rollup while filtering "CROSS" = %q, want it unchanged from %q -- `+
+				"the filter must never recount a step, only narrow which rows render",
+			csrfStepCountDuringFilter, csrfStepCountBefore,
+		)
+	}
+	if !csrfAbsentDuringSSRF {
+		t.Error(`TECH-CSRF-001's own row is present while filtering "ssrf", want it absent (and hence unclickable)`)
+	}
+	if !xssAbsentDuringSSRF {
+		t.Error(`TECH-INPV-002's own row is present while filtering "ssrf", want it absent`)
+	}
+	if strings.TrimSpace(emptyStateText) == "" {
+		t.Error("no empty-state text shown for a filter that matches nothing")
+	}
+	if techniqueCountOnEmptyFilter != 0 {
+		t.Errorf("technique rows shown for a filter that matches nothing = %d, want 0", techniqueCountOnEmptyFilter)
+	}
+	if visibleAfterClear != totalTechniques {
+		t.Errorf(
+			"visible technique rows after clearing the filter = %d, want the full %d", visibleAfterClear, totalTechniques,
+		)
+	}
+	if csrfAriaCurrentAfterClear != "true" {
+		t.Errorf(
+			"TECH-CSRF-001's own aria-current after clearing the filter = %q, want %q -- selection must survive filtering",
+			csrfAriaCurrentAfterClear, "true",
+		)
+	}
+}
