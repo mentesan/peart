@@ -404,8 +404,8 @@ func TestImportBundledTechniques(t *testing.T) {
 			t.Errorf("applies_to = %v", appliesTo)
 		}
 
-		if got := len(fetchMappings(t, s, id)); got != 12 {
-			t.Errorf("mappings count = %d, want 12", got)
+		if got := len(fetchMappings(t, s, id)); got != 11 {
+			t.Errorf("mappings count = %d, want 11", got)
 		}
 		if got := len(fetchReferences(t, s, id)); got != 3 {
 			t.Errorf("references count = %d, want 3", got)

@@ -42,7 +42,6 @@ techniques:
       - { title: "HTTP Strict Transport Security", publisher: "IETF", type: "rfc", url: "https://www.rfc-editor.org/rfc/rfc6797" }
     mappings:
       - { framework: WSTG, id: "WSTG-CONF-07", version: "4.2" }
-      - { framework: WSTG, id: "WSTG-CONF-14", version: "4.2" }
       - { framework: WSTG, id: "WSTG-SESS-02", version: "4.2" }
       - { framework: WSTG, id: "WSTG-CRYP-01", version: "4.2" }
       - { framework: APISEC, id: "API8:2023", version: "2023" }
@@ -230,7 +229,6 @@ techniques:
       - { title: "Multifactor Authentication Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html" }
       - { title: "Digital Identity Guidelines: Authentication and Authenticator Management", publisher: "NIST", type: "standard", url: "https://pages.nist.gov/800-63-4/sp800-63b.html" }
     mappings:
-      - { framework: WSTG, id: "WSTG-ATHN-11", version: "4.2" }
       - { framework: WSTG, id: "WSTG-ATHN-04", version: "4.2" }
       - { framework: ASVS, id: "V6.5.1", version: "5.0.0" }
       - { framework: ASVS, id: "V6.5.5", version: "5.0.0" }
@@ -302,7 +300,6 @@ techniques:
       - { title: "JSON Web Token Best Current Practices", publisher: "IETF", type: "rfc", url: "https://www.rfc-editor.org/rfc/rfc8725" }
       - { title: "JSON Web Token", publisher: "IETF", type: "rfc", url: "https://www.rfc-editor.org/rfc/rfc7519" }
     mappings:
-      - { framework: WSTG, id: "WSTG-SESS-10", version: "4.2" }
       - { framework: APISEC, id: "API2:2023", version: "2023" }
       - { framework: ASVS, id: "V9.1.1", version: "5.0.0" }
       - { framework: ASVS, id: "V9.1.2", version: "5.0.0" }
@@ -507,7 +504,6 @@ techniques:
       - { title: "REST Security Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html" }
       - { title: "API3:2023 Broken Object Property Level Authorization", publisher: "OWASP", type: "standard", url: "https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/" }
     mappings:
-      - { framework: WSTG, id: "WSTG-INPV-20", version: "4.2" }
       - { framework: APISEC, id: "API3:2023", version: "2023" }
       - { framework: ASVS, id: "V8.2.3", version: "5.0.0" }
       - { framework: CWE, id: "CWE-915", title: "Improperly Controlled Modification of Dynamically-Determined Object Attributes" }
@@ -1242,7 +1238,6 @@ techniques:
       - { title: "Proof Key for Code Exchange by OAuth Public Clients", publisher: "IETF", type: "rfc", url: "https://datatracker.ietf.org/doc/html/rfc7636" }
       - { title: "OpenID Connect Core 1.0", publisher: "OpenID Foundation", type: "standard", url: "https://openid.net/specs/openid-connect-core-1_0.html" }
     mappings:
-      - { framework: WSTG, id: "WSTG-ATHZ-05", version: "4.2" }
       - { framework: APISEC, id: "API2:2023", version: "2023" }
       - { framework: ASVS, id: "V10.2.1", version: "5.0.0" }
       - { framework: ASVS, id: "V10.4.1", version: "5.0.0" }
@@ -1281,7 +1276,6 @@ techniques:
       - { framework: WSTG, id: "WSTG-CLNT-02", version: "4.2" }
       - { framework: WSTG, id: "WSTG-CLNT-03", version: "4.2" }
       - { framework: WSTG, id: "WSTG-CLNT-05", version: "4.2" }
-      - { framework: WSTG, id: "WSTG-CLNT-15", version: "4.2" }
       - { framework: ASVS, id: "V1.2.1", version: "5.0.0" }
       - { framework: ASVS, id: "V3.2.2", version: "5.0.0" }
       - { framework: CWE, id: "CWE-79", title: "Improper Neutralization of Input During Web Page Generation" }
@@ -1475,7 +1469,6 @@ techniques:
     references:
       - { title: "Testing for Reverse Tabnabbing", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/11-Client-side_Testing/14-Testing_for_Reverse_Tabnabbing" }
     mappings:
-      - { framework: WSTG, id: "WSTG-CLNT-14", version: "4.2" }
       - { framework: ASVS, id: "V3.4.8", version: "5.0.0" }
       - { framework: CWE, id: "CWE-1022", title: "Use of Web Link to Untrusted Target with window.opener Access" }
 
@@ -1690,7 +1683,6 @@ techniques:
       - { title: "Testing for Content Security Policy", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/12-Test_for_Content_Security_Policy" }
       - { title: "Content Security Policy Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Content_Security_Policy_Cheat_Sheet.html" }
     mappings:
-      - { framework: WSTG, id: "WSTG-CONF-12", version: "4.2" }
       - { framework: ASVS, id: "V3.4.3", version: "5.0.0" }
       - { framework: CWE, id: "CWE-693", title: "Protection Mechanism Failure" }
 
@@ -1724,7 +1716,6 @@ techniques:
       - { title: "Test Path Confusion", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/13-Test_for_Path_Confusion" }
       - { title: "Web Cache Deception", publisher: "PortSwigger", type: "article", url: "https://portswigger.net/web-security/web-cache-deception" }
     mappings:
-      - { framework: WSTG, id: "WSTG-CONF-13", version: "4.2" }
       - { framework: ASVS, id: "V14.2.5", version: "5.0.0" }
       - { framework: CWE, id: "CWE-436", title: "Interpretation Conflict" }
 
@@ -2420,7 +2411,7 @@ techniques:
       - { title: "Testing for HTTP Request Smuggling", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/16-Testing_for_HTTP_Request_Smuggling" }
       - { title: "HTTP/1.1", publisher: "IETF", type: "rfc", url: "https://datatracker.ietf.org/doc/html/rfc9112" }
     mappings:
-      - { framework: WSTG, id: "WSTG-INPV-16", version: "4.2" }
+      - { framework: WSTG, id: "WSTG-INPV-15", version: "4.2" }
       - { framework: ASVS, id: "V4.2.1", version: "5.0.0" }
       - { framework: ASVS, id: "V4.2.2", version: "5.0.0" }
       - { framework: CWE, id: "CWE-444", title: "Inconsistent Interpretation of HTTP Requests" }
@@ -2492,7 +2483,6 @@ techniques:
       - { title: "Testing for CSV Injection", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/21-Testing_for_CSV_Injection" }
       - { title: "CSV Injection", publisher: "OWASP", type: "article", url: "https://owasp.org/www-community/attacks/CSV_Injection" }
     mappings:
-      - { framework: WSTG, id: "WSTG-INPV-21", version: "4.2" }
       - { framework: ASVS, id: "V1.2.10", version: "5.0.0" }
       - { framework: CWE, id: "CWE-1236", title: "Improper Neutralization of Formula Elements in a CSV File" }
 
@@ -2528,7 +2518,6 @@ techniques:
       - { title: "Testing for Prototype Pollution", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/07-Input_Validation_Testing/22-Testing_for_Prototype_Pollution" }
       - { title: "Prototype Pollution Prevention Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Prototype_Pollution_Prevention_Cheat_Sheet.html" }
     mappings:
-      - { framework: WSTG, id: "WSTG-INPV-22", version: "4.2" }
       - { framework: ASVS, id: "V15.3.6", version: "5.0.0" }
       - { framework: CWE, id: "CWE-1321", title: "Improperly Controlled Modification of Object Prototype Attributes" }
 
@@ -2657,7 +2646,6 @@ techniques:
     references:
       - { title: "Test Payment Functionality", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/10-Business_Logic_Testing/10-Test_Payment_Functionality" }
     mappings:
-      - { framework: WSTG, id: "WSTG-BUSL-10", version: "4.2" }
       - { framework: ASVS, id: "V2.3.3", version: "5.0.0" }
       - { framework: ASVS, id: "V2.3.4", version: "5.0.0" }
       - { framework: CWE, id: "CWE-345", title: "Insufficient Verification of Data Authenticity" }
@@ -2783,7 +2771,6 @@ techniques:
       - { title: "Testing for Concurrent Sessions", publisher: "OWASP", type: "guide", url: "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/06-Session_Management_Testing/11-Testing_for_Concurrent_Sessions" }
       - { title: "Session Management Cheat Sheet", publisher: "OWASP", type: "guide", url: "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html" }
     mappings:
-      - { framework: WSTG, id: "WSTG-SESS-11", version: "4.2" }
       - { framework: ASVS, id: "V7.1.2", version: "5.0.0" }
       - { framework: ASVS, id: "V7.5.2", version: "5.0.0" }
       - { framework: CWE, id: "CWE-613", title: "Insufficient Session Expiration" }
