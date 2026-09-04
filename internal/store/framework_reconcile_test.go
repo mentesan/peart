@@ -39,7 +39,7 @@ func reconcileTestCatalogue(family, version, locale string) *framework.Catalogue
 // real id to seed coverage or a finding origin against before reimporting.
 func testCaseByCode(t *testing.T, s *Store, frameworkID, code string) TestCase {
 	t.Helper()
-	cases, err := s.ListTestCases(context.Background(), frameworkID, "", 10)
+	cases, err := s.ListTestCases(context.Background(), frameworkID, "", 200)
 	if err != nil {
 		t.Fatalf("ListTestCases: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestUpsertSeedFrameworkReimportIsIdempotent(t *testing.T) {
 
 func testCaseByCodeAll(t *testing.T, s *Store, frameworkID string) []TestCase {
 	t.Helper()
-	cases, err := s.ListTestCases(context.Background(), frameworkID, "", 10)
+	cases, err := s.ListTestCases(context.Background(), frameworkID, "", 200)
 	if err != nil {
 		t.Fatalf("ListTestCases: %v", err)
 	}
@@ -449,14 +449,18 @@ func TestUpsertSeedFrameworkRefusesWhenExistingIdentityIsNotASeed(t *testing.T) 
 
 // TestUpsertSeedFrameworkReconcilesRealWSTGProvenanceFix is task WSTG-4.2-PROVENANCE-FIX's own
 // required integration proof, against the real command path this whole reconciliation feature
-// exists for: an installation that already imported the WSTG 4.2 catalogue before its own API
-// Testing section was corrected (five WSTG-APIT-*, "latest"-derived, trimmed to the one test that
-// genuinely exists in the stable 4.2 release, WSTG-APIT-01 "Testing GraphQL") must be able to
-// re-seed the corrected file without losing coverage already recorded against a since-removed code.
+// exists for, extended from the prior task's own version (which covered only WSTG-APIT) to a
+// second, unrelated category: an installation that already imported the WSTG 4.2 catalogue before
+// its own latest-vs-4.2 drift was audited (five WSTG-APIT-* codes, plus thirteen more scattered
+// across ATHN, ATHZ, BUSL, CLNT, CONF, INPV and SESS, all "latest"-derived and absent from the real
+// 4.2 stable release) must be able to re-seed the fully corrected file without losing coverage
+// already recorded against any of those since-removed codes.
 //
-// The "before" state is built directly from the exact WSTG-APIT content the real file used to
-// carry, since a test cannot check out an old git revision of catalogs/owasp-wstg-4.2-en.yaml; the
-// "after" state is not a second synthetic catalogue but catalogs.FS's own currently-committed
+// The "before" state is built directly from the exact pre-audit content the real file used to
+// carry for WSTG-APIT (task FRAMEWORK-REIMPORT-RECONCILE's own fixture) and for WSTG-SESS (this
+// task's own fixture, added to prove the fix generalizes past the one category already covered),
+// since a test cannot check out an old git revision of catalogs/owasp-wstg-4.2-en.yaml. The "after"
+// state is not a second synthetic catalogue but catalogs.FS's own currently-committed
 // owasp-wstg-4.2-en.yaml, parsed through the same framework.Import every real import path uses --
 // this is what proves the actual file this task corrected, not a stand-in for it, reconciles
 // cleanly.
@@ -482,6 +486,25 @@ func TestUpsertSeedFrameworkReconcilesRealWSTGProvenanceFix(t *testing.T) {
 					{Code: "WSTG-APIT-99", Title: "Testing GraphQL"},
 				},
 			},
+			{
+				// The pre-audit WSTG-SESS category: the nine real 4.2 tests plus two latest-only
+				// additions (WSTG-SESS-10 "Testing JSON Web Tokens", WSTG-SESS-11 "Testing for
+				// Concurrent Sessions"), neither of which exists in the real 4.2 stable release.
+				Code: "WSTG-SESS", Name: "Session Management Testing",
+				Tests: []framework.TestCase{
+					{Code: "WSTG-SESS-01", Title: "Testing for Session Management Schema"},
+					{Code: "WSTG-SESS-02", Title: "Testing for Cookies Attributes"},
+					{Code: "WSTG-SESS-03", Title: "Testing for Session Fixation"},
+					{Code: "WSTG-SESS-04", Title: "Testing for Exposed Session Variables"},
+					{Code: "WSTG-SESS-05", Title: "Testing for Cross Site Request Forgery"},
+					{Code: "WSTG-SESS-06", Title: "Testing for Logout Functionality"},
+					{Code: "WSTG-SESS-07", Title: "Testing Session Timeout"},
+					{Code: "WSTG-SESS-08", Title: "Testing for Session Puzzling"},
+					{Code: "WSTG-SESS-09", Title: "Testing for Session Hijacking"},
+					{Code: "WSTG-SESS-10", Title: "Testing JSON Web Tokens"},
+					{Code: "WSTG-SESS-11", Title: "Testing for Concurrent Sessions"},
+				},
+			},
 		},
 	}
 	fw, _, err := s.UpsertSeedFramework(ctx, before)
@@ -489,6 +512,8 @@ func TestUpsertSeedFrameworkReconcilesRealWSTGProvenanceFix(t *testing.T) {
 		t.Fatalf("seed the pre-fix catalogue: %v", err)
 	}
 	apit02 := testCaseByCode(t, s, fw.ID, "WSTG-APIT-02")
+	sess11 := testCaseByCode(t, s, fw.ID, "WSTG-SESS-11")
+	sess10 := testCaseByCode(t, s, fw.ID, "WSTG-SESS-10") // left uncovered, on purpose
 
 	client := mustCreateClient(t, s)
 	engagement := mustCreateEngagement(t, s, client.ID)
@@ -497,6 +522,11 @@ func TestUpsertSeedFrameworkReconcilesRealWSTGProvenanceFix(t *testing.T) {
 		CoverageInput{Status: domain.CoverageTestedNoFinding}, nil,
 	); err != nil {
 		t.Fatalf("SetCoverage against WSTG-APIT-02: %v", err)
+	}
+	if _, err := s.SetCoverage(ctx, engagement.ID, asset.ID, sess11.ID,
+		CoverageInput{Status: domain.CoverageTestedWithFinding}, nil,
+	); err != nil {
+		t.Fatalf("SetCoverage against WSTG-SESS-11: %v", err)
 	}
 
 	data, err := catalogs.FS.ReadFile("owasp-wstg-4.2-en.yaml")
@@ -519,8 +549,9 @@ func TestUpsertSeedFrameworkReconcilesRealWSTGProvenanceFix(t *testing.T) {
 		t.Errorf("framework id changed across the provenance fix reimport: %s -> %s", fw.ID, reconciled.ID)
 	}
 
+	// WSTG-APIT-02: covered, removed from the file, must survive deactivated.
 	if _, err := s.GetCoverage(ctx, engagement.ID, asset.ID, apit02.ID); err != nil {
-		t.Errorf("GetCoverage after reimport: %v, want the coverage row still intact", err)
+		t.Errorf("GetCoverage(WSTG-APIT-02) after reimport: %v, want the coverage row still intact", err)
 	}
 	if !testCaseRowExists(t, s, apit02.ID) {
 		t.Fatal("WSTG-APIT-02's own row was deleted, want deactivated in place: it is covered")
@@ -529,8 +560,101 @@ func TestUpsertSeedFrameworkReconcilesRealWSTGProvenanceFix(t *testing.T) {
 		t.Error("WSTG-APIT-02 is still active after the provenance fix removed it from the catalogue")
 	}
 
+	// WSTG-SESS-11: covered, removed from the file, in a category the APIT-only test never
+	// exercised -- must survive deactivated too, proving the fix is not APIT-specific.
+	if _, err := s.GetCoverage(ctx, engagement.ID, asset.ID, sess11.ID); err != nil {
+		t.Errorf("GetCoverage(WSTG-SESS-11) after reimport: %v, want the coverage row still intact", err)
+	}
+	if !testCaseRowExists(t, s, sess11.ID) {
+		t.Fatal("WSTG-SESS-11's own row was deleted, want deactivated in place: it is covered")
+	}
+	if testCaseIsActive(t, s, sess11.ID) {
+		t.Error("WSTG-SESS-11 is still active after the provenance fix removed it from the catalogue")
+	}
+
+	// WSTG-SESS-10: removed from the file and never covered -- hard-deleted, not merely
+	// deactivated, since nothing references it.
+	if testCaseRowExists(t, s, sess10.ID) {
+		t.Error("WSTG-SESS-10's own row still exists, want hard-deleted: nothing referenced it")
+	}
+
 	surviving := testCaseByCode(t, s, fw.ID, "WSTG-APIT-01")
 	if surviving.Title != "Testing GraphQL" {
 		t.Errorf("WSTG-APIT-01 title = %q, want %q (the corrected 4.2 content)", surviving.Title, "Testing GraphQL")
+	}
+
+	// A category-level count check: WSTG-SESS is exactly nine active tests after reconciling
+	// (the real 4.2 count), not the pre-audit eleven.
+	var activeSess int
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT count(*) FROM test_case tc
+		JOIN test_case_category cat ON cat.id = tc.category_id
+		WHERE cat.framework_id = ? AND cat.code = 'WSTG-SESS' AND tc.is_active = 1`,
+		fw.ID,
+	).Scan(&activeSess); err != nil {
+		t.Fatalf("count active WSTG-SESS test cases: %v", err)
+	}
+	if activeSess != 9 {
+		t.Errorf("active WSTG-SESS test cases = %d, want 9", activeSess)
+	}
+}
+
+// TestUpsertSeedFrameworkRealWSTGFileReimportIsIdempotent is the ticket's own "import idempotente;
+// ids estáveis" bar applied directly to the real, currently-committed catalogs/owasp-wstg-4.2-en.yaml
+// (not a synthetic stand-in): reimporting the corrected file three times in a row, unchanged, leaves
+// the framework's own id, every test case's own id, the active count (97, this task's own target),
+// and the total row count all exactly the same across every pass, with no error on any of them.
+func TestUpsertSeedFrameworkRealWSTGFileReimportIsIdempotent(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+
+	data, err := catalogs.FS.ReadFile("owasp-wstg-4.2-en.yaml")
+	if err != nil {
+		t.Fatalf("read the real bundled catalogue: %v", err)
+	}
+	cat, err := framework.Import(data)
+	if err != nil {
+		t.Fatalf("parse the real bundled catalogue: %v", err)
+	}
+
+	var frameworkID string
+	var testCaseIDs map[string]string // code -> id, captured after the first import
+	for i := range 3 {
+		fw, outcome, err := s.UpsertSeedFramework(ctx, cat)
+		if err != nil {
+			t.Fatalf("reimport %d: %v", i, err)
+		}
+		if fw.TestCaseCount != 97 {
+			t.Errorf("pass %d active TestCaseCount = %d, want 97", i, fw.TestCaseCount)
+		}
+		if i == 0 {
+			if outcome != FrameworkImportCreated {
+				t.Errorf("pass %d outcome = %v, want %v", i, outcome, FrameworkImportCreated)
+			}
+			frameworkID = fw.ID
+			testCaseIDs = make(map[string]string, 97)
+			for _, tc := range testCaseByCodeAll(t, s, fw.ID) {
+				testCaseIDs[tc.Code] = tc.ID
+			}
+			continue
+		}
+		if outcome != FrameworkImportReconciled {
+			t.Errorf("pass %d outcome = %v, want %v", i, outcome, FrameworkImportReconciled)
+		}
+		if fw.ID != frameworkID {
+			t.Errorf("pass %d framework id = %s, want %s", i, fw.ID, frameworkID)
+		}
+		for _, tc := range testCaseByCodeAll(t, s, fw.ID) {
+			if tc.ID != testCaseIDs[tc.Code] {
+				t.Errorf("pass %d: test case %s id = %s, want %s (unchanged)", i, tc.Code, tc.ID, testCaseIDs[tc.Code])
+			}
+		}
+	}
+
+	if got := countRows(t, s, `SELECT count(*) FROM test_case WHERE framework_id = ?`, frameworkID); got != 97 {
+		t.Errorf("test_case rows = %d, want 97", got)
+	}
+	if got := countRows(t, s, `SELECT count(*) FROM test_case_category WHERE framework_id = ?`, frameworkID); got != 12 {
+		t.Errorf("test_case_category rows = %d, want 12", got)
 	}
 }
