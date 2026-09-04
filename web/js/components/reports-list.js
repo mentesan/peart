@@ -204,14 +204,14 @@ export class PeartReportsList extends BaseElement {
   async _checkUnpublishedChanges() {
     try {
       const drafts = await api.listFindings(this._engagementId, { publication_state: "draft" }).next();
-      if (drafts.value && drafts.value.length > 0) {
+      if (drafts.value && drafts.value.items.length > 0) {
         this._hasUnpublishedChanges = true;
         return;
       }
       const pending = await api
         .listFindings(this._engagementId, { publication_state: "published_with_pending_changes" })
         .next();
-      this._hasUnpublishedChanges = Boolean(pending.value && pending.value.length > 0);
+      this._hasUnpublishedChanges = Boolean(pending.value && pending.value.items.length > 0);
     } catch {
       this._hasUnpublishedChanges = false;
     }

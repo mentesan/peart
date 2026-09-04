@@ -96,7 +96,7 @@ export class PeartFindingsList extends BaseElement {
     this._hasMore = false;
     this._loadingMore = false;
     this._errorMessage = "";
-    /** @type {AsyncGenerator<import("../api.js").FindingSummary[], void, void> | null} */
+    /** @type {AsyncGenerator<{items: import("../api.js").FindingSummary[], hasMore: boolean}, void, void> | null} */
     this._pager = null;
     this._selectedId = "";
     // Creating and viewing an existing finding are mutually exclusive, the same one-detail-pane-at-
@@ -222,10 +222,13 @@ export class PeartFindingsList extends BaseElement {
   }
 
   /** Asks the pager for one more page (item 2's own infinite scroll, replacing the old "carregar
-   * mais" button): the pager's own contract (api.js's paginate()) never reports "no more pages" on
-   * the same call that hands back the last page's items, only on the following call, with an empty
-   * result -- so this simply tries again on every near-the-end scroll and _hasMore stops it once
-   * that call comes back with nothing.
+   * mais" button): the pager's own contract (api.js's paginate()) hands back each page's own items
+   * alongside hasMore, read straight off that page's own next_cursor -- task
+   * FINDINGS-NEXT-ARROW-EOF's own fix, replacing an earlier version that assumed hasMore=true after
+   * any non-empty page and only found out otherwise on a following, possibly-empty call. That earlier
+   * assumption was optimistic exactly on the last page: with a single filtered finding, _hasMore
+   * stayed true until scrolled again, which is what left the "next" arrow's own disabled expression
+   * (i + 1 >= total && !this._hasMore) enabled with nothing left to page to.
    *
    * Task FINDINGS-LAYOUT-OVERVIEW retires the first-page auto-selection this used to do: the wide
    * overview table (_renderOverviewTable) is now the entry state, and auto-selecting the first row
@@ -242,8 +245,8 @@ export class PeartFindingsList extends BaseElement {
         if (this._items.length === 0) this._status = "empty";
         return;
       }
-      this._items = [...this._items, ...value];
-      this._hasMore = true;
+      this._items = [...this._items, ...value.items];
+      this._hasMore = value.hasMore;
       this._status = this._items.length === 0 ? "empty" : "ready";
     } catch (err) {
       this._status = "error";

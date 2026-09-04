@@ -266,19 +266,21 @@ async function requestText(method, path) {
 /**
  * paginate is the one place this module ever follows next_cursor. It fetches path with cursor
  * appended after every caller supplied filter, so a filter object that happened to contain its own
- * "cursor" key can never override the generator's own -- and yields one array of items per page,
- * stopping once the server reports no next_cursor. Callers never see the cursor string itself. Not
- * exported: every list* function below is the only sanctioned way to reach it.
+ * "cursor" key can never override the generator's own -- and yields one page at a time, each
+ * carrying its own items alongside hasMore (true exactly when the server's own next_cursor for that
+ * page was non-null), so a caller never has to wait for a following, possibly-empty call just to
+ * learn a page it already has in hand was the last one. Callers never see the cursor string itself.
+ * Not exported: every list* function below is the only sanctioned way to reach it.
  * @param {string} path
  * @param {Record<string, unknown>} [params]
- * @returns {AsyncGenerator<any[], void, void>}
+ * @returns {AsyncGenerator<{items: any[], hasMore: boolean}, void, void>}
  */
 async function* paginate(path, params = {}) {
   /** @type {string | undefined} */
   let cursor;
   while (true) {
     const page = await request("GET", path, { query: { ...params, cursor } });
-    yield page.items;
+    yield { items: page.items, hasMore: Boolean(page.next_cursor) };
     if (!page.next_cursor) return;
     cursor = page.next_cursor;
   }
@@ -292,13 +294,13 @@ async function* paginate(path, params = {}) {
  * real reason to give up incremental "carregar mais" loading, and this is the one sanctioned way to
  * do it: through a real pager, not a raw request a page would otherwise have no way to make.
  * @template T
- * @param {AsyncGenerator<T[], void, void>} pager
+ * @param {AsyncGenerator<{items: T[], hasMore: boolean}, void, void>} pager
  * @returns {Promise<T[]>}
  */
 export async function collectAllPages(pager) {
   const all = [];
   for await (const page of pager) {
-    all.push(...page);
+    all.push(...page.items);
   }
   return all;
 }
@@ -1184,7 +1186,7 @@ export function healthz() {
 
 /**
  * @param {{kind?: ("internal"|"client"), client_id?: string, limit?: number}} [filters]
- * @returns {AsyncGenerator<User[], void, void>}
+ * @returns {AsyncGenerator<{items: User[], hasMore: boolean}, void, void>}
  */
 export function listUsers(filters) {
   return paginate("/users", filters);
@@ -1385,7 +1387,7 @@ export function headerImageURL() {
 // clients
 // ---------------------------------------------------------------------------------------------
 
-/** @param {{q?: string, limit?: number}} [filters] @returns {AsyncGenerator<Client[], void, void>} */
+/** @param {{q?: string, limit?: number}} [filters] @returns {AsyncGenerator<{items: Client[], hasMore: boolean}, void, void>} */
 export function listClients(filters) {
   return paginate("/clients", filters);
 }
@@ -1546,7 +1548,7 @@ export function getPortfolioDashboard(filters) {
 
 /**
  * @param {{client_id?: string, status?: EngagementStatus, limit?: number}} [filters]
- * @returns {AsyncGenerator<Engagement[], void, void>}
+ * @returns {AsyncGenerator<{items: Engagement[], hasMore: boolean}, void, void>}
  */
 export function listEngagements(filters) {
   return paginate("/engagements", filters);
@@ -1719,7 +1721,7 @@ export function replaceEngagementMembers(engagementId, userIds) {
 // ---------------------------------------------------------------------------------------------
 
 /** Frameworks are global to the installation (ADR 0003).
- * @param {{limit?: number}} [filters] @returns {AsyncGenerator<Framework[], void, void>} */
+ * @param {{limit?: number}} [filters] @returns {AsyncGenerator<{items: Framework[], hasMore: boolean}, void, void>} */
 export function listFrameworks(filters) {
   return paginate("/frameworks", filters);
 }
@@ -1766,7 +1768,7 @@ export function exportFramework(frameworkId) {
  * selector wants only what the framework currently offers, so callers reaching for that leave it
  * unset; the methodologies page's own reactivation UI is the one caller that sets it.
  * @param {string} frameworkId @param {{limit?: number, include_inactive?: boolean}} [filters]
- * @returns {AsyncGenerator<TestCase[], void, void>}
+ * @returns {AsyncGenerator<{items: TestCase[], hasMore: boolean}, void, void>}
  */
 export function listTestCases(frameworkId, filters) {
   return paginate(`/frameworks/${seg(frameworkId)}/test-cases`, filters);
@@ -1976,7 +1978,7 @@ export function setExecutionCoverage(engagementId, input) {
 /**
  * @param {string} engagementId
  * @param {{asset_id?: string, framework_id?: string, status?: CoverageStatus, limit?: number}} [filters]
- * @returns {AsyncGenerator<Coverage[], void, void>}
+ * @returns {AsyncGenerator<{items: Coverage[], hasMore: boolean}, void, void>}
  */
 export function listCoverage(engagementId, filters) {
   return paginate(`/engagements/${seg(engagementId)}/coverage`, filters);
@@ -2023,7 +2025,7 @@ export function setCoverageRow(engagementId, input) {
  *   verification_status?: VerificationStatus, disposition?: Disposition,
  *   publication_state?: PublicationState, overdue?: boolean, q?: string,
  *   sort?: ("severity"|"display_id"|"updated_at"|"remediation_due_on"), limit?: number}} [filters]
- * @returns {AsyncGenerator<FindingSummary[], void, void>}
+ * @returns {AsyncGenerator<{items: FindingSummary[], hasMore: boolean}, void, void>}
  */
 export function listFindings(engagementId, filters) {
   return paginate(`/engagements/${seg(engagementId)}/findings`, filters);
@@ -2386,7 +2388,7 @@ export function deleteAttackChain(chainId) {
 
 /**
  * @param {{q?: string, tag?: string, limit?: number}} [filters]
- * @returns {AsyncGenerator<LibraryItem[], void, void>}
+ * @returns {AsyncGenerator<{items: LibraryItem[], hasMore: boolean}, void, void>}
  */
 export function searchLibraryItems(filters) {
   return paginate("/library/items", filters);
@@ -2536,7 +2538,7 @@ export function importReportSignature(reportId, file, metadata) {
  * Requires the admin role.
  * @param {{engagement_id?: string, actor_user_id?: string, action?: string, since?: string,
  *   limit?: number}} [filters]
- * @returns {AsyncGenerator<AuditEvent[], void, void>}
+ * @returns {AsyncGenerator<{items: AuditEvent[], hasMore: boolean}, void, void>}
  */
 export function listAuditEvents(filters) {
   return paginate("/audit-events", filters);
