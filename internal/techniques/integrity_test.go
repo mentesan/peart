@@ -76,7 +76,7 @@ func TestPerFileIntegrity(t *testing.T) {
 
 				for i, m := range tc.Mappings {
 					switch m.Framework {
-					case "WSTG", "ASVS":
+					case "WSTG", "ASVS", "APISEC":
 						if m.ID == "" {
 							t.Errorf("technique %q: mapping %d (%s) has no id", tc.ID, i, m.Framework)
 						}
@@ -126,15 +126,17 @@ func checkNonEmptyList(t *testing.T, techID, field string, values []string) {
 	}
 }
 
-// wstgASVSFamily maps a technique mapping's own short Framework name to the bundled framework
+// codeCheckedFamily maps a technique mapping's own short Framework name to the bundled framework
 // catalogue's own Family that can resolve it. CWE is deliberately absent: this codebase carries no
 // bundled CWE catalogue to resolve a CWE mapping against, only the title already written into the
 // mapping itself (checked by TestPerFileIntegrity above).
-var wstgASVSFamily = map[string]string{"WSTG": "owasp-wstg", "ASVS": "owasp-asvs"}
+var codeCheckedFamily = map[string]string{
+	"WSTG": "owasp-wstg", "ASVS": "owasp-asvs", "APISEC": "owasp-api-security-top-10",
+}
 
-// TestMappingsResolveAgainstFrameworkCatalogues is table-driven over every WSTG/ASVS mapping in
-// every loaded technique file: each one must name an id that actually exists in the matching bundled
-// framework catalogue (catalogs.FS, parsed the same way internal/httpapi.readBundledCatalogues
+// TestMappingsResolveAgainstFrameworkCatalogues is table-driven over every WSTG/ASVS/APISEC mapping
+// in every loaded technique file: each one must name an id that actually exists in the matching
+// bundled framework catalogue (catalogs.FS, parsed the same way internal/httpapi.readBundledCatalogues
 // parses it, through internal/framework.Import). Every offender is collected and reported together,
 // rather than stopping at the first one, so a reviewer sees the whole gap in one run.
 func TestMappingsResolveAgainstFrameworkCatalogues(t *testing.T) {
@@ -173,7 +175,7 @@ func TestMappingsResolveAgainstFrameworkCatalogues(t *testing.T) {
 	for _, f := range files {
 		for _, tc := range f.Techniques {
 			for _, m := range tc.Mappings {
-				family, ok := wstgASVSFamily[m.Framework]
+				family, ok := codeCheckedFamily[m.Framework]
 				if !ok {
 					continue
 				}

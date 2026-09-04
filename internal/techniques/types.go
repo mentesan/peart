@@ -113,7 +113,7 @@ type Reference struct {
 // A CWE mapping carries Framework, ID and Title, and leaves Version empty: CWE has no version of its
 // own to name.
 type Mapping struct {
-	// Framework names which system this mapping references: "WSTG", "ASVS" or "CWE".
+	// Framework names which system this mapping references: "WSTG", "ASVS", "APISEC" or "CWE".
 	Framework string `yaml:"framework"`
 	// ID is the referenced entry's own identifier within Framework.
 	ID string `yaml:"id"`

@@ -376,18 +376,20 @@ NULL`, então esse placeholder é o que torna "conta convidada, sem senha ainda"
 senha de verdade e a inscrição de TOTP chegam juntas, na conclusão do vínculo de
 `account_enrollment_token`, na mesma escrita que ativa a conta.
 
-**Plano de execução: técnicas e metodologias (migrações 0017, 0018, 0019 e 0026).** `technique`
-guarda a espinha congelada de um procedimento de teste — `external_id`, título, `applies_to`,
-`keywords` (siglas e sinônimos que não aparecem no id nem no título, ex. "XSS", "IDOR" — task
-TECHNIQUE-KEYWORDS, alimenta o filtro do cockpit), mapeamentos (`technique_mapping`, para
-WSTG/ASVS/CWE) e referências (`technique_reference`) —, idêntica entre idiomas. `technique_locale` guarda os sete campos que variam por idioma (`objective`,
-`requirements`, `procedure`, `secure_behavior`, `evidence`, `safety`, `remediation`), uma linha por
-`(technique_id, locale)`. É a mesma divisão espinha/tradução que `internal/techniques` já impõe
-sobre os arquivos de catálogo (`integrity_test.go`), só que persistida. `methodology` e
-`methodology_step` seguem a mesma separação por completude — a metodologia é um provável objeto
-composto por passos, e cada passo referencia as técnicas que executa via
-`methodology_step_technique`, em ordem própria (`position`), independente dos mapeamentos WSTG/ASVS/
-CWE de cada técnica. `engagement_methodology` é uma linha por engajamento (chave primária é o
+**Plano de execução: técnicas e metodologias (migrações 0017, 0018, 0019, 0026 e 0027).**
+`technique` guarda a espinha congelada de um procedimento de teste — `external_id`, título,
+`applies_to`, `keywords` (siglas e sinônimos que não aparecem no id nem no título, ex. "XSS", "IDOR"
+— task TECHNIQUE-KEYWORDS, alimenta o filtro do cockpit), mapeamentos (`technique_mapping`, para
+WSTG/ASVS/APISEC/CWE — migração 0027 abriu o CHECK de `framework` para o quarto valor quando task
+API-SECURITY-GAPS cross-referenciou o OWASP API Security Top 10) e referências
+(`technique_reference`) —, idêntica entre idiomas. `technique_locale` guarda os sete campos que
+variam por idioma (`objective`, `requirements`, `procedure`, `secure_behavior`, `evidence`,
+`safety`, `remediation`), uma linha por `(technique_id, locale)`. É a mesma divisão
+espinha/tradução que `internal/techniques` já impõe sobre os arquivos de catálogo
+(`integrity_test.go`), só que persistida. `methodology` e `methodology_step` seguem a mesma
+separação por completude — a metodologia é um provável objeto composto por passos, e cada passo
+referencia as técnicas que executa via `methodology_step_technique`, em ordem própria
+(`position`), independente dos mapeamentos WSTG/ASVS/APISEC/CWE de cada técnica. `engagement_methodology` é uma linha por engajamento (chave primária é o
 próprio `engagement_id`, o mesmo padrão de dono único que `finding_lock` já usa para `finding_id`):
 um engajamento adota no máximo uma metodologia, ao contrário de framework, onde vários checklists
 convivem lado a lado. `execution_coverage` é o irmão de `coverage` para o plano de execução, uma
