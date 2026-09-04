@@ -135,6 +135,27 @@ func EnsureMasterIdentity(path string) (identity *MasterIdentity, generated bool
 	case statErr != nil && !errors.Is(statErr, os.ErrNotExist):
 		return nil, false, fmt.Errorf("crypto: ensure master identity: %w", statErr)
 	case statErr == nil && stat.Size() > 0:
+		// Unix permission semantics: PEART targets Linux/Unix (handbook's own posture.md), so a
+		// POSIX mode check is the right guard here. Save already guarantees 0600 on creation
+		// (writeAndClose's own Chmod), but that says nothing about a key that already existed by
+		// the time this process started -- a manual chmod, a backup restored with looser
+		// permissions, a file another process put there. Refusing to boot closes exactly that
+		// window, the same "seguro por padrão, recusado quando inseguro" policy
+		// config.validateMasterKeyLocation already applies to where the key lives, applied here to
+		// how it is protected. No auto-Chmod: silently re-tightening it would hide that something
+		// loosened it in the first place, less honest than refusing and letting the operator fix it.
+		//
+		// Deliberately not in LoadMasterIdentity itself: cmd/peart/backup.go's own -key flag also
+		// calls that function, for an explicit, operator-driven recovery action where refusing over
+		// a permission bit would be an obstacle, not a protection. Keep this check at the boot path
+		// only -- do not "simplify" by moving it down into LoadMasterIdentity later.
+		if mode := stat.Mode().Perm(); mode&0o077 != 0 {
+			return nil, false, fmt.Errorf(
+				"crypto: ensure master identity: %s has mode %04o, must not grant group or other permissions "+
+					"(want 0600, or 0400 for read-only)",
+				path, mode,
+			)
+		}
 		identity, err = LoadMasterIdentity(path)
 		return identity, false, err
 	}

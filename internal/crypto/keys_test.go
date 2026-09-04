@@ -136,6 +136,56 @@ func TestEnsureMasterIdentityLoadsOnSubsequentCalls(t *testing.T) {
 	}
 }
 
+// TestEnsureMasterIdentityRefusesLoosePermissionsOnLoad is task S-03's own required proof: Save
+// already guarantees 0600 on creation (TestSaveWritesMode0600), but EnsureMasterIdentity's own load
+// branch never checked the mode of a key that was already there when the process started -- a manual
+// chmod, a backup restored with looser permissions, or a file another process placed would be loaded
+// without complaint, readable by group or other. 0600 and 0400 (more restrictive, no group/other
+// bits) both load; any mode granting a group or other permission bit is refused, naming the mode.
+func TestEnsureMasterIdentityRefusesLoosePermissionsOnLoad(t *testing.T) {
+	tests := []struct {
+		name       string
+		mode       os.FileMode
+		wantRefuse bool
+	}{
+		{name: "0600 loads", mode: 0o600, wantRefuse: false},
+		{name: "0400 read-only loads", mode: 0o400, wantRefuse: false},
+		{name: "0640 group-readable is refused", mode: 0o640, wantRefuse: true},
+		{name: "0644 world-readable is refused", mode: 0o644, wantRefuse: true},
+		{name: "0660 group-writable is refused", mode: 0o660, wantRefuse: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "master.key")
+
+			seed, err := GenerateMasterIdentity()
+			if err != nil {
+				t.Fatalf("generate: %v", err)
+			}
+			// Save always writes 0600; the mode under test is applied afterward, standing in for a
+			// key that was tightened at creation but loosened some time before this boot.
+			if err := seed.Save(path); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+			if err := os.Chmod(path, tt.mode); err != nil {
+				t.Fatalf("chmod %04o: %v", tt.mode, err)
+			}
+
+			_, _, err = EnsureMasterIdentity(path)
+			if tt.wantRefuse {
+				if err == nil {
+					t.Fatalf("EnsureMasterIdentity with mode %04o = nil error, want a refusal", tt.mode)
+				}
+				if !strings.Contains(err.Error(), fmt.Sprintf("%04o", tt.mode)) {
+					t.Errorf("error = %q, want it to name the found mode %04o", err.Error(), tt.mode)
+				}
+			} else if err != nil {
+				t.Errorf("EnsureMasterIdentity with mode %04o = %v, want it to load cleanly", tt.mode, err)
+			}
+		})
+	}
+}
+
 // TestEnsureMasterIdentityGeneratesOverAnEmptyPlaceholderFile is the fix for a real deployment
 // bug: README.md's own install steps have the operator "touch secrets/master.key" before the first
 // boot, solely so compose.yaml's bind mount resolves to an empty file rather than Docker
