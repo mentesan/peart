@@ -170,7 +170,17 @@ func TestRunServeAnswersHealthzThenShutsDownCleanly(t *testing.T) {
 		done <- runServe(ctx, cfg, ln, &out, &errOut)
 	}()
 
-	client := &http.Client{Timeout: time.Second}
+	// DisableKeepAlives: a keep-alive connection left idle by this client is exactly what
+	// server.Shutdown (serve.go) blocks on draining -- harmless in production, where idle
+	// connections drain well inside shutdownTimeout's own 5s, but under `-count=50 -race`'s
+	// saturated CPU that drain occasionally outruns it, failing this test on a test-client
+	// artifact rather than a real shutdown bug. Each request opens and closes its own connection
+	// instead, so cancel() below never leaves one for Shutdown to wait on. Timeout raised from 1s
+	// to 10s for the same reason: slack for a slow request under -race, not a production concern.
+	client := &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: &http.Transport{DisableKeepAlives: true},
+	}
 	url := "http://" + addr
 
 	mustGetEventually(t, client, url+"/api/v1/healthz", http.StatusOK)
