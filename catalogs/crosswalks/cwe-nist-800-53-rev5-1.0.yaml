@@ -16,7 +16,7 @@
 #   - Enhancement IDs verified against the Rev. 5 catalogue (SI-10(5)/(6), IA-2(1)/(2)/(8), SC-23(3),
 #     SC-6, SC-4, SI-7(6)). If a control title is rendered, pull it verbatim from the Rev. 5 source.
 #
-# Coverage: 59 of the 81 distinct CWEs in the technique catalogue are mapped; 22 are DELIBERATELY blank
+# Coverage: 61 of the 85 distinct CWEs in the technique catalogue are mapped; 24 are DELIBERATELY blank
 # (absent = blank = honest coverage, no forced control). The blanks, with the reason, are listed at the
 # end of this file for auditability.
 #
@@ -50,6 +50,8 @@ mappings:
   - { cwe: "CWE-287", controls: ["IA-2"],             relation: mitigates, confidence: high, justification: "autenticação de usuário" }
   - { cwe: "CWE-288", controls: ["AC-3", "IA-2"],     relation: mitigates, confidence: high, justification: "autn/autz contornada por caminho alternativo" }
   - { cwe: "CWE-294", controls: ["IA-2(8)"],          relation: mitigates, confidence: high, condition: "replay de uma troca de autenticação", justification: "anti-replay de autenticação" }
+  - { cwe: "CWE-295", controls: ["IA-9", "SC-23"],    relation: mitigates, confidence: high, justification: "autenticação do serviço upstream e autenticidade da sessão antes da comunicação" }
+  - { cwe: "CWE-295", controls: ["SC-8"],             relation: supports,  confidence: high, justification: "proteção da informação transmitida, objetivo que a validação de certificado sustenta" }
   - { cwe: "CWE-306", controls: ["AC-3", "IA-2"],     relation: mitigates, confidence: high, justification: "função crítica sem autn/autz exigida" }
   - { cwe: "CWE-307", controls: ["AC-7"],             relation: mitigates, confidence: high, justification: "tentativas de logon malsucedidas" }
   - { cwe: "CWE-308", controls: ["IA-2(1)", "IA-2(2)"], relation: mitigates, confidence: high, condition: "conforme o tipo de conta (privilegiada/não)", justification: "MFA (fator único é a fraqueza)" }
@@ -65,6 +67,7 @@ mappings:
   - { cwe: "CWE-434", controls: ["SI-10"],            relation: mitigates, confidence: conditional, condition: "tipo/tamanho/formato; insuficiente sozinho contra conteúdo executável malicioso", justification: "upload sem restrição" }
   - { cwe: "CWE-472", controls: ["SI-10"],            relation: mitigates, confidence: high, justification: "validação de entrada (parâmetro assumido imutável)" }
   - { cwe: "CWE-488", controls: ["SC-4"],             relation: mitigates, confidence: high, justification: "informação em recurso compartilhado (vazamento entre sessões)" }
+  - { cwe: "CWE-489", controls: ["CM-7", "SA-15(5)"], relation: mitigates, confidence: high, justification: "funcionalidade de depuração desnecessária em produção; redução de superfície no desenvolvimento" }
   - { cwe: "CWE-502", controls: ["SI-10"],            relation: mitigates, confidence: high, justification: "desserialização de dado não confiável (validação)" }
   - { cwe: "CWE-521", controls: ["IA-5"],             relation: mitigates, confidence: high, justification: "gestão de autenticador (requisitos de senha)" }
   - { cwe: "CWE-552", controls: ["AC-3"],             relation: mitigates, confidence: high, justification: "imposição de acesso (arquivos/dirs acessíveis a externos)" }
@@ -91,7 +94,7 @@ mappings:
   - { cwe: "CWE-1385", controls: ["SI-10(5)"],        relation: mitigates, confidence: high, justification: "validar a origem da comunicação WebSocket" }
   - { cwe: "CWE-1392", controls: ["IA-5"],            relation: mitigates, confidence: high, justification: "credencial padrão (gestão de autenticador)" }
 
-# Deliberately blank (22) — considered and left with no NIST control, honest coverage:
+# Deliberately blank (24) — considered and left with no NIST control, honest coverage:
 #   CWE-200, CWE-201  : exposição de informação, fraqueza guarda-chuva, sem controle único limpo
 #   CWE-203, CWE-204  : side-channel/discrepância observável (SC-31 não equivale)
 #   CWE-352           : CSRF — a sessão é autêntica; falta verificar intenção; o NIST não tem controle limpo (SC-23 não se aplica)
@@ -101,7 +104,9 @@ mappings:
 #   CWE-524, CWE-525  : cache (SC-28 só se dentro da fronteira; cache de browser fora dela) — conservador
 #   CWE-610, CWE-668  : referência/exposição a esfera errada, guarda-chuva
 #   CWE-693           : falha de mecanismo de proteção, meta/guarda-chuva
+#   CWE-799           : abuso de frequência de fluxo de negócio; sem controle NIST próprio. SC-5 só onde a consequência testada é DoS.
 #   CWE-829, CWE-840, CWE-841 : inclusão de esfera não confiável / lógica de negócio / workflow, sem controle técnico limpo
+#   CWE-837           : regra de ação única de negócio; sem controle NIST próprio.
 #   CWE-942           : CORS permissivo (AC-4 é amplo demais) — conservador
 #   CWE-1004          : cookie sem HttpOnly, sem controle NIST limpo
 #   CWE-1021, CWE-1022: clickjacking / tabnabbing, sem controle NIST claro

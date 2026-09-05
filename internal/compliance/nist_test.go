@@ -74,19 +74,20 @@ var (
 // from their own closed sets, and a conditional link always carries a condition -- a link the crosswalk
 // itself calls conditional but gives no context for is not honestly reportable (report.go's own
 // wording depends on Condition being there whenever Confidence says it must be).
+//
+// A CWE may span more than one link (CWE-295 does: IA-9/SC-23 at "mitigates", SC-8 at "supports" --
+// NISTLink carries one Relation for the whole line, so two true relations for the same CWE need two
+// lines). What must stay unique is (cwe, control): DeriveNISTControls unions links by CWE already, so
+// the same control cited twice for the same CWE would just mean one silently shadows the other there,
+// which is the real duplication this test guards against.
 func TestNISTCrosswalkIntegrity(t *testing.T) {
 	cw := loadTestCrosswalk(t)
-	seenCWE := make(map[string]bool, len(cw.Mappings))
+	seenCWEControl := make(map[string]bool, len(cw.Mappings))
 	for _, link := range cw.Mappings {
 		t.Run(link.CWE, func(t *testing.T) {
 			if !cwePattern.MatchString(link.CWE) {
 				t.Errorf("cwe %q does not match %s", link.CWE, cwePattern)
 			}
-			if seenCWE[link.CWE] {
-				t.Errorf("cwe %q appears more than once in the crosswalk", link.CWE)
-			}
-			seenCWE[link.CWE] = true
-
 			if len(link.Controls) == 0 {
 				t.Error("controls is empty")
 			}
@@ -94,6 +95,11 @@ func TestNISTCrosswalkIntegrity(t *testing.T) {
 				if !controlPattern.MatchString(c) {
 					t.Errorf("control %q does not match %s", c, controlPattern)
 				}
+				key := link.CWE + "|" + c
+				if seenCWEControl[key] {
+					t.Errorf("cwe %q maps to control %q more than once in the crosswalk", link.CWE, c)
+				}
+				seenCWEControl[key] = true
 			}
 			if !validRelations[link.Relation] {
 				t.Errorf("relation = %q, want one of mitigates|supports", link.Relation)
@@ -112,8 +118,8 @@ func TestNISTCrosswalkIntegrity(t *testing.T) {
 }
 
 // deliberatelyBlankCWEs mirrors, byte for byte, the crosswalk file's own trailing comment ("Deliberately
-// blank"): the 22 CWEs the DPO considered and left unmapped on purpose. Kept here, not in the YAML
-// itself, exactly as the file's own header says ("sem inflar com 22 entradas vazias") -- but a
+// blank"): the 24 CWEs the DPO considered and left unmapped on purpose. Kept here, not in the YAML
+// itself, exactly as the file's own header says ("sem inflar com 24 entradas vazias") -- but a
 // deliberate blank still has to be told apart from a CWE nobody has looked at yet, which is what
 // TestNISTCrosswalkCoversEveryTechniqueCWE below uses this list for.
 var deliberatelyBlankCWEs = map[string]bool{
@@ -126,7 +132,8 @@ var deliberatelyBlankCWEs = map[string]bool{
 	"CWE-524": true, "CWE-525": true,
 	"CWE-610": true, "CWE-668": true,
 	"CWE-693": true,
-	"CWE-829": true, "CWE-840": true, "CWE-841": true,
+	"CWE-799": true,
+	"CWE-829": true, "CWE-837": true, "CWE-840": true, "CWE-841": true,
 	"CWE-942":  true,
 	"CWE-1004": true,
 	"CWE-1021": true, "CWE-1022": true,

@@ -17,9 +17,9 @@
 #     without a share-alike condition it has no source to owe, while still requiring attribution back
 #     to PEART.
 #
-# Coverage: 70 of the 81 distinct CWEs in the technique catalogue are mapped; 11 are DELIBERATELY
+# Coverage: 71 of the 85 distinct CWEs in the technique catalogue are mapped; 14 are DELIBERATELY
 # blank (absent = blank = honest coverage, no forced nexus). The blanks, with the reason, are listed
-# at the end of this file for auditability. The 81-CWE universe is exactly the one
+# at the end of this file for auditability. The 85-CWE universe is exactly the one
 # cwe-nist-800-53-rev5-1.0.yaml also covers (each crosswalk maps or blanks that CWE independently --
 # a CWE mapped by one and blank in the other is expected, not a defect); nist_test.go's own sibling
 # in this package proves the two crosswalks' own CWE sets are identical.
@@ -68,6 +68,7 @@ mappings:
   - { cwe: "CWE-287", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "autenticação fraca protege dado pessoal" }
   - { cwe: "CWE-288", nexos: [{nexus: SEC}], confidence: high, justification: "desvio de autenticação" }
   - { cwe: "CWE-294", nexos: [{nexus: SEC}], confidence: high, justification: "replay de autenticação" }
+  - { cwe: "CWE-295", nexos: [{nexus: SEC}], confidence: conditional, condition: "quando dado pessoal trafega pela conexão afetada", justification: "validação inadequada de certificado pode permitir interceptação ou alteração não autorizada de dados pessoais em trânsito" }
   - { cwe: "CWE-306", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "função crítica sem autenticação" }
   - { cwe: "CWE-307", nexos: [{nexus: SEC}], confidence: high, justification: "força bruta de credencial" }
   - { cwe: "CWE-308", nexos: [{nexus: SEC}], confidence: high, justification: "fator único" }
@@ -116,12 +117,16 @@ mappings:
   - { cwe: "CWE-1385", nexos: [{nexus: SEC}, {nexus: CONF}], confidence: conditional, condition: "quando o alvo contém dado pessoal", justification: "CSWSH alcança dado da sessão" }
   - { cwe: "CWE-1392", nexos: [{nexus: SEC}], confidence: high, justification: "credencial padrão" }
 
-# Deliberately blank (11) — considered and left with no privacy nexus, honest coverage:
+# Deliberately blank (14) — considered and left with no privacy nexus, honest coverage:
 #   CWE-367            : race condition / TOCTOU, sem nexo técnico limpo de proteção de dados
 #   CWE-436, CWE-441   : guarda-chuva (interpretação/proxy não intencional), sem nexo limpo
+#   CWE-489            : debug ativo é configuração/superfície; exposição de dado pessoal via debug é CWE-200 à parte.
 #   CWE-601            : redirecionamento aberto — vetor de phishing, sem nexo de proteção do dado
 #   CWE-610            : referência a esfera errada, guarda-chuva, sem nexo limpo
 #   CWE-693            : falha de mecanismo de proteção, meta/guarda-chuva
+#   CWE-799            : abuso de frequência de fluxo comercial; sem nexo necessário. Disponibilidade de sistema de
+#                        tratamento, se houver, tem weakness e evidência próprias.
+#   CWE-837            : ação única de negócio; sem nexo de proteção de dados.
 #   CWE-840, CWE-841   : lógica de negócio / workflow, sem nexo técnico limpo de proteção de dados
 #   CWE-1021, CWE-1022 : clickjacking / tabnabbing — redress de UI, sem nexo de proteção do dado
 #   CWE-1236           : CSV/formula injection — alvo é app de planilha a jusante, sem nexo limpo

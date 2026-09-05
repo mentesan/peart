@@ -198,15 +198,17 @@ func TestPrivacyCrosswalkCWESetMatchesNIST(t *testing.T) {
 }
 
 // deliberatelyBlankPrivacyCWEs mirrors, byte for byte, cwe-lgpd-gdpr-nexus-1.0.yaml's own trailing
-// comment: the 11 CWEs the DPO considered and left with no privacy nexus on purpose. Kept here, not
+// comment: the 14 CWEs the DPO considered and left with no privacy nexus on purpose. Kept here, not
 // in the YAML itself, the same "sem inflar com entradas vazias" reasoning deliberatelyBlankCWEs
 // already follows for the NIST crosswalk.
 var deliberatelyBlankPrivacyCWEs = map[string]bool{
 	"CWE-367": true,
 	"CWE-436": true, "CWE-441": true,
+	"CWE-489": true,
 	"CWE-601": true,
 	"CWE-610": true,
 	"CWE-693": true,
+	"CWE-799": true, "CWE-837": true,
 	"CWE-840": true, "CWE-841": true,
 	"CWE-1021": true, "CWE-1022": true,
 	"CWE-1236": true,
