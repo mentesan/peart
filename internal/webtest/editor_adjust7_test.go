@@ -30,18 +30,18 @@ func TestSettingsNarrativeSubrowSideBySideThenStackedOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	const editButtonSel = `button.peart-button--primary`
 	const scopeLimSel = `#narrative-scope-limitations-text`
 	const testTypeSel = `#narrative-test-type-notes`
 
+	// Task ENGAGEMENT-EDIT-DRAWER-RESET: the drawer opens straight into the form now, so there is no
+	// summary "Edit" button to click through first -- OpenEngagementEdit's own wait already means the
+	// narrative fields below are on screen.
 	rects := func(viewportW, viewportH int64) (scopeTop, scopeLeft, typeTop, typeLeft float64) {
 		if err := chromedp.Run(ctx,
 			chromedp.EmulateViewport(viewportW, viewportH),
 			LoginAs(app.BaseURL(), app.Demo.Admin),
 			chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 			OpenEngagementEdit(),
-			chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
-			chromedp.Click(editButtonSel, chromedp.ByQuery),
 			chromedp.WaitVisible(scopeLimSel, chromedp.ByQuery),
 			chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().top`, scopeLimSel), &scopeTop),
 			chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).getBoundingClientRect().left`, scopeLimSel), &scopeLeft),

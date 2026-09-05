@@ -9,12 +9,18 @@ import (
 )
 
 // TestEngagementDetailLinksToCockpitOverBrowser is task UI-5's own required proof for
-// engagement.html: the outbound link row -- Findings · Execution · Reports -- now points at
+// engagement.html: the dashboard's own "Open cockpit" button (.peart-hero-cta) points at
 // cockpit.html, not coverage.html (the framework matrix, demoted per
 // claude/design/design_language_refresh.md), and clicking it actually lands on the cockpit for this
 // engagement. App.New's own demo engagement carries no bound methodology (cockpit_test.go's own
 // setupCockpitFixture is what binds one, deliberately never called here), so this also proves UI-5's
 // own criterion 3: a click lands on the cockpit's bind picker (task UI-1), never an error.
+//
+// Originally this checked peart-engagement-detail's own summary link row (Findings · Execution ·
+// Reports) inside the edit drawer; task ENGAGEMENT-EDIT-DRAWER-RESET made that drawer open straight
+// into the edit form by default, so the summary -- and that link -- is no longer what a plain visit
+// reaches. TestEngagementDashboardShowsRealCountsAndOpensSettings already asserts the hero button's
+// own href; this is the one test that actually clicks it through to the cockpit and back.
 func TestEngagementDetailLinksToCockpitOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -27,15 +33,13 @@ func TestEngagementDetailLinksToCockpitOverBrowser(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	wantHref := "/cockpit.html?engagement=" + app.Demo.EngagementID
-	linkSelector := `peart-engagement-detail a[href="` + wantHref + `"]`
+	linkSelector := `.peart-hero-cta a[href="` + wantHref + `"]`
 
-	var linkText, currentURL string
+	var currentURL string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
-		OpenEngagementEdit(),
 		chromedp.WaitVisible(linkSelector, chromedp.ByQuery),
-		chromedp.Text(linkSelector, &linkText, chromedp.ByQuery),
 		chromedp.Click(linkSelector, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-cockpit-bind-select", chromedp.ByQuery),
 		chromedp.Location(&currentURL),
@@ -44,9 +48,6 @@ func TestEngagementDetailLinksToCockpitOverBrowser(t *testing.T) {
 	}
 	watcher.Assert(t)
 
-	if strings.TrimSpace(linkText) != "Execution" {
-		t.Errorf("engagement-detail cockpit link text = %q, want %q", linkText, "Execution")
-	}
 	if !strings.Contains(currentURL, wantHref) {
 		t.Errorf("location after clicking the cockpit link = %q, want it to contain %q", currentURL, wantHref)
 	}

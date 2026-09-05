@@ -10,20 +10,20 @@ import (
 )
 
 // cloneEngagementViaUI is task DUPLICATE-DISCARD's own shared setup: clicks the real "Duplicate"
-// button on sourceID's summary view (the same UI path CLONE-A2's own
-// TestEngagementDetailCloneButtonAdminOnlyOverBrowser drives, reused here rather than creating the
-// clone directly through app.Store, so the resulting page is in the exact state a real user's
-// "cancelar não cancela" bug report started from) and waits for the fresh clone's own edit form to
-// render, returning the clone's id parsed straight from the resulting URL. The caller must already
-// be logged in and ctx must not yet be navigated anywhere that lacks the summary's own Duplicate
-// button.
+// button on sourceID's settings drawer (task ENGAGEMENT-EDIT-DRAWER-RESET moved it there from the
+// edit drawer's own summary view, which no longer renders by default -- reused here rather than
+// creating the clone directly through app.Store, so the resulting page is in the exact state a real
+// user's "cancelar não cancela" bug report started from) and waits for the fresh clone's own edit
+// form to render, returning the clone's id parsed straight from the resulting URL. The caller must
+// already be logged in and ctx must not yet be navigated anywhere that lacks the settings drawer's
+// own Duplicate button.
 func cloneEngagementViaUI(t *testing.T, ctx context.Context, baseURL, sourceID string) string {
 	t.Helper()
 	var urlAfterClone string
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(baseURL+"/engagement.html?id="+sourceID),
 		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
-		OpenEngagementEdit(),
+		OpenEngagementSettings(),
 		chromedp.Poll(`Array.from(document.querySelectorAll("peart-engagement-detail .peart-button--secondary"))
 			.some((b) => b.textContent.trim() === "Duplicate")`, nil),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-engagement-detail .peart-button--secondary"))
@@ -143,9 +143,12 @@ func TestEngagementDetailSavingClonedEngagementClearsDiscardContextOverBrowser(t
 		t.Fatalf("chromedp.Run (save): %v", err)
 	}
 
-	// Reopen editing (the first button on the now-plain summary view is Edit, the same reasoning
-	// TestEngagementDetailEditAndPersistOverBrowser's own click on "peart-engagement-detail button"
-	// already relies on) and read the cancel button back.
+	// Reopen editing: the drawer was never closed since the save above, so OpenEngagementEdit's own
+	// idempotent guard (it clicks its trigger only when the dialog is closed) makes this call a
+	// no-op -- task ENGAGEMENT-EDIT-DRAWER-RESET's own resetForReopen() never runs, and what is on
+	// screen is exactly what the successful save above left: the summary, its own first button now
+	// unambiguously "Edit" (task ENGAGEMENT-EDIT-DRAWER-RESET also moved "Duplicate" out of the
+	// summary, into settings, so no second .peart-button--primary-adjacent button competes for it).
 	var buttonText string
 	if err := chromedp.Run(ctx,
 		OpenEngagementEdit(),
@@ -187,13 +190,14 @@ func TestEngagementDetailNormalEditCancelDoesNotPurgeOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
+	// Task ENGAGEMENT-EDIT-DRAWER-RESET: the drawer opens straight into the form now, so there is no
+	// summary "Edit" button to click through first -- OpenEngagementEdit's own wait already means
+	// the title input is on screen.
 	var buttonText string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+target.ID),
 		OpenEngagementEdit(),
-		chromedp.WaitVisible(`peart-engagement-detail button`, chromedp.ByQuery),
-		chromedp.Click(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
 		chromedp.Text(cancelOrDiscardButtonSel, &buttonText, chromedp.ByQuery),
 	); err != nil {
@@ -203,6 +207,11 @@ func TestEngagementDetailNormalEditCancelDoesNotPurgeOverBrowser(t *testing.T) {
 		t.Fatalf("cancel button on a normal edit = %q, want %q", buttonText, "Dismiss")
 	}
 
+	// The drawer is never closed here, only Dismissed from inside (leaving edit mode, per this
+	// test's own point): OpenEngagementEdit's own idempotent guard makes the second call below a
+	// no-op, so resetForReopen() never runs and the form stays gone exactly as Dismiss left it --
+	// this is not the "close, then reopen" case task ENGAGEMENT-EDIT-DRAWER-RESET's own reset
+	// targets, and this assertion is unaffected by it.
 	if err := chromedp.Run(ctx,
 		chromedp.Click(cancelOrDiscardButtonSel, chromedp.ByQuery),
 		OpenEngagementEdit(),

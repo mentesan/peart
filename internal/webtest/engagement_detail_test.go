@@ -44,11 +44,12 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 
 	const newTitle = "Teste de intrusão externo (revisado)"
 	const newScope = "app.example.com e api.example.com"
+	// Task ENGAGEMENT-EDIT-DRAWER-RESET: the drawer opens straight into the form now, so there is no
+	// summary "Edit" button to click through first -- OpenEngagementEdit's own wait already means the
+	// title input is on screen.
 	if err := chromedp.Run(ctx,
 		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
 		OpenEngagementEdit(),
-		chromedp.WaitVisible(`peart-engagement-detail button`, chromedp.ByQuery),
-		chromedp.Click(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`peart-engagement-detail input[name="title"]`, newTitle),
 		selectOptionByText(`peart-engagement-detail select[name="status"]`, "In progress"),
@@ -60,6 +61,11 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (edit engagement): %v", err)
 	}
 
+	// The submit above set _editing = false, and the drawer was never closed in between, so
+	// OpenEngagementEdit's own idempotent check (it clicks only when the drawer is closed) is a
+	// no-op here -- this genuinely reads the summary the successful save just landed on, unaffected
+	// by task ENGAGEMENT-EDIT-DRAWER-RESET (that only resets state on a real reopen, i.e. close then
+	// open again, never on a call that finds the drawer already open).
 	var pageText string
 	if err := chromedp.Run(ctx,
 		OpenEngagementEdit(),
@@ -75,22 +81,34 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	}
 
 	// Reload from scratch: proves the edit persisted server-side, not only in the page's own
-	// in-memory state.
+	// in-memory state. A fresh navigation's own first drawer open lands on the form directly (task
+	// ENGAGEMENT-EDIT-DRAWER-RESET), not the summary the block above read -- the status check reads
+	// the select's own selected option instead of raw page text for that reason: the <select>'s own
+	// <option> labels list "In progress" regardless of which one is actually selected, so a plain
+	// textContent check on the form would pass even for the wrong status.
 	var url string
 	if err := chromedp.Run(ctx, chromedp.Location(&url)); err != nil {
 		t.Fatalf("chromedp.Run (read url): %v", err)
 	}
+	// The <h2> alone is not enough to wait on here: it renders unconditionally, summary or form
+	// alike, but the edit drawer's own default-to-form (task ENGAGEMENT-EDIT-DRAWER-RESET) only
+	// applies once _loadSession's own admin check resolves, an async round trip -- so the select
+	// this reads may not exist in the DOM yet the instant the heading does. Waiting on the select
+	// itself is what actually waits for the form, not merely for an element both views share.
+	selectStatusSelected := `(document.querySelector(` +
+		`'peart-engagement-detail select[name="status"] option:checked')?.textContent.trim() ?? "")`
+	var selectedStatusAfterReload string
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(url),
 		OpenEngagementEdit(),
-		chromedp.WaitReady(`peart-engagement-detail h2`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-engagement-detail select[name="status"]`, chromedp.ByQuery),
 		chromedp.Poll(headingContainsTextExpr(newTitle), nil),
-		chromedp.Text(`peart-engagement-detail`, &pageText, chromedp.ByQuery),
+		chromedp.Evaluate(selectStatusSelected, &selectedStatusAfterReload),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reload): %v", err)
 	}
-	if !strings.Contains(pageText, "In progress") {
-		t.Errorf("reloaded summary does not show the updated status: %q", pageText)
+	if selectedStatusAfterReload != "In progress" {
+		t.Errorf("selected status after reload = %q, want %q", selectedStatusAfterReload, "In progress")
 	}
 
 	watcher.Assert(t)
@@ -128,13 +146,14 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 		t.Fatalf("chromedp.Run (login): %v", err)
 	}
 
+	// Task ENGAGEMENT-EDIT-DRAWER-RESET: the drawer opens straight into the form now, so there is no
+	// summary "Edit" button to click through first -- OpenEngagementEdit's own wait already means
+	// the report locale select is on screen.
 	const selector = `peart-engagement-detail select[name="report_locale"]`
 	var optionsText string
 	if err := chromedp.Run(ctx,
 		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
 		OpenEngagementEdit(),
-		chromedp.WaitVisible(`peart-engagement-detail button`, chromedp.ByQuery),
-		chromedp.Click(`peart-engagement-detail button`, chromedp.ByQuery),
 		chromedp.WaitVisible(selector, chromedp.ByQuery),
 		chromedp.Text(selector, &optionsText, chromedp.ByQuery),
 	); err != nil {
@@ -161,6 +180,11 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 	// (_editing = false, closing the form) to have run, the same "wait for the real state
 	// transition, not an element that was already there" fix TestEngagementLeadAssignmentOverBrowser
 	// already applies to an analogous race in this same file's own package.
+	//
+	// OpenEngagementEdit() here is a no-op (the drawer is still open from the block above, and
+	// OpenEngagementDrawer only clicks its trigger when the dialog is closed) -- task
+	// ENGAGEMENT-EDIT-DRAWER-RESET's own resetForReopen() never runs, so the "Português (Brasil)"
+	// selection just made survives untouched into the submit below.
 	if err := chromedp.Run(ctx,
 		selectOptionByText(selector, "Português (Brasil)"),
 		OpenEngagementEdit(),

@@ -50,21 +50,14 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 
 	const fieldSel = `#narrative-confidentiality-text`
 	const hintSel = `#narrative-confidentiality-text-hint`
-	// The Edit button (task 2c's own _startEditing, PeartEngagementDetail's own summary view) is the
-	// first .peart-button--primary in document order -- "Create asset" further down is also one, but
-	// document order is what chromedp.Click's own querySelector-based ByQuery resolves to.
-	const editButtonSel = `button.peart-button--primary`
 	// titleInputSel exists only inside _renderEditForm(), never in the summary view or the always-
-	// rendered "Create asset" form (which has its own, differently named fields) -- unlike
-	// editButtonSel, waiting for THIS to disappear is what actually proves _editing flipped back to
-	// false after a save. Task TXBUG: the edit form's own Save button (engagement-detail.js's own
-	// _renderEditForm) shares .peart-button--primary with editButtonSel and stays visible (merely
-	// disabled) for the whole save, so WaitVisible(editButtonSel) right after clicking submit was
-	// already true before the save even started, letting the reload below race ahead of the still
-	// in-flight PATCH and abort it -- the two save cycles' own reloads occasionally hit exactly that,
-	// surfacing as the request's own context canceled deep inside store.UpdateEngagement. Same
-	// selector duplicate_discard_test.go's own dismiss-path WaitNotPresent already establishes for
-	// this identical ambiguity, on the same component.
+	// rendered "Create asset" form (which has its own, differently named fields): waiting for THIS to
+	// disappear is what actually proves _editing flipped back to false after a save, since the edit
+	// form's own Save button stays visible (merely disabled) for the whole save. Same selector
+	// duplicate_discard_test.go's own dismiss-path WaitNotPresent already establishes for this
+	// identical ambiguity, on the same component. No click into the summary's own "Edit" button is
+	// needed to reach the form any more (task ENGAGEMENT-EDIT-DRAWER-RESET): OpenEngagementEdit's own
+	// wait already means the form itself, not the summary, is what is on screen right after it opens.
 	const titleInputSel = `peart-engagement-detail input[name="title"]`
 
 	var hintAfterOpen string
@@ -72,8 +65,6 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementEdit(),
-		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
-		chromedp.Click(editButtonSel, chromedp.ByQuery),
 		chromedp.WaitVisible(fieldSel, chromedp.ByQuery),
 		// _loadInstallationDefaults (engagement-detail.js) is fire-and-forget: the hint renders its
 		// "no default" variant first and only flips to "inheriting" once that GET resolves. Waiting
@@ -136,8 +127,6 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 		chromedp.WaitNotPresent(titleInputSel, chromedp.ByQuery),
 		chromedp.Reload(),
 		OpenEngagementEdit(),
-		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
-		chromedp.Click(editButtonSel, chromedp.ByQuery),
 		chromedp.WaitVisible(fieldSel, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (save empty, reload, reopen): %v", err)
@@ -158,8 +147,6 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 		chromedp.WaitNotPresent(titleInputSel, chromedp.ByQuery),
 		chromedp.Reload(),
 		OpenEngagementEdit(),
-		chromedp.WaitVisible(editButtonSel, chromedp.ByQuery),
-		chromedp.Click(editButtonSel, chromedp.ByQuery),
 		chromedp.WaitVisible(fieldSel, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (save override, reload, reopen): %v", err)

@@ -58,21 +58,17 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 
 	// Phase 1: a <form> save (engagement edit) raises a success toast.
 	//
-	// task BROWSER-SUITE-GREEN: the Edit button only exists once engagement.html's own "edit" drawer
+	// task BROWSER-SUITE-GREEN: the title input only exists once engagement.html's own "edit" drawer
 	// is open (peart-engagement-detail lazily mounts on OpenEngagementEdit(), same as every other
 	// test in this package that reaches it) -- waiting on it bare, before ever opening the drawer,
-	// waited out the full BrowserTestTimeout deterministically. This test's own comment borrowed
-	// engagement_narrative_inherit_test.go's selector reasoning but not its OpenEngagementEdit()
-	// call; that file's own three call sites already show the complete, correct sequence.
+	// waited out the full BrowserTestTimeout deterministically. Task ENGAGEMENT-EDIT-DRAWER-RESET: no
+	// click into a summary "Edit" button is needed any more either -- the drawer opens straight into
+	// the form, so OpenEngagementEdit's own wait already means the title input is on screen.
 	var saveToastText string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementEdit(),
-		// The Edit button is the first .peart-button--primary in document order (the same reasoning
-		// engagement_narrative_inherit_test.go's own editButtonSel comment already gives).
-		chromedp.WaitVisible(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
-		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		chromedp.Click(`.peart-admin-create-form button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),

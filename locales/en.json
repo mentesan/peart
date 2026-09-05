@@ -305,6 +305,7 @@
   "engagementEdit.assetsLoadError": "Could not load assets.",
   "engagementEdit.assetsLoading": "Loading assets...",
   "engagementEdit.cloneButton": "Duplicate",
+  "engagementEdit.cloneHeading": "Duplicate engagement",
   "engagementEdit.clonedNotice": "This engagement is a duplicate; rename it and adjust the dates, and below you can bring in the source engagement's findings for retest.",
   "engagementEdit.cloning": "Duplicating...",
   "engagementEdit.createAssetButton": "Create asset",

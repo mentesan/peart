@@ -2270,7 +2270,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   border: 1px solid var(--color-border);
   border-radius: 0.75rem;
   box-shadow: var(--shadow-sm);
-  padding: var(--space-4) var(--space-6);
+  padding: var(--space-3) var(--space-6);
   margin-bottom: var(--space-4);
 }
 
@@ -2289,9 +2289,12 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   letter-spacing: -0.01em;
 }
 
-.peart-hero-sub {
-  margin: var(--space-1) 0 var(--space-3);
-  font-size: var(--font-size-sm);
+/* Task DASHBOARD-HERO-COMPACT: client and test window, folded into the chip row's own leading
+   segment (engagement-dashboard.js's own _renderHero) instead of a separate .peart-hero-sub line --
+   two lines (title, then this row) where there used to be three. Plain text, not a chip pill: it
+   reads as a continuation of the title's own identity line, the same distinction the cockpit head's
+   own compaction draws between its plain-text segment and its badge. */
+.peart-hero-meta {
   color: var(--color-text-muted);
 }
 
@@ -2300,6 +2303,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   gap: var(--space-2);
   flex-wrap: wrap;
   align-items: center;
+  margin-top: var(--space-1);
   font-size: var(--font-size-xs);
 }
 

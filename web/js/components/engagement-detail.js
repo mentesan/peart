@@ -245,6 +245,11 @@ export class PeartEngagementDetail extends BaseElement {
       return;
     }
     await this._load();
+    // _openInEditOnLoad (edit=1/clonedFrom in the URL) starts editing unconditionally, admin or not
+    // -- the same pre-existing, accepted exception it has always been (a manually typed link, not
+    // the ordinary click-through path every visitor takes, unlike the "edit" drawer's own new
+    // default below, which does wait to know _isAdmin first). See _loadSession's own doc comment for
+    // why that default cannot be applied here, synchronously, alongside this one.
     if (this._openInEditOnLoad && this._engagement) {
       this._startEditing();
     }
@@ -364,6 +369,19 @@ export class PeartEngagementDetail extends BaseElement {
       }
     } catch {
       this._isAdmin = false;
+    }
+    // Task ENGAGEMENT-EDIT-DRAWER-RESET: the "edit" drawer's own default is the form, but only once
+    // _isAdmin is actually known, and only for an admin -- a non-admin has no route to a successful
+    // save (PATCH /engagements is AdminOnly()), so defaulting them into an editable-looking form
+    // would be CLONE-A2's own "sees Editar, gets a 403 on click" confusion moved from a button onto
+    // the whole form, reached by the dashboard's own unconditional (not admin-gated) "Edit" trigger
+    // instead of a manually typed link. connectedCallback's own _openInEditOnLoad check runs earlier
+    // and unconditionally, since that path (edit=1/clonedFrom) has always been that one accepted
+    // exception. !this._editing guards against overriding a session that has already started editing
+    // by the time this resolves (_openInEditOnLoad above, or a very fast click on the summary's own
+    // Editar before this settles).
+    if (this._isAdmin && this.section === "edit" && !this._editing && this._engagement) {
+      this._startEditing();
     }
     // GET /frameworks is Authenticated(), not AdminOnly() (engagement-panel.js's own former doc
     // comment on the same load): any role may see the installation's own catalogue, needed to
@@ -722,7 +740,28 @@ export class PeartEngagementDetail extends BaseElement {
             ></peart-import-findings>
           `
         : ""}
+      ${this._isAdmin ? this._renderCloneAction() : ""}
       ${this._isAdmin ? this._renderDangerZone() : ""}
+    `;
+  }
+
+  /** Task ENGAGEMENT-EDIT-DRAWER-RESET: moved here from _renderSummary(), which the "edit" drawer no
+   * longer shows -- that drawer now opens straight into the edit form, every time, and duplicating
+   * an engagement has no other entry point anywhere in the interface, so it needs one that survives
+   * that change. Settings, not a new button on the dashboard's own top row: this stays inside the
+   * one component that already owns _cloneEngagement/_cloning/_cloneError, with no second copy of
+   * the clone call or its own error state for engagement-dashboard.js to keep in step. */
+  _renderCloneAction() {
+    return html`
+      <h3>${this.t("engagementEdit.cloneHeading")}</h3>
+      ${this.formError(this._cloneError)}
+      <button
+        class="peart-button peart-button--secondary" type="button"
+        ?disabled=${this._cloning}
+        @click=${this._cloneEngagement}
+      >
+        ${this._cloning ? this.t("engagementEdit.cloning") : this.t("engagementEdit.cloneButton")}
+      </button>
     `;
   }
 
@@ -880,18 +919,10 @@ export class PeartEngagementDetail extends BaseElement {
         : ""}
       ${e.scope_text ? html`<p><strong>${this.t("field.scopeText")}:</strong> ${e.scope_text}</p>` : ""}
       ${e.methodology_text ? html`<p><strong>${this.t("field.methodologyText")}:</strong> ${e.methodology_text}</p>` : ""}
-      ${this.formError(this._cloneError)}
       ${this._isAdmin
         ? html`
             <button class="peart-button peart-button--primary" type="button" @click=${this._startEditing}>
               ${this.t("common.edit")}
-            </button>
-            <button
-              class="peart-button peart-button--secondary" type="button"
-              ?disabled=${this._cloning}
-              @click=${this._cloneEngagement}
-            >
-              ${this._cloning ? this.t("engagementEdit.cloning") : this.t("engagementEdit.cloneButton")}
             </button>
             ·
           `
@@ -992,6 +1023,63 @@ export class PeartEngagementDetail extends BaseElement {
       conclusion_text: e.conclusion_text ?? "",
     };
     this._editing = true;
+  }
+
+  /** Puts this element back to the edit drawer's own default view -- the edit form, freshly reset
+   * -- for every open after the first (task ENGAGEMENT-EDIT-DRAWER-RESET). engagement-dashboard.js's
+   * own _openDrawer calls this before every showModal() on the "edit" section, since this element
+   * stays mounted for the drawer's whole lifetime (never destroyed on close, only hidden) and would
+   * otherwise carry forward whatever _editing/_narrativeFieldValues a previous session left it in --
+   * "first open shows the summary, every open after the first shows whatever was on screen when it
+   * was last closed" is exactly the bug this method exists to close.
+   *
+   * A no-op while this._engagement has not loaded yet: that can only happen on the very first open,
+   * mid-fetch, and _loadSession's own admin-gated default already lands on the edit form itself the
+   * moment both that fetch and the session's own _isAdmin resolve, so there is nothing here to force
+   * yet. Also a no-op for a non-admin: PATCH /engagements is AdminOnly(), so forcing them into an
+   * editable-looking form on every reopen would be exactly the "sees Editar, gets a 403 on click"
+   * confusion task CLONE-A2 closed, just moved from a button onto the whole form -- a non-admin has
+   * no route to _editing = true at all (the summary's own Editar is admin-gated too), so leaving
+   * them alone here is what keeps their reopen showing the same read-only summary it always did.
+   *
+   * _startEditing() reseeds the nine controlled narrative fields from this._engagement, but the
+   * remaining edit-form fields (title, status, lead, dates, timezone, report locale, scope/
+   * methodology text) are uncontrolled -- read once via FormData on submit, per this class's own doc
+   * comment -- so a value typed (or a different <option> picked) and never saved lives only in the
+   * field's own live value, which merely re-rendering (even via _startEditing() itself) never
+   * touches. HTMLFormElement.reset() is not the fix here, despite looking like the obvious one: every
+   * one of these fields binds through Lit's own .value=${...} property directive (not the plain
+   * value=${...} attribute one), so the HTML value attribute -- and so the field's own defaultValue,
+   * which is exactly what .reset() restores -- was never actually written; .reset() would revert
+   * title to "", not back to the engagement's own saved title (caught by
+   * TestEngagementEditDrawerResetsOnReopenOverBrowser before this fix). Explicit field-by-field
+   * reassignment from this._engagement, bypassing Lit's own diffing (which skips rewriting a bound
+   * expression whose computed value has not changed since the last render, even though the live DOM
+   * value has since diverged from it), is what actually forces each field back to the saved value.
+   */
+  resetForReopen() {
+    if (!this._engagement || !this._isAdmin) return;
+    this._startEditing();
+    const form = this.querySelector("form");
+    if (!form) return;
+    const e = this._engagement;
+    const setField = (/** @type {string} */ name, /** @type {string | null | undefined} */ value) => {
+      const field = /** @type {HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null} */ (
+        form.elements.namedItem(name)
+      );
+      if (field) field.value = value ?? "";
+    };
+    setField("title", e.title);
+    setField("status", e.status);
+    setField("lead_user_id", e.lead_user_id);
+    setField("starts_on", e.starts_on);
+    setField("ends_on", e.ends_on);
+    setField("test_window_start", e.test_window_start);
+    setField("test_window_end", e.test_window_end);
+    setField("timezone", e.timezone);
+    setField("report_locale", e.report_locale);
+    setField("scope_text", e.scope_text);
+    setField("methodology_text", e.methodology_text);
   }
 
   /** @param {string} key @param {Event} event */

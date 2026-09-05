@@ -133,9 +133,10 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 		t.Fatalf("location after create = %q, want the new engagement's own detail page", urlAfterCreate)
 	}
 
+	// The edit drawer opens straight into the form now (task ENGAGEMENT-EDIT-DRAWER-RESET), so there
+	// is no summary "Edit" button to click through first.
 	if err := chromedp.Run(ctx,
 		OpenEngagementEdit(),
-		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
 		chromedp.Value(`peart-engagement-detail input[name="title"]`, &titleFieldValue, chromedp.ByQuery),
 	); err != nil {

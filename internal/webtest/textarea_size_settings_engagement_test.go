@@ -89,11 +89,12 @@ func TestTextareaSizeEngagementNarrativeDoesNotShareAcrossEngagementsOverBrowser
 		// only once opened -- a bare button.peart-button--primary before OpenEngagementEdit() waited
 		// on an element that did not exist yet at all, deterministically, not a load-dependent flake.
 		// This test predates that redesign and was never updated; OpenEngagementEdit() is the
-		// established way every other test in this package already opens the identical drawer.
+		// established way every other test in this package already opens the identical drawer. Task
+		// ENGAGEMENT-EDIT-DRAWER-RESET: no click into a summary "Edit" button either any more -- the
+		// drawer opens straight into the form, so OpenEngagementEdit's own wait already means the
+		// scope_text field is on screen.
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagementA),
 		OpenEngagementEdit(),
-		chromedp.WaitVisible(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
-		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="scope_text"]`, chromedp.ByQuery),
 		// Lit's own updated() lifecycle hook -- what actually applies the remembered height through
 		// the CSSOM -- runs a microtask after the element itself is already visible to WaitVisible
@@ -105,8 +106,6 @@ func TestTextareaSizeEngagementNarrativeDoesNotShareAcrossEngagementsOverBrowser
 
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagementB.ID),
 		OpenEngagementEdit(),
-		chromedp.WaitVisible(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
-		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="scope_text"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="scope_text"]')).height`, &heightB),
 	); err != nil {

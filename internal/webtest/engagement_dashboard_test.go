@@ -120,18 +120,14 @@ func TestEngagementDashboardShowsRealCountsAndOpensSettings(t *testing.T) {
 	// itself is asserted inside the drawer, on the surface that performed it: that this screen's own
 	// hero would then show the new title is a fact about a fresh page load, which
 	// TestEngagementDetailEditAndPersistOverBrowser already proves for the same edit.
+	//
+	// No summary-then-click-Edit step any more (task ENGAGEMENT-EDIT-DRAWER-RESET): the edit drawer's
+	// own default is the form itself, every open, so OpenEngagementEdit's own wait for
+	// peart-engagement-detail's h2/h3 already means the title input is on screen too.
 	const newTitle = "Renomeado pelo drawer"
 	var headingAfterSave string
 	if err := chromedp.Run(ctx,
 		OpenEngagementEdit(),
-		// By its own text, not by position: the editing surface re-renders as its secondary loads
-		// resolve, and "the first button in there" is only stable once they have. Edit itself is one
-		// of those -- it renders only once _loadSession answers administrator -- so this waits for it
-		// to exist before reaching for it.
-		chromedp.Poll(`Array.from(document.querySelectorAll(".peart-drawer[open] peart-engagement-detail button"))
-			.some((b) => b.textContent.trim() === "Edit")`, nil),
-		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-drawer[open] peart-engagement-detail button"))
-			.find((b) => b.textContent.trim() === "Edit").click()`, nil),
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`.peart-drawer[open] input[name="title"]`, newTitle),
 		chromedp.Click(`.peart-drawer[open] form button[type="submit"]`, chromedp.ByQuery),
@@ -146,6 +142,134 @@ func TestEngagementDashboardShowsRealCountsAndOpensSettings(t *testing.T) {
 	}
 
 	watcher.Assert(t)
+}
+
+// TestEngagementDashboardHeroCompactedToOneMetaLine is task DASHBOARD-HERO-COMPACT's own proof: the
+// hero used to stack the title, a .peart-hero-sub line (client, and the test window when set), and
+// the .peart-hero-chips badge line -- three lines where two carry the same weight of information.
+// Client folds into the chip row's own leading segment now, so .peart-hero-sub no longer exists at
+// all and every one of title/client/status/methodology/locale/asset-count still reads off the single
+// remaining .peart-hero-chips line.
+func TestEngagementDashboardHeroCompactedToOneMetaLine(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var subLineCount int
+	var chipsLineCount int
+	var chipsText string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".peart-hero-chips", chromedp.ByQuery),
+		chromedp.Poll(`document.querySelector(".peart-hero-chips").textContent.includes("Acme")`, nil),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-hero-sub").length`, &subLineCount),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-hero-chips").length`, &chipsLineCount),
+		chromedp.Text(".peart-hero-chips", &chipsText, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if subLineCount != 0 {
+		t.Errorf(".peart-hero-sub still exists (%d found), want it folded into .peart-hero-chips", subLineCount)
+	}
+	if chipsLineCount != 1 {
+		t.Errorf("len(.peart-hero-chips) = %d, want 1 (client, status, methodology, locale, and asset count on one line)",
+			chipsLineCount)
+	}
+	chipsText = strings.Join(strings.Fields(chipsText), " ")
+	for _, want := range []string{"Acme", "In progress", "pt-BR", "asset"} {
+		if !strings.Contains(chipsText, want) {
+			t.Errorf("hero chip line = %q, want it to contain %q", chipsText, want)
+		}
+	}
+}
+
+// TestEngagementEditDrawerResetsOnReopenOverBrowser is task ENGAGEMENT-EDIT-DRAWER-RESET's own
+// required proof: every open of the edit drawer lands on the same state (the form, admin's own new
+// default), regardless of how many times it was opened and closed before, and text typed but never
+// saved in one opening never leaks into the next. Before this task, the drawer's underlying
+// peart-engagement-detail stayed mounted across opens (by design, for instant reopening) but also
+// carried its own _editing flag and uncontrolled form fields forward unreset, so the very first open
+// showed the summary and every open after it showed whatever was left on screen -- typed title
+// included -- when it was last closed.
+func TestEngagementEditDrawerResetsOnReopenOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const titleSel = `peart-engagement-detail input[name="title"]`
+	const untypedJunk = "Rascunho não salvo, nunca deveria sobreviver a um reopen"
+
+	var originalTitle string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
+		// First open already lands on the form (the admin default this same task establishes) --
+		// covered on its own by TestEngagementDetailCloneButtonAdminOnlyOverBrowser; what this test
+		// is really after starts once that form has something typed into it, closed, and reopened.
+		OpenEngagementEdit(),
+		chromedp.WaitVisible(titleSel, chromedp.ByQuery),
+		chromedp.Value(titleSel, &originalTitle, chromedp.ByQuery),
+		setInputValue(titleSel, untypedJunk),
+		chromedp.Click(`dialog[data-section="edit"] .peart-drawer-close`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open, type, close): %v", err)
+	}
+	if originalTitle == "" {
+		t.Fatal("original title read as empty, fixture assumption broken")
+	}
+
+	var titleAfterReopen string
+	if err := chromedp.Run(ctx,
+		OpenEngagementEdit(),
+		chromedp.WaitVisible(titleSel, chromedp.ByQuery),
+		chromedp.Value(titleSel, &titleAfterReopen, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (reopen): %v", err)
+	}
+	watcher.Assert(t)
+
+	// The core bug: the drawer used to reopen showing whatever was left, form or summary alike.
+	// Reopening on the form at all is necessary but not sufficient -- the value check right after is
+	// what actually proves the unsaved text was discarded, not merely that the same dirty <input> is
+	// still there, now hidden behind a passing element-exists check.
+	if titleAfterReopen == untypedJunk {
+		t.Error("reopened form still shows the unsaved, never-submitted title -- it leaked across a close/reopen")
+	}
+	if titleAfterReopen != originalTitle {
+		t.Errorf("title after reopen = %q, want the engagement's own saved title %q", titleAfterReopen, originalTitle)
+	}
+
+	// Do it again: the fix has to hold on the second reopen too, not just reset a one-shot flag the
+	// first reopen already consumed.
+	if err := chromedp.Run(ctx,
+		setInputValue(titleSel, untypedJunk),
+		chromedp.Click(`dialog[data-section="edit"] .peart-drawer-close`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
+		OpenEngagementEdit(),
+		chromedp.WaitVisible(titleSel, chromedp.ByQuery),
+		chromedp.Value(titleSel, &titleAfterReopen, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (second type, close, reopen): %v", err)
+	}
+	if titleAfterReopen != originalTitle {
+		t.Errorf("title after second reopen = %q, want %q", titleAfterReopen, originalTitle)
+	}
 }
 
 // TestEngagementDrawersAreFocusedAndFitTheirPanel is task ENGAGEMENT-DASH-2's own proof. Three

@@ -4,16 +4,23 @@ import (
 	"context"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 )
 
-// TestEngagementDetailCloneButtonAdminOnlyOverBrowser is task CLONE-A2's own end-to-end proof: an
-// admin session sees both Editar and Duplicar on the summary view, and clicking Duplicar reaches a
-// real new engagement (POST /engagements/{id}/clone, CLONE-A1) and navigates to it; a pentester
-// session, even a member of the source engagement, sees neither button, only the read-only links --
-// closing the pre-existing gap where a pentester saw "Editar" and got a 403 on click, task
-// CLONE-A2's own stated reason for gating both under the same condition.
+// TestEngagementDetailCloneButtonAdminOnlyOverBrowser is task CLONE-A2's own end-to-end proof,
+// updated for task ENGAGEMENT-EDIT-DRAWER-RESET's own two relocations: the edit drawer now opens
+// straight into the edit form for an admin (no more summary "Editar" button to find and click), and
+// "Duplicate" moved out of that summary into the settings drawer (the summary itself no longer
+// renders by default, so it needed a permanent, reachable home). An admin's "edit" open lands on the
+// form directly, and their "settings" open shows Duplicate, which reaches a real new engagement
+// (POST /engagements/{id}/clone, CLONE-A1) and navigates to it. A pentester session, even a member of
+// the source engagement, gets neither: their own "edit" open still shows only the read-only summary
+// (not the form -- proving _loadSession's own admin gate on the edit drawer's new default actually
+// holds, the same "sees Editar, gets a 403 on click" confusion task CLONE-A2 originally closed, now
+// guarded against a second time for the form itself, not just the button that used to lead to it),
+// and their "settings" open shows no Duplicate button at all.
 func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -25,51 +32,95 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	// findEditOrDuplicateExpr finds .peart-button--primary/--secondary buttons on the page whose own
-	// text is exactly "Edit" or "Duplicate", excluding any button inside a <table> -- the assets
-	// table's own per-row "Edit" (task CLONE-A2 never touches it) shares that exact label with the
-	// summary's own Editar, the only two "Edit" buttons the demo engagement's single asset row can
-	// ever produce here. Upload/Create asset are unrelated to task CLONE-A2's own scope (gating only
-	// the summary's Editar/Duplicar) and are excluded by the text filter alone.
-	const findEditOrDuplicateExpr = `Array.from(
-		document.querySelectorAll("peart-engagement-detail .peart-button--primary, peart-engagement-detail .peart-button--secondary")
-	).filter((b) => !b.closest("table")).map((b) => b.textContent.trim()).filter((text) => text === "Edit" || text === "Duplicate")`
+	// findDuplicateExpr finds any button on the page whose own text is exactly "Duplicate" -- unlike
+	// the retired findEditOrDuplicateExpr this replaces, there is no longer a same-labelled "Edit" to
+	// tell apart from the assets table's own per-row Edit, since Duplicate alone is what moved to
+	// settings and Edit itself has no button of its own to find any more (the edit drawer's own
+	// default is the form directly, admin or not reaching it).
+	const findDuplicateExpr = `Array.from(document.querySelectorAll("peart-engagement-detail button"))
+		.map((b) => b.textContent.trim()).filter((text) => text === "Duplicate")`
 
-	var pentesterButtons []string
+	// Pentester: the "edit" drawer's own new default (task ENGAGEMENT-EDIT-DRAWER-RESET) is admin-
+	// gated (_loadSession, engagement-detail.js) -- a pentester who opens it still lands on the
+	// read-only summary, never the form, on first open and on every reopen (resetForReopen's own
+	// admin gate, exercised by the close-then-reopen below, distinct from connectedCallback's
+	// first-open one just above it) -- and the settings drawer shows no Duplicate button at all.
+	// Both edit-drawer checks run, and the edit dialog is explicitly closed, before settings is ever
+	// opened: showModal() makes the rest of the page inert while a dialog is open (the same
+	// constraint clone_flow_test.go's own TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser
+	// already documents), so a real click on "edit"'s own close button would never land once
+	// "settings" had already opened on top of it.
+	var pentesterHasTitleInput, pentesterHasTitleInputOnReopen bool
+	var pentesterDuplicateButtons []string
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Pentester),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
-		chromedp.WaitVisible(`a[href*="findings.html"]`, chromedp.ByQuery),
-		chromedp.Evaluate(findEditOrDuplicateExpr, &pentesterButtons),
+		OpenEngagementEdit(),
+		// The summary's own read-only links (Findings/Execution/Reports) render on the very first
+		// paint, independent of _loadSession's own async admin check -- waiting on one of them is
+		// what actually waits for peart-engagement-detail to have mounted and rendered at all, not
+		// merely for the drawer's own open animation.
+		chromedp.WaitVisible(`peart-engagement-detail a[href*="findings.html"]`, chromedp.ByQuery),
+		// A negative assertion has nothing to poll for, so it needs its own settle time instead: the
+		// admin gate this proves lives inside _loadSession's own async GET /session round trip, which
+		// this drawer's own first paint (waited for above) does not depend on and so does not wait
+		// out. Fast against a local test server, but a bare read right after the paint above would
+		// pass trivially whether or not the gate exists, simply by outrunning the fetch that would
+		// prove it wrong -- this mutation-verified failure mode is exactly why this sleep is here
+		// rather than trusted away, the same reasoning clone_flow_test.go's own
+		// TestEngagementDashboardAutoOpensEditDrawerFromURLOverBrowser already gives its own wait.
+		chromedp.Sleep(500*time.Millisecond),
+		chromedp.Evaluate(`document.querySelector('peart-engagement-detail input[name="title"]') !== null`,
+			&pentesterHasTitleInput),
+		// _isAdmin is already known by now (settled during the first open above), so resetForReopen's
+		// own gate check is synchronous here -- no second settle sleep needed.
+		chromedp.Click(`dialog[data-section="edit"] .peart-drawer-close`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
+		OpenEngagementEdit(),
+		chromedp.WaitVisible(`peart-engagement-detail a[href*="findings.html"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector('peart-engagement-detail input[name="title"]') !== null`,
+			&pentesterHasTitleInputOnReopen),
+		chromedp.Click(`dialog[data-section="edit"] .peart-drawer-close`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
+		OpenEngagementSettings(),
+		chromedp.Evaluate(findDuplicateExpr, &pentesterDuplicateButtons),
 	); err != nil {
 		t.Fatalf("chromedp.Run (pentester view): %v", err)
 	}
-	if len(pentesterButtons) != 0 {
-		t.Errorf("pentester sees Edit/Duplicate buttons %v, want none", pentesterButtons)
+	if pentesterHasTitleInput {
+		t.Error("pentester's own edit drawer shows the edit form, want the read-only summary")
+	}
+	if pentesterHasTitleInputOnReopen {
+		t.Error("pentester's own edit drawer shows the edit form on reopen, want the read-only summary")
+	}
+	if len(pentesterDuplicateButtons) != 0 {
+		t.Errorf("pentester sees a Duplicate button %v in settings, want none", pentesterDuplicateButtons)
 	}
 
-	var adminButtonTexts []string
+	// Admin: "edit" opens straight into the form (the new default), and "settings" carries Duplicate.
+	var adminHasTitleInput bool
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementEdit(),
-		// _loadSession() (engagement-detail.js) is fire-and-forget, not awaited by
-		// connectedCallback -- the read links above render on the very first paint, independent of
-		// it, so polling for "Duplicate" to actually appear is what waits for _isAdmin's own async
-		// GET /session to resolve, not just for the page to exist yet.
-		chromedp.Poll(findEditOrDuplicateExpr+`.includes("Duplicate")`, nil),
-		chromedp.Evaluate(findEditOrDuplicateExpr, &adminButtonTexts),
+		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector('peart-engagement-detail input[name="title"]') !== null`,
+			&adminHasTitleInput),
+		OpenEngagementSettings(),
+		// _loadSession() (engagement-detail.js) is fire-and-forget, not awaited by connectedCallback,
+		// so polling for Duplicate to actually appear is what waits for _isAdmin's own async
+		// GET /session to resolve, not just for the drawer to exist yet.
+		chromedp.Poll(findDuplicateExpr+`.length > 0`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (admin view): %v", err)
 	}
-	if len(adminButtonTexts) != 2 || adminButtonTexts[0] != "Edit" || adminButtonTexts[1] != "Duplicate" {
-		t.Fatalf("admin summary buttons = %v, want [Edit Duplicate]", adminButtonTexts)
+	if !adminHasTitleInput {
+		t.Fatal("admin's own edit drawer does not show the edit form")
 	}
 
 	var urlAfterClone string
 	if err := chromedp.Run(ctx,
-		OpenEngagementEdit(),
-		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-engagement-detail .peart-button--secondary"))
+		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-engagement-detail button"))
 			.find((b) => b.textContent.trim() === "Duplicate").click()`, nil),
 		// Duplicate navigates the browser itself, to the clone's own page with edit=1. That page is
 		// the dashboard now (task ENGAGEMENT-DASH-1), so the editing surface has to be opened again
@@ -77,11 +128,9 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 		// drawer on the clone's page rather than on the source page it is still standing on.
 		WaitForLocationContaining("clonedFrom="),
 		OpenEngagementEdit(),
-		// a[href*="findings.html"] also exists on the source page (the summary view we are still on
-		// right after the click), so waiting on it resolves pre-navigation and Location below can read
-		// the old URL. input[name="title"] only exists once the clone's own edit=1 page has navigated
-		// to and rendered its edit form (engagement-detail.js), so waiting on it instead guarantees the
-		// navigation actually completed first.
+		// input[name="title"] only exists once the clone's own edit=1 page has navigated to and
+		// rendered its edit form (engagement-detail.js), so waiting on it guarantees the navigation
+		// actually completed first, before Location below reads the resulting URL.
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		chromedp.Location(&urlAfterClone),
 	); err != nil {

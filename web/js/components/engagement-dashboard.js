@@ -294,11 +294,23 @@ export class PeartEngagementDashboard extends BaseElement {
     return /** @type {HTMLDialogElement | null} */ (this.querySelector(`dialog[data-section="${section}"]`));
   }
 
+  /** @param {string} section @returns {Element | null} */
+  _engagementDetail(section) {
+    return this.querySelector(`dialog[data-section="${section}"] peart-engagement-detail`);
+  }
+
   /** @param {string} section */
   async _openDrawer(section) {
     if (!this._mountedSections.has(section)) {
       this._mountedSections = new Set([...this._mountedSections, section]);
       await this.updateComplete;
+    } else if (section === "edit") {
+      // Task ENGAGEMENT-EDIT-DRAWER-RESET: on every open after the drawer's first, the mounted
+      // peart-engagement-detail is put back to the edit form, freshly reset -- the "if" branch above
+      // (a fresh mount) already lands there on its own, through that element's own connectedCallback,
+      // the moment its fetch resolves, so this only runs when there is a stale previous session to
+      // reset. See resetForReopen's own doc comment for the full "why now, why not just re-render".
+      /** @type {any} */ (this._engagementDetail(section))?.resetForReopen();
     }
     this._drawer(section)?.showModal();
   }
@@ -337,17 +349,25 @@ export class PeartEngagementDashboard extends BaseElement {
     const engagement = /** @type {import("../api.js").Engagement} */ (this._engagement);
     const statuses = engagementStatusLabels();
     const window = [engagement.starts_on, engagement.ends_on].filter(Boolean).join(" – ");
+    // Task DASHBOARD-HERO-COMPACT: client and test window used to sit on their own line
+    // (.peart-hero-sub) between the title and the chip row -- three lines where two say the same
+    // thing. Folded into the chip row's own leading segment instead, the same "plain text, then a
+    // separator, then the badge cluster" shape the cockpit head's own compaction already settled on.
+    const metaParts = [];
+    if (this._client) metaParts.push(`${this.t("dashboard.clientLabel")}: ${this._client.display_name}`);
+    if (window) metaParts.push(`${this.t("dashboard.windowLabel")}: ${window}`);
     return html`
       <header class="peart-hero">
         <div class="peart-hero-top">
           <div>
             <h2>${engagement.title}</h2>
-            <p class="peart-hero-sub">
-              ${this._client ? `${this.t("dashboard.clientLabel")}: ${this._client.display_name}` : ""}
-              ${window ? html`<span class="peart-crumbs-sep" aria-hidden="true">·</span>
-                ${this.t("dashboard.windowLabel")}: ${window}` : ""}
-            </p>
             <div class="peart-hero-chips">
+              ${metaParts.length
+                ? html`
+                    <span class="peart-hero-meta">${metaParts.join(" · ")}</span>
+                    <span class="peart-crumbs-sep" aria-hidden="true">·</span>
+                  `
+                : ""}
               <span class="peart-status-badge peart-status-badge--brand">
                 ${statuses[engagement.status] ?? engagement.status}
               </span>

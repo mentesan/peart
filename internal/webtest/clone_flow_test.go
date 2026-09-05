@@ -88,15 +88,17 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 		t.Error("a plain visit shows the clone notice, want none")
 	}
 
-	// Duplicate lives in the edit drawer's own summary view, mounted only once that drawer is
-	// opened. dialog[data-section="edit"][open] is the drawer's own open state (a native <dialog>,
+	// Duplicate lives in the settings drawer's own view (task ENGAGEMENT-EDIT-DRAWER-RESET moved it
+	// there from the edit drawer's own summary, which no longer renders by default -- the edit
+	// drawer now opens straight into the form, every time), mounted only once that drawer is opened.
+	// dialog[data-section="settings"][open] is the drawer's own open state (a native <dialog>,
 	// showModal() reflects it); waiting on it before polling for Duplicate is what actually waits for
 	// peart-engagement-detail to have mounted, not merely for the click to have been dispatched.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`[data-drawer="edit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
+		chromedp.Click(`[data-drawer="settings"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`dialog[data-section="settings"][open]`, chromedp.ByQuery),
 	); err != nil {
-		t.Fatalf("chromedp.Run (open source edit drawer): %v", err)
+		t.Fatalf("chromedp.Run (open source settings drawer): %v", err)
 	}
 
 	// Click Duplicate inside the now-open drawer. Polling is still needed even with the drawer open:

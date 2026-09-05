@@ -98,9 +98,10 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 			name,
 		)
 	}
+	// The edit drawer opens straight into the form now (task ENGAGEMENT-EDIT-DRAWER-RESET), so there
+	// is no summary "Edit" button to click through first -- the select is already on screen.
 	if err := chromedp.Run(ctx,
 		OpenEngagementEdit(),
-		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
 		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, secondPersonName),
 		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
@@ -110,7 +111,10 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	}
 
 	// Reassign back to the administrator -- proving the "change it afterwards" half of the
-	// acceptance criterion, not only assignment at creation time.
+	// acceptance criterion, not only assignment at creation time. A successful submit above set
+	// _editing = false (summary), so this reaches the form through the summary's own "Edit" button,
+	// same as it always did within one continuous open session -- only a fresh open of the drawer
+	// itself skips the summary now, not a save-then-edit-again inside the same one.
 	if err := chromedp.Run(ctx,
 		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
@@ -122,27 +126,30 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	}
 
 	// Reload from scratch: proves the reassignment actually persisted server-side, not only in the
-	// page's own in-memory state. This polls rather than reading Text right after OpenEngagementEdit:
-	// _userDisplayName's own "—" fallback (engagement-detail.js) covers both "genuinely unassigned"
-	// and "this._users hasn't finished its own, separate fetch yet", so a fresh mount can legitimately
-	// paint "—" for a beat before _loadSession's user list resolves and it re-renders with the real
-	// name -- OpenEngagementDrawer's own wait only waits for the summary's h2/h3, not for that.
+	// page's own in-memory state. A fresh navigation's own first drawer open lands on the form
+	// directly (task ENGAGEMENT-EDIT-DRAWER-RESET), not the summary leadSummaryShows above checks,
+	// so this reads the select's own selected option instead -- the more precise check anyway, since
+	// (as the comment on leadSummaryShows above already notes) the select's own <option> labels list
+	// every candidate regardless of which one is actually selected.
+	leadSelectSelectedExpr := `(document.querySelector(` +
+		`'peart-engagement-detail select[name="lead_user_id"] option:checked')?.textContent.trim() ?? "")`
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(urlAfterCreate),
 		OpenEngagementEdit(),
-		chromedp.Poll(leadSummaryShows("Administradora"), nil, chromedp.WithPollingTimeout(5*time.Second)),
+		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
+		chromedp.Poll(leadSelectSelectedExpr+` === "Administradora"`, nil, chromedp.WithPollingTimeout(5*time.Second)),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reload): %v", err)
 	}
-	var summaryTextAfterReload string
+	var selectedLeadAfterReload string
 	if err := chromedp.Run(ctx,
-		chromedp.Text(`peart-engagement-detail`, &summaryTextAfterReload, chromedp.ByQuery),
+		chromedp.Evaluate(leadSelectSelectedExpr, &selectedLeadAfterReload),
 	); err != nil {
-		t.Fatalf("chromedp.Run (read summary after reload): %v", err)
+		t.Fatalf("chromedp.Run (read selected lead after reload): %v", err)
 	}
-	if strings.Contains(summaryTextAfterReload, secondPersonName) {
-		t.Errorf("engagement-detail summary text after reload = %q, must not still name %q",
-			summaryTextAfterReload, secondPersonName)
+	if selectedLeadAfterReload != "Administradora" {
+		t.Errorf("selected lead after reload = %q, want %q (must not still be %q)",
+			selectedLeadAfterReload, "Administradora", secondPersonName)
 	}
 
 	watcher.Assert(t)
