@@ -115,3 +115,57 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 
 	watcher.Assert(t)
 }
+
+// TestInstallationSettingsUsesCardFramingOverBrowser is task SETTINGS-RESTYLE-1's own required
+// proof for the restyle half of the ticket: the screen's own content sits inside .peart-card
+// sections, in a width-capped column, rather than loose directly under .app-content -- and the
+// narrative-defaults section, no longer a collapsible <details>, has neither a <summary> nor a
+// <details> tag left anywhere to collapse it.
+func TestInstallationSettingsUsesCardFramingOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var cardCount, detailsCount, summaryCount int
+	var pageHasMaxWidth bool
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/settings.html"),
+		chromedp.WaitVisible(`peart-installation-settings .peart-card`, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll("peart-installation-settings .peart-card").length`, &cardCount),
+		chromedp.Evaluate(`document.querySelectorAll("peart-installation-settings details").length`, &detailsCount),
+		chromedp.Evaluate(`document.querySelectorAll("peart-installation-settings summary").length`, &summaryCount),
+		// Reads the computed max-width directly rather than comparing rendered widths against
+		// .app-content: a naive rect comparison (page.width < content.width) is satisfied by
+		// .app-content's own padding alone, whether or not this page caps its own width at all --
+		// verified the hard way, by a mutation this assertion did not catch until fixed to read the
+		// style itself.
+		chromedp.Evaluate(`(() => {
+			const page = document.querySelector("peart-installation-settings .installation-settings-page");
+			const maxWidth = getComputedStyle(page).maxWidth;
+			return maxWidth !== "none" && maxWidth !== "";
+		})()`, &pageHasMaxWidth),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if cardCount != 2 {
+		t.Errorf("len(.peart-card) = %d, want 2 (branding, narrative defaults)", cardCount)
+	}
+	if detailsCount != 0 {
+		t.Errorf("<details> count = %d, want 0 (narrative defaults is a plain, always-open section now)", detailsCount)
+	}
+	if summaryCount != 0 {
+		t.Errorf("<summary> count = %d, want 0", summaryCount)
+	}
+	if !pageHasMaxWidth {
+		t.Error("installation-settings-page has no computed max-width, want a capped, readable width, not full-bleed")
+	}
+}

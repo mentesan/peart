@@ -8,9 +8,12 @@ import (
 )
 
 // TestInstallationSettingsNarrativeDefaultsOverBrowser is task 2b's own end-to-end proof:
-// PeartInstallationSettings' new collapsible section really reaches PUT
+// PeartInstallationSettings' narrative-defaults section really reaches PUT
 // /installation-settings/report-defaults, and a reload confirms the write persisted server-side, not
-// only in the page's own in-memory state.
+// only in the page's own in-memory state. Task SETTINGS-RESTYLE-1 made the section a plain,
+// always-open one (it used to be a collapsed <details>, needing its own <summary> click to reach the
+// fields at all) -- this test's own first assertion, that the title field is visible with no click
+// first, is that task's own required proof, not merely a side effect of simplifying the test.
 func TestInstallationSettingsNarrativeDefaultsOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -26,12 +29,12 @@ func TestInstallationSettingsNarrativeDefaultsOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
-		chromedp.Click(`peart-installation-settings .peart-narrative-defaults summary`, chromedp.ByQuery),
+		// No click on a summary/toggle first: the section is open by default now.
 		chromedp.WaitVisible(`#default-report-opening-title`, chromedp.ByQuery),
 		setInputValue(`#default-report-opening-title`, "Web Application Penetration Test Report"),
 		setInputValue(`#default-conclusion-text`, "Overall security posture is adequate."),
-		chromedp.Click(`peart-installation-settings .peart-narrative-defaults button[type="submit"]`, chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-installation-settings .peart-narrative-defaults p`, chromedp.ByQuery),
+		chromedp.Click(`peart-installation-settings button[type="submit"]`, chromedp.ByQuery),
+		chromedp.WaitVisible(`.peart-toast--success`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (fill and save): %v", err)
 	}
@@ -41,7 +44,6 @@ func TestInstallationSettingsNarrativeDefaultsOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Reload(),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
-		chromedp.Click(`peart-installation-settings .peart-narrative-defaults summary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`#default-report-opening-title`, chromedp.ByQuery),
 		chromedp.Value(`#default-report-opening-title`, &titleAfterReload, chromedp.ByQuery),
 		chromedp.Value(`#default-conclusion-text`, &conclusionAfterReload, chromedp.ByQuery),

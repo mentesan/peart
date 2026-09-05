@@ -1872,6 +1872,25 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   height: 3rem;
 }
 
+/* Task SETTINGS-RESTYLE-1: .app-content itself has no width cap (padding only), which every other
+   admin screen gets away with because its own content is a full-width table (Frameworks,
+   Metodologias) that fills the space on its own. This screen's content is narrow and form-shaped --
+   two image blocks, a form -- so without a cap of its own it floated top-left against a large empty
+   ground. A readable column, not full-bleed; the two .peart-card sections inside stack in it with
+   the same gap the dashboard's own .peart-card-col already uses between stacked cards. */
+.installation-settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 56rem;
+}
+
+.installation-settings-page .peart-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 /* PeartInstallationSettings' own cover/header image preview: unlike an avatar, a report branding
    image is not necessarily square and must never be cropped to fit a fixed box (object-fit: cover
    would silently hide part of a wide logo), so this bounds size without cropping instead. */
@@ -4811,20 +4830,6 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   padding: var(--space-2) 0;
 }
 
-/* Task 2b's own collapsible report-narrative-defaults section on installation-settings.js: native
- * <details>, same cursor/weight/spacing treatment .peart-closed-engagements already gives its own
- * <summary>, kept as a second rule rather than sharing that class name since the two mean different
- * things (a table section collapsed by default there, a settings form collapsed by default here).
- */
-.peart-narrative-defaults {
-  margin-top: var(--space-6);
-}
-
-.peart-narrative-defaults summary {
-  cursor: pointer;
-  font-weight: 600;
-  padding: var(--space-2) 0;
-}
 
 /* Task 2c's own inherit/override indicator, under each of the nine narrative fields
  * engagement-detail.js's own edit form carries (task 2a/2b's two-state model made explicit). Muted
