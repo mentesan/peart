@@ -3832,6 +3832,7 @@ components:
         - findings_total
         - severity_counts
         - last_activity_at
+        - methodology_title
       properties:
         id: { type: string }
         title: { type: string }
@@ -3846,6 +3847,10 @@ components:
         findings_total: { type: integer }
         severity_counts: { $ref: "#/components/schemas/SeverityCounts" }
         last_activity_at: { type: string, format: date-time }
+        methodology_title:
+          type: string
+          nullable: true
+          description: Title of the methodology this engagement has adopted, null when none has been adopted yet.
 
     PortfolioAttentionItem:
       type: object

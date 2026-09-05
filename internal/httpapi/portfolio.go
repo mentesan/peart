@@ -40,19 +40,20 @@ type portfolioKPIsResponse struct {
 }
 
 type portfolioEngagementResponse struct {
-	ID              string         `json:"id"`
-	Title           string         `json:"title"`
-	ClientID        string         `json:"client_id"`
-	ClientName      string         `json:"client_name"`
-	Status          string         `json:"status"`
-	ReadyToRelease  bool           `json:"ready_to_release"`
-	TestWindowStart *string        `json:"test_window_start"`
-	TestWindowEnd   *string        `json:"test_window_end"`
-	CoverageTested  int            `json:"coverage_tested"`
-	CoverageTotal   int            `json:"coverage_total"`
-	FindingsTotal   int            `json:"findings_total"`
-	SeverityCounts  map[string]int `json:"severity_counts"`
-	LastActivityAt  string         `json:"last_activity_at"`
+	ID               string         `json:"id"`
+	Title            string         `json:"title"`
+	ClientID         string         `json:"client_id"`
+	ClientName       string         `json:"client_name"`
+	Status           string         `json:"status"`
+	ReadyToRelease   bool           `json:"ready_to_release"`
+	TestWindowStart  *string        `json:"test_window_start"`
+	TestWindowEnd    *string        `json:"test_window_end"`
+	CoverageTested   int            `json:"coverage_tested"`
+	CoverageTotal    int            `json:"coverage_total"`
+	FindingsTotal    int            `json:"findings_total"`
+	SeverityCounts   map[string]int `json:"severity_counts"`
+	LastActivityAt   string         `json:"last_activity_at"`
+	MethodologyTitle *string        `json:"methodology_title"`
 }
 
 type portfolioAttentionItemResponse struct {
@@ -123,7 +124,7 @@ func newPortfolioDashboardResponse(d store.PortfolioDashboard) portfolioDashboar
 			TestWindowStart: e.TestWindowStart, TestWindowEnd: e.TestWindowEnd,
 			CoverageTested: e.CoverageTested, CoverageTotal: e.CoverageTotal,
 			FindingsTotal: e.FindingsTotal, SeverityCounts: severityCountsResponse(e.SeverityCounts),
-			LastActivityAt: e.LastActivityAt,
+			LastActivityAt: e.LastActivityAt, MethodologyTitle: e.MethodologyTitle,
 		})
 	}
 	for _, a := range d.Attention {

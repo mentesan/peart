@@ -5902,6 +5902,36 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-text-muted);
 }
 
+/* Task PAINEL-METHODOLOGY: the adopted methodology's own (compacted) title, right after the client
+ * name -- same muted tone, secondary to the row's own title. max-width/ellipsis rather than letting
+ * a long, user-authored methodology title grow unbounded: .peart-portfolio-eng-top-main already
+ * wraps onto a new line when a whole child does not fit (task LINK-CONSISTENCY), but a single very
+ * long title should truncate in place instead of forcing a wrap the coverage bar and actions below
+ * never asked for. The "·" separator lives in ::before, not the template, since the whole point of
+ * this element only ever rendering when a methodology is adopted is that an unadopted engagement
+ * gets neither a label nor a loose separator.
+ */
+.peart-portfolio-eng-methodology {
+  display: inline-block;
+  max-width: 14rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-portfolio-eng-methodology::before {
+  content: "· ";
+}
+
+@media (max-width: 40rem) {
+  .peart-portfolio-eng-methodology {
+    max-width: 9rem;
+  }
+}
+
 .peart-portfolio-eng-window {
   font-size: var(--font-size-xs);
   color: var(--color-text-faint);

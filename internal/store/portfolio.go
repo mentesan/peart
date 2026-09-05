@@ -96,20 +96,23 @@ type PortfolioKPIs struct {
 
 // PortfolioEngagement is one row of the "Engajamentos ativos" list (left column): status,
 // coverage, severity mix and window, everything the ticket names, each read from its own existing
-// column -- nothing here is a new derivation.
+// column -- nothing here is a new derivation. MethodologyTitle is nil when the engagement has
+// adopted none yet -- an engagement adopts at most one (engagement_methodology, single-owner),
+// and adoption is optional, so the honest value here is a possibly-nil pointer, not a forced "".
 type PortfolioEngagement struct {
-	ID, Title       string
-	ClientID        string
-	ClientName      string
-	Status          domain.EngagementStatus
-	ReadyToRelease  bool
-	TestWindowStart *string
-	TestWindowEnd   *string
-	CoverageTested  int
-	CoverageTotal   int
-	FindingsTotal   int
-	SeverityCounts  map[domain.Severity]int
-	LastActivityAt  string
+	ID, Title        string
+	ClientID         string
+	ClientName       string
+	Status           domain.EngagementStatus
+	ReadyToRelease   bool
+	TestWindowStart  *string
+	TestWindowEnd    *string
+	CoverageTested   int
+	CoverageTotal    int
+	FindingsTotal    int
+	SeverityCounts   map[domain.Severity]int
+	LastActivityAt   string
+	MethodologyTitle *string
 }
 
 // PortfolioAttentionKind names which of the four attention rules (section "Precisa de atenção" of
@@ -242,7 +245,7 @@ func (s *Store) PortfolioDashboard(
 			TestWindowStart: r.testWindowStart, TestWindowEnd: r.testWindowEnd,
 			CoverageTested: cov.tested, CoverageTotal: cov.total,
 			FindingsTotal: tally.total, SeverityCounts: tally.bySeverity,
-			LastActivityAt: lastActivityAt,
+			LastActivityAt: lastActivityAt, MethodologyTitle: r.methodologyTitle,
 		})
 	}
 	sortPortfolioEngagementsByRecency(engagements)
@@ -284,6 +287,7 @@ type activeEngagementRow struct {
 	status                          domain.EngagementStatus
 	testWindowStart, testWindowEnd  *string
 	updatedAt                       string
+	methodologyTitle                *string
 }
 
 // listActiveEngagementsForPortfolio returns every non-closed engagement scope may see, joined to
@@ -298,11 +302,17 @@ type activeEngagementRow struct {
 func listActiveEngagementsForPortfolio(
 	ctx context.Context, q querier, scope PortfolioScope,
 ) ([]activeEngagementRow, error) {
+	// LEFT JOINs to the engagement's own adopted methodology (engagement_methodology, single-owner
+	// per engagement, ON DELETE RESTRICT on methodology_id so a title never dangles): adoption is
+	// optional, so m.title comes back NULL rather than dropping or duplicating the engagement row
+	// for the common case of no methodology adopted yet.
 	rows, err := q.QueryContext(ctx, `
 		SELECT e.id, e.title, e.client_id, c.display_name, e.status,
-		       e.test_window_start, e.test_window_end, e.updated_at
+		       e.test_window_start, e.test_window_end, e.updated_at, m.title
 		FROM engagement e
 		JOIN client c ON c.id = e.client_id
+		LEFT JOIN engagement_methodology em2 ON em2.engagement_id = e.id
+		LEFT JOIN methodology m ON m.id = em2.methodology_id
 		WHERE e.status != 'closed'
 		  AND (? = '' OR EXISTS (
 		        SELECT 1 FROM engagement_member em
@@ -321,7 +331,7 @@ func listActiveEngagementsForPortfolio(
 		var status string
 		if err := rows.Scan(
 			&r.id, &r.title, &r.clientID, &r.clientName, &status,
-			&r.testWindowStart, &r.testWindowEnd, &r.updatedAt,
+			&r.testWindowStart, &r.testWindowEnd, &r.updatedAt, &r.methodologyTitle,
 		); err != nil {
 			return nil, fmt.Errorf("scan active engagement: %w", err)
 		}

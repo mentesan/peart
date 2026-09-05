@@ -211,6 +211,61 @@ func TestPortfolioDashboardAggregatesKPIsAndEngagementList(t *testing.T) {
 	}
 }
 
+// TestPortfolioDashboardEngagementMethodologyTitle is task PAINEL-METHODOLOGY's own required proof:
+// an engagement that has adopted a methodology reports that methodology's own title in its own
+// PortfolioEngagement row, read live through a LEFT JOIN (engagement_methodology, methodology) --
+// never a second, denormalised copy of the title -- and an engagement with no adoption at all (the
+// ordinary case; adoption is optional) reports a nil pointer, not an empty string or a missing row.
+func TestPortfolioDashboardEngagementMethodologyTitle(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	client := mustCreateClient(t, s)
+
+	withMethodology := mustCreateEngagementWithStatus(t, s, client.ID, "Adopted eng", domain.EngagementPlanning)
+	withoutMethodology := mustCreateEngagementWithStatus(t, s, client.ID, "Unadopted eng", domain.EngagementPlanning)
+
+	methodology := mustCreateMethodology(t, s, MethodologyInput{
+		Slug: "portfolio-methodology-test", Title: "Portfolio Test Methodology", Version: "1.0",
+	})
+	if err := s.BindEngagementMethodology(ctx, withMethodology.ID, methodology.ID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	got, err := s.PortfolioDashboard(ctx, PortfolioScope{}, "")
+	if err != nil {
+		t.Fatalf("PortfolioDashboard: %v", err)
+	}
+	if len(got.Engagements) != 2 {
+		t.Fatalf("len(Engagements) = %d, want 2", len(got.Engagements))
+	}
+
+	var adoptedRow, unadoptedRow *PortfolioEngagement
+	for i := range got.Engagements {
+		switch got.Engagements[i].ID {
+		case withMethodology.ID:
+			adoptedRow = &got.Engagements[i]
+		case withoutMethodology.ID:
+			unadoptedRow = &got.Engagements[i]
+		}
+	}
+	if adoptedRow == nil {
+		t.Fatal("engagement with an adopted methodology missing from the list")
+	}
+	if unadoptedRow == nil {
+		t.Fatal("engagement with no adopted methodology missing from the list")
+	}
+
+	if adoptedRow.MethodologyTitle == nil {
+		t.Error("adopted engagement's own MethodologyTitle = nil, want the methodology's own title")
+	} else if *adoptedRow.MethodologyTitle != "Portfolio Test Methodology" {
+		t.Errorf("adopted engagement's own MethodologyTitle = %q, want %q",
+			*adoptedRow.MethodologyTitle, "Portfolio Test Methodology")
+	}
+	if unadoptedRow.MethodologyTitle != nil {
+		t.Errorf("unadopted engagement's own MethodologyTitle = %q, want nil", *unadoptedRow.MethodologyTitle)
+	}
+}
+
 // TestPortfolioDashboardAuthorizationScoping is the ticket's own central test: a member sees only
 // engagements they belong to, in every widget (list, KPIs, attention, activity); an admin
 // (PortfolioScope{} -- empty MemberUserID) sees everything. Table-driven over the two roles against

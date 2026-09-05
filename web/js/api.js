@@ -1500,6 +1500,8 @@ export function clientLogoURL(clientId) {
  * @property {number} findings_total
  * @property {SeverityCounts} severity_counts
  * @property {string} last_activity_at
+ * @property {?string} methodology_title Title of the adopted methodology, null when the engagement
+ *   has adopted none (adoption is optional, and at most one).
  */
 
 /**

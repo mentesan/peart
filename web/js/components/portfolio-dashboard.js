@@ -15,6 +15,21 @@ function severityTotal(counts) {
   return SEVERITIES.reduce((sum, sev) => sum + (counts[sev] ?? 0), 0);
 }
 
+/** Compacts an embedded methodology's own title for the portfolio row (task PAINEL-METHODOLOGY):
+ * every bundled methodology's title ends in " Methodology" ("PEART Web Baseline Methodology",
+ * "OWASP WSTG Methodology", "PEART API Methodology"), which the row's own limited width has no room
+ * to spare on top of client name, coverage, findings and actions -- the suffix says nothing a
+ * pentester scanning the list needs, since every row on this screen is itself already a methodology
+ * name. Falls back to the whole title unchanged when it does not end that way (a user-authored
+ * methodology's own title, free-form): the compaction is a display nicety, never a mutation of
+ * data this element does not own, and the row's own title="" tooltip always carries the real,
+ * uncompacted title regardless.
+ * @param {string} title @returns {string} */
+function compactMethodology(title) {
+  const suffix = " Methodology";
+  return title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
+}
+
 /**
  * PeartPortfolioDashboard is task PAINEL's own home for the portfolio: "o que pede minha atenção e
  * onde eu retomo," aggregated across every engagement scope allows, following
@@ -311,6 +326,11 @@ export class PeartPortfolioDashboard extends BaseElement {
           <div class="peart-portfolio-eng-top-main">
             <span class="peart-portfolio-eng-title">${e.title}</span>
             <span class="peart-portfolio-eng-client">${e.client_name}</span>
+            ${e.methodology_title
+              ? html`<span class="peart-portfolio-eng-methodology" title=${e.methodology_title}>
+                  ${compactMethodology(e.methodology_title)}
+                </span>`
+              : ""}
           </div>
           <div class="peart-portfolio-eng-top-side">
             ${e.test_window_end
