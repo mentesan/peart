@@ -9,9 +9,10 @@ import (
 )
 
 // newMethodologyTestStore returns a Store already populated by store.ImportBundledTechniques and
-// store.ImportBundledMethodologies, in that order -- both bundled methodologies (peart-web-baseline,
-// owasp-wstg as of task WSTG-METHODOLOGY) reference techniques by external_id, so they must be
-// imported after them. Shared fixture every test below builds on.
+// store.ImportBundledMethodologies, in that order -- all three bundled methodologies (peart-web-baseline,
+// owasp-wstg as of task WSTG-METHODOLOGY, peart-api as of task PEART-API-METHODOLOGY) reference
+// techniques by external_id, so they must be imported after them. Shared fixture every test below
+// builds on.
 func newMethodologyTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	ctx := context.Background()
@@ -35,18 +36,18 @@ func TestListMethodologies(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	got := decodeBody[methodologyListResponse](t, rec)
-	// Two bundled methodologies as of task WSTG-METHODOLOGY (owasp-wstg, peart-web-baseline);
-	// checked by membership, not position -- ListMethodologies' own ORDER BY slug puts owasp-wstg
-	// first, and nothing about "GET /methodologies lists every bundled methodology" should depend
-	// on which one happens to sort first.
-	if len(got.Items) != 2 {
-		t.Fatalf("len(items) = %d, want 2 (owasp-wstg, peart-web-baseline)", len(got.Items))
+	// Three bundled methodologies as of task PEART-API-METHODOLOGY (owasp-wstg, peart-api,
+	// peart-web-baseline); checked by membership, not position -- ListMethodologies' own ORDER BY
+	// slug puts owasp-wstg first, and nothing about "GET /methodologies lists every bundled
+	// methodology" should depend on which one happens to sort first.
+	if len(got.Items) != 3 {
+		t.Fatalf("len(items) = %d, want 3 (owasp-wstg, peart-api, peart-web-baseline)", len(got.Items))
 	}
 	slugs := make(map[string]bool, len(got.Items))
 	for _, item := range got.Items {
 		slugs[item.Slug] = true
 	}
-	for _, want := range []string{"owasp-wstg", "peart-web-baseline"} {
+	for _, want := range []string{"owasp-wstg", "peart-api", "peart-web-baseline"} {
 		if !slugs[want] {
 			t.Errorf("items = %+v, want slug %q present", got.Items, want)
 		}
