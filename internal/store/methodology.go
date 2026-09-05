@@ -13,13 +13,23 @@ import (
 // links). Edited marks a system-origin methodology an installation has since modified in place
 // (migrations/0019_methodology_edited.sql), the same pair Origin and Edited already form on
 // Technique.
+//
+// StepCount and TechniqueCount are ListMethodologies' own addition (task METHODOLOGIES-SCREEN-2):
+// neither is a column, both are counted live from methodology_step and methodology_step_technique
+// on every read, the same denormalisation-free pattern Framework.TestCaseCount already established
+// for its own live count. Left unset (zero) by every other constructor in this file -- CreateMethodology,
+// getMethodologyHeader, GetMethodology's own header -- since a caller with the full step tree already
+// in hand (MethodologyDetail.Steps) can count it directly and has no need of a second, potentially
+// stale count sitting next to it.
 type Methodology struct {
-	ID      string
-	Slug    string
-	Title   string
-	Version string
-	Origin  string
-	Edited  bool
+	ID             string
+	Slug           string
+	Title          string
+	Version        string
+	Origin         string
+	Edited         bool
+	StepCount      int
+	TechniqueCount int
 }
 
 // MethodologyStepTechniqueLink is one row of methodology_step_technique, joined against technique
@@ -175,9 +185,17 @@ func insertMethodology(ctx context.Context, tx *sql.Tx, s *Store, in Methodology
 
 // ListMethodologies returns every methodology the installation has, ordered by slug then version --
 // idx_methodology_slug_version's own column order, a stable and browsable order that does not
-// depend on creation time.
+// depend on creation time. StepCount and TechniqueCount are correlated subselects, one query, no
+// N+1 per row and no second round trip for detail.
 func (s *Store) ListMethodologies(ctx context.Context) (list []Methodology, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, slug, title, version, origin, edited FROM methodology ORDER BY slug, version`)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT m.id, m.slug, m.title, m.version, m.origin, m.edited,
+		       (SELECT count(*) FROM methodology_step ms WHERE ms.methodology_id = m.id),
+		       (SELECT count(*) FROM methodology_step_technique mst
+		        JOIN methodology_step ms ON ms.id = mst.methodology_step_id
+		        WHERE ms.methodology_id = m.id)
+		FROM methodology m
+		ORDER BY m.slug, m.version`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list methodologies: %w", err)
 	}
@@ -187,7 +205,9 @@ func (s *Store) ListMethodologies(ctx context.Context) (list []Methodology, err 
 
 	for rows.Next() {
 		var m Methodology
-		if err := rows.Scan(&m.ID, &m.Slug, &m.Title, &m.Version, &m.Origin, &m.Edited); err != nil {
+		if err := rows.Scan(
+			&m.ID, &m.Slug, &m.Title, &m.Version, &m.Origin, &m.Edited, &m.StepCount, &m.TechniqueCount,
+		); err != nil {
 			return nil, fmt.Errorf("store: list methodologies: scan: %w", err)
 		}
 		list = append(list, m)

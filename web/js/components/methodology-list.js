@@ -35,6 +35,18 @@ import "./list-state.js";
  * execution-progress data, which belongs to one engagement's run through the plan, not to the
  * catalogue entry itself. Read-only: no form, no submit, a single Close action either the header
  * "x" or the footer button reaches.
+ *
+ * A step's own technique link carries only technique_id and external_id (task METHODOLOGIES-SCREEN-2):
+ * a methodology's content is locale-agnostic, and a technique's title is not, so the title is
+ * resolved client-side, in the interface's own locale, the same join cockpit.js's own
+ * _techniqueTitleById and finding-techniques.js's own _loadLinkPairs already do against the same
+ * GET /techniques catalogue -- loaded once in _load(), alongside the methodology list itself, not
+ * once per drawer open. A technique the catalogue no longer carries (never expected, never fatal)
+ * falls back to its own external_id alone.
+ *
+ * The table's own step and technique counts (StepCount/TechniqueCount) come pre-counted from
+ * GET /methodologies -- one query on the server, store.ListMethodologies' own correlated
+ * subselects -- never a per-row detail fetch just to size a table cell.
  */
 export class PeartMethodologyList extends BaseElement {
   static properties = {
@@ -52,6 +64,11 @@ export class PeartMethodologyList extends BaseElement {
     this._detailStatus = "idle";
     /** @type {import("../api.js").MethodologyDetail | null} */
     this._detail = null;
+    // Not reactive on its own, the same as cockpit.js's own _techniqueTitleById: every write to it
+    // happens in _load(), alongside the _items/_status write that already triggers the re-render
+    // this map's own lookups need.
+    /** @type {Map<string, string>} */
+    this._techniqueTitleById = new Map();
   }
 
   async connectedCallback() {
@@ -61,12 +78,20 @@ export class PeartMethodologyList extends BaseElement {
 
   async _load() {
     this._status = "loading";
+    // Fired together, genuinely in parallel, the same shape cockpit.js's own _load uses for its
+    // methodology and technique fetches: the technique catalogue's own failure is swallowed right
+    // here rather than turning the whole screen into an error state over it, since the table and
+    // drawer are both fully usable without it -- every technique just falls back to its own
+    // external_id wherever a title would have shown (_renderSteps' own ?? below).
+    const techniquesPromise = api.listTechniques(document.documentElement.lang).catch(() => []);
     try {
       this._items = await api.listMethodologies();
       this._status = this._items.length === 0 ? "empty" : "ready";
     } catch {
       this._status = "error";
     }
+    const techniques = await techniquesPromise;
+    this._techniqueTitleById = new Map(techniques.map((technique) => [technique.id, technique.title]));
   }
 
   /** @returns {HTMLDialogElement | null} */
@@ -146,6 +171,8 @@ export class PeartMethodologyList extends BaseElement {
           <tr>
             <th>${this.t("field.title")}</th>
             <th>${this.t("methodologyList.versionLabel")}</th>
+            <th>${this.t("methodologyList.stepCountLabel")}</th>
+            <th>${this.t("methodologyList.techniqueCountLabel")}</th>
             <th>${this.t("methodologyList.originLabel")}</th>
             <th></th>
           </tr>
@@ -164,6 +191,8 @@ export class PeartMethodologyList extends BaseElement {
       <tr>
         <td>${m.title}</td>
         <td>${m.version}</td>
+        <td class="peart-num">${m.step_count}</td>
+        <td class="peart-num">${m.technique_count}</td>
         <td>
           <span class="peart-role-badge ${isUserOrigin ? "" : "peart-role-badge--muted"}">
             ${isUserOrigin ? this.t("methodologyList.originUser") : this.t("methodologyList.originSystem")}
@@ -189,10 +218,21 @@ export class PeartMethodologyList extends BaseElement {
 
   _renderDetailDrawer() {
     const heading = this._detail?.title ?? this.t("methodologyList.detailHeading");
+    const isUserOrigin = this._detail?.origin === "user";
     return html`
-      <dialog class="peart-drawer" aria-labelledby="methodology-detail-title">
+      <dialog class="peart-drawer peart-drawer--wide" aria-labelledby="methodology-detail-title">
         <header class="peart-drawer-head">
-          <h2 id="methodology-detail-title">${heading}</h2>
+          <div class="peart-methodology-drawer-heading">
+            <h2 id="methodology-detail-title">${heading}</h2>
+            ${this._detail
+              ? html`<p class="peart-methodology-drawer-meta">
+                  ${this.t("methodologyList.versionLabel")} ${this._detail.version} ·
+                  <span class="peart-role-badge ${isUserOrigin ? "" : "peart-role-badge--muted"}">
+                    ${isUserOrigin ? this.t("methodologyList.originUser") : this.t("methodologyList.originSystem")}
+                  </span>
+                </p>`
+              : ""}
+          </div>
           <button
             class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}
             @click=${this._closeDetail}
@@ -216,6 +256,16 @@ export class PeartMethodologyList extends BaseElement {
     `;
   }
 
+  /** Resolves technique's own title through _techniqueTitleById, joined by technique_id (the
+   * catalogue's own internal id, not external_id, exactly as cockpit.js's own lookup does) --
+   * falling back to just the external_id when the catalogue carries no such technique, never
+   * throwing over it.
+   * @param {import("../api.js").StepTechnique} technique @returns {string} */
+  _techniqueLabel(technique) {
+    const title = this._techniqueTitleById.get(technique.technique_id);
+    return title ? `${technique.external_id} — ${title}` : technique.external_id;
+  }
+
   /** @param {import("../api.js").MethodologyDetail} detail */
   _renderSteps(detail) {
     if (detail.steps.length === 0) {
@@ -227,15 +277,18 @@ export class PeartMethodologyList extends BaseElement {
           (step) => html`
             <li class="peart-methodology-step">
               <div class="peart-methodology-step-head">
-                <span class="peart-methodology-step-position">${step.position + 1}</span>
+                <span class="peart-methodology-step-position">${step.position}</span>
                 <h3>${step.title}</h3>
+                <span class="peart-methodology-step-technique-count">
+                  ${this._tCount("methodologyList.stepTechniqueCount", step.techniques.length)}
+                </span>
               </div>
               ${step.objective ? html`<p class="peart-methodology-step-objective">${step.objective}</p>` : ""}
               ${step.techniques.length === 0
                 ? html`<p class="peart-methodology-step-objective">${this.t("methodologyList.noTechniques")}</p>`
                 : html`
                     <ol class="peart-methodology-step-techniques">
-                      ${step.techniques.map((technique) => html`<li>${technique.external_id}</li>`)}
+                      ${step.techniques.map((technique) => html`<li>${this._techniqueLabel(technique)}</li>`)}
                     </ol>
                   `}
             </li>

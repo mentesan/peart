@@ -65,6 +65,12 @@ func TestListMethodologies(t *testing.T) {
 		if got.Items[i].ID != w.ID {
 			t.Fatalf("item %d out of order: got id %s, want %s", i, got.Items[i].ID, w.ID)
 		}
+		// step_count/technique_count (task METHODOLOGIES-SCREEN-2) must round-trip from the store's
+		// own live counts, not silently drop on the way to JSON.
+		if got.Items[i].StepCount != w.StepCount || got.Items[i].TechniqueCount != w.TechniqueCount {
+			t.Errorf("item %d counts = {%d %d}, want {%d %d} (store's own)",
+				i, got.Items[i].StepCount, got.Items[i].TechniqueCount, w.StepCount, w.TechniqueCount)
+		}
 	}
 }
 

@@ -693,7 +693,10 @@
   "methodologyList.originLabel": "Origin",
   "methodologyList.originSystem": "Built-in",
   "methodologyList.originUser": "Custom",
+  "methodologyList.stepCountLabel": "Steps",
+  "methodologyList.stepTechniqueCount": "{count} techniques",
   "methodologyList.stepsEmpty": "This methodology has no steps.",
+  "methodologyList.techniqueCountLabel": "Techniques",
   "methodologyList.versionLabel": "Version",
 
   "nav.administration": "Administration",

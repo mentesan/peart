@@ -6077,6 +6077,18 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
    sequence, in the position order GET /methodologies/{ref} already returns it -- the same order
    the cockpit's own navigator renders, minus the cockpit's own execution progress, which belongs
    to one engagement's run through the plan, not to the catalogue entry itself. */
+.peart-methodology-drawer-heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.peart-methodology-drawer-meta {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
 .peart-methodology-steps {
   list-style: none;
   margin: 0;
@@ -6112,6 +6124,11 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   margin: 0;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
+}
+
+.peart-methodology-step-technique-count {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .peart-methodology-step-objective {

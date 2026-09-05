@@ -103,6 +103,52 @@ func TestListMethodologies(t *testing.T) {
 	}
 }
 
+// TestListMethodologiesReportsStepAndTechniqueCounts is task METHODOLOGIES-SCREEN-2's own store-side
+// acceptance line: a methodology with N steps and M technique links across them reports StepCount N
+// and TechniqueCount M, counted live by ListMethodologies' own correlated subselects -- and a
+// methodology with neither reports 0 and 0, not a null or an error.
+func TestListMethodologiesReportsStepAndTechniqueCounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTechniqueLibrary(t)
+
+	empty := mustCreateMethodology(t, s, MethodologyInput{Slug: "empty-plan", Title: "Empty", Version: "1.0"})
+
+	populated := mustCreateMethodology(t, s, MethodologyInput{Slug: "full-plan", Title: "Full", Version: "1.0"})
+	confOne := techniqueIDByExternalID(t, s, "TECH-CONF-001")
+	confTwo := techniqueIDByExternalID(t, s, "TECH-CONF-002")
+	infoOne := techniqueIDByExternalID(t, s, "TECH-INFO-001")
+	step1 := mustAddStep(t, s, populated.ID, MethodologyStepInput{Position: 0, Title: "Setup", Objective: "Prepare"})
+	step2 := mustAddStep(t, s, populated.ID, MethodologyStepInput{Position: 1, Title: "Recon", Objective: "Find"})
+	mustLinkTechnique(t, s, step1.ID, confOne, 0)
+	mustLinkTechnique(t, s, step1.ID, confTwo, 1)
+	mustLinkTechnique(t, s, step2.ID, infoOne, 0)
+
+	list, err := s.ListMethodologies(ctx)
+	if err != nil {
+		t.Fatalf("ListMethodologies: %v", err)
+	}
+	byID := make(map[string]Methodology, len(list))
+	for _, m := range list {
+		byID[m.ID] = m
+	}
+
+	gotEmpty, ok := byID[empty.ID]
+	if !ok {
+		t.Fatalf("empty-plan methodology not found in list")
+	}
+	if gotEmpty.StepCount != 0 || gotEmpty.TechniqueCount != 0 {
+		t.Errorf("empty-plan counts = {%d %d}, want {0 0}", gotEmpty.StepCount, gotEmpty.TechniqueCount)
+	}
+
+	gotPopulated, ok := byID[populated.ID]
+	if !ok {
+		t.Fatalf("full-plan methodology not found in list")
+	}
+	if gotPopulated.StepCount != 2 || gotPopulated.TechniqueCount != 3 {
+		t.Errorf("full-plan counts = {%d %d}, want {2 3}", gotPopulated.StepCount, gotPopulated.TechniqueCount)
+	}
+}
+
 func TestAddStepsLinkTechniques_GetOrdered(t *testing.T) {
 	ctx := context.Background()
 	s := newTechniqueLibrary(t)

@@ -693,7 +693,10 @@
   "methodologyList.originLabel": "Origem",
   "methodologyList.originSystem": "Padrão",
   "methodologyList.originUser": "Personalizada",
+  "methodologyList.stepCountLabel": "Passos",
+  "methodologyList.stepTechniqueCount": "{count} técnicas",
   "methodologyList.stepsEmpty": "Esta metodologia não tem passos.",
+  "methodologyList.techniqueCountLabel": "Técnicas",
   "methodologyList.versionLabel": "Versão",
 
   "nav.administration": "Administração",

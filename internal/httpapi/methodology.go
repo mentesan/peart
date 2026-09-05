@@ -31,20 +31,25 @@ func RegisterMethodologyRoutes(r *Router, st *store.Store) {
 // ---------------------------------------------------------------------------------------------
 
 // methodologyResponse is api/openapi.yaml's Methodology schema: a methodology's own header, no
-// steps -- mirrors store.Methodology field for field.
+// steps -- mirrors store.Methodology field for field. StepCount and TechniqueCount (task
+// METHODOLOGIES-SCREEN-2) are ListMethodologies' own live counts, not carried by
+// methodologyDetailResponse below, whose own Steps already let a caller derive them directly.
 type methodologyResponse struct {
-	ID      string `json:"id"`
-	Slug    string `json:"slug"`
-	Title   string `json:"title"`
-	Version string `json:"version"`
-	Origin  string `json:"origin"`
-	Edited  bool   `json:"edited"`
+	ID             string `json:"id"`
+	Slug           string `json:"slug"`
+	Title          string `json:"title"`
+	Version        string `json:"version"`
+	Origin         string `json:"origin"`
+	Edited         bool   `json:"edited"`
+	StepCount      int    `json:"step_count"`
+	TechniqueCount int    `json:"technique_count"`
 }
 
 // newMethodologyResponse converts m into the response shape GET /methodologies returns.
 func newMethodologyResponse(m store.Methodology) methodologyResponse {
 	return methodologyResponse{
 		ID: m.ID, Slug: m.Slug, Title: m.Title, Version: m.Version, Origin: m.Origin, Edited: m.Edited,
+		StepCount: m.StepCount, TechniqueCount: m.TechniqueCount,
 	}
 }
 

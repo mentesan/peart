@@ -598,6 +598,8 @@ export async function collectAllPages(pager) {
  * @property {string} version
  * @property {("system"|"user")} origin system (shipped with the installation) or user (authored or customised locally).
  * @property {boolean} edited Set when an installation has modified a system-origin methodology in place.
+ * @property {number} step_count Number of steps this methodology has, counted live.
+ * @property {number} technique_count Number of technique links across every step, counted live.
  */
 
 /**

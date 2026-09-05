@@ -3,6 +3,7 @@ package webtest
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -29,6 +30,21 @@ func rowButtonExpr(rowText, label string) string {
 		if (!row) return null;
 		return Array.from(row.querySelectorAll("button")).find((b) => b.textContent.trim() === %q) ?? null;
 	})()`, rowText, label)
+}
+
+// rowCellExpr is a JS expression returning the trimmed text of the columnIndex'th <td> (0-based) of
+// whichever row's own text contains rowText -- the same "match the row by its own content" reasoning
+// rowButtonExpr above already uses, needed here because two adjacent numeric cells (task
+// METHODOLOGIES-SCREEN-2's own step/technique counts) concatenate with no separator in a plain
+// textContent check, so the count column has to be read on its own, not grepped out of the row's
+// whole text.
+func rowCellExpr(rowText string, columnIndex int) string {
+	return fmt.Sprintf(`(() => {
+		const row = Array.from(document.querySelectorAll("peart-methodology-list tbody tr"))
+			.find((tr) => tr.textContent.includes(%q));
+		if (!row) return null;
+		return row.children[%d]?.textContent.trim() ?? null;
+	})()`, rowText, columnIndex)
 }
 
 // TestMethodologyListShowsCatalogueOverBrowser is task METHODOLOGIES-SCREEN's own required proof
@@ -96,6 +112,31 @@ func TestMethodologyListShowsCatalogueOverBrowser(t *testing.T) {
 	if systemHasDelete {
 		t.Error("system-origin row has a Delete button, which store.DeleteMethodology would refuse with a 409")
 	}
+
+	// Task METHODOLOGIES-SCREEN-2: the table's own step/technique count columns (index 2 and 3 --
+	// title, version, steps, techniques, origin, actions) come pre-counted from GET /methodologies,
+	// checked here against the store's own live count for the freshly-created (empty) methodology
+	// and the bundled one (whatever real step/technique count it happens to carry, read fresh from
+	// systemMethodology rather than hard-coded, the same reasoning mustFindSystemMethodology's own
+	// doc comment already gives for not hard-coding its title).
+	var userSteps, userTechniques, systemSteps, systemTechniques string
+	if err := chromedp.Run(cctx,
+		chromedp.Evaluate(rowCellExpr(userMethodology.Title, 2), &userSteps),
+		chromedp.Evaluate(rowCellExpr(userMethodology.Title, 3), &userTechniques),
+		chromedp.Evaluate(rowCellExpr(systemMethodology.Title, 2), &systemSteps),
+		chromedp.Evaluate(rowCellExpr(systemMethodology.Title, 3), &systemTechniques),
+	); err != nil {
+		t.Fatalf("chromedp.Run (count cells): %v", err)
+	}
+	if userSteps != "0" || userTechniques != "0" {
+		t.Errorf("freshly-created methodology counts = {steps=%s techniques=%s}, want {0 0}", userSteps, userTechniques)
+	}
+	if want := strconv.Itoa(systemMethodology.StepCount); systemSteps != want {
+		t.Errorf("bundled methodology steps column = %q, want %q (store's own StepCount)", systemSteps, want)
+	}
+	if want := strconv.Itoa(systemMethodology.TechniqueCount); systemTechniques != want {
+		t.Errorf("bundled methodology techniques column = %q, want %q (store's own TechniqueCount)", systemTechniques, want)
+	}
 }
 
 // TestMethodologyDetailDrawerOverBrowser proves the read-only detail half: opening a row's own
@@ -122,7 +163,26 @@ func TestMethodologyDetailDrawerOverBrowser(t *testing.T) {
 		t.Fatalf("bundled methodology fixture has no step with a technique to assert against: %+v", detail)
 	}
 	firstStepTitle := detail.Steps[0].Title
+	firstStepPosition := detail.Steps[0].Position
 	firstTechniqueExternalID := detail.Steps[0].Techniques[0].ExternalID
+
+	// The interface's own default locale (internal/i18n.DefaultLocale) is what the admin user sees
+	// with no preference set, the same locale _techniqueTitleById resolves the drawer's own technique
+	// titles against client-side (document.documentElement.lang).
+	techniques, err := app.Store.ListTechniques(ctx, "en")
+	if err != nil {
+		t.Fatalf("ListTechniques: %v", err)
+	}
+	var firstTechniqueTitle string
+	for _, tc := range techniques {
+		if tc.ExternalID == firstTechniqueExternalID {
+			firstTechniqueTitle = tc.Title
+			break
+		}
+	}
+	if firstTechniqueTitle == "" {
+		t.Fatalf("technique %s not found in the technique catalogue", firstTechniqueExternalID)
+	}
 
 	cctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -131,7 +191,8 @@ func TestMethodologyDetailDrawerOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(cctx, t)
 
-	var accessibleName, drawerHTML string
+	const openDrawerSel = `peart-methodology-list dialog.peart-drawer[open]`
+	var accessibleName, drawerHTML, drawerClass, firstStepPositionText string
 	if err := chromedp.Run(cctx,
 		DesktopViewport(),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
@@ -139,19 +200,23 @@ func TestMethodologyDetailDrawerOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`peart-methodology-list table.peart-table--card`, chromedp.ByQuery),
 		chromedp.Poll(methodologyTableContainsTextExpr(systemMethodology.Title), nil),
 		chromedp.Evaluate(rowButtonExpr(systemMethodology.Title, "View")+`.click()`, nil),
-		chromedp.WaitVisible(`peart-methodology-list dialog.peart-drawer[open]`, chromedp.ByQuery),
+		chromedp.WaitVisible(openDrawerSel, chromedp.ByQuery),
 		chromedp.Poll(fmt.Sprintf(
-			`document.querySelector("peart-methodology-list dialog.peart-drawer[open]")?.textContent.includes(%q)`,
-			firstTechniqueExternalID,
+			`document.querySelector(%q)?.textContent.includes(%q)`, openDrawerSel, firstTechniqueTitle,
 		), nil),
-		chromedp.Evaluate(`(() => {
-			const dialog = document.querySelector("peart-methodology-list dialog.peart-drawer[open]");
+		chromedp.Evaluate(fmt.Sprintf(`(() => {
+			const dialog = document.querySelector(%q);
 			const labelId = dialog.getAttribute("aria-labelledby");
 			return labelId ? (document.getElementById(labelId)?.textContent ?? "").trim() : "";
-		})()`, &accessibleName),
-		chromedp.OuterHTML(`peart-methodology-list dialog.peart-drawer[open]`, &drawerHTML, chromedp.ByQuery),
+		})()`, openDrawerSel), &accessibleName),
+		chromedp.AttributeValue(openDrawerSel, "class", &drawerClass, nil, chromedp.ByQuery),
+		chromedp.Text(
+			openDrawerSel+` .peart-methodology-step:first-child .peart-methodology-step-position`,
+			&firstStepPositionText, chromedp.ByQuery,
+		),
+		chromedp.OuterHTML(openDrawerSel, &drawerHTML, chromedp.ByQuery),
 		chromedp.KeyEvent(kb.Escape),
-		chromedp.WaitNotPresent(`peart-methodology-list dialog.peart-drawer[open]`, chromedp.ByQuery),
+		chromedp.WaitNotPresent(openDrawerSel, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -165,6 +230,23 @@ func TestMethodologyDetailDrawerOverBrowser(t *testing.T) {
 	}
 	if !strings.Contains(drawerHTML, firstTechniqueExternalID) {
 		t.Errorf("detail drawer does not show technique %q:\n%s", firstTechniqueExternalID, drawerHTML)
+	}
+	// Task METHODOLOGIES-SCREEN-2 item 3: code plus title side by side, never the code alone.
+	if !strings.Contains(drawerHTML, firstTechniqueTitle) {
+		t.Errorf("detail drawer does not show technique title %q next to its code %q:\n%s",
+			firstTechniqueTitle, firstTechniqueExternalID, drawerHTML)
+	}
+	// Task METHODOLOGIES-SCREEN-2 item 1: positions are 1-based in the data (the seed file's own
+	// position: 1..N); step.position + 1 used to double-shift them ("2" for the very first step).
+	if want := strconv.Itoa(firstStepPosition); strings.TrimSpace(firstStepPositionText) != want {
+		t.Errorf("first step's own displayed position = %q, want %q (step.position, not step.position + 1)",
+			strings.TrimSpace(firstStepPositionText), want)
+	}
+	// Task METHODOLOGIES-SCREEN-2 item 3: wider than the base drawer, via the existing generic
+	// .peart-drawer--wide modifier (framework-list.js's own detail drawer already uses it), not a
+	// bespoke width class or a change to .peart-drawer's own default.
+	if !strings.Contains(drawerClass, "peart-drawer--wide") {
+		t.Errorf("drawer class = %q, want it to include peart-drawer--wide", drawerClass)
 	}
 	hasFormControl := strings.Contains(drawerHTML, "<form") || strings.Contains(drawerHTML, "<input") ||
 		strings.Contains(drawerHTML, "<textarea")

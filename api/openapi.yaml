@@ -4116,6 +4116,12 @@ components:
         edited:
           type: boolean
           description: Set when an installation has modified a system-origin methodology in place.
+        step_count:
+          type: integer
+          description: Number of steps this methodology has, counted live, never denormalised.
+        technique_count:
+          type: integer
+          description: Number of technique links across every step, counted live, never denormalised.
 
     StepTechnique:
       type: object
