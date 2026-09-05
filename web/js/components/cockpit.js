@@ -3,7 +3,7 @@ import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { coverageStatusLabels, engagementStatusLabels, severityLabels } from "../labels.js";
+import { coverageStatusLabels, engagementStatusLabels, REPORT_LOCALE_LABELS, severityLabels } from "../labels.js";
 import { renderCrumbs } from "../crumbs.js";
 import "./finding-drawer.js";
 import "./list-state.js";
@@ -761,12 +761,14 @@ export class PeartCockpit extends BaseElement {
    * measured, never illustrative -- see _renderSeverityBar for the one number that could have been
    * faked and is not.
    *
-   * The methodology line reads straight off this._methodology, never off the engagement fetch:
+   * The methodology segment reads straight off this._methodology, never off the engagement fetch:
    * _renderHead only ever runs from _renderShell, itself only reached once _load has already set
    * this._methodology (the "ready" precondition), so it is always present here regardless of whether
    * the separate, best-effort this._engagement fetch above it has resolved, is still in flight, or
-   * failed -- the two lines must not share a single point of failure just because they sit next to
-   * each other. */
+   * failed -- the two segments share one line (task COCKPIT-HEAD-COMPACT) but must not share a
+   * single point of failure just because they sit next to each other: each is guarded by its own
+   * source, so a failed engagement fetch blanks only its own segment and the methodology one still
+   * renders, and vice versa. */
   _renderHead() {
     const engagement = this._engagement;
     return html`
@@ -775,16 +777,19 @@ export class PeartCockpit extends BaseElement {
         <div class="peart-cockpit-head-main">
           <div class="peart-cockpit-head-identity">
             <h2>${engagement ? engagement.title : this.t("pageTitle.cockpit")}</h2>
-            ${engagement
-              ? html`<p class="peart-cockpit-head-sub">
-                  ${engagementStatusLabels()[engagement.status] ?? engagement.status}
-                  ·
-                  ${this.t("cockpit.reportLocale")} <code>${engagement.report_locale}</code>
-                </p>`
-              : ""}
-            <p class="peart-cockpit-head-sub peart-cockpit-head-methodology">
-              ${this._methodology.title}${this._methodologyIsCustom(this._methodology)
-                ? html` <span class="peart-role-badge">${this.t("cockpit.methodologyCustomBadge")}</span>`
+            <p class="peart-cockpit-head-sub">
+              ${engagement
+                ? html`${engagementStatusLabels()[engagement.status] ?? engagement.status} ·
+                  ${this.t("cockpit.reportLocale")}
+                  ${REPORT_LOCALE_LABELS[engagement.report_locale] ?? engagement.report_locale}`
+                : ""}
+              ${engagement && this._methodology ? " · " : ""}
+              ${this._methodology
+                ? html`<span class="peart-cockpit-head-methodology"
+                    >${this._methodology.title}${this._methodologyIsCustom(this._methodology)
+                      ? html` <span class="peart-role-badge">${this.t("cockpit.methodologyCustomBadge")}</span>`
+                      : ""}</span
+                  >`
                 : ""}
             </p>
           </div>

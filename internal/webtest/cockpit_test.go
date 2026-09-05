@@ -1264,6 +1264,66 @@ func TestCockpitTechniqueFilterMatchesCatalogueKeywords(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// TestCockpitHeadCombinesStatusLocaleAndMethodologyOnOneLine is task COCKPIT-HEAD-COMPACT's own
+// acceptance line: the engagement status, the report locale, and the adopted methodology's name all
+// render inside a single .peart-cockpit-head-sub element (there used to be two, one of them carrying
+// only the methodology), and the report locale reads as a human name (REPORT_LOCALE_LABELS, e.g.
+// "Português (Brasil)" for the demo engagement's own "pt-BR") rather than the raw code a <code>
+// element used to wrap.
+func TestCockpitHeadCombinesStatusLocaleAndMethodologyOnOneLine(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	bound, err := app.Store.GetMethodology(ctx, f.methodologyID)
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var subLineCount int
+	var lineText string
+	var hasCode bool
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(".peart-cockpit-head-methodology", chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-cockpit-head-sub").length`, &subLineCount),
+		chromedp.Text(".peart-cockpit-head-sub", &lineText, chromedp.ByQuery),
+		chromedp.Evaluate(`document.querySelector(".peart-cockpit-head-sub code") !== null`, &hasCode),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	if subLineCount != 1 {
+		t.Errorf("len(.peart-cockpit-head-sub) = %d, want 1 (status, locale, and methodology on one line)", subLineCount)
+	}
+	if hasCode {
+		t.Error(".peart-cockpit-head-sub still renders a <code> element, want the report locale's human name only")
+	}
+	// The demo engagement's own report_locale is "pt-BR" (internal/webtest/seed.go); its human name
+	// is REPORT_LOCALE_LABELS' own value, not the raw code.
+	if !strings.Contains(lineText, "Português (Brasil)") {
+		t.Errorf("head line = %q, want it to contain the report locale's human name %q", lineText, "Português (Brasil)")
+	}
+	if strings.Contains(lineText, "pt-BR") {
+		t.Errorf("head line = %q, want no raw locale code", lineText)
+	}
+	if !strings.Contains(lineText, bound.Title) {
+		t.Errorf("head line = %q, want it to also contain the methodology title %q", lineText, bound.Title)
+	}
+	watcher.Assert(t)
+}
+
 // TestCockpitHeadShowsBoundMethodologyNameWithoutCustomBadge is task COCKPIT-METHODOLOGY-NAME's own
 // central acceptance line: once an engagement has adopted a methodology, the cockpit's own head
 // names it -- .peart-cockpit-head-methodology carries its title -- and, since the bundled baseline
