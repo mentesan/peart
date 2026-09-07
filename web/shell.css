@@ -593,6 +593,33 @@ body > peart-skip-link {
 
 .app-content {
   padding: var(--space-6);
+  animation: peart-page-in 0.22s ease both;
+}
+
+/* Task VT-NAV: a plain per-page entrance animation, not a cross-document View Transition -- this is
+ * a genuine MPA (docs/adr/0014-frontend-lit-sem-build.md), a fresh document and a fresh CSS parse
+ * per navigation, so there is no "old page" left in this document to animate out, only the new one
+ * animating in. .app-sidebar and .app-topbar carry no animation of their own, so they simply hold
+ * still while .app-content slides in beside them -- static by construction, not by naming an element
+ * to freeze. Plain CSS, no JS, no browser navigation API, so this behaves identically in every
+ * browser and has no interaction with chromedp's own automation at all.
+ */
+@keyframes peart-page-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-content {
+    animation: none;
+  }
 }
 
 /* Reported directly, in dark theme use: a content link had no color rule of its own and fell back to
