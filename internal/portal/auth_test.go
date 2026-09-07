@@ -180,6 +180,46 @@ func (f *fakeSessionStore) RecordAuditEvent(_ context.Context, in store.AuditEve
 	return store.AuditEvent{}, nil
 }
 
+// SetPortalTOTP and ClearPortalTOTP are the fake's own counterpart to store.Store's real UPDATE
+// statements: byID and byEmail both need the write, the same double-map upkeep
+// CompletePortalEnrollment above already does, or a credential looked up by email after either call
+// would still read the pre-activation/pre-deactivation value.
+func (f *fakeSessionStore) SetPortalTOTP(_ context.Context, userID string, secret []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cred, ok := f.byID[userID]
+	if !ok {
+		return store.ErrNotFound
+	}
+	cred.TOTPEnabled = true
+	cred.TOTPSecretEnc = secret
+	f.byID[userID] = cred
+	for email, c := range f.byEmail {
+		if c.UserID == userID {
+			f.byEmail[email] = cred
+		}
+	}
+	return nil
+}
+
+func (f *fakeSessionStore) ClearPortalTOTP(_ context.Context, userID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cred, ok := f.byID[userID]
+	if !ok {
+		return store.ErrNotFound
+	}
+	cred.TOTPEnabled = false
+	cred.TOTPSecretEnc = nil
+	f.byID[userID] = cred
+	for email, c := range f.byEmail {
+		if c.UserID == userID {
+			f.byEmail[email] = cred
+		}
+	}
+	return nil
+}
+
 var _ PortalSessionStore = (*fakeSessionStore)(nil)
 
 // fastTestPasswordParams is internal/auth/password_test.go's own fastTestParams, duplicated here
@@ -649,6 +689,206 @@ func TestConfirmEnrollmentRejectsInvalidPendingToken(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Self-service TOTP (task TOTP-PORTAL)
+// ---------------------------------------------------------------------------------------------
+
+func TestBeginThenConfirmTOTPActivationEnablesAccount(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("dan@example.com", store.PortalCredential{
+		UserID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", ClientID: "client-1", DisplayName: "Dan", IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	pendingToken, provisioningURI, err := svc.BeginTOTPActivation(ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV", now)
+	if err != nil {
+		t.Fatalf("BeginTOTPActivation: %v", err)
+	}
+	if pendingToken == "" || provisioningURI == "" {
+		t.Fatalf("pendingToken=%q provisioningURI=%q, want both non-empty", pendingToken, provisioningURI)
+	}
+	if cred := fake.byID["01ARZ3NDEKTSV4RRFFQ69G5FAV"]; cred.TOTPEnabled {
+		t.Fatal("TOTP is already enabled before the code was ever confirmed")
+	}
+
+	_, secret, err := unpackTOTPSubject(mustVerifySignerSubject(t, svc, pendingToken, now))
+	if err != nil {
+		t.Fatalf("unpackTOTPSubject: %v", err)
+	}
+	code := auth.GenerateTOTP(secret, now)
+
+	if err := svc.ConfirmTOTPActivation(
+		ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV", pendingToken, code, "203.0.113.1", "test-agent", now,
+	); err != nil {
+		t.Fatalf("ConfirmTOTPActivation: %v", err)
+	}
+	cred := fake.byID["01ARZ3NDEKTSV4RRFFQ69G5FAV"]
+	if !cred.TOTPEnabled {
+		t.Error("TOTP is not enabled after a correct confirmation")
+	}
+	if string(cred.TOTPSecretEnc) != string(secret) {
+		t.Error("stored secret does not match the one BeginTOTPActivation generated")
+	}
+}
+
+// mustVerifySignerSubject reaches into svc's own signer to recover pendingToken's subject, the same
+// way ConfirmTOTPActivation itself does internally -- a test-only shortcut to get at the generated
+// secret without exporting it from BeginTOTPActivation's own public return values, which
+// deliberately never hand the raw secret back to a caller ahead of confirmation.
+func mustVerifySignerSubject(t *testing.T, svc *AuthService, pendingToken string, now time.Time) string {
+	t.Helper()
+	subject, err := svc.signer.Verify(pendingToken, now)
+	if err != nil {
+		t.Fatalf("signer.Verify: %v", err)
+	}
+	return subject
+}
+
+func TestConfirmTOTPActivationWrongCodeDoesNotEnable(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("dan@example.com", store.PortalCredential{
+		UserID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", ClientID: "client-1", IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	pendingToken, _, err := svc.BeginTOTPActivation(ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV", now)
+	if err != nil {
+		t.Fatalf("BeginTOTPActivation: %v", err)
+	}
+
+	err = svc.ConfirmTOTPActivation(
+		ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV", pendingToken, "000000", "203.0.113.1", "test-agent", now,
+	)
+	if !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("err = %v, want ErrInvalidChallenge", err)
+	}
+	if cred := fake.byID["01ARZ3NDEKTSV4RRFFQ69G5FAV"]; cred.TOTPEnabled {
+		t.Error("TOTP was enabled despite a wrong code")
+	}
+}
+
+// TestConfirmTOTPActivationRejectsPendingTokenIssuedToAnotherAccount proves the subject-match check
+// ConfirmTOTPActivation's own doc comment describes: a pendingToken generated for one account must
+// not activate TOTP on a different one, even with a correct code for the secret it carries -- the
+// same as presenting someone else's login challenge_id would refuse.
+func TestConfirmTOTPActivationRejectsPendingTokenIssuedToAnotherAccount(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("dan@example.com", store.PortalCredential{UserID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", IsActive: true})
+	fake.addCredential("eve@example.com", store.PortalCredential{UserID: "01BRZ3NDEKTSV4RRFFQ69G5FAV", IsActive: true})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	pendingToken, _, err := svc.BeginTOTPActivation(ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV", now)
+	if err != nil {
+		t.Fatalf("BeginTOTPActivation: %v", err)
+	}
+	_, secret, err := unpackTOTPSubject(mustVerifySignerSubject(t, svc, pendingToken, now))
+	if err != nil {
+		t.Fatalf("unpackTOTPSubject: %v", err)
+	}
+	code := auth.GenerateTOTP(secret, now)
+
+	// user-2 tries to redeem user-1's own pendingToken.
+	err = svc.ConfirmTOTPActivation(
+		ctx, "01BRZ3NDEKTSV4RRFFQ69G5FAV", pendingToken, code, "203.0.113.1", "test-agent", now,
+	)
+	if !errors.Is(err, ErrInvalidChallenge) {
+		t.Fatalf("err = %v, want ErrInvalidChallenge", err)
+	}
+	if cred := fake.byID["01BRZ3NDEKTSV4RRFFQ69G5FAV"]; cred.TOTPEnabled {
+		t.Error("TOTP was enabled on the account that never asked to activate it")
+	}
+}
+
+func TestDisableTOTPClearsEnabledAccount(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	secret, _ := auth.GenerateTOTPSecret()
+	fake.addCredential("dan@example.com", store.PortalCredential{
+		UserID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", TOTPEnabled: true, TOTPSecretEnc: secret, IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+
+	if err := svc.DisableTOTP(ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV", "203.0.113.1", "test-agent"); err != nil {
+		t.Fatalf("DisableTOTP: %v", err)
+	}
+	cred := fake.byID["01ARZ3NDEKTSV4RRFFQ69G5FAV"]
+	if cred.TOTPEnabled {
+		t.Error("TOTP is still enabled after DisableTOTP")
+	}
+	if cred.TOTPSecretEnc != nil {
+		t.Error("secret was not cleared after DisableTOTP")
+	}
+}
+
+// TestDisableTOTPOnAlreadyDisabledAccountSucceeds proves the idempotency
+// disableTOTPHandler's own doc comment claims: turning TOTP off when it is already off is not an
+// error, the same as logging out twice.
+func TestDisableTOTPOnAlreadyDisabledAccountSucceeds(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("dan@example.com", store.PortalCredential{UserID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", IsActive: true})
+	svc := newTestAuthService(t, fake)
+
+	if err := svc.DisableTOTP(ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV", "203.0.113.1", "test-agent"); err != nil {
+		t.Fatalf("DisableTOTP on an already-disabled account: %v", err)
+	}
+}
+
+// TestLoginWithSelfActivatedTOTPRequiresSecondStep is the ticket's own explicit request: once
+// ConfirmTOTPActivation has enabled TOTP, the ordinary Login -> TOTPRequired -> CompleteTOTP flow --
+// already proven generically by TestLoginRequiresTOTPWhenEnabled and
+// TestCompleteTOTPSucceedsWithCorrectCode against a credential seeded straight into the fake -- also
+// works end to end starting from a client account that began with TOTP off and turned it on itself
+// through this exact package's own methods, not a fixture shortcut.
+func TestLoginWithSelfActivatedTOTPRequiresSecondStep(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeSessionStore()
+	fake.addCredential("dan@example.com", store.PortalCredential{
+		UserID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", ClientID: "client-1",
+		PasswordHash: mustHashPassword(t, "s3cret!"), IsActive: true,
+	})
+	svc := newTestAuthService(t, fake)
+	now := time.Now()
+
+	pendingToken, _, err := svc.BeginTOTPActivation(ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV", now)
+	if err != nil {
+		t.Fatalf("BeginTOTPActivation: %v", err)
+	}
+	_, secret, err := unpackTOTPSubject(mustVerifySignerSubject(t, svc, pendingToken, now))
+	if err != nil {
+		t.Fatalf("unpackTOTPSubject: %v", err)
+	}
+	if err := svc.ConfirmTOTPActivation(
+		ctx, "01ARZ3NDEKTSV4RRFFQ69G5FAV", pendingToken, auth.GenerateTOTP(secret, now), "203.0.113.1", "test-agent", now,
+	); err != nil {
+		t.Fatalf("ConfirmTOTPActivation: %v", err)
+	}
+
+	loginResult, err := svc.Login(ctx, "dan@example.com", "s3cret!", "203.0.113.1", "test-agent", now)
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if !loginResult.TOTPRequired || loginResult.Cookie != nil {
+		t.Fatalf("loginResult = %+v, want TOTPRequired with no cookie yet", loginResult)
+	}
+
+	completeResult, err := svc.CompleteTOTP(
+		ctx, loginResult.ChallengeID, auth.GenerateTOTP(secret, now), "203.0.113.1", "test-agent", now,
+	)
+	if err != nil {
+		t.Fatalf("CompleteTOTP: %v", err)
+	}
+	if completeResult.Cookie == nil {
+		t.Fatal("CompleteTOTP did not return a session cookie")
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
 // Integration: the real store, real SQLite, real migrations -- not the fake above
 // ---------------------------------------------------------------------------------------------
 
@@ -741,4 +981,123 @@ func TestAuthServiceLoginRoundTripAgainstRealStore(t *testing.T) {
 
 func formatTimeForTest(t time.Time) string {
 	return t.Format(time.RFC3339)
+}
+
+// TestSelfServiceTOTPActivationRoundTripAgainstRealStore is the ticket's own explicit request,
+// against the real schema this time, not fakeSessionStore: a real client-kind account, activating
+// its own optional TOTP (migrations/0001_init.sql's own CHECK already allows kind = 'client' with
+// totp_enabled either 0 or 1, so this needs no migration), then a real Login -> TOTPRequired ->
+// CompleteTOTP round trip proving the login flow actually reads what SetPortalTOTP wrote, not a
+// fixture standing in for it. userID here is shaped like a real ULID (26 characters), unlike
+// TestAuthServiceLoginRoundTripAgainstRealStore's own "portal-user-integration" above: this test
+// exercises packTOTPSubject/unpackTOTPSubject, which assume that exact length the way production
+// account ids always have it.
+func TestSelfServiceTOTPActivationRoundTripAgainstRealStore(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "peart.db")
+	rw, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	if err := store.Migrate(ctx, rw); err != nil {
+		t.Fatalf("store.Migrate: %v", err)
+	}
+
+	st := store.New(rw)
+	client, err := st.CreateClient(ctx, store.ClientInput{LegalName: "Acme S.A.", DisplayName: "Acme", IsActive: true})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+
+	now := formatTimeForTest(time.Now().UTC())
+	passwordHash := mustHashPassword(t, "correct horse battery staple")
+	userID := "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	_, err = rw.ExecContext(ctx, `
+		INSERT INTO user_account (
+			id, kind, client_id, email, display_name, password_hash, totp_enabled, is_active, created_at, updated_at
+		) VALUES (?, 'client', ?, ?, ?, ?, 0, 1, ?, ?)`,
+		userID, client.ID, "portal-totp@example.com", "Portal User", passwordHash, now, now,
+	)
+	if err != nil {
+		t.Fatalf("insert portal account: %v", err)
+	}
+	if err := rw.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	sessionStore, err := OpenSessionStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenSessionStore: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := sessionStore.Close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+
+	checker, err := auth.NewCredentialChecker(fastTestPasswordParams)
+	if err != nil {
+		t.Fatalf("NewCredentialChecker: %v", err)
+	}
+	signer, err := NewChallengeSigner()
+	if err != nil {
+		t.Fatalf("NewChallengeSigner: %v", err)
+	}
+	svc := NewAuthService(
+		sessionStore, checker, auth.NewInMemoryAttemptTracker(), signer, auth.DefaultTimeouts, fastTestPasswordParams, false,
+	)
+	activationTime := time.Now()
+
+	// Before activation: an ordinary, password-only login succeeds immediately, no second step.
+	preActivationResult, err := svc.Login(
+		ctx, "portal-totp@example.com", "correct horse battery staple", "203.0.113.1", "integration-test", activationTime,
+	)
+	if err != nil {
+		t.Fatalf("Login before activation: %v", err)
+	}
+	if preActivationResult.TOTPRequired || preActivationResult.Cookie == nil {
+		t.Fatalf("pre-activation login result = %+v, want an immediate session, no TOTP step", preActivationResult)
+	}
+
+	pendingToken, provisioningURI, err := svc.BeginTOTPActivation(ctx, userID, activationTime)
+	if err != nil {
+		t.Fatalf("BeginTOTPActivation: %v", err)
+	}
+	if pendingToken == "" || provisioningURI == "" {
+		t.Fatalf("pendingToken=%q provisioningURI=%q, want both non-empty", pendingToken, provisioningURI)
+	}
+	_, secret, err := unpackTOTPSubject(mustVerifySignerSubject(t, svc, pendingToken, activationTime))
+	if err != nil {
+		t.Fatalf("unpackTOTPSubject: %v", err)
+	}
+	activationCode := auth.GenerateTOTP(secret, activationTime)
+	if err := svc.ConfirmTOTPActivation(
+		ctx, userID, pendingToken, activationCode, "203.0.113.1", "integration-test", activationTime,
+	); err != nil {
+		t.Fatalf("ConfirmTOTPActivation: %v", err)
+	}
+
+	// After activation: the same credentials now stop at TOTPRequired, reading totp_enabled and
+	// totp_secret_enc back from the real row ConfirmTOTPActivation just wrote, through
+	// store.GetPortalCredential's own real SELECT -- not the fake's in-memory map.
+	loginTime := time.Now()
+	loginResult, err := svc.Login(
+		ctx, "portal-totp@example.com", "correct horse battery staple", "203.0.113.1", "integration-test", loginTime,
+	)
+	if err != nil {
+		t.Fatalf("Login after activation: %v", err)
+	}
+	if !loginResult.TOTPRequired || loginResult.Cookie != nil {
+		t.Fatalf("post-activation login result = %+v, want TOTPRequired with no cookie yet", loginResult)
+	}
+
+	completeResult, err := svc.CompleteTOTP(
+		ctx, loginResult.ChallengeID, auth.GenerateTOTP(secret, loginTime), "203.0.113.1", "integration-test", loginTime,
+	)
+	if err != nil {
+		t.Fatalf("CompleteTOTP: %v", err)
+	}
+	if completeResult.Cookie == nil {
+		t.Fatal("CompleteTOTP did not return a session cookie")
+	}
 }

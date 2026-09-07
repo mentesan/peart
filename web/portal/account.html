@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PEART — Conta</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="/assets/favicon-16.png" sizes="16x16" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/components.css">
+<script type="importmap">
+{"imports":{"lit":"/vendor/lit/index.js","lit-element/lit-element.js":"/vendor/lit-element/lit-element.js","lit-html":"/vendor/lit-html/lit-html.js","lit-html/is-server.js":"/vendor/lit-html/is-server.js","@lit/reactive-element":"/vendor/@lit/reactive-element/reactive-element.js","@lit/reactive-element/css-tag.js":"/vendor/@lit/reactive-element/css-tag.js"}}
+</script>
+</head>
+<body>
+<peart-skip-link></peart-skip-link>
+<header class="app-header">
+<h1><img src="/assets/peart-wordmark-white.png" alt="PEART"></h1>
+<peart-header-identity></peart-header-identity>
+</header>
+<main id="main-content" tabindex="-1" class="app-content">
+<nav class="app-nav"><a href="/">Engajamentos</a></nav>
+<peart-account-security></peart-account-security>
+</main>
+<script type="module" src="/js/components/skip-link.js"></script>
+<script type="module" src="/js/components/header-identity.js"></script>
+<script type="module" src="/js/components/account-security.js"></script>
+</body>
+</html>

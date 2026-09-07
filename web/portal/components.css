@@ -154,6 +154,23 @@
   margin-bottom: var(--space-4);
 }
 
+/* Task TOTP-PORTAL: the QR code and manual-entry text a self-service TOTP activation shows,
+   mirroring the internal surface's own .peart-setup-qr/.peart-setup-secret (web/components.css)
+   exactly -- same two rules, same reasoning, kept as a separate copy per ADR 0014. */
+.peart-setup-qr {
+  display: flex;
+  justify-content: center;
+}
+
+.peart-setup-secret {
+  word-break: break-all;
+  font-family: monospace;
+  font-size: var(--font-size-sm);
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border-radius: var(--radius);
+}
+
 /* Severity badge (shared visual language with the internal surface's own, not the same file). */
 
 .peart-severity-badge {

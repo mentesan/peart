@@ -1087,3 +1087,42 @@ func (s *Store) GetPortalCredentialByID(ctx context.Context, userID string) (Por
 	}
 	return c, nil
 }
+
+// SetPortalTOTP implements internal/portal.PortalSessionStore: activates a client account's own
+// self-service TOTP (ADR 0009's "para contas de portal o segundo fator é opcional e habilitável
+// pelo próprio usuário"), writing secret and totp_enabled = 1 together. secret is stored exactly as
+// given, in claro -- the same documented asymmetry GetPortalCredential's own doc comment and ADR
+// 0009 describe for an internal account's totp_secret_enc, which is always ciphertext. This method
+// never verifies a code itself; internal/portal.AuthService.ConfirmTOTPActivation already did,
+// against this same secret, before ever calling this.
+func (s *Store) SetPortalTOTP(ctx context.Context, userID string, secret []byte) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE user_account SET totp_secret_enc = ?, totp_enabled = 1, updated_at = ?
+		WHERE id = ? AND kind = 'client'`,
+		secret, formatTime(time.Now().UTC()), userID,
+	)
+	if err != nil {
+		return fmt.Errorf("store: set portal totp for account %s: %w", userID, err)
+	}
+	return requireRowsAffected(res)
+}
+
+// ClearPortalTOTP implements internal/portal.PortalSessionStore: the client's own self-service
+// "desativar", while already authenticated -- totp_secret_enc and totp_enabled cleared together,
+// is_active left untouched. This is deliberately not DowngradePortalSecondFactor: that one is the
+// administrator's own lockout recovery for a client who lost their device (task TOTP-PORTAL-2), and
+// additionally revokes every session -- an unreachable client cannot be the one asking to have their
+// own current session preserved. A client turning TOTP off for themselves, from a session already
+// valid, has revoked nothing to force: no other credential changed, so nothing elsewhere needs to
+// re-authenticate because of this.
+func (s *Store) ClearPortalTOTP(ctx context.Context, userID string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE user_account SET totp_secret_enc = NULL, totp_enabled = 0, updated_at = ?
+		WHERE id = ? AND kind = 'client'`,
+		formatTime(time.Now().UTC()), userID,
+	)
+	if err != nil {
+		return fmt.Errorf("store: clear portal totp for account %s: %w", userID, err)
+	}
+	return requireRowsAffected(res)
+}

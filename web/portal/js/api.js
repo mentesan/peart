@@ -7,8 +7,10 @@
  * (ADR 0007) and this module shares no code with the internal surface's own client, per task 8.14's
  * acceptance line.
  *
- * This surface is read only: every route below except login, TOTP completion and logout is a GET,
- * and there is no write function here to add -- api/openapi-portal.yaml declares none.
+ * This surface is read only for engagement/finding/report data: every route past the account
+ * section below is a GET. Login, TOTP completion, logout, enrollment and task TOTP-PORTAL's own
+ * self-service TOTP activation/deactivation are the exceptions -- the account's own state, never
+ * content this surface reports on.
  */
 
 const BASE_PATH = "/portal/api/v1";
@@ -267,6 +269,7 @@ export async function collectAllPages(pager) {
  * @property {string} client_name
  * @property {string} locale
  * @property {string} expires_at
+ * @property {boolean} totp_enabled
  */
 
 /**
@@ -406,6 +409,34 @@ export function beginEnrollment(input) {
  */
 export function confirmEnrollment(input) {
   return request("POST", "/auth/enroll/confirm", { body: input });
+}
+
+// ---------------------------------------------------------------------------------------------
+// account (task TOTP-PORTAL: self-service TOTP, opt in, never required)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Generates a fresh secret for the caller's own account and returns it packed into pending_token
+ * plus a provisioning_uri for a QR code. Nothing is written to the account yet.
+ * @returns {Promise<{pending_token: string, provisioning_uri: string}>}
+ */
+export function beginTOTPActivation() {
+  return request("POST", "/auth/totp/activation");
+}
+
+/**
+ * The second step beginTOTPActivation's own pending_token exists for: only once code checks out
+ * does the account actually gain TOTP.
+ * @param {{pending_token: string, code: string}} input
+ * @returns {Promise<void>}
+ */
+export function confirmTOTPActivation(input) {
+  return request("POST", "/auth/totp/activation/confirm", { body: input });
+}
+
+/** The caller's own self-service "desativar", while already signed in. @returns {Promise<void>} */
+export function disableTOTP() {
+  return request("DELETE", "/auth/totp/activation");
 }
 
 // ---------------------------------------------------------------------------------------------

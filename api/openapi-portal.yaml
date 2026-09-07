@@ -37,6 +37,7 @@ security:
 
 tags:
   - name: auth
+  - name: account
   - name: engagements
   - name: findings
   - name: reports
@@ -182,6 +183,61 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PortalSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/totp/activation:
+    post:
+      tags: [account]
+      summary: Begin self-service TOTP activation
+      description: |
+        ADR 0009: TOTP is optional for a portal account, activated by the client themselves, never
+        by an administrator. Generates a fresh secret and returns it packed into pending_token, a
+        signed, self-contained value the server does not persist anywhere -- nothing is written to
+        the account until POST /auth/totp/activation/confirm verifies a code against it. Under
+        /auth/, not a separate /account prefix: this surface only ever allows a write there.
+      responses:
+        "200":
+          description: A provisioning URI for a QR code, and a pending_token to confirm with
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pending_token: { type: string }
+                  provisioning_uri: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [account]
+      summary: Deactivate self-service TOTP
+      description: |
+        The client's own "desativar", while already signed in: clears the secret and turns TOTP
+        back off. Idempotent -- succeeds the same way whether or not TOTP was on. Unlike the
+        administrator-driven reset for a lost device (internal surface's own DELETE
+        /users/{userId}/totp), this never revokes the caller's own current session: no other
+        credential changed, so nothing else needs to re-authenticate because of it.
+      responses:
+        "204": { description: TOTP deactivated }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/totp/activation/confirm:
+    post:
+      tags: [account]
+      summary: Confirm self-service TOTP activation
+      description: |
+        The second step POST /auth/totp/activation's own pending_token exists for. Only once code
+        checks out against the secret pending_token carries does the account actually gain TOTP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pending_token, code]
+              properties:
+                pending_token: { type: string }
+                code: { type: string }
+      responses:
+        "204": { description: TOTP activated }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
   /engagements:
@@ -412,6 +468,7 @@ components:
         client_name: { type: string }
         locale: { type: string }
         expires_at: { type: string, format: date-time }
+        totp_enabled: { type: boolean }
 
     PortalEngagement:
       type: object

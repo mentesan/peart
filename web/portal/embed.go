@@ -8,5 +8,6 @@ import "embed"
 // embedded here -- see internal/portal.RegisterWebUIRoutes' own doc comment for why it is served
 // from a byte slice the caller injects instead.
 //
-//go:embed login.html enroll.html index.html engagement.html finding.html shell.css components.css js vendor assets
+//go:embed login.html enroll.html index.html engagement.html finding.html account.html
+//go:embed shell.css components.css js vendor assets
 var FS embed.FS

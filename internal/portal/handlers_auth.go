@@ -33,6 +33,17 @@ func RegisterAuthRoutes(r *Router, authSvc *AuthService, readSvc *ReadService) {
 	enrollLimiter := NewRateLimiter(10, time.Minute)
 	r.Handle("POST /auth/enroll", Public(), enrollLimiter.Middleware(beginEnrollmentHandler(authSvc)))
 	r.Handle("POST /auth/enroll/confirm", Public(), enrollLimiter.Middleware(confirmEnrollmentHandler(authSvc, readSvc)))
+
+	// Task TOTP-PORTAL: self-service TOTP, opt in per ADR 0009, never required. Under /auth/ (not a
+	// separate /account prefix) because make portal-guard's own rule is "writes only under /auth" --
+	// these three are real writes (activating or deactivating TOTP), and this surface has no other
+	// place a write is allowed to live. Authenticated()/RequireSession, the same as GET
+	// /auth/session just above: every one of these acts on the caller's own account, from the
+	// session, never a path parameter naming someone else's.
+	wrap := RequireSession(authSvc)
+	r.Handle("POST /auth/totp/activation", Authenticated(), wrap(beginTOTPActivationHandler(authSvc)))
+	r.Handle("POST /auth/totp/activation/confirm", Authenticated(), wrap(confirmTOTPActivationHandler(authSvc)))
+	r.Handle("DELETE /auth/totp/activation", Authenticated(), wrap(disableTOTPHandler(authSvc)))
 }
 
 type loginRequest struct {
@@ -124,6 +135,10 @@ type portalSessionResponse struct {
 	ClientName  string    `json:"client_name"`
 	Locale      string    `json:"locale"`
 	ExpiresAt   time.Time `json:"expires_at"`
+	// TOTPEnabled is task TOTP-PORTAL's own addition: the account security page needs this on the
+	// same round trip GET /auth/session already makes, rather than a second call just to learn
+	// whether to offer "activate" or "deactivate".
+	TOTPEnabled bool `json:"totp_enabled"`
 }
 
 // writeSession looks up actor's client name and writes the PortalSession response body, shared by
@@ -136,7 +151,7 @@ func writeSession(w http.ResponseWriter, r *http.Request, readSvc *ReadService, 
 	}
 	writeJSON(w, http.StatusOK, portalSessionResponse{
 		UserID: actor.UserID, DisplayName: actor.DisplayName, ClientName: clientName,
-		Locale: actor.Locale, ExpiresAt: actor.ExpiresAt,
+		Locale: actor.Locale, ExpiresAt: actor.ExpiresAt, TOTPEnabled: actor.TOTPEnabled,
 	})
 }
 
@@ -226,5 +241,95 @@ func confirmEnrollmentHandler(authSvc *AuthService, readSvc *ReadService) http.H
 
 		http.SetCookie(w, result.Cookie)
 		writeSession(w, r, readSvc, result.Actor)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Self-service TOTP (task TOTP-PORTAL)
+// ---------------------------------------------------------------------------------------------
+
+type beginTOTPActivationResponse struct {
+	PendingToken    string `json:"pending_token"`
+	ProvisioningURI string `json:"provisioning_uri"`
+}
+
+// beginTOTPActivationHandler is POST /auth/totp/activation: generates a fresh secret for the
+// caller's own account and returns it packed into pending_token plus a provisioning_uri for a QR
+// code -- nothing is written to the account until confirmTOTPActivationHandler verifies a code
+// against it.
+func beginTOTPActivationHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := ActorFromContext(r.Context())
+		if !ok {
+			WriteProblem(w, Unauthorized("no valid session"))
+			return
+		}
+
+		pendingToken, provisioningURI, err := authSvc.BeginTOTPActivation(r.Context(), actor.UserID, time.Now())
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, beginTOTPActivationResponse{
+			PendingToken: pendingToken, ProvisioningURI: provisioningURI,
+		})
+	}
+}
+
+type confirmTOTPActivationRequest struct {
+	PendingToken string `json:"pending_token"`
+	Code         string `json:"code"`
+}
+
+// confirmTOTPActivationHandler is POST /auth/totp/activation/confirm: the second step
+// beginTOTPActivationHandler's own pending_token exists for. Every failure -- a missing field, an
+// expired or forged pending_token, one issued to a different session, or a wrong code -- answers
+// with the same 401, the same indistinguishability this file's own enrollment handlers already give
+// their equivalent failures.
+func confirmTOTPActivationHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := ActorFromContext(r.Context())
+		if !ok {
+			WriteProblem(w, Unauthorized("no valid session"))
+			return
+		}
+
+		var body confirmTOTPActivationRequest
+		if err := decodeJSON(r, &body); err != nil || body.PendingToken == "" || body.Code == "" {
+			WriteProblem(w, Unauthorized("invalid or expired challenge"))
+			return
+		}
+
+		err := authSvc.ConfirmTOTPActivation(
+			r.Context(), actor.UserID, body.PendingToken, body.Code, clientIP(r), r.UserAgent(), time.Now(),
+		)
+		if err != nil {
+			if errors.Is(err, ErrInvalidChallenge) {
+				WriteProblem(w, Unauthorized("invalid or expired challenge"))
+				return
+			}
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// disableTOTPHandler is DELETE /auth/totp/activation: the client's own self-service "desativar",
+// while already authenticated -- always 204, the same idempotency logoutHandler's own doc comment
+// describes for a comparable "turn something off, no matter its current state" action.
+func disableTOTPHandler(authSvc *AuthService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, ok := ActorFromContext(r.Context())
+		if !ok {
+			WriteProblem(w, Unauthorized("no valid session"))
+			return
+		}
+
+		if err := authSvc.DisableTOTP(r.Context(), actor.UserID, clientIP(r), r.UserAgent()); err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

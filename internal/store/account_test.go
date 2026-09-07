@@ -908,6 +908,90 @@ func TestGetPortalCredentialByIDExcludesInternalAccounts(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------------------------
+// SetPortalTOTP, ClearPortalTOTP (task TOTP-PORTAL)
+// ---------------------------------------------------------------------------------------------
+
+func TestSetPortalTOTPActivatesAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	insertRawPortalAccountWithCredential(t, s, "cred-totp-1", c.ID, "totp1@example.com", "hash", false, nil, true)
+
+	secret := []byte{0x0a, 0x0b, 0x0c}
+	if err := s.SetPortalTOTP(ctx, "cred-totp-1", secret); err != nil {
+		t.Fatalf("SetPortalTOTP: %v", err)
+	}
+
+	got, err := s.GetPortalCredentialByID(ctx, "cred-totp-1")
+	if err != nil {
+		t.Fatalf("GetPortalCredentialByID: %v", err)
+	}
+	if !got.TOTPEnabled {
+		t.Error("TOTPEnabled = false, want true after SetPortalTOTP")
+	}
+	if !bytes.Equal(got.TOTPSecretEnc, secret) {
+		t.Errorf("TOTPSecretEnc = %v, want %v (stored in claro, unchanged)", got.TOTPSecretEnc, secret)
+	}
+}
+
+func TestSetPortalTOTPNotFoundForUnknownAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	if err := s.SetPortalTOTP(ctx, "no-such-account", []byte("secret")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestSetPortalTOTPExcludesInternalAccounts mirrors GetPortalCredential's own kind boundary: this
+// self-service write must never reach an internal account, even if somehow asked to by id.
+func TestSetPortalTOTPExcludesInternalAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	id := mustCreateInternalUser(t, s, "internal-totp@example.com")
+
+	if err := s.SetPortalTOTP(ctx, id, []byte("secret")); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestClearPortalTOTPDeactivatesAccountKeepingItActive(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	insertRawPortalAccountWithCredential(
+		t, s, "cred-totp-2", c.ID, "totp2@example.com", "hash", true, []byte("secret"), true,
+	)
+
+	if err := s.ClearPortalTOTP(ctx, "cred-totp-2"); err != nil {
+		t.Fatalf("ClearPortalTOTP: %v", err)
+	}
+
+	got, err := s.GetPortalCredentialByID(ctx, "cred-totp-2")
+	if err != nil {
+		t.Fatalf("GetPortalCredentialByID: %v", err)
+	}
+	if got.TOTPEnabled {
+		t.Error("TOTPEnabled = true, want false after ClearPortalTOTP")
+	}
+	if got.TOTPSecretEnc != nil {
+		t.Errorf("TOTPSecretEnc = %v, want nil after ClearPortalTOTP", got.TOTPSecretEnc)
+	}
+	// The point of task TOTP-PORTAL's own self-service "desativar": rebasing to password-only never
+	// touches is_active, unlike ResetSecondFactor's internal-only force-reenrollment.
+	if !got.IsActive {
+		t.Error("IsActive = false, want true: self-service TOTP deactivation must not deactivate the account")
+	}
+}
+
+func TestClearPortalTOTPNotFoundForUnknownAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	if err := s.ClearPortalTOTP(ctx, "no-such-account"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
 // TestGetInternalCredentialRoundTrip covers task 9.9's own new read path: an active, fully
 // enrolled internal account's credential comes back with the fields AuthService.Login needs, byte
 // for byte.

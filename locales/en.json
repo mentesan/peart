@@ -1,6 +1,14 @@
 {
   "a11y.skipToContent": "Skip to content",
 
+  "account.activateTotpButton": "Activate two-factor authentication",
+  "account.deactivateTotpButton": "Turn off two-factor authentication",
+  "account.deactivateTotpConfirm": "Turn off two-factor authentication? You will be able to sign in with just your password afterward.",
+  "account.loading": "Loading...",
+  "account.securityHeading": "Two-factor authentication",
+  "account.totpDisabledHint": "Two-factor authentication is off. Turning it on asks for a code from an authenticator app every time you sign in, on top of your password.",
+  "account.totpEnabledHint": "Two-factor authentication is on. You are asked for a code from your authenticator app every time you sign in.",
+
   "assetKind.api": "API",
   "assetKind.cloud": "Cloud",
   "assetKind.desktopApp": "Desktop app",

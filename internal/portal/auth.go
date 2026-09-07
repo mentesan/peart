@@ -2,6 +2,7 @@ package portal
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -29,6 +30,14 @@ type PortalSessionStore interface {
 	TouchSession(ctx context.Context, id string, lastSeenAt time.Time) error
 	RevokeSession(ctx context.Context, id string, revokedAt time.Time) error
 	RecordAuditEvent(ctx context.Context, in store.AuditEventInput) (store.AuditEvent, error)
+
+	// SetPortalTOTP and ClearPortalTOTP are task TOTP-PORTAL's own self-service pair: a client
+	// account activating or deactivating its own optional second factor while already
+	// authenticated. Declared here, not through auth.PortalAccountStore below, because neither
+	// touches account_enrollment_token or account activation -- that interface's own scope, per its
+	// doc comment -- both act on an account that is already active.
+	SetPortalTOTP(ctx context.Context, userID string, secret []byte) error
+	ClearPortalTOTP(ctx context.Context, userID string) error
 
 	// auth.PortalAccountStore is embedded, not declared method by method, for the same reason
 	// internal/httpapi.InternalSessionStore embeds auth.AccountStore whole (see that type's own doc
@@ -190,6 +199,7 @@ func (a *AuthService) establishSession(
 	actor := Actor{
 		UserID: cred.UserID, ClientID: cred.ClientID,
 		DisplayName: cred.DisplayName, Locale: cred.Locale, ExpiresAt: rec.ExpiresAt,
+		TOTPEnabled: cred.TOTPEnabled,
 	}
 	return LoginResult{
 		Cookie: auth.NewSessionCookie(auth.SurfacePortal, token, rec.ExpiresAt, a.secureTransport),
@@ -214,6 +224,9 @@ type Actor struct {
 	DisplayName string
 	Locale      string
 	ExpiresAt   time.Time
+	// TOTPEnabled is task TOTP-PORTAL's own addition, for GET /auth/session and the account
+	// security page to know whether to offer "activate" or "deactivate" without a second call.
+	TOTPEnabled bool
 }
 
 // ErrNoSession means r carries no valid portal session: no cookie, an unknown token, or a session
@@ -254,6 +267,7 @@ func (a *AuthService) Authenticate(ctx context.Context, r *http.Request, now tim
 	return Actor{
 		UserID: cred.UserID, ClientID: cred.ClientID,
 		DisplayName: cred.DisplayName, Locale: cred.Locale, ExpiresAt: rec.ExpiresAt,
+		TOTPEnabled: cred.TOTPEnabled,
 	}, nil
 }
 
@@ -331,6 +345,118 @@ func (a *AuthService) ConfirmEnrollment(
 		return LoginResult{}, fmt.Errorf("portal: confirm enrollment: %w", err)
 	}
 	return a.establishSession(ctx, cred, ip, userAgent, now)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Self-service TOTP (task TOTP-PORTAL)
+// ---------------------------------------------------------------------------------------------
+
+// portalTOTPIssuer is the otpauth:// issuer name for a client account's own self-service TOTP
+// activation -- distinct from internal/httpapi's own "PEART" issuer so a person's authenticator app
+// never conflates the two entries, on the rare chance they hold both an internal and a portal
+// account.
+const portalTOTPIssuer = "PEART Portal"
+
+// packTOTPSubject and unpackTOTPSubject mirror internal/httpapi.packBootstrapSubject and
+// unpackBootstrapSubject exactly: the same signed hand-off ChallengeSigner already gives
+// challenge_id, reused here to carry a TOTP secret BeginTOTPActivation generates but does not
+// persist -- ConfirmTOTPActivation is the only write, and only once a code has actually checked out
+// against it. A ULID's canonical String form is always exactly 26 characters, so a fixed-length
+// prefix split recovers both fields without a delimiter; secret is arbitrary bytes that could
+// contain one.
+func packTOTPSubject(userID string, secret []byte) string {
+	return base64.RawURLEncoding.EncodeToString(append([]byte(userID), secret...))
+}
+
+func unpackTOTPSubject(subject string) (userID string, secret []byte, err error) {
+	raw, err := base64.RawURLEncoding.DecodeString(subject)
+	if err != nil || len(raw) < 26 {
+		return "", nil, ErrInvalidChallenge
+	}
+	return string(raw[:26]), raw[26:], nil
+}
+
+// BeginTOTPActivation starts a client's own self-service TOTP activation for the already
+// authenticated account userID -- POST /auth/totp/activation. Generates a fresh secret and returns it
+// packed into a signed pendingToken, exactly the shape internal/httpapi's own bootstrap and
+// enrollment flows already establish for "generate now, persist only once confirmed": nothing is
+// written to the account here, only a provisioning URI handed back for a QR code and the raw
+// otpauth:// text ConfirmTOTPActivation needs the same signed token to redeem.
+func (a *AuthService) BeginTOTPActivation(
+	ctx context.Context, userID string, now time.Time,
+) (pendingToken, provisioningURI string, err error) {
+	cred, err := a.store.GetPortalCredentialByID(ctx, userID)
+	if err != nil {
+		return "", "", fmt.Errorf("portal: begin totp activation: %w", err)
+	}
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		return "", "", fmt.Errorf("portal: begin totp activation: %w", err)
+	}
+	uri := auth.ProvisioningURI(secret, portalTOTPIssuer, cred.DisplayName)
+	return a.signer.Issue(packTOTPSubject(userID, secret), now), uri, nil
+}
+
+// ConfirmTOTPActivation verifies pendingToken and code -- POST /auth/totp/activation/confirm -- and, only
+// if both check out, persists the secret and activates TOTP (store.SetPortalTOTP). userID is the
+// caller's own session identity, never taken from pendingToken alone: a pendingToken carries the id
+// BeginTOTPActivation issued it for, and this refuses to redeem one issued for a different account,
+// the same way a stolen challenge_id must not let anyone but the account it was issued for complete
+// it. Every failure -- an expired or forged pendingToken, one issued to someone else, or a wrong
+// code -- returns the same ErrInvalidChallenge, the same indistinguishability CompleteTOTP already
+// gives its own equivalent failures.
+func (a *AuthService) ConfirmTOTPActivation(
+	ctx context.Context, userID, pendingToken, code, ip, userAgent string, now time.Time,
+) error {
+	subject, err := a.signer.Verify(pendingToken, now)
+	if err != nil {
+		return ErrInvalidChallenge
+	}
+	subjectUserID, secret, err := unpackTOTPSubject(subject)
+	if err != nil {
+		return ErrInvalidChallenge
+	}
+	if subjectUserID != userID {
+		return ErrInvalidChallenge
+	}
+	if _, ok := auth.VerifyTOTP(secret, code, now, 0); !ok {
+		a.audit(ctx, store.AuditEventInput{
+			Surface: store.AuditSurfacePortal, ActorUserID: &userID, ActorKind: store.AuditActorClient,
+			Action: "portal.totp_activation_failed", SubjectType: "user_account", SubjectID: userID,
+			Result: store.AuditResultDenied, IP: ip, UserAgent: userAgent,
+		})
+		return ErrInvalidChallenge
+	}
+
+	if err := a.store.SetPortalTOTP(ctx, userID, secret); err != nil {
+		return fmt.Errorf("portal: confirm totp activation: %w", err)
+	}
+	a.audit(ctx, store.AuditEventInput{
+		Surface: store.AuditSurfacePortal, ActorUserID: &userID, ActorKind: store.AuditActorClient,
+		Action: "portal.totp_enabled", SubjectType: "user_account", SubjectID: userID,
+		Result: store.AuditResultSuccess, IP: ip, UserAgent: userAgent,
+	})
+	return nil
+}
+
+// DisableTOTP turns TOTP back off for the already authenticated account userID -- DELETE
+// /auth/totp/activation, the client's own self-service half of ADR 0009's "opcional e habilitável pelo
+// próprio usuário" (the administrator's own lockout-recovery half is
+// store.DowngradePortalSecondFactor, task TOTP-PORTAL-2, reached through a different route
+// entirely). Never fails on an account that already has TOTP off -- store.ClearPortalTOTP is a
+// plain, idempotent UPDATE, not a state-machine transition guarded by the current value. No now
+// parameter: unlike Login or ConfirmTOTPActivation, nothing here computes a deadline, the same
+// reason httpapi.AuthService.ChangeLocale takes none either.
+func (a *AuthService) DisableTOTP(ctx context.Context, userID, ip, userAgent string) error {
+	if err := a.store.ClearPortalTOTP(ctx, userID); err != nil {
+		return fmt.Errorf("portal: disable totp: %w", err)
+	}
+	a.audit(ctx, store.AuditEventInput{
+		Surface: store.AuditSurfacePortal, ActorUserID: &userID, ActorKind: store.AuditActorClient,
+		Action: "portal.totp_disabled", SubjectType: "user_account", SubjectID: userID,
+		Result: store.AuditResultSuccess, IP: ip, UserAgent: userAgent,
+	})
+	return nil
 }
 
 // audit records in, discarding its own error: an audit write that failed after the security

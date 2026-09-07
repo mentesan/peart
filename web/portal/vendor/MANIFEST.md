@@ -21,6 +21,24 @@ describes.
 | `lit-element` | 4.2.2 | `sha512-aFKhNToWxoyhkNDmWZwEva2SlQia+jfG0fjIWV//YeTaWrVnOxD89dPKfigCUspXFmjzOEUQpOkejH5Ly6sG0w==` |
 | `@lit/reactive-element` | 2.1.2 | `sha512-pbCDiVMnne1lYUIaYNN5wrwQXDtHaYtg7YEFPeW+hws6U47WeFvISGUWekPGKWOP1ygrs0ef0o1VJMk1exos5A==` |
 
+## qrcode-generator 2.0.4 (MIT)
+
+Task TOTP-PORTAL, self-service TOTP activation's own QR code -- the client-portal counterpart to
+`web/vendor/MANIFEST.md`'s own qrcode-generator entry, same version, same reasoning: one file, zero
+runtime dependencies, no import map entry needed since `web/portal/js/components/totp-qr.js` imports
+it by its own absolute path, `/vendor/qrcode-generator/qrcode.mjs`, never by bare specifier.
+
+| npm package | version | integrity (npm registry `dist.integrity`) |
+|---|---|---|
+| `qrcode-generator` | 2.0.4 | `sha512-mZSiP6RnbHl4xL2Ap5HfkjLnmxfKcPWpWe/c+5XxCuetEenqmNFf1FH/ftXPCtFG5/TDobjsjz6sSNL0Sr8Z9g==` |
+
+- `dist/qrcode.mjs` -- the package's own `exports.import` entry. Only `qrcode()`'s `addData`,
+  `make`, `getModuleCount` and `isDark` are ever called; `totp-qr.js` draws the QR code itself with
+  Canvas 2D `fillRect` calls, never this package's own `createImgTag`/`createDataURL`/
+  `createTableTag` helpers, none of which this surface's CSP (`img-src 'self'`, `style-src 'self'`,
+  neither carrying `data:` or `unsafe-inline`) would let a data: `<img>` or an inline `style=""`
+  attribute through.
+
 ### Files vendored, and why only these
 
 The portal has no screen with `web/vendor/MANIFEST.md`'s own update-performance concern (the

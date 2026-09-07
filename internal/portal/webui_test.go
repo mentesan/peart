@@ -11,6 +11,13 @@ import (
 	webportal "github.com/mentesan/peart/web/portal"
 )
 
+// portalPages is every HTML page web/portal's own embed.go carries, one per route -- kept in one
+// place so the structural checks below always cover the same set, rather than each accumulating its
+// own copy that silently falls behind as a new page is added (task TOTP-PORTAL's own account.html).
+var portalPages = []string{
+	"login.html", "enroll.html", "index.html", "engagement.html", "finding.html", "account.html",
+}
+
 func newWebUITestMux(t *testing.T, pages fs.FS, tokensCSS []byte, localeCatalogs fs.FS) http.Handler {
 	t.Helper()
 	r := NewRouter()
@@ -116,7 +123,7 @@ func TestWordmarkServedWithCorrectContentType(t *testing.T) {
 // carry as plain text. Mirrors internal/httpapi's own TestEveryShellPageHeaderShowsWordmark.
 func TestEveryPageHeaderShowsWordmark(t *testing.T) {
 	const wantImg = `<img src="/assets/peart-wordmark-white.png" alt="PEART">`
-	for _, name := range []string{"login.html", "enroll.html", "index.html", "engagement.html", "finding.html"} {
+	for _, name := range portalPages {
 		t.Run(name, func(t *testing.T) {
 			raw, err := webportal.FS.ReadFile(name)
 			if err != nil {
@@ -141,7 +148,7 @@ func TestLoginIllustrationNotServedOrReferenced(t *testing.T) {
 		t.Errorf("status = %d, want 404: the portal must never embed the internal-only illustration", rec.Code)
 	}
 
-	for _, name := range []string{"login.html", "enroll.html", "index.html", "engagement.html", "finding.html"} {
+	for _, name := range portalPages {
 		t.Run(name, func(t *testing.T) {
 			raw, err := webportal.FS.ReadFile(name)
 			if err != nil {

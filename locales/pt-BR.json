@@ -1,6 +1,14 @@
 {
   "a11y.skipToContent": "Pular para o conteúdo",
 
+  "account.activateTotpButton": "Ativar autenticação em duas etapas",
+  "account.deactivateTotpButton": "Desativar autenticação em duas etapas",
+  "account.deactivateTotpConfirm": "Desativar a autenticação em duas etapas? Depois você poderá entrar só com a senha.",
+  "account.loading": "Carregando...",
+  "account.securityHeading": "Autenticação em duas etapas",
+  "account.totpDisabledHint": "A autenticação em duas etapas está desligada. Ativá-la pede um código de um aplicativo autenticador toda vez que você entra, além da senha.",
+  "account.totpEnabledHint": "A autenticação em duas etapas está ligada. Você recebe um código do seu aplicativo autenticador toda vez que entra.",
+
   "assetKind.api": "API",
   "assetKind.cloud": "Nuvem",
   "assetKind.desktopApp": "Aplicativo desktop",

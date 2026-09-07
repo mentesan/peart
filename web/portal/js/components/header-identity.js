@@ -9,8 +9,9 @@ import * as api from "/js/api.js";
  * /login.html immediately, before this component renders anything meaningful -- the same
  * client-side gate every protected page in this tree relies on, since the static shell itself
  * carries no server-side check (CLAUDE.md invariant 16: the shell never carries data, so it cannot
- * carry an authorization decision either). A successful session shows the client's display name
- * and a logout control.
+ * carry an authorization decision either). A successful session shows the client's display name, a
+ * link to account.html (task TOTP-PORTAL's own self-service two-factor screen) and a logout
+ * control.
  *
  * It dispatches a bubbling, composed "peart-session-ready" CustomEvent with the resolved
  * PortalSession as detail once the guard passes, so a sibling component on the same page (the
@@ -63,6 +64,7 @@ export class PeartHeaderIdentity extends BaseElement {
     return html`
       <div class="app-header-identity">
         <span>${this._session.display_name} · ${this._session.client_name}</span>
+        <a href="/account.html">${this.t("account.securityHeading")}</a>
         <button type="button" @click=${this._logout}>${this.t("common.signOut")}</button>
       </div>
     `;
