@@ -507,6 +507,20 @@ func (s *Store) GetAccount(ctx context.Context, userID string) (auth.Account, er
 	return a, nil
 }
 
+// AccountKind reports whether userID names an "internal" or "client" account, or ErrNotFound if no
+// account with that id exists at all. resetTOTPHandler (task TOTP-PORTAL-2) needs this: DELETE
+// /users/{userId}/totp behaves differently per kind, and neither GetAccount (internal-only) nor
+// DowngradePortalSecondFactor (client-only) can tell "wrong kind" apart from "no such account" on
+// its own.
+func (s *Store) AccountKind(ctx context.Context, userID string) (string, error) {
+	var kind string
+	err := s.db.QueryRowContext(ctx, `SELECT kind FROM user_account WHERE id = ?`, userID).Scan(&kind)
+	if err != nil {
+		return "", fmt.Errorf("store: account kind for %s: %w", userID, wrapNotFound(err))
+	}
+	return kind, nil
+}
+
 // SetAccountLocale sets userID's own interface language. Self-service only (the caller is always
 // the session's own actor, never a path parameter naming someone else) -- there is no admin route
 // that sets another account's locale, the same "an administrator manages accounts, not their
@@ -780,6 +794,55 @@ func (s *Store) ResetSecondFactor(ctx context.Context, userID, newTokenHash stri
 	})
 	if err != nil {
 		return fmt.Errorf("store: reset second factor for account %s: %w", userID, err)
+	}
+	return nil
+}
+
+// DowngradePortalSecondFactor is task TOTP-PORTAL-2's own administrator-driven lockout recovery for
+// a client account whose TOTP is opt-in (ADR 0009), not ResetSecondFactor's own internal-only
+// force-reenrollment: TOTP is optional for a client, so losing the device does not need a recovery
+// code -- rebasing to password-only, the account's own state before it was ever activated, is
+// enough. Clears the secret and the flag, revokes every session (the same reason ResetSecondFactor
+// does: whoever still holds the old device must not keep a live session either), and, unlike
+// ResetSecondFactor, leaves is_active and account_enrollment_token alone entirely -- the account
+// keeps working immediately with its own existing password, no new enrolment link for the client to
+// redeem. Then records an audit event.
+func (s *Store) DowngradePortalSecondFactor(ctx context.Context, userID string) error {
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		now := time.Now().UTC()
+
+		res, err := tx.ExecContext(ctx, `
+			UPDATE user_account
+			SET totp_enabled = 0, totp_secret_enc = NULL, updated_at = ?
+			WHERE id = ? AND kind = 'client'`,
+			formatTime(now), userID,
+		)
+		if err != nil {
+			return fmt.Errorf("downgrade user_account totp: %w", err)
+		}
+		if err := requireRowsAffected(res); err != nil {
+			return err
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE session SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+			formatTime(now), userID,
+		); err != nil {
+			return fmt.Errorf("revoke sessions: %w", err)
+		}
+
+		_, err = recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface:     AuditSurfaceCLI,
+			ActorKind:   AuditActorSystem,
+			ActorLabel:  "cli",
+			Action:      "account.second_factor_downgraded",
+			SubjectType: "user_account",
+			SubjectID:   userID,
+		})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: downgrade portal second factor for account %s: %w", userID, err)
 	}
 	return nil
 }

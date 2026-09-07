@@ -805,6 +805,31 @@ func TestGetAccountExcludesPortalAccounts(t *testing.T) {
 	}
 }
 
+// TestAccountKindReportsBothKinds is AccountKind's own reason to exist (task TOTP-PORTAL-2):
+// unlike GetAccount and GetPortalCredentialByID, which each only ever see their own kind, the
+// resetTOTPHandler branch needs one lookup that answers for either.
+func TestAccountKindReportsBothKinds(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	internalID := mustCreateInternalUser(t, s, "internal-kind@example.com")
+	c := mustCreateClient(t, s)
+	insertRawPortalAccount(t, s, "portal-kind-1", c.ID)
+
+	if got, err := s.AccountKind(ctx, internalID); err != nil || got != "internal" {
+		t.Errorf("AccountKind(internal) = (%q, %v), want (\"internal\", nil)", got, err)
+	}
+	if got, err := s.AccountKind(ctx, "portal-kind-1"); err != nil || got != "client" {
+		t.Errorf("AccountKind(portal) = (%q, %v), want (\"client\", nil)", got, err)
+	}
+}
+
+func TestAccountKindNotFoundForUnknownAccount(t *testing.T) {
+	_, err := newTestStoreWithSchema(t).AccountKind(context.Background(), "does-not-exist")
+	if !errors.Is(err, ErrNotFound) {
+		t.Errorf("AccountKind(bogus) = %v, want ErrNotFound", err)
+	}
+}
+
 // ---------------------------------------------------------------------------------------------
 // PortalCredential
 // ---------------------------------------------------------------------------------------------
@@ -988,6 +1013,67 @@ func TestClearPortalTOTPNotFoundForUnknownAccount(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)
 	if err := s.ClearPortalTOTP(ctx, "no-such-account"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// DowngradePortalSecondFactor (task TOTP-PORTAL-2)
+// ---------------------------------------------------------------------------------------------
+
+// TestDowngradePortalSecondFactorRebasesToPasswordOnly is DowngradePortalSecondFactor's own contrast
+// with TestResetSecondFactorDeactivatesClearsAndIssuesNewToken above: the client's own lockout
+// recovery clears the secret and flag and revokes sessions just like the internal path, but never
+// touches is_active, because a client's TOTP is opt-in (ADR 0009) and losing the device has no
+// recovery-code fallback to force reenrollment toward.
+func TestDowngradePortalSecondFactorRebasesToPasswordOnly(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	insertRawPortalAccountWithCredential(
+		t, s, "cred-downgrade-1", c.ID, "downgrade1@example.com", "hash", true, []byte("secret"), true,
+	)
+	insertRawSession(t, s, "sess-downgrade-1", "cred-downgrade-1")
+
+	if err := s.DowngradePortalSecondFactor(ctx, "cred-downgrade-1"); err != nil {
+		t.Fatalf("DowngradePortalSecondFactor: %v", err)
+	}
+
+	got, err := s.GetPortalCredentialByID(ctx, "cred-downgrade-1")
+	if err != nil {
+		t.Fatalf("GetPortalCredentialByID: %v", err)
+	}
+	if got.TOTPEnabled {
+		t.Error("TOTPEnabled = true, want false after DowngradePortalSecondFactor")
+	}
+	if got.TOTPSecretEnc != nil {
+		t.Errorf("TOTPSecretEnc = %v, want nil after DowngradePortalSecondFactor", got.TOTPSecretEnc)
+	}
+	if !got.IsActive {
+		t.Error("IsActive = false, want true: the client keeps using their existing password, no re-enrolment")
+	}
+	if !sessionRevokedAt(t, s, "sess-downgrade-1") {
+		t.Error("session was not revoked by DowngradePortalSecondFactor")
+	}
+}
+
+func TestDowngradePortalSecondFactorNotFoundForUnknownAccount(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	if err := s.DowngradePortalSecondFactor(ctx, "no-such-account"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// TestDowngradePortalSecondFactorExcludesInternalAccounts proves the two lockout-recovery paths are
+// never conflated: an internal account's own mandatory TOTP must go through ResetSecondFactor's
+// force-reenrollment, never through this client-only rebase.
+func TestDowngradePortalSecondFactorExcludesInternalAccounts(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	id := mustCreateInternalUser(t, s, "internal-downgrade@example.com")
+
+	if err := s.DowngradePortalSecondFactor(ctx, id); !errors.Is(err, ErrNotFound) {
 		t.Errorf("err = %v, want ErrNotFound", err)
 	}
 }

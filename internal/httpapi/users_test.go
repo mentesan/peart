@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
@@ -551,9 +552,10 @@ func TestCreateUserClientKindOmitsEnrolmentURLWithoutPortalPublicURL(t *testing.
 	}
 }
 
-// TestResetTOTPDerivesEnrolmentURLFromInternalPublicURL is DELETE /users/{userId}/totp's own proof:
-// the same internal.public_url derivation createUserHandler gets, since a lost second factor is
-// always an internal account.
+// TestResetTOTPDerivesEnrolmentURLFromInternalPublicURL is DELETE /users/{userId}/totp's own proof
+// for the internal-account branch: the same internal.public_url derivation createUserHandler gets.
+// TestResetTOTPRouteDistinguishesClientFromInternalAccounts below covers the other branch, the
+// client-only downgrade task TOTP-PORTAL-2 adds, which issues no token and so has no URL to derive.
 func TestResetTOTPDerivesEnrolmentURLFromInternalPublicURL(t *testing.T) {
 	st := newTestStore(t)
 	mux := newUserTestMux(t, st, "https://internal.acme-consulting.test", "")
@@ -580,6 +582,105 @@ func TestResetTOTPDerivesEnrolmentURLFromInternalPublicURL(t *testing.T) {
 	want := "https://internal.acme-consulting.test/enroll.html?token=" + got.EnrolmentToken
 	if *got.EnrolmentURL != want {
 		t.Errorf("EnrolmentURL = %q, want %q", *got.EnrolmentURL, want)
+	}
+}
+
+// createActiveClientAccount is task TOTP-PORTAL-2's own httpapi-level test fixture: a client (portal)
+// account past enrolment, the state resetTOTPHandler's own client branch needs to act on. Built
+// straight from the store methods CompletePortalEnrollment and CreatePortalAccount already give
+// internal/portal's own real activation path, rather than a shortcut this package invents for itself.
+func createActiveClientAccount(t *testing.T, st *store.Store) string {
+	t.Helper()
+	ctx := context.Background()
+	client, err := st.CreateClient(ctx, store.ClientInput{
+		LegalName: "Acme Ltda.", DisplayName: "Acme", IsActive: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateClient: %v", err)
+	}
+	userID, err := st.CreatePortalAccount(
+		ctx, "cliente-totp@example.com", "Cliente", client.ID, "placeholder-hash", "token-hash-totp",
+		time.Now().UTC().Add(time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("CreatePortalAccount: %v", err)
+	}
+	if err := st.CompletePortalEnrollment(ctx, userID, "token-hash-totp", "real-hash"); err != nil {
+		t.Fatalf("CompletePortalEnrollment: %v", err)
+	}
+	return userID
+}
+
+// TestResetTOTPRouteDistinguishesClientFromInternalAccounts is task TOTP-PORTAL-2's own central
+// requirement, in its own words: the two lockout-recovery paths behind the same route must never be
+// confused. A client account's own DELETE rebases to password-only (204, is_active stays true, no
+// enrolment token); an internal account's own DELETE keeps the pre-existing force-reenrollment (200,
+// is_active becomes false, a fresh enrolment token) -- unchanged from before this task.
+func TestResetTOTPRouteDistinguishesClientFromInternalAccounts(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+	ctx := context.Background()
+
+	clientID := createActiveClientAccount(t, st)
+	if err := st.SetPortalTOTP(ctx, clientID, []byte("secret")); err != nil {
+		t.Fatalf("SetPortalTOTP: %v", err)
+	}
+
+	rec := doRequest(t, mux, http.MethodDelete, "/users/"+clientID+"/totp", &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("client DELETE status = %d, want 204, body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Body.Len() != 0 {
+		t.Errorf("client DELETE body = %q, want empty (204 No Content)", rec.Body.String())
+	}
+	cred, err := st.GetPortalCredentialByID(ctx, clientID)
+	if err != nil {
+		t.Fatalf("GetPortalCredentialByID: %v", err)
+	}
+	if cred.TOTPEnabled || cred.TOTPSecretEnc != nil {
+		t.Errorf("client TOTP not cleared: enabled=%v secret=%v", cred.TOTPEnabled, cred.TOTPSecretEnc)
+	}
+	if !cred.IsActive {
+		t.Error("client IsActive = false, want true: the downgrade must never deactivate the account")
+	}
+
+	internalRec := doRequest(t, mux, http.MethodPost, "/users", &admin, createUserBody{
+		Email: "internal-contrast@example.com", DisplayName: "Internal", Role: "pentester",
+	})
+	internalCreated := decodeBody[struct {
+		User userResponse `json:"user"`
+	}](t, internalRec)
+
+	rec = doRequest(t, mux, http.MethodDelete, "/users/"+internalCreated.User.ID+"/totp", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("internal DELETE status = %d, want 200, body = %s", rec.Code, rec.Body.String())
+	}
+	got := decodeBody[struct {
+		EnrolmentToken string `json:"enrolment_token"`
+	}](t, rec)
+	if got.EnrolmentToken == "" {
+		t.Fatal("internal DELETE EnrolmentToken is empty, want the pre-existing force-reenrollment token")
+	}
+	internalAccount, err := st.GetAccount(ctx, internalCreated.User.ID)
+	if err != nil {
+		t.Fatalf("GetAccount: %v", err)
+	}
+	if internalAccount.IsActive {
+		t.Error("internal IsActive = true, want false: the pre-existing force-reenrollment must still deactivate")
+	}
+}
+
+// TestResetTOTPRouteUnknownAccount proves the kind lookup itself, not just the two known branches,
+// answers 404 for an id that names no account at all, rather than silently falling into either path.
+func TestResetTOTPRouteUnknownAccount(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := adminActor()
+
+	rec := doRequest(t, mux, http.MethodDelete, "/users/does-not-exist/totp", &admin, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body = %s", rec.Code, rec.Body.String())
 	}
 }
 

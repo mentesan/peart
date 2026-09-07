@@ -639,12 +639,20 @@ paths:
       tags: [admin]
       summary: Reset the second factor after device loss
       description: |
-        Deactivates the account and issues a new enrolment link. Without this route the mandatory
-        TOTP of ADR 0009 becomes a trap: a lost phone would lock the person out permanently.
-        Recorded in the audit trail.
+        An internal account's TOTP is mandatory (ADR 0009): without this route, a lost phone would
+        lock the person out permanently. Deactivates the account and issues a new enrolment link,
+        letting them re-enrol a fresh device from scratch.
+
+        A client (portal) account's TOTP is opt-in (docs/adr/0009): there is no recovery-code
+        mechanism to fall back on, and none is needed. Losing the device instead rebases the account
+        to the password-only state it was in before TOTP was ever activated -- the secret and flag
+        are cleared and every session revoked, but the account stays active and keeps its existing
+        password, with no re-enrolment link to redeem.
+
+        Either way, recorded in the audit trail.
       responses:
         "200":
-          description: Reset, pending re-enrolment
+          description: Internal account reset, pending re-enrolment
           content:
             application/json:
               schema:
@@ -659,6 +667,8 @@ paths:
                       The absolute enrolment link, built from internal.public_url -- see POST
                       /users' own enrolment_url for the full policy. Absent when internal.public_url
                       is not configured.
+        "204":
+          description: Client (portal) account rebased to password-only; no re-enrolment is needed.
         "403": { $ref: "#/components/responses/Forbidden" }
 
   # ------------------------------------------------------------------ clients

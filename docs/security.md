@@ -163,6 +163,18 @@ comparação de hash e de token usa comparação em tempo constante.
 recuperação armazenados apenas como hash e invalidados no uso. Verificação de TOTP é limitada em
 taxa por conta.
 
+Essa assimetria (obrigatório/interno, opcional/cliente) se estende ao armazenamento do próprio
+segredo. O de uma conta interna é cifrado com a chave mestra, como o parágrafo acima descreve; o de
+uma conta de cliente fica em claro no banco do portal, exatamente como uma rendition de evidência —
+o portal nunca detém a chave mestra (seção 2.3), então cifrar para ela é impossível sem antes dar ao
+portal uma chave própria (uma segunda superfície de guarda de chave) ou amarrar o segredo à senha do
+cliente, e nenhuma das duas alternativas foi aceita. A ativação e a desativação são autosserviço do
+próprio cliente, sem código de recuperação: o portal não replica o mecanismo de recuperação da conta
+interna porque resolve um problema diferente (segundo fator opcional, não obrigatório). Perda do
+dispositivo se resolve pelo reset administrativo (`DELETE /users/{userId}/totp`), que para uma
+conta de cliente rebaixa para senha-somente em vez de forçar reenrolamento — a conta continua ativa
+com a senha existente. Decisão completa em `docs/adr/0009-totp-obrigatorio-para-contas-internas.md`.
+
 Tentativas de autenticação são limitadas por conta e por origem, com atraso progressivo. Mensagens
 de erro são genéricas e idênticas para usuário inexistente e senha incorreta, e o tempo de resposta
 não deve permitir enumeração de contas.

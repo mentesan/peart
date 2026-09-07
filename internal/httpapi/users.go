@@ -396,16 +396,40 @@ func deleteUserHandler(st *store.Store) http.HandlerFunc {
 	}
 }
 
-// resetTOTPHandler is DELETE /users/{userId}/totp. publicURL is internal.public_url (task
-// PUBLIC-URL): a lost second factor is always an internal account, so its re-enrolment link always
-// derives from the internal surface's own address, never the portal's.
+// resetTOTPHandler is DELETE /users/{userId}/totp. Its behaviour splits by account kind (task
+// TOTP-PORTAL-2): an internal account's TOTP is mandatory (ADR 0009), so a lost second factor forces
+// re-enrolment -- the account is deactivated and a fresh enrolment token issued, exactly as before,
+// its link always derived from internal.public_url (task PUBLIC-URL). A client account's TOTP is
+// opt-in (docs/adr/0009), so there is no recovery-code mechanism to fall back on and none is needed:
+// losing the device just rebases the account to the password-only state it was in before TOTP was
+// ever activated -- store.DowngradePortalSecondFactor clears the secret and the flag, revokes every
+// session, and leaves is_active untouched, so the client keeps using their existing password with no
+// new enrolment link to redeem. The two paths are never conflated: an internal account never gets
+// the 204 downgrade, and a client account never gets a re-enrolment token it has no use for.
 func resetTOTPHandler(st *store.Store, publicURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if _, prob, ok := requireRole(r); !ok {
 			WriteProblem(w, prob)
 			return
 		}
-		token, err := auth.ResetSecondFactor(r.Context(), st, r.PathValue("userId"), time.Now().UTC())
+		userID := r.PathValue("userId")
+
+		kind, err := st.AccountKind(r.Context(), userID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		if kind == "client" {
+			if err := st.DowngradePortalSecondFactor(r.Context(), userID); err != nil {
+				WriteProblem(w, storeErrorProblem(r.Context(), err))
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		token, err := auth.ResetSecondFactor(r.Context(), st, userID, time.Now().UTC())
 		if err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
