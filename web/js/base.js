@@ -11,8 +11,18 @@ import { applyStoredNavState } from "./nav-state.js";
 applyStoredTheme();
 
 // Same reasoning, same moment: the navigation rail's own collapsed preference (task REDESIGN-NAV)
-// has to be on the document before the shell paints, or every page flashes a wide rail first.
+// is applied as early as this deferred module runs, ahead of every component -- close to before the
+// shell paints, though not quite: a module script still runs after the browser's first frame, so a
+// collapsed reader's rail briefly paints at its default width before this class narrows it.
 applyStoredNavState();
+
+// Task RAIL-DRAG: shell.css's own grid-template-columns transition is gated behind this class
+// (body.nav-anim-ready) precisely because of the gap the comment above names -- without the gate,
+// the one-time narrowing this class causes on every fresh load would play as an animation, not only
+// a real click. One frame is enough of a delay to land after that first paint, so the load-time
+// change is instant (this class isn't on body yet) while a later click still animates smoothly (it
+// already is).
+requestAnimationFrame(() => document.body.classList.add("nav-anim-ready"));
 
 // toasterMountPromise is notify()'s own module-level singleton guard (task TOAST-1): every
 // BaseElement subclass shares this one module, so a plain variable here -- not a class field -- is

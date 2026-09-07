@@ -136,16 +136,37 @@ body:not(:has(.app-sidebar)) {
    panel already existed to answer, and a sidebar answers it by not being in that row at all.
 
    Two columns, by grid, so the frame's width follows the rail's without either measuring the other.
-   The transition is on the grid track alone: nothing inside either column animates. */
+   The transition is on the grid track alone: nothing inside either column animates -- but not here,
+   on the base rule: see .nav-anim-ready below for why. */
 body {
   display: grid;
   grid-template-columns: 15rem 1fr;
   min-height: 100vh;
-  transition: grid-template-columns 0.18s ease;
 }
 
 .app--nav-collapsed body {
   grid-template-columns: 4rem 1fr;
+}
+
+/* Task RAIL-DRAG: base.js applies .app--nav-collapsed (nav-state.js's own applyStoredNavState)
+ * before any component renders, but "before any component renders" is not "before first paint" --
+ * the module is still deferred script, so a collapsed reader's very first frame briefly paints the
+ * default 15rem rail, then the class lands and the rail narrows to 4rem. With the transition on
+ * body's own base rule, that one-time narrowing played as an animation on every fresh page load, not
+ * only on an actual click -- exactly the "whole screen drags" a collapsed reader saw, and never an
+ * expanded one, since an expanded reader's rail never changes width on load at all. Gating the
+ * transition behind this class, added by base.js only once via requestAnimationFrame after that
+ * first frame has already painted, keeps the load-time width change instant (no class yet, so no
+ * transition to play) while a real click still animates smoothly (the class is already on body by
+ * then). */
+body.nav-anim-ready {
+  transition: grid-template-columns 0.18s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.nav-anim-ready {
+    transition: none;
+  }
 }
 
 /* The sidebar's own palette, scoped to it rather than global: this column is charcoal in both
