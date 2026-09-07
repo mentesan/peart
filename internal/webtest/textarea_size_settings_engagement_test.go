@@ -30,13 +30,13 @@ func TestTextareaSizeSettingsNarrativePersistsPerFieldOverBrowser(t *testing.T) 
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
-		chromedp.WaitVisible(`summary`, chromedp.ByQuery),
+		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
 		chromedp.Evaluate(`localStorage.setItem("peart:textarea-size:settings-narrative:confidentiality_text", "175")`, nil),
 
 		// Reload: the seeded value must survive a fresh render, not just persist within one session.
+		// SETTINGS-RESTYLE-1 made the narrative-defaults section a plain, always-open one -- the field
+		// is already in the DOM, no <summary> disclosure to open first.
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
-		chromedp.WaitVisible(`summary`, chromedp.ByQuery),
-		chromedp.Click(`summary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`#default-confidentiality-text`, chromedp.ByQuery),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector("#default-confidentiality-text")).height`, &confidentialityHeight),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector("#default-report-opening-text")).height`, &reportOpeningHeight),

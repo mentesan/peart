@@ -301,7 +301,8 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 
 	adminItems, adminLabels := read(t, app.Demo.Admin)
 	wantAdmin := []string{
-		"/", "/clients.html", "/", "/", "/frameworks.html", "/library.html", "/users.html", "/settings.html",
+		"/", "/clients.html", "/", "/", "/frameworks.html", "/methodologies.html", "/library.html",
+		"/users.html", "/settings.html",
 	}
 	if len(adminItems) != len(wantAdmin) {
 		t.Fatalf("admin sidebar items = %v, want %v", adminItems, wantAdmin)
@@ -324,7 +325,9 @@ func TestNavSidebarItemsAndAdminGateOverBrowser(t *testing.T) {
 	}
 
 	pentesterItems, pentesterLabels := read(t, app.Demo.Pentester)
-	wantPentester := []string{"/", "/clients.html", "/", "/", "/frameworks.html", "/library.html"}
+	wantPentester := []string{
+		"/", "/clients.html", "/", "/", "/frameworks.html", "/methodologies.html", "/library.html",
+	}
 	if len(pentesterItems) != len(wantPentester) {
 		t.Fatalf("pentester sidebar items = %v, want %v (no admin screens)", pentesterItems, wantPentester)
 	}

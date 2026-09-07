@@ -35,11 +35,12 @@ func TestToasterOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
 		// No <peart-toaster> anywhere in settings.html's own static markup before this save -- the
-		// singleton only exists once something actually calls notify().
-		chromedp.Click(`peart-installation-settings .peart-narrative-defaults summary`, chromedp.ByQuery),
+		// singleton only exists once something actually calls notify(). SETTINGS-RESTYLE-1 made the
+		// narrative-defaults section a plain, always-open one (it used to be a collapsed
+		// <details>/<summary>), so the field is already in the DOM with no disclosure to open first.
 		chromedp.WaitVisible(`#default-report-opening-title`, chromedp.ByQuery),
 		setInputValue(`#default-report-opening-title`, "Web Application Penetration Test Report"),
-		chromedp.Click(`peart-installation-settings .peart-narrative-defaults button[type="submit"]`, chromedp.ByQuery),
+		chromedp.Click(`peart-installation-settings form button[type="submit"]`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.peart-toast--success`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("peart-toaster").length`, &toasterCount),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-toast--success").length`, &successCount),
@@ -109,7 +110,8 @@ func TestToasterDoesNotStealFocusOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/settings.html"),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
-		chromedp.Click(`peart-installation-settings .peart-narrative-defaults summary`, chromedp.ByQuery),
+		// SETTINGS-RESTYLE-1 made the narrative-defaults section a plain, always-open one -- the field
+		// is already in the DOM, no <summary> disclosure to open first.
 		chromedp.WaitVisible(`#default-report-opening-title`, chromedp.ByQuery),
 		chromedp.Focus(`#default-report-opening-title`, chromedp.ByQuery),
 		chromedp.Evaluate(
