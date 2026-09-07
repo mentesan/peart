@@ -69,16 +69,33 @@
   font-display: swap;
 }
 
+/* Task VT-NAV-2: --color-chrome, not --color-bg, so the canvas the browser paints for the moment
+ * between one page unloading and the next page's own CSS finishing parse -- a gap every MPA
+ * navigation has -- reads as the app's own dark chrome (the sidebar's own always-dark surface in
+ * both themes, see .app-sidebar below) rather than a stark white flash for a dark-theme reader.
+ * --color-bg is themed and would still flash white for that reader, the case this exists to cover.
+ * Safe to make unconditional (not swapped per theme) only because body below repaints its own real
+ * --color-bg over itself: without that, html's own background would show through directly, wrong
+ * color, on every page shorter than its own viewport, in light theme -- caught by screenshot on
+ * enroll.html specifically (its own <body> is a plain block, not the two-column grid the app shell
+ * pages use), not assumed. */
 html {
   font-family: var(--font-sans);
   font-size: var(--font-size-base);
   line-height: var(--line-height-base);
   color: var(--color-text);
-  background: var(--color-bg);
+  background: var(--color-chrome);
 }
 
+/* min-height keeps this real for every layout body:not(:has(.app-sidebar)) below switches to plain
+ * block flow (index.html's first-boot form, enroll.html): body's own box, not just the grid row the
+ * app-shell pages stretch across, is what has to reach the viewport's own bottom for this to cover
+ * anything. peart-login-split's own two columns (login.html) already paint their own explicit
+ * background each, so this layer never shows through there -- harmless, not required. */
 body {
   margin: 0;
+  min-height: 100vh;
+  background: var(--color-bg);
 }
 
 /* index.html and enroll.html carry no app navigation -- one is the bootstrap redirect, the other the
