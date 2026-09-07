@@ -1872,17 +1872,15 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   height: 3rem;
 }
 
-/* Task SETTINGS-RESTYLE-1: .app-content itself has no width cap (padding only), which every other
-   admin screen gets away with because its own content is a full-width table (Frameworks,
-   Metodologias) that fills the space on its own. This screen's content is narrow and form-shaped --
-   two image blocks, a form -- so without a cap of its own it floated top-left against a large empty
-   ground. A readable column, not full-bleed; the two .peart-card sections inside stack in it with
-   the same gap the dashboard's own .peart-card-col already uses between stacked cards. */
+/* Task SETTINGS-RESTYLE-2: SETTINGS-RESTYLE-1's own 56rem cap squeezed the narrative-defaults
+   two-column form (.peart-narrative-fields-flex) into a narrow strip with a large empty ground to
+   its right -- the two .peart-card sections just stack here, no cap of their own, like .app-content
+   on every other admin screen. If a column needs bounding again, bound the form column itself
+   (.peart-narrative-col), not the whole page. */
 .installation-settings-page {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 56rem;
 }
 
 .installation-settings-page .peart-card-body {
