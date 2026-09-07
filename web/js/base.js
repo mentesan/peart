@@ -16,13 +16,19 @@ applyStoredTheme();
 // collapsed reader's rail briefly paints at its default width before this class narrows it.
 applyStoredNavState();
 
-// Task RAIL-DRAG: shell.css's own grid-template-columns transition is gated behind this class
-// (body.nav-anim-ready) precisely because of the gap the comment above names -- without the gate,
-// the one-time narrowing this class causes on every fresh load would play as an animation, not only
-// a real click. One frame is enough of a delay to land after that first paint, so the load-time
-// change is instant (this class isn't on body yet) while a later click still animates smoothly (it
-// already is).
-requestAnimationFrame(() => document.body.classList.add("nav-anim-ready"));
+// Task RAIL-DRAG-2: a single requestAnimationFrame (task RAIL-DRAG's own first attempt) does not
+// guarantee the collapsed width is computed in a recalc that happens BEFORE nav-anim-ready exists --
+// rAF callbacks run at the start of a frame's own pipeline, ahead of that same frame's style/layout,
+// so when the collapsed class's recalc and this class landing fall in the same frame, the narrowing
+// animates instead of applying instantly. Cockpit (three panels, its own fetch) is heavy enough that
+// its first meaningful recalc consistently slips into the module's own frame, hitting this race every
+// time; a lighter page hits it intermittently. Forcing a synchronous reflow here, immediately after
+// applyStoredNavState() and before adding this class, commits the collapsed width as the transition's
+// own "before" value in a recalc where nav-anim-ready still does not exist -- deterministic, not a
+// frame count. document.body.offsetWidth is the layout read that forces it; void makes explicit that
+// the side effect (the flush) is the point, not the value.
+void document.body.offsetWidth;
+document.body.classList.add("nav-anim-ready");
 
 // toasterMountPromise is notify()'s own module-level singleton guard (task TOAST-1): every
 // BaseElement subclass shares this one module, so a plain variable here -- not a class field -- is
