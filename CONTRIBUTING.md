@@ -17,15 +17,18 @@ direção não será aceita.
 
 ## Ambiente de dev
 
-`golangci-lint` (a mesma versão fixada em `.github/workflows/ci.yml`'s `golangci-lint-action`, hoje
-v2.12.2) e `govulncheck` (`go install golang.org/x/vuln/cmd/govulncheck@latest`) precisam estar no
-PATH para `make lint`/`make vuln`/`make check` passarem de verdade. Os dois são binários pré-compilados
-com o próprio `go/types`; se o `go` do PATH da sua máquina for de uma versão *minor* mais nova que a
-deles, eles travam ao analisar o GOROOT dessa versão em vez de simplesmente rodar. Por isso `lint` e
-`vuln` forçam `GOTOOLCHAIN` para o valor exato da linha `toolchain` do `go.mod` (ver o comentário
-dessa linha para a história completa); um `make toolchain-check` isolado (dependência de ambos) falha
-alto, com instrução do que fazer, se essa versão não resolve ou se uma das ferramentas está ausente,
-em vez de o gate simplesmente não rodar em silêncio.
+`golangci-lint` e `govulncheck` (`go install golang.org/x/vuln/cmd/govulncheck@latest`) precisam
+estar no PATH para `make lint`/`make vuln`/`make check` passarem de verdade. Os dois são binários
+pré-compilados com o próprio `go/types`; se o `go` do PATH da sua máquina for de uma versão *minor*
+mais nova que a deles, eles travam ao analisar o GOROOT dessa versão em vez de simplesmente rodar.
+Por isso `lint` e `vuln` forçam `GOTOOLCHAIN` para o valor exato da linha `toolchain` do `go.mod`
+(ver o comentário dessa linha para a história completa). `golangci-lint` precisa além disso ser
+exatamente a versão que `.github/workflows/ci.yml`'s `golangci-lint-action` fixa (hoje v2.12.2): uma
+versão diferente pode ativar ou desativar linters inteiros que o CI não roda, ou vice-versa, e um
+`make lint` local verde nada dizer sobre concordar com o CI. Um `make toolchain-check` isolado
+(dependência de `lint` e `vuln`) falha alto, com instrução do que fazer, se o toolchain pinado não
+resolve, se `golangci-lint` está na versão errada, ou se uma das ferramentas está ausente -- em vez
+de o gate simplesmente não rodar, ou rodar contra o alvo errado, em silêncio.
 
 ## DCO
 
@@ -52,7 +55,28 @@ superfície de ataque.
 
 ## Antes de abrir o PR
 
-Rode `make check`, que é o que o CI executa. O checklist completo está no fim do `CLAUDE.md`.
+Rode `make check` -- mas o verde dele não é o mesmo que o verde do CI. Cobre fmt, line-length,
+`go vet`, lint, sintaxe de JS, segredos, `govulncheck`, validação e diff de spec, os guardas de
+contrato do portal e do vendor, a suíte de testes completa (browser incluído) e i18n-check. Não
+cobre três jobs que só o CI roda: `dco` (assinatura `Signed-off-by` em cada commit do PR -- um `git
+commit` sem `-s` só aparece aqui), `schema` (aplica as migrations, todas, num banco limpo, de ponta
+a ponta; `make check` só compara nulabilidade contra o que a migration já produziu, nunca aplica
+nenhuma) e `render` (compila o sidecar Python e confere o pin mínimo do WeasyPrint). `make check`
+verde é o filtro rápido antes de abrir o PR, não substituto de esperar o próprio CI. O checklist
+completo está no fim do `CLAUDE.md`.
+
+Duas costuras aceitas nessa paridade, não bugs, vale ter em mente. `govulncheck` local roda sob o
+toolchain exato que `go.mod` fixa (comentário da linha `toolchain` tem a história completa),
+enquanto o `setup-go` do CI flutua para o patch 1.26.x mais novo disponível -- concordam hoje; se
+divergirem, `make vuln` fica vermelho primeiro, e a correção é subir o pin, não silenciar o gate. E
+o job de browser do CI tem retry limitado: um teste que falha numa minoria das vezes pode passar no
+retry, então CI verde nem sempre quer dizer "nenhuma regressão de browser," só "não reproduziu em
+três tentativas" -- vale olhar os logs de retry de vez em quando, não confiar cegamente neles.
+
+`spec` valida os dois OpenAPI e roda `spec-diff`, mas esse diff rota-versus-contrato não é
+`-strict`: uma rota declarada na spec e nunca registrada no código passa, só com aviso. Só a metade
+de nulabilidade (contrato contra o schema que a migration produz) sempre reprova. Não é paridade
+estrita entre contrato e implementação.
 
 Alteração em rota acompanha atualização da spec correspondente em `api/`. Migration que muda
 invariante ou máquina de estado acompanha atualização de `docs/data-model.md`.

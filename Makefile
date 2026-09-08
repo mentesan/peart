@@ -16,6 +16,14 @@ CONFIG   ?= ./config.yaml
 # Read via `go mod edit -json`, the same parser `go` itself uses, rather than grepping go.mod by hand.
 GO_TOOLCHAIN_PIN := $(shell $(GO) mod edit -json | sed -n 's/.*"Toolchain": "\(go[0-9.]*\)".*/\1/p')
 
+# The golangci-lint version CI's own golangci-lint-action pins (task TOOLCHAIN-PARITY, gate-map
+# follow-up): unlike the Go toolchain, the action has no file-based pin to read (its own README only
+# takes a literal version in the workflow YAML), so ci.yml is the one place this can live without
+# duplicating it -- toolchain-check (below) reads it back from there rather than hardcoding a second
+# copy that can silently drift, the same failure this whole line of work exists to close.
+CI_GOLANGCI_LINT_VERSION := $(shell awk '/golangci-lint-action@/{f=1} f && /version:/{ \
+	gsub(/^[ \t]*version:[ \t]*v?/, ""); print; exit }' .github/workflows/ci.yml)
+
 .PHONY: help
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -104,7 +112,13 @@ vet: ## go vet
 # story); this preflight is what stops either target from silently not running at all when the pinned
 # toolchain cannot be resolved or a tool is missing, which is the failure task TOOLCHAIN-PARITY exists
 # to close: `make check` passing green without lint or vuln ever actually executing.
-toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golangci-lint/govulncheck on PATH
+#
+# The golangci-lint version check below is a narrower, related gap the same gate-integrity review
+# found: a local `golangci-lint` newer or older than CI's own pin can enable or disable whole linters
+# CI never runs (or vice versa) -- a passing local `make lint` that still disagrees with CI, silently,
+# because nothing ever compared the two. Comparing against CI_GOLANGCI_LINT_VERSION (read from
+# ci.yml, not duplicated here) closes that the same way the toolchain pin closes the Go version one.
+toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golangci-lint pinned version, govulncheck on PATH
 	@if [ -z "$(GO_TOOLCHAIN_PIN)" ]; then \
 		echo "go.mod has no 'toolchain' line; lint/vuln have no pinned Go version to run under"; \
 		exit 1; \
@@ -119,6 +133,18 @@ toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golang
 		echo "golangci-lint not found in PATH; see CONTRIBUTING.md's dev environment section"; \
 		exit 1; \
 	}
+	@if [ -z "$(CI_GOLANGCI_LINT_VERSION)" ]; then \
+		echo ".github/workflows/ci.yml has no golangci-lint-action 'version:' line to pin against"; \
+		exit 1; \
+	fi
+	@local_version=$$(golangci-lint version 2>/dev/null | sed -n 's/.*has version \([0-9][0-9.]*\).*/\1/p'); \
+	if [ "$$local_version" != "$(CI_GOLANGCI_LINT_VERSION)" ]; then \
+		echo "golangci-lint version mismatch: local=$$local_version, CI pins $(CI_GOLANGCI_LINT_VERSION)"; \
+		echo "(.github/workflows/ci.yml); a different linter set locally than in CI is exactly the"; \
+		echo "silent drift this preflight exists to catch. Install golangci-lint $(CI_GOLANGCI_LINT_VERSION)"; \
+		echo "to match: https://golangci-lint.run/welcome/install/"; \
+		exit 1; \
+	fi
 	@command -v govulncheck >/dev/null 2>&1 || { \
 		echo "govulncheck not found in PATH; run: go install golang.org/x/vuln/cmd/govulncheck@latest"; \
 		exit 1; \
