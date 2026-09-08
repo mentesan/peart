@@ -15,6 +15,18 @@ pensava diferente é parte do valor.
 Para mudança grande, abra uma issue antes. É frustrante para todos revisar um PR de mil linhas cuja
 direção não será aceita.
 
+## Ambiente de dev
+
+`golangci-lint` (a mesma versão fixada em `.github/workflows/ci.yml`'s `golangci-lint-action`, hoje
+v2.12.2) e `govulncheck` (`go install golang.org/x/vuln/cmd/govulncheck@latest`) precisam estar no
+PATH para `make lint`/`make vuln`/`make check` passarem de verdade. Os dois são binários pré-compilados
+com o próprio `go/types`; se o `go` do PATH da sua máquina for de uma versão *minor* mais nova que a
+deles, eles travam ao analisar o GOROOT dessa versão em vez de simplesmente rodar. Por isso `lint` e
+`vuln` forçam `GOTOOLCHAIN` para o valor exato da linha `toolchain` do `go.mod` (ver o comentário
+dessa linha para a história completa); um `make toolchain-check` isolado (dependência de ambos) falha
+alto, com instrução do que fazer, se essa versão não resolve ou se uma das ferramentas está ausente,
+em vez de o gate simplesmente não rodar em silêncio.
+
 ## DCO
 
 Todo commit precisa de `Signed-off-by`, o que se obtém com `git commit -s`. Isso é o Developer

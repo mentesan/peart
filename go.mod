@@ -4,12 +4,33 @@ module github.com/mentesan/peart
 // router is a dependency here.
 go 1.26
 
-// Pinned past GO-2026-5856 (crypto/tls Encrypted Client Hello privacy leak, fixed in 1.26.5). Task
-// 7.3's sidecar client is the first thing in this codebase to make an outbound http.Client.Do call
-// reachable from application code, which is what makes govulncheck treat that stdlib vulnerability
-// as reachable rather than merely present. `go` downloads and uses this toolchain automatically per
-// GOTOOLCHAIN=auto, the default, without touching whatever `go` binary is on PATH globally.
-toolchain go1.26.5
+// Pinned to the current patched 1.26.x release. Bumped from go1.26.5 (task TOOLCHAIN-PARITY) once
+// govulncheck, run under this exact toolchain, showed 7 real reachable stdlib CVEs go1.26.5 had and
+// go1.26.6/.7 already fix (GO-2026-5972, -5026, -6088, -6089, -6090; task 7.3's sidecar client, the
+// first outbound http.Client.Do reachable from application code, is why govulncheck treats several
+// of these as reachable rather than merely present). Bump this line deliberately whenever a newer
+// patch fixes a CVE `make vuln` reports as reachable -- that command intentionally fails on a real,
+// currently unpatched CVE rather than pass quietly, so use it to decide when a bump is due, not a
+// fixed schedule.
+//
+// `go` only ever raises the toolchain in use to satisfy this line, never lowers it: invoked from a
+// `go` binary on PATH that is already newer (a later 1.26.x patch, or a later minor like 1.27),
+// GOTOOLCHAIN=auto (the default) just runs that newer binary unchanged. Harmless for `go build`/`go
+// test`, since a newer toolchain is never less secure -- but golangci-lint and govulncheck are
+// prebuilt binaries whose own go/types was compiled against one specific toolchain, and pointed at a
+// *newer minor's* GOROOT (1.27 syntax against a go1.26-built parser) they panic instead of just
+// running against fresher code. The Makefile's lint/vuln targets force GOTOOLCHAIN to this exact
+// line for that reason (see their own comments there) -- the one thing this repo actually needs this
+// line, rather than the `go` line above, to pin.
+//
+// CI (.github/workflows/ci.yml, actions/setup-go@v5, go-version-file: go.mod) does not read this
+// line at all: it only resolves the `go` directive above as a floating "latest release in the 1.26.x
+// line" spec, so CI always runs whatever 1.26 patch is newest, not necessarily this one. Accepted and
+// safe -- a newer patch in the same minor only adds fixes, and setup-go's own install never
+// reproduces the cross-minor lint/vuln panic this pin exists to prevent locally -- but it does mean
+// this line can lag behind what CI actually runs; a green CI vuln job with a red local `make vuln` is
+// the signal that it has.
+toolchain go1.26.7
 
 require (
 	github.com/yuin/goldmark v1.7.17

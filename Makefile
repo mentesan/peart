@@ -10,6 +10,12 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 LDFLAGS  := -X main.version=$(VERSION)
 CONFIG   ?= ./config.yaml
 
+# go.mod's own toolchain line, task TOOLCHAIN-PARITY: lint and vuln (below) force GOTOOLCHAIN to this
+# exact value rather than trust GOTOOLCHAIN=auto, which never downgrades a `go` on PATH that is
+# already newer -- see go.mod's own comment above the `toolchain` line for why that matters here.
+# Read via `go mod edit -json`, the same parser `go` itself uses, rather than grepping go.mod by hand.
+GO_TOOLCHAIN_PIN := $(shell $(GO) mod edit -json | sed -n 's/.*"Toolchain": "\(go[0-9.]*\)".*/\1/p')
+
 .PHONY: help
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -89,9 +95,38 @@ line-length-baseline: ## Regenerate .line-length-allow from the current tree
 vet: ## go vet
 	$(GO) vet ./...
 
+.PHONY: toolchain-check
+# golangci-lint and govulncheck (below) are prebuilt binaries with their own go/types, compiled
+# against one specific toolchain. Pointed, via `go list`, at a GOROOT from a newer minor version --
+# the ordinary state of a dev machine whose own `go` on PATH is ahead of go.mod's toolchain line --
+# they panic instead of just analysing fresher code, rather than fail cleanly or skip. Forcing
+# GOTOOLCHAIN to the exact pin avoids that (go.mod's own comment above `toolchain` has the full
+# story); this preflight is what stops either target from silently not running at all when the pinned
+# toolchain cannot be resolved or a tool is missing, which is the failure task TOOLCHAIN-PARITY exists
+# to close: `make check` passing green without lint or vuln ever actually executing.
+toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golangci-lint/govulncheck on PATH
+	@if [ -z "$(GO_TOOLCHAIN_PIN)" ]; then \
+		echo "go.mod has no 'toolchain' line; lint/vuln have no pinned Go version to run under"; \
+		exit 1; \
+	fi
+	@if ! GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) $(GO) version >/dev/null 2>&1; then \
+		echo "cannot resolve pinned toolchain $(GO_TOOLCHAIN_PIN): no network to download it, and it"; \
+		echo "is not already cached. Run 'GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) go version' once with"; \
+		echo "network access to cache it, then retry."; \
+		exit 1; \
+	fi
+	@command -v golangci-lint >/dev/null 2>&1 || { \
+		echo "golangci-lint not found in PATH; see CONTRIBUTING.md's dev environment section"; \
+		exit 1; \
+	}
+	@command -v govulncheck >/dev/null 2>&1 || { \
+		echo "govulncheck not found in PATH; run: go install golang.org/x/vuln/cmd/govulncheck@latest"; \
+		exit 1; \
+	}
+
 .PHONY: lint
-lint: ## golangci-lint
-	golangci-lint run
+lint: toolchain-check ## golangci-lint
+	GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) golangci-lint run
 
 .PHONY: js-syntax
 # EDITOR-ADJUST (e78d7a0) shipped a module a stray backtick inside a template literal's own raw
@@ -115,8 +150,8 @@ secrets: ## gitleaks over the current working tree, offline
 	gitleaks dir . --no-banner
 
 .PHONY: vuln
-vuln: ## Known vulnerabilities in dependencies. Blocks the merge.
-	govulncheck ./...
+vuln: toolchain-check ## Known vulnerabilities in dependencies. Blocks the merge.
+	GOTOOLCHAIN=$(GO_TOOLCHAIN_PIN) govulncheck ./...
 
 .PHONY: test
 # Browser tests (chromedp) each launch a real Chrome. Running internal/webtest and
