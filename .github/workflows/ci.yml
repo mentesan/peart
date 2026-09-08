@@ -166,14 +166,36 @@ jobs:
         # retry re-runs the suite up to three times; a flake self-heals, a genuine break still fails
         # every attempt and fails the job. No coverage flags here: nothing gates on browser
         # coverage, and dropping the instrumentation is faster.
+        #
+        # Task TRIAGE-BROWSER-FLAKES: the retry used to only print "attempt n/max failed", with no
+        # name -- a real flake (or, as that task found twice, a plain broken test wrongly assumed to
+        # be one) survived anonymous across every retried run, needing a separate local repro just to
+        # learn which test it even was. `go test`'s own default output (no -v needed) already prints
+        # `--- FAIL: TestName` for every failing test, PASS lines only under -v; tee-ing that to a log
+        # and grepping it for FAIL lines is enough to name it right here, in the job's own log and as
+        # a `::warning::` annotation, with no change to the retry logic above it.
         run: |
+          set -o pipefail
           n=0; max=3
           until [ "$n" -ge "$max" ]; do
-            if go test -race -p 1 ./internal/webtest/... ./internal/portaltest/...; then
+            n=$((n + 1))
+            log=$(mktemp)
+            if go test -race -p 1 ./internal/webtest/... ./internal/portaltest/... 2>&1 | tee "$log"; then
+              rm -f "$log"
               exit 0
             fi
-            n=$((n + 1))
-            echo "::warning::browser suite attempt $n/$max failed; retrying"
+            names=""
+            while IFS= read -r line; do
+              [ -z "$line" ] && continue
+              trimmed="${line#"${line%%[![:space:]]*}"}"
+              if [ -n "$names" ]; then names="$names%0A$trimmed"; else names="$trimmed"; fi
+            done < <(grep -E '^\s*--- FAIL: ' "$log" || true)
+            if [ -n "$names" ]; then
+              echo "::warning::browser suite attempt $n/$max failed; retrying -- failing test(s):%0A$names"
+            else
+              echo "::warning::browser suite attempt $n/$max failed; retrying (no per-test FAIL line in the output -- a build error or panic, not a test assertion)"
+            fi
+            rm -f "$log"
             sleep 5
           done
           echo "browser suite failed after $max attempts"

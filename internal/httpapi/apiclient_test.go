@@ -18,6 +18,16 @@ import (
 // (which are unexported by design -- see api.js's own module doc comment): CSRF attachment on a
 // state-changing request, problem+json becoming the same ApiError shape, and cursor pagination
 // staying invisible to the caller.
+//
+// page1.value/page2.value read .items and .hasMore, not a bare array: commit 3468737 ("web/js:
+// surface hasMore from paginate instead of guessing it optimistically") changed paginate's own
+// yielded shape from a plain item array to {items, hasMore} for every caller, updating
+// collectAllPages and every list* function's own JSDoc, but this fixture calls listClients()'s
+// generator directly, bypassing collectAllPages -- the one caller that commit's own "~18 callers,
+// none had to change" accounting didn't cover. page1.value.map(...) threw a TypeError uncaught
+// inside the async IIFE from that day forward: window.__result was never assigned, and this test
+// failed the same way, deterministically, every single run (confirmed with -count=15, 15/15
+// failed identically at the full 20s timeout) -- a stale fixture, not a flake.
 const apiClientFixtureJS = `
 import { listClients, createClient, updateClient, ApiError } from "/js/api.js";
 
@@ -37,10 +47,12 @@ import { listClients, createClient, updateClient, ApiError } from "/js/api.js";
   }
 
   window.__result = {
-    page1Items: page1.value.map((c) => c.id),
+    page1Items: page1.value.items.map((c) => c.id),
     page1Done: page1.done,
-    page2Items: page2.value.map((c) => c.id),
+    page1HasMore: page1.value.hasMore,
+    page2Items: page2.value.items.map((c) => c.id),
     page2Done: page2.done,
+    page2HasMore: page2.value.hasMore,
     page3Done: page3.done,
     createdCsrfSeen: created.csrf_seen === true,
     errorIsApiError: caught instanceof ApiError,
@@ -131,8 +143,10 @@ func TestAPIClientHandlesCSRFPaginationAndProblemJSON(t *testing.T) {
 	type result struct {
 		Page1Items      []string `json:"page1Items"`
 		Page1Done       bool     `json:"page1Done"`
+		Page1HasMore    bool     `json:"page1HasMore"`
 		Page2Items      []string `json:"page2Items"`
 		Page2Done       bool     `json:"page2Done"`
+		Page2HasMore    bool     `json:"page2HasMore"`
 		Page3Done       bool     `json:"page3Done"`
 		CreatedCsrfSeen bool     `json:"createdCsrfSeen"`
 		ErrorIsAPIError bool     `json:"errorIsApiError"`
@@ -162,11 +176,17 @@ func TestAPIClientHandlesCSRFPaginationAndProblemJSON(t *testing.T) {
 	if got.Page1Done {
 		t.Error("page 1: generator reported done after only the first page")
 	}
+	if !got.Page1HasMore {
+		t.Error("page 1: hasMore = false, want true (next_cursor was \"page2\")")
+	}
 	if len(got.Page2Items) != 1 || got.Page2Items[0] != "c2" {
 		t.Errorf("page 2 items = %v, want [c2]", got.Page2Items)
 	}
 	if got.Page2Done {
 		t.Error("page 2: generator reported done while yielding a page, want done only once exhausted")
+	}
+	if got.Page2HasMore {
+		t.Error("page 2: hasMore = true, want false (next_cursor was null)")
 	}
 	if !got.Page3Done {
 		t.Error("page 3: generator should be exhausted (next_cursor was null on page 2), want done")

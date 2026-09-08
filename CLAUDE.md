@@ -282,7 +282,10 @@ O loop rápido local é `make test-short` (só unidade e integração, `-short -
 `make test` completo, com a suíte de browser, é cinto-e-suspensório ocasional. A CI roda a suíte de
 browser num job isolado e com retry, num runner dedicado. Localmente, testes de browser (chromedp)
 deixam processos Chrome órfãos em sessões longas ou sob contenção, o que aparece como timeout falso;
-antes de suspeitar do código, `pkill -f -i chrome` e re-rode.
+antes de suspeitar do código, `pkill -f -i chrome` e re-rode. Um vermelho de browser que sobrevive
+mais de uma sessão exige triagem, não convivência: isole, repita, categorize (flake real por
+contenção, ou teste quebrado que só parece flake) antes de aceitar como conhecido — a árvore de
+decisão e os desfechos já registrados estão em `docs/browser-test-conventions.md`.
 
 Não fabrique número de medição. Se um benchmark não medir limpo (carga de máquina, processo morto por
 pressão externa), diga isso com clareza e cite o que já é conhecido; nunca invente um valor plausível.

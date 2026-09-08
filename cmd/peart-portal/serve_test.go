@@ -109,7 +109,21 @@ func TestRunServeAnswersHealthzThenShutsDownCleanly(t *testing.T) {
 		done <- runServe(ctx, testServeConfig(t, dbPath), ln, &out, &errOut)
 	}()
 
-	client := &http.Client{Timeout: time.Second}
+	// DisableKeepAlives: a keep-alive connection left idle by this client is exactly what
+	// server.Shutdown (serve.go) blocks on draining -- harmless in production, where idle
+	// connections drain well inside shutdownTimeout's own 5s, but under a saturated CPU (-race,
+	// or several packages' own test binaries contending for cores) that drain can occasionally
+	// outrun it, failing this test on a test-client artifact rather than a real shutdown bug.
+	// cmd/peart/serve_test.go's own identically named test hit the same flake first (commit
+	// 9799a5e, reproduced there with -count=50: 2/50 failed with "serve: shutdown: context
+	// deadline exceeded") -- this is that same fix, applied to this copy, which the original
+	// commit missed. Each request opens and closes its own connection instead, so cancel() below
+	// never leaves one for Shutdown to wait on. Timeout raised from 1s to 10s for the same reason:
+	// slack for a slow request under contention, not a production concern.
+	client := &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: &http.Transport{DisableKeepAlives: true},
+	}
 	url := "http://" + addr
 
 	mustGetEventually(t, client, url+apiPrefix+"/healthz", http.StatusOK)
