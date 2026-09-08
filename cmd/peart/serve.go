@@ -160,6 +160,13 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		writef(errOut, "serve: %v\n", err)
 		return 1
 	}
+	notifySeverities, err := cfg.NotifySeverities()
+	if err != nil {
+		// Unreachable once cfg.Validate has run, which cmdServe always calls first; same
+		// discipline as sessionTimeouts just above.
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
 	authSvc := httpapi.NewAuthService(
 		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, sessionTimeouts, auth.DefaultPasswordParams, cfg.TLS,
 	)
@@ -199,6 +206,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		evidenceRoot: cfg.EvidenceRoot, renditionRoot: cfg.RenditionRoot, reportRoot: cfg.ReportRoot,
 		avatarRoot: cfg.AvatarRoot, logoRoot: cfg.LogoRoot, installationRoot: cfg.InstallationRoot,
 		internalPublicURL: cfg.Internal.PublicURL, portalPublicURL: cfg.Portal.PublicURL,
+		notifySeverities: notifySeverities,
 	})
 	apiMux, err := apiRouter.Build()
 	if err != nil {
@@ -269,6 +277,10 @@ type serveDeps struct {
 	avatarRoot       string
 	logoRoot         string
 	installationRoot string
+	// notifySeverities (task NOTIFICATIONS-1) is cfg.NotifySeverities(), resolved once here the
+	// same way sessionTimeouts is: RegisterPublishRoutes' own doc comment covers why it is
+	// threaded through rather than read from Config directly inside store.Publish.
+	notifySeverities []domain.Severity
 	// internalPublicURL and portalPublicURL (task PUBLIC-URL) are cfg.Internal.PublicURL and
 	// cfg.Portal.PublicURL: RegisterUserRoutes' own doc comment covers why it needs both.
 	internalPublicURL string
@@ -298,7 +310,9 @@ func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
 	httpapi.RegisterFindingRoutes(apiRouter, deps.st, deps.evidenceRoot)
 	httpapi.RegisterFindingTechniqueRoutes(apiRouter, deps.st)
 	httpapi.RegisterFindingLockRoutes(apiRouter, deps.st)
-	httpapi.RegisterPublishRoutes(apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot)
+	httpapi.RegisterPublishRoutes(
+		apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot, deps.notifySeverities...,
+	)
 	httpapi.RegisterRetestRoutes(apiRouter, deps.st)
 	httpapi.RegisterCoverageRoutes(apiRouter, deps.st)
 	httpapi.RegisterFrameworkRoutes(apiRouter, deps.st, catalogs.FS)

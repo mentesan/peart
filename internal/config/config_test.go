@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/domain"
 	"gopkg.in/yaml.v3"
 )
 
@@ -592,5 +593,70 @@ func TestMaskedRedactsTheSecretAndNothingElse(t *testing.T) {
 	// cfg itself, the caller's own copy, is untouched: Masked must not mutate its receiver.
 	if cfg.Render.Token != secret {
 		t.Error("Masked mutated the original Config's own Render.Token")
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// NotifySeverities (task NOTIFICATIONS-1)
+// ---------------------------------------------------------------------------------------------
+
+func TestNotifySeveritiesDefaultsWhenEmpty(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	got, err := cfg.NotifySeverities()
+	if err != nil {
+		t.Fatalf("NotifySeverities: %v", err)
+	}
+	want := []domain.Severity{domain.SeverityCritical, domain.SeverityHigh}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("NotifySeverities() = %v, want the default %v", got, want)
+	}
+}
+
+// TestNotifySeveritiesHonorsConfiguredList is the ticket's own required proof: a custom list
+// (including medium, which the default omits) changes what NotifySeverities resolves to.
+func TestNotifySeveritiesHonorsConfiguredList(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Notification.Severities = []string{"medium", "high"}
+
+	got, err := cfg.NotifySeverities()
+	if err != nil {
+		t.Fatalf("NotifySeverities: %v", err)
+	}
+	want := []domain.Severity{domain.SeverityMedium, domain.SeverityHigh}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("NotifySeverities() = %v, want the configured %v", got, want)
+	}
+}
+
+func TestNotifySeveritiesRejectsAnInvalidValue(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Notification.Severities = []string{"critcal"}
+
+	if _, err := cfg.NotifySeverities(); err == nil {
+		t.Fatal("NotifySeverities with a typo'd severity = nil error, want a validation failure")
+	}
+}
+
+// TestValidateRejectsAnInvalidNotifySeverity proves Validate itself, not only NotifySeverities in
+// isolation, refuses a misconfigured severity at boot -- the same discipline validateCommon
+// already gives SessionTimeouts.
+func TestValidateRejectsAnInvalidNotifySeverity(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Notification.Severities = []string{"urgent"}
+
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Validate with a misconfigured notification severity = nil error, want a validation failure")
 	}
 }

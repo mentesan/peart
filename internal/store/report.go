@@ -472,6 +472,17 @@ func (s *Store) ReleaseGeneratedReport(
 			return err
 		}
 
+		// task NOTIFICATIONS-1's own report_ready trigger: unconditional, unlike Publish's own
+		// severity-gated one -- a report has no severity of its own to check against config, and
+		// every successful release, first or a re-release after WithdrawGeneratedReport, is
+		// exactly the "vira visível ao cliente" moment the client is meant to hear about. Anchored
+		// here, not in FinalizeGeneratedReport (mere generation): a report that exists but is
+		// never released must never notify, the same "released_at nulo... não existe para o
+		// cliente" rule this file's own doc comment above already states for the portal's own read.
+		if err := insertNotification(ctx, tx, s, NotificationTypeReportReady, engagementID, reportID, nil); err != nil {
+			return err
+		}
+
 		result, err = scanGeneratedReport(ctx, tx, engagementID, reportID)
 		return err
 	})

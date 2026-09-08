@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
 )
 
 // completeFindingBody is a findingBody with every field docs/prd.md section 4.2 marks Obrigatório
@@ -304,5 +305,54 @@ func TestPublishGeneratesRendition(t *testing.T) {
 	}
 	if rendition.EncScheme != "none" {
 		t.Errorf("rendition EncScheme = %q, want %q", rendition.EncScheme, "none")
+	}
+}
+
+// TestPublishOverHTTPWiresNotifySeveritiesThrough is task NOTIFICATIONS-1's own wiring proof: not
+// store.Publish's own trigger logic (internal/store/notification_test.go covers that in depth),
+// but that RegisterPublishRoutes actually threads a real notifySeverities list from the route
+// registration all the way into the store call a live HTTP request makes -- the same "plumbing,
+// not logic" gap TestRegisterAPIRoutesCoversAllRoutePatterns (cmd/peart/serve_test.go) exists to
+// catch for route registration in general. A dedicated router here, not the shared newTestMux
+// (whose own RegisterPublishRoutes call passes no severities at all, on purpose, so every other
+// test in this package stays unaffected by this feature): critical is in the list, so publishing a
+// critical finding through the real route must leave a notification row behind.
+func TestPublishOverHTTPWiresNotifySeveritiesThrough(t *testing.T) {
+	db := openMigratedTestDB(t)
+	st := store.New(db)
+	master := mustGenerateMaster(t)
+	evidenceRoot, renditionRoot, reportRoot := t.TempDir(), t.TempDir(), t.TempDir()
+	r := NewRouter()
+	RegisterEngagementRoutes(r, st, evidenceRoot, renditionRoot, reportRoot)
+	RegisterFindingRoutes(r, st, evidenceRoot)
+	RegisterPublishRoutes(r, st, master, evidenceRoot, renditionRoot, domain.SeverityCritical, domain.SeverityHigh)
+	mux, err := r.Build()
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create finding status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPost, "/findings/"+created.ID+"/publish", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("publish status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	var count int
+	if err := db.QueryRowContext(t.Context(),
+		`SELECT count(*) FROM notification WHERE subject_id = ? AND type = 'finding_published'`, created.ID,
+	).Scan(&count); err != nil {
+		t.Fatalf("count notification rows: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("notification rows = %d, want 1: notifySeverities never reached store.Publish", count)
 	}
 }

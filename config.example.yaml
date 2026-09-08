@@ -74,3 +74,11 @@ render:
 session:
   inactivity_timeout: 1h
   absolute_timeout: 12h
+
+# Which finding severities create a notification row when published
+# (internal/store.Publish -> notification table). May be omitted entirely --
+# internal/config.Config.NotifySeverities then falls back to critical and high, an explicit
+# default, not a boot error. A typo here (a value other than critical, high, medium, low or info)
+# is a boot error, so a misconfigured severity fails loudly instead of just never matching.
+notification:
+  severities: [critical, high]

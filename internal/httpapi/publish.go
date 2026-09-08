@@ -22,9 +22,17 @@ import (
 // master, evidenceRoot and renditionRoot exist only for the publish route: task 7.4's rendition
 // wiring, docs/data-model.md section 6 invariant 9's "finding evidence at publication" half. list
 // and diff need none of that.
-func RegisterPublishRoutes(r *Router, st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string) {
+//
+// notifySeverities is task NOTIFICATIONS-1's own config-resolved trigger list
+// (config.Config.NotifySeverities), threaded through to store.Publish exactly like master and the
+// two roots above: variadic, so every pre-existing caller of this function (test harnesses that
+// have nothing to do with notifications) keeps compiling unchanged and simply never notifies.
+func RegisterPublishRoutes(
+	r *Router, st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string,
+	notifySeverities ...domain.Severity,
+) {
 	r.HandleFunc("POST /findings/{findingId}/publish", Authenticated(),
-		publishFindingHandler(st, master, evidenceRoot, renditionRoot))
+		publishFindingHandler(st, master, evidenceRoot, renditionRoot, notifySeverities))
 	r.HandleFunc("GET /findings/{findingId}/revisions", Authenticated(), listFindingRevisionsHandler(st))
 	r.HandleFunc("GET /findings/{findingId}/revisions/{number}/diff", Authenticated(), diffFindingRevisionHandler(st))
 }
@@ -62,7 +70,9 @@ func nonNilStrings(fields []string) []string {
 	return fields
 }
 
-func publishFindingHandler(st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string) http.HandlerFunc {
+func publishFindingHandler(
+	st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string, notifySeverities []domain.Severity,
+) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, prob, ok := requireRole(r)
 		if !ok {
@@ -84,7 +94,7 @@ func publishFindingHandler(st *store.Store, master *crypto.MasterIdentity, evide
 		}
 
 		userID := actor.UserID
-		result, err := st.Publish(r.Context(), f.EngagementID, findingID, body.Note, &userID)
+		result, err := st.Publish(r.Context(), f.EngagementID, findingID, body.Note, &userID, notifySeverities...)
 		if err != nil {
 			if errors.Is(err, domain.ErrIncompleteSnapshot) {
 				// err.Error() here would be store.Publish's own wrap chain ("store: publish finding

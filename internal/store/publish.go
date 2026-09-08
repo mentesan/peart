@@ -53,7 +53,21 @@ type PublishResult struct {
 // Otherwise, still in the same transaction: the new finding_revision is inserted, numbered one past
 // the previous revision (or 1, for a first publish), finding.published_revision_id is pointed at
 // it, and finding.has_pending_changes is cleared.
-func (s *Store) Publish(ctx context.Context, engagementID, findingID string, note string, publishedBy *string) (PublishResult, error) {
+//
+// notifySeverities is task NOTIFICATIONS-1's own trigger condition, the config-resolved list
+// (config.Config.NotifySeverities) a caller with real configuration passes in; omitted entirely
+// (as every pre-existing caller of this widely-used method now does, unchanged) it is simply empty,
+// and no severity ever matches an empty list, so no notification row is ever written -- the
+// backward-compatible default for the dozens of existing callers that publish a finding for
+// reasons that have nothing to do with notifications. When a new revision is actually written
+// (Created true; an unchanged republish that only clears has_pending_changes writes nothing new
+// for the client to be notified about) and effectiveSeverity(result.Finding) is in the list, one
+// notification row is inserted in this same transaction -- atomic with the publish itself, per
+// notification.go's own insertNotification doc comment.
+func (s *Store) Publish(
+	ctx context.Context, engagementID, findingID string, note string, publishedBy *string,
+	notifySeverities ...domain.Severity,
+) (PublishResult, error) {
 	var result PublishResult
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		f, err := scanFinding(ctx, tx, engagementID, findingID)
@@ -123,6 +137,15 @@ func (s *Store) Publish(ctx context.Context, engagementID, findingID string, not
 		result.Created = true
 		if previous != nil {
 			result.ChangedFields = domain.Diff(previous.Snapshot, snapshot)
+		}
+
+		sev := effectiveSeverity(result.Finding)
+		if severityNotifies(sev, notifySeverities) {
+			if err := insertNotification(
+				ctx, tx, s, NotificationTypeFindingPublished, engagementID, findingID, &sev,
+			); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

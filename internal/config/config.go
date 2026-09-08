@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mentesan/peart/internal/auth"
+	"github.com/mentesan/peart/internal/domain"
 	"gopkg.in/yaml.v3"
 )
 
@@ -64,6 +65,13 @@ func (s SurfaceConfig) EnrollURL(token string) (enrollURL string, ok bool) {
 type SessionConfig struct {
 	InactivityTimeout string `yaml:"inactivity_timeout"`
 	AbsoluteTimeout   string `yaml:"absolute_timeout"`
+}
+
+// NotificationConfig is task NOTIFICATIONS-1's own trigger condition: which finding severities
+// create a notification row when published. Empty or absent is an explicit default, not a boot
+// error -- see Config.NotifySeverities.
+type NotificationConfig struct {
+	Severities []string `yaml:"severities"`
 }
 
 // RenderConfig is how peart and peart-portal reach the WeasyPrint rendering sidecar
@@ -120,6 +128,8 @@ type Config struct {
 	AcceptInsecureHTTP bool `yaml:"accept_insecure_http"`
 
 	Render RenderConfig `yaml:"render"`
+
+	Notification NotificationConfig `yaml:"notification"`
 }
 
 // Load reads and parses path as a Config. Unknown top-level keys are refused (yaml.v3's
@@ -210,7 +220,10 @@ func (cfg Config) validateCommon() error {
 			"without TLS termination, or terminate TLS in front of this service")
 	}
 
-	_, err := cfg.SessionTimeouts()
+	if _, err := cfg.SessionTimeouts(); err != nil {
+		return err
+	}
+	_, err := cfg.NotifySeverities()
 	return err
 }
 
@@ -370,6 +383,32 @@ func (cfg Config) SessionTimeouts() (auth.Timeouts, error) {
 			"config: session.absolute_timeout (%s) is shorter than session.inactivity_timeout (%s)", absolute, inactivity)
 	}
 	return auth.Timeouts{Inactivity: inactivity, Absolute: absolute}, nil
+}
+
+// DefaultNotifySeverities is what NotifySeverities resolves to when notification.severities is
+// empty or absent in the config file.
+var DefaultNotifySeverities = []domain.Severity{domain.SeverityCritical, domain.SeverityHigh}
+
+// NotifySeverities resolves cfg.Notification.Severities into the severities store.Publish (task
+// NOTIFICATIONS-1) checks a finding's own effective severity against before writing a notification
+// row, falling back to DefaultNotifySeverities when the list is empty -- the same "empty is an
+// explicit default, not a boot error" shape SessionTimeouts already gives inactivity_timeout. Each
+// configured string is validated the same way any other severity value in this codebase is,
+// through domain.ParseSeverity, so a typo (e.g. "critcal") is a boot error, not a silently-never-
+// matching entry nobody notices until the finding it should have announced never does.
+func (cfg Config) NotifySeverities() ([]domain.Severity, error) {
+	if len(cfg.Notification.Severities) == 0 {
+		return DefaultNotifySeverities, nil
+	}
+	out := make([]domain.Severity, len(cfg.Notification.Severities))
+	for i, raw := range cfg.Notification.Severities {
+		sev, err := domain.ParseSeverity(raw)
+		if err != nil {
+			return nil, fmt.Errorf("config: notification.severities[%d] %q: %w", i, raw, err)
+		}
+		out[i] = sev
+	}
+	return out, nil
 }
 
 func (cfg Config) validateRender() error {

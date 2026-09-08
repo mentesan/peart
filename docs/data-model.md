@@ -266,6 +266,10 @@ O que o schema não consegue impor e a aplicação precisa garantir, cada item c
     engajamento do escopo corrente. Chave estrangeira garante existência, não pertinência.
 12. `remediation_due_on` é escrito exclusivamente por `ReleaseGeneratedReport`, na primeira liberação
     que inclui o achado, e nunca é revertido por `WithdrawGeneratedReport`.
+13. `notification` é apenas de inserção, e carrega apenas identificador e classificação (tipo,
+    severidade, ids), nunca conteúdo — mesmo espírito de `audit_event.detail` (item 4). A linha
+    entra na mesma transação de `Publish` (achado) ou `ReleaseGeneratedReport` (relatório), nunca
+    depois: publicação e notificação acontecem juntas ou nenhuma das duas.
 
 ---
 
@@ -334,6 +338,19 @@ marco novo, não uma segunda assinatura sobre o já importado. `sha256` aqui é 
 comparados entre si, só citados cada um com seu próprio rótulo. `enc_scheme` é travado em `'none'` por
 `CHECK`, mais restrito que o `IN ('age', 'none')` de `generated_report`: esta tabela só existe para o
 portal servir (ADR 0007), então não há linha `'age'` legítima aqui.
+
+**Notificação (`notification`, migração 0028).** Primeira das três peças da notificação mínima do
+1.0 (sem e-mail): esta tabela é só a fonte, escrita na publicação do achado e na liberação do
+relatório; o centro de leitura do portal e o webhook de saída, que a consomem, ainda não existem.
+Ao contrário de `audit_event`, cujo `engagement_id`/`client_id` são colunas simples de propósito
+(sobreviver ao expurgo, seção 7), aqui as duas colunas têm chave estrangeira real com `CASCADE`: uma
+linha de notificação é uma fila viva amarrada a um engajamento existente, não um registro histórico
+permanente, então desaparecer junto com o engajamento é o comportamento certo. `severity` guarda a
+severidade **efetiva** do achado (`severity_adjusted` quando definida, senão `severity`) no
+instante da publicação — a que o cliente de fato vê — e é `NULL` para `report_ready`, que não tem
+severidade própria. Quais severidades geram notificação é configurável
+(`config.Notification.severities`, padrão `[critical, high]`); o gatilho lê a lista já resolvida, e
+lista vazia é um default explícito, não erro de boot.
 
 **Logotipo do cliente (`client.logo_mime`, migração 0006).** O logotipo passa pelo mesmo pipeline
 de ingestão da evidência (tarefa 3.4): tipo por magic bytes, reencode obrigatório, metadado
