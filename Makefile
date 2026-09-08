@@ -278,7 +278,7 @@ vendor-guard-baseline: ## Regenerate web/vendor/SHA256SUMS from the current tree
 	find web/vendor web/portal/vendor -type f ! -name MANIFEST.md ! -name SHA256SUMS | sort | xargs sha256sum > web/vendor/SHA256SUMS
 
 .PHONY: i18n-check
-i18n-check: ## Report interface catalogue keys missing from a translation. Warning only, never fails the build.
+i18n-check: ## Report missing translation keys; blocks the merge for any locale listed in locales/COMPLETE
 	$(GO) run ./cmd/peart i18n-check -locales locales
 
 .PHONY: sbom

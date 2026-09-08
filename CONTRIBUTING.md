@@ -91,6 +91,12 @@ Não abra issue pública. Veja `SECURITY.md`.
 ## Traduções
 
 Catálogos de idioma ficam em `locales/`. Idioma novo é um PR com o arquivo traduzido. Chave ausente
-cai para o inglês, então tradução parcial é aceita e melhor que nenhuma.
+cai para o inglês, então tradução parcial é aceita e melhor que nenhuma -- `make i18n-check` só
+avisa sobre a lacuna, não reprova, para um idioma que ainda não está em `locales/COMPLETE`.
+
+`locales/COMPLETE` lista os idiomas que já alcançaram paridade total com `en.json` e prometeram não
+regredir: uma vez que o seu idioma chegue a 100%, adicione-o lá no mesmo PR que fecha a última
+lacuna -- daí em diante `make i18n-check` reprova o build se uma chave nova em `en.json` ficar sem
+tradução correspondente, em vez de só avisar.
 
 Traduzimos a interface, não o conteúdo do relatório escrito pelo pentester.

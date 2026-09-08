@@ -1,0 +1,9 @@
+# Locales required to have zero missing keys against en.json (task I18N-GATE). A locale earns a
+# place here only once a maintainer confirms it has reached full parity, in the same review that
+# closes its last gap -- it is a promise the locale must never regress below full parity again, not
+# an aspiration. A brand-new locale's first, deliberately partial PR (CONTRIBUTING.md's own
+# "tradução parcial é aceita e melhor que nenhuma") is never listed here until it is complete.
+#
+# cmd/peart's i18n-check subcommand reads this file; see loadRequiredCompleteLocales' own doc
+# comment in cmd/peart/i18ncheck.go for the full contract.
+pt-BR
