@@ -1,9 +1,26 @@
 # Convenções de teste de browser
 
-Este documento é sobre o processo de triagem de um teste de browser (`internal/webtest`,
-`internal/portaltest`) ou de um teste que só parece um, e sobre os desfechos já registrados —
-não sobre como escrever um teste novo (isso é `CLAUDE.md`, seção "Protocolo de tarefa", e o padrão
-de cada arquivo `*_test.go` existente).
+Este documento é sobre o processo de triagem de um teste de browser ou de um teste que só parece
+um, e sobre os desfechos já registrados — não sobre como escrever um teste novo (isso é
+`CLAUDE.md`, seção "Protocolo de tarefa", e o padrão de cada arquivo `*_test.go` existente).
+
+## Onde vivem os testes de browser hoje
+
+Um teste de browser (chromedp) mora em qualquer pacote, não só `internal/webtest`/
+`internal/portaltest` — `internal/httpapi` tem cinco (task CI-HTTPAPI-BROWSER-GAP, abaixo). O job
+`browser` da CI (`.github/workflows/ci.yml`) é hoje uma lista fixa: `internal/webtest` e
+`internal/portaltest` inteiros, mais os cinco testes nomeados de `internal/httpapi` via `-run`. É
+uma lista corrigida à mão, não descoberta automaticamente — o mesmo formato de risco que a lista de
+nav hardcoded e a denylist original do portal-guard já mostraram nesta base: a lista diverge da
+realidade assim que alguém adiciona um teste de browser a um pacote que a lista não previa, e o
+sintoma é sempre o mesmo, um teste que nunca roda em CI nenhum passando por "verde" por omissão.
+Um sexto teste de browser em `internal/httpapi` precisa entrar nesse `-run` à mão; um teste de
+browser em um pacote novo (nem httpapi, webtest ou portaltest) não é coberto até alguém adicionar o
+pacote à lista. A correção durável para essa classe de problema é uma build tag
+(`//go:build browser`) em todo arquivo de teste de browser, com o job rodando `go test -tags
+browser ./...` — cobre onde quer que o teste esteja, hoje e no futuro, sem lista para divergir.
+Ainda não feita (é uma refatoração de como todo browser test é gated, maior que este fix pontual);
+tratada como candidata a task futura, não bundlada aqui.
 
 ## Por que este documento existe
 
@@ -98,6 +115,47 @@ Verificado: 20/20 execuções isoladas limpas depois do fix (antes: 15/15 falhas
 timeout total). Sob a mesma contenção reproduzida do outro teste (load average entre 14 e 41),
 15/15 execuções continuaram passando, em cerca de 1s cada — nenhuma sensibilidade a contenção uma
 vez corrigida a causa real.
+
+## O buraco que deixou o teste quebrado invisível (task CI-HTTPAPI-BROWSER-GAP, 2026-09-08)
+
+Consertar `TestAPIClientHandlesCSRFPaginationAndProblemJSON` (acima) resolveu o sintoma, não a
+causa de ele ter ficado 15/15 quebrado sem nunca reprovar a CI. A causa: `internal/httpapi` tem
+cinco testes de browser próprios (`apiclient_test.go`, `componentspage_test.go`,
+`webui_test.go` — `TestAPIClientHandlesCSRFPaginationAndProblemJSON`,
+`TestComponentsPageHasNoCSPViolations`, `TestComponentsPageSeverityAndListStates`,
+`TestWebUIShellHasNoCSPViolations`, `TestBaseElementRendersLightDOM`), todos gated por
+`testing.Short()` do mesmo jeito que webtest/portaltest. Mas o job `go` roda `make test-short`
+(pula os cinco pela flag) e o job `browser` só rodava `internal/webtest`/`internal/portaltest`
+(nunca alcançava httpapi). Nenhum job nenhum executava esses cinco testes — só um `make test`
+completo local, cinto-e-suspensório ocasional, os alcançava. É exatamente esse buraco que deixou o
+teste de paginação quebrado passar por verde durante todo o tempo em que esteve quebrado.
+
+Fix: o job `browser` ganhou uma segunda invocação de `go test`, própria, rodando depois da
+primeira (nunca em paralelo — dois Chrome disputando os poucos núcleos do runner seria pior que o
+que a serialização com `-p 1` já evita para webtest/portaltest), com `-run` nomeando os cinco
+testes explicitamente em vez de `./internal/httpapi/...` inteiro — esse pacote também tem uma
+suíte grande de unidade e integração, já coberta pelo `go` job via test-short, e rodá-la de novo
+aqui seria puro custo duplicado (medido: ~78s a mais por rodada, a maior parte redundante) sem
+nenhum teste de browser a mais coberto por isso. A lógica de nomear a falha (seção acima) continua
+valendo para os dois `go test` da etapa: um `rc` combinado garante que uma falha em qualquer um dos
+dois reprova a tentativa.
+
+Prova de que o buraco fechou: `TestBaseElementRendersLightDOM` teve sua asserção deliberadamente
+invertida (`if !result.HasShadowRoot` em vez de `if result.HasShadowRoot`), e o comando exato do
+job `browser` (com o `internal/webtest`/`internal/portaltest` real trocado por uma invocação real
+de `go test` sem nenhum teste correspondente, só para não depender da suíte grande e ruidosa desta
+máquina compartilhada) rodado localmente através das três tentativas do retry: as três falharam,
+nomeando `TestBaseElementRendersLightDOM` em cada uma, e o script terminou com código de saída 1 --
+exatamente o que reprovaria o job. Revertida a mutação, a mesma invocação passou limpa. O comando
+real de `internal/httpapi` sozinho (os cinco testes, sem a substituição) também foi confirmado
+executando e passando 5/5.
+
+CI real não confirma isso agora -- a conta está bloqueada por billing (GitHub Actions recusando
+todo job com "recent account payments have failed or your spending limit needs to be increased"),
+não relacionado a este código. A prova acima é a evidência disponível até o billing ser resolvido;
+quando a CI voltar a rodar, o job `browser` já deve mostrar os cinco testes de `internal/httpapi`
+na própria saída, e o próximo teste de browser que quebrar nesse pacote deve reprovar o job, não
+sobreviver invisível como este.
 
 ## O retry da CI agora nomeia o que falhou
 

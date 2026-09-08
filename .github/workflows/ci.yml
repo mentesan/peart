@@ -159,7 +159,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: webtest + portaltest, serialised, with bounded retry
+      - name: webtest + portaltest + httpapi's own browser tests, serialised, with bounded retry
         # These packages each launch a real Chrome and, on a CPU-starved free-tier runner, can miss
         # their per-test 20s deadline under contention -- a known transient, not a real failure
         # (Makefile `test` target's own comment). Serialised with -p 1 as the Makefile does. The
@@ -174,13 +174,36 @@ jobs:
         # `--- FAIL: TestName` for every failing test, PASS lines only under -v; tee-ing that to a log
         # and grepping it for FAIL lines is enough to name it right here, in the job's own log and as
         # a `::warning::` annotation, with no change to the retry logic above it.
+        #
+        # Task CI-HTTPAPI-BROWSER-GAP: internal/httpapi carries five chromedp tests of its own
+        # (apiclient_test.go, componentspage_test.go, webui_test.go), every one gated behind
+        # testing.Short() the same way webtest/portaltest's own tests are -- but this job used to run
+        # only webtest and portaltest, and the `go` job runs `make test-short`, which skips every one
+        # of the five. Neither job ever executed them: exactly how TestAPIClientHandlesCSRFPagination
+        # AndProblemJSON stayed 15/15 broken (task TRIAGE-BROWSER-FLAKES) through a green CI the whole
+        # time, and true of any future browser test added to that package. `go test -run` filtering by
+        # test name would ALSO clip webtest/portaltest to whatever the httpapi tests happen to be
+        # named if run in the same invocation as them, so this is its own `go test`, run after the
+        # first (never concurrently -- a second Chrome under `-p 1`'s own reasoning above would race
+        # the first for the runner's few cores), with `-run` naming httpapi's five browser tests
+        # explicitly rather than pulling in the rest of that package's own, much larger unit and
+        # integration suite (already covered by the `go` job's test-short) a second time. A future
+        # sixth browser test in httpapi needs adding to this regex by hand -- docs/browser-test-
+        # conventions.md names the `-tags browser` build-tag redesign that would end that by hand
+        # maintenance for every package at once, tracked separately, not bundled into this fix.
         run: |
           set -o pipefail
+          run_suite() {
+            local rc=0
+            go test -race -p 1 ./internal/webtest/... ./internal/portaltest/... || rc=1
+            go test -race -run '^(TestAPIClientHandlesCSRFPaginationAndProblemJSON|TestComponentsPageHasNoCSPViolations|TestComponentsPageSeverityAndListStates|TestWebUIShellHasNoCSPViolations|TestBaseElementRendersLightDOM)$' ./internal/httpapi/... || rc=1
+            return $rc
+          }
           n=0; max=3
           until [ "$n" -ge "$max" ]; do
             n=$((n + 1))
             log=$(mktemp)
-            if go test -race -p 1 ./internal/webtest/... ./internal/portaltest/... 2>&1 | tee "$log"; then
+            if run_suite 2>&1 | tee "$log"; then
               rm -f "$log"
               exit 0
             fi
