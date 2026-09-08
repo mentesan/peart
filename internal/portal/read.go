@@ -770,3 +770,76 @@ func (r *ReadService) ListReports(ctx context.Context, actor Actor, engagementID
 	}
 	return reports, rows.Err()
 }
+
+// ---------------------------------------------------------------------------------------------
+// Notifications (task NOTIFICATIONS-2)
+// ---------------------------------------------------------------------------------------------
+
+// PortalNotification is api/openapi-portal.yaml's PortalNotification schema: identifier and
+// classification only, the same boundary migrations/0028_notification.sql's own comment states for
+// the table this reads -- no title, description or evidence, ever. Code and DisplayID are the only
+// two fields this method resolves by join, purely so the portal can show a human-readable label
+// without the client having to dereference an id itself; the read-vs-write link this row points at
+// (the finding page, or the engagement page for a report) is built by the frontend directly from
+// Type, SubjectID and EngagementID, needing neither of them.
+type PortalNotification struct {
+	ID           string
+	Type         string
+	EngagementID string
+	Code         string
+	SubjectID    string
+	// DisplayID is the finding's own display_id, resolved only for Type == "finding_published" --
+	// nil for a report_ready row (no finding at all) or, for an old finding_published row, if the
+	// finding was since deleted (the LEFT JOIN then simply finds nothing, degrading the label, not
+	// the notification's own existence: notification carries no FK to finding, on purpose, so a
+	// finding's later deletion never erases the historical record that it was once published).
+	DisplayID *string
+	// Severity is the effective severity frozen onto the row at publish time (store.Publish's own
+	// effectiveSeverity), nil for report_ready, which has none of its own.
+	Severity   *string
+	OccurredAt string
+}
+
+const notificationColumns = `
+	n.id, n.type, n.engagement_id, e.code, n.subject_id, f.display_id, n.severity, n.occurred_at`
+
+// ListNotifications returns every notification belonging to actor's client, newest first --
+// api/openapi-portal.yaml's GET /notifications. Scope comes from actor.ClientID, the same "no
+// scoped read without a scope argument" invariant ListEngagements already follows, filtered
+// directly against notification's own denormalised client_id column rather than through a join --
+// the same reason that column is denormalised onto the row in the first place (migrations/
+// 0028_notification.sql's own comment: "the portal can filter by the logged-in client with no
+// join"). Not itself audited: docs/security.md section 9's minimum list names "acesso a engajamento
+// e a achado" specifically, the same reasoning ListEngagements' own doc comment gives for why a
+// list of the client's own things is not that.
+func (r *ReadService) ListNotifications(ctx context.Context, actor Actor) ([]PortalNotification, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT `+notificationColumns+`
+		FROM notification n
+		JOIN engagement e ON e.id = n.engagement_id
+		LEFT JOIN finding f ON f.id = n.subject_id AND n.type = 'finding_published'
+		WHERE n.client_id = ?
+		ORDER BY n.occurred_at DESC, n.id DESC`, actor.ClientID)
+	if err != nil {
+		return nil, fmt.Errorf("portal: list notifications: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []PortalNotification
+	for rows.Next() {
+		var n PortalNotification
+		var displayID, severity sql.NullString
+		if err := rows.Scan(
+			&n.ID, &n.Type, &n.EngagementID, &n.Code, &n.SubjectID, &displayID, &severity, &n.OccurredAt,
+		); err != nil {
+			return nil, fmt.Errorf("portal: list notifications: %w", err)
+		}
+		n.DisplayID = nullStringPtr(displayID)
+		n.Severity = nullStringPtr(severity)
+		out = append(out, n)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("portal: list notifications: %w", err)
+	}
+	return out, nil
+}

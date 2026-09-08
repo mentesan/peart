@@ -41,6 +41,7 @@ tags:
   - name: engagements
   - name: findings
   - name: reports
+  - name: notifications
 
 paths:
 
@@ -399,6 +400,26 @@ paths:
               schema: { type: string, format: binary }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /notifications:
+    get:
+      tags: [notifications]
+      summary: List notifications for the signed in client
+      description: |
+        Identifier and classification only, the same boundary the notification table itself
+        enforces (migrations/0028_notification.sql): never a finding's title, description or
+        evidence, and never a report's own content. Scope comes from the session, the same as
+        every other read here. Newest first. Read state (seen/unseen) is not tracked server side
+        at all -- the client keeps it in localStorage, one "seen until" timestamp per portal
+        origin -- so there is no unread flag or mark-as-read endpoint in this contract.
+      responses:
+        "200":
+          description: Notifications, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PortalNotification" }
+
 components:
 
   securitySchemes:
@@ -604,3 +625,31 @@ components:
         signed_at:
           type: string
           description: Operator-supplied, not verified by PEART. Empty unless signed.
+
+    PortalNotification:
+      type: object
+      description: |
+        Identifier and classification only, mirroring migrations/0028_notification.sql's own
+        column set exactly. code and display_id are the only two fields resolved by a join, purely
+        for a human-readable label; the client builds its own link to /finding.html or
+        /engagement.html from type, subject_id and engagement_id, needing neither.
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [finding_published, report_ready] }
+        engagement_id: { type: string }
+        code:
+          type: string
+          description: The engagement's own human readable code, e.g. "2026-014".
+        subject_id:
+          type: string
+          description: The published finding's id, or the released report's id.
+        display_id:
+          type: [string, "null"]
+          description: The finding's own display_id. Null for report_ready, or if the finding no
+            longer exists.
+        severity:
+          type: [string, "null"]
+          description: |
+            The effective severity (severity_adjusted when set, else severity) frozen at
+            publication time. Null for report_ready, which has none of its own.
+        occurred_at: { type: string, format: date-time }

@@ -52,6 +52,7 @@ methodology_text
 name
 next_cursor
 notes
+occurred_at
 password
 pending_token
 performed_on
@@ -77,6 +78,7 @@ signed_provider
 size_bytes
 starts_on
 status
+subject_id
 taxonomy
 technical_description
 test_window_end

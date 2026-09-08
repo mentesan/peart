@@ -346,6 +346,20 @@ export async function collectAllPages(pager) {
  */
 
 /**
+ * @typedef {Object} PortalNotification Identifier and classification only, never content -- the
+ * portal builds the link to the finding or report page itself, from type, subject_id and
+ * engagement_id, rather than the response naming a URL.
+ * @property {string} id
+ * @property {("finding_published"|"report_ready")} type
+ * @property {string} engagement_id
+ * @property {string} code The engagement's own code, for a human-readable label.
+ * @property {string} subject_id The finding or report this notification is about.
+ * @property {?string} display_id The finding's display_id, only for type "finding_published".
+ * @property {?Severity} severity The severity frozen at publish time, null for "report_ready".
+ * @property {string} occurred_at
+ */
+
+/**
  * @typedef {Object} PortalReport
  * @property {string} id
  * @property {ReportFormat} format
@@ -524,4 +538,13 @@ export function downloadReport(reportId) {
  */
 export function reportDownloadURL(reportId) {
   return BASE_PATH + `/reports/${seg(reportId)}/download`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// notifications
+// ---------------------------------------------------------------------------------------------
+
+/** The logged-in client's own notifications, newest first. @returns {Promise<PortalNotification[]>} */
+export function listNotifications() {
+  return request("GET", "/notifications");
 }

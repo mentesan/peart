@@ -725,6 +725,11 @@
   "nav.toggleLabel": "Menu",
   "nav.users": "Users",
 
+  "notifications.bellLabel": "Notifications",
+  "notifications.empty": "No notifications yet.",
+  "notifications.typeFindingPublished": "New finding published",
+  "notifications.typeReportReady": "Report available",
+
   "pageTitle.clients": "Clients",
   "pageTitle.cockpit": "Cockpit",
   "pageTitle.coverage": "Coverage",

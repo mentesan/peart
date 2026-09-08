@@ -20,6 +20,7 @@ func RegisterReadRoutes(r *Router, authSvc *AuthService, readSvc *ReadService) {
 	r.Handle("GET /engagements/{engagementId}/findings", Authenticated(), wrap(listFindingsHandler(readSvc)))
 	r.Handle("GET /findings/{findingId}", Authenticated(), wrap(getFindingHandler(readSvc)))
 	r.Handle("GET /engagements/{engagementId}/reports", Authenticated(), wrap(listReportsHandler(readSvc)))
+	r.Handle("GET /notifications", Authenticated(), wrap(listNotificationsHandler(readSvc)))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -319,6 +320,44 @@ func listReportsHandler(readSvc *ReadService) http.HandlerFunc {
 				SizeBytes: rep.SizeBytes, SHA256: rep.SHA256, GeneratedAt: rep.GeneratedAt,
 				Signed: rep.Signed, SignedProvider: rep.SignedProvider, SignedAt: rep.SignedAt,
 			}
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Notifications (task NOTIFICATIONS-2)
+// ---------------------------------------------------------------------------------------------
+
+// portalNotificationResponse is api/openapi-portal.yaml's PortalNotification schema. Field order
+// mirrors ReadService.PortalNotification exactly, the same reason newPortalNotificationResponse
+// can convert directly between the two rather than naming every field again.
+type portalNotificationResponse struct {
+	ID           string  `json:"id"`
+	Type         string  `json:"type"`
+	EngagementID string  `json:"engagement_id"`
+	Code         string  `json:"code"`
+	SubjectID    string  `json:"subject_id"`
+	DisplayID    *string `json:"display_id"`
+	Severity     *string `json:"severity"`
+	OccurredAt   string  `json:"occurred_at"`
+}
+
+func newPortalNotificationResponse(n PortalNotification) portalNotificationResponse {
+	return portalNotificationResponse(n)
+}
+
+func listNotificationsHandler(readSvc *ReadService) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, _ := ActorFromContext(r.Context())
+		notifications, err := readSvc.ListNotifications(r.Context(), actor)
+		if err != nil {
+			WriteProblem(w, InternalError(r.Context(), err))
+			return
+		}
+		out := make([]portalNotificationResponse, len(notifications))
+		for i, n := range notifications {
+			out[i] = newPortalNotificationResponse(n)
 		}
 		writeJSON(w, http.StatusOK, out)
 	}

@@ -50,6 +50,16 @@ body {
   font-size: var(--font-size-sm);
 }
 
+/* Wraps peart-notifications and peart-header-identity (task NOTIFICATIONS-2), so .app-header keeps
+   exactly two flex children -- h1 and this -- and its own space-between still lands the same way it
+   always did, instead of distributing evenly across three items once the bell became a header
+   sibling of the identity block rather than living inside it. */
+.app-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
 .app-nav {
   display: flex;
   gap: var(--space-4);

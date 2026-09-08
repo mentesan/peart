@@ -608,6 +608,111 @@
   word-break: break-all;
 }
 
+/* Notification centre (task NOTIFICATIONS-2), in the header next to .app-header-identity. */
+
+.peart-notifications {
+  position: relative;
+}
+
+.peart-notifications-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-1);
+  background: none;
+  border: none;
+  color: var(--color-text-on-chrome);
+  cursor: pointer;
+}
+
+.peart-notifications-bell svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.peart-notifications-bell:hover,
+.peart-notifications-bell:focus-visible {
+  opacity: 0.8;
+}
+
+.peart-notifications-badge {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.25rem;
+  min-width: 1rem;
+  padding: 0 0.25rem;
+  border-radius: var(--radius-pill);
+  background: var(--color-severity-critical);
+  color: #ffffff;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  text-align: center;
+}
+
+.peart-notifications-panel {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  width: 20rem;
+  max-height: 24rem;
+  overflow-y: auto;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+  z-index: 10;
+}
+
+.peart-notifications-empty {
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.peart-notifications-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.peart-notifications-item + .peart-notifications-item {
+  border-top: 1px solid var(--color-border);
+}
+
+.peart-notifications-item a {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.peart-notifications-item a:hover,
+.peart-notifications-item a:focus-visible {
+  background: var(--color-surface-sunk);
+}
+
+.peart-notifications-item-type {
+  font-weight: 600;
+}
+
+.peart-notifications-item-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.peart-notifications-item-time {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
 /* Phone-width layout (task U-09), target 360-400px verified at 390px -- the portal is the surface
  * exposed to the internet, the one a client is likeliest to open on a phone, and had no @media rule
  * at all before this. Every adaptation below was confirmed by measuring at 390px first, not guessed:
@@ -656,5 +761,12 @@
 
   .peart-evidence-lightbox-viewport {
     max-height: calc(100vh - 6rem);
+  }
+
+  /* 20rem (320px) plus .app-header's own padding already exceeds a 360px viewport; capping width
+     against the viewport itself, rather than a fixed rem value, is what keeps the panel from
+     pushing the page wider than the screen at phone width. */
+  .peart-notifications-panel {
+    width: calc(100vw - 2 * var(--space-4));
   }
 }
