@@ -1,0 +1,92 @@
+# Field names api/openapi-portal.yaml is allowed to declare, anywhere in the document -- inside
+# components.schemas, inside a response or request body's own inline schema under paths, at any
+# nesting depth (task PORTAL-ALLOWLIST). Fail-closed: a field not listed here fails `make
+# portal-guard`, whatever it is named, even if it looks harmless. This replaces what used to be a
+# denylist of specific already-known internal field names (exploitation_steps,
+# reproduction_checklist, objection_draft, presentation_notes, content_hash, storage_path,
+# token_hash, data_key) -- that only ever caught a leak already given a name; this catches any name,
+# because the default for one nobody has reviewed is now blocked, not allowed.
+#
+# Adding a field: only after confirming the portal is meant to expose it to the client. Add it here
+# in the same PR that adds it to the contract, deliberately -- `make portal-guard` (or `go run
+# ./cmd/peart portal-fieldcheck`) names exactly which field is missing if you forget; `make
+# portal-allowlist` lists every field the contract currently declares, to check against by eye. Never
+# regenerate this file unread from the contract: that would defeat the review this file exists to
+# force. Sorted for a clean diff; genuinely generic names (id, title, created_at-shaped fields) are
+# listed once and cover every schema, per this ticket's own "KISS: o perigo são os nomes internos
+# específicos, não os genéricos."
+asset_id
+assets
+caption
+chain_note
+challenge_id
+class
+client_name
+code
+cvss_score
+cvss_vector
+deepening_impact
+defense_note
+detail
+display_id
+display_name
+disposition
+disposition_reason
+email
+ends_on
+engagement_id
+evidence
+executive_summary
+expires_at
+finding_counts
+format
+generated_at
+id
+instance
+items
+kind
+label
+locale
+mappings
+methodology_text
+name
+next_cursor
+notes
+password
+pending_token
+performed_on
+position
+provisioning_uri
+published_at
+recommendation
+references_note
+remediation_due_on
+rendition_id
+result
+retests
+revision_number
+risk
+scope_text
+severity
+severity_adjust_reason
+severity_adjusted
+sha256
+signed
+signed_at
+signed_provider
+size_bytes
+starts_on
+status
+taxonomy
+technical_description
+test_window_end
+test_window_start
+timezone
+title
+token
+totp_enabled
+totp_required
+type
+under_revision
+user_id
+verification_status

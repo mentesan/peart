@@ -230,23 +230,50 @@ spec: ## Validate the OpenAPI contracts, diff them against the registered routes
 	$(GO) run ./cmd/peart spec-diff -spec api/openapi.yaml -portal-spec api/openapi-portal.yaml -strict
 
 .PHONY: portal-guard
-# Two static guards over api/openapi-portal.yaml, neither needing Go or a running server: no
-# internal-only field name leaks into the portal's own contract, and the portal is read-only save
-# for its one legitimate write, DELETE /auth/session (logout). The read-only half used to be a bare
-# `grep -v 'auth'` over the write-operation line itself -- but 'auth' lives in that line's own path
-# and tag, never on the `delete:`/`put:`/`patch:` line grep matched, so the exclusion never actually
-# excluded anything and the legitimate logout was a permanent false positive (task CI-GREEN). This
-# awk tracks the current path (the last `^  /...` line seen) so the exclusion is judged against the
-# path a write operation actually belongs to, not the text of the operation line alone.
-portal-guard: ## Portal contract carries no internal field, and writes only under /auth
-	@if grep -nE '\b(exploitation_steps|reproduction_checklist|objection_draft|presentation_notes|content_hash|storage_path|token_hash|data_key)\b' api/openapi-portal.yaml; then \
-		echo "internal field present in the portal contract"; exit 1; \
-	fi
+# Two guards over api/openapi-portal.yaml: no field name outside a reviewed allowlist appears
+# anywhere in the portal's own contract, and the portal is read-only save for its one legitimate
+# write, DELETE /auth/session (logout).
+#
+# The field-name half (task PORTAL-ALLOWLIST) used to be a denylist of specific already-known
+# internal names (exploitation_steps, reproduction_checklist, objection_draft, presentation_notes,
+# content_hash, storage_path, token_hash, data_key) -- fine for catching a leak already given a
+# name, useless against a brand-new internal field under any other name, which could enter the
+# portal contract with the guard never noticing. api/portal-field-allowlist.txt inverts that: a
+# fail-closed, person-reviewed list of every field name the portal contract is allowed to declare,
+# the same "lista conferida por pessoa" api/schema-map.yaml's own header already argues for.
+# go run ./cmd/peart portal-fieldcheck parses the real YAML (properties nested inside "items", a
+# schema reached only through allOf or $ref, an inline response schema declared straight under
+# paths with no $ref at all -- an awk pass distinguishing a property name from a YAML structural
+# keyword at every one of those shapes would itself be a denylist-of-keywords, fragile and ironic
+# for a check whose whole point is not trusting a denylist) rather than grep/awk, so a route naming
+# a schema this way is checked exactly like every other. Adding a field to the portal on purpose
+# means adding its name to the allowlist in the same PR -- deliberate friction for this specific
+# boundary, not an oversight; CONTRIBUTING.md's own "Antes de abrir o PR" section names it too, so
+# it is not a surprise the first time someone hits it.
+#
+# The write-scope half is unchanged: it used to be a bare `grep -v 'auth'` over the write-operation
+# line itself -- but 'auth' lives in that line's own path and tag, never on the
+# `delete:`/`put:`/`patch:` line grep matched, so the exclusion never actually excluded anything and
+# the legitimate logout was a permanent false positive (task CI-GREEN). This awk tracks the current
+# path (the last `^  /...` line seen) so the exclusion is judged against the path a write operation
+# actually belongs to, not the text of the operation line alone.
+portal-guard: ## Portal contract fields come from a reviewed allowlist, and writes only under /auth
+	@$(GO) run ./cmd/peart portal-fieldcheck
 	@awk ' \
 		/^  \//        { p=$$1; sub(/:$$/,"",p) } \
 		/^    (put|patch|delete):/ { if (p !~ /^\/auth/) { print "write on non-auth portal path: " $$1 " " p; bad=1 } } \
 		END { exit bad } \
 	' api/openapi-portal.yaml
+
+.PHONY: portal-allowlist
+# Lists every field name api/openapi-portal.yaml currently declares -- the review aid the ticket
+# that added this asked for, deliberately not a target that regenerates api/portal-field-
+# allowlist.txt unread: unlike vendor-guard-baseline, blindly accepting this output back into the
+# allowlist would erase the fail-closed boundary the whole mechanism exists to keep. Diff this
+# against the committed file by eye (or `diff <(make -s portal-allowlist) api/portal-field-
+# allowlist.txt`) when adding a field on purpose, and edit the allowlist yourself.
+portal-allowlist: ## List every field name the portal contract currently declares (review aid, not a regenerator)
+	@$(GO) run ./cmd/peart portal-fieldcheck -list
 
 .PHONY: vendor-guard
 # Byte-integrity tripwire over the vendored front-end dependencies (web/vendor/, web/portal/vendor/),

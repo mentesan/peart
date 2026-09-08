@@ -219,11 +219,11 @@ jobs:
         # invocation locally -- see its comment for what -strict adds and why.
         run: go run ./cmd/peart spec-diff -spec api/openapi.yaml -strict
 
-      - name: Portal contract guards (no internal field, writes only under /auth)
-        # `make portal-guard`: the same path-aware check `make check` runs locally, not a second
-        # copy that can drift from it. See the Makefile target's own comment for why the old
-        # read-only guard here was a permanent false positive on the legitimate DELETE
-        # /auth/session (logout).
+      - name: Portal contract guards (fields from a reviewed allowlist, writes only under /auth)
+        # `make portal-guard`: the same checks `make check` runs locally, not a second copy that
+        # can drift from it. See the Makefile target's own comment for the allowlist's own
+        # fail-closed rationale (task PORTAL-ALLOWLIST) and for why the old read-only guard here
+        # was a permanent false positive on the legitimate DELETE /auth/session (logout).
         run: make portal-guard
 
   schema:

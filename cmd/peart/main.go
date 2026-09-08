@@ -27,6 +27,8 @@ func main() {
 		os.Exit(cmdUser(os.Args[2:]))
 	case "spec-diff":
 		os.Exit(cmdSpecDiff(os.Args[2:]))
+	case "portal-fieldcheck":
+		os.Exit(cmdPortalFieldCheck(os.Args[2:]))
 	case "sbom-merge-frontend":
 		os.Exit(cmdSbomMergeFrontend(os.Args[2:]))
 	case "i18n-check":

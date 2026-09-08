@@ -81,6 +81,12 @@ estrita entre contrato e implementação.
 Alteração em rota acompanha atualização da spec correspondente em `api/`. Migration que muda
 invariante ou máquina de estado acompanha atualização de `docs/data-model.md`.
 
+Campo novo em `api/openapi-portal.yaml` precisa entrar também em `api/portal-field-allowlist.txt`,
+no mesmo PR: `make portal-guard` reprova qualquer nome de campo do contrato do portal que não esteja
+nessa lista revisada, de propósito -- fronteira de segurança fail-closed, não checklist opcional.
+`make portal-allowlist` lista os campos que o contrato declara hoje, para conferir contra o arquivo
+antes de editar.
+
 Todo contexto de saída novo precisa constar na tabela de escape de `docs/security.md`, seção 4.2, e
 ter teste com o corpus em `testdata/payloads/`.
 
