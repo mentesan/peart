@@ -217,13 +217,17 @@ test-payloads: ## Only the hostile content corpus, across every output context
 spec: ## Validate the OpenAPI contracts, diff them against the registered routes, check nullability
 	openapi-spec-validator api/openapi.yaml
 	openapi-spec-validator api/openapi-portal.yaml
-	# Diffs both surfaces' real registered routes against their own contract. Not -strict: most of
-	# api/openapi.yaml has no registration yet simply because the task that builds it has not run,
-	# which is the ordinary state of a contract written before its implementation, not a build
-	# failure. The same invocation also compares nullability between api/schema-map.yaml's declared
-	# fields and the schema every migration produces (task 5.13), internal surface only; that half
-	# has no -strict gate and always fails on a real divergence.
-	$(GO) run ./cmd/peart spec-diff -spec api/openapi.yaml -portal-spec api/openapi-portal.yaml
+	# Diffs both surfaces' real registered routes against their own contract, -strict (task
+	# EVIDENCE-CAPTION-EDIT): a route registered in code but never declared in the spec was already
+	# always blocking; -strict additionally blocks the reverse, a route the spec declares but no
+	# handler ever registers, now that PATCH /evidence/{evidenceId} -- the one route that gap had let
+	# through -- is implemented. Contract and implementation are enforced against each other in both
+	# directions, permanently: writing a route in the spec without shipping the handler in the same
+	# PR (or the other way around) fails this gate rather than pass quietly. The same invocation also
+	# compares nullability between api/schema-map.yaml's declared fields and the schema every
+	# migration produces (task 5.13), internal surface only; that half has no -strict gate and always
+	# fails on a real divergence.
+	$(GO) run ./cmd/peart spec-diff -spec api/openapi.yaml -portal-spec api/openapi-portal.yaml -strict
 
 .PHONY: portal-guard
 # Two static guards over api/openapi-portal.yaml, neither needing Go or a running server: no

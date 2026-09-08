@@ -269,6 +269,75 @@ func TestDeleteEvidenceWrongEngagementScope(t *testing.T) {
 	}
 }
 
+func TestUpdateEvidenceSetsCaptionAndPosition(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+	master := mustGenerateMaster(t)
+	root := t.TempDir()
+	ev, err := s.CreateEvidence(ctx, e.ID, f.ID, mustIngestPNG(t, 4, 4), "a.png", "original caption", nil, master, root)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+
+	updated, err := s.UpdateEvidence(ctx, e.ID, ev.ID, "the vulnerable page", 3)
+	if err != nil {
+		t.Fatalf("UpdateEvidence: %v", err)
+	}
+	if updated.Caption != "the vulnerable page" || updated.Position != 3 {
+		t.Errorf("UpdateEvidence = %+v, want Caption=%q Position=3", updated, "the vulnerable page")
+	}
+
+	got, err := s.GetEvidence(ctx, e.ID, ev.ID)
+	if err != nil {
+		t.Fatalf("GetEvidence: %v", err)
+	}
+	if got.Caption != "the vulnerable page" || got.Position != 3 {
+		t.Errorf("GetEvidence after UpdateEvidence = %+v, want the update to persist", got)
+	}
+}
+
+func TestUpdateEvidenceNotFound(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	if _, err := s.UpdateEvidence(ctx, e.ID, "does-not-exist", "caption", 0); !errors.Is(err, ErrNotFound) {
+		t.Errorf("UpdateEvidence(bogus id) = %v, want ErrNotFound", err)
+	}
+}
+
+func TestUpdateEvidenceWrongEngagementScope(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e1 := mustCreateEngagement(t, s, c.ID)
+	e2 := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e1.ID)
+	f := mustCreateFinding(t, s, e1.ID, a.ID)
+	master := mustGenerateMaster(t)
+	root := t.TempDir()
+	ev, err := s.CreateEvidence(ctx, e1.ID, f.ID, mustIngestPNG(t, 4, 4), "a.png", "original caption", nil, master, root)
+	if err != nil {
+		t.Fatalf("CreateEvidence: %v", err)
+	}
+
+	if _, err := s.UpdateEvidence(ctx, e2.ID, ev.ID, "hijacked caption", 9); !errors.Is(err, ErrNotFound) {
+		t.Errorf("UpdateEvidence with the wrong engagement scope = %v, want ErrNotFound", err)
+	}
+	got, err := s.GetEvidence(ctx, e1.ID, ev.ID)
+	if err != nil {
+		t.Fatalf("GetEvidence: %v", err)
+	}
+	if got.Caption != "original caption" || got.Position != 0 {
+		t.Errorf("GetEvidence after refused wrong-scope update = %+v, want it unchanged", got)
+	}
+}
+
 func TestListEvidenceOrderedByPosition(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStoreWithSchema(t)

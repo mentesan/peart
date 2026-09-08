@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -942,10 +943,9 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 // TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect: what that one guards is a credential leak,
 // and it stays a test about the shape rather than about the toolbar around it.
 //
-// The mockup's caption field is not here, and neither is it on the screen: evidence.caption exists in
-// the model but no route writes it (api.js declares updateEvidence, internal/httpapi registers no
-// PATCH /evidence/{id}, and the call answers 405), so a caption editor needs a route this task may
-// not add.
+// The caption field the mockup draws is proved separately, by TestEvidenceAnnotatorCaptionPersists
+// below (task EVIDENCE-CAPTION-EDIT): this test stays about the toolbar around the canvas, not the
+// field beside it.
 func TestEvidenceAnnotatorDrawerToolbar(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -993,6 +993,90 @@ func TestEvidenceAnnotatorDrawerToolbar(t *testing.T) {
 			t.Errorf("toolbar tools = %v, want %v", tools, wantTools)
 			break
 		}
+	}
+}
+
+// TestEvidenceAnnotatorCaptionPersists is task EVIDENCE-CAPTION-EDIT's own required proof: the
+// caption field evidence-annotator.js removed (task 8.10, no route to save it to) and this task
+// reopens actually saves, through the real PATCH /evidence/{evidenceId} round trip, and the saved
+// value survives a fresh page load -- not merely optimistic client state that a reload would expose
+// as never having reached the server at all.
+func TestEvidenceAnnotatorCaptionPersists(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["medium"]
+	const caption = "the vulnerable login page"
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	captionFieldSel := `dialog.peart-evidence-drawer[open] .peart-evidence-caption-field input`
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
+		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return p.WithAwaitPromise(true)
+		}),
+		chromedp.WaitVisible(captionFieldSel, chromedp.ByQuery),
+		// Focus first: .blur() below is a no-op on an element that was never the activeElement, and
+		// setInputValue's own synthetic "input" event does not itself focus anything (the same
+		// caution editor_adjust7_test.go's own setInputValue callers already document).
+		chromedp.Focus(captionFieldSel, chromedp.ByQuery),
+		setInputValue(captionFieldSel, caption),
+		chromedp.Evaluate(fmt.Sprintf(`document.querySelector(%q).blur()`, captionFieldSel), nil),
+		// Deliberately not polling the input's own .value: setInputValue already wrote it directly,
+		// and lit-html's own dirty-checking would leave that same DOM value untouched regardless of
+		// whether _saveCaption's PATCH ever actually completes, since selected?.caption's own
+		// pre-save and (on failure) post-save value are both "" -- an unchanged expression lit-html
+		// never rewrites into the DOM. Polling the component's own _items state instead is what
+		// actually proves the save landed: it flips from "" only once the PATCH response replaces
+		// the item, exactly what _saveCaption's own doc comment describes.
+		chromedp.Poll(fmt.Sprintf(
+			`document.querySelector("peart-evidence-annotator")._items.some((i) => i.caption === %q)`, caption,
+		), nil),
+	); err != nil {
+		t.Fatalf("chromedp.Run (set and save caption): %v", err)
+	}
+	watcher.Assert(t)
+
+	items, err := app.Store.ListEvidence(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("ListEvidence: %v", err)
+	}
+	if len(items) != 1 || items[0].Caption != caption {
+		t.Fatalf("ListEvidence = %+v, want exactly one item with Caption %q", items, caption)
+	}
+
+	// A fresh navigation, same session: reopening the same item's drawer from scratch must show the
+	// caption GET /findings/{findingId}/evidence now returns, not anything cached client-side from
+	// the paste above.
+	var captionAfterReload string
+	if err := chromedp.Run(ctx,
+		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		// The evidence section starts collapsed on every fresh mount (finding-editor.js's own
+		// _evidenceCollapsed defaults true) -- unlike right after a paste, which always reveals it,
+		// a plain reload needs the "Show evidence" toggle clicked before .peart-evidence-annotate
+		// exists at all.
+		chromedp.WaitVisible(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
+		chromedp.Click(".peart-evidence-annotate", chromedp.ByQuery),
+		chromedp.WaitVisible(captionFieldSel, chromedp.ByQuery),
+		chromedp.Value(captionFieldSel, &captionAfterReload, chromedp.ByQuery),
+	); err != nil {
+		t.Fatalf("chromedp.Run (reload and reopen): %v", err)
+	}
+	if captionAfterReload != caption {
+		t.Errorf("caption after reload = %q, want %q", captionAfterReload, caption)
 	}
 }
 

@@ -378,6 +378,30 @@ func (s *Store) DeleteEvidence(ctx context.Context, engagementID, evidenceID, ro
 	return nil
 }
 
+// UpdateEvidence overwrites the caption and position of the Evidence identified by evidenceID,
+// scoped to engagementID -- api/openapi.yaml's own PATCH /evidence/{evidenceId}: "the file itself
+// is immutable... only the metadata around it is editable." caption and position are always the
+// full values to persist, not a sparse patch: internal/httpapi's own handler reads the current row,
+// applies whatever the request body actually carried on top of it, and calls this with the result,
+// the same "read current, merge, call a full-column UPDATE" shape UpdateEngagement (engagement.go)
+// already uses -- so this method never needs to tell "field absent from the request" apart from
+// "field explicitly cleared," and a caption edit never reuses CreateEvidence's own insert path.
+func (s *Store) UpdateEvidence(
+	ctx context.Context, engagementID, evidenceID, caption string, position int,
+) (Evidence, error) {
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE evidence SET caption = ?, position = ? WHERE id = ? AND engagement_id = ?`,
+		caption, position, evidenceID, engagementID,
+	)
+	if err != nil {
+		return Evidence{}, fmt.Errorf("store: update evidence %s in engagement %s: %w", evidenceID, engagementID, err)
+	}
+	if err := requireRowsAffected(result); err != nil {
+		return Evidence{}, fmt.Errorf("store: update evidence %s in engagement %s: %w", evidenceID, engagementID, err)
+	}
+	return s.GetEvidence(ctx, engagementID, evidenceID)
+}
+
 // SetEvidenceAnnotation validates shapes against the real, decoded dimensions of the evidence
 // identified by evidenceID, scoped to engagementID, and upserts evidence_annotation. It refuses
 // with ErrAnnotationRequiresImage for anything but KindImage: shape coordinates are only meaningful

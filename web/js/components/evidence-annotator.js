@@ -260,6 +260,25 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._undoStack = [];
   }
 
+  /** Saves item's caption on blur -- task EVIDENCE-CAPTION-EDIT reopening the field task 8.10 had
+   * removed, with a comment explaining the route it needed did not exist yet (see this file's own
+   * git history at the point _renderCanvas used to hold that comment). A no-op when the value did
+   * not actually change, so tabbing through the field without editing it never fires a request.
+   * Errors reuse _saveError, the same inline message _saveAnnotation's own failures already show
+   * below the shape list: one place to look for "something about this evidence item did not save,"
+   * regardless of which field triggered it.
+   * @param {import("../api.js").Evidence} item @param {string} caption */
+  async _saveCaption(item, caption) {
+    if (caption === item.caption) return;
+    this._saveError = "";
+    try {
+      const updated = await api.updateEvidence(item.id, { caption });
+      this._items = this._items.map((i) => (i.id === updated.id ? updated : i));
+    } catch (err) {
+      this._saveError = api.apiErrorMessage(err, this.t("evidenceAnnotator.captionSaveError"));
+    }
+  }
+
   /** DELETE /evidence/{id} existed, tested, since task 8.10's own upload/annotate work -- nothing
    * anywhere ever called it. @param {import("../api.js").Evidence} item */
   async _deleteEvidence(item) {
@@ -636,6 +655,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
 
   _renderCanvas() {
     const tools = toolLabels();
+    const selected = this._items.find((item) => item.id === this._selectedId);
     return html`
       <div class="peart-evidence-canvas-wrap">
         <div class="peart-evidence-toolbar" role="toolbar" aria-label=${this.t("evidenceAnnotator.toolbarLabel")}>
@@ -713,11 +733,18 @@ export class PeartEvidenceAnnotator extends BaseElement {
         ${this.readonly
           ? ""
           : html`
-              <!-- No caption field, though the mockup draws one and evidence.caption exists in the
-                   model: there is no route that writes it. api.js declares updateEvidence
-                   (PATCH /evidence/{id}) but internal/httpapi/evidence.go registers no such handler,
-                   so the call answers 405 -- a caption editor needs that route, which is a change
-                   this task is not allowed to make. -->
+              <label class="peart-field peart-evidence-caption-field">
+                <span>${this.t("evidenceAnnotator.captionLabel")}</span>
+                <input
+                  type="text"
+                  name="caption"
+                  placeholder=${this.t("evidenceAnnotator.captionPlaceholder")}
+                  .value=${selected?.caption ?? ""}
+                  @blur=${(/** @type {Event} */ e) =>
+                    selected && this._saveCaption(selected, /** @type {HTMLInputElement} */ (e.target).value)}
+                />
+              </label>
+
               <!-- The one thing about this screen that is not a preference: a rectangle is a layer
                    over the pixel and a redaction is not. CLAUDE.md's own "tarja removível" trap is
                    exactly this being unclear to whoever draws it. -->

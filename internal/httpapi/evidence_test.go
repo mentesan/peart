@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mentesan/peart/internal/content"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/store"
@@ -309,6 +310,159 @@ func TestEvidenceRoutesNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 	}
 	if rec := doRequest(t, mux, http.MethodPut, "/evidence/"+created.ID+"/annotation", &nonMember, annotationRequestBody{}); rec.Code != http.StatusNotFound {
 		t.Errorf("annotation status = %d, want 404", rec.Code)
+	}
+	patchBody := evidencePatchBody{Caption: strPtr("hijacked")}
+	rec = doRequest(t, mux, http.MethodPatch, "/evidence/"+created.ID, &nonMember, patchBody)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("update status = %d, want 404", rec.Code)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Update (caption/position, task EVIDENCE-CAPTION-EDIT)
+// ---------------------------------------------------------------------------------------------
+
+// TestEvidenceUpdateCaptionOnlyLeavesPositionUntouched moves position away from its upload-time
+// default of 0 first: a caption-only patch that silently reset position to 0 would otherwise be
+// indistinguishable from one that correctly leaves it alone, since 0 is where every fresh upload
+// already starts.
+func TestEvidenceUpdateCaptionOnlyLeavesPositionUntouched(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 4, 4), nil)
+	created := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPatch, "/evidence/"+created.ID, &admin, evidencePatchBody{Position: intPtr(7)})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("set-up position patch status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodPatch, "/evidence/"+created.ID, &admin, evidencePatchBody{
+		Caption: strPtr("the vulnerable page"),
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[evidenceResponse](t, rec)
+	if updated.Caption != "the vulnerable page" {
+		t.Errorf("Caption = %q, want %q", updated.Caption, "the vulnerable page")
+	}
+	if updated.Position != 7 {
+		t.Errorf("Position = %d, want it unchanged at 7 (caption-only patch)", updated.Position)
+	}
+}
+
+func TestEvidenceUpdatePositionOnlyLeavesCaptionUntouched(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 4, 4),
+		map[string]string{"caption": "the vulnerable page"})
+	created := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPatch, "/evidence/"+created.ID, &admin, evidencePatchBody{
+		Position: intPtr(5),
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[evidenceResponse](t, rec)
+	if updated.Position != 5 {
+		t.Errorf("Position = %d, want 5", updated.Position)
+	}
+	if updated.Caption != "the vulnerable page" {
+		t.Errorf("Caption = %q, want it unchanged at %q (position-only patch)", updated.Caption, "the vulnerable page")
+	}
+}
+
+func TestEvidenceUpdateBothFieldsTogether(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 4, 4), nil)
+	created := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPatch, "/evidence/"+created.ID, &admin, evidencePatchBody{
+		Caption: strPtr("both fields"), Position: intPtr(2),
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	updated := decodeBody[evidenceResponse](t, rec)
+	if updated.Caption != "both fields" || updated.Position != 2 {
+		t.Errorf("updated = %+v, want Caption=%q Position=2", updated, "both fields")
+	}
+}
+
+// TestEvidenceUpdateRejectsNegativePosition proves the 422 half of api/openapi.yaml's own contract:
+// position is declared an integer, but a negative one has no meaning as a display order.
+func TestEvidenceUpdateRejectsNegativePosition(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 4, 4), nil)
+	created := decodeBody[evidenceResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPatch, "/evidence/"+created.ID, &admin, evidencePatchBody{Position: intPtr(-1)})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	problem := decodeBody[Problem](t, rec)
+	if len(problem.Errors) != 1 || problem.Errors[0].Field != "position" {
+		t.Fatalf("problem.errors = %+v, want one entry naming position", problem.Errors)
+	}
+}
+
+// TestEvidenceUpdateRejectsOverlongCaption proves the same 422 contract for caption:
+// content.Validate refuses anything above content.DefaultMaxFieldBytes, the field size limit every
+// content field in this codebase shares. Invalid UTF-8, content.Validate's other refusal ground, has
+// no JSON-body equivalent to test here: encoding/json.Marshal already sanitizes invalid UTF-8 bytes
+// in a Go string into the replacement character before the request body is ever built, and a raw
+// invalid byte sequence embedded straight into JSON text would fail JSON decoding itself (a 400
+// invalid-body response, never reaching content.Validate at all) -- so the size limit is the one
+// content.Validate refusal an HTTP JSON caller can actually trigger.
+func TestEvidenceUpdateRejectsOverlongCaption(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+	f := mustCreateTestFinding(t, st, e.ID, a.ID)
+	rec := doUploadRequest(t, mux, "/findings/"+f.ID+"/evidence", &admin, "a.png", "image/png", samplePNGBytes(t, 4, 4), nil)
+	created := decodeBody[evidenceResponse](t, rec)
+
+	overlong := strings.Repeat("x", content.DefaultMaxFieldBytes+1)
+	rec = doRequest(t, mux, http.MethodPatch, "/evidence/"+created.ID, &admin, evidencePatchBody{Caption: &overlong})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, want 422, body = %s", rec.Code, rec.Body.String())
+	}
+	problem := decodeBody[Problem](t, rec)
+	if len(problem.Errors) != 1 || problem.Errors[0].Field != "caption" {
+		t.Fatalf("problem.errors = %+v, want one entry naming caption", problem.Errors)
+	}
+}
+
+func TestEvidenceUpdateUnknownIDReturnsNotFound(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPatch, "/evidence/does-not-exist", &admin, evidencePatchBody{Caption: strPtr("x")})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404, body = %s", rec.Code, rec.Body.String())
 	}
 }
 

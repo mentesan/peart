@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 
+	"github.com/mentesan/peart/internal/content"
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/evidence"
 	"github.com/mentesan/peart/internal/store"
@@ -28,16 +29,20 @@ const maxMultipartOverhead = 64 << 10
 // comment explains why -- no function in that package holds key material or a filesystem root
 // longer than a single call.
 //
-// PATCH /evidence/{evidenceId} (caption/position) is in api/openapi.yaml but out of this task's
-// scope, which names only upload, download, deletion and annotation. GET /evidence/{evidenceId}/
-// rendition (client-facing preview) was out of scope for the same reason until task 9.19: no
-// publish path generated a rendition yet when this file was first written; GenerateRenditions
+// PATCH /evidence/{evidenceId} (task EVIDENCE-CAPTION-EDIT) closes the one gap spec-diff -strict
+// (Makefile's own spec target) flags: it was declared in api/openapi.yaml, with the interface
+// already wired for it (web/js/api.js's updateEvidence), but never registered, so
+// evidence-annotator.js's own caption field had nowhere to save to and was removed with a comment
+// naming exactly this. GET /evidence/{evidenceId}/rendition (client-facing preview) was out of
+// scope for the same "declared, not registered yet" reason until task 9.19: no publish path
+// generated a rendition yet when this file was first written; GenerateRenditions
 // (internal/store/rendition.go) exists now, so this route has something real to preview.
 func RegisterEvidenceRoutes(
 	r *Router, st *store.Store, master *crypto.MasterIdentity, root, renditionRoot string, limits evidence.Limits,
 ) {
 	r.HandleFunc("GET /findings/{findingId}/evidence", Authenticated(), listEvidenceHandler(st))
 	r.HandleFunc("POST /findings/{findingId}/evidence", Authenticated(), createEvidenceHandler(st, master, root, limits))
+	r.HandleFunc("PATCH /evidence/{evidenceId}", Authenticated(), updateEvidenceHandler(st))
 	r.HandleFunc("GET /evidence/{evidenceId}/content", Authenticated(), getEvidenceContentHandler(st, master, root))
 	r.HandleFunc("GET /evidence/{evidenceId}/rendition", Authenticated(), getEvidenceRenditionHandler(st, renditionRoot))
 	r.HandleFunc("DELETE /evidence/{evidenceId}", Authenticated(), deleteEvidenceHandler(st, root))
@@ -217,6 +222,79 @@ func createEvidenceHandler(st *store.Store, master *crypto.MasterIdentity, root 
 			return
 		}
 		writeJSON(w, http.StatusCreated, newEvidenceResponse(ev))
+	}
+}
+
+// evidencePatchBody is api/openapi.yaml's PATCH /evidence/{evidenceId} request body: both fields
+// optional, so a caller can update either one alone -- sending only caption must never zero
+// position, and vice versa.
+type evidencePatchBody struct {
+	Caption  *string `json:"caption"`
+	Position *int    `json:"position"`
+}
+
+// updateEvidenceHandler reads the current row, applies whatever the request body actually carried
+// on top of it, and writes the merged result -- the same "read current, merge the patch, call a
+// full-column UPDATE" shape updateEngagementHandler (engagement.go) already uses, so
+// store.UpdateEvidence never needs its own notion of "field absent from the request." caption goes
+// through content.Validate, the same encoding-only check (valid UTF-8, no NUL byte, within the
+// field size limit) every other content field in this codebase is meant to respect -- see that
+// package's own doc comment for why hostile meaning is never itself a reason to refuse.
+func updateEvidenceHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+
+		evidenceID := r.PathValue("evidenceId")
+		engagementID, err := requireEvidenceScope(r.Context(), st, actor, evidenceID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		current, err := st.GetEvidence(r.Context(), engagementID, evidenceID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body evidencePatchBody
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+
+		caption := current.Caption
+		if body.Caption != nil {
+			caption = *body.Caption
+		}
+		position := current.Position
+		if body.Position != nil {
+			position = *body.Position
+		}
+
+		var errs []FieldError
+		if err := content.Validate(caption, 0); err != nil {
+			errs = append(errs, FieldError{
+				Field: "caption", Code: "invalid", Message: "caption must be valid UTF-8 text within the field size limit",
+			})
+		}
+		if position < 0 {
+			errs = append(errs, FieldError{Field: "position", Code: "invalid", Message: "position must not be negative"})
+		}
+		if len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		updated, err := st.UpdateEvidence(r.Context(), engagementID, evidenceID, caption, position)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		writeJSON(w, http.StatusOK, newEvidenceResponse(updated))
 	}
 }
 
