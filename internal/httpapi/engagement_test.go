@@ -181,7 +181,7 @@ func newTestMux(t *testing.T, st *store.Store) *http.ServeMux {
 	RegisterEngagementRoutes(r, st, evidenceRoot, renditionRoot, reportRoot)
 	RegisterFindingRoutes(r, st, evidenceRoot)
 	RegisterFindingLockRoutes(r, st)
-	RegisterPublishRoutes(r, st, master, evidenceRoot, renditionRoot)
+	RegisterPublishRoutes(r, st, master, evidenceRoot, renditionRoot, nil, "")
 	RegisterRetestRoutes(r, st)
 	RegisterCoverageRoutes(r, st)
 	RegisterFrameworkRoutes(r, st, testBundledCatalogueFS)

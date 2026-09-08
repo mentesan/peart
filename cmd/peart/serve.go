@@ -22,6 +22,7 @@ import (
 	"github.com/mentesan/peart/internal/httpapi"
 	"github.com/mentesan/peart/internal/report"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/webhook"
 	"github.com/mentesan/peart/locales"
 	"github.com/mentesan/peart/web"
 )
@@ -167,6 +168,16 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		writef(errOut, "serve: %v\n", err)
 		return 1
 	}
+	dispatcher, err := newWebhookDispatcher(cfg)
+	if err != nil {
+		// Unreachable once cfg.Validate has run, which cmdServe always calls first: validateWebhook
+		// already confirms webhook.url, if set, parses to a well-formed absolute URL with a secret
+		// and a valid timeout -- the same three checks NewHTTPDispatcher makes again here. Checked
+		// explicitly anyway, the same discipline sessionTimeouts and notifySeverities just above
+		// already apply to every other Validate-guaranteed field in this function.
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
 	authSvc := httpapi.NewAuthService(
 		st, master, checker, auth.NewInMemoryAttemptTracker(), signer, sessionTimeouts, auth.DefaultPasswordParams, cfg.TLS,
 	)
@@ -206,7 +217,7 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		evidenceRoot: cfg.EvidenceRoot, renditionRoot: cfg.RenditionRoot, reportRoot: cfg.ReportRoot,
 		avatarRoot: cfg.AvatarRoot, logoRoot: cfg.LogoRoot, installationRoot: cfg.InstallationRoot,
 		internalPublicURL: cfg.Internal.PublicURL, portalPublicURL: cfg.Portal.PublicURL,
-		notifySeverities: notifySeverities,
+		notifySeverities: notifySeverities, dispatcher: dispatcher,
 	})
 	apiMux, err := apiRouter.Build()
 	if err != nil {
@@ -285,6 +296,29 @@ type serveDeps struct {
 	// cfg.Portal.PublicURL: RegisterUserRoutes' own doc comment covers why it needs both.
 	internalPublicURL string
 	portalPublicURL   string
+	// dispatcher (task NOTIFICATIONS-3) is newWebhookDispatcher(cfg)'s own result: a real
+	// *webhook.HTTPDispatcher when webhook.url is configured, webhook.Noop{} otherwise -- never nil,
+	// so RegisterPublishRoutes and RegisterReportRoutes never need to special-case an unconfigured
+	// webhook themselves.
+	dispatcher webhook.Dispatcher
+}
+
+// newWebhookDispatcher builds cfg.Webhook (task NOTIFICATIONS-3) into the Dispatcher
+// RegisterPublishRoutes and RegisterReportRoutes both take: webhook.Noop{} when webhook.url is
+// empty -- the documented "off" (config.WebhookConfig's own doc comment) -- or a real
+// *webhook.HTTPDispatcher, signing with cfg.Webhook.Secret and bounding every dispatch to
+// cfg.WebhookTimeout(), when it is set. The error path is unreachable once cfg.Validate has run
+// (validateWebhook already confirms exactly these three inputs), checked anyway rather than
+// trusted, the same discipline this file already gives every other Validate-guaranteed field.
+func newWebhookDispatcher(cfg config.Config) (webhook.Dispatcher, error) {
+	if cfg.Webhook.URL == "" {
+		return webhook.Noop{}, nil
+	}
+	timeout, err := cfg.WebhookTimeout()
+	if err != nil {
+		return nil, err
+	}
+	return webhook.NewHTTPDispatcher(cfg.Webhook.URL, cfg.Webhook.Secret, timeout)
 }
 
 // registerAPIRoutes registers every API route family this surface serves onto apiRouter -- the
@@ -311,7 +345,8 @@ func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
 	httpapi.RegisterFindingTechniqueRoutes(apiRouter, deps.st)
 	httpapi.RegisterFindingLockRoutes(apiRouter, deps.st)
 	httpapi.RegisterPublishRoutes(
-		apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot, deps.notifySeverities...,
+		apiRouter, deps.st, deps.master, deps.evidenceRoot, deps.renditionRoot,
+		deps.dispatcher, deps.portalPublicURL, deps.notifySeverities...,
 	)
 	httpapi.RegisterRetestRoutes(apiRouter, deps.st)
 	httpapi.RegisterCoverageRoutes(apiRouter, deps.st)
@@ -328,7 +363,9 @@ func registerAPIRoutes(apiRouter *httpapi.Router, deps serveDeps) {
 	httpapi.RegisterClientLogoRoutes(apiRouter, deps.st, deps.logoRoot, evidence.DefaultLimits)
 	httpapi.RegisterInstallationSettingsRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)
 	httpapi.RegisterEngagementImageRoutes(apiRouter, deps.st, deps.installationRoot, evidence.DefaultLimits)
-	httpapi.RegisterReportRoutes(apiRouter, deps.st, deps.reportQueue, deps.reportRoot)
+	httpapi.RegisterReportRoutes(
+		apiRouter, deps.st, deps.reportQueue, deps.reportRoot, deps.dispatcher, deps.portalPublicURL,
+	)
 	httpapi.RegisterGeneratedReportSignatureRoutes(apiRouter, deps.st, deps.reportRoot)
 	httpapi.RegisterComplianceRoutes(apiRouter, deps.st)
 	httpapi.RegisterReportProfileRoutes(apiRouter, deps.st)

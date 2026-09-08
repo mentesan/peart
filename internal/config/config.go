@@ -74,6 +74,23 @@ type NotificationConfig struct {
 	Severities []string `yaml:"severities"`
 }
 
+// WebhookConfig is task NOTIFICATIONS-3's own outbound push: a single HTTP endpoint PEART signs
+// and posts each notification event to, after a finding publishes at a severity
+// NotificationConfig.Severities names, or a report is released to the client portal. An empty URL
+// is an explicit "off," the same "unconfigured degrades, is not a boot error" shape
+// RenderConfig's own sidecar takes when a deployment has no use for it -- see Config.Webhook's own
+// doc comment for where that is enforced. Secret is the shared HMAC-SHA256 key
+// internal/webhook.HTTPDispatcher signs every request's body with, in the same "shared secret in
+// config, sent as a header" shape Render.Token already establishes for the render sidecar's own
+// bearer token, here a signature instead since the receiver is not code this installation controls.
+// Timeout bounds a single dispatch attempt; empty falls back to internal/webhook's own default (see
+// Config.WebhookTimeout).
+type WebhookConfig struct {
+	URL     string `yaml:"url"`
+	Secret  string `yaml:"secret"`
+	Timeout string `yaml:"timeout"`
+}
+
 // RenderConfig is how peart and peart-portal reach the WeasyPrint rendering sidecar
 // (render/app.py): a base URL, the shared bearer Token render/app.py itself calls
 // PEART_RENDER_TOKEN and checks against the X-Peart-Token header (internal/report/render.go),
@@ -130,6 +147,7 @@ type Config struct {
 	Render RenderConfig `yaml:"render"`
 
 	Notification NotificationConfig `yaml:"notification"`
+	Webhook      WebhookConfig      `yaml:"webhook"`
 }
 
 // Load reads and parses path as a Config. Unknown top-level keys are refused (yaml.v3's
@@ -170,6 +188,9 @@ func Load(path string) (Config, error) {
 // anyway.
 func (cfg Config) Validate() error {
 	if err := cfg.validateCommon(); err != nil {
+		return err
+	}
+	if err := cfg.validateWebhook(); err != nil {
 		return err
 	}
 	return cfg.validateRender()
@@ -411,6 +432,69 @@ func (cfg Config) NotifySeverities() ([]domain.Severity, error) {
 	return out, nil
 }
 
+// DefaultWebhookTimeout is what WebhookTimeout resolves to when webhook.timeout is empty --
+// generous enough for a relay endpoint under normal load, short enough that a dead one never holds
+// up the background goroutine internal/httpapi's own dispatch runs in for long.
+const DefaultWebhookTimeout = 5 * time.Second
+
+// WebhookTimeout resolves cfg.Webhook.Timeout into the duration internal/webhook.NewHTTPDispatcher
+// bounds every dispatch attempt to, falling back to DefaultWebhookTimeout when empty -- the same
+// "empty is an explicit default, not a boot error" shape SessionTimeouts and NotifySeverities both
+// already give their own fields. Called (and its error surfaced at boot) only when
+// cfg.Webhook.URL is actually set: an unconfigured webhook never constructs a dispatcher at all
+// (WebhookConfig's own doc comment), so a malformed timeout on an otherwise-unused block must never
+// be why this process refuses to start.
+func (cfg Config) WebhookTimeout() (time.Duration, error) {
+	if cfg.Webhook.Timeout == "" {
+		return DefaultWebhookTimeout, nil
+	}
+	d, err := time.ParseDuration(cfg.Webhook.Timeout)
+	if err != nil {
+		return 0, fmt.Errorf("config: webhook.timeout %q: %w", cfg.Webhook.Timeout, err)
+	}
+	if d <= 0 {
+		return 0, fmt.Errorf("config: webhook.timeout %q must be positive", cfg.Webhook.Timeout)
+	}
+	return d, nil
+}
+
+// validateWebhook checks cfg.Webhook only when a URL is configured -- an empty URL is the
+// documented "off" (WebhookConfig's own doc comment) and skips every other check here entirely, the
+// same way validateMasterKeyLocation skips an empty render.work_root. A configured URL with no
+// secret would sign nothing meaningful, so it is refused here at boot exactly like
+// render.token's own emptiness is (validateRender), rather than left to fail every dispatch
+// attempt at runtime silently logged and never seen. Internal-surface only, called from Validate,
+// never ValidatePortal: the portal never publishes a finding or releases a report, so it never
+// dispatches this webhook and must never refuse to start over a block it will never read, the same
+// reasoning ValidatePortal's own doc comment already gives for skipping render.* entirely.
+func (cfg Config) validateWebhook() error {
+	if cfg.Webhook.URL == "" {
+		return nil
+	}
+	// Unlike SurfaceConfig.PublicURL (validatePublicURL), a webhook endpoint is expected to carry
+	// its own path -- "https://hooks.example.com/services/T0/B0/XXX" is an ordinary relay URL, not
+	// a copy-paste mistake -- so only scheme and host are checked here, not path/query/fragment.
+	u, err := url.Parse(cfg.Webhook.URL)
+	if err != nil {
+		return fmt.Errorf("config: webhook.url %q: %w", cfg.Webhook.URL, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("config: webhook.url %q: scheme must be http or https", cfg.Webhook.URL)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("config: webhook.url %q: must include a host", cfg.Webhook.URL)
+	}
+	if cfg.TLS && u.Scheme != "https" {
+		return fmt.Errorf("config: webhook.url %q: must use https when tls is true", cfg.Webhook.URL)
+	}
+
+	if cfg.Webhook.Secret == "" {
+		return errors.New("config: webhook.secret is required when webhook.url is set")
+	}
+	_, err = cfg.WebhookTimeout()
+	return err
+}
+
 func (cfg Config) validateRender() error {
 	for _, field := range []struct {
 		name, value string
@@ -450,5 +534,6 @@ func (cfg Config) validateRender() error {
 // to mask every secret in its own output.
 func (cfg Config) Masked() Config {
 	cfg.Render.Token = redacted
+	cfg.Webhook.Secret = redacted
 	return cfg
 }

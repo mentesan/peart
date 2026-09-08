@@ -82,3 +82,20 @@ session:
 # is a boot error, so a misconfigured severity fails loudly instead of just never matching.
 notification:
   severities: [critical, high]
+
+# The outbound notification webhook (task NOTIFICATIONS-3): PEART signs and posts an
+# identifier-only event to url after a finding is published at a severity notification.severities
+# names, or a report is released to the client portal -- the operator routes this one signal to
+# wherever it actually needs to reach a client (Slack, a mailer, a bridge); PEART itself never sends
+# email. Commented out below, as a block, is the documented "off": no url at all means no dispatch
+# and no boot error, the same way an unconfigured render sidecar would degrade if this file's own
+# render.* block above were entirely absent. Uncommenting requires both url and secret -- a url with
+# no secret refuses to boot, the same "no default credential" refusal render.token's own placeholder
+# gets above. secret is the shared HMAC-SHA256 key internal/webhook.HTTPDispatcher signs every
+# request's body with, in the X-Peart-Signature header; generate a real one (e.g.
+# `openssl rand -hex 32`) and configure the same value on whatever relays this webhook onward.
+# timeout may be omitted -- internal/config.Config.WebhookTimeout then falls back to 5s.
+# webhook:
+#   url: "https://hooks.example.com/services/T00/B00/XXXXXXXX"
+#   secret: "CHANGE_ME"
+#   timeout: 5s

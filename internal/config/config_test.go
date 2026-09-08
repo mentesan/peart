@@ -118,6 +118,30 @@ func TestValidateRefusesTheExampleFileVerbatim(t *testing.T) {
 	}
 }
 
+// TestValidateAcceptsTheExampleFilesOwnWebhookBlock confirms the documented webhook: block
+// (config.example.yaml, commented out by default) is itself well-formed and Validate-passing once
+// uncommented and its own CHANGE_ME placeholder is replaced -- not just that the file parses, but
+// that the shape this file actually documents for an operator to copy really works. Checked with
+// validateWebhook alone, not the full Validate: render.token's own placeholder (still present,
+// unrelated to this block) would fail that regardless, which is TestValidateRefusesThe
+// ExampleFileVerbatim's own job, not this test's.
+func TestValidateAcceptsTheExampleFilesOwnWebhookBlock(t *testing.T) {
+	data, err := os.ReadFile("../../config.example.yaml")
+	if err != nil {
+		t.Fatalf("read config.example.yaml: %v", err)
+	}
+	cfg, err := Load(writeConfig(t, string(data)))
+	if err != nil {
+		t.Fatalf("Load(config.example.yaml): %v", err)
+	}
+	cfg.Webhook = WebhookConfig{
+		URL: "https://hooks.example.com/services/T00/B00/XXXXXXXX", Secret: "s3cr3t-webhook-key", Timeout: "5s",
+	}
+	if err := cfg.validateWebhook(); err != nil {
+		t.Errorf("validateWebhook with the example file's own documented webhook shape = %v, want nil", err)
+	}
+}
+
 func TestValidateRequiredFields(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -658,5 +682,177 @@ func TestValidateRejectsAnInvalidNotifySeverity(t *testing.T) {
 
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("Validate with a misconfigured notification severity = nil error, want a validation failure")
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Webhook (task NOTIFICATIONS-3)
+// ---------------------------------------------------------------------------------------------
+
+// TestValidateAcceptsUnconfiguredWebhook is WebhookConfig's own required "off by default": validYAML
+// carries no webhook block at all, and Validate must not refuse a config that simply never opted in.
+func TestValidateAcceptsUnconfiguredWebhook(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("Validate with no webhook block = %v, want nil", err)
+	}
+}
+
+func TestValidateAcceptsConfiguredWebhook(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Webhook = WebhookConfig{
+		URL: "https://hooks.example.com/services/T0/B0/XXX", Secret: "s3cr3t-webhook-key", Timeout: "10s",
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("Validate with a fully configured webhook = %v, want nil", err)
+	}
+}
+
+func TestValidateRefusesWebhookURLWithoutSecret(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Webhook = WebhookConfig{URL: "https://hooks.example.com/services/T0/B0/XXX"}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Validate with webhook.url set and no secret = nil error, want a validation failure")
+	}
+}
+
+func TestValidateRefusesMalformedWebhookURL(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+	}{
+		{"no scheme", "hooks.example.com/services/T0"},
+		{"ftp scheme", "ftp://hooks.example.com/services/T0"},
+		{"no host", "https:///services/T0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Load(writeConfig(t, validYAML))
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			cfg.Webhook = WebhookConfig{URL: tt.url, Secret: "s3cr3t-webhook-key"}
+			if err := cfg.Validate(); err == nil {
+				t.Fatalf("Validate with webhook.url %q = nil error, want a validation failure", tt.url)
+			}
+		})
+	}
+}
+
+// TestValidateRefusesWebhookURLPlainHTTPWhenTLSIsTrue mirrors
+// TestValidatePublicURLRequiresHTTPSWhenTLSIsTrue: validYAML sets tls: true, so an outbound webhook
+// endpoint carrying the shared secret over plain HTTP is refused at boot the same way a plain-HTTP
+// public_url already is.
+func TestValidateRefusesWebhookURLPlainHTTPWhenTLSIsTrue(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Webhook = WebhookConfig{URL: "http://hooks.example.com/services/T0", Secret: "s3cr3t-webhook-key"}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Validate with an http:// webhook.url and tls: true = nil error, want a validation failure")
+	}
+}
+
+func TestValidateRefusesMalformedWebhookTimeout(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Webhook = WebhookConfig{
+		URL: "https://hooks.example.com/services/T0", Secret: "s3cr3t-webhook-key", Timeout: "not-a-duration",
+	}
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("Validate with a malformed webhook.timeout = nil error, want a validation failure")
+	}
+}
+
+// TestValidatePortalIgnoresWebhookBlock mirrors TestValidatePortalIgnoresRenderBlock: the portal
+// never publishes a finding or releases a report, so it never dispatches this webhook, and must
+// never refuse to start over a block -- even a badly misconfigured one -- it will never read.
+func TestValidatePortalIgnoresWebhookBlock(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Webhook = WebhookConfig{URL: "https://hooks.example.com/services/T0"} // no secret: refused by Validate, above
+	if err := cfg.ValidatePortal(); err != nil {
+		t.Errorf("ValidatePortal with a misconfigured webhook block = %v, want nil", err)
+	}
+}
+
+func TestWebhookTimeoutDefaultsWhenEmpty(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	got, err := cfg.WebhookTimeout()
+	if err != nil {
+		t.Fatalf("WebhookTimeout: %v", err)
+	}
+	if got != DefaultWebhookTimeout {
+		t.Errorf("WebhookTimeout() = %v, want the default %v", got, DefaultWebhookTimeout)
+	}
+}
+
+func TestWebhookTimeoutHonorsConfiguredValue(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Webhook.Timeout = "3s"
+	got, err := cfg.WebhookTimeout()
+	if err != nil {
+		t.Fatalf("WebhookTimeout: %v", err)
+	}
+	if got != 3*time.Second {
+		t.Errorf("WebhookTimeout() = %v, want 3s", got)
+	}
+}
+
+func TestWebhookTimeoutRejectsNonPositiveValue(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Webhook.Timeout = "0s"
+	if _, err := cfg.WebhookTimeout(); err == nil {
+		t.Fatal("WebhookTimeout with 0s = nil error, want a validation failure")
+	}
+}
+
+// TestMaskedRedactsWebhookSecret is TestMaskedRedactsTheSecretAndNothingElse's own required
+// extension for task NOTIFICATIONS-3: webhook.secret is exactly the kind of credential
+// render.token already is, and must never survive into a dumped or logged config.
+func TestMaskedRedactsWebhookSecret(t *testing.T) {
+	cfg, err := Load(writeConfig(t, validYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	cfg.Webhook = WebhookConfig{URL: "https://hooks.example.com/services/T0", Secret: "s3cr3t-webhook-key", Timeout: "10s"}
+
+	masked := cfg.Masked()
+
+	data, err := yaml.Marshal(masked)
+	if err != nil {
+		t.Fatalf("marshal masked config: %v", err)
+	}
+	if bytes.Contains(data, []byte(cfg.Webhook.Secret)) {
+		t.Errorf("masked output contains the real webhook secret:\n%s", data)
+	}
+	if !bytes.Contains(data, []byte(cfg.Webhook.URL)) {
+		t.Errorf("masked output lost non-sensitive webhook.url:\n%s", data)
+	}
+	if cfg.Webhook.Secret != "s3cr3t-webhook-key" {
+		t.Error("Masked mutated the original Config's own Webhook.Secret")
 	}
 }

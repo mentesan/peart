@@ -325,7 +325,9 @@ func TestPublishOverHTTPWiresNotifySeveritiesThrough(t *testing.T) {
 	r := NewRouter()
 	RegisterEngagementRoutes(r, st, evidenceRoot, renditionRoot, reportRoot)
 	RegisterFindingRoutes(r, st, evidenceRoot)
-	RegisterPublishRoutes(r, st, master, evidenceRoot, renditionRoot, domain.SeverityCritical, domain.SeverityHigh)
+	RegisterPublishRoutes(
+		r, st, master, evidenceRoot, renditionRoot, nil, "", domain.SeverityCritical, domain.SeverityHigh,
+	)
 	mux, err := r.Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)

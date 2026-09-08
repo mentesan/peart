@@ -146,7 +146,7 @@ func newReportsTestMux(t *testing.T, st *store.Store, q *report.Queue, root stri
 	r := NewRouter()
 	RegisterEngagementRoutes(r, st, t.TempDir(), t.TempDir(), t.TempDir())
 	RegisterFindingRoutes(r, st, t.TempDir())
-	RegisterReportRoutes(r, st, q, root)
+	RegisterReportRoutes(r, st, q, root, nil, "")
 	RegisterGeneratedReportSignatureRoutes(r, st, root)
 	RegisterComplianceRoutes(r, st)
 	mux, err := r.Build()

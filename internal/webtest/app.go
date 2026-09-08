@@ -117,7 +117,7 @@ func New(t *testing.T) *App {
 	httpapi.RegisterFindingRoutes(apiRouter, st, evidenceRoot)
 	httpapi.RegisterFindingTechniqueRoutes(apiRouter, st)
 	httpapi.RegisterFindingLockRoutes(apiRouter, st)
-	httpapi.RegisterPublishRoutes(apiRouter, st, master, evidenceRoot, renditionRoot)
+	httpapi.RegisterPublishRoutes(apiRouter, st, master, evidenceRoot, renditionRoot, nil, "")
 	httpapi.RegisterRetestRoutes(apiRouter, st)
 	httpapi.RegisterCoverageRoutes(apiRouter, st)
 	httpapi.RegisterFrameworkRoutes(apiRouter, st, catalogs.FS)
@@ -143,7 +143,7 @@ func New(t *testing.T) *App {
 	// its one submitted job to have finished.
 	reportQueue := report.NewQueue(st, fakeReportSidecar(t), renditionRoot, reportRoot, installationRoot, 2, 8)
 	t.Cleanup(reportQueue.Close)
-	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue, reportRoot)
+	httpapi.RegisterReportRoutes(apiRouter, st, reportQueue, reportRoot, nil, "")
 	httpapi.RegisterGeneratedReportSignatureRoutes(apiRouter, st, reportRoot)
 	httpapi.RegisterComplianceRoutes(apiRouter, st)
 	httpapi.RegisterPortfolioRoutes(apiRouter, st)

@@ -1,15 +1,19 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/mentesan/peart/internal/crypto"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/webhook"
 )
 
 // RegisterPublishRoutes registers task 5.7's three routes: publish the working copy as a new
@@ -27,12 +31,17 @@ import (
 // (config.Config.NotifySeverities), threaded through to store.Publish exactly like master and the
 // two roots above: variadic, so every pre-existing caller of this function (test harnesses that
 // have nothing to do with notifications) keeps compiling unchanged and simply never notifies.
+//
+// dispatcher and portalPublicURL are task NOTIFICATIONS-3's own outbound push: dispatcher is never
+// invoked, and portalPublicURL never read, unless a publish actually writes a notification row --
+// see publishFindingHandler's own doc comment for exactly when that is and how it stays off the
+// response path.
 func RegisterPublishRoutes(
 	r *Router, st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string,
-	notifySeverities ...domain.Severity,
+	dispatcher webhook.Dispatcher, portalPublicURL string, notifySeverities ...domain.Severity,
 ) {
 	r.HandleFunc("POST /findings/{findingId}/publish", Authenticated(),
-		publishFindingHandler(st, master, evidenceRoot, renditionRoot, notifySeverities))
+		publishFindingHandler(st, master, evidenceRoot, renditionRoot, dispatcher, portalPublicURL, notifySeverities))
 	r.HandleFunc("GET /findings/{findingId}/revisions", Authenticated(), listFindingRevisionsHandler(st))
 	r.HandleFunc("GET /findings/{findingId}/revisions/{number}/diff", Authenticated(), diffFindingRevisionHandler(st))
 }
@@ -71,7 +80,8 @@ func nonNilStrings(fields []string) []string {
 }
 
 func publishFindingHandler(
-	st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string, notifySeverities []domain.Severity,
+	st *store.Store, master *crypto.MasterIdentity, evidenceRoot, renditionRoot string,
+	dispatcher webhook.Dispatcher, portalPublicURL string, notifySeverities []domain.Severity,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, prob, ok := requireRole(r)
@@ -130,12 +140,113 @@ func publishFindingHandler(
 				"engagement_id", f.EngagementID, "finding_id", findingID, "error", err)
 		}
 
+		// Task NOTIFICATIONS-3: the same condition store.Publish already checked, inside its own
+		// transaction, before deciding whether to write a notification row (severityNotifies,
+		// notification.go) -- recomputed here from result.Finding, the row Publish itself just
+		// returned, rather than adding a second return value to PublishResult for it. Created false
+		// means an unchanged republish wrote no new revision and so no notification either (Publish's
+		// own doc comment); Created true with a severity outside notifySeverities is a real publish
+		// that simply does not meet the configured bar. Fired only when both hold.
+		if result.Created && severityEligibleForWebhook(effectivePublishSeverity(result.Finding), notifySeverities) {
+			dispatchFindingPublishedWebhook(
+				r.Context(), st, dispatcher, f.EngagementID, findingID, result.Finding.DisplayID,
+				effectivePublishSeverity(result.Finding), portalPublicURL,
+			)
+		}
+
 		writeJSON(w, http.StatusOK, publishResponse{
 			Revision:      newFindingRevisionResponse(result.Revision),
 			ChangedFields: nonNilStrings(result.ChangedFields),
 			Unchanged:     !result.Created,
 		})
 	}
+}
+
+// effectivePublishSeverity mirrors internal/store's own unexported effectiveSeverity
+// (notification.go): severity_adjusted when the pentester has set one, else the finding's own
+// severity -- the same value store.Publish itself already checked, inside its own transaction,
+// against notifySeverities before deciding whether to write a notification row. Recomputed here
+// rather than exported from store: the two computations read the exact same inputs (result.Finding,
+// the same notifySeverities list this handler already has), so duplicating three lines is simpler
+// than adding a second return value to PublishResult only this one caller would ever read.
+func effectivePublishSeverity(f store.Finding) domain.Severity {
+	if f.SeverityAdjusted != nil {
+		return *f.SeverityAdjusted
+	}
+	return f.Severity
+}
+
+// severityEligibleForWebhook mirrors internal/store's own unexported severityNotifies
+// (notification.go): whether sev is in notifySeverities. See effectivePublishSeverity's own doc
+// comment for why this is a small, deliberate duplication rather than an exported store function.
+func severityEligibleForWebhook(sev domain.Severity, notifySeverities []domain.Severity) bool {
+	for _, s := range notifySeverities {
+		if s == sev {
+			return true
+		}
+	}
+	return false
+}
+
+// dispatchFindingPublishedWebhook fires the outbound notification webhook (task NOTIFICATIONS-3)
+// for a finding_published event, entirely inside its own background goroutine on a context
+// detached from the request that triggered it (context.WithoutCancel) -- including the engagement
+// lookup this event's own engagement_code field needs, not only the HTTP call itself, so nothing
+// this function does can ever add latency to, or fail, publishFindingHandler's own response. A
+// failure at either step -- resolving the engagement, or the dispatch itself -- is logged; only a
+// failed dispatch is also audited (Action "notification.webhook_failed"), matching the ticket's own
+// "a falha é logada e auditada, nunca propagada": the notification row already committed inside
+// store.Publish's own transaction is the durable record, so nothing here is lost either way.
+// dispatcher == nil (only ever AllRoutePatterns' registration-only path, never a real server -- see
+// RegisterPublishRoutes' own doc comment) is a no-op, the same as webhook.Noop.
+func dispatchFindingPublishedWebhook(
+	ctx context.Context, st *store.Store, dispatcher webhook.Dispatcher,
+	engagementID, findingID, displayID string, severity domain.Severity, portalPublicURL string,
+) {
+	if dispatcher == nil {
+		return
+	}
+	bg := context.WithoutCancel(ctx)
+	go func() {
+		eng, err := st.GetEngagement(bg, engagementID)
+		if err != nil {
+			slog.ErrorContext(bg, "webhook: resolve engagement for finding_published event",
+				"engagement_id", engagementID, "finding_id", findingID, "error", err)
+			return
+		}
+
+		sevStr := string(severity)
+		displayIDCopy := displayID
+		event := webhook.Event{
+			Type: webhook.TypeFindingPublished, EngagementCode: eng.Code,
+			DisplayID: &displayIDCopy, Severity: &sevStr,
+			OccurredAt: time.Now().UTC().Format(time.RFC3339),
+			URL:        portalFindingURL(portalPublicURL, findingID),
+		}
+		if err := dispatcher.Dispatch(bg, event); err != nil {
+			slog.ErrorContext(bg, "webhook: dispatch finding_published event failed",
+				"engagement_id", engagementID, "finding_id", findingID, "error", err)
+			_, _ = st.RecordAuditEvent(bg, store.AuditEventInput{
+				Surface: store.AuditSurfaceInternal, ActorKind: store.AuditActorSystem,
+				Action: "notification.webhook_failed", SubjectType: "finding", SubjectID: findingID,
+				EngagementID: &engagementID, EngagementCode: &eng.Code,
+				Result: store.AuditResultFailure,
+				Detail: map[string]any{"type": webhook.TypeFindingPublished},
+			})
+		}
+	}()
+}
+
+// portalFindingURL builds the client portal's own link to findingID, the same
+// "PublicURL + a fixed page + query" shape config.SurfaceConfig.EnrollURL already establishes for
+// an enrollment link -- "" when portalPublicURL is unconfigured, exactly like EnrollURL's own
+// ok == false case, so an unconfigured portal.public_url degrades to an event with no link rather
+// than refusing to dispatch at all.
+func portalFindingURL(portalPublicURL, findingID string) string {
+	if portalPublicURL == "" {
+		return ""
+	}
+	return portalPublicURL + "/finding.html?" + url.Values{"id": {findingID}}.Encode()
 }
 
 func listFindingRevisionsHandler(st *store.Store) http.HandlerFunc {

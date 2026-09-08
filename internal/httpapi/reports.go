@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
+	"time"
 
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/report"
 	"github.com/mentesan/peart/internal/store"
+	"github.com/mentesan/peart/internal/webhook"
 )
 
 // RegisterReportRoutes registers tasks 7.4, 7.5 and 9.18's routes: list generated reports, submit a
@@ -17,12 +21,20 @@ import (
 // withdraw it. All Authenticated(): generating, listing, downloading and releasing a report is part
 // of the same "achados... nos engajamentos aos quais está vinculado" grant every other
 // engagement-scoped route already relies on.
-func RegisterReportRoutes(r *Router, st *store.Store, q *report.Queue, reportRoot string) {
+//
+// dispatcher and portalPublicURL are task NOTIFICATIONS-3's own outbound push, fired by
+// releaseReportHandler alone: store.ReleaseGeneratedReport writes a report_ready notification row
+// unconditionally on every successful release (unlike Publish's own severity gate), so this route
+// dispatches unconditionally too, whenever the release itself succeeds.
+func RegisterReportRoutes(
+	r *Router, st *store.Store, q *report.Queue, reportRoot string, dispatcher webhook.Dispatcher, portalPublicURL string,
+) {
 	r.HandleFunc("GET /engagements/{engagementId}/reports", Authenticated(), listGeneratedReportsHandler(st))
 	r.HandleFunc("POST /engagements/{engagementId}/reports", Authenticated(), submitReportHandler(st, q))
 	r.HandleFunc("GET /reports/{reportId}", Authenticated(), getReportHandler(st))
 	r.HandleFunc("GET /reports/{reportId}/download", Authenticated(), downloadReportHandler(st, reportRoot))
-	r.HandleFunc("POST /reports/{reportId}/release", Authenticated(), releaseReportHandler(st))
+	r.HandleFunc("POST /reports/{reportId}/release", Authenticated(),
+		releaseReportHandler(st, dispatcher, portalPublicURL))
 	r.HandleFunc("DELETE /reports/{reportId}/release", Authenticated(), withdrawReportHandler(st))
 }
 
@@ -256,7 +268,7 @@ type releaseReportBody struct {
 
 // releaseReportHandler backs POST /reports/{reportId}/release: docs/prd.md section 12.1, "gerar não
 // é entregar." A report not yet ready gets the 409 api/openapi.yaml declares for this route.
-func releaseReportHandler(st *store.Store) http.HandlerFunc {
+func releaseReportHandler(st *store.Store, dispatcher webhook.Dispatcher, portalPublicURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, prob, ok := requireRole(r)
 		if !ok {
@@ -284,8 +296,68 @@ func releaseReportHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
+		// Task NOTIFICATIONS-3: unconditional, unlike the finding_published webhook's own severity
+		// gate (publish.go) -- store.ReleaseGeneratedReport's own doc comment is explicit that every
+		// successful release writes a notification row unconditionally, so this dispatches on every
+		// successful release too, first or a re-release after withdrawal alike.
+		dispatchReportReadyWebhook(r.Context(), st, dispatcher, engagementID, reportID, portalPublicURL)
+
 		writeJSON(w, http.StatusOK, newGeneratedReportResponse(r.Context(), st, result))
 	}
+}
+
+// dispatchReportReadyWebhook fires the outbound notification webhook (task NOTIFICATIONS-3) for a
+// report_ready event -- see dispatchFindingPublishedWebhook's own doc comment (publish.go) for the
+// background-goroutine, best-effort, "logged and audited, never propagated" contract this mirrors
+// exactly, including running the engagement lookup its own engagement_code field needs inside the
+// same detached goroutine, off releaseReportHandler's own response path.
+func dispatchReportReadyWebhook(
+	ctx context.Context, st *store.Store, dispatcher webhook.Dispatcher, engagementID, reportID, portalPublicURL string,
+) {
+	if dispatcher == nil {
+		return
+	}
+	bg := context.WithoutCancel(ctx)
+	go func() {
+		eng, err := st.GetEngagement(bg, engagementID)
+		if err != nil {
+			slog.ErrorContext(bg, "webhook: resolve engagement for report_ready event",
+				"engagement_id", engagementID, "report_id", reportID, "error", err)
+			return
+		}
+
+		reportIDCopy := reportID
+		event := webhook.Event{
+			Type: webhook.TypeReportReady, EngagementCode: eng.Code,
+			ReportID:   &reportIDCopy,
+			OccurredAt: time.Now().UTC().Format(time.RFC3339),
+			URL:        portalEngagementURL(portalPublicURL, engagementID),
+		}
+		if err := dispatcher.Dispatch(bg, event); err != nil {
+			slog.ErrorContext(bg, "webhook: dispatch report_ready event failed",
+				"engagement_id", engagementID, "report_id", reportID, "error", err)
+			_, _ = st.RecordAuditEvent(bg, store.AuditEventInput{
+				Surface: store.AuditSurfaceInternal, ActorKind: store.AuditActorSystem,
+				Action: "notification.webhook_failed", SubjectType: "generated_report", SubjectID: reportID,
+				EngagementID: &engagementID, EngagementCode: &eng.Code,
+				Result: store.AuditResultFailure,
+				Detail: map[string]any{"type": webhook.TypeReportReady},
+			})
+		}
+	}()
+}
+
+// portalEngagementURL builds the client portal's own link to engagementID -- see portalFindingURL's
+// own doc comment (publish.go) for the shape this mirrors and why an unconfigured
+// portal.public_url degrades to "" rather than refusing to dispatch. A report_ready event links to
+// the engagement page itself, not deep-linked to its own Reports tab: nothing in this ticket's
+// scope touches the portal frontend, matching task NOTIFICATIONS-2's own identical boundary for its
+// notification centre's own report links.
+func portalEngagementURL(portalPublicURL, engagementID string) string {
+	if portalPublicURL == "" {
+		return ""
+	}
+	return portalPublicURL + "/engagement.html?" + url.Values{"id": {engagementID}}.Encode()
 }
 
 // withdrawReportHandler backs DELETE /reports/{reportId}/release: removes the artefact from the
