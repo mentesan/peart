@@ -47,3 +47,11 @@ CLAUDE.md
 # Brand source kit (raster masters ~25MB, not for public history).
 # Production-ready assets live in brand/web/ and ARE tracked.
 brand-kit/
+
+# MkDocs build output and local docs toolchain venv (see requirements-docs.txt)
+site/
+.venv-docs/
+
+# Agent scratch: Cowork/Claude output folder and asset transfer bundles.
+Claude outputs/
+.transfer/
