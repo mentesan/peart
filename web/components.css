@@ -5170,6 +5170,52 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   flex-wrap: wrap;
 }
 
+/* The head's findings rail (task COCKPIT-HEAD-FINDINGS): every finding on this asset, most recently
+   changed first, on the strip of the command bar that was empty. One line, never two -- the head's
+   own rule is that every pixel it takes is a pixel the three panels below do not have -- so it
+   scrolls horizontally instead of wrapping. The padding is the focus ring's own reach: a scroll
+   container clips outlines, and without it the keyboard focus on a chip would be cut off. */
+.peart-cockpit-head-findings {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1 1 18rem;
+  min-width: 0;
+  padding: calc(var(--focus-ring-width) + var(--focus-ring-offset));
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.peart-cockpit-head-finding {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+  max-width: 14rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.peart-cockpit-head-finding:hover,
+.peart-cockpit-head-finding:focus-visible {
+  border-color: var(--color-border-strong);
+  background: var(--color-selected);
+}
+
+.peart-cockpit-head-finding-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .peart-cockpit-metrics {
   display: flex;
   gap: var(--space-4);

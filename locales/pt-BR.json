@@ -89,6 +89,7 @@
   "cockpit.finding.created": "Achado criado.",
   "cockpit.finding.listError": "Não foi possível carregar os achados desta técnica.",
   "cockpit.finding.listLoading": "Carregando achados...",
+  "cockpit.headFindings.label": "Achados deste ativo",
   "cockpit.loadError": "Não foi possível carregar o cockpit.",
   "cockpit.loading": "Carregando a metodologia...",
   "cockpit.methodologyCustomBadge": "Personalizada",

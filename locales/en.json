@@ -89,6 +89,7 @@
   "cockpit.finding.created": "Finding created.",
   "cockpit.finding.listError": "Could not load findings for this technique.",
   "cockpit.finding.listLoading": "Loading findings...",
+  "cockpit.headFindings.label": "Findings on this asset",
   "cockpit.loadError": "Could not load the cockpit.",
   "cockpit.loading": "Loading the methodology...",
   "cockpit.methodologyCustomBadge": "Custom",

@@ -170,6 +170,7 @@ export class PeartCockpit extends BaseElement {
     _engagement: { state: true },
     _client: { state: true },
     _severityCounts: { state: true },
+    _headFindings: { state: true },
     _techniqueFilter: { state: true },
   };
 
@@ -234,6 +235,10 @@ export class PeartCockpit extends BaseElement {
     /** Each finding counted once, at its effective severity -- see _loadFindingSeverities.
      * @type {Record<string, number>} */
     this._severityCounts = {};
+    /** The head's findings rail, the same list _severityCounts is counted from -- see
+     * _loadFindingSeverities.
+     * @type {import("../api.js").FindingSummary[]} */
+    this._headFindings = [];
     /** @type {Map<string, import("../api.js").ExecutionRollupEntry>} */
     this._rollupByStepId = new Map();
     /** @type {Map<string, import("../api.js").ExecutionRollupEntry>} */
@@ -436,15 +441,6 @@ export class PeartCockpit extends BaseElement {
     this._rollupByStepId = new Map(Object.entries(rollup.by_step ?? {}));
   }
 
-  /**
-   * The head's own severity bar, counted the way engagement-dashboard.js counts it and for the
-   * reason its own doc comment gives: each finding once, at its effective severity, straight from
-   * the findings list. Never a sum of the execution rollup's by_severity buckets -- a finding linked
-   * to several techniques sits in several of those, and adding them up produces a number nobody can
-   * reconcile with the findings list itself.
-   *
-   * Scoped to this cockpit's own asset, which is what the whole screen is scoped to.
-   */
   /** The head's labels: the engagement (its title, state and report locale), its client (the first
    * crumb) and the severity bar. Every one of them is decoration around the cockpit's own work, so a
    * failure anywhere here is swallowed on purpose -- the head degrades to what it does know. */
@@ -467,19 +463,36 @@ export class PeartCockpit extends BaseElement {
     await this._loadFindingSeverities();
   }
 
+  /** The head's own findings: the complete list for this cockpit's asset, most recently changed
+   * first, which is both what the rail renders and what the severity bar is counted from. One list,
+   * one fetch, so the rail and the count beside it can never disagree.
+   *
+   * sort=updated_at is resolved by the server (store.FindingSortUpdatedAt), never by sorting the
+   * array here: the same keyset order the endpoint pages by is the order the rail shows, so a future
+   * paged version of this rail cannot silently reorder itself.
+   *
+   * Counting is the way engagement-dashboard.js counts, for the reason its own doc comment gives:
+   * each finding once, at its effective severity. Never a sum of the execution rollup's by_severity
+   * buckets -- a finding linked to several techniques sits in several of those, and adding them up
+   * produces a number nobody can reconcile with the findings list itself. */
   async _loadFindingSeverities() {
     /** @type {Record<string, number>} */
     const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    /** @type {import("../api.js").FindingSummary[]} */
+    let findings = [];
     try {
-      const findings = await api.collectAllPages(api.listFindings(this.engagementId, { asset_id: this.assetId }));
+      findings = await api.collectAllPages(
+        api.listFindings(this.engagementId, { asset_id: this.assetId, sort: "updated_at" }),
+      );
       for (const finding of findings) {
         const severity = finding.severity_adjusted ?? finding.severity;
         if (counts[severity] !== undefined) counts[severity] += 1;
       }
     } catch {
-      // A head that cannot count findings shows its empty state, which is also what zero findings
+      // A head that cannot list findings shows its empty state, which is also what zero findings
       // looks like. Nothing else on the screen depends on this.
     }
+    this._headFindings = findings;
     this._severityCounts = counts;
   }
 
@@ -734,6 +747,7 @@ export class PeartCockpit extends BaseElement {
           <div class="peart-cockpit-pane-body">${this._renderExecution()}</div>
         </aside>
       </div>
+      ${this._renderEditFindingDrawer()}
     `;
   }
 
@@ -793,6 +807,7 @@ export class PeartCockpit extends BaseElement {
                 : ""}
             </p>
           </div>
+          ${this._renderHeadFindings()}
           ${this._renderHeadRollup()}
         </div>
       </header>
@@ -837,6 +852,35 @@ export class PeartCockpit extends BaseElement {
           <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.findings")}</span>
         </div>
         ${this._renderSeverityBar(this._severityCounts)}
+      </div>
+    `;
+  }
+
+  /** The asset's findings on the one strip of the command bar that was empty: one chip each, opening
+   * the same edit drawer the technique card's own rows open (_openFinding), so revisiting a finding
+   * never costs leaving the cockpit. Renders nothing at all when there are none -- the rollup beside
+   * it already says so once. */
+  _renderHeadFindings() {
+    if (this._headFindings.length === 0) return nothing;
+    return html`
+      <div
+        class="peart-cockpit-head-findings" role="group" aria-label=${this.t("cockpit.headFindings.label")}
+      >
+        ${repeat(
+          this._headFindings,
+          (finding) => finding.id,
+          (finding) => html`
+            <button
+              type="button" class="peart-cockpit-head-finding" title=${finding.title}
+              @click=${() => this._openFinding(finding)}
+            >
+              <peart-severity-badge
+                severity=${finding.severity_adjusted ?? finding.severity}
+              ></peart-severity-badge>
+              <span class="peart-cockpit-head-finding-title">${finding.title}</span>
+            </button>
+          `,
+        )}
       </div>
     `;
   }
@@ -1225,16 +1269,24 @@ export class PeartCockpit extends BaseElement {
             ></peart-finding-drawer>
           `
         : ""}
-      ${this._editingFindingId
-        ? html`
-            <peart-finding-drawer
-              open-on-load
-              finding-id=${this._editingFindingId}
-              engagement-id=${this.engagementId}
-              @peart-finding-drawer-closed=${this._onFindingDrawerClosed}
-            ></peart-finding-drawer>
-          `
-        : ""}
+    `;
+  }
+
+  /** The edit drawer, mounted from _renderShell rather than from the execution panel: it has two
+   * openers now, the technique card's rows and the head's rail (task COCKPIT-HEAD-FINDINGS), and the
+   * rail is on screen with no technique selected, when the execution panel renders only its
+   * placeholder -- mounted there, a rail click would set _editingFindingId and open nothing. Still one
+   * drawer, reached through one path (_openFinding). The create drawer stays in _renderFindingCreate:
+   * creating is always on a technique. */
+  _renderEditFindingDrawer() {
+    if (!this._editingFindingId) return nothing;
+    return html`
+      <peart-finding-drawer
+        open-on-load
+        finding-id=${this._editingFindingId}
+        engagement-id=${this.engagementId}
+        @peart-finding-drawer-closed=${this._onFindingDrawerClosed}
+      ></peart-finding-drawer>
     `;
   }
 
@@ -1275,9 +1327,10 @@ export class PeartCockpit extends BaseElement {
     `;
   }
 
-  /** Opens the shared drawer in edit mode on finding -- one of _findingsByTechnique's own rows.
-   * Mutually exclusive with the create drawer: clicking a row while creation is somehow still open
-   * closes that one out first, so the two never both mount at once.
+  /** Opens the shared drawer in edit mode on finding -- one of _findingsByTechnique's own rows, or a
+   * chip on the head's rail (_renderHeadFindings); see _renderEditFindingDrawer. Mutually exclusive
+   * with the create drawer: clicking a row while creation is somehow still open closes that one out
+   * first, so the two never both mount at once.
    * @param {import("../api.js").FindingSummary} finding */
   _openFinding(finding) {
     this._creatingFinding = false;
@@ -1301,11 +1354,19 @@ export class PeartCockpit extends BaseElement {
    * appears or disappears here without a manual reload. Coverage and the rollup are not refetched
    * here: a plain close changes neither (only a create, already handled by _onFindingCreated, or a
    * delete, by _onFindingDeleted, can) -- doing it unconditionally here would cost two extra GETs on
-   * the far more common "opened it, looked, closed it" path. */
+   * the far more common "opened it, looked, closed it" path.
+   *
+   * The technique list is skipped when no technique is selected, which only the head's rail can
+   * reach: with an empty technique_id, buildQuery drops the filter and the call would fetch every
+   * finding on the asset into a list nothing renders. */
   async _onFindingDrawerClosed() {
     this._creatingFinding = false;
     this._editingFindingId = "";
-    await this._loadFindingsForTechnique();
+    if (this._selectedTechniqueId) await this._loadFindingsForTechnique();
+    // The head's rail is on screen the whole time now, so a title or severity edited in the drawer
+    // would otherwise stay stale in plain sight -- unlike the pre-rail head, where only the severity
+    // bar could drift. One extra list call per drawer close, deliberately, for that.
+    await this._loadFindingSeverities();
   }
 
   /**
