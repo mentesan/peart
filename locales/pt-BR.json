@@ -567,6 +567,7 @@
   "findingsList.loadingFindings": "Carregando achados...",
   "findingsList.nextFindingButton": "Próximo achado",
   "findingsList.noEngagementSelected": "Nenhum engajamento selecionado.",
+  "findingsList.noFindingsYet": "Nenhum achado ainda",
   "findingsList.noTechniqueBadge": "sem téc.",
   "findingsList.overdueHeader": "Atraso",
   "findingsList.pentesterOnlySectionTitle": "Notas só do pentester (fora do relatório do cliente)",

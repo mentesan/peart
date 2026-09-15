@@ -77,7 +77,7 @@ func TestCockpitTechniqueFindingsListScopedToTechnique(t *testing.T) {
 	}
 	// The step rollup card (untouched by this task, _renderStepRollup) must still be there, right
 	// beside the findings card whose own duplicate of its number this task removed.
-	if !strings.Contains(cardHTML, "peart-cockpit-metric-value--finding") {
+	if !strings.Contains(cardHTML, "peart-rollup-metric-value--finding") {
 		t.Errorf("the step rollup card's own with-finding metric is gone:\n%s", cardHTML)
 	}
 }

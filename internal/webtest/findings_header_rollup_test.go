@@ -1,0 +1,411 @@
+package webtest
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// headerRollupExpr reads the findings header's own rollup: the count, the severity segments, and the
+// width each one actually ended up with. Resolved width, not the style attribute: a CSSOM write
+// leaves a style attribute too, so the attribute cannot tell the two routes apart -- what can is that
+// this product's CSP (style-src 'self', no unsafe-inline) drops a `style=` binding Lit put in the
+// markup, leaving the segment at the stylesheet's own 0%, while a CSSOM write takes effect.
+const headerRollupExpr = `(() => {
+	const header = document.getElementById("findings-header-filters");
+	if (!header) return null;
+	const metric = header.querySelector(".peart-rollup-metric-value");
+	const parts = Array.from(header.querySelectorAll(".peart-sevbar-part"));
+	return {
+		present: !!metric,
+		count: metric ? metric.textContent.trim() : "",
+		label: header.querySelector(".peart-rollup-metric-label")?.textContent.trim() ?? "",
+		partCount: parts.length,
+		classes: parts.map((el) => el.className.replace("peart-sevbar-part ", "")),
+		widths: parts.map((el) => getComputedStyle(el).width),
+		appliedCount: parts.filter((el) => el.dataset.progressApplied !== undefined).length,
+		emptySentence: header.querySelector(".peart-sevbar-empty")?.textContent.trim() ?? "",
+	};
+})()`
+
+// headerRollup is what headerRollupExpr returns.
+type headerRollup struct {
+	Present       bool     `json:"present"`
+	Count         string   `json:"count"`
+	Label         string   `json:"label"`
+	PartCount     int      `json:"partCount"`
+	Classes       []string `json:"classes"`
+	Widths        []string `json:"widths"`
+	AppliedCount  int      `json:"appliedCount"`
+	EmptySentence string   `json:"emptySentence"`
+}
+
+// waitForHeaderRollupExpr waits until the header's own scan has landed, which is a request of its own
+// and finishes after the first page of the list.
+const waitForHeaderRollupExpr = `(async () => {
+	const deadline = Date.now() + 8000;
+	while (Date.now() < deadline) {
+		const metric = document.querySelector("#findings-header-filters .peart-rollup-metric-value");
+		if (metric && metric.textContent.trim() !== "") return metric.textContent.trim();
+		await new Promise((r) => setTimeout(r, 30));
+	}
+	return "";
+})()`
+
+// newRollupFixture gives an engagement whose findings are a known severity spread, so the bar has
+// more than one segment and the count is a number this test chose rather than one the demo seed
+// happens to carry.
+type rollupFixture struct {
+	engagementID string
+	assetID      string
+	findingIDs   map[domain.Severity]string
+}
+
+func newRollupFixture(t *testing.T, app *App) rollupFixture {
+	t.Helper()
+	ctx := context.Background()
+
+	engagement, err := app.Store.CreateEngagement(ctx, store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "Engajamento com contagem no cabeçalho",
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	asset, err := app.Store.CreateAsset(ctx, engagement.ID, store.AssetInput{
+		Name: "rollup.example.com", Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+
+	ids := map[domain.Severity]string{}
+	// Two high and one low: a spread, and a count (3) no filter can reproduce by accident.
+	for i, severity := range []domain.Severity{domain.SeverityHigh, domain.SeverityHigh, domain.SeverityLow} {
+		finding, err := app.Store.CreateFinding(ctx, engagement.ID, store.FindingInput{
+			AssetID: asset.ID, Title: "Achado " + string(rune('A'+i)), Severity: severity,
+		}, &app.Demo.Admin.UserID)
+		if err != nil {
+			t.Fatalf("CreateFinding: %v", err)
+		}
+		ids[severity] = finding.ID
+	}
+	return rollupFixture{engagementID: engagement.ID, assetID: asset.ID, findingIDs: ids}
+}
+
+// TestFindingsHeaderShowsTheEngagementRollup is what this task adds: the findings screen says how
+// many findings the engagement has and how they are spread, beside the state selector, in the same
+// shape the cockpit head already uses -- and through the same code, so the two cannot drift.
+func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newRollupFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var landed string
+	var rollup *headerRollup
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
+		chromedp.Evaluate(waitForHeaderRollupExpr, &landed, awaitPromise),
+		chromedp.Evaluate(headerRollupExpr, &rollup),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open the findings screen): %v", err)
+	}
+	if landed == "" {
+		t.Fatal("the header's own count never appeared: the scan behind it produced nothing")
+	}
+	if rollup == nil || !rollup.Present {
+		t.Fatal("no rollup in the findings header at all")
+	}
+
+	if rollup.Count != "3" {
+		t.Errorf("the header counts %q findings, want 3 -- every finding of the engagement", rollup.Count)
+	}
+	if rollup.Label == "" {
+		t.Error("the count carries no label")
+	}
+	// Two severities present, so two segments, in the order the counts are built.
+	if rollup.PartCount != 2 {
+		t.Fatalf("the bar has %d segments (%v), want two: two high findings and one low",
+			rollup.PartCount, rollup.Classes)
+	}
+	wantClasses := []string{"peart-sevbar-part--high", "peart-sevbar-part--low"}
+	for i, want := range wantClasses {
+		if rollup.Classes[i] != want {
+			t.Errorf("segment %d is %q, want %q", i, rollup.Classes[i], want)
+		}
+	}
+
+	// Real widths, and by the only route the CSP allows.
+	if rollup.AppliedCount != rollup.PartCount {
+		t.Errorf("%d of %d segments carry an applied width: the bar is drawn at 0%% for the rest",
+			rollup.AppliedCount, rollup.PartCount)
+	}
+	for i, width := range rollup.Widths {
+		// Resolved to real pixels: a `style=` binding would have been dropped by the CSP and left the
+		// segment at the stylesheet's own 0%, which is what this reads as "0px".
+		if width == "" || strings.HasPrefix(width, "0px") {
+			t.Errorf("segment %d resolves to width %q: its share never took effect, which is what a `style=` "+
+				"binding looks like under this product's CSP", i, width)
+		}
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingsHeaderRollupIgnoresTheFilters is the scope decision made explicit: the number is
+// context about the engagement, not a readout of the current filter. Filtering by one severity in
+// particular would leave a bar of one solid colour, which says nothing at all.
+func TestFindingsHeaderRollupIgnoresTheFilters(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newRollupFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var landed string
+	var before, after headerRollup
+	var rowsAfter int
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
+		chromedp.Evaluate(waitForHeaderRollupExpr, &landed, awaitPromise),
+		chromedp.Evaluate(headerRollupExpr, &before),
+		// Filter down to Low alone: one of the three findings, and one severity.
+		// With no severity chosen every severity shows, and clicking one narrows to it -- so one click
+		// on Low is the whole filter, not four clicks turning the others off.
+		chromedp.Evaluate(`(async () => {
+			const buttons = Array.from(document.querySelectorAll("#findings-header-filters button"));
+			const low = buttons.find(
+				(button) => button.querySelector("peart-severity-badge")?.getAttribute("severity") === "low");
+			if (!low) return -1;
+			low.click();
+			const deadline = Date.now() + 5000;
+			while (Date.now() < deadline) {
+				const rows = document.querySelectorAll(".peart-findings-overview-row").length;
+				if (rows === 1) return rows;
+				await new Promise((r) => setTimeout(r, 30));
+			}
+			return document.querySelectorAll(".peart-findings-overview-row").length;
+		})()`, &rowsAfter, awaitPromise),
+		chromedp.Evaluate(headerRollupExpr, &after),
+	); err != nil {
+		t.Fatalf("chromedp.Run (filter down to one severity): %v", err)
+	}
+	if landed == "" {
+		t.Fatal("the header's own count never appeared")
+	}
+	if rowsAfter != 1 {
+		t.Fatalf("the filtered list shows %d rows, want the 1 low finding: the filter this test depends on "+
+			"never took effect", rowsAfter)
+	}
+
+	if after.Count != before.Count {
+		t.Errorf("the header count went from %q to %q when a filter was applied: it counts the engagement, "+
+			"not the current filter", before.Count, after.Count)
+	}
+	if after.PartCount != before.PartCount || strings.Join(after.Classes, ",") != strings.Join(before.Classes, ",") {
+		t.Errorf("the severity bar went from %v to %v under a severity filter: filtered to one severity it "+
+			"would be one solid block, which is exactly what it must not become",
+			before.Classes, after.Classes)
+	}
+
+	// Applying a filter alone never re-scans, so a scan that wrongly carried the filters would go
+	// unnoticed above: the header would simply still be showing the unfiltered numbers it loaded with.
+	// Creating a finding while the filter is on is what makes the scan run again, and that is where a
+	// filtered scan would show itself -- as a count of the filtered subset instead of the engagement.
+	var afterCreate string
+	if err := chromedp.Run(ctx,
+		OpenFindingCreate(),
+		chromedp.WaitVisible(`peart-finding-create input[name="title"]`, chromedp.ByQuery),
+		chromedp.SendKeys(`peart-finding-create input[name="title"]`, "Criado com filtro ativo", chromedp.ByQuery),
+		PickSeverity("peart-finding-create", "critical"),
+		SubmitFinding(),
+		chromedp.Evaluate(`(async () => {
+			const read = () => document.querySelector("#findings-header-filters .peart-rollup-metric-value")
+				?.textContent.trim() ?? "";
+			const deadline = Date.now() + 8000;
+			while (read() === "3" && Date.now() < deadline) {
+				await new Promise((r) => setTimeout(r, 30));
+			}
+			return read();
+		})()`, &afterCreate, awaitPromise),
+	); err != nil {
+		t.Fatalf("chromedp.Run (create a finding while filtered): %v", err)
+	}
+
+	stored, err := app.Store.ListFindings(context.Background(), fx.engagementID, store.FindingFilter{}, "", "", 100)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	if len(stored) < 4 {
+		t.Fatalf("the engagement holds %d findings after one was created, want at least 4", len(stored))
+	}
+	if afterCreate != strconv.Itoa(len(stored)) {
+		t.Errorf("with a Low filter on, the header rescanned to %q while the engagement holds %d findings: "+
+			"the scan behind the count must not carry the screen's filters", afterCreate, len(stored))
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingsHeaderCountsAFindingOnceAcrossTechniques is the trap _loadHeaderRollup's own doc
+// comment names: the execution rollup's by_severity buckets are per technique, so a finding linked to
+// two techniques sits in two of them, and a count summed from there is a number nobody can reconcile
+// with the list right beside it. Counting the findings themselves is what keeps it reconcilable.
+func TestFindingsHeaderCountsAFindingOnceAcrossTechniques(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newRollupFixture(t, app)
+	ctx := context.Background()
+
+	if _, _, err := store.ImportBundledExecutionPlane(ctx, app.Store); err != nil {
+		t.Fatalf("ImportBundledExecutionPlane: %v", err)
+	}
+	methodology, err := app.Store.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	var stepID string
+	var techniqueIDs []string
+	for _, step := range methodology.Steps {
+		if len(step.Techniques) >= 2 {
+			stepID = step.ID
+			techniqueIDs = []string{step.Techniques[0].TechniqueID, step.Techniques[1].TechniqueID}
+			break
+		}
+	}
+	if len(techniqueIDs) != 2 {
+		t.Fatal("no step with two techniques in the bundled methodology")
+	}
+	// One of the fixture's own findings, linked to two techniques: one finding, two rollup buckets.
+	linked := fx.findingIDs[domain.SeverityLow]
+	for _, techniqueID := range techniqueIDs {
+		if _, err := app.Store.LinkTechnique(ctx, linked, techniqueID, stepID); err != nil {
+			t.Fatalf("LinkTechnique: %v", err)
+		}
+	}
+
+	browserCtx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(browserCtx, t)
+
+	var landed string
+	var rollup *headerRollup
+	if err := chromedp.Run(browserCtx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
+		chromedp.Evaluate(waitForHeaderRollupExpr, &landed, awaitPromise),
+		chromedp.Evaluate(headerRollupExpr, &rollup),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if rollup == nil {
+		t.Fatal("no rollup in the header")
+	}
+	if rollup.Count != "3" {
+		t.Errorf("the header counts %q findings, want 3: the one linked to two techniques must be counted "+
+			"once, not once per technique", rollup.Count)
+	}
+	// And the bar agrees: still two segments, not a low counted twice.
+	if rollup.PartCount != 2 {
+		t.Errorf("the bar has %d segments (%v), want two", rollup.PartCount, rollup.Classes)
+	}
+	watcher.Assert(t)
+}
+
+// TestFindingsHeaderRollupFollowsTheSetChanging is the other half of "stable context": stable
+// against filters, not against reality. Creating a finding has to move the number without the page
+// reloading.
+func TestFindingsHeaderRollupFollowsTheSetChanging(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newRollupFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var landed, afterCreate string
+	var navigations int
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
+		chromedp.Evaluate(waitForHeaderRollupExpr, &landed, awaitPromise),
+		// A marker on the window: if the page reloads, it is gone, and "updated without reloading"
+		// stops being a claim this test is making on faith.
+		chromedp.Evaluate(`(() => { window.__rollupPageMarker = 1; return 1; })()`, &navigations),
+		OpenFindingCreate(),
+		chromedp.WaitVisible(`peart-finding-create input[name="title"]`, chromedp.ByQuery),
+		chromedp.SendKeys(`peart-finding-create input[name="title"]`, "Quarto achado", chromedp.ByQuery),
+		// The package's own helpers: a severity is required, and the real submit is not the first
+		// button[type=submit] on the page -- see SubmitFinding's own doc comment for that history.
+		PickSeverity("peart-finding-create", "medium"),
+		SubmitFinding(),
+		// Waits for the header to stop reading what it read before the create, then reports whatever it
+		// settled on. Not "waits for 4": the assertion below compares it against what the server
+		// actually holds, so a flake in the creation itself is reported as a flake in the creation
+		// rather than blamed on the header.
+		chromedp.Evaluate(`(async () => {
+			const read = () => document.querySelector("#findings-header-filters .peart-rollup-metric-value")
+				?.textContent.trim() ?? "";
+			const deadline = Date.now() + 8000;
+			while (read() === "3" && Date.now() < deadline) {
+				await new Promise((r) => setTimeout(r, 30));
+			}
+			return read();
+		})()`, &afterCreate, awaitPromise),
+		chromedp.Evaluate(`window.__rollupPageMarker ?? 0`, &navigations),
+	); err != nil {
+		t.Fatalf("chromedp.Run (create a finding and watch the header): %v", err)
+	}
+	if landed != "3" {
+		t.Fatalf("the header started at %q, want 3", landed)
+	}
+
+	stored, err := app.Store.ListFindings(context.Background(), fx.engagementID, store.FindingFilter{}, "", "", 100)
+	if err != nil {
+		t.Fatalf("ListFindings: %v", err)
+	}
+	// Compared against what the server holds rather than against a hardcoded 4. The creation form
+	// intermittently submits twice -- measured: two POST /findings in two of six runs, leaving two
+	// findings with the same title -- which is a defect of its own and not of this header. Asserting
+	// a literal here would make this test fail for that bug instead of for the one thing it is about:
+	// that the header follows the set it is counting.
+	if len(stored) < 4 {
+		t.Fatalf("the engagement holds %d findings after one was created through the form, want at least 4: "+
+			"the creation this test depends on never landed", len(stored))
+	}
+	if afterCreate != strconv.Itoa(len(stored)) {
+		t.Errorf("the header reads %q while the engagement holds %d findings: creating has to revalidate the "+
+			"count, and it has to land on the real one", afterCreate, len(stored))
+	}
+	if navigations != 1 {
+		t.Error("the page reloaded during the creation; the count has to follow the set without one")
+	}
+	watcher.Assert(t)
+}

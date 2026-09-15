@@ -949,11 +949,11 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 		chromedp.Text(".peart-cockpit-head .peart-crumbs", &crumbText, chromedp.ByQuery),
 		// The bar's own segments, once the CSSOM pass has applied them -- data-progress-applied is
 		// what updated() stamps, so polling on it waits for the real thing rather than for a frame.
-		chromedp.Poll(`document.querySelectorAll(".peart-cockpit-sevbar-part[data-progress-applied]").length > 0`, nil),
-		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-cockpit-sevbar-part"))
+		chromedp.Poll(`document.querySelectorAll(".peart-sevbar-part[data-progress-applied]").length > 0`, nil),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-sevbar-part"))
 			.map((el) => parseFloat(el.style.width))`, &severityShares),
-		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-cockpit-sevbar-part"))
-			.map((el) => el.className.replace("peart-cockpit-sevbar-part ", ""))`, &severityClasses),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-sevbar-part"))
+			.map((el) => el.className.replace("peart-sevbar-part ", ""))`, &severityClasses),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-cockpit-pane-head"))
 			.filter((el) => getComputedStyle(el).position === "sticky").length`, &stickyHeads),
 		chromedp.Click(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
@@ -975,7 +975,7 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 	}
 	// Two high and one low, and nothing else: the seeded demo findings belong to another asset.
 	wantShares := []float64{67, 33}
-	wantClasses := []string{"peart-cockpit-sevbar-part--high", "peart-cockpit-sevbar-part--low"}
+	wantClasses := []string{"peart-sevbar-part--high", "peart-sevbar-part--low"}
 	if len(severityShares) != len(wantShares) {
 		t.Fatalf("severity bar has %d segments (%v, %v), want %d for two high and one low",
 			len(severityShares), severityClasses, severityShares, len(wantShares))

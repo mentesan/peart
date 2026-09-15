@@ -5301,27 +5301,27 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   gap: var(--space-4);
 }
 
-.peart-cockpit-metric {
+.peart-rollup-metric {
   display: flex;
   flex-direction: column;
 }
 
-.peart-cockpit-metric-value {
+.peart-rollup-metric-value {
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 
-.peart-cockpit-metric-value--finding {
+.peart-rollup-metric-value--finding {
   color: var(--color-severity-medium-on-surface);
 }
 
-.peart-cockpit-metric-total {
+.peart-rollup-metric-total {
   color: var(--color-text-muted);
   font-weight: 400;
 }
 
-.peart-cockpit-metric-label {
+.peart-rollup-metric-label {
   font-size: var(--font-size-xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -5330,9 +5330,11 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
 
 /* The severity bar. Each segment's own width is data (a share of a real count) and therefore arrives
    through the CSSOM, exactly like .peart-cockpit-progress-bar above and for the same CSP reason --
-   cockpit.js's own doc comment carries the full reasoning. The 0% default below is the pre-JS state,
-   never a value anyone reads as information. */
-.peart-cockpit-sevbar {
+   severity-rollup.js's own doc comment carries the full reasoning. The 0% default below is the
+   pre-JS state, never a value anyone reads as information.
+   Named without "cockpit": the cockpit head and the findings header both render this, through that
+   shared module, and a class naming one of the two screens would be wrong on the other. */
+.peart-sevbar {
   display: flex;
   overflow: hidden;
   min-width: 8rem;
@@ -5341,7 +5343,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   border-radius: var(--radius-sm);
 }
 
-.peart-cockpit-sevbar-part {
+.peart-sevbar-part {
   width: 0%;
 }
 
@@ -5365,7 +5367,18 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   background: var(--color-severity-info);
 }
 
-.peart-cockpit-sevbar-empty {
+/* The findings header's own rollup, portalled in beside the filters (findings-list.js's own
+   _renderHeaderRollup). .app-header-filters is a wrapping flex row with a gap of its own, so this
+   only needs the extra step that separates context from controls -- it is not another filter and
+   should not read as one. */
+.peart-findings-header-rollup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: var(--space-4);
+}
+
+.peart-sevbar-empty {
   margin: 0;
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);

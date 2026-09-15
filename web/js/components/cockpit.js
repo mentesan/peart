@@ -5,6 +5,7 @@ import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { coverageStatusLabels, engagementStatusLabels, REPORT_LOCALE_LABELS, severityLabels } from "../labels.js";
 import { renderCrumbs } from "../crumbs.js";
+import { applySeverityBarWidths, renderMetric, renderSeverityBar } from "./severity-rollup.js";
 import "./finding-drawer.js";
 import "./list-state.js";
 import "./severity-badge.js";
@@ -306,13 +307,12 @@ export class PeartCockpit extends BaseElement {
 
   /** Applies every step's own progress-bar width through the CSSOM -- see this class's own top doc
    * comment for why never a `style=` binding. */
+  // Every width on this screen that is data -- the navigator's own progress bars as much as the
+  // severity bar -- carries its percentage in data-progress-pct and is written through the CSSOM
+  // here, because the product's CSP drops an inline style attribute. One implementation, in
+  // severity-rollup.js, shared with the findings header that renders the same bar.
   updated() {
-    for (const el of /** @type {NodeListOf<HTMLElement>} */ (this.querySelectorAll("[data-progress-pct]"))) {
-      const pct = el.dataset.progressPct ?? "0";
-      if (el.dataset.progressApplied === pct) continue;
-      el.dataset.progressApplied = pct;
-      el.style.setProperty("width", `${pct}%`);
-    }
+    applySeverityBarWidths(this);
   }
 
   async _load() {
@@ -772,8 +772,8 @@ export class PeartCockpit extends BaseElement {
    * screen that drives execution always names what it drives it against, not only the bind picker
    * that disappears the moment binding succeeds) and where the engagement stands (how much of the
    * methodology has been executed on this asset, and what has been found on it). Everything in it is
-   * measured, never illustrative -- see _renderSeverityBar for the one number that could have been
-   * faked and is not.
+   * measured, never illustrative -- see severity-rollup.js's own renderSeverityBar for the one
+   * number that could have been faked and is not.
    *
    * The methodology segment reads straight off this._methodology, never off the engagement fetch:
    * _renderHead only ever runs from _renderShell, itself only reached once _load has already set
@@ -841,17 +841,12 @@ export class PeartCockpit extends BaseElement {
     const findings = Object.values(this._severityCounts).reduce((sum, n) => sum + n, 0);
     return html`
       <div class="peart-cockpit-head-rollup">
-        <div class="peart-cockpit-metric">
-          <span class="peart-cockpit-metric-value">
-            ${tested}<span class="peart-cockpit-metric-total">/${total}</span>
-          </span>
-          <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.tested")}</span>
-        </div>
-        <div class="peart-cockpit-metric">
-          <span class="peart-cockpit-metric-value">${findings}</span>
-          <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.findings")}</span>
-        </div>
-        ${this._renderSeverityBar(this._severityCounts)}
+        ${renderMetric({ value: tested, total, label: this.t("cockpit.metric.tested") })}
+        ${renderMetric({ value: findings, label: this.t("cockpit.metric.findings") })}
+        ${renderSeverityBar(this._severityCounts, {
+          emptyLabel: this.t("cockpit.noFindingsYet"),
+          severityLabels: severityLabels(),
+        })}
       </div>
     `;
   }
@@ -879,38 +874,6 @@ export class PeartCockpit extends BaseElement {
               ></peart-severity-badge>
               <span class="peart-cockpit-head-finding-title">${finding.title}</span>
             </button>
-          `,
-        )}
-      </div>
-    `;
-  }
-
-  /**
-   * The distribution of findings by severity, as proportional segments. Each segment's own width is
-   * a real share of a real count, applied through the CSSOM by updated() (data-progress-pct, the
-   * same mechanism and the same CSP reason as the navigator's progress bars), never a `style=`
-   * binding and never a shape drawn to look busy.
-   *
-   * Zero findings renders a sentence saying so rather than an empty or a placeholder bar: a bar with
-   * nothing behind it is the one thing a severity distribution must never be.
-   * @param {Record<string, number>} counts
-   */
-  _renderSeverityBar(counts) {
-    const severities = severityLabels();
-    const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
-    if (total === 0) {
-      return html`<p class="peart-cockpit-sevbar-empty">${this.t("cockpit.noFindingsYet")}</p>`;
-    }
-    const present = Object.entries(counts).filter(([, n]) => n > 0);
-    const label = present.map(([severity, n]) => `${n} ${severities[severity] ?? severity}`).join(", ");
-    return html`
-      <div class="peart-cockpit-sevbar" role="img" aria-label=${label} title=${label}>
-        ${present.map(
-          ([severity, n]) => html`
-            <span
-              class="peart-cockpit-sevbar-part peart-cockpit-sevbar-part--${severity}"
-              data-progress-pct=${Math.round((n / total) * 100)}
-            ></span>
           `,
         )}
       </div>
@@ -1210,20 +1173,13 @@ export class PeartCockpit extends BaseElement {
         <div class="peart-card-head"><h3>${this.t("cockpit.execution.stepRollupCard")}</h3></div>
         <div class="peart-card-body">
           <div class="peart-cockpit-metrics">
-            <div class="peart-cockpit-metric">
-              <span class="peart-cockpit-metric-value">
-                ${tested}<span class="peart-cockpit-metric-total">/${total}</span>
-              </span>
-              <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.tested")}</span>
-            </div>
-            <div class="peart-cockpit-metric">
-              <span class="peart-cockpit-metric-value peart-cockpit-metric-value--finding">${withFinding}</span>
-              <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.withFinding")}</span>
-            </div>
-            <div class="peart-cockpit-metric">
-              <span class="peart-cockpit-metric-value">${findings}</span>
-              <span class="peart-cockpit-metric-label">${this.t("cockpit.metric.findings")}</span>
-            </div>
+            ${renderMetric({ value: tested, total, label: this.t("cockpit.metric.tested") })}
+            ${renderMetric({
+              value: withFinding,
+              label: this.t("cockpit.metric.withFinding"),
+              valueClass: "peart-rollup-metric-value--finding",
+            })}
+            ${renderMetric({ value: findings, label: this.t("cockpit.metric.findings") })}
           </div>
         </div>
       </section>

@@ -110,7 +110,7 @@ func TestCockpitHeadFindingsRailScopedToAssetInUpdatedOrder(t *testing.T) {
 		chromedp.Evaluate(cockpitHeadRailTitlesJS, &titles),
 		chromedp.OuterHTML(".peart-cockpit-head-findings", &railHTML, chromedp.ByQuery),
 		chromedp.Text(
-			".peart-cockpit-head-rollup .peart-cockpit-metric:nth-child(2) .peart-cockpit-metric-value",
+			".peart-cockpit-head-rollup .peart-rollup-metric:nth-child(2) .peart-rollup-metric-value",
 			&rollupFindings, chromedp.ByQuery,
 		),
 	); err != nil {
@@ -324,7 +324,7 @@ func TestCockpitHeadFindingsAbsentWithZeroFindings(t *testing.T) {
 		})()`, &railPresent, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
-		chromedp.Text(".peart-cockpit-sevbar-empty", &emptySentence, chromedp.ByQuery),
+		chromedp.Text(".peart-sevbar-empty", &emptySentence, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}

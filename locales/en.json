@@ -567,6 +567,7 @@
   "findingsList.loadingFindings": "Loading findings...",
   "findingsList.nextFindingButton": "Next finding",
   "findingsList.noEngagementSelected": "No engagement selected.",
+  "findingsList.noFindingsYet": "No findings yet",
   "findingsList.noTechniqueBadge": "no tech.",
   "findingsList.overdueHeader": "Overdue",
   "findingsList.pentesterOnlySectionTitle": "Pentester-only notes (not in the client report)",

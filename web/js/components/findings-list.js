@@ -1,9 +1,10 @@
 // @ts-check
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { render } from "lit-html";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { classLabels, dispositionLabels, publicationLabels, verificationLabels } from "../labels.js";
+import { applySeverityBarWidths, renderMetric, renderSeverityBar } from "./severity-rollup.js";
+import { classLabels, dispositionLabels, publicationLabels, severityLabels, verificationLabels } from "../labels.js";
 import "./severity-badge.js";
 import "./list-state.js";
 import "./finding-editor.js";
@@ -81,6 +82,8 @@ export class PeartFindingsList extends BaseElement {
     _expandedTechniqueIds: { state: true },
     _techniqueLinksByFindingId: { state: true },
     _techniqueLoadingIds: { state: true },
+    _headerCounts: { state: true },
+    _headerRollupReady: { state: true },
   };
 
   constructor() {
@@ -109,6 +112,11 @@ export class PeartFindingsList extends BaseElement {
     this._techniqueLinksByFindingId = new Map();
     /** @type {Set<string>} */
     this._techniqueLoadingIds = new Set();
+    /** Every finding of this engagement, counted once at its effective severity -- never the
+     * filtered subset. See _loadHeaderRollup.
+     * @type {Record<string, number>} */
+    this._headerCounts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    this._headerRollupReady = false;
     // The unsaved-changes confirm dialog (item 5) resolves this the same way a native confirm()
     // would, if confirm() offered three answers instead of two -- see _confirmUnsavedChanges.
     /** @type {((choice: "save"|"discard"|"cancel") => void) | null} */
@@ -129,6 +137,9 @@ export class PeartFindingsList extends BaseElement {
     // arrival is enough to make that link land already applied, same as before this redesign.
     if (params.get("test_case") || params.get("asset")) this._creating = true;
     this._reload();
+    // Not part of _reload: that runs again on every filter change, and this count deliberately
+    // ignores filters, so recomputing it there would be work with no possible effect.
+    this._loadHeaderRollup();
 
     // Fase 23's own deliberate decision (finding-create.js's own doc comment on this event): a
     // successful create resets peart-finding-create's own form straight back to blank and stays in
@@ -137,7 +148,10 @@ export class PeartFindingsList extends BaseElement {
     // keeps that: _creating and _selectedId are deliberately untouched here, only the list itself
     // reloads (so the new row is there once the pentester does go looking for it), the create pane
     // stays exactly as finding-create.js's own _resetForm already left it.
-    this._onFindingCreated = () => this._reload();
+    this._onFindingCreated = () => {
+      this._reload();
+      this._loadHeaderRollup();
+    };
     document.addEventListener("peart-finding-created", this._onFindingCreated);
 
     // finding-publish.js dispatches this on a successful publish (composed: true, detail.findingId):
@@ -159,6 +173,7 @@ export class PeartFindingsList extends BaseElement {
       event.preventDefault();
       if (this._selectedId === event.detail?.findingId) this._selectedId = "";
       this._reload();
+      this._loadHeaderRollup();
     };
     this.addEventListener("peart-finding-deleted", this._onFindingDeleted);
 
@@ -187,6 +202,43 @@ export class PeartFindingsList extends BaseElement {
     document.removeEventListener("peart-published", this._onPublished);
     this.removeEventListener("peart-finding-deleted", this._onFindingDeleted);
     this.removeEventListener("peart-finding-panel-changed", this._onPanelChanged);
+  }
+
+  /** The header's own count and severity bar: every finding of this engagement, not the filtered
+   * subset, so the number is stable context rather than a readout of the current filter -- and the
+   * bar keeps meaning something when the filter is itself a severity, where a filtered bar would be
+   * one solid block saying nothing.
+   *
+   * Counted from the findings list, each finding once at its effective severity, never from the
+   * execution rollup's by_severity buckets: a finding linked to several techniques sits in several
+   * of those, and summing them gives a number nobody can reconcile with the list beside it. Same
+   * reasoning, and the same shape, as cockpit.js's own _loadFindingSeverities.
+   *
+   * A scan that fails leaves _headerRollupReady false and the header simply shows no count, the way
+   * the cockpit's own head falls back: nothing else on this screen depends on it.
+   *
+   * Second-order cost, stated rather than discovered later: this walks every page of the
+   * engagement's findings (50 per request) on load. One or two requests at today's sizes, and this
+   * screen already pages through the whole list as the pentester scrolls. Past a few thousand
+   * findings the right answer stops being a scan and becomes a count endpoint on the server; that is
+   * its own ticket, not this one. */
+  async _loadHeaderRollup() {
+    if (!this.engagementId) return;
+    /** @type {Record<string, number>} */
+    const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    try {
+      // No filters, deliberately: see this method's own doc comment.
+      const findings = await api.collectAllPages(api.listFindings(this.engagementId, {}));
+      for (const finding of findings) {
+        const severity = finding.severity_adjusted ?? finding.severity;
+        if (counts[severity] !== undefined) counts[severity] += 1;
+      }
+    } catch {
+      this._headerRollupReady = false;
+      return;
+    }
+    this._headerCounts = counts;
+    this._headerRollupReady = true;
   }
 
   get _hasActiveFilters() {
@@ -375,6 +427,8 @@ export class PeartFindingsList extends BaseElement {
     ) {
       return;
     }
+    const severityMoved =
+      (current.severity_adjusted ?? current.severity) !== (f.severity_adjusted ?? f.severity);
     this._items = this._items.map((item) =>
       item.id === f.id
         ? {
@@ -384,6 +438,10 @@ export class PeartFindingsList extends BaseElement {
           }
         : item,
     );
+    // Only when the effective severity actually moved: the header's count cannot change from an edit,
+    // and its bar cannot change from a title or a state. Rescanning on every save would be a full
+    // walk of the engagement for a picture that is already correct.
+    if (severityMoved) this._loadHeaderRollup();
   }
 
   /** @param {string} id */
@@ -532,7 +590,12 @@ export class PeartFindingsList extends BaseElement {
   // class would.
   updated() {
     const filtersTarget = document.getElementById("findings-header-filters");
-    if (filtersTarget) render(this._renderHeaderFilters(), filtersTarget);
+    if (filtersTarget) {
+      render(this._renderHeaderFilters(), filtersTarget);
+      // After the portal render, never before: the bar does not exist in that target until this call
+      // has written it there, and the widths are data the CSP forbids as a style attribute.
+      applySeverityBarWidths(filtersTarget);
+    }
     const actionsTarget = document.getElementById("findings-header-actions");
     if (actionsTarget) render(this._renderHeaderActions(), actionsTarget);
     this.classList.toggle("peart-findings-detail-open", !!this._selectedId || this._creating);
@@ -571,6 +634,29 @@ export class PeartFindingsList extends BaseElement {
           ([value, label]) => html`<option value=${value} ?selected=${this.publicationState === value}>${label}</option>`,
         )}
       </select>
+      ${this._renderHeaderRollup()}
+    `;
+  }
+
+  /** The engagement's own findings count and severity distribution, beside the filters rather than
+   * among them: it is context about the engagement, not another control, and it deliberately does
+   * not move when a filter does (see _loadHeaderRollup).
+   *
+   * Rendered through severity-rollup.js, the same functions the cockpit head uses, so the two
+   * screens cannot drift into showing the same thing two ways. Nothing at all until the scan has
+   * landed -- a zero that is really "not loaded yet" would be a lie for as long as the request takes.
+   */
+  _renderHeaderRollup() {
+    if (!this._headerRollupReady) return nothing;
+    const total = Object.values(this._headerCounts).reduce((sum, n) => sum + n, 0);
+    return html`
+      <div class="peart-findings-header-rollup">
+        ${renderMetric({ value: total, label: this.t("common.findings") })}
+        ${renderSeverityBar(this._headerCounts, {
+          emptyLabel: this.t("findingsList.noFindingsYet"),
+          severityLabels: severityLabels(),
+        })}
+      </div>
     `;
   }
 
