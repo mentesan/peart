@@ -490,17 +490,29 @@ export class PeartFindingCreate extends BaseElement {
       const annotator = this.querySelector("peart-evidence-annotator");
       await annotator?.saveIfDirty();
 
-      const input = this._buildInput();
-      // Finalizes a draft already created by an earlier paste or title blur (_ensureDraftFinding)
-      // instead of creating a second finding: whichever field values the pentester landed on here
-      // are the ones that count, draft or not.
-      let findingId = this._draftFindingId;
-      if (findingId) {
-        await api.updateFinding(findingId, input);
-      } else {
-        const finding = await this._createFinding(input);
-        findingId = finding.id;
+      // One door for creating, so idempotency never depends on which event arrived first. The title
+      // blur fires _ensureDraftFinding without awaiting it, and clicking "create" is exactly what
+      // blurs the title, so the draft is very often still in flight right here. This used to read
+      // _draftFindingId at this moment, see an empty field, and POST a second, identical finding --
+      // measured at two duplicates in six runs, and worse on the technique-seeded path, where the
+      // duplicate brought its own link and its own coverage row. Awaiting the same promise the blur
+      // started is what makes the two paths converge.
+      //
+      // The common case is now POST then PATCH, one request more than a create with no draft used to
+      // cost. That is the price of a single door, and it is the same pair the draft flow already
+      // made; a conditional that skipped it would put the second door straight back.
+      const findingId = await this._ensureDraftFinding();
+      if (!findingId) {
+        // _ensureDraftFinding reports its own failure and hands back "". Distinguished from success
+        // here rather than pressed on with: a finding that was never created must not announce
+        // itself as created, and the form must keep what the pentester typed.
+        this._error = this._pasteError || this.t("common.unexpectedFailure");
+        return;
       }
+      // Built after the draft exists, not before: creating with an empty title substitutes the
+      // untitled placeholder and writes it into _title, and an input built a moment earlier would
+      // PATCH that back to empty.
+      await api.updateFinding(findingId, this._buildInput());
       // detail.findingId, added by task FINAL-4 for the cockpit: it shows an "open in editor" link
       // for what was just created, which it used to read off its own POST's response before the
       // creation moved in here. findings-list.js's own listener ignores the detail and only reloads.
