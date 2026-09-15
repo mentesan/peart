@@ -2,6 +2,7 @@
 import { html, nothing } from "lit";
 import { classLabels, publicationLabels, severityLabels, verificationLabels } from "../labels.js";
 import { t } from "../i18n.js";
+import { CWE_SUGGESTIONS } from "../cwe-suggestions.js";
 
 /**
  * The finding rail: one implementation of the panel beside a finding's prose -- its severity, its
@@ -345,6 +346,10 @@ function renderComplianceSection(model, actions) {
   `;
 }
 
+// CWE_SUGGESTION_LIST_ID ties the code input to its datalist. Stable and written once: the two
+// halves are in the same template and an id typed twice is an id that can be typed differently.
+const CWE_SUGGESTION_LIST_ID = "finding-mapping-cwe-suggestions";
+
 // CURATED_TAXONOMIES is the enum the API accepts for a finding's own mapping (httpapi's own
 // validMappingTaxonomies, and finding_mapping.taxonomy's CHECK constraint behind it). Offering a
 // fifth here would produce a request the server refuses, so the picker is built from this list
@@ -471,15 +476,27 @@ export function renderMappingsCard(model, actions = {}) {
                     (taxonomy) => html`<option value=${taxonomy}>${t(`findingMappings.taxonomy.${taxonomy}`)}</option>`,
                   )}
                 </select>
+                <!-- list only under the cwe taxonomy: the suggestions are CWE codes, and offering
+                     them while OWASP or CAPEC is selected would propose an answer in the wrong
+                     vocabulary. The attribute is dropped entirely rather than pointed at an empty
+                     datalist, so the browser shows no picker at all. -->
                 <input
                   type="text" class="peart-rail-mini"
                   aria-label=${t("findingMappings.codeLabel")}
                   placeholder=${t("findingMappings.codePlaceholder")}
+                  list=${form.taxonomy === "cwe" ? CWE_SUGGESTION_LIST_ID : nothing}
                   ?disabled=${model.canCurate === false}
                   .value=${form.code}
                   @input=${(/** @type {Event} */ e) =>
                     actions.onCurationField?.("code", /** @type {HTMLInputElement} */ (e.target).value)}
                 />
+                ${form.taxonomy === "cwe"
+                  ? html`<datalist id=${CWE_SUGGESTION_LIST_ID}>
+                      ${CWE_SUGGESTIONS.map(
+                        (suggestion) => html`<option value=${suggestion.code}>${suggestion.title}</option>`,
+                      )}
+                    </datalist>`
+                  : ""}
                 <input
                   type="text" class="peart-rail-mini"
                   aria-label=${t("findingMappings.labelLabel")}

@@ -2,6 +2,7 @@
 import { html, nothing } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import { CWE_SUGGESTIONS } from "../cwe-suggestions.js";
 import { registerUnsavedProvider } from "../unsaved-guard.js";
 import { classLabels, severityLabels, publicationLabels, verificationLabels, fieldLabels } from "../labels.js";
 import {
@@ -1634,9 +1635,18 @@ export class PeartFindingEditor extends BaseElement {
 
   /** Every mapping of every linked technique, flattened -- the rail's own card unions them by code.
    * @returns {import("../api.js").TechniqueMappingView[]} */
-  /** @param {string} field @param {string} value */
+  /** Picking one of the CWE suggestions fills its title in, so classifying costs the pick and
+   * nothing else. Only when the label is still empty: the suggestion helps whoever does not want to
+   * type, and must not undo the wording of whoever did. Only on an exact code match, so half-typed
+   * text never pulls a title in behind it.
+   * @param {string} field @param {string} value */
   _onMappingField(field, value) {
-    this._mappingForm = { ...this._mappingForm, [field]: value };
+    const next = { ...this._mappingForm, [field]: value };
+    if (field === "code" && next.taxonomy === "cwe" && next.label.trim() === "") {
+      const suggestion = CWE_SUGGESTIONS.find((candidate) => candidate.code === value);
+      if (suggestion) next.label = suggestion.title;
+    }
+    this._mappingForm = next;
   }
 
   /** Adds one mapping of the finding's own. The route is a PUT that replaces the whole set, so what
