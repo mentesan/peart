@@ -92,14 +92,33 @@ export class PeartFindingDrawer extends BaseElement {
   /**
    * An annotation drawn but not saved is work, and closing must not throw it away -- the same
    * concern the sub-row this replaced handled by refusing to close. Escape cannot be refused, so the
-   * save is attempted on the way out and the drawer comes back open when it fails, with the
-   * annotator's own error visible, rather than the shapes vanishing silently.
+   * save is attempted on the way out and the drawer comes back open when it fails, with the panel's
+   * own error visible, rather than the work vanishing silently.
+   *
+   * Typed text is work in exactly the same way, and used to be dropped here: only the annotator was
+   * asked. Whichever panel is mounted -- the creation form or the editor -- is asked now too.
+   *
+   * The annotator is asked first, keeping the order that was already here. It is rarely the one with
+   * anything to flush by this point: closing the annotate canvas clears unsaved shapes outright, so
+   * an annotation almost never survives as far as the drawer closing. That discard is its own gap,
+   * measured and left alone here -- this task is about the typed text, and changing when the canvas
+   * throws shapes away would move a policy the paste path deliberately matches.
+   *
+   * The two saveIfDirty contracts differ and both are honoured: the annotator and the creation form
+   * throw, while finding-editor.js's own returns false (findings-list.js reads that boolean). A
+   * strict false is treated as a failure here, or a failed editor save would close the drawer over
+   * the very work this exists to keep.
    */
   async _onClose() {
     /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
     const annotator = this.querySelector("peart-evidence-annotator");
+    const panel = this._createEl() ?? this._editorEl();
     try {
       await annotator?.saveIfDirty();
+      if ((await panel?.saveIfDirty()) === false) {
+        await this.open();
+        return;
+      }
     } catch {
       await this.open();
       return;

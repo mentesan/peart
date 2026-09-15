@@ -2,6 +2,7 @@
 import { html, nothing } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import { registerUnsavedProvider } from "../unsaved-guard.js";
 import { classLabels, severityLabels, publicationLabels, verificationLabels, fieldLabels } from "../labels.js";
 import {
   CVSS_V31_METRICS,
@@ -260,6 +261,10 @@ export class PeartFindingEditor extends BaseElement {
   }
 
   async connectedCallback() {
+    // Asked while this editor is on screen and never after -- see unsaved-guard.js's own doc
+    // comment. _isDirty is the same state saveIfDirty reads to decide whether to write at all, so a
+    // successful save stops the prompt with nothing to reset here.
+    this._unregisterUnsavedGuard = registerUnsavedProvider(() => this._isDirty);
     // Awaited, not fire-and-forget: _load's own "no id" branch calls this.t() straight away,
     // outside render(), so it needs the same catalog-ready guarantee BaseElement gives render()
     // itself -- see BaseElement.connectedCallback's own doc comment.
@@ -307,6 +312,7 @@ export class PeartFindingEditor extends BaseElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._unregisterUnsavedGuard?.();
     this._stopRenewal();
     if (this._highlightTimer) clearTimeout(this._highlightTimer);
     if (this._onPublished) {

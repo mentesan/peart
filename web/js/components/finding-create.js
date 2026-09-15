@@ -2,6 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
+import { registerUnsavedProvider } from "../unsaved-guard.js";
 import { assetKindLabels, classLabels, fieldLabels, severityLabels, testTypeLabels } from "../labels.js";
 import {
   ALWAYS_VISIBLE_CONTENT_FIELD_COUNT,
@@ -266,6 +267,8 @@ export class PeartFindingCreate extends BaseElement {
     this._creating = false;
     this._error = "";
     this._draftFindingId = "";
+    /** What the server already has of the text; see _writableSnapshot. */
+    this._lastWritten = "";
     this._draftCreating = false;
     /** @type {Promise<string> | null} not a reactive property: this is bookkeeping for
      * _ensureDraftFinding's own de-duplication, never read by render(). */
@@ -295,6 +298,9 @@ export class PeartFindingCreate extends BaseElement {
       this._evidenceItems = event.detail.items ?? [];
     };
     document.addEventListener("peart-evidence-items-changed", this._onEvidenceItems);
+    // Asked while this form is on screen and never after: unregistering is what keeps the prompt
+    // from appearing for a form that is gone -- see unsaved-guard.js's own doc comment.
+    this._unregisterUnsavedGuard = registerUnsavedProvider(() => this.isDirty);
     this._onTechniquesChanged = (/** @type {CustomEvent<{links: import("../api.js").FindingTechnique[]}>} */ event) => {
       this._loadTechniqueMappings((event.detail?.links ?? []).map((link) => link.technique_id));
     };
@@ -316,6 +322,7 @@ export class PeartFindingCreate extends BaseElement {
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._unregisterUnsavedGuard?.();
     document.removeEventListener("peart-evidence-items-changed", this._onEvidenceItems);
     this.removeEventListener("peart-finding-techniques-changed", this._onTechniquesChanged);
   }
@@ -563,6 +570,7 @@ export class PeartFindingCreate extends BaseElement {
     this._libraryItemId = "";
     this._originTestCaseId = "";
     this._draftFindingId = "";
+    this._lastWritten = "";
     this._evidenceCollapsed = true;
     this._error = "";
   }
@@ -589,10 +597,12 @@ export class PeartFindingCreate extends BaseElement {
       this._draftCreating = true;
       try {
         const input = { ...this._buildInput(), title: this._title.trim() || this.t("findingCreate.untitledPlaceholder") };
+        const written = this._snapshotOf(input);
         const finding = await this._createFinding(input);
         migrateTextareaSizes("finding:new", `finding:${finding.id}`);
         this._draftFindingId = finding.id;
         if (!this._title.trim()) this._title = finding.title;
+        this._lastWritten = written;
       } catch (err) {
         this._pasteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
       } finally {
@@ -602,6 +612,64 @@ export class PeartFindingCreate extends BaseElement {
       return this._draftFindingId;
     })();
     return this._draftCreatingPromise;
+  }
+
+  /** The title and content fields of one payload, as a comparable string, so "dirty" is a comparison
+   * instead of a flag somebody has to remember to clear. Severity, class and the rest are left out on
+   * purpose: they have defaults, so they are never unsaved work in the sense this is about -- text
+   * that was typed and would be gone.
+   *
+   * Taken from a payload rather than read off the element, because the two differ exactly where it
+   * matters: a request is built, then awaited, and anything typed while it is in flight was not in
+   * it. Reading the element on the way back would record that text as written when the server never
+   * received it. Reasoning, not a measurement: staging that window reliably in a browser test is not
+   * something the suite here manages, so this is the cheaper of two orderings rather than a fix for
+   * an observed loss.
+   * @param {{title?: unknown}} payload @returns {string} */
+  _snapshotOf(payload) {
+    return JSON.stringify([
+      String(payload.title ?? ""),
+      ...CONTENT_FIELD_KEYS.map((key) => String(/** @type {Record<string, unknown>} */ (payload)[key] ?? "")),
+    ]);
+  }
+
+  /** What is on screen right now, in the same shape _snapshotOf produces for a payload.
+   * @returns {string} */
+  _writableSnapshot() {
+    return this._snapshotOf({ title: this._title, ...this._content });
+  }
+
+  /** Whether there is typed text that the server does not have. Before any draft exists _lastWritten
+   * is empty, so anything typed counts -- which is right: leaving then loses all of it. */
+  get isDirty() {
+    const snapshot = this._writableSnapshot();
+    if (snapshot === this._lastWritten) return false;
+    return this._title.trim() !== "" || CONTENT_FIELD_KEYS.some((key) => (this._content[key] ?? "").trim() !== "");
+  }
+
+  /** Writes what has been typed since the draft was created, without submitting: the draft finding
+   * already exists on the server (see _ensureDraftFinding), so closing the drawer has somewhere to
+   * put the text instead of dropping it. A no-op before the draft exists -- there is nothing to PATCH
+   * yet, and creating one here would turn closing an untouched form into a finding -- and a no-op
+   * when nothing changed since the last write.
+   *
+   * Throws on failure, the same contract evidence-annotator.js's own saveIfDirty established, so
+   * finding-drawer.js can keep the drawer open rather than close over an error.
+   *
+   * Only the fields _buildInput carries: nothing here touches publication, the severity adjustment,
+   * or anything else the submit does beyond the finding's own content. */
+  async saveIfDirty() {
+    if (!this._draftFindingId || !this.isDirty) return;
+    this._error = "";
+    try {
+      const input = this._buildInput();
+      const written = this._snapshotOf(input);
+      await api.updateFinding(this._draftFindingId, input);
+      this._lastWritten = written;
+    } catch (err) {
+      this._error = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      throw err;
+    }
   }
 
   _onTitleBlur() {
