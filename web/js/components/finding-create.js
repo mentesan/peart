@@ -1171,7 +1171,12 @@ export class PeartFindingCreate extends BaseElement {
              is a live, automatic union of the linked techniques' own CWE/WSTG/ASVS -- what gets
              filled in comes before what gets read, the same order finding-editor.js's own rail
              already uses (EDITOR-ADJUST-7). -->
-        ${renderMappingsCard({ mappings: this._techniqueMappings })}
+        <!-- canCurate false: a finding's own mappings are written through
+             PUT /findings/{id}/mappings, and there is no id until this form has been saved. The row
+             renders disabled with a note rather than being hidden, so the pentester sees that
+             curation exists and when it becomes available. Deliberately not accumulated in memory
+             for the submit: that would duplicate the write path for a small gain. -->
+        ${renderMappingsCard({ mappings: this._techniqueMappings, canCurate: false }, { onAddMapping: () => {} })}
 
         <section class="peart-card peart-finding-rail-card">
           <div class="peart-card-head"><h3>${this.t("findingCreate.libraryItemLabel")}</h3></div>

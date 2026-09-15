@@ -1,0 +1,502 @@
+package webtest
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/chromedp/cdproto/network"
+	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
+	"github.com/mentesan/peart/internal/store"
+)
+
+// mappingChipsExpr reads the Mappings card as the pentester sees it: every chip's code, whether it
+// is marked curated, and whether it offers a remove button. Read off the rendered card rather than
+// the component's state, since "the card distinguishes the two" is the thing being asserted.
+const mappingChipsExpr = `Array.from(document.querySelectorAll(".peart-finding-mapping-chip")).map((chip) => ({
+	code: chip.querySelector("b").textContent.trim(),
+	curated: chip.classList.contains("peart-finding-mapping-chip--curated"),
+	origin: chip.querySelector(".peart-finding-mapping-origin")?.textContent.trim() ?? "",
+	removable: chip.querySelector(".peart-finding-mapping-remove") !== null,
+}))`
+
+// mappingChip is one row of mappingChipsExpr.
+type mappingChip struct {
+	Code      string `json:"code"`
+	Curated   bool   `json:"curated"`
+	Origin    string `json:"origin"`
+	Removable bool   `json:"removable"`
+}
+
+// addMappingExpr fills the curation row and submits it, the way a pentester would, and waits until
+// the card has caught up with the response rather than returning into a race.
+func addMappingExpr(taxonomy, code, label string) string {
+	return `(async () => {
+		const form = document.querySelector(".peart-finding-mapping-form");
+		const select = form.querySelector("select");
+		select.value = ` + jsString(taxonomy) + `;
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+		const [codeInput, labelInput] = form.querySelectorAll("input");
+		codeInput.value = ` + jsString(code) + `;
+		codeInput.dispatchEvent(new Event("input", { bubbles: true }));
+		labelInput.value = ` + jsString(label) + `;
+		labelInput.dispatchEvent(new Event("input", { bubbles: true }));
+		form.querySelector("button[type=submit]").click();
+
+		// Waits for a chip that is marked curated, not merely for one carrying this code: when the code
+		// being added is one a linked technique already maps, an inherited chip with that code is
+		// already on screen and would satisfy the weaker wait before the request had even landed.
+		const deadline = Date.now() + 5000;
+		while (Date.now() < deadline) {
+			const curated = Array.from(document.querySelectorAll(".peart-finding-mapping-chip--curated b"))
+				.map((b) => b.textContent.trim());
+			if (curated.includes(` + jsString(code) + `)) return "added";
+			await new Promise((r) => setTimeout(r, 20));
+		}
+		return "timed out waiting for a curated chip with this code to appear";
+	})()`
+}
+
+// jsString quotes s as a JavaScript string literal. strconv.Quote produces Go syntax, which is a
+// superset here for the plain identifiers these tests use, but JSON quoting is the honest answer for
+// anything embedded in a script.
+func jsString(s string) string {
+	b, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+// mappingCurationFixture is a finding created from a technique whose mappings this test wrote, so the
+// inherited half of the card is a known set rather than whatever the bundled catalogue carries today.
+type mappingCurationFixture struct {
+	engagementID string
+	findingID    string
+}
+
+func newMappingCurationFixture(t *testing.T, app *App) mappingCurationFixture {
+	t.Helper()
+	ctx := context.Background()
+
+	engagement, err := app.Store.CreateEngagement(ctx, store.EngagementInput{
+		ClientID: app.Demo.ClientID, Title: "Engajamento com curadoria de mapeamento",
+	})
+	if err != nil {
+		t.Fatalf("CreateEngagement: %v", err)
+	}
+	asset, err := app.Store.CreateAsset(ctx, engagement.ID, store.AssetInput{
+		Name: "mapping.example.com", Kind: domain.AssetKindWebApp,
+	})
+	if err != nil {
+		t.Fatalf("CreateAsset: %v", err)
+	}
+
+	// The bundled execution plane is not part of App's own seed, so a test that needs a technique
+	// imports it, the way cockpit_test.go's own fixture does.
+	if _, _, err := store.ImportBundledExecutionPlane(ctx, app.Store); err != nil {
+		t.Fatalf("ImportBundledExecutionPlane: %v", err)
+	}
+	methodology, err := app.Store.GetMethodology(ctx, "peart-web-baseline")
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	var stepID, techniqueID string
+	for _, st := range methodology.Steps {
+		if len(st.Techniques) > 0 {
+			stepID, techniqueID = st.ID, st.Techniques[0].TechniqueID
+			break
+		}
+	}
+	if techniqueID == "" {
+		t.Fatal("no technique in the bundled methodology to link a finding to")
+	}
+	if err := app.Store.ReplaceTechniqueMappings(ctx, techniqueID, []store.TechniqueMapping{
+		{Framework: "CWE", Code: "CWE-79", Title: "Cross-site Scripting"},
+		{Framework: "WSTG", Code: "WSTG-INPV-02", Version: "4.2"},
+	}); err != nil {
+		t.Fatalf("ReplaceTechniqueMappings: %v", err)
+	}
+
+	findingID, err := app.Store.CreateFindingFromTechnique(ctx, engagement.ID, asset.ID, stepID, techniqueID,
+		store.FindingInput{Title: "Achado com mapeamentos", Severity: domain.SeverityHigh}, &app.Demo.Admin.UserID)
+	if err != nil {
+		t.Fatalf("CreateFindingFromTechnique: %v", err)
+	}
+	return mappingCurationFixture{engagementID: engagement.ID, findingID: findingID}
+}
+
+// openFindingEditor navigates to a finding and puts it in edit mode, where the rail's Mappings card
+// with its curation row lives.
+func openFindingEditor(baseURL, findingID string, admin DemoUser) chromedp.Tasks {
+	return chromedp.Tasks{
+		LoginAs(baseURL, admin),
+		chromedp.Navigate(baseURL + "/finding.html?id=" + findingID),
+		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-finding-mapping-chip", chromedp.ByQuery),
+	}
+}
+
+// TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn is the whole of this task's editor half in
+// one flow: the card tells inherited from curated, only the curated one can be removed, adding writes
+// to the finding, and removing takes away exactly the one named.
+func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newMappingCurationFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var chips []mappingChip
+	if err := chromedp.Run(ctx,
+		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
+		chromedp.Evaluate(mappingChipsExpr, &chips),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open the editor): %v", err)
+	}
+
+	// Inherited only, to start: this finding has none of its own.
+	if len(chips) != 2 {
+		t.Fatalf("card shows %d chip(s) before any curation (%+v), want the technique's two", len(chips), chips)
+	}
+	for _, chip := range chips {
+		if chip.Curated {
+			t.Errorf("chip %q is marked curated before anything was curated", chip.Code)
+		}
+		if chip.Removable {
+			t.Errorf("chip %q offers a remove button, but an inherited mapping cannot be removed here", chip.Code)
+		}
+		if chip.Origin == "" {
+			t.Errorf("chip %q carries no provenance label at all", chip.Code)
+		}
+	}
+
+	var added string
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(addMappingExpr("cwe", "CWE-20", "Improper Input Validation"), &added, awaitPromise),
+		chromedp.Evaluate(mappingChipsExpr, &chips),
+	); err != nil {
+		t.Fatalf("chromedp.Run (add CWE-20): %v", err)
+	}
+	if added != "added" {
+		t.Fatalf("adding CWE-20: %s", added)
+	}
+
+	byCode := map[string]mappingChip{}
+	for _, chip := range chips {
+		if _, dup := byCode[chip.Code]; dup {
+			t.Errorf("chip %q appears more than once on the card", chip.Code)
+		}
+		byCode[chip.Code] = chip
+	}
+	curated, ok := byCode["CWE-20"]
+	if !ok {
+		t.Fatalf("CWE-20 is missing from the card after being added: %+v", chips)
+	}
+	if !curated.Curated || !curated.Removable {
+		t.Errorf("CWE-20 = %+v, want it marked curated and removable", curated)
+	}
+	if inherited, ok := byCode["CWE-79"]; !ok || inherited.Curated || inherited.Removable {
+		t.Errorf("the inherited CWE-79 changed when a curated mapping was added: %+v", byCode)
+	}
+
+	// The finding's own row is what was written, and only it.
+	own, err := app.Store.GetFinding(context.Background(), fx.engagementID, fx.findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if len(own.Mappings) != 1 || own.Mappings[0].Code != "CWE-20" {
+		t.Fatalf("the finding's own mappings are %+v, want exactly the curated CWE-20 -- an inherited mapping "+
+			"reaching this table would stop the next catalogue correction from reaching this finding",
+			own.Mappings)
+	}
+	if own.Mappings[0].Taxonomy != "cwe" || own.Mappings[0].Label != "Improper Input Validation" {
+		t.Errorf("stored mapping = %+v, want the taxonomy and label the form sent", own.Mappings[0])
+	}
+
+	// A second one, then remove the first: removal must take away exactly what was named.
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(addMappingExpr("cwe", "CWE-116", "Improper Encoding or Escaping of Output"), &added, awaitPromise),
+	); err != nil {
+		t.Fatalf("chromedp.Run (add CWE-116): %v", err)
+	}
+	if added != "added" {
+		t.Fatalf("adding CWE-116: %s", added)
+	}
+
+	var removed string
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`(async () => {
+			const chip = Array.from(document.querySelectorAll(".peart-finding-mapping-chip"))
+				.find((c) => c.querySelector("b").textContent.trim() === "CWE-20");
+			chip.querySelector(".peart-finding-mapping-remove").click();
+			const deadline = Date.now() + 5000;
+			while (Date.now() < deadline) {
+				const codes = Array.from(document.querySelectorAll(".peart-finding-mapping-chip b"))
+					.map((b) => b.textContent.trim());
+				if (!codes.includes("CWE-20")) return "removed";
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			return "timed out waiting for the chip to disappear";
+		})()`, &removed, awaitPromise),
+		chromedp.Evaluate(mappingChipsExpr, &chips),
+	); err != nil {
+		t.Fatalf("chromedp.Run (remove CWE-20): %v", err)
+	}
+	if removed != "removed" {
+		t.Fatalf("removing CWE-20: %s", removed)
+	}
+
+	own, err = app.Store.GetFinding(context.Background(), fx.engagementID, fx.findingID)
+	if err != nil {
+		t.Fatalf("GetFinding after the removal: %v", err)
+	}
+	if len(own.Mappings) != 1 || own.Mappings[0].Code != "CWE-116" {
+		t.Errorf("after removing CWE-20 the finding's own mappings are %+v, want only CWE-116 left -- removing "+
+			"one must not clear the set", own.Mappings)
+	}
+	watcher.Assert(t)
+}
+
+// TestMappingCardRefusesAnEmptyCodeBeforeCalling keeps the round trip out of a mistake the form can
+// see for itself, and shows the same field error the rest of the editor uses.
+func TestMappingCardRefusesAnEmptyCodeBeforeCalling(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newMappingCurationFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	// Counted through CDP rather than by wrapping window.fetch: chromedp evaluates in an isolated
+	// world that shares the DOM but not the page's own globals, so a patched fetch there observes
+	// nothing the application does. The count is the assertion this test exists for -- the server
+	// refuses an empty code as well, so "an error appeared" and "nothing was written" are both
+	// satisfied whether the form checked for itself or learned it from a 422, and only the absence of
+	// the request tells those apart.
+	var errorText string
+	var chipCount int
+	mappingRequests := countMappingRequests(ctx)
+	if err := chromedp.Run(ctx,
+		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
+		chromedp.Evaluate(`(async () => {
+			const form = document.querySelector(".peart-finding-mapping-form");
+			form.querySelector("button[type=submit]").click();
+			const deadline = Date.now() + 3000;
+			while (Date.now() < deadline) {
+				const err = form.parentElement.querySelector(".peart-field-error");
+				if (err) return err.textContent.trim();
+				await new Promise((r) => setTimeout(r, 20));
+			}
+			return "";
+		})()`, &errorText, awaitPromise),
+		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-mapping-chip").length`, &chipCount),
+	); err != nil {
+		t.Fatalf("chromedp.Run (submit an empty code): %v", err)
+	}
+	if got := mappingRequests(); got != 0 {
+		t.Errorf("an empty code produced %d request(s) to the mappings route, want none: the form can see this "+
+			"mistake itself, and a round trip to be told what it already knows is the worse answer", got)
+	}
+	if errorText == "" {
+		t.Error("submitting an empty code produced no field error at all")
+	}
+	if chipCount != 2 {
+		t.Errorf("card shows %d chips after an empty submit, want the technique's two unchanged", chipCount)
+	}
+
+	own, err := app.Store.GetFinding(context.Background(), fx.engagementID, fx.findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if len(own.Mappings) != 0 {
+		t.Errorf("an empty code reached the server and wrote %+v", own.Mappings)
+	}
+	watcher.Assert(t)
+}
+
+// TestMappingCardOffersOnlyTheFourAcceptedTaxonomies pins the picker to what the API accepts: a
+// fifth option would only ever produce a request the server refuses.
+func TestMappingCardOffersOnlyTheFourAcceptedTaxonomies(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newMappingCurationFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var values []string
+	if err := chromedp.Run(ctx,
+		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
+		chromedp.Evaluate(`Array.from(
+			document.querySelectorAll(".peart-finding-mapping-form select option")
+		).map((o) => o.value)`, &values),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	want := "capec,cwe,other,owasp"
+	got := append([]string(nil), values...)
+	sortStrings(got)
+	if strings.Join(got, ",") != want {
+		t.Errorf("taxonomy options = %v, want exactly %s", values, want)
+	}
+	watcher.Assert(t)
+}
+
+// countMappingRequests starts watching this browser context for requests to a finding's mappings
+// route and returns a reader of how many have been seen. Registered before the navigation that
+// matters, since chromedp.ListenTarget only sees events emitted after the listener exists.
+func countMappingRequests(ctx context.Context) func() int {
+	var mu sync.Mutex
+	count := 0
+	chromedp.ListenTarget(ctx, func(ev any) {
+		sent, ok := ev.(*network.EventRequestWillBeSent)
+		if !ok || !strings.Contains(sent.Request.URL, "/mappings") {
+			return
+		}
+		mu.Lock()
+		count++
+		mu.Unlock()
+	})
+	return func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return count
+	}
+}
+
+// sortStrings is sort.Strings, kept local so this file's imports stay to what it actually drives.
+func sortStrings(s []string) {
+	for i := 1; i < len(s); i++ {
+		for j := i; j > 0 && s[j] < s[j-1]; j-- {
+			s[j], s[j-1] = s[j-1], s[j]
+		}
+	}
+}
+
+// TestMappingCurationIsDisabledWhileCreating covers the surface that has no finding id yet: the row
+// renders, disabled, with a note saying when it becomes available -- rather than vanishing, which
+// would leave the pentester unaware the feature exists at all.
+func TestMappingCurationIsDisabledWhileCreating(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var disabled []bool
+	var note string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingCreate(),
+		chromedp.WaitVisible("peart-finding-create .peart-finding-mapping-form", chromedp.ByQuery),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll(
+			"peart-finding-create .peart-finding-mapping-form select, " +
+			"peart-finding-create .peart-finding-mapping-form input, " +
+			"peart-finding-create .peart-finding-mapping-form button"
+		)).map((el) => el.disabled)`, &disabled),
+		chromedp.Evaluate(`(() => {
+			const form = document.querySelector("peart-finding-create .peart-finding-mapping-form");
+			const notes = Array.from(form.parentElement.querySelectorAll(".peart-card-empty"));
+			return notes.length === 0 ? "" : notes[notes.length - 1].textContent.trim();
+		})()`, &note),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if len(disabled) == 0 {
+		t.Fatal("the curation row rendered no controls at all on the creation form")
+	}
+	for i, d := range disabled {
+		if !d {
+			t.Errorf("control %d of the curation row is enabled while creating, with no finding to write to", i)
+		}
+	}
+	if note == "" {
+		t.Error("the disabled curation row carries no note explaining when it becomes available")
+	}
+	watcher.Assert(t)
+}
+
+// TestMappingCardShowsOneChipWhenCuratedMatchesInherited is the dedup rule of the published union
+// (internal/store's own unionFindingMappings) applied to the screen, and the reason the card
+// normalizes inherited mappings before comparing them at all. Curating the same code a technique
+// already maps must leave one chip, marked curated and carrying the pentester's own wording -- not
+// two chips saying the same thing, and not a screen that disagrees with the report.
+func TestMappingCardShowsOneChipWhenCuratedMatchesInherited(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newMappingCurationFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	// CWE-79 is one of the fixture technique's own mappings, so this collides on purpose.
+	var added string
+	var chips []mappingChip
+	if err := chromedp.Run(ctx,
+		openFindingEditor(app.BaseURL(), fx.findingID, app.Demo.Admin),
+		chromedp.Evaluate(addMappingExpr("cwe", "CWE-79", "XSS refletido no campo de busca"), &added, awaitPromise),
+		chromedp.Evaluate(mappingChipsExpr, &chips),
+	); err != nil {
+		t.Fatalf("chromedp.Run (curate a code the technique already maps): %v", err)
+	}
+	if added != "added" {
+		t.Fatalf("adding CWE-79: %s", added)
+	}
+
+	var matching []mappingChip
+	for _, chip := range chips {
+		if chip.Code == "CWE-79" {
+			matching = append(matching, chip)
+		}
+	}
+	if len(matching) != 1 {
+		t.Fatalf("CWE-79 appears %d times on the card (%+v), want once: the curated entry and the inherited "+
+			"one normalize to the same taxonomy and code", len(matching), chips)
+	}
+	if !matching[0].Curated || !matching[0].Removable {
+		t.Errorf("the surviving CWE-79 chip = %+v, want the curated one to have won the tie", matching[0])
+	}
+
+	// And the inherited WSTG mapping is untouched beside it, so this proves dedup and not a card that
+	// simply dropped everything inherited the moment anything was curated.
+	var wstg *mappingChip
+	for i := range chips {
+		if chips[i].Code == "WSTG-INPV-02" {
+			wstg = &chips[i]
+		}
+	}
+	if wstg == nil {
+		t.Fatalf("the inherited WSTG-INPV-02 disappeared once a colliding code was curated: %+v", chips)
+	}
+	if wstg.Curated {
+		t.Errorf("WSTG-INPV-02 = %+v, want it still marked inherited", *wstg)
+	}
+	watcher.Assert(t)
+}

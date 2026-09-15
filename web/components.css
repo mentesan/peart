@@ -3302,6 +3302,37 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-text);
 }
 
+/* Two provenances in one list, told apart by a left edge rather than by a different chip shape: a
+   curated mapping and an inherited one are the same kind of thing to read, and the difference only
+   matters when deciding whether it can be removed. The accent is what the remove button belongs to.
+   */
+.peart-finding-mapping-chip--curated {
+  border-left: 3px solid var(--color-brand);
+}
+
+.peart-finding-mapping-origin {
+  margin-left: var(--space-2);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-faint);
+}
+
+.peart-finding-mapping-remove {
+  margin-left: var(--space-2);
+  font-size: 0.72rem;
+}
+
+/* Same row shape as the compliance form just below it: this card now carries two small forms, and
+   two different layouts for them would read as two unrelated features rather than one card. */
+.peart-finding-mapping-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
 /* The compliance-controls section of the Mappings card (task COMPLIANCE-OVERRIDE-CHECKPOINT): a
    divider below the technical mapping chips, then one row per composed control. */
 .peart-compliance-section {

@@ -345,26 +345,80 @@ function renderComplianceSection(model, actions) {
   `;
 }
 
+// CURATED_TAXONOMIES is the enum the API accepts for a finding's own mapping (httpapi's own
+// validMappingTaxonomies, and finding_mapping.taxonomy's CHECK constraint behind it). Offering a
+// fifth here would produce a request the server refuses, so the picker is built from this list
+// rather than from free text.
+const CURATED_TAXONOMIES = ["cwe", "owasp", "capec", "other"];
+
 /**
- * Every mapping of every technique this finding covers, as one set of chips, plus (task
- * COMPLIANCE-OVERRIDE-CHECKPOINT) the finding's own curation-aware compliance controls below them.
+ * normalizeInheritedMapping converts a technique's mapping into the vocabulary a finding's own
+ * mappings speak, so the two can be shown as one list and deduplicated against each other.
  *
- * The chips stay live: a mapping belongs to the technique, not to the finding, so what shows here is
- * what the catalogue says today rather than what it said when the finding was written -- the same
- * reasoning task FINAL-1 applied when it replaced the frozen technique snapshot with a link. Task
- * EDITOR-ADJUST-4 drops the sentence that used to say so under the chips: the chips already read as
- * a live reference, not a result, and the caption had become noise beside them.
+ * This mirrors internal/store's own normalizeTechniqueMapping, which is the authority: that one
+ * decides what publication freezes, and this one only decides what the card shows. They have to
+ * agree, or a chip would appear twice on screen and once in the report -- so the rules are the same
+ * three lines: CWE keeps its code under taxonomy cwe, every other framework is owasp with the
+ * framework name prefixed onto the code unless the code already carries it, compared without case.
+ *
+ * @param {{framework: string, code: string, display_title?: string}} mapping
+ * @returns {{taxonomy: string, code: string, label: string}}
+ */
+function normalizeInheritedMapping(mapping) {
+  const label = mapping.display_title || mapping.code;
+  if (mapping.framework === "CWE") {
+    return { taxonomy: "cwe", code: mapping.code, label };
+  }
+  const code = mapping.code.toUpperCase().startsWith(mapping.framework.toUpperCase())
+    ? mapping.code
+    : `${mapping.framework} ${mapping.code}`;
+  return { taxonomy: "owasp", code, label };
+}
+
+/**
+ * Every mapping of every technique this finding covers, plus the finding's own -- one list, with
+ * where each came from marked -- and (task COMPLIANCE-OVERRIDE-CHECKPOINT) the finding's own
+ * curation-aware compliance controls below them.
+ *
+ * Inherited chips stay live: a mapping belongs to the technique, not to the finding, so what shows
+ * here is what the catalogue says today rather than what it said when the finding was written -- the
+ * same reasoning task FINAL-1 applied when it replaced the frozen technique snapshot with a link.
+ * Publication freezes the union of both (internal/store's own unionFindingMappings), which is why
+ * this card can show them together without the inherited ones ever becoming rows on the finding.
+ *
+ * Curation is additive: the pentester adds what the techniques do not cover and removes what they
+ * themselves added. Removing an inherited mapping is deliberately not offered -- it would need a
+ * per-finding suppression table, and the two existing answers to "this technique does not describe
+ * this finding" are to unlink the technique or fix the catalogue.
+ *
+ * Deduplication follows the published rule, so the screen and the report agree: curated wins a tie
+ * with an inherited mapping normalizing to the same (taxonomy, code), and the chip shows once.
  *
  * @param {{mappings: Array<{framework: string, code: string, display_title?: string}>,
+ *   curated?: Array<{taxonomy: string, code: string, label?: string}>,
+ *   curationForm?: {taxonomy: string, code: string, label: string},
+ *   curationError?: string, canCurate?: boolean,
  *   compliance?: Parameters<typeof renderComplianceSection>[0]}} model
- * @param {{compliance?: Parameters<typeof renderComplianceSection>[1]}} [actions]
+ * @param {{onCurationField?: (field: string, value: string) => void, onAddMapping?: () => void,
+ *   onRemoveMapping?: (taxonomy: string, code: string) => void,
+ *   compliance?: Parameters<typeof renderComplianceSection>[1]}} [actions]
  */
 export function renderMappingsCard(model, actions = {}) {
-  /** @type {Map<string, {framework: string, code: string, display_title?: string}>} */
+  /** @type {Map<string, {taxonomy: string, code: string, label: string, curated: boolean}>} */
   const byCode = new Map();
-  for (const mapping of model.mappings) {
-    byCode.set(`${mapping.framework} ${mapping.code}`, mapping);
+  for (const mapping of model.curated ?? []) {
+    byCode.set(`${mapping.taxonomy} ${mapping.code}`, {
+      taxonomy: mapping.taxonomy, code: mapping.code, label: mapping.label || mapping.code, curated: true,
+    });
   }
+  for (const mapping of model.mappings) {
+    const normalized = normalizeInheritedMapping(mapping);
+    const key = `${normalized.taxonomy} ${normalized.code}`;
+    if (byCode.has(key)) continue;
+    byCode.set(key, { ...normalized, curated: false });
+  }
+
+  const form = model.curationForm ?? { taxonomy: "cwe", code: "", label: "" };
   return html`
     <section class="peart-card peart-finding-rail-card">
       <div class="peart-card-head"><h3>${t("cockpit.detail.mappings")}</h3></div>
@@ -374,12 +428,79 @@ export function renderMappingsCard(model, actions = {}) {
           : html`
               <div class="peart-finding-mapping-chips">
                 ${[...byCode.values()].map(
-                  (mapping) => html`<span class="peart-finding-mapping-chip" title=${mapping.display_title ?? nothing}>
-                    <b>${mapping.framework} ${mapping.code}</b>
+                  (mapping) => html`<span
+                    class="peart-finding-mapping-chip ${mapping.curated ? "peart-finding-mapping-chip--curated" : ""}"
+                    title=${mapping.label ?? nothing}
+                  >
+                    <b>${mapping.code}</b>
+                    ${mapping.curated
+                      ? html`<span class="peart-finding-mapping-origin">${t("findingMappings.curatedBadge")}</span>
+                          ${actions.onRemoveMapping
+                            ? html`<button
+                                type="button"
+                                class="peart-link-btn peart-finding-mapping-remove"
+                                aria-label=${t("findingMappings.removeButton")}
+                                @click=${() => actions.onRemoveMapping?.(mapping.taxonomy, mapping.code)}
+                              >
+                                ${t("findingMappings.removeButton")}
+                              </button>`
+                            : ""}`
+                      : html`<span class="peart-finding-mapping-origin">${t("findingMappings.inheritedBadge")}</span>`}
                   </span>`,
                 )}
               </div>
             `}
+        ${actions.onAddMapping
+          ? html`
+              <form
+                class="peart-finding-mapping-form"
+                @submit=${(/** @type {SubmitEvent} */ e) => {
+                  e.preventDefault();
+                  actions.onAddMapping?.();
+                }}
+              >
+                <select
+                  class="peart-rail-mini"
+                  aria-label=${t("findingMappings.taxonomyLabel")}
+                  ?disabled=${model.canCurate === false}
+                  .value=${form.taxonomy}
+                  @change=${(/** @type {Event} */ e) =>
+                    actions.onCurationField?.("taxonomy", /** @type {HTMLSelectElement} */ (e.target).value)}
+                >
+                  ${CURATED_TAXONOMIES.map(
+                    (taxonomy) => html`<option value=${taxonomy}>${t(`findingMappings.taxonomy.${taxonomy}`)}</option>`,
+                  )}
+                </select>
+                <input
+                  type="text" class="peart-rail-mini"
+                  aria-label=${t("findingMappings.codeLabel")}
+                  placeholder=${t("findingMappings.codePlaceholder")}
+                  ?disabled=${model.canCurate === false}
+                  .value=${form.code}
+                  @input=${(/** @type {Event} */ e) =>
+                    actions.onCurationField?.("code", /** @type {HTMLInputElement} */ (e.target).value)}
+                />
+                <input
+                  type="text" class="peart-rail-mini"
+                  aria-label=${t("findingMappings.labelLabel")}
+                  placeholder=${t("findingMappings.labelPlaceholder")}
+                  ?disabled=${model.canCurate === false}
+                  .value=${form.label}
+                  @input=${(/** @type {Event} */ e) =>
+                    actions.onCurationField?.("label", /** @type {HTMLInputElement} */ (e.target).value)}
+                />
+                <button type="submit" class="peart-link-btn" ?disabled=${model.canCurate === false}>
+                  ${t("findingMappings.addButton")}
+                </button>
+              </form>
+              ${model.canCurate === false
+                ? html`<p class="peart-card-empty">${t("findingMappings.unavailableWhileCreating")}</p>`
+                : ""}
+              ${model.curationError
+                ? html`<p class="peart-field-error" role="alert">${model.curationError}</p>`
+                : ""}
+            `
+          : ""}
         ${model.compliance && actions.compliance ? renderComplianceSection(model.compliance, actions.compliance) : ""}
       </div>
     </section>

@@ -129,6 +129,9 @@ export class PeartFindingEditor extends BaseElement {
     _complianceOverrides: { state: true },
     _complianceForm: { state: true },
     _complianceError: { state: true },
+    _curatedMappings: { state: true },
+    _mappingForm: { state: true },
+    _mappingError: { state: true },
   };
 
   constructor() {
@@ -250,6 +253,10 @@ export class PeartFindingEditor extends BaseElement {
     /** @type {{control: string, relation: string, confidence: string, condition: string}} */
     this._complianceForm = { control: "", relation: "mitigates", confidence: "high", condition: "" };
     this._complianceError = "";
+    /** @type {import("../api.js").Mapping[]} */
+    this._curatedMappings = [];
+    this._mappingForm = { taxonomy: "cwe", code: "", label: "" };
+    this._mappingError = "";
   }
 
   async connectedCallback() {
@@ -456,6 +463,7 @@ export class PeartFindingEditor extends BaseElement {
     this._status = "loading";
     try {
       this._finding = await api.getFinding(this.findingId);
+      this._curatedMappings = this._finding.mappings ?? [];
       this._status = "ready";
     } catch (err) {
       this._status = "error";
@@ -1591,11 +1599,18 @@ export class PeartFindingEditor extends BaseElement {
         ${renderMappingsCard(
           {
             mappings: this._allTechniqueMappings(),
+            curated: this._curatedMappings,
+            curationForm: this._mappingForm,
+            curationError: this._mappingError,
+            canCurate: true,
             compliance: {
               controls: this._complianceControls, overrides: this._complianceOverrides, form: this._complianceForm,
             },
           },
           {
+            onCurationField: (field, value) => this._onMappingField(field, value),
+            onAddMapping: () => this._onAddMapping(),
+            onRemoveMapping: (taxonomy, code) => this._onRemoveMapping(taxonomy, code),
             compliance: {
               onField: (field, value) => this._onComplianceField(field, value),
               onSubmit: () => this._onComplianceSubmit(),
@@ -1613,6 +1628,54 @@ export class PeartFindingEditor extends BaseElement {
 
   /** Every mapping of every linked technique, flattened -- the rail's own card unions them by code.
    * @returns {import("../api.js").TechniqueMappingView[]} */
+  /** @param {string} field @param {string} value */
+  _onMappingField(field, value) {
+    this._mappingForm = { ...this._mappingForm, [field]: value };
+  }
+
+  /** Adds one mapping of the finding's own. The route is a PUT that replaces the whole set, so what
+   * goes up is the curated list plus this entry -- and never the inherited ones. Sending an
+   * inherited mapping would turn it into a row on the finding, and the next correction to the
+   * catalogue would stop reaching this finding at all, which is exactly what publishing the union
+   * (internal/store's own unionFindingMappings) exists to avoid.
+   *
+   * An empty code is refused here rather than sent: the server refuses it too, but a round trip to
+   * be told what the form already knows is a worse answer than the field error the rest of this
+   * editor gives. */
+  async _onAddMapping() {
+    if (!this.findingId) return;
+    const code = this._mappingForm.code.trim();
+    if (code === "") {
+      this._mappingError = this.t("findingMappings.codeRequired");
+      return;
+    }
+    this._mappingError = "";
+    const next = [
+      ...this._curatedMappings,
+      { taxonomy: this._mappingForm.taxonomy, code, label: this._mappingForm.label.trim() },
+    ];
+    try {
+      this._curatedMappings = await api.replaceFindingMappings(this.findingId, next);
+      this._mappingForm = { taxonomy: this._mappingForm.taxonomy, code: "", label: "" };
+    } catch (err) {
+      this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.saveError"));
+    }
+  }
+
+  /** Removes exactly the one mapping named, by resending the rest. Only the finding's own list is
+   * ever sent, for the reason _onAddMapping's own doc comment gives.
+   * @param {string} taxonomy @param {string} code */
+  async _onRemoveMapping(taxonomy, code) {
+    if (!this.findingId) return;
+    this._mappingError = "";
+    const next = this._curatedMappings.filter((m) => !(m.taxonomy === taxonomy && m.code === code));
+    try {
+      this._curatedMappings = await api.replaceFindingMappings(this.findingId, next);
+    } catch (err) {
+      this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.removeError"));
+    }
+  }
+
   _allTechniqueMappings() {
     return [...this._techniqueMappings.values()].flat();
   }
