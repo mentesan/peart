@@ -4,6 +4,7 @@ import { BaseElement } from "../base.js";
 import * as api from "../api.js";
 import { t } from "../i18n.js";
 import "./list-state.js";
+import { extractPastedImageFile } from "../evidence-paste.js";
 
 /** @typedef {import("../api.js").AnnotationShape} AnnotationShape */
 
@@ -106,6 +107,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     _undoStack: { state: true },
     _saving: { state: true },
     _saveError: { state: true },
+    _pasteBusy: { state: true },
   };
 
   constructor() {
@@ -131,6 +133,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._undoStack = [];
     this._saving = false;
     this._saveError = "";
+    this._pasteBusy = false;
     /** @type {HTMLImageElement | null} */
     this._image = null;
     /** @type {{x: number, y: number} | null} */
@@ -222,6 +225,47 @@ export class PeartEvidenceAnnotator extends BaseElement {
     if (!item || item.kind !== "image") return false;
     this._selectEvidence(item);
     return true;
+  }
+
+  /** Pastes a screenshot straight into the open drawer. Marking up a capture is where the pentester
+   * already is when the next one is taken, and until this the only way in was to close the drawer,
+   * find the card's own paste zone behind it, and have the drawer reopen -- the whole path walked
+   * again for every capture of a sequence.
+   *
+   * The whole dialog is the drop area rather than a second copy of the card's paste zone inside it:
+   * a working window that accepts a paste anywhere is what the gesture already means elsewhere.
+   *
+   * preventDefault only once an image is actually in hand. A paste carrying no image is left alone,
+   * so typing into the caption field and pasting text there goes on working exactly as before.
+   *
+   * Upload failures land in _saveError, the same inline message inside the canvas that
+   * _saveAnnotation and _saveCaption already use -- never an alert, and never silence. The busy flag
+   * is cleared in a finally, so a failure leaves the hint readable rather than stuck on "uploading".
+   *
+   * uploadFile selects what it uploaded, which drops unsaved shapes on the evidence being left. That
+   * is the behaviour clicking another capture in the picker or the list already has; this path
+   * deliberately does not invent a second policy for it.
+   *
+   * The readonly check is belt and braces rather than the thing that stops a read-only viewer from
+   * attaching: that is already impossible a step earlier, since _renderAnnotationArea never renders
+   * this dialog for a readonly mount (see its own doc comment) and so never attaches this listener.
+   * Removing the check changes nothing observable today; it is here for the day the dialog does open
+   * read-only for some other reason.
+   * @param {ClipboardEvent} event */
+  async _onDialogPaste(event) {
+    if (this.readonly) return;
+    const file = extractPastedImageFile(event);
+    if (!file) return;
+    event.preventDefault();
+    this._pasteBusy = true;
+    this._saveError = "";
+    try {
+      await this.uploadFile(file);
+    } catch (err) {
+      this._saveError = api.apiErrorMessage(err, this.t("evidenceAnnotator.uploadError"));
+    } finally {
+      this._pasteBusy = false;
+    }
   }
 
   /** Says what this finding currently has attached, for a host that shows it somewhere else -- the
@@ -671,6 +715,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
       <dialog
         class="peart-drawer peart-evidence-drawer" aria-labelledby="evidence-modal-title"
         @close=${this._closeCanvas}
+        @paste=${this._onDialogPaste}
       >
         <header class="peart-drawer-head peart-evidence-modal-head">
           <div>
@@ -680,6 +725,13 @@ export class PeartEvidenceAnnotator extends BaseElement {
                 .replace("{n}", String(index + 1))
                 .replace("{total}", String(imageItems.length))}
             </p>
+            ${this.readonly
+              ? ""
+              : html`<p class="peart-evidence-modal-paste-hint">
+                  ${this._pasteBusy
+                    ? this.t("evidenceAnnotator.uploading")
+                    : this.t("evidenceAnnotator.drawerPasteHint")}
+                </p>`}
           </div>
           <button
             class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}

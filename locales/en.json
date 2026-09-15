@@ -366,6 +366,7 @@
   "evidenceAnnotator.colorLabel": "Colour",
   "evidenceAnnotator.deleteButton": "Delete",
   "evidenceAnnotator.deleteConfirm": "Delete this evidence permanently, annotations included? This cannot be undone.",
+  "evidenceAnnotator.drawerPasteHint": "Paste a screenshot anywhere in this window to attach it.",
   "evidenceAnnotator.empty": "No evidence attached yet.",
   "evidenceAnnotator.hideButton": "Hide evidence",
   "evidenceAnnotator.hideShortButton": "Hide",

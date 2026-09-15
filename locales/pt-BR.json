@@ -366,6 +366,7 @@
   "evidenceAnnotator.colorLabel": "Cor",
   "evidenceAnnotator.deleteButton": "Excluir",
   "evidenceAnnotator.deleteConfirm": "Excluir esta evidência permanentemente, anotações incluídas? Não pode ser desfeito.",
+  "evidenceAnnotator.drawerPasteHint": "Cole um print em qualquer lugar desta janela para anexá-lo.",
   "evidenceAnnotator.empty": "Nenhuma evidência anexada ainda.",
   "evidenceAnnotator.hideButton": "Esconder evidências",
   "evidenceAnnotator.hideShortButton": "Esconder",

@@ -1503,6 +1503,16 @@ dialog.peart-evidence-drawer {
   color: var(--color-text-faint);
 }
 
+/* The whole dialog accepts a pasted screenshot, which nothing on screen would otherwise say. Quiet,
+   beside the capture counter, in the same faint language: an affordance worth mentioning once, not a
+   banner competing with the image the pentester came here to mark up. Doubles as the upload's own
+   progress line while one is in flight. */
+.peart-evidence-modal-paste-hint {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-faint);
+}
+
 /* One tool button, in the toolbar's own quieter language: these are modes, not actions, so they do
    not wear the primary button's weight even while active. */
 .peart-evidence-tool {
