@@ -1483,7 +1483,7 @@
 /* dialog.peart-evidence-drawer, not the bare class: .peart-drawer's own width comes later in this
    file, and two single-class selectors are settled by order, so a plain modifier here would lose. */
 dialog.peart-evidence-drawer {
-  width: min(49rem, 96vw);
+  width: var(--drawer-width-work);
   display: flex;
   flex-direction: column;
 }
@@ -1576,17 +1576,30 @@ dialog.peart-evidence-drawer {
 /* Inside the modal the captures are a strip to pick from, not a gallery: the canvas is what the
    pentester came here for, so the picker gets a fixed narrow column and the drawing surface takes
    the rest. */
+/* Inside the drawer the split is the frame and the canvas viewport is the one box that scrolls.
+   overflow: hidden states that for the frame: with the sizing below nothing overflows it today, so
+   it is the guarantee rather than the mechanism -- it is what keeps the frame from silently becoming
+   a second scroller if a child ever exceeds it. TestAnnotateDrawerFillsItsHeightForATallCapture is
+   what holds the mechanism: exactly one box in the chain scrolls, and it is the viewport. */
 dialog.peart-evidence-drawer .peart-evidence-annotate-split {
   gap: var(--space-3);
   padding: var(--space-4);
-  overflow: auto;
+  overflow: hidden;
   flex: 1;
   min-height: 0;
+  /* The base rule aligns the two columns to the top, which is right where the split is as tall as
+     its content. Here it is the frame and its height is given, so the columns have to stretch into
+     it: left at flex-start the canvas column keeps its content height -- 6000px for a full-page
+     capture -- the viewport never shrinks, and the Save/Close row is pushed out of the drawer. */
+  align-items: stretch;
 }
 
+/* The picker keeps its narrow fixed column and scrolls on its own; the cap comes off because the
+   split's own height already bounds it, and 60vh inside a full-height drawer would cut the strip
+   short of the space it has. */
 dialog.peart-evidence-drawer .peart-evidence-picker {
   flex: 0 0 5.5rem;
-  max-height: 60vh;
+  max-height: none;
   overflow-y: auto;
 }
 
@@ -1594,10 +1607,26 @@ dialog.peart-evidence-drawer .peart-evidence-picker-thumb {
   width: 100%;
 }
 
+/* A column, so the canvas viewport below can take the height the toolbar, the shape list, the
+   caption and the actions do not: those stay in the flow at their natural size and the image gets
+   the rest. No min-height: 0 here -- the usual companion to this pattern is redundant in both
+   places, and measured so rather than assumed: this box's height is settled by the split's own
+   align-items: stretch, not by its content, and the viewport below is a scroll container, whose
+   automatic minimum size is already zero. */
 dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   max-width: none;
   border: none;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The whole point of the drawer being full height: a full-page capture gets the drawer's own
+   remaining height instead of a fixed 65vh, which is a share of the browser window and knows nothing
+   about how much room the drawer actually has. */
+dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
+  max-height: none;
+  flex: 1 1 auto;
 }
 
 .peart-evidence-shape-count {
@@ -2605,7 +2634,7 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
    Still a modifier, still on top of .peart-drawer, so the drawer's own behaviour (the top-layer
    modal, the scrolling body, the close control) is identical to every other drawer on the product. */
 .peart-drawer--finding {
-  width: min(72rem, 96vw);
+  width: var(--drawer-width-work);
 }
 
 /* Figure and ground (task EDITOR-ADJUST; the scoped --color-bg override this drawer carried under

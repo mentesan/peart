@@ -139,7 +139,11 @@ func TestAnnotateCanvasZoomScrollsToEveryEdge(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	const naturalWidth = 600
+	// Wide enough that 150% still overflows the drawer's own canvas column. It was 600 while the
+	// annotator drawer was 49rem; once the drawer took the finding editor's width the same image fit
+	// at 150% with room to spare and the test had nothing left to scroll -- caught by its own premise
+	// assertion below rather than by passing quietly, which is what that assertion is for.
+	const naturalWidth = 1200
 	if err := chromedp.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, naturalWidth, 400),
 	); err != nil {
@@ -456,6 +460,366 @@ func TestAnnotateCanvasSwitchingEvidenceResetsZoomAndScroll(t *testing.T) {
 	if math.Abs(afterSwitch.CanvasWidth-600) > 2 {
 		t.Errorf("canvas box after switching evidence is %.0fpx wide, want ~600px (the new image at 100%%) -- the "+
 			"previous image's displayed width survived the switch", afterSwitch.CanvasWidth)
+	}
+	watcher.Assert(t)
+}
+
+// drawerLayoutExpr reads the annotate drawer's own geometry in one go: how wide the dialog is beside
+// the finding editor's drawer, how much height the canvas viewport actually got, and which boxes in
+// the chain are scrolling. Measured against the browser's own viewport, so the assertions can say
+// "more than 65% of the screen" without knowing what screen the test runs on.
+const drawerLayoutExpr = `(() => {
+	const dialog = document.querySelector("dialog.peart-evidence-drawer");
+	const split = document.querySelector(".peart-evidence-annotate-split");
+	const wrap = document.querySelector(".peart-evidence-canvas-wrap");
+	const viewport = document.querySelector(".peart-evidence-canvas-viewport");
+	const picker = document.querySelector(".peart-evidence-picker");
+	const toolbar = document.querySelector(".peart-evidence-toolbar");
+	const actions = document.querySelector(".peart-evidence-canvas-actions");
+	const findingDrawer = document.querySelector(".peart-drawer--finding");
+	const scrolls = (el) => {
+		const overflow = getComputedStyle(el).overflowY;
+		return (overflow === "auto" || overflow === "scroll") && el.scrollHeight > el.clientHeight + 1;
+	};
+	const dialogBox = dialog.getBoundingClientRect();
+	const toolbarBox = toolbar.getBoundingClientRect();
+	const actionsBox = actions.getBoundingClientRect();
+	// How much height is actually left for the image: the canvas column minus the furniture that
+	// keeps its natural size around it -- the toolbar above, the shape list, caption and actions
+	// below -- margins included, since those take room too.
+	const outer = (el) => {
+		const style = getComputedStyle(el);
+		return el.getBoundingClientRect().height +
+			(parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+	};
+	const viewportStyle = getComputedStyle(viewport);
+	const viewportMargins = (parseFloat(viewportStyle.marginTop) || 0) +
+		(parseFloat(viewportStyle.marginBottom) || 0);
+	let furniture = 0;
+	for (const child of wrap.children) {
+		if (child !== viewport) furniture += outer(child);
+	}
+	const wrapStyle = getComputedStyle(wrap);
+	const wrapInner = wrap.getBoundingClientRect().height -
+		(parseFloat(wrapStyle.paddingTop) || 0) - (parseFloat(wrapStyle.paddingBottom) || 0);
+
+	return {
+		dialogWidth: dialogBox.width,
+		findingDrawerWidth: findingDrawer ? findingDrawer.getBoundingClientRect().width : 0,
+		innerHeight: window.innerHeight,
+		dialogHeight: dialogBox.height,
+		viewportHeight: viewport.clientHeight,
+		availableHeight: wrapInner - furniture - viewportMargins,
+		viewportScrollHeight: viewport.scrollHeight,
+		pickerWidth: picker.getBoundingClientRect().width,
+		// Which boxes in the chain actually scroll vertically: exactly one of them should.
+		splitScrolls: scrolls(split),
+		wrapScrolls: scrolls(wrap),
+		viewportScrolls: scrolls(viewport),
+		// The toolbar above and the actions below have to stay inside the dialog without the dialog
+		// itself scrolling: a tall capture must not push them out of the bottom.
+		toolbarInside: toolbarBox.top >= dialogBox.top - 1 && toolbarBox.bottom <= dialogBox.bottom + 1,
+		actionsInside: actionsBox.top >= dialogBox.top - 1 && actionsBox.bottom <= dialogBox.bottom + 1,
+	};
+})()`
+
+// drawerLayout is what drawerLayoutExpr returns.
+type drawerLayout struct {
+	DialogWidth          float64 `json:"dialogWidth"`
+	FindingDrawerWidth   float64 `json:"findingDrawerWidth"`
+	InnerHeight          float64 `json:"innerHeight"`
+	DialogHeight         float64 `json:"dialogHeight"`
+	ViewportHeight       float64 `json:"viewportHeight"`
+	AvailableHeight      float64 `json:"availableHeight"`
+	ViewportScrollHeight float64 `json:"viewportScrollHeight"`
+	PickerWidth          float64 `json:"pickerWidth"`
+	SplitScrolls         bool    `json:"splitScrolls"`
+	WrapScrolls          bool    `json:"wrapScrolls"`
+	ViewportScrolls      bool    `json:"viewportScrolls"`
+	ToolbarInside        bool    `json:"toolbarInside"`
+	ActionsInside        bool    `json:"actionsInside"`
+}
+
+// TestAnnotateDrawerFillsItsHeightForATallCapture is the report this change came from: a full-page
+// capture did not fit. The drawer is full height, but the canvas viewport was capped at 65vh
+// regardless, so most of the drawer was empty while the image was squeezed into two thirds of the
+// screen -- and the cap was a share of the browser window, which the drawer's own height had nothing
+// to do with.
+//
+// The capture is deliberately far taller than any viewport, so "the image fits" is never the reason
+// an assertion passes.
+func TestAnnotateDrawerFillsItsHeightForATallCapture(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["high"]
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	// A window taller than the default, stated rather than inherited: with a 65vh cap the number that
+	// matters is how that share compares to the height the drawer actually has left, and on a short
+	// window the two happen to coincide -- the cap lands above the available space, never binds, and
+	// a regression back to it would leave no trace. At 1200px the cap is 780px and the space left is
+	// larger, so the difference is real and this test can see it.
+	var layout drawerLayout
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1280, 1200),
+		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 1440, 6000),
+		chromedp.Evaluate(drawerLayoutExpr, &layout),
+	); err != nil {
+		t.Fatalf("chromedp.Run (paste a 1440x6000 capture): %v", err)
+	}
+
+	// The drawer is full height to begin with; if it were not, everything below is measuring the
+	// wrong box.
+	if layout.DialogHeight < layout.InnerHeight-1 {
+		t.Fatalf("the annotate drawer is %.0fpx tall in a %.0fpx window: it is not the full-height panel the "+
+			"rest of this test assumes", layout.DialogHeight, layout.InnerHeight)
+	}
+
+	// The assertion the fixed 65vh cap fails in both directions: on a window where the cap is larger
+	// than the space the drawer has, the canvas overflows and pushes the controls out; on one where
+	// it is smaller, the drawer keeps height the image is not allowed to use. Either way the viewport
+	// is not the remaining height, which is what it has to be.
+	if math.Abs(layout.ViewportHeight-layout.AvailableHeight) > 2 {
+		t.Errorf("canvas viewport is %.0fpx tall but the column has %.0fpx left for it after the toolbar, shape "+
+			"list, caption and actions: the image must take the drawer's own remaining height, not a fixed "+
+			"share of the browser window", layout.ViewportHeight, layout.AvailableHeight)
+	}
+
+	// Scrolling reaches the bottom of the image: the scrollable content is the whole capture, not a
+	// window onto part of it.
+	if layout.ViewportScrollHeight <= layout.ViewportHeight {
+		t.Errorf("viewport scrollHeight %.0f does not exceed its %.0fpx height: a 6000px capture has nothing "+
+			"to scroll to, so it is not all there", layout.ViewportScrollHeight, layout.ViewportHeight)
+	}
+
+	// Exactly one vertical scrollbar in the chain.
+	scrolling := 0
+	for _, s := range []bool{layout.SplitScrolls, layout.WrapScrolls, layout.ViewportScrolls} {
+		if s {
+			scrolling++
+		}
+	}
+	if scrolling != 1 {
+		t.Errorf("%d boxes scroll vertically (split=%v wrap=%v viewport=%v), want exactly one: nested scrollers "+
+			"give one image two scrollbars and a drag that stops at the wrong edge",
+			scrolling, layout.SplitScrolls, layout.WrapScrolls, layout.ViewportScrolls)
+	}
+	if !layout.ViewportScrolls {
+		t.Error("the canvas viewport is not the box that scrolls; something above it took the scrollbar")
+	}
+
+	// The controls around the image stay put.
+	if !layout.ToolbarInside {
+		t.Error("the toolbar is outside the dialog's own box: a tall capture pushed it out")
+	}
+	if !layout.ActionsInside {
+		t.Error("the Save/Close row is outside the dialog's own box: a tall capture pushed it out")
+	}
+	watcher.Assert(t)
+}
+
+// TestAnnotateDrawerMatchesTheFindingEditorsWidth is the other half of the report: the annotator was
+// narrower than the editor it opens over, for no reason a pentester could act on. Both rules now read
+// one token, so the assertion is that the two resolve to the same width.
+//
+// The finding editor's own drawer is measured through an element carrying its production classes
+// rather than by driving the cockpit into mounting one: peart-finding-drawer mounts only there, and
+// only around a finding whose evidence would have to be attached first, which is a page of setup
+// between this test and the two numbers it compares. The element is real and so is the rule it
+// matches -- .peart-drawer--finding's width is applied by the same stylesheet the application
+// loads -- so a change that stops either rule from reading the token fails this.
+func TestAnnotateDrawerMatchesTheFindingEditorsWidth(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["medium"]
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	// measureFindingDrawerExpr opens a real dialog with the classes finding-drawer.js renders
+	// ("peart-drawer peart-drawer--wide peart-drawer--finding"), reads its width, and closes it.
+	const measureFindingDrawerExpr = `(() => {
+		const probe = document.createElement("dialog");
+		probe.className = "peart-drawer peart-drawer--wide peart-drawer--finding";
+		document.body.appendChild(probe);
+		probe.show();
+		const width = probe.getBoundingClientRect().width;
+		probe.close();
+		probe.remove();
+		return width;
+	})()`
+
+	var layout drawerLayout
+	var findingDrawerWidth float64
+	if err := chromedp.Run(ctx,
+		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 800, 600),
+		chromedp.Evaluate(drawerLayoutExpr, &layout),
+		chromedp.Evaluate(measureFindingDrawerExpr, &findingDrawerWidth),
+	); err != nil {
+		t.Fatalf("chromedp.Run (open the annotator and measure both drawers): %v", err)
+	}
+
+	if findingDrawerWidth <= 0 {
+		t.Fatal("the finding drawer probe measured nothing: this test is not comparing the two rules it claims to")
+	}
+	if math.Abs(layout.DialogWidth-findingDrawerWidth) > 1 {
+		t.Errorf("annotator drawer is %.0fpx wide and the finding editor's rule yields %.0fpx: the two read one "+
+			"token and should match", layout.DialogWidth, findingDrawerWidth)
+	}
+	// The picker keeps its own narrow column regardless of how wide the dialog became.
+	if math.Abs(layout.PickerWidth-88) > 4 {
+		t.Errorf("picker column is %.0fpx wide, want ~88px (5.5rem): the wider dialog must not widen the strip",
+			layout.PickerWidth)
+	}
+	watcher.Assert(t)
+}
+
+// TestAnnotateDrawerFillsItsHeightForAShortCapture is the other direction of the same rule, and the
+// one a tall capture cannot exercise: an image smaller than the space available has to have the
+// canvas viewport grow to the column's remaining height, not shrink to the picture. Without that the
+// drawer shows a small image with an empty band under it and the Save/Close row floating in the
+// middle of a full-height panel.
+func TestAnnotateDrawerFillsItsHeightForAShortCapture(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["low"]
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var layout drawerLayout
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1280, 1200),
+		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 300),
+		chromedp.Evaluate(drawerLayoutExpr, &layout),
+	); err != nil {
+		t.Fatalf("chromedp.Run (paste a 400x300 capture): %v", err)
+	}
+
+	if layout.AvailableHeight <= 400 {
+		t.Fatalf("the canvas column has only %.0fpx left, which a 300px image would nearly fill: this test no "+
+			"longer distinguishes growing from fitting", layout.AvailableHeight)
+	}
+	if math.Abs(layout.ViewportHeight-layout.AvailableHeight) > 2 {
+		t.Errorf("canvas viewport is %.0fpx tall for a 300px image with %.0fpx of column left: it has to grow "+
+			"into the space, not shrink to the picture", layout.ViewportHeight, layout.AvailableHeight)
+	}
+	// Nothing to scroll: the image fits, so no box in the chain should have a scrollbar.
+	if layout.ViewportScrolls || layout.SplitScrolls || layout.WrapScrolls {
+		t.Errorf("something scrolls for an image that fits (split=%v wrap=%v viewport=%v)",
+			layout.SplitScrolls, layout.WrapScrolls, layout.ViewportScrolls)
+	}
+	watcher.Assert(t)
+}
+
+// TestAnnotatePickerScrollsOnItsOwnWithManyCaptures covers the strip beside the canvas: it keeps its
+// narrow fixed column and scrolls itself when the finding has more captures than fit. The cap it used
+// to carry was a share of the browser window, which inside a full-height drawer cut the strip short
+// of the room it actually had; the split's own height bounds it now.
+func TestAnnotatePickerScrollsOnItsOwnWithManyCaptures(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["info"]
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	// Enough captures that the strip cannot fit them: each thumbnail is the picker's full 5.5rem
+	// width, so a dozen is well past any drawer height.
+	tasks := chromedp.Tasks{
+		chromedp.EmulateViewport(1280, 1200),
+		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 400),
+		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
+	}
+	for i := 0; i < 11; i++ {
+		tasks = append(tasks,
+			chromedp.Evaluate(pasteSizedScreenshotExpr(400, 400), nil, awaitPromise),
+			chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
+			chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+			chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
+		)
+	}
+
+	var picker struct {
+		Width          float64 `json:"width"`
+		ClientHeight   float64 `json:"clientHeight"`
+		ScrollHeight   float64 `json:"scrollHeight"`
+		Items          int     `json:"items"`
+		Scrolls        bool    `json:"scrolls"`
+		WithinTheSplit bool    `json:"withinTheSplit"`
+		SplitInner     float64 `json:"splitInner"`
+	}
+	if err := chromedp.Run(ctx,
+		tasks,
+		// Back onto the canvas through the rail card's own thumbnail, which is where the picker lives.
+		chromedp.Click(railThumbSelector, chromedp.ByQuery),
+		chromedp.WaitVisible(".peart-evidence-picker", chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const picker = document.querySelector(".peart-evidence-picker");
+			const split = document.querySelector(".peart-evidence-annotate-split");
+			const style = getComputedStyle(picker);
+			const splitStyle = getComputedStyle(split);
+			const pickerBox = picker.getBoundingClientRect();
+			const splitBox = split.getBoundingClientRect();
+			return {
+				width: pickerBox.width,
+				clientHeight: picker.clientHeight,
+				scrollHeight: picker.scrollHeight,
+				items: picker.querySelectorAll(".peart-evidence-picker-item").length,
+				scrolls: (style.overflowY === "auto" || style.overflowY === "scroll") &&
+					picker.scrollHeight > picker.clientHeight + 1,
+				withinTheSplit: pickerBox.bottom <= splitBox.bottom + 1,
+				// What the strip has room for: the split's own content box, which is the height the
+				// drawer gives it. A cap expressed as a share of the browser window lands somewhere
+				// else entirely, and shows fewer captures than the drawer had space for.
+				splitInner: splitBox.height -
+					(parseFloat(splitStyle.paddingTop) || 0) - (parseFloat(splitStyle.paddingBottom) || 0),
+			};
+		})()`, &picker),
+	); err != nil {
+		t.Fatalf("chromedp.Run (twelve captures on one finding): %v", err)
+	}
+
+	if picker.Items < 12 {
+		t.Fatalf("the picker lists %d captures, want 12: this test is not exercising a strip that overflows",
+			picker.Items)
+	}
+	if picker.ScrollHeight <= picker.ClientHeight {
+		t.Fatalf("the picker's %.0fpx of content fits in its %.0fpx box, so there is no overflow to assert",
+			picker.ScrollHeight, picker.ClientHeight)
+	}
+	if !picker.Scrolls {
+		t.Error("the picker overflows but does not scroll on its own: the captures past the fold are unreachable")
+	}
+	if !picker.WithinTheSplit {
+		t.Error("the picker extends past the bottom of the split it sits in")
+	}
+	if math.Abs(picker.ClientHeight-picker.SplitInner) > 2 {
+		t.Errorf("the picker is %.0fpx tall inside a %.0fpx column: it has to take the height the drawer gives "+
+			"it, not a share of the browser window -- a cap there shows fewer captures than there is room for",
+			picker.ClientHeight, picker.SplitInner)
+	}
+	if math.Abs(picker.Width-88) > 4 {
+		t.Errorf("picker column is %.0fpx wide, want ~88px (5.5rem)", picker.Width)
 	}
 	watcher.Assert(t)
 }

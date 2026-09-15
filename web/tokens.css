@@ -200,6 +200,13 @@
   --radius: 0.375rem;
   --radius-sm: 0.25rem;
   --radius-pill: 9999px;
+
+  /* ---------------------------------------------------------------------------------- layout */
+  /* Largest working drawer width: the finding editor and the evidence annotator that opens over it
+     are the two surfaces the pentester works inside for minutes at a time, and a full-page capture
+     has to fit in the second one. One declaration so the two can never drift apart. Declared here
+     rather than beside either rule because neither owns it; both read it. */
+  --drawer-width-work: min(72rem, 96vw);
 }
 
 /* Dark theme, automatic (prefers-color-scheme) for now, ready for an explicit selector later.
