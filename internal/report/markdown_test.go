@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/mentesan/peart/internal/content"
+	"github.com/mentesan/peart/internal/domain"
 )
 
 func markdownTestDocument() Document {
@@ -396,5 +397,48 @@ func TestGenerateKitFenceSizedToContent(t *testing.T) {
 	}
 	if tested == 0 {
 		t.Fatal("no markdown-context payloads in the corpus, which would make this test vacuously pass")
+	}
+}
+
+// TestMarkdownPrintsTheSnapshotsMappings is the report half of the union task: the classification a
+// client reads comes from the published snapshot and nowhere else, so whatever the union froze there
+// -- inherited from the finding's techniques as much as curated on the finding -- has to reach the
+// page. Both taxonomies are present because the normalization produces both: cwe for CWE, owasp for
+// every OWASP checklist, with the framework name carried inside the code.
+func TestMarkdownPrintsTheSnapshotsMappings(t *testing.T) {
+	doc := markdownTestDocument()
+	doc.AssetGroups[0].Details[0].Mappings = []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"},
+		{Taxonomy: "owasp", Code: "ASVS V5.3.4", Label: "Verify that data selection uses parameterized queries"},
+		{Taxonomy: "owasp", Code: "WSTG-INPV-05", Label: "Testing for SQL Injection"},
+	}
+
+	out, err := GenerateMarkdown(doc)
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	for _, want := range []string{
+		"- cwe CWE-89 — SQL Injection",
+		"- owasp ASVS V5.3.4 — Verify that data selection uses parameterized queries",
+		"- owasp WSTG-INPV-05 — Testing for SQL Injection",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("markdown is missing the mapping line %q", want)
+		}
+	}
+}
+
+// TestMarkdownOmitsMappingsWhenTheSnapshotHasNone keeps the previous test honest: it would pass just
+// as well against a writer that printed every mapping it could imagine. A finding whose snapshot
+// froze nothing prints no mapping line at all.
+func TestMarkdownOmitsMappingsWhenTheSnapshotHasNone(t *testing.T) {
+	out, err := GenerateMarkdown(markdownTestDocument())
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	for _, unwanted := range []string{"- cwe ", "- owasp ", "- capec ", "- other "} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("markdown printed a mapping line starting %q for a finding whose snapshot has none", unwanted)
+		}
 	}
 }

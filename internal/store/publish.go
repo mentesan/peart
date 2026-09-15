@@ -75,7 +75,21 @@ func (s *Store) Publish(
 			return err
 		}
 
-		snapshot := snapshotFromFinding(f)
+		// The classification published is the union of what the pentester curated on the finding and
+		// what the techniques linked to it map to, frozen here rather than read live at report time:
+		// live while the finding is worked on, fixed the moment it is published, the same
+		// derived-live/curated-frozen split the compliance design already settled on. Built here, in
+		// the transaction, and handed to snapshotFromFinding, which copies fields and does not query.
+		inherited, err := inheritedTechniqueMappings(ctx, tx, findingID)
+		if err != nil {
+			return err
+		}
+		titles, err := s.mappingTitleIndex()
+		if err != nil {
+			return fmt.Errorf("resolve mapping titles: %w", err)
+		}
+
+		snapshot := snapshotFromFinding(f, unionFindingMappings(f.Mappings, inherited, titles))
 		if err := snapshot.Validate(); err != nil {
 			return err
 		}
@@ -160,7 +174,13 @@ func (s *Store) Publish(
 // the internal_only fields, library provenance, adjustment audit metadata -- is exactly the set
 // domain.FindingSnapshot's own doc comment names and explains; this function does not decide that
 // list; the type does.
-func snapshotFromFinding(f Finding) domain.FindingSnapshot {
+//
+// mappings arrives as a parameter rather than being read off f, because the published set is the
+// union of the finding's own and its techniques' (unionFindingMappings) and f carries only the
+// first. It is a parameter and not a query made here for the same reason: this function copies
+// fields, and giving it a database of its own would make one small copier into a second place where
+// what gets published is decided.
+func snapshotFromFinding(f Finding, mappings []domain.FindingMapping) domain.FindingSnapshot {
 	return domain.FindingSnapshot{
 		DisplayID:            f.DisplayID,
 		AssetID:              f.AssetID,
@@ -179,7 +199,7 @@ func snapshotFromFinding(f Finding) domain.FindingSnapshot {
 		DefenseNote:          f.DefenseNote,
 		DeepeningImpact:      f.DeepeningImpact,
 		ChainNote:            f.ChainNote,
-		Mappings:             f.Mappings,
+		Mappings:             mappings,
 	}
 }
 
