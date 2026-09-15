@@ -522,7 +522,13 @@ export class PeartEvidenceAnnotator extends BaseElement {
       ctx.strokeRect(shape.x ?? 0, shape.y ?? 0, shape.width ?? 0, shape.height ?? 0);
     } else if (shape.type === "redaction") {
       // Filled solid, not merely outlined: this is what publication flattens destructively into the
-      // rendition. A pentester previewing here must see the same opaque cover the client will.
+      // rendition. A pentester previewing here must see the same opaque cover the client will, which
+      // is why the fill is black here rather than the toolbar's colour: internal/evidence/
+      // rendition.go's redactionFill is opaque black and ignores Shape.Color entirely. Previewing in
+      // the toolbar's colour let a pentester approve a cover the client never receives -- bad in the
+      // one tool whose whole job is confirming a secret is gone. The strokeStyle/fillStyle set above
+      // still stand for rect, arrow and text; only this branch overrides them.
+      ctx.fillStyle = "#000000";
       ctx.fillRect(shape.x ?? 0, shape.y ?? 0, shape.width ?? 0, shape.height ?? 0);
     } else if (shape.type === "arrow") {
       this._drawArrow(ctx, shape.x ?? 0, shape.y ?? 0, shape.x2 ?? 0, shape.y2 ?? 0);
