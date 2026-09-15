@@ -14,13 +14,12 @@ import "./list-state.js";
 const UNDO_LIMIT = 20;
 
 // ZOOM_LEVELS is the canvas's own discrete set of display sizes, a percentage of the image's
-// natural resolution -- fixed steps, not a free-form slider, keep every level a static CSS class
-// (.peart-evidence-canvas--zoom-N) rather than a value computed into an inline style attribute,
-// which CLAUDE.md's own CSP invariant (no style generated from data) rules out regardless of
-// whether the value itself is trusted. 100 is always one of the levels: it is _zoom's own default,
-// and _canvasPoint's mapping from displayed to natural pixels already tolerates any of these sizes
-// unchanged, since it reads the canvas's actual post-transform bounding box rather than assuming
-// a 1:1 scale.
+// natural resolution -- fixed steps, not a free-form slider. The level is applied as the canvas's
+// displayed width (see _applyZoom), not as a transform: a transform leaves the layout box at its
+// original size, so the scrolling viewport never gains the area an enlarged image needs and its
+// scrollbar cannot reach what overflows. 100 is always one of the levels: it is _zoom's own default,
+// and _canvasPoint's mapping from displayed to natural pixels tolerates any of these sizes
+// unchanged, since it reads the canvas's actual bounding box rather than assuming a 1:1 scale.
 const ZOOM_LEVELS = [50, 75, 100, 150, 200];
 
 /**
@@ -153,6 +152,8 @@ export class PeartEvidenceAnnotator extends BaseElement {
 
   updated() {
     this._redrawCanvas();
+    this._applyZoom();
+    this._resetViewportOnEvidenceChange();
     // A native <dialog> shown with showModal(), like every other drawer in this product, and a side
     // panel rather than a centred modal (task EDITOR-ADJUST): it opens over the finding drawer, which
     // the top layer stacks for free, and it brings the focus trap and Escape with it. Idempotent by
@@ -332,11 +333,60 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._layout = this._layout === "row" ? "column" : "row";
   }
 
-  /** @param {number} direction 1 to zoom in, -1 to zoom out, clamped at ZOOM_LEVELS's own ends. */
-  _stepZoom(direction) {
+  /** Keeps whatever was at the middle of the viewport at the middle after the step, instead of
+   * letting the scroll position stay where it was and the image slide out from under the pointer.
+   * Fractions, not pixels: the scrollable size itself changes with the zoom.
+   * @param {number} direction 1 to zoom in, -1 to zoom out, clamped at ZOOM_LEVELS's own ends. */
+  async _stepZoom(direction) {
     const index = ZOOM_LEVELS.indexOf(this._zoom);
     const next = ZOOM_LEVELS[index + direction];
-    if (next !== undefined) this._zoom = next;
+    if (next === undefined) return;
+    const viewport = this.querySelector(".peart-evidence-canvas-viewport");
+    const centerX = viewport
+      ? (viewport.scrollLeft + viewport.clientWidth / 2) / Math.max(viewport.scrollWidth, 1)
+      : 0.5;
+    const centerY = viewport
+      ? (viewport.scrollTop + viewport.clientHeight / 2) / Math.max(viewport.scrollHeight, 1)
+      : 0.5;
+    this._zoom = next;
+    await this.updateComplete;
+    if (!viewport) return;
+    viewport.scrollLeft = centerX * viewport.scrollWidth - viewport.clientWidth / 2;
+    viewport.scrollTop = centerY * viewport.scrollHeight - viewport.clientHeight / 2;
+  }
+
+  /** The zoom is the canvas's own displayed width, not a transform: a transform leaves the layout
+   * box at its original size, so the scrolling viewport around it never gains the area the enlarged
+   * image needs and the scrollbar cannot reach what overflows. Applied through the CSSOM for the
+   * same CSP reason every other computed dimension in this codebase is (web/js/textarea-size.js's
+   * own doc comment has the rule: style-src does not cover CSSOM property assignment, a style="..."
+   * attribute it does). canvas.width/height stay the image's natural pixels, which is what
+   * _redrawCanvas paints into and what _canvasPoint divides by, so nothing about drawing moves.
+   *
+   * Guarded on the resulting width rather than on _zoom alone: switching evidence resets _zoom to
+   * 100 without changing it, and a guard that only watched the level would leave the next image
+   * displayed at the previous one's pixel width. */
+  _applyZoom() {
+    const canvas = /** @type {HTMLCanvasElement | null} */ (this.querySelector(".peart-evidence-canvas"));
+    if (!canvas || !this._image) return;
+    const width = (this._image.naturalWidth * this._zoom) / 100;
+    if (canvas.dataset.zoomWidth === String(width)) return;
+    canvas.style.setProperty("width", `${width}px`);
+    canvas.style.setProperty("height", "auto");
+    canvas.dataset.zoomWidth = String(width);
+  }
+
+  /** Sends the viewport back to the top left when the canvas starts showing a different evidence.
+   * _selectEvidence already returns _zoom to 100; without this the scroll offset the previous image
+   * was left at survives, and the next one opens part-way down for no reason the pentester can see.
+   * Stamped on the viewport rather than done in _selectEvidence because the element only exists once
+   * the image has loaded and the canvas has rendered, which is after that call has returned. */
+  _resetViewportOnEvidenceChange() {
+    const viewport = this.querySelector(".peart-evidence-canvas-viewport");
+    if (!(viewport instanceof HTMLElement) || viewport.dataset.scrolledFor === this._selectedId) return;
+    viewport.dataset.scrolledFor = this._selectedId;
+    viewport.scrollLeft = 0;
+    viewport.scrollTop = 0;
   }
 
   get _isDirty() {
@@ -728,7 +778,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
 
         <div class="peart-evidence-canvas-viewport">
           <canvas
-            class="peart-evidence-canvas peart-evidence-canvas--zoom-${this._zoom}"
+            class="peart-evidence-canvas"
             @mousedown=${this._onCanvasMouseDown}
             @mousemove=${this._onCanvasMouseMove}
             @mouseup=${this._onCanvasMouseUp}

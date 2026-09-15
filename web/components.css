@@ -1640,48 +1640,34 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
   color: var(--color-text-muted);
 }
 
-/* Fase 19's own "redimensionar a imagem na anotação": a canvas scaled up by one of the --zoom-N
-   classes below paints outside its own pre-transform layout box, which pushes nothing else out of
-   its way -- without this, a zoomed-in canvas would visually overlap the shape list and Save/Close
-   buttons that follow it, rather than making them unreachable behind an overlay. A bounded,
-   scrollable viewport around the canvas alone, not the whole .peart-evidence-canvas-wrap, is what
-   keeps that overlap contained to a fixed region instead: the toolbar above and the shape list and
-   actions below stay in their own normal flow, always reachable, while the image itself scrolls. */
+/* Fase 19's own "redimensionar a imagem na anotação": a zoomed-in canvas is larger than the space
+   the annotation column has for it, and without a bounded viewport it would push the shape list and
+   the Save/Close buttons below it down the page, or overlap them. A scrollable viewport around the
+   canvas alone, not the whole .peart-evidence-canvas-wrap, keeps that contained to a fixed region:
+   the toolbar above and the shape list and actions below stay in their own normal flow, always
+   reachable, while the image itself scrolls. The zoom is the canvas's own width now, set by
+   _applyZoom -- see its doc comment for why a transform could not work here. */
 .peart-evidence-canvas-viewport {
   max-height: 65vh;
   overflow: auto;
   margin-bottom: var(--space-3);
+  text-align: center;
 }
 
+/* text-align centres the image while it is narrower than the viewport and stops centring once it is
+   wider, leaving it flush at the scroll origin with every pixel reachable by scrolling. Do not make
+   the viewport a flex or grid container to centre it instead: a flex item is sized by its own
+   flex-basis and shrinks rather than growing to the width _applyZoom sets, so the zoom stops
+   enlarging anything at all -- measured, not assumed.
+   TestAnnotateCanvasZoomScrollsToEveryEdge holds both ends of this: that the box really grows with
+   the level, and that the image's left edge sits at the scroll origin rather than at a negative
+   offset no scrollbar can reach, which is the other way an image loses part of itself here.
+   No max-width: with the zoom expressed as a width, capping it at the viewport would make 150% and
+   200% grow by nothing at all. */
 .peart-evidence-canvas {
-  max-width: 100%;
+  display: inline-block;
   border: 1px solid var(--color-border);
   cursor: crosshair;
-  transform-origin: top left;
-}
-
-/* Fixed steps, not a free-form slider: see ZOOM_LEVELS's own doc comment in evidence-annotator.js
-   for why this is 5 static classes and not one animated inline style. transform, not width/height,
-   is what keeps _canvasPoint's existing displayed-to-natural pixel mapping correct at every level
-   with no change to that code -- it reads the canvas's real post-transform bounding box already. */
-.peart-evidence-canvas--zoom-50 {
-  transform: scale(0.5);
-}
-
-.peart-evidence-canvas--zoom-75 {
-  transform: scale(0.75);
-}
-
-.peart-evidence-canvas--zoom-100 {
-  transform: scale(1);
-}
-
-.peart-evidence-canvas--zoom-150 {
-  transform: scale(1.5);
-}
-
-.peart-evidence-canvas--zoom-200 {
-  transform: scale(2);
 }
 
 .peart-evidence-shape-list {
