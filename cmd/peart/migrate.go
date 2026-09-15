@@ -23,6 +23,9 @@ func cmdMigrate(args []string) int {
 	dbPath := fs.String("db", "", "path to the SQLite database (overrides db_path read from -config)")
 	configPath := fs.String("config", "", "path to config.yaml to read db_path from -- the same file `peart serve` reads")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	resolvedDBPath, err := resolveDBPath(*dbPath, *configPath)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -27,6 +28,9 @@ func cmdJSSyntax(args []string) int {
 	fset := flag.NewFlagSet("js-syntax", flag.ContinueOnError)
 	fset.SetOutput(os.Stderr)
 	if err := fset.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 

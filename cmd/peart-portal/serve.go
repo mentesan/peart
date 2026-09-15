@@ -75,6 +75,9 @@ func cmdServe(args []string) int {
 	fs.SetOutput(os.Stderr)
 	configPath := fs.String("config", "/etc/peart/config.yaml", "path to the configuration file")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 

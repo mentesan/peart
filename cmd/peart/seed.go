@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"image"
@@ -35,6 +36,9 @@ func cmdSeed(args []string) int {
 	evidenceRoot := fs.String("evidence-root", "", "directory evidence files are written to (overrides evidence_root read from -config)")
 	catalogPath := fs.String("catalog", "catalogs/peart-web-baseline-1.0-en.yaml", "path to the seed framework catalogue")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 

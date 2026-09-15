@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"io"
 	"os"
@@ -17,6 +18,9 @@ func cmdConfig(args []string) int {
 	fs.SetOutput(os.Stderr)
 	path := fs.String("config", "/etc/peart/config.yaml", "path to the configuration file")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	return runConfig(*path, os.Stdout, os.Stderr)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -31,6 +32,9 @@ func cmdSpecDiff(args []string) int {
 	strict := fs.Bool("strict", false,
 		"also fail when a spec route has no matching registration yet, not just when code diverges from an already-declared route")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 

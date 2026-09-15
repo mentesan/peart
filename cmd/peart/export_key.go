@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -26,6 +27,9 @@ func cmdExportKey(args []string) int {
 	keyPath := fs.String("key", "", "path to the master identity file (required)")
 	confirm := fs.Bool("confirm", false, "required: acknowledges that losing this key means losing every evidence file")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if *keyPath == "" {

@@ -27,6 +27,9 @@ func cmdI18nCheck(args []string) int {
 	fs.SetOutput(os.Stderr)
 	localesDir := fs.String("locales", "locales", "path to the directory holding en.json and every other locale catalogue")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 

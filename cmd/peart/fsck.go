@@ -27,6 +27,9 @@ func cmdFsck(args []string) int {
 	evidenceRoot := fs.String("evidence-root", "",
 		"directory evidence.storage_path is relative to; evidence file checks are skipped if empty (overrides evidence_root read from -config)")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -80,6 +81,9 @@ func cmdBackup(args []string) int {
 	f, configPath := registerBackupFlags(fs)
 	out := fs.String("out", "", "directory to write the backup artifact into (required)")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if err := resolveBackupFlags(f, *configPath); err != nil {
@@ -155,6 +159,9 @@ func cmdBackupRoundtrip(args []string) int {
 	fs.SetOutput(os.Stderr)
 	f, configPath := registerBackupFlags(fs)
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if err := resolveBackupFlags(f, *configPath); err != nil {

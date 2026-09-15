@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -76,6 +77,9 @@ func cmdSbomMergeFrontend(args []string) int {
 	fs.SetOutput(os.Stderr)
 	sbomPath := fs.String("sbom", "sbom.json", "path to the CycloneDX document cyclonedx-gomod produced, overwritten in place")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 

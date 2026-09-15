@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,16 +15,31 @@ import (
 	"github.com/mentesan/peart/internal/store"
 )
 
+// userUsage is what `peart user` prints with no subcommand and what `peart user -h` prints on
+// request. This one is a hand-written line rather than a generated list: the four subcommands below
+// are a closed set with no flags of their own to summarise, unlike main.go's own table, which
+// exists because that list grows.
+const userUsage = "usage: peart user <create|list|deactivate|reset-totp> [flags]"
+
 // cmdUser dispatches the "user" subcommands this task requires: create, list, deactivate and
 // reset-totp. It exists, per the task's own reasoning, so operation and recovery -- inviting the
 // second internal account, deactivating one, recovering from a lost device -- never depend on the
 // HTTP interface being reachable at all.
+//
+// This level has no FlagSet of its own, so -h is answered here rather than by flag.ErrHelp: asking
+// for help is not an error, and exiting 2 for it would break `peart user -h && ...` exactly the way
+// the subcommands' own -h used to.
 func cmdUser(args []string) int {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: peart user <create|list|deactivate|reset-totp> [flags]")
+		fmt.Fprintln(os.Stderr, userUsage)
 		return 2
 	}
 	switch args[0] {
+	case "help", "-h", "--help":
+		// Discarded like every other write to the process's own streams here: a program that could
+		// not print its usage line has nowhere left to report that it could not print it.
+		_, _ = fmt.Fprintln(os.Stdout, userUsage)
+		return 0
 	case "create":
 		return cmdUserCreate(args[1:])
 	case "list":
@@ -67,6 +83,9 @@ func cmdUserCreate(args []string) int {
 	displayName := fs.String("name", "", "the new account's display name (required)")
 	role := fs.String("role", "", "admin or pentester (required)")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 
@@ -153,6 +172,9 @@ func cmdUserList(args []string) int {
 	fs.SetOutput(os.Stderr)
 	dbPath := fs.String("db", "", "path to the SQLite database (required)")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 
@@ -185,6 +207,9 @@ func cmdUserDeactivate(args []string) int {
 	dbPath := fs.String("db", "", "path to the SQLite database (required)")
 	id := fs.String("id", "", "the account id to deactivate (required)")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if *id == "" {
@@ -218,6 +243,9 @@ func cmdUserResetTOTP(args []string) int {
 		"path to config.yaml, read for internal.public_url to build a real enrollment link (optional)")
 	id := fs.String("id", "", "the account id to reset (required)")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if *id == "" {
