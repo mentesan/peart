@@ -1573,6 +1573,17 @@ export class PeartFindingEditor extends BaseElement {
           onToggleHide: () => { this._evidenceCollapsed = !this._evidenceCollapsed; },
           fileInputId: "evidence-file-input",
           onFileChange: this._handleEvidenceFileChange,
+          // The card's thumbnail is the pentester's nearest handle on a screenshot they just pasted;
+          // before this it was inert, and reaching the same image meant walking down to the
+          // annotator's own list. Revealing goes through _evidenceCollapsed, not through the
+          // annotator's own property: updated() pushes this element's state down on every render, so
+          // setting the property there directly would be undone by the next one.
+          onOpenThumb: (evidenceId) => {
+            const annotator = this._findEvidenceAnnotator();
+            if (!annotator) return;
+            this._evidenceCollapsed = false;
+            annotator.openEvidence(evidenceId);
+          },
         })}
         <!-- task EDITOR-ADJUST-7: Evidência is active (the pentester pastes, attaches) while
              Mapeamentos is passive reference, so it now renders first, right after the disposition

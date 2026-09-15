@@ -206,10 +206,15 @@ export class PeartEvidenceAnnotator extends BaseElement {
     return created;
   }
 
-  /** Public: opens one already-uploaded item for marking. The creation form's own first paste has to
-   * upload directly (this element has not mounted yet at that point, see finding-create.js's own
-   * _uploadEvidenceFile) and then asks for the item it just created, so that a paste opens the markup
-   * surface there exactly as it does everywhere else -- task EDITOR-ADJUST's own flow point.
+  /** Public: opens one already-uploaded item for marking, the same selection this element's own list
+   * performs on click. The creation form's own first paste has to upload directly (this element has
+   * not mounted yet at that point, see finding-create.js's own _uploadEvidenceFile) and then asks for
+   * the item it just created, so that a paste opens the markup surface there exactly as it does
+   * everywhere else -- task EDITOR-ADJUST's own flow point. The editor's evidence card calls it for
+   * the same reason from the other direction: that card lives in the rail, outside this element, and
+   * reaches it the way finding-drawer.js already reaches its panels -- find the element, call a method
+   * it exposes for exactly this. A no-op for an id this element does not hold, so a stale thumbnail
+   * can never leave the canvas showing someone else's evidence.
    * @param {string} evidenceId @returns {boolean} whether the item was found and opened */
   openEvidence(evidenceId) {
     const item = this._items.find((candidate) => candidate.id === evidenceId);

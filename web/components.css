@@ -1356,46 +1356,41 @@
    clicking "Annotate" first, which opens the full canvas editor, a heavier action than "look at
    what was pasted." Clicking the thumbnail still opens that same editor; this only changes what is
    visible before that click.
-   Fase 19's own hover zoom: the thumbnail is cropped to a small fixed box to fit several side by
-   side, which is exactly what makes it too small to actually read on hover. Growing it with
-   transform, not by changing width/height, is what keeps this pure CSS -- a transform is always
-   animatable, where a transition into width/height: auto (needed to reach the image's own natural
-   size) is not, so that pair would have to snap instead of grow. transform-origin: center is the
-   closest a :hover-only rule can get to "expand under the mouse" without JS tracking the pointer:
-   it grows outward from roughly wherever the cursor already is, since that is where the thumbnail
-   was hovered from. z-index lifts it above whatever sibling thumbnails it now overlaps; .peart-
-   evidence-item needs position: relative for that z-index to actually stack above them, not just
-   above its own background. */
+   Enlarging on hover used to live here and is gone: the thumbnail is cropped to a small fixed box,
+   and growing it with transform left the grown image clipped by the nearest scrolling ancestor --
+   a transform does not enlarge the layout box, so the scrollbar that appeared could never reach
+   what had spilled out, and letting go of the mouse took it away anyway. Opening the evidence on
+   the annotate canvas replaces it: that surface has its own zoom, is not confined to the rail
+   card's width, and stays put while it is read. */
 .peart-evidence-thumb {
-  position: relative;
   cursor: pointer;
   border-radius: var(--radius);
   object-fit: cover;
   border: 1px solid var(--color-border);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-  transform-origin: center;
+  transition: box-shadow 0.15s ease;
 }
 
-.peart-evidence-thumb:hover {
-  transform: scale(2.6);
-  z-index: 20;
-  box-shadow: 0 0.5rem 1.5rem rgba(15, 23, 42, 0.35);
-}
-
-/* Reported directly: the hover zoom above exists so clicking a thumbnail (which opens the full
-   annotate canvas) has a preview to click from -- kit-view.js's own gallery has no click handler on
-   its own thumbnail at all, so the same zoom there grew a screenshot to 2.6x for a click that goes
-   nowhere. Scoped to the kit's own gallery wrapper rather than changing the base rule above, which
-   evidence-annotator.js still needs for real. cursor: pointer is reset alongside it for the same
-   reason -- nothing to click here either. */
+/* kit-view.js's own gallery renders the same thumbnail with no click handler on it at all, so the
+   pointer cursor the base rule sets would promise an action that is not there. */
 .peart-kit-evidence-gallery .peart-evidence-thumb {
   cursor: default;
 }
 
-.peart-kit-evidence-gallery .peart-evidence-thumb:hover {
-  transform: none;
-  z-index: auto;
-  box-shadow: none;
+/* The thumbnail is a button so Tab reaches it and Enter opens the evidence on the annotate canvas:
+   the card is where the pentester already is when a screenshot is pasted, and walking to the
+   annotator's own list to click the same image was the only way in before. */
+.peart-evidence-thumb-button {
+  padding: 0;
+  border: none;
+  background: none;
+  line-height: 0;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.peart-evidence-thumb-button:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 /* Reported directly: a tall, full-page capture in this wide-and-short box, under the base rule's
@@ -1963,9 +1958,9 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-wrap {
     box-shadow: 0 0 0 0.2rem rgba(180, 83, 9, 0.35);
   }
 
-  /* The hover-zoom transform and the shadow that grows with it (.peart-evidence-thumb, above) become
-     an instant swap instead of a 0.15s slide -- still the same before/after state on hover, just no
-     motion in between. */
+  /* .peart-evidence-thumb's own shadow transition becomes an instant swap instead of a 0.15s slide
+     -- same before/after state, no motion in between. (It once eased a hover zoom too; that zoom is
+     gone, replaced by opening the evidence on the annotate canvas. See the base rule above.) */
   .peart-evidence-thumb {
     transition: none;
   }

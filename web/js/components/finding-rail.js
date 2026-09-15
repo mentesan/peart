@@ -394,10 +394,15 @@ export function renderMappingsCard(model, actions = {}) {
  * are still here: attaching a file is the keyboard and screen-reader path, and hiding puts the fuller
  * list away.
  *
+ * A thumbnail is a real button when the host passes onOpenThumb, so Tab reaches it and Enter opens
+ * the evidence on the annotate canvas. Optional because creation has no annotator to open yet at the
+ * moment the card first renders; without it the thumbnail stays a plain, non-interactive image.
+ *
  * @param {{thumbs: Array<{id: string, src: string, alt: string}>, pasteBusy: boolean,
  *   pasteError?: string, collapsed: boolean}} model
  * @param {{onPaste: (event: ClipboardEvent) => void, onChooseFile: () => void, onToggleHide: () => void,
- *   fileInputId: string, onFileChange: (event: Event) => void}} actions
+ *   fileInputId: string, onFileChange: (event: Event) => void,
+ *   onOpenThumb?: (evidenceId: string) => void}} actions
  */
 export function renderEvidenceCard(model, actions) {
   return html`
@@ -408,8 +413,17 @@ export function renderEvidenceCard(model, actions) {
           ? ""
           : html`
               <div class="peart-finding-evidence-thumbs">
-                ${model.thumbs.map(
-                  (thumb) => html`<img class="peart-evidence-thumb" src=${thumb.src} alt=${thumb.alt}>`,
+                ${model.thumbs.map((thumb) =>
+                  actions.onOpenThumb
+                    ? html`<button
+                        type="button"
+                        class="peart-evidence-thumb-button"
+                        title=${thumb.alt}
+                        @click=${() => actions.onOpenThumb?.(thumb.id)}
+                      >
+                        <img class="peart-evidence-thumb" src=${thumb.src} alt=${thumb.alt}>
+                      </button>`
+                    : html`<img class="peart-evidence-thumb" src=${thumb.src} alt=${thumb.alt}>`,
                 )}
               </div>
             `}
