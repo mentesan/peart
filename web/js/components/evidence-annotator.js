@@ -206,7 +206,9 @@ export class PeartEvidenceAnnotator extends BaseElement {
     const created = await api.uploadEvidence(this.findingId, file);
     this._items = [...this._items, created];
     this._announceItems();
-    if (created.kind === "image") this._selectEvidence(created);
+    // Awaited: _selectEvidence writes the drawing on the print being left before opening the new one,
+    // so a screenshot pasted while a redaction is still unsaved no longer costs that redaction.
+    if (created.kind === "image") await this._selectEvidence(created);
     return created;
   }
 
@@ -219,11 +221,16 @@ export class PeartEvidenceAnnotator extends BaseElement {
    * reaches it the way finding-drawer.js already reaches its panels -- find the element, call a method
    * it exposes for exactly this. A no-op for an id this element does not hold, so a stale thumbnail
    * can never leave the canvas showing someone else's evidence.
-   * @param {string} evidenceId @returns {boolean} whether the item was found and opened */
-  openEvidence(evidenceId) {
+   *
+   * Async since _selectEvidence became so, and awaited here: the answer is still "was there such an
+   * item", which is settled before the switch even starts. Both callers -- finding-create.js's own
+   * post-upload open and finding-editor.js's rail thumbnail -- ignore the result, so the promise is
+   * the only thing that changed for them.
+   * @param {string} evidenceId @returns {Promise<boolean>} whether the item was found and opened */
+  async openEvidence(evidenceId) {
     const item = this._items.find((candidate) => candidate.id === evidenceId);
     if (!item || item.kind !== "image") return false;
-    this._selectEvidence(item);
+    await this._selectEvidence(item);
     return true;
   }
 
@@ -268,6 +275,16 @@ export class PeartEvidenceAnnotator extends BaseElement {
     }
   }
 
+  /** Escape reaches the dialog as `cancel`, which is cancelable -- unlike `close`, which fires once
+   * the closing has already happened and can only be observed. Prevented unconditionally and routed
+   * through the same handler the two close buttons use, so all three ways out of the canvas save the
+   * same way rather than Escape being the one that still loses a drawing.
+   * @param {Event} event */
+  _onDialogCancel(event) {
+    event.preventDefault();
+    this._closeCanvasSaving();
+  }
+
   /** Says what this finding currently has attached, for a host that shows it somewhere else -- the
    * editor's own evidence card puts the thumbnails in its rail (task EDITOR-ADJUST). The list is this
    * element's to own; the card only mirrors it, the same shape peart-finding-techniques uses for the
@@ -278,8 +295,38 @@ export class PeartEvidenceAnnotator extends BaseElement {
     }));
   }
 
-  /** @param {import("../api.js").Evidence} item */
-  _selectEvidence(item) {
+  /** Switching prints is the same boundary as closing: the drawing on the print being left goes to
+   * the server first. A failed save keeps the current print selected, so the pentester sees the error
+   * with the drawing still on screen instead of losing it on the way to the next one.
+   *
+   * The guard lives here rather than at each call site because every one of them is a switch a person
+   * asked for -- the item list, the picker, the rail card's thumbnail through openEvidence, and
+   * uploadFile opening what was just pasted. A second door that skipped the save is exactly how the
+   * drawing got lost in the first place.
+   *
+   * Async as a result, and the callers were reviewed: uploadFile awaits it; openEvidence awaits it
+   * and still answers the same boolean; the three template handlers fire it without awaiting, which
+   * is what a click handler does anyway.
+   *
+   * saveIfDirty is a no-op when nothing changed, so reselecting the same print, or picking one with
+   * no pending drawing, costs no request.
+   * @param {import("../api.js").Evidence} item */
+  async _selectEvidence(item) {
+    if (item.id !== this._selectedId) {
+      try {
+        await this.saveIfDirty();
+      } catch {
+        // saveIfDirty already set _saveError, and the print it failed on is the one still on screen.
+        return;
+      }
+    }
+    this._applySelection(item);
+  }
+
+  /** The selection itself, with no save in front of it: used by _selectEvidence once the print being
+   * left is safe, and by nothing else. Split out so the guard above has exactly one body to guard.
+   * @param {import("../api.js").Evidence} item */
+  _applySelection(item) {
     this._selectedId = item.id;
     this._zoom = 100;
     this._shapes = [...item.shapes];
@@ -302,12 +349,35 @@ export class PeartEvidenceAnnotator extends BaseElement {
     img.src = api.evidenceContentURL(item.id);
   }
 
+  /** Tears the canvas down, discarding whatever is in _shapes. Only ever called once that is safe:
+   * from _closeCanvasSaving, which writes first, and from the delete path, where the item the shapes
+   * belonged to no longer exists and there is nothing to write them to. */
   _closeCanvas() {
     this._selectedId = "";
     this._image = null;
     this._shapes = [];
     this._savedShapes = [];
     this._undoStack = [];
+  }
+
+  /** Closing is a boundary like any other in this product -- the drawer saves on close, the findings
+   * list saves when it switches findings -- so what was drawn goes to the server before the canvas is
+   * torn down, and a failed save keeps the canvas open with its own error instead of discarding the
+   * work. Drawing a redaction and clicking Close used to lose it outright, which is the worst place
+   * in the product to lose a shape: the black box over a credential.
+   *
+   * Not a confirmation dialog. An annotation is additive, saving destroys nothing, undo is there for
+   * a shape drawn wrong, and a prompt on every close would tax an action done many times in a row.
+   *
+   * saveIfDirty is a no-op when nothing changed, so the common close costs no request. */
+  async _closeCanvasSaving() {
+    try {
+      await this.saveIfDirty();
+    } catch {
+      // saveIfDirty already set _saveError; the canvas stays open with the drawing on it.
+      return;
+    }
+    this._closeCanvas();
   }
 
   /** Saves item's caption on blur -- task EVIDENCE-CAPTION-EDIT reopening the field task 8.10 had
@@ -714,6 +784,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
     return html`
       <dialog
         class="peart-drawer peart-evidence-drawer" aria-labelledby="evidence-modal-title"
+        @cancel=${this._onDialogCancel}
         @close=${this._closeCanvas}
         @paste=${this._onDialogPaste}
       >
@@ -735,7 +806,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
           </div>
           <button
             class="peart-drawer-close" type="button" aria-label=${this.t("common.close")}
-            @click=${this._closeCanvas}
+            @click=${this._closeCanvasSaving}
           >&times;</button>
         </header>
       <div class="peart-evidence-annotate-split">
@@ -896,7 +967,7 @@ export class PeartEvidenceAnnotator extends BaseElement {
                   ${this._saving ? this.t("common.saving") : this.t("evidenceAnnotator.saveAnnotations")}
                 </button>
               `}
-          <button type="button" class="peart-button peart-button--secondary" @click=${this._closeCanvas}>
+          <button type="button" class="peart-button peart-button--secondary" @click=${this._closeCanvasSaving}>
             ${this.t("common.close")}
           </button>
         </div>
