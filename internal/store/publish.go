@@ -84,12 +84,19 @@ func (s *Store) Publish(
 		if err != nil {
 			return err
 		}
+		// Read inside the same transaction as the inherited set: the subtraction happens before the
+		// freeze, so a revision is born without the codes the pentester excluded, and the exclusions
+		// it was computed against are the ones standing at that moment.
+		excluded, err := findingMappingExclusions(ctx, tx, findingID)
+		if err != nil {
+			return err
+		}
 		titles, err := s.mappingTitleIndex()
 		if err != nil {
 			return fmt.Errorf("resolve mapping titles: %w", err)
 		}
 
-		snapshot := snapshotFromFinding(f, unionFindingMappings(f.Mappings, inherited, titles))
+		snapshot := snapshotFromFinding(f, unionFindingMappings(f.Mappings, inherited, excluded, titles))
 		if err := snapshot.Validate(); err != nil {
 			return err
 		}

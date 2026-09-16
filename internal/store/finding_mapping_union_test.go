@@ -90,6 +90,7 @@ func TestUnionFindingMappings(t *testing.T) {
 		name      string
 		curated   []domain.FindingMapping
 		inherited []TechniqueMapping
+		excluded  []MappingKey
 		want      []domain.FindingMapping
 	}{
 		{
@@ -155,13 +156,57 @@ func TestUnionFindingMappings(t *testing.T) {
 			want: []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-20", Label: "Primeira"}},
 		},
 		{
+			name: "an exclusion filters the inherited code it names",
+			inherited: []TechniqueMapping{
+				{Framework: "CWE", Code: "CWE-79", Title: "Cross-site Scripting"},
+				{Framework: "WSTG", Code: "WSTG-INPV-02", Version: "4.2"},
+			},
+			excluded: []MappingKey{{Taxonomy: "cwe", Code: "CWE-79"}},
+			want: []domain.FindingMapping{
+				{Taxonomy: "owasp", Code: "WSTG-INPV-02", Label: "Testing for Stored Cross Site Scripting"},
+			},
+		},
+		{
+			name: "curated beats excluded: a code written by hand stays",
+			curated: []domain.FindingMapping{
+				{Taxonomy: "cwe", Code: "CWE-200", Label: "Exposição de dados do painel"},
+			},
+			inherited: []TechniqueMapping{{Framework: "CWE", Code: "CWE-200", Title: "Information Exposure"}},
+			excluded:  []MappingKey{{Taxonomy: "cwe", Code: "CWE-200"}},
+			want: []domain.FindingMapping{
+				{Taxonomy: "cwe", Code: "CWE-200", Label: "Exposição de dados do painel"},
+			},
+		},
+		{
+			name:      "excluding a code nobody inherits is inert, never an error",
+			inherited: []TechniqueMapping{{Framework: "CWE", Code: "CWE-79", Title: "Cross-site Scripting"}},
+			// The row outlives the link that made it relevant: a technique unlinked and linked again
+			// has to find its exclusion still standing, so nothing prunes these.
+			excluded: []MappingKey{{Taxonomy: "cwe", Code: "CWE-352"}, {Taxonomy: "owasp", Code: "ASVS V9.9.9"}},
+			want: []domain.FindingMapping{
+				{Taxonomy: "cwe", Code: "CWE-79", Label: "Cross-site Scripting"},
+			},
+		},
+		{
+			name: "one exclusion covers a code two techniques both map",
+			inherited: []TechniqueMapping{
+				{Framework: "CWE", Code: "CWE-79", Title: "Cross-site Scripting"},
+				{Framework: "ASVS", Code: "V1.2.1", Version: "5.0.0"},
+				{Framework: "CWE", Code: "CWE-79", Title: "Cross-site Scripting"},
+			},
+			excluded: []MappingKey{{Taxonomy: "cwe", Code: "CWE-79"}},
+			want: []domain.FindingMapping{
+				{Taxonomy: "owasp", Code: "ASVS V1.2.1", Label: "Verify that a unique application account is used"},
+			},
+		},
+		{
 			name: "nothing at all yields nothing",
 			want: nil,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := unionFindingMappings(tc.curated, tc.inherited, unionTestTitles)
+			got := unionFindingMappings(tc.curated, tc.inherited, tc.excluded, unionTestTitles)
 			if len(got) != len(tc.want) {
 				t.Fatalf("union = %+v (%d entries), want %+v (%d)", got, len(got), tc.want, len(tc.want))
 			}
@@ -189,10 +234,10 @@ func TestUnionDoesNotDependOnItsOwnOrderForTheHash(t *testing.T) {
 
 	forward := domain.FindingSnapshot{
 		DisplayID: "F-001", AssetID: "a", Title: "t", Class: "vulnerability", Severity: "high",
-		Mappings: unionFindingMappings(nil, inherited, unionTestTitles),
+		Mappings: unionFindingMappings(nil, inherited, nil, unionTestTitles),
 	}
 	backward := forward
-	backward.Mappings = unionFindingMappings(nil, reversed, unionTestTitles)
+	backward.Mappings = unionFindingMappings(nil, reversed, nil, unionTestTitles)
 
 	forwardHash, err := forward.Hash()
 	if err != nil {
@@ -221,7 +266,7 @@ func TestEmptyUnionHashesLikeNoMappingsAtAll(t *testing.T) {
 	}
 
 	withEmpty := base
-	withEmpty.Mappings = unionFindingMappings(nil, nil, unionTestTitles)
+	withEmpty.Mappings = unionFindingMappings(nil, nil, nil, unionTestTitles)
 	emptyHash, err := withEmpty.Hash()
 	if err != nil {
 		t.Fatalf("hash with the empty union: %v", err)
@@ -408,7 +453,7 @@ func TestPublishLetsCuratedMappingsWinOverInherited(t *testing.T) {
 func TestEmptyUnionRoundTripsAsNil(t *testing.T) {
 	snapshot := domain.FindingSnapshot{
 		DisplayID: "F-001", AssetID: "a", Title: "t", Class: "vulnerability", Severity: "high",
-		Mappings: unionFindingMappings(nil, nil, unionTestTitles),
+		Mappings: unionFindingMappings(nil, nil, nil, unionTestTitles),
 	}
 	canonical, err := snapshot.Canonical()
 	if err != nil {
@@ -546,13 +591,19 @@ func TestFindingMappingUnionAgreesWithPublication(t *testing.T) {
 	ctx := context.Background()
 	fx := newMappingUnionFixture(t)
 
-	// Both halves present, so the test covers the curated and the inherited paths at once: agreeing
-	// on a finding with only one of them would leave the other free to drift.
+	// All three halves present, so the test covers curated, inherited and excluded at once: agreeing
+	// on a finding missing one of them would leave that one free to drift. Exclusion is the case where
+	// the two are most able to disagree -- the subtraction is the newest thing either does.
 	if _, err := fx.s.SetFindingMappings(ctx, fx.engagementID, fx.findingID, []domain.FindingMapping{
 		{Taxonomy: "cwe", Code: "CWE-79", Label: "XSS refletido no campo de busca"},
 		{Taxonomy: "cwe", Code: "CWE-20", Label: "Improper Input Validation"},
 	}); err != nil {
 		t.Fatalf("SetFindingMappings: %v", err)
+	}
+	if _, err := fx.s.SetFindingMappingExclusions(ctx, fx.engagementID, fx.findingID, []MappingKey{
+		{Taxonomy: "owasp", Code: "WSTG-INPV-02"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappingExclusions: %v", err)
 	}
 
 	entries, err := fx.s.FindingMappingUnion(ctx, fx.engagementID, fx.findingID)
@@ -575,9 +626,167 @@ func TestFindingMappingUnionAgreesWithPublication(t *testing.T) {
 	if len(fromRoute) == 0 {
 		t.Fatal("the route returned nothing: this fixture cannot tell agreement from two empty answers")
 	}
+	// And the excluded code really is absent from both, rather than the two agreeing on a set that
+	// still carries it: agreement alone would be satisfied by neither side subtracting.
+	for _, side := range []struct {
+		name string
+		set  []string
+	}{{"the route", fromRoute}, {"publication", fromSnapshot}} {
+		for _, code := range side.set {
+			if code == "owasp WSTG-INPV-02" {
+				t.Errorf("%s still carries the excluded %q", side.name, code)
+			}
+		}
+	}
 	if !reflect.DeepEqual(codes(fromRoute), codes(fromSnapshot)) {
 		t.Errorf("the route answers %v and publication freezes %v -- one union, two answers: an "+
 			"exclusion recorded against one of these keys would stop matching the other",
 			codes(fromRoute), codes(fromSnapshot))
+	}
+}
+
+// TestFindingMappingUnionHidesExcludedInheritedCodes is the read side of the three rules, driven
+// through real rows rather than the table test's in-memory slices: the exclusion has to survive the
+// round trip through its own table and still reach the union.
+func TestFindingMappingUnionHidesExcludedInheritedCodes(t *testing.T) {
+	ctx := context.Background()
+	fx := newMappingUnionFixture(t)
+
+	if _, err := fx.s.SetFindingMappingExclusions(ctx, fx.engagementID, fx.findingID, []MappingKey{
+		{Taxonomy: "cwe", Code: "CWE-79"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappingExclusions: %v", err)
+	}
+
+	got, err := fx.s.FindingMappingUnion(ctx, fx.engagementID, fx.findingID)
+	if err != nil {
+		t.Fatalf("FindingMappingUnion: %v", err)
+	}
+	want := []string{"owasp ASVS V1.2.1 (technique)", "owasp WSTG-INPV-02 (technique)"}
+	if !reflect.DeepEqual(mappingEntryKeys(got), want) {
+		t.Errorf("union = %v, want %v -- the excluded code is gone and the technique's others stay",
+			mappingEntryKeys(got), want)
+	}
+
+	// Nothing was removed from the technique: the exclusion is a statement about this finding.
+	detail, err := fx.s.GetTechnique(ctx, fx.techniqueID, "en")
+	if err != nil {
+		t.Fatalf("GetTechnique: %v", err)
+	}
+	var stillThere bool
+	for _, m := range detail.Mappings {
+		if m.Code == "CWE-79" {
+			stillThere = true
+		}
+	}
+	if !stillThere {
+		t.Error("CWE-79 disappeared from the technique itself: an exclusion belongs to the finding, and " +
+			"the catalogue stays the source of truth")
+	}
+}
+
+// TestSetFindingMappingExclusionsReplacesWholesale pins the write contract, which mirrors
+// SetFindingMappings': the caller sends the whole set, so restoring one code is sending the set
+// without it.
+func TestSetFindingMappingExclusionsReplacesWholesale(t *testing.T) {
+	ctx := context.Background()
+	fx := newMappingUnionFixture(t)
+
+	if _, err := fx.s.SetFindingMappingExclusions(ctx, fx.engagementID, fx.findingID, []MappingKey{
+		{Taxonomy: "cwe", Code: "CWE-79"},
+		{Taxonomy: "owasp", Code: "WSTG-INPV-02"},
+		// The same pair twice in one request is a sloppy list, not a conflict: deduplicated, never a
+		// unique-index failure the caller has to understand.
+		{Taxonomy: "cwe", Code: "CWE-79"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappingExclusions: %v", err)
+	}
+
+	after, err := fx.s.SetFindingMappingExclusions(ctx, fx.engagementID, fx.findingID, []MappingKey{
+		{Taxonomy: "cwe", Code: "CWE-79"},
+	})
+	if err != nil {
+		t.Fatalf("SetFindingMappingExclusions (restore): %v", err)
+	}
+	if !reflect.DeepEqual(after, []MappingKey{{Taxonomy: "cwe", Code: "CWE-79"}}) {
+		t.Errorf("exclusions after the second write = %+v, want only CWE-79: the set replaces, so the "+
+			"code left out is restored", after)
+	}
+
+	union, err := fx.s.FindingMappingUnion(ctx, fx.engagementID, fx.findingID)
+	if err != nil {
+		t.Fatalf("FindingMappingUnion: %v", err)
+	}
+	var restored bool
+	for _, e := range union {
+		if e.Code == "WSTG-INPV-02" {
+			restored = true
+		}
+	}
+	if !restored {
+		t.Error("WSTG-INPV-02 did not come back after being dropped from the exclusion set")
+	}
+}
+
+// TestPublishFreezesWithoutExcludedMappings is the point of the whole feature: the subtraction
+// happens before the freeze, so the revision is born without the code the pentester excluded.
+func TestPublishFreezesWithoutExcludedMappings(t *testing.T) {
+	ctx := context.Background()
+	fx := newMappingUnionFixture(t)
+
+	first, err := fx.s.Publish(ctx, fx.engagementID, fx.findingID, "", &fx.userID)
+	if err != nil {
+		t.Fatalf("Publish (before excluding): %v", err)
+	}
+	beforeHash := first.Revision.ContentHash
+	var carriedBefore bool
+	for _, m := range first.Revision.Snapshot.Mappings {
+		if m.Taxonomy == "cwe" && m.Code == "CWE-79" {
+			carriedBefore = true
+		}
+	}
+	if !carriedBefore {
+		t.Fatal("the first revision does not carry CWE-79: there is nothing for the exclusion to remove")
+	}
+
+	if _, err := fx.s.SetFindingMappingExclusions(ctx, fx.engagementID, fx.findingID, []MappingKey{
+		{Taxonomy: "cwe", Code: "CWE-79"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappingExclusions: %v", err)
+	}
+
+	second, err := fx.s.Publish(ctx, fx.engagementID, fx.findingID, "", &fx.userID)
+	if err != nil {
+		t.Fatalf("Publish (after excluding): %v", err)
+	}
+	if !second.Created {
+		t.Fatal("excluding a mapping produced no new revision: the classification changed, so the " +
+			"content did")
+	}
+	for _, m := range second.Revision.Snapshot.Mappings {
+		if m.Taxonomy == "cwe" && m.Code == "CWE-79" {
+			t.Errorf("the new revision still carries the excluded cwe CWE-79: %+v",
+				second.Revision.Snapshot.Mappings)
+		}
+	}
+	if second.Revision.ContentHash == beforeHash {
+		t.Error("the content hash did not move although the frozen classification did")
+	}
+
+	// The revision published before the exclusion is untouched -- that is what revisions are for, and
+	// TestPublishNeverMutatesAnExistingRevision is the general guard; this checks it for this path.
+	reread, err := fx.s.GetFindingRevisionByID(ctx, first.Revision.ID)
+	if err != nil {
+		t.Fatalf("GetFindingRevisionByID: %v", err)
+	}
+	var stillInOld bool
+	for _, m := range reread.Snapshot.Mappings {
+		if m.Taxonomy == "cwe" && m.Code == "CWE-79" {
+			stillInOld = true
+		}
+	}
+	if !stillInOld {
+		t.Error("the already-published revision lost CWE-79: excluding a mapping must never rewrite a " +
+			"revision a client may already hold")
 	}
 }

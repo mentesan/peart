@@ -2,9 +2,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mentesan/peart/internal/domain"
 )
@@ -101,6 +103,22 @@ func mappingLabel(m TechniqueMapping, titles mappingTitleIndex, normalizedCode s
 // same code should not overwrite their wording. Inherited entries are also deduplicated against each
 // other, since two techniques on one finding commonly map to the same CWE.
 //
+// excluded is the finding's own list of inherited codes that do not apply to it (task
+// MAPPING-EXCLUSION). Three rules, and they are the whole of it:
+//
+//   - It filters the inherited set only. A curated mapping is removed by removing it, which
+//     PUT /findings/{id}/mappings already does.
+//   - Curated beats excluded. A code the pentester wrote by hand stays even with an exclusion
+//     recorded for it: curation is an explicit assertion and, in intent, the later one. This falls
+//     out of the loop order below rather than being decided again -- curated entries are seen first
+//     and mark the key, and the exclusion is only consulted on the inherited pass.
+//   - Excluding a code nobody inherits is a no-op, never an error. The row outlives the link that
+//     made it relevant, so a technique unlinked and linked again finds its exclusion still standing.
+//
+// The subtraction lives here, in the one function the read route and publication share, and not in
+// the route or the renderer. Anywhere else and the screen and the report could disagree about what
+// the finding is classified as, which is the duplication the union route was built to end.
+//
 // Nothing here sorts. domain.FindingSnapshot.Canonical already sorts by (Taxonomy, Code) before
 // encoding, which is what keeps the content hash stable; sorting here as well would create a second
 // place for that order to be decided, and therefore a second place for it to drift.
@@ -111,15 +129,18 @@ func mappingLabel(m TechniqueMapping, titles mappingTitleIndex, normalizedCode s
 // then not compare equal to the same revision re-read, which is what
 // TestPublishNeverMutatesAnExistingRevision checks byte for byte.
 func unionFindingMappings(
-	curated []domain.FindingMapping, inherited []TechniqueMapping, titles mappingTitleIndex,
+	curated []domain.FindingMapping, inherited []TechniqueMapping, excluded []MappingKey,
+	titles mappingTitleIndex,
 ) []domain.FindingMapping {
-	type key struct{ taxonomy, code string }
-
 	var union []domain.FindingMapping
-	seen := make(map[key]bool, len(curated)+len(inherited))
+	seen := make(map[MappingKey]bool, len(curated)+len(inherited))
+	drop := make(map[MappingKey]bool, len(excluded))
+	for _, k := range excluded {
+		drop[k] = true
+	}
 
 	for _, m := range curated {
-		k := key{m.Taxonomy, m.Code}
+		k := MappingKey{m.Taxonomy, m.Code}
 		if seen[k] {
 			continue
 		}
@@ -128,14 +149,54 @@ func unionFindingMappings(
 	}
 	for _, m := range inherited {
 		normalized := normalizeTechniqueMapping(m, titles)
-		k := key{normalized.Taxonomy, normalized.Code}
-		if seen[k] {
+		k := MappingKey{normalized.Taxonomy, normalized.Code}
+		// seen first, so a curated entry has already claimed the key and the exclusion never reaches
+		// it: curated beats excluded without that precedence being written down twice.
+		if seen[k] || drop[k] {
 			continue
 		}
 		seen[k] = true
 		union = append(union, normalized)
 	}
 	return union
+}
+
+// MappingKey is the identity of a mapping wherever one has to be matched against another: the
+// normalized (taxonomy, code) pair the union speaks in. An exclusion is recorded against this pair
+// rather than against a technique's own row, because the same code can arrive from more than one
+// linked technique and the pentester's decision is about the code.
+type MappingKey struct {
+	Taxonomy string
+	Code     string
+}
+
+// findingMappingExclusions returns the (taxonomy, code) pairs findingID has recorded as not
+// applying to it, in a stable order so a caller reading the slice directly sees the same list run
+// to run.
+func findingMappingExclusions(ctx context.Context, q querier, findingID string) (
+	keys []MappingKey, err error,
+) {
+	rows, err := q.QueryContext(ctx, `
+		SELECT taxonomy, code FROM finding_mapping_exclusion
+		WHERE finding_id = ? ORDER BY taxonomy, code`, findingID)
+	if err != nil {
+		return nil, fmt.Errorf("list mapping exclusions of finding %s: %w", findingID, err)
+	}
+	defer func() {
+		err = errors.Join(err, rows.Close())
+	}()
+
+	for rows.Next() {
+		var k MappingKey
+		if err := rows.Scan(&k.Taxonomy, &k.Code); err != nil {
+			return nil, fmt.Errorf("scan mapping exclusion of finding %s: %w", findingID, err)
+		}
+		keys = append(keys, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list mapping exclusions of finding %s: %w", findingID, err)
+	}
+	return keys, nil
 }
 
 // MappingOrigin says where one entry of a finding's classification came from, which is what the
@@ -185,6 +246,10 @@ func (s *Store) FindingMappingUnion(ctx context.Context, engagementID, findingID
 	if err != nil {
 		return nil, err
 	}
+	excluded, err := findingMappingExclusions(ctx, s.db, findingID)
+	if err != nil {
+		return nil, err
+	}
 	titles, err := s.mappingTitleIndex()
 	if err != nil {
 		return nil, fmt.Errorf("resolve mapping titles: %w", err)
@@ -196,7 +261,7 @@ func (s *Store) FindingMappingUnion(ctx context.Context, engagementID, findingID
 		curated[key{m.Taxonomy, m.Code}] = true
 	}
 
-	union := unionFindingMappings(finding.Mappings, inherited, titles)
+	union := unionFindingMappings(finding.Mappings, inherited, excluded, titles)
 	entries := make([]FindingMappingEntry, 0, len(union))
 	for _, m := range union {
 		origin := MappingOriginTechnique
@@ -206,4 +271,65 @@ func (s *Store) FindingMappingUnion(ctx context.Context, engagementID, findingID
 		entries = append(entries, FindingMappingEntry{FindingMapping: m, Origin: origin})
 	}
 	return entries, nil
+}
+
+// SetFindingMappingExclusions replaces findingID's whole set of excluded codes, scoped to
+// engagementID -- the same wholesale shape SetFindingMappings has, so the two halves of curation
+// behave alike and the editor's own lock is what keeps two writers from clobbering each other.
+//
+// Nothing is validated against what the finding currently inherits. Excluding a code no linked
+// technique carries is inert rather than wrong, and has to stay recordable: a technique unlinked and
+// linked again must find its exclusion still standing.
+func (s *Store) SetFindingMappingExclusions(
+	ctx context.Context, engagementID, findingID string, keys []MappingKey,
+) ([]MappingKey, error) {
+	var result []MappingKey
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := requireFindingInEngagement(ctx, tx, engagementID, findingID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM finding_mapping_exclusion WHERE finding_id = ?`, findingID,
+		); err != nil {
+			return fmt.Errorf("clear mapping exclusions of finding %s: %w", findingID, err)
+		}
+		seen := make(map[MappingKey]bool, len(keys))
+		for _, k := range keys {
+			// Deduplicated here rather than left to the unique index: the caller sends a whole set, and
+			// the same pair arriving twice in one request is its own list being sloppy, not a conflict
+			// worth a 409.
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO finding_mapping_exclusion (id, finding_id, taxonomy, code) VALUES (?, ?, ?, ?)`,
+				s.ids.NewULID(time.Now().UTC()), findingID, k.Taxonomy, k.Code,
+			); err != nil {
+				return fmt.Errorf("insert mapping exclusion of finding %s: %w", findingID, err)
+			}
+		}
+
+		var err error
+		result, err = findingMappingExclusions(ctx, tx, findingID)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: set mapping exclusions of finding %s in engagement %s: %w",
+			findingID, engagementID, err)
+	}
+	return result, nil
+}
+
+// ListFindingMappingExclusions is what the editor reads to show the excluded codes it lets the
+// pentester restore. Separate from FindingMappingUnion because the union is what the finding IS
+// classified as, and an exclusion is deliberately not part of that.
+func (s *Store) ListFindingMappingExclusions(ctx context.Context, engagementID, findingID string) (
+	[]MappingKey, error,
+) {
+	if err := requireFindingInEngagement(ctx, s.db, engagementID, findingID); err != nil {
+		return nil, fmt.Errorf("store: list mapping exclusions of finding %s in engagement %s: %w",
+			findingID, engagementID, err)
+	}
+	return findingMappingExclusions(ctx, s.db, findingID)
 }
