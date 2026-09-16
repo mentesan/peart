@@ -79,6 +79,7 @@ type Labels struct {
 	HeadingChainNote, HeadingReferencesNote, HeadingEvidence                    string
 
 	RemediationDuePrefix, DispositionPrefix string
+	ClassificationPrefix                    string
 	NoFindings                              string
 
 	// NISTControlsAffirmed, NISTControlsConditional and NISTProvenanceFormat are
@@ -214,7 +215,8 @@ var enLabels = Labels{
 	HeadingDefenseNote: "Defense note", HeadingImpactDeepening: "Impact deepening", HeadingChainNote: "Chain note",
 
 	RemediationDuePrefix: "Remediation due", DispositionPrefix: "Disposition",
-	NoFindings: "No relevant findings.",
+	ClassificationPrefix: "Classification",
+	NoFindings:           "No relevant findings.",
 
 	NISTControlsAffirmed:    "Related NIST 800-53 controls: %s.",
 	NISTControlsConditional: "Conditionally related to %[1]s (%[2]s).",
@@ -301,7 +303,8 @@ var ptBRLabels = Labels{
 	HeadingChainNote: "Nota de encadeamento",
 
 	RemediationDuePrefix: "Prazo de remediação", DispositionPrefix: "Disposição",
-	NoFindings: "Nenhum achado relevante.",
+	ClassificationPrefix: "Classificação",
+	NoFindings:           "Nenhum achado relevante.",
 
 	NISTControlsAffirmed:    "Controles NIST 800-53 relacionados: %s.",
 	NISTControlsConditional: "Relacionado condicionalmente a %[1]s (%[2]s).",

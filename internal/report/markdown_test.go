@@ -400,30 +400,56 @@ func TestGenerateKitFenceSizedToContent(t *testing.T) {
 	}
 }
 
+// classificationTestMappings is the spread both renderer tests classify against: a CWE, whose label a
+// business reader cannot decode and which therefore keeps it, and two OWASP checklists whose codes
+// speak for themselves. Both taxonomies are present because the normalization produces both -- cwe
+// for CWE, owasp for every OWASP checklist, with the framework name carried inside the code.
+var classificationTestMappings = []domain.FindingMapping{
+	{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"},
+	{Taxonomy: "owasp", Code: "ASVS V5.3.4", Label: "Verify that data selection uses parameterized queries"},
+	{Taxonomy: "owasp", Code: "WSTG-INPV-05", Label: "Testing for SQL Injection"},
+}
+
 // TestMarkdownPrintsTheSnapshotsMappings is the report half of the union task: the classification a
 // client reads comes from the published snapshot and nowhere else, so whatever the union froze there
 // -- inherited from the finding's techniques as much as curated on the finding -- has to reach the
-// page. Both taxonomies are present because the normalization produces both: cwe for CWE, owasp for
-// every OWASP checklist, with the framework name carried inside the code.
+// page.
+//
+// One line now, and without the storage enum. "cwe CWE-89 — SQL Injection" put a lowercase enum in
+// front of a client and called ASVS "owasp"; the code already names its own family, because
+// normalizeTechniqueMapping prefixes it when it does not.
 func TestMarkdownPrintsTheSnapshotsMappings(t *testing.T) {
 	doc := markdownTestDocument()
-	doc.AssetGroups[0].Details[0].Mappings = []domain.FindingMapping{
-		{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"},
-		{Taxonomy: "owasp", Code: "ASVS V5.3.4", Label: "Verify that data selection uses parameterized queries"},
-		{Taxonomy: "owasp", Code: "WSTG-INPV-05", Label: "Testing for SQL Injection"},
-	}
+	doc.AssetGroups[0].Details[0].Mappings = classificationTestMappings
 
 	out, err := GenerateMarkdown(doc)
 	if err != nil {
 		t.Fatalf("GenerateMarkdown: %v", err)
 	}
-	for _, want := range []string{
-		"- cwe CWE-89 — SQL Injection",
-		"- owasp ASVS V5.3.4 — Verify that data selection uses parameterized queries",
-		"- owasp WSTG-INPV-05 — Testing for SQL Injection",
+	want := "Classification: CWE-89 (SQL Injection) · ASVS V5.3.4 · WSTG-INPV-05"
+	if !strings.Contains(out, want) {
+		t.Errorf("markdown does not carry %q; it says:\n%s", want, out)
+	}
+	// The label is spelled out for the CWE alone: the OWASP titles are long enough to dominate the
+	// line without adding anything a reader of those guides needs.
+	for _, unwanted := range []string{
+		"Verify that data selection uses parameterized queries", "Testing for SQL Injection",
 	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("markdown is missing the mapping line %q", want)
+		if strings.Contains(out, unwanted) {
+			t.Errorf("markdown spells out %q; only the CWE label is worth the width", unwanted)
+		}
+	}
+	assertNoTaxonomyEnum(t, "markdown", out)
+}
+
+// assertNoTaxonomyEnum is the rule this task exists for, asked of both renderers: cwe, owasp, capec
+// and other are storage values, and none of them belongs in a document a client reads.
+func assertNoTaxonomyEnum(t *testing.T, format, out string) {
+	t.Helper()
+	for _, enum := range []string{"cwe", "owasp", "capec", "other"} {
+		if strings.Contains(out, enum) {
+			t.Errorf("%s output contains the storage enum %q: taxonomy is how a mapping is stored, never "+
+				"how it is read", format, enum)
 		}
 	}
 }
@@ -436,9 +462,9 @@ func TestMarkdownOmitsMappingsWhenTheSnapshotHasNone(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateMarkdown: %v", err)
 	}
-	for _, unwanted := range []string{"- cwe ", "- owasp ", "- capec ", "- other "} {
-		if strings.Contains(out, unwanted) {
-			t.Errorf("markdown printed a mapping line starting %q for a finding whose snapshot has none", unwanted)
-		}
+	if strings.Contains(out, "Classification") {
+		t.Error("markdown printed a classification line for a finding whose snapshot froze none: an " +
+			"absent classification says nothing, never \"Classification: —\"")
 	}
+	assertNoTaxonomyEnum(t, "markdown", out)
 }

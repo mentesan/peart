@@ -804,3 +804,120 @@ func documentWithFinding(d FindingDetail) Document {
 		}},
 	}
 }
+
+// TestHTMLPrintsTheClassificationOnOneLine is the HTML half of the same rule the markdown side
+// carries: one line, and no storage enum in a document a client reads.
+func TestHTMLPrintsTheClassificationOnOneLine(t *testing.T) {
+	doc := documentWithFinding(FindingDetail{
+		MatrixRow: MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+		Mappings:  classificationTestMappings,
+	})
+
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	want := "Classification: CWE-89 (SQL Injection) · ASVS V5.3.4 · WSTG-INPV-05"
+	if !strings.Contains(out, want) {
+		t.Errorf("HTML does not carry %q", want)
+	}
+	if strings.Count(out, "<li>") != 0 && strings.Contains(out, "CWE-89</li>") {
+		t.Error("HTML still prints the mappings as a list; the two formats have to say the same thing")
+	}
+	for _, unwanted := range []string{
+		"Verify that data selection uses parameterized queries", "Testing for SQL Injection",
+	} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("HTML spells out %q; only the CWE label is worth the width", unwanted)
+		}
+	}
+	assertNoTaxonomyEnum(t, "HTML", out)
+}
+
+// TestHTMLOmitsTheClassificationWhenThereIsNone keeps the test above honest, exactly as its markdown
+// counterpart does: a finding whose snapshot froze nothing prints no line, not an empty one.
+func TestHTMLOmitsTheClassificationWhenThereIsNone(t *testing.T) {
+	doc := documentWithFinding(FindingDetail{
+		MatrixRow: MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+	})
+
+	out, err := GenerateHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+	if strings.Contains(out, "Classification") {
+		t.Error("HTML printed a classification line for a finding whose snapshot froze none")
+	}
+	assertNoTaxonomyEnum(t, "HTML", out)
+}
+
+// TestMarkdownAndHTMLAgreeOnTheClassification is the assertion that keeps this task from decaying.
+// The two formats are two renderers of one model; if one compacts and the other does not, or one
+// spells out a label the other drops, the client receives two documents that disagree about the same
+// finding. They share classificationLine precisely so they cannot, and this is what says so -- the
+// same shape of agreement test that already holds the mappings route to what publication freezes.
+//
+// Compared on the composed line rather than on a set of codes: the wording is the thing that could
+// drift, and a set would be satisfied by two documents printing the same codes in different forms.
+func TestMarkdownAndHTMLAgreeOnTheClassification(t *testing.T) {
+	detail := FindingDetail{
+		MatrixRow: MatrixRow{DisplayID: "2026-001-01", Title: "x", Class: "vulnerability", Severity: "high"},
+		Mappings:  classificationTestMappings,
+	}
+
+	markdown, err := GenerateMarkdown(documentWithFinding(detail))
+	if err != nil {
+		t.Fatalf("GenerateMarkdown: %v", err)
+	}
+	html, err := GenerateHTML(documentWithFinding(detail), nil)
+	if err != nil {
+		t.Fatalf("GenerateHTML: %v", err)
+	}
+
+	// Each document's own line is extracted and the two compared, rather than each being checked to
+	// contain the composed string. Containment is satisfied by two documents that print the same codes
+	// in different shapes -- one as a paragraph, the other wrapped in a list, one with the prefix and
+	// one without -- which is exactly the divergence this is here to catch.
+	fromMarkdown := markdownClassificationLine(t, markdown)
+	fromHTML := htmlClassificationLine(t, html)
+	if fromMarkdown != fromHTML {
+		t.Errorf("markdown prints %q and HTML prints %q: two renderers of one model, two documents that "+
+			"disagree about the same finding", fromMarkdown, fromHTML)
+	}
+	// Prefix included on both sides, so a format that drops "Classification:" is a difference too --
+	// with it trimmed away, two documents disagreeing about the prefix would compare equal.
+	if want := "Classification: " + classificationLine(classificationTestMappings); fromMarkdown != want {
+		t.Errorf("both formats print %q, want %q -- they agree with each other but not with the one "+
+			"function that composes the line", fromMarkdown, want)
+	}
+}
+
+// markdownClassificationLine is the whole classification line as the markdown document carries it,
+// prefix included, failing rather than returning "" when there is none: an agreement test that
+// compared two absences would pass on two empty documents.
+func markdownClassificationLine(t *testing.T, out string) string {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "Classification: ") {
+			return strings.TrimSpace(line)
+		}
+	}
+	t.Fatalf("no classification line in the markdown:\n%s", out)
+	return ""
+}
+
+// htmlClassificationLine is the same line out of the HTML, read from the element the template is
+// required to use, so wrapping it in anything else is a difference this notices.
+func htmlClassificationLine(t *testing.T, out string) string {
+	t.Helper()
+	match := classificationParagraph.FindStringSubmatch(out)
+	if match == nil {
+		t.Fatalf("no <p class=\"mappings\"> in the HTML:\n%s", out)
+	}
+	return strings.TrimSpace(match[1])
+}
+
+// classificationParagraph matches the one element the classification is allowed to be: a paragraph
+// of its own, which is what makes "the HTML went back to a list" a failure here and not a detail
+// nobody checks.
+var classificationParagraph = regexp.MustCompile(`(?s)<p class="mappings">(.*?)</p>`)

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/mentesan/peart/internal/content"
-	"github.com/mentesan/peart/internal/domain"
 	gohtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 )
@@ -181,9 +180,12 @@ type findingDetailView struct {
 	ReferencesNote                                         template.HTML
 	DefenseNote, DeepeningImpact, ChainNote                template.HTML
 	RemediationDueOn                                       string
-	Mappings                                               []domain.FindingMapping
-	Disposition                                            string
-	DispositionReason                                      template.HTML
+	// Classification is the finding's mappings already composed into the one line both formats
+	// print, by classificationLine -- not the raw slice, so this template cannot compose a second,
+	// differently-worded version of it.
+	Classification    string
+	Disposition       string
+	DispositionReason template.HTML
 
 	// ComplianceBlocks mirrors FindingDetail.ComplianceBlocks verbatim (model.go's own
 	// buildComplianceText/buildComplianceProvenance already produce already-composed,
@@ -437,7 +439,7 @@ func buildFindingDetailView(
 		CVSSScore:            formatScore(d.CVSSScore),
 		ReferencesNote:       referencesNote,
 		DefenseNote:          defenseNote, DeepeningImpact: deepeningImpact, ChainNote: chainNote,
-		RemediationDueOn: derefString(d.RemediationDueOn), Mappings: d.Mappings,
+		RemediationDueOn: derefString(d.RemediationDueOn), Classification: classificationLine(d.Mappings),
 		Disposition: d.Disposition, DispositionReason: dispositionReason,
 		ComplianceBlocks: d.ComplianceBlocks,
 	}, nil
@@ -787,9 +789,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 {{if .DeepeningImpact}}<h5>{{$.Labels.HeadingImpactDeepening}}</h5>{{.DeepeningImpact}}{{end}}
 {{if .ChainNote}}<h5>{{$.Labels.HeadingChainNote}}</h5>{{.ChainNote}}{{end}}
 {{if .RemediationDueOn}}<p>{{$.Labels.RemediationDuePrefix}} {{.RemediationDueOn}}</p>{{end}}
-{{if .Mappings}}<ul class="mappings">
-{{range .Mappings}}<li>{{.Taxonomy}} {{.Code}} — {{.Label}}</li>
-{{end}}</ul>{{end}}
+{{with .Classification}}<p class="mappings">{{$.Labels.ClassificationPrefix}}: {{.}}</p>{{end}}
 {{if .Disposition}}<p>{{$.Labels.DispositionPrefix}}: {{$.Labels.DispositionLabel .Disposition}}
 {{if .DispositionReason}} — {{.DispositionReason}}{{end}}</p>{{end}}
 {{if .Images}}<h5>{{$.Labels.HeadingEvidence}}</h5>

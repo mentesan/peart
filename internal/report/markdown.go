@@ -241,11 +241,11 @@ func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail, labels Labe
 	if d.RemediationDueOn != nil {
 		fmt.Fprintf(b, "%s %s\n\n", labels.RemediationDuePrefix, *d.RemediationDueOn)
 	}
-	for _, m := range d.Mappings {
-		fmt.Fprintf(b, "- %s %s — %s\n", m.Taxonomy, m.Code, m.Label)
-	}
-	if len(d.Mappings) > 0 {
-		b.WriteString("\n")
+	// One line, not one bullet per mapping: a list of five under a five-line description unbalances
+	// the page, and a classification with more text than content costs the document credibility.
+	// classificationLine decides the wording for both formats -- see its own comment.
+	if line := classificationLine(d.Mappings); line != "" {
+		fmt.Fprintf(b, "%s: %s\n\n", labels.ClassificationPrefix, line)
 	}
 	if d.Disposition != "" {
 		b.WriteString(labels.DispositionPrefix + ": " + labels.DispositionLabel(d.Disposition))
