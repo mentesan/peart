@@ -281,9 +281,10 @@ func TestMappingCardRefusesAnEmptyCodeBeforeCalling(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	// Counted through CDP rather than by wrapping window.fetch: chromedp evaluates in an isolated
-	// world that shares the DOM but not the page's own globals, so a patched fetch there observes
-	// nothing the application does. The count is the assertion this test exists for -- the server
+	// Counted through CDP network events rather than by wrapping window.fetch: that was tried on this
+	// codebase and intercepted none of the application's own requests, for a reason never pinned down
+	// -- the wrapper installs, and counts zero. Network events observe what the browser actually sent,
+	// which is the question anyway. And the count is the assertion this test exists for -- the server
 	// refuses an empty code as well, so "an error appeared" and "nothing was written" are both
 	// satisfied whether the form checked for itself or learned it from a 422, and only the absence of
 	// the request tells those apart.

@@ -17,8 +17,9 @@ import (
 
 // createRequestCounter watches this browser context for the requests a creation makes, split by the
 // two routes that create a finding. Counted through CDP network events rather than by wrapping
-// window.fetch from a test: chromedp evaluates in an isolated world that shares the DOM but not the
-// page's own globals, so a patched fetch there observes nothing the application does.
+// window.fetch from a test: that was tried on this codebase and intercepted none of the
+// application's own requests, for a reason never pinned down -- the wrapper installs, and counts
+// zero. Network events observe what the browser actually sent, which is the question anyway.
 type createRequestCounter struct {
 	mu            sync.Mutex
 	plainCreates  int
