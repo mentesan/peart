@@ -3878,34 +3878,50 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   outline-offset: var(--focus-ring-offset);
 }
 
-/* Contained to the card, task EDITOR-ADJUST-4: the picker used to grow to fill whatever flex row
-   held the whole techniques section, which before this task had no card of its own to be contained
-   by, and the select's own intrinsic width -- "technique title — step title", not short -- pushed
-   the row past the card and into the rail beside it. flex: 0 1 auto plus max-width: 100% is what
-   makes it size to its own content, capped by the card, rather than stretch to fill it. */
+/* The picker's row, task EDITOR-ADJUST-4. The defect that task fixed was real: the techniques
+   section had no card of its own, the picker sat in a flex row free to grow, and the select's own
+   intrinsic width -- "technique title — step title", not short -- pushed the row past everything
+   and into the severity rail beside it. Giving the section a card is what fixed it.
+
+   What keeps the select inside the card is that card, not a cap declared here, and this comment used
+   to say otherwise. Measured one declaration at a time against
+   TestFindingTechniqueAddPickerContainedInCard: every sizing declaration this block used to carry
+   (min-width: 0 and max-width: 100% here, flex: 0 1 auto plus the same pair on the field, and
+   min-width/max-width/box-sizing on the select) could be removed -- each alone, and all of them
+   together -- without moving one pixel. They are gone. The select is a normal-flow box inside the
+   card's body, so its used width resolves against the card, and nothing sizes it from its own
+   content any more, which was the condition that produced the spill.
+
+   The rules that do size it are .peart-drawer .peart-field's own: display: block on the field and
+   box-sizing/width/max-width on the control, at a specificity (0,2,1) nothing scoped here could
+   outrank. Both entrances mount this card inside a drawer -- findings-list.js's own, and
+   finding.html through peart-finding-deep-link into peart-finding-drawer -- so no path today misses
+   them. A mount outside .peart-drawer, if one is ever added, inherits none of it and has to be
+   looked at then.
+
+   Deleted rather than kept as a defence for that hypothetical mount, deliberately: the suite only
+   drives the drawer path, so a defensive declaration would have no test holding it up, and an
+   unexercised rule is precisely the kind that rots -- which is how this comment came to credit a
+   containment its own declarations were not performing. A cap would not be the defence in any case:
+   with max-width: 100% still declared on the select, giving it min-width: 900px overflows the card
+   by 157px and fails that test, because min-width beats max-width by spec. What the test guards is
+   the rendered result, which is the right thing to guard. */
 .peart-finding-technique-add {
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-2);
   flex-wrap: wrap;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.peart-finding-technique-add .peart-field {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
 }
 
 /* The teal wash the primary technique chip already wears (.peart-finding-tchip--primary), so the
-   control that adds one reads as the same gesture rather than an unrelated form control -- sized to
-   its own content (the mockup's own "chip-sized" picker), never the full width of the card. */
+   control that adds one reads as the same gesture rather than an unrelated form control.
+   Appearance only. This rule used to also claim the picker was "sized to its own content, never the
+   full width of the card"; measured, it is not -- the field fills the row (710px of 726px at a
+   1400px viewport, against the select's own 573px of content) and the link button wraps onto a line
+   of its own underneath. Whether that is the width it should be is a design question this comment
+   is not the place to answer, and not one the containment test asks. */
 .peart-finding-technique-add select {
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
   border-color: var(--color-brand);
   background: var(--color-selected);
   color: var(--color-brand-text);
