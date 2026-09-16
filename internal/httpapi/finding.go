@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -43,6 +44,8 @@ func RegisterFindingRoutes(r *Router, st *store.Store, evidenceRoot string) {
 	r.HandleFunc("DELETE /findings/{findingId}/severity-adjustment", Authenticated(), clearSeverityAdjustmentHandler(st))
 	r.HandleFunc("PUT /findings/{findingId}/mappings", Authenticated(), setFindingMappingsHandler(st))
 	r.HandleFunc("GET /findings/{findingId}/mappings", Authenticated(), getFindingMappingsHandler(st))
+	r.HandleFunc("PUT /findings/{findingId}/mappings/exclusions", Authenticated(),
+		setFindingMappingExclusionsHandler(st))
 }
 
 // requireFinding resolves findingID to its owning engagement and confirms actor may see that
@@ -1044,9 +1047,114 @@ func getFindingMappingsHandler(st *store.Store) http.HandlerFunc {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}
-		if entries == nil {
-			entries = []store.FindingMappingEntry{}
+		excluded, err := st.ListFindingMappingExclusions(r.Context(), f.EngagementID, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
 		}
-		writeJSON(w, http.StatusOK, entries)
+		writeJSON(w, http.StatusOK, newFindingMappingsResponse(entries, excluded))
+	}
+}
+
+// findingMappingsResponse carries the two lists apart on purpose. entries is what the finding IS
+// classified as -- the union, which an exclusion is by definition not part of. excluded is the
+// pentester's own record of codes that do not apply, returned so the editor can show them and offer
+// to restore them: a state that changes the deliverable and appears nowhere is the defect this
+// product has already paid for more than once.
+//
+// Mixing them into one list with a flag was the other option and is the one this avoids: every
+// consumer of entries would then have to filter, which is the same argument that kept the exclusion
+// out of finding_mapping's own table.
+type findingMappingsResponse struct {
+	Entries  []store.FindingMappingEntry `json:"entries"`
+	Excluded []mappingKeyResponse        `json:"excluded"`
+}
+
+// mappingKeyResponse is one excluded (taxonomy, code) pair. No label: an exclusion names a code, and
+// whatever label the technique gave it is the catalogue's business, not the exclusion's.
+type mappingKeyResponse struct {
+	Taxonomy string `json:"taxonomy"`
+	Code     string `json:"code"`
+}
+
+func newFindingMappingsResponse(
+	entries []store.FindingMappingEntry, excluded []store.MappingKey,
+) findingMappingsResponse {
+	out := findingMappingsResponse{
+		Entries:  make([]store.FindingMappingEntry, 0, len(entries)),
+		Excluded: make([]mappingKeyResponse, 0, len(excluded)),
+	}
+	out.Entries = append(out.Entries, entries...)
+	for _, k := range excluded {
+		out.Excluded = append(out.Excluded, mappingKeyResponse{Taxonomy: k.Taxonomy, Code: k.Code})
+	}
+	return out
+}
+
+// ---------------------------------------------------------------------------------------------
+// PUT /findings/{findingId}/mappings/exclusions
+// ---------------------------------------------------------------------------------------------
+
+// setFindingMappingExclusionsHandler replaces the whole set, the same wholesale shape
+// PUT /findings/{findingId}/mappings has, so both halves of curation behave alike: restoring one
+// excluded code is sending the set without it.
+//
+// A whole-set PUT sent from a stale list can undo someone else's concurrent change. That risk is
+// exactly the one curation already runs, and the finding's own edit lock is what contains it --
+// accepted knowingly here, not overlooked.
+//
+// Nothing is validated against what the finding currently inherits: excluding a code no linked
+// technique carries is inert rather than wrong, and has to stay recordable so a technique unlinked
+// and linked again finds its exclusion still standing.
+func setFindingMappingExclusionsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		findingID := r.PathValue("findingId")
+		f, err := requireFinding(r.Context(), st, actor, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		var body []mappingKeyResponse
+		if err := decodeJSON(r, &body); err != nil {
+			WriteProblem(w, ValidationFailed("invalid request body", nil))
+			return
+		}
+		keys := make([]store.MappingKey, 0, len(body))
+		var errs []FieldError
+		for i, k := range body {
+			if !validMappingTaxonomies[k.Taxonomy] {
+				errs = append(errs, FieldError{
+					Field: fmt.Sprintf("[%d].taxonomy", i), Code: "invalid",
+					Message: "taxonomy must be one of cwe, owasp, capec, other",
+				})
+			}
+			if strings.TrimSpace(k.Code) == "" {
+				errs = append(errs, FieldError{
+					Field: fmt.Sprintf("[%d].code", i), Code: "required", Message: "code is required",
+				})
+			}
+			keys = append(keys, store.MappingKey{Taxonomy: k.Taxonomy, Code: k.Code})
+		}
+		if len(errs) > 0 {
+			WriteProblem(w, ValidationFailed("validation failed", errs))
+			return
+		}
+
+		updated, err := st.SetFindingMappingExclusions(r.Context(), f.EngagementID, findingID, keys)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		out := make([]mappingKeyResponse, 0, len(updated))
+		for _, k := range updated {
+			out = append(out, mappingKeyResponse{Taxonomy: k.Taxonomy, Code: k.Code})
+		}
+		writeJSON(w, http.StatusOK, out)
 	}
 }

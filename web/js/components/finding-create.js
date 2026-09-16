@@ -342,7 +342,7 @@ export class PeartFindingCreate extends BaseElement {
   async _loadMappingEntries() {
     if (this._draftFindingId) {
       try {
-        this._mappingEntries = await api.listFindingMappings(this._draftFindingId);
+        this._mappingEntries = (await api.listFindingMappings(this._draftFindingId)).entries ?? [];
       } catch {
         this._mappingEntries = [];
       }

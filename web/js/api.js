@@ -804,6 +804,18 @@ export async function collectAllPages(pager) {
  */
 
 /**
+ * @typedef {Object} MappingKey
+ * @property {string} taxonomy
+ * @property {string} code Normalized, the same spelling the union speaks in.
+ */
+
+/**
+ * @typedef {Object} FindingMappings
+ * @property {FindingMappingEntry[]} entries What the finding is classified as.
+ * @property {MappingKey[]} excluded Inherited codes the pentester recorded as not applying here.
+ */
+
+/**
  * @typedef {Object} ComposedControl One compliance control in a finding's own final, curation-aware
  *   view for one framework: derived plus whatever a specialist has curated on top (task
  *   COMPLIANCE-OVERRIDE-CHECKPOINT). `curated` distinguishes a control the crosswalk derived on its
@@ -2249,7 +2261,11 @@ export function removeSeverityAdjustment(findingId) {
  * once in Go for what publication freezes and once in JavaScript for this card -- agreeing only
  * because the same rule had been written twice, and already disagreeing on labels. See
  * internal/httpapi's own getFindingMappingsHandler.
- * @param {string} findingId @returns {Promise<FindingMappingEntry[]>}
+ * `excluded` comes back on its own list rather than mixed in: an excluded code is by definition not
+ * part of what the finding is classified as, and every consumer of `entries` would otherwise have to
+ * filter. It is returned at all so the editor can show what was excluded and offer to restore it --
+ * a state that changes the deliverable and appears nowhere is the defect to avoid.
+ * @param {string} findingId @returns {Promise<FindingMappings>}
  */
 export function listFindingMappings(findingId) {
   return request("GET", `/findings/${seg(findingId)}/mappings`);
@@ -2258,6 +2274,15 @@ export function listFindingMappings(findingId) {
 /** @param {string} findingId @param {Mapping[]} mappings @returns {Promise<Mapping[]>} */
 export function replaceFindingMappings(findingId, mappings) {
   return request("PUT", `/findings/${seg(findingId)}/mappings`, { body: mappings });
+}
+
+/**
+ * Replaces the whole set of inherited codes this finding excludes -- the same wholesale shape
+ * replaceFindingMappings has, so restoring one code is sending the set without it.
+ * @param {string} findingId @param {MappingKey[]} keys @returns {Promise<MappingKey[]>}
+ */
+export function replaceFindingMappingExclusions(findingId, keys) {
+  return request("PUT", `/findings/${seg(findingId)}/mappings/exclusions`, { body: keys });
 }
 
 /** @param {string} findingId @returns {Promise<FindingComplianceControls>} */

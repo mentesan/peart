@@ -124,6 +124,7 @@ export class PeartFindingEditor extends BaseElement {
     _highlightFields: { state: true },
     _links: { state: true },
     _mappingEntries: { state: true },
+    _mappingExclusions: { state: true },
     _evidenceItems: { state: true },
     _references: { state: true },
     _activeTabs: { state: true },
@@ -165,6 +166,8 @@ export class PeartFindingEditor extends BaseElement {
      * @type {Map<string, import("../api.js").TechniqueMappingView[]>} */
     /** @type {import("../api.js").FindingMappingEntry[]} */
     this._mappingEntries = [];
+    /** @type {import("../api.js").MappingKey[]} */
+    this._mappingExclusions = [];
     this._mappingEntriesKey = "";
     /** What the annotator says this finding has attached, mirrored for the rail's evidence card. The
      * list belongs to peart-evidence-annotator; this only shows it.
@@ -618,6 +621,7 @@ export class PeartFindingEditor extends BaseElement {
   async _loadMappingEntries(force = false) {
     if (!this.findingId) {
       this._mappingEntries = [];
+      this._mappingExclusions = [];
       this._mappingEntriesKey = "";
       return;
     }
@@ -629,13 +633,16 @@ export class PeartFindingEditor extends BaseElement {
     if (!force && key === this._mappingEntriesKey) return;
     this._mappingEntriesKey = key;
     try {
-      this._mappingEntries = await api.listFindingMappings(this.findingId);
+      const answer = await api.listFindingMappings(this.findingId);
+      this._mappingEntries = answer.entries ?? [];
+      this._mappingExclusions = answer.excluded ?? [];
     } catch {
       // The card goes empty rather than the editor breaking: mappings are context beside a finding
       // being written, and a finding has to stay writable when they cannot be read. Same behaviour
       // this had when it read the catalogue itself. The key is cleared so the next announce retries
       // rather than being deduplicated against a load that produced nothing.
       this._mappingEntries = [];
+      this._mappingExclusions = [];
       this._mappingEntriesKey = "";
     }
   }

@@ -894,8 +894,9 @@ func TestGetFindingMappingsAnswersTheUnionWithOrigins(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET mappings = %d, want 200: %s", rec.Code, rec.Body.String())
 	}
-	if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
-		t.Errorf("GET mappings on a finding with none = %s, want []", body)
+	if body := strings.TrimSpace(rec.Body.String()); body != `{"entries":[],"excluded":[]}` {
+		t.Errorf("GET mappings on a finding with none = %s, want empty lists, never null: the card "+
+			"iterates what it is given", body)
 	}
 
 	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings", &admin,
@@ -905,7 +906,7 @@ func TestGetFindingMappingsAnswersTheUnionWithOrigins(t *testing.T) {
 	}
 
 	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/mappings", &admin, nil)
-	entries := decodeBody[[]store.FindingMappingEntry](t, rec)
+	entries := decodeBody[findingMappingsResponse](t, rec).Entries
 	if len(entries) != 1 {
 		t.Fatalf("GET mappings = %+v, want the one curated entry", entries)
 	}
@@ -938,5 +939,101 @@ func TestGetFindingMappingsRefusesANonMember(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("GET mappings as a non-member = %d, want 404: a refusal must not confirm the finding "+
 			"exists", rec.Code)
+	}
+}
+
+// TestFindingMappingExclusionsOverHTTP drives the route the editor's "exclude this chip" and
+// "restore" actions call, and the read that lets the card show what was excluded instead of letting
+// it vanish.
+func TestFindingMappingExclusionsOverHTTP(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings/exclusions", &admin,
+		[]mappingKeyResponse{{Taxonomy: "cwe", Code: "CWE-79"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT exclusions = %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeBody[[]mappingKeyResponse](t, rec); len(got) != 1 || got[0].Code != "CWE-79" {
+		t.Errorf("PUT exclusions returned %+v, want the one pair written", got)
+	}
+
+	// Read back: the excluded pair comes back on its own list, never mixed into the entries the
+	// finding is classified as.
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/mappings", &admin, nil)
+	body := decodeBody[findingMappingsResponse](t, rec)
+	if len(body.Excluded) != 1 || body.Excluded[0].Taxonomy != "cwe" || body.Excluded[0].Code != "CWE-79" {
+		t.Errorf("excluded = %+v, want the one pair: the editor needs it to offer restoring", body.Excluded)
+	}
+	for _, entry := range body.Entries {
+		if entry.Code == "CWE-79" {
+			t.Errorf("the excluded CWE-79 came back among the entries: %+v", body.Entries)
+		}
+	}
+
+	// Restoring is sending the set without it -- the same wholesale contract curation has.
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings/exclusions", &admin,
+		[]mappingKeyResponse{})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT exclusions (restore) = %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/mappings", &admin, nil)
+	if got := decodeBody[findingMappingsResponse](t, rec); len(got.Excluded) != 0 {
+		t.Errorf("excluded after restoring = %+v, want none", got.Excluded)
+	}
+}
+
+// TestFindingMappingExclusionsValidateTheirTaxonomy keeps the write to the same four taxonomies the
+// curation route accepts and the table's own CHECK enforces -- refused with a field error rather
+// than reaching the database and failing as a constraint nobody can read.
+func TestFindingMappingExclusionsValidateTheirTaxonomy(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	for _, tc := range []struct {
+		name string
+		body []mappingKeyResponse
+	}{
+		{"an unknown taxonomy", []mappingKeyResponse{{Taxonomy: "stride", Code: "S1"}}},
+		{"an empty code", []mappingKeyResponse{{Taxonomy: "cwe", Code: "   "}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings/exclusions", &admin, tc.body)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Errorf("PUT exclusions with %s = %d, want 422: %s", tc.name, rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+// TestFindingMappingExclusionsRefuseANonMember is the deny-by-default rule: excluding a mapping
+// changes what a client's report will say, so it is engagement data like any other.
+func TestFindingMappingExclusionsRefuseANonMember(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	nonMember := pentesterActor(func(context.Context, string) (bool, error) { return false, nil })
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings/exclusions", &nonMember,
+		[]mappingKeyResponse{{Taxonomy: "cwe", Code: "CWE-79"}})
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("PUT exclusions as a non-member = %d, want 404", rec.Code)
 	}
 }

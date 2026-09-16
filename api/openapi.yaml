@@ -2540,12 +2540,10 @@ paths:
         freeze happens only at publication, from this same union.
       responses:
         "200":
-          description: The finding's classification
+          description: The finding's classification, and the codes excluded from it
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/FindingMappingEntry" }
+              schema: { $ref: "#/components/schemas/FindingMappings" }
         "404": { $ref: "#/components/responses/NotFound" }
     put:
       tags: [findings]
@@ -2565,6 +2563,37 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/Mapping" }
+
+  /findings/{findingId}/mappings/exclusions:
+    parameters:
+      - $ref: "#/components/parameters/FindingId"
+    put:
+      tags: [findings]
+      summary: Replace the set of inherited mappings this finding excludes
+      description: |
+        A mapping belongs to the technique; the finding it produced may realise only part of what
+        that technique investigates. An exclusion removes nothing from the catalogue -- it records,
+        on this finding, that the code does not apply here, and the union subtracts it before both
+        the Mappings card and publication.
+        The whole set is replaced, the same shape the mappings route itself has, so restoring a code
+        is sending the set without it. Excluding a code no linked technique carries is inert, never
+        an error: the record outlives the link that made it relevant.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/MappingKey" }
+      responses:
+        "200":
+          description: The finding's excluded codes after the write
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/MappingKey" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /findings/{findingId}/compliance-controls:
     parameters:
@@ -4566,6 +4595,32 @@ components:
         taxonomy: { type: string, enum: [cwe, owasp, capec, other] }
         code: { type: string }
         label: { type: string }
+    FindingMappings:
+      type: object
+      description: |
+        entries is what the finding IS classified as -- the union, which an excluded code is by
+        definition not part of. excluded is the pentester's own record of codes that do not apply,
+        returned separately so the editor can show them and offer to restore them rather than having
+        them vanish without a trace.
+      required: [entries, excluded]
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/FindingMappingEntry" }
+        excluded:
+          type: array
+          items: { $ref: "#/components/schemas/MappingKey" }
+
+    MappingKey:
+      type: object
+      description: |
+        The normalized identity of a mapping -- the pair the union speaks in. No label: an exclusion
+        names a code, and whatever label a technique gave it stays the catalogue's business.
+      required: [taxonomy, code]
+      properties:
+        taxonomy: { type: string, enum: [cwe, owasp, capec, other] }
+        code: { type: string }
+
     FindingMappingEntry:
       type: object
       description: |
