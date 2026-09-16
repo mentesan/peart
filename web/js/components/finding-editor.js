@@ -1692,8 +1692,31 @@ export class PeartFindingEditor extends BaseElement {
     }
   }
 
+  /**
+   * The mappings the card inherits: those of the techniques this finding links right now, projected
+   * over _links rather than read off everything _techniqueMappings happens to hold.
+   *
+   * Reported in use, and reproduced: open the finding marked "sem tec." on a freshly loaded page and
+   * the card is empty; walk through the other rows first and it comes back full, one finding showing
+   * 22 chips for the single technique it covers -- CWE-79 from an XSS technique, CWE-434 from upload,
+   * CWE-200 from information exposure, all of them belonging to other rows of the list. The findings
+   * screen reuses one instance of this element across selections, so a projection that flattened the
+   * whole cache was showing the union of every finding visited since the page loaded.
+   *
+   * The cache itself is right and stays: a technique's mappings are a fact about the technique, not
+   * about any finding, and the same technique linked from ten findings is worth fetching once.
+   * Emptying it per finding would have fixed the symptom and cost that, and would have left the card
+   * stale in the other direction -- unlinking a technique with the editor open would keep showing its
+   * chips until the next reload, since nothing re-fetches a technique whose link just went away.
+   * _links is already rewritten per finding by _onLinksChanged, so projecting over it fixes both at
+   * once. finding-create.js's own _loadTechniqueMappings has always had this shape, which is why it
+   * never accumulated.
+   *
+   * Duplicates are not this function's problem: renderMappingsCard already collapses by taxonomy and
+   * code, which is what a technique linked twice under two steps needs anyway.
+   */
   _allTechniqueMappings() {
-    return [...this._techniqueMappings.values()].flat();
+    return this._links.flatMap((link) => this._techniqueMappings.get(link.technique_id) ?? []);
   }
 
   /** Fase 22's own CVSS vector picker: "criar um esquema listando as possibilidades de cada vetor
