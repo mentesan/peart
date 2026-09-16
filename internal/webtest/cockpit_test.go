@@ -940,6 +940,7 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 	var stickyHeads, cardCount int
 	var severityShares []float64
 	var severityClasses []string
+	var paint []sevbarSegmentPaint
 	if err := chromedp.Run(ctxB,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
@@ -954,6 +955,7 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 			.map((el) => parseFloat(el.style.width))`, &severityShares),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-sevbar-part"))
 			.map((el) => el.className.replace("peart-sevbar-part ", ""))`, &severityClasses),
+		chromedp.Evaluate(sevbarPaintExpr, &paint),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-cockpit-pane-head"))
 			.filter((el) => getComputedStyle(el).position === "sticky").length`, &stickyHeads),
 		chromedp.Click(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
@@ -989,6 +991,11 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 				i, severityShares[i], wantShares[i])
 		}
 	}
+	// Class and width are not the bar being right, and their being right is exactly how the fills went
+	// missing unnoticed: the rules that colour these segments kept a name naming this screen after the
+	// bar stopped belonging only to it, so they matched nothing and this head drew an empty outline
+	// too -- visible only after a reload forced past the stylesheet the browser was still holding.
+	assertSevbarSegmentsPainted(t, "cockpit head", paint)
 }
 
 // techniqueIDByExternalID returns the store-generated technique id and its own step id for

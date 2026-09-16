@@ -5347,23 +5347,30 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   width: 0%;
 }
 
-.peart-cockpit-sevbar-part--critical {
+/* The five fills, named to match what renderSeverityBar actually emits. They kept the "cockpit"
+   prefix through the rename that gave this bar to the findings header too (commit 5061d4e), so for
+   as long as that lasted not one of them matched anything and BOTH screens drew the bar as an empty
+   outline -- the cockpit included, which is only surprising until a forced reload clears the old
+   stylesheet a browser was still holding. Every test in the suite passed throughout: they read the
+   classes and the widths, never the fill. */
+
+.peart-sevbar-part--critical {
   background: var(--color-severity-critical);
 }
 
-.peart-cockpit-sevbar-part--high {
+.peart-sevbar-part--high {
   background: var(--color-severity-high);
 }
 
-.peart-cockpit-sevbar-part--medium {
+.peart-sevbar-part--medium {
   background: var(--color-severity-medium);
 }
 
-.peart-cockpit-sevbar-part--low {
+.peart-sevbar-part--low {
   background: var(--color-severity-low);
 }
 
-.peart-cockpit-sevbar-part--info {
+.peart-sevbar-part--info {
   background: var(--color-severity-info);
 }
 

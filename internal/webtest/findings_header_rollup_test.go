@@ -114,12 +114,19 @@ func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
 
 	var landed string
 	var rollup *headerRollup
+	var paint []sevbarSegmentPaint
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible("#findings-header-filters", chromedp.ByQuery),
 		chromedp.Evaluate(waitForHeaderRollupExpr, &landed, awaitPromise),
 		chromedp.Evaluate(headerRollupExpr, &rollup),
+		// The widths arrive through the CSSOM pass, so the bar is only fully on screen once the stamp
+		// updated() leaves is there. Colour does not wait for that, but reading both from the same
+		// settled moment is what keeps this from measuring a half-built header.
+		chromedp.Poll(`document.getElementById("findings-header-filters")
+			.querySelectorAll(".peart-sevbar-part[data-progress-applied]").length > 0`, nil),
+		chromedp.Evaluate(sevbarPaintExpr, &paint),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open the findings screen): %v", err)
 	}
@@ -161,6 +168,10 @@ func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
 				"binding looks like under this product's CSP", i, width)
 		}
 	}
+	// The right class and the right width are not the bar being right. The fills were the one part
+	// nothing here read, and they had been matching nothing since the rename that shared this bar with
+	// the cockpit: both screens drew an empty outline and every assertion above still passed.
+	assertSevbarSegmentsPainted(t, "findings header", paint)
 	watcher.Assert(t)
 }
 
@@ -408,4 +419,65 @@ func TestFindingsHeaderRollupFollowsTheSetChanging(t *testing.T) {
 		t.Error("the page reloaded during the creation; the count has to follow the set without one")
 	}
 	watcher.Assert(t)
+}
+
+// sevbarPaintExpr reads, for every severity segment on the page, the fill it actually ended up with
+// and the fill its own severity token resolves to on that same page. Shared with cockpit_test.go:
+// both screens render this bar through severity-rollup.js, and the rules that colour it are one set.
+//
+// The token is resolved through a probe element rather than compared against a hexadecimal literal.
+// A literal would pin the test to today's palette, so the next deliberate adjustment would show up as
+// a failure with nothing actually lost; and it would be wrong in one of the two themes anyway, since
+// var(--color-severity-*) is what the stylesheet names, not a colour. Reading the probe's computed
+// backgroundColor also normalises both sides into the same rgb() spelling, which is the only way the
+// comparison means anything.
+const sevbarPaintExpr = `(() => {
+	const probe = document.createElement("span");
+	document.body.appendChild(probe);
+	const resolve = (severity) => {
+		probe.style.setProperty("background-color", "var(--color-severity-" + severity + ")");
+		return getComputedStyle(probe).backgroundColor;
+	};
+	const parts = Array.from(document.querySelectorAll(".peart-sevbar-part")).map((el) => {
+		const severity = (el.className.match(/peart-sevbar-part--([a-z]+)/) || [])[1] || "";
+		return {
+			severity: severity,
+			background: getComputedStyle(el).backgroundColor,
+			token: severity ? resolve(severity) : "",
+		};
+	});
+	probe.remove();
+	return parts;
+})()`
+
+// sevbarSegmentPaint is one segment as sevbarPaintExpr reports it.
+type sevbarSegmentPaint struct {
+	Severity   string `json:"severity"`
+	Background string `json:"background"`
+	Token      string `json:"token"`
+}
+
+// assertSevbarSegmentsPainted is the check neither screen's own test was making: the segments carried
+// the right classes and the right widths, so a rename that left the colour rules behind under their
+// old names passed both suites while the bar rendered as an empty outline.
+func assertSevbarSegmentsPainted(t *testing.T, screen string, parts []sevbarSegmentPaint) {
+	t.Helper()
+	if len(parts) == 0 {
+		t.Fatalf("no severity segments on the %s at all: nothing to say about their colour", screen)
+	}
+	for i, part := range parts {
+		if part.Severity == "" {
+			t.Errorf("segment %d on the %s carries no severity modifier class", i, screen)
+			continue
+		}
+		if part.Background == "rgba(0, 0, 0, 0)" || part.Background == "transparent" {
+			t.Errorf("the %s segment on the %s has no fill at all (%s): the bar renders as an empty outline",
+				part.Severity, screen, part.Background)
+			continue
+		}
+		if part.Background != part.Token {
+			t.Errorf("the %s segment on the %s is filled %s, want %s -- what --color-severity-%s resolves to "+
+				"on this same page", part.Severity, screen, part.Background, part.Token, part.Severity)
+		}
+	}
 }
