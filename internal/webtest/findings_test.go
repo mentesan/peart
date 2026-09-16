@@ -659,16 +659,26 @@ func TestEditFindingInDetailPaneOverBrowser(t *testing.T) {
 	var editorStillPresent bool
 	if err := chromedp.Run(ctx,
 		chromedp.Click(".peart-findings-detail-close", chromedp.ByQuery),
-		chromedp.Poll(fmt.Sprintf(
-			`document.querySelector(".peart-findings-list-pane")?.textContent.includes(%q)`, newTitle,
-		), nil),
-		chromedp.OuterHTML(".peart-findings-list-pane", &listHTML, chromedp.ByQuery),
+		// Waits for the screen to be back in overview, which is the state closing actually produces.
+		// It used to wait for the list to show the edited title -- which was already true before the
+		// click, since saving patches the row on the spot, so the wait returned immediately and the
+		// assertions below read the DOM while _closeDetail was still awaiting
+		// _resolveEditorBeforeLeaving. Measured: the editor is still mounted at the instant of the
+		// click and gone 200ms later.
+		chromedp.Poll(`!!document.querySelector("peart-findings-list.peart-findings-overview")`, nil),
+		// Read from the overview table, not .peart-findings-list-pane: that pane belongs to
+		// master-detail and does not exist once the screen is back in overview, which is precisely
+		// where closing leaves it. The old wait returning early is what hid this -- it read the pane
+		// while the close had not happened yet.
+		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-findings-overview-row"))
+			.map((row) => row.textContent).join("\n")`, &listHTML),
 		chromedp.Evaluate(`!!document.querySelector("peart-finding-editor")`, &editorStillPresent),
 	); err != nil {
 		t.Fatalf("chromedp.Run (close the detail pane): %v", err)
 	}
 	if !strings.Contains(listHTML, newTitle) {
-		t.Errorf("list does not show the edited title %q after closing the detail pane:\n%s", newTitle, listHTML)
+		t.Errorf("the overview does not show the edited title %q after closing the detail pane:\n%s",
+			newTitle, listHTML)
 	}
 	if editorStillPresent {
 		t.Error("the editor is still mounted after the detail pane closed")
