@@ -1102,3 +1102,104 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 	}
 	watcher.Assert(t)
 }
+
+// TestConfirmSwitchIgnoresTheCloseOfAnAlreadyAnsweredRound is the deterministic proof for the defect
+// behind TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser's own 7-in-10 failures.
+//
+// The unsaved-changes confirmation is one reused <dialog>, and close() queues its event rather than
+// firing it inline. Answer a round with a button and open the next one before that queued event is
+// delivered, and the event lands while the second confirmation is pending. The close handler used to
+// read "there is a pending resolver" as "this must be an Escape" and answered cancel for a question
+// nobody had answered -- the switch silently refused, the editor left on the finding the pentester
+// was trying to leave.
+//
+// The race is driven rather than waited for: answering and reopening happen in one synchronous turn,
+// which is the window the queued event lands in. That makes a timing defect a repeatable one.
+func TestConfirmSwitchIgnoresTheCloseOfAnAlreadyAnsweredRound(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	highID := app.Demo.FindingID["high"]
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	clickRow := func(text string) string { return findingsRowExpr(text) + ".click()" }
+
+	var reopened string
+	var idAfterDiscard string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		OpenFindingEditor("— critical"),
+		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
+		chromedp.Evaluate(`(() => {
+			const input = document.querySelector('peart-finding-editor input[name="title"]');
+			input.value = "Edição pendente para forçar a confirmação";
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`, nil),
+		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent !== "All saved"`, nil),
+		chromedp.Evaluate(clickRow("— high"), nil),
+		chromedp.WaitVisible(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
+		// One synchronous turn: answer the round, then ask for the next one straight away. The close
+		// event the first answer queued is delivered afterwards, with the second round pending.
+		//
+		// Repeated, because the window is a queued event and a single pass catches it about one time
+		// in three -- measured with the fix reverted. Each pass asserts the thing that actually breaks:
+		// after the reopen, the confirmation still has an answer outstanding. A round already answered
+		// by the previous close reads as an open dialog nobody can answer, which is what turned into a
+		// silently refused switch.
+		chromedp.Evaluate(`(async () => {
+			const host = document.querySelector("peart-findings-list");
+			for (let pass = 0; pass < 8; pass++) {
+				const dialog = document.querySelector(".peart-findings-confirm-switch[open]");
+				if (!dialog) return "pass " + pass + ": no confirmation open to answer";
+				dialog.querySelector(".peart-button--secondary").click();
+				`+clickRow("— high")+`;
+				const deadline = Date.now() + 5000;
+				while (Date.now() < deadline && !document.querySelector(".peart-findings-confirm-switch[open]")) {
+					await new Promise((r) => setTimeout(r, 20));
+				}
+				if (!document.querySelector(".peart-findings-confirm-switch[open]")) {
+					return "pass " + pass + ": the confirmation never reopened";
+				}
+				// Let any queued close from the answered round land before looking.
+				await new Promise((r) => setTimeout(r, 60));
+				if (!host._confirmResolve) {
+					return "pass " + pass + ": the reopened confirmation was already answered by the close " +
+						"of the round before it";
+				}
+			}
+			return "reopened";
+		})()`, &reopened, awaitPromise),
+	); err != nil {
+		t.Fatalf("chromedp.Run (answer a round and reopen in the same turn): %v", err)
+	}
+	if reopened != "reopened" {
+		t.Fatalf("second confirmation: %s", reopened)
+	}
+
+	if err := chromedp.Run(ctx,
+		chromedp.Click(".peart-findings-confirm-switch .peart-button--danger", chromedp.ByQuery),
+		chromedp.Evaluate(fmt.Sprintf(`(async () => {
+			const read = () => document.querySelector("peart-finding-editor")?.getAttribute("finding-id") ?? "";
+			const deadline = Date.now() + 5000;
+			while (Date.now() < deadline && read() !== %q) {
+				await new Promise((r) => setTimeout(r, 30));
+			}
+			return read();
+		})()`, highID), &idAfterDiscard, awaitPromise),
+	); err != nil {
+		t.Fatalf("chromedp.Run (discard on the second round): %v", err)
+	}
+
+	if idAfterDiscard != highID {
+		t.Errorf("finding-id after Discard = %q, want %q: the close of the round already answered "+
+			"resolved the next one as cancel, and the switch was refused with nobody having refused it",
+			idAfterDiscard, highID)
+	}
+	watcher.Assert(t)
+}

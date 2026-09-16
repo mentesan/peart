@@ -121,6 +121,8 @@ export class PeartFindingsList extends BaseElement {
     // would, if confirm() offered three answers instead of two -- see _confirmUnsavedChanges.
     /** @type {((choice: "save"|"discard"|"cancel") => void) | null} */
     this._confirmResolve = null;
+    // Set by _resolveConfirm and consumed by the close event it causes; see both.
+    this._confirmClosedByButton = false;
   }
 
   async connectedCallback() {
@@ -499,6 +501,10 @@ export class PeartFindingsList extends BaseElement {
 
   /** @param {"save"|"discard"|"cancel"} choice */
   _resolveConfirm(choice) {
+    // Flagged before close(): the close event this produces is this round's own, and must not be read
+    // as an Escape. It is consumed by _onConfirmDialogClose whenever it lands -- see there for why
+    // "whenever" is the word that matters.
+    this._confirmClosedByButton = true;
     /** @type {HTMLDialogElement | null} */ (this.querySelector(".peart-findings-confirm-switch"))?.close();
     this._confirmResolve?.(choice);
     this._confirmResolve = null;
@@ -506,8 +512,21 @@ export class PeartFindingsList extends BaseElement {
 
   /** Escape closes the native <dialog> without running any of the button handlers above -- this is
    * what turns that into "cancel" rather than leaving the promise _confirmUnsavedChanges returned
-   * forever unresolved. A no-op if a button handler already resolved and closed it first. */
+   * forever unresolved.
+   *
+   * The flag, not a null check on _confirmResolve, is what tells the two apart. close() queues its
+   * event rather than firing it inline, and this dialog is one reused element: a close from the
+   * round just answered can land after the next confirmation has already opened and installed its
+   * own resolver. The old null check saw that resolver, could not tell it was a different round's,
+   * and answered "cancel" for a question nobody had answered -- which is a switch silently refused,
+   * with the editor left on the finding the pentester was trying to leave. Measured as a 7-in-10
+   * failure of TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser, and invisible under
+   * instrumentation, which is what a queued event landing late looks like. */
   _onConfirmDialogClose() {
+    if (this._confirmClosedByButton) {
+      this._confirmClosedByButton = false;
+      return;
+    }
     if (!this._confirmResolve) return;
     this._confirmResolve("cancel");
     this._confirmResolve = null;
