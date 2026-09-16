@@ -357,15 +357,17 @@ func TestFindingCreateLinksASecondTechniqueBeforeSavingOverBrowser(t *testing.T)
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(seeded), chromedp.ByQuery),
 		chromedp.Click(cockpitTechniqueRowSelector(seeded), chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		// The button sits under this technique's own findings list, which is still loading when the
+		// button first becomes visible: it moves down as the list fills in, and a click read from the
+		// earlier position lands on nothing, leaving the drawer shut for the full deadline.
+		ClickWhenStill(".peart-cockpit-finding-open"),
 		chromedp.WaitVisible(create+" peart-finding-techniques", chromedp.ByQuery),
 		// Nothing has been typed, pasted or blurred, so no draft exists: the element's own finding-id
 		// is still empty and the affordance still has to be there.
 		chromedp.Poll(`!!document.querySelector("`+create+` .peart-finding-technique-add-toggle")`, nil),
 		chromedp.Evaluate(`document.querySelector("`+create+` peart-finding-techniques").findingId === ""`,
 			&toggleBeforeAnyDraft),
-		chromedp.Click(create+" .peart-finding-technique-add-toggle", chromedp.ByQuery),
+		ClickWhenStill(create+" .peart-finding-technique-add-toggle"),
 		chromedp.Poll(`(() => {
 			const select = document.querySelector("`+create+` select[name='link_technique']");
 			return !!select && select.options.length > 1;
