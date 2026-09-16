@@ -375,19 +375,68 @@ const CURATED_TAXONOMIES = ["cwe", "owasp", "capec", "other"];
  * same reasoning task FINAL-1 applied when it replaced the frozen technique snapshot with a link.
  * The route reads live; publication is still the only thing that freezes.
  *
- * Curation is additive: the pentester adds what the techniques do not cover and removes what they
- * themselves added -- origin is what says which is which. Removing an inherited mapping is
- * deliberately not offered yet; it needs a per-finding suppression table, and this route is the
- * groundwork for exactly that.
+ * Curation works both ways now (task MAPPING-EXCLUSION), and origin is what says which way applies
+ * to a chip. The pentester's own is removed -- that deletes the row they wrote. An inherited one is
+ * excluded: the technique keeps it, and the finding records that it does not apply here.
+ *
+ * Excluded codes do not simply vanish. A state that changes the deliverable and shows up nowhere is
+ * a defect this product has already paid for; so they leave the main list and reappear in a summary
+ * row at the foot of the card -- "N excluded", closed by default, opening to a list that restores.
+ * Short on arrival, because this card being too long is what started the series it belongs to, and
+ * recoverable always.
  *
  * @param {{entries: Array<{taxonomy: string, code: string, label?: string, origin: string}>,
+ *   excluded?: Array<{taxonomy: string, code: string}>, excludedOpen?: boolean,
  *   curationForm?: {taxonomy: string, code: string, label: string},
  *   curationError?: string, canCurate?: boolean,
  *   compliance?: Parameters<typeof renderComplianceSection>[0]}} model
  * @param {{onCurationField?: (field: string, value: string) => void, onAddMapping?: () => void,
  *   onRemoveMapping?: (taxonomy: string, code: string) => void,
+ *   onExcludeMapping?: (taxonomy: string, code: string) => void,
+ *   onRestoreMapping?: (taxonomy: string, code: string) => void,
+ *   onToggleExcluded?: () => void,
  *   compliance?: Parameters<typeof renderComplianceSection>[1]}} [actions]
  */
+/**
+ * What the pentester excluded, at the foot of the card: a count that opens into the list, closed by
+ * default. Never nothing -- an exclusion changes what the client's report will say, and a change to
+ * the deliverable that appears nowhere on screen is how this product has already lost work twice.
+ * Never long either: the card being too long is what started this series, so it costs one line until
+ * someone asks.
+ *
+ * A <details> rather than a toggle this element has to remember: the browser owns the open state,
+ * which is exactly the kind of state worth not keeping, and it comes with the right keyboard
+ * behaviour for free.
+ * @param {Parameters<typeof renderMappingsCard>[0]} model
+ * @param {Parameters<typeof renderMappingsCard>[1]} actions
+ */
+function renderExcludedMappings(model, actions = {}) {
+  const excluded = model.excluded ?? [];
+  if (excluded.length === 0) return "";
+  return html`
+    <details class="peart-finding-mapping-excluded" ?open=${model.excludedOpen === true}>
+      <summary>${t("findingMappings.excludedSummary").replace("{n}", String(excluded.length))}</summary>
+      <div class="peart-finding-mapping-chips">
+        ${excluded.map(
+          (mapping) => html`<span class="peart-finding-mapping-chip peart-finding-mapping-chip--excluded">
+            <b>${mapping.code}</b>
+            ${actions.onRestoreMapping
+              ? html`<button
+                  type="button"
+                  class="peart-link-btn peart-finding-mapping-restore"
+                  aria-label="${t("findingMappings.restoreButton")}: ${mapping.code}"
+                  @click=${() => actions.onRestoreMapping?.(mapping.taxonomy, mapping.code)}
+                >
+                  ${t("findingMappings.restoreButton")}
+                </button>`
+              : ""}
+          </span>`,
+        )}
+      </div>
+    </details>
+  `;
+}
+
 export function renderMappingsCard(model, actions = {}) {
   const entries = model.entries ?? [];
   const form = model.curationForm ?? { taxonomy: "cwe", code: "", label: "" };
@@ -419,7 +468,18 @@ export function renderMappingsCard(model, actions = {}) {
                                 ${t("findingMappings.removeButton")}
                               </button>`
                             : ""}`
-                      : html`<span class="peart-finding-mapping-origin">${t("findingMappings.inheritedBadge")}</span>`}
+                      : html`<span class="peart-finding-mapping-origin">${t("findingMappings.inheritedBadge")}</span>
+                          ${actions.onExcludeMapping
+                            ? html`<button
+                                type="button"
+                                class="peart-link-btn peart-finding-mapping-exclude"
+                                title=${t("findingMappings.excludeTitle")}
+                                aria-label="${t("findingMappings.excludeButton")}: ${mapping.code}"
+                                @click=${() => actions.onExcludeMapping?.(mapping.taxonomy, mapping.code)}
+                              >
+                                ${t("findingMappings.excludeButton")}
+                              </button>`
+                            : ""}`}
                   </span>`,
                 )}
               </div>
@@ -487,6 +547,7 @@ export function renderMappingsCard(model, actions = {}) {
                 : ""}
             `
           : ""}
+        ${renderExcludedMappings(model, actions)}
         ${model.compliance && actions.compliance ? renderComplianceSection(model.compliance, actions.compliance) : ""}
       </div>
     </section>

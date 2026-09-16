@@ -1645,6 +1645,7 @@ export class PeartFindingEditor extends BaseElement {
         ${renderMappingsCard(
           {
             entries: this._mappingEntries,
+            excluded: this._mappingExclusions,
             curationForm: this._mappingForm,
             curationError: this._mappingError,
             canCurate: true,
@@ -1656,6 +1657,8 @@ export class PeartFindingEditor extends BaseElement {
             onCurationField: (field, value) => this._onMappingField(field, value),
             onAddMapping: () => this._onAddMapping(),
             onRemoveMapping: (taxonomy, code) => this._onRemoveMapping(taxonomy, code),
+            onExcludeMapping: (taxonomy, code) => this._onExcludeMapping(taxonomy, code),
+            onRestoreMapping: (taxonomy, code) => this._onRestoreMapping(taxonomy, code),
             compliance: {
               onField: (field, value) => this._onComplianceField(field, value),
               onSubmit: () => this._onComplianceSubmit(),
@@ -1734,6 +1737,42 @@ export class PeartFindingEditor extends BaseElement {
       await this._loadMappingEntries(true);
     } catch (err) {
       this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.removeError"));
+    }
+  }
+
+  /**
+   * Excludes an inherited mapping: it does not apply to this finding, while the technique keeps it
+   * and every other finding that links that technique is untouched.
+   *
+   * Sends the whole set, the shape the route has, so this and _onRestoreMapping are one write path
+   * with the pair added or left out. The union comes back from the server afterwards rather than
+   * being guessed here: whether removing a code actually removes a chip depends on what else carries
+   * it -- a code the pentester also curated by hand stays, because curation beats exclusion.
+   * @param {string} taxonomy @param {string} code
+   */
+  async _onExcludeMapping(taxonomy, code) {
+    if (!this.findingId) return;
+    this._mappingError = "";
+    const next = [...this._mappingExclusions, { taxonomy, code }];
+    try {
+      this._mappingExclusions = await api.replaceFindingMappingExclusions(this.findingId, next);
+      await this._loadMappingEntries(true);
+    } catch (err) {
+      this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.excludeError"));
+    }
+  }
+
+  /** Puts an excluded code back: the same whole-set write, with the pair left out.
+   * @param {string} taxonomy @param {string} code */
+  async _onRestoreMapping(taxonomy, code) {
+    if (!this.findingId) return;
+    this._mappingError = "";
+    const next = this._mappingExclusions.filter((k) => !(k.taxonomy === taxonomy && k.code === code));
+    try {
+      this._mappingExclusions = await api.replaceFindingMappingExclusions(this.findingId, next);
+      await this._loadMappingEntries(true);
+    } catch (err) {
+      this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.excludeError"));
     }
   }
 

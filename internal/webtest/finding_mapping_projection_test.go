@@ -20,7 +20,12 @@ import (
 const mappingChipCodesExpr = `(() => {
 	const card = document.querySelector(".peart-finding-form .peart-finding-mapping-form")?.closest(".peart-card");
 	if (!card) return null;
-	return Array.from(card.querySelectorAll(".peart-finding-mapping-chip b")).map((b) => b.textContent.trim());
+	return Array.from(card.querySelectorAll(".peart-finding-mapping-chip b"))
+		// The excluded footer draws chips of the same class inside this same card (task
+		// MAPPING-EXCLUSION). They are deliberately not part of what the finding is classified as, so
+		// counting them here would make "excluded" indistinguishable from "still listed".
+		.filter((b) => !b.closest(".peart-finding-mapping-excluded"))
+		.map((b) => b.textContent.trim());
 })()`
 
 // mappingCardEmptyExpr answers whether that same card is showing its own "no mappings" sentence.
@@ -379,7 +384,9 @@ func TestFindingMappingsCardCostsOneRequest(t *testing.T) {
 		// says every request this card makes has been made.
 		chromedp.Poll(`(() => {
 			const card = document.querySelector(".peart-finding-form .peart-finding-mapping-form")?.closest(".peart-card");
-			return !!card && card.querySelectorAll(".peart-finding-mapping-chip").length > 0;
+			return !!card && card.querySelectorAll(
+				".peart-finding-mapping-chips:not(.peart-finding-mapping-excluded *) .peart-finding-mapping-chip",
+			).length > 0;
 		})()`, nil),
 		chromedp.Evaluate(mappingChipCodesExpr, &codes),
 	); err != nil {
@@ -397,5 +404,138 @@ func TestFindingMappingsCardCostsOneRequest(t *testing.T) {
 	if got := techniqueReads(); got != 0 {
 		t.Errorf("drawing the card made %d catalogue reads, want 0: assembling the union here, technique "+
 			"by technique, is exactly what this route replaced", got)
+	}
+}
+
+// excludedRowExpr reads the card's own "N excluded" footer: whether it is there, whether it is open,
+// and which codes it holds.
+const excludedRowExpr = `(() => {
+	const card = document.querySelector(".peart-finding-form .peart-finding-mapping-form")?.closest(".peart-card");
+	const row = card?.querySelector(".peart-finding-mapping-excluded");
+	if (!row) return { present: false, open: false, summary: "", codes: [] };
+	return {
+		present: true,
+		open: row.open,
+		summary: row.querySelector("summary")?.textContent.trim() ?? "",
+		codes: Array.from(row.querySelectorAll(".peart-finding-mapping-chip b")).map((b) => b.textContent.trim()),
+	};
+})()`
+
+type excludedRow struct {
+	Present bool     `json:"present"`
+	Open    bool     `json:"open"`
+	Summary string   `json:"summary"`
+	Codes   []string `json:"codes"`
+}
+
+// TestFindingMappingExcludeAndRestoreOverBrowser is the screen half of task MAPPING-EXCLUSION: an
+// inherited code that does not describe the finding leaves the list, stays visible and reversible in
+// the card's own footer, and survives a reload -- in both directions.
+//
+// The invisible half is what this guards hardest. An exclusion changes what the client's report will
+// say; a change to the deliverable that shows up nowhere is the defect this product has already paid
+// for more than once, so "gone from the list" and "present in the footer" are asserted together,
+// never one without the other.
+func TestFindingMappingExcludeAndRestoreOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newMappingFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	open := chromedp.Tasks{
+		chromedp.Navigate(app.BaseURL() + "/findings.html?engagement=" + fx.engagementID),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		openFindingForEditing(t, app, fx.onA),
+	}
+
+	var before, afterExclude, afterReload, afterRestore, afterRestoreReload []string
+	var row, rowAfterReload excludedRow
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		open,
+		chromedp.Poll(`(() => {
+			const card = document.querySelector(".peart-finding-form .peart-finding-mapping-form")?.closest(".peart-card");
+			return !!card && card.querySelectorAll(
+				".peart-finding-mapping-chips:not(.peart-finding-mapping-excluded *) .peart-finding-mapping-chip",
+			).length > 0;
+		})()`, nil),
+		chromedp.Evaluate(mappingChipCodesExpr, &before),
+
+		// Exclude the first inherited chip. Clicked, not driven through the API: the affordance being
+		// reachable on the chip is half of what this test is about.
+		ClickWhenStill(".peart-finding-form .peart-finding-mapping-chip .peart-finding-mapping-exclude"),
+		chromedp.Poll(`!!document.querySelector(".peart-finding-form .peart-finding-mapping-excluded")`, nil),
+		chromedp.Evaluate(mappingChipCodesExpr, &afterExclude),
+		chromedp.Evaluate(excludedRowExpr, &row),
+
+		// It is the finding's own state, not this page's: a reload has to find it still excluded.
+		open,
+		chromedp.Poll(`!!document.querySelector(".peart-finding-form .peart-finding-mapping-excluded")`, nil),
+		chromedp.Evaluate(mappingChipCodesExpr, &afterReload),
+		chromedp.Evaluate(excludedRowExpr, &rowAfterReload),
+
+		// And back: opening the footer and restoring puts the code in the list again.
+		chromedp.Evaluate(`document.querySelector(".peart-finding-mapping-excluded").open = true`, nil),
+		ClickWhenStill(".peart-finding-mapping-excluded .peart-finding-mapping-restore"),
+		chromedp.Poll(`!document.querySelector(".peart-finding-form .peart-finding-mapping-excluded")`, nil),
+		chromedp.Evaluate(mappingChipCodesExpr, &afterRestore),
+		open,
+		chromedp.Poll(`(() => {
+			const card = document.querySelector(".peart-finding-form .peart-finding-mapping-form")?.closest(".peart-card");
+			return !!card && card.querySelectorAll(
+				".peart-finding-mapping-chips:not(.peart-finding-mapping-excluded *) .peart-finding-mapping-chip",
+			).length > 0;
+		})()`, nil),
+		chromedp.Evaluate(mappingChipCodesExpr, &afterRestoreReload),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if len(before) < 2 {
+		t.Fatalf("the finding shows %v: this test needs more than one inherited code, so that excluding "+
+			"one leaves something behind to tell an exclusion from an empty card", before)
+	}
+	excluded := before[0]
+	wantAfter := sortedCodes(before[1:])
+
+	if got := sortedCodes(afterExclude); !sameCodes(got, wantAfter) {
+		t.Errorf("after excluding %s the list shows %v, want %v", excluded, got, wantAfter)
+	}
+	if !row.Present {
+		t.Fatal("nothing says the code was excluded: an exclusion changes the report and may never be " +
+			"invisible")
+	}
+	if row.Open {
+		t.Error("the excluded footer opened by itself, want it closed: it costs one line until asked for")
+	}
+	if !strings.Contains(row.Summary, "1") {
+		t.Errorf("the footer reads %q, want it to count the one excluded code", row.Summary)
+	}
+	if len(row.Codes) != 1 || row.Codes[0] != excluded {
+		t.Errorf("the footer holds %v, want exactly the excluded %s", row.Codes, excluded)
+	}
+
+	if got := sortedCodes(afterReload); !sameCodes(got, wantAfter) {
+		t.Errorf("after a reload the list shows %v, want %v: the exclusion belongs to the finding, not "+
+			"to the page", got, wantAfter)
+	}
+	if !rowAfterReload.Present || len(rowAfterReload.Codes) != 1 || rowAfterReload.Codes[0] != excluded {
+		t.Errorf("after a reload the footer holds %+v, want the one excluded %s", rowAfterReload, excluded)
+	}
+
+	if got := sortedCodes(afterRestore); !sameCodes(got, sortedCodes(before)) {
+		t.Errorf("after restoring, the list shows %v, want the original %v", got, sortedCodes(before))
+	}
+	if got := sortedCodes(afterRestoreReload); !sameCodes(got, sortedCodes(before)) {
+		t.Errorf("after restoring and reloading, the list shows %v, want the original %v -- restoring has "+
+			"to be as durable as excluding", got, sortedCodes(before))
 	}
 }

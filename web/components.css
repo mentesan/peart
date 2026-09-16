@@ -3211,9 +3211,41 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   color: var(--color-text-faint);
 }
 
-.peart-finding-mapping-remove {
+.peart-finding-mapping-remove,
+.peart-finding-mapping-exclude,
+.peart-finding-mapping-restore {
   margin-left: var(--space-2);
   font-size: 0.72rem;
+}
+
+/* What the pentester excluded, at the foot of the card (task MAPPING-EXCLUSION). Closed by default,
+   one line: an exclusion changes what the client's report will say, so it may never be invisible,
+   and this card being too long is what started the run of tasks it belongs to. A <details> so the
+   browser owns the open state and the keyboard behaviour rather than this element keeping either.
+
+   Muted and above the compliance section: it reads as a footnote to the list above it, which is what
+   it is -- nothing here is part of what the finding is classified as. */
+.peart-finding-mapping-excluded {
+  margin-top: var(--space-3);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+.peart-finding-mapping-excluded > summary {
+  cursor: pointer;
+  color: var(--color-text-faint);
+}
+
+.peart-finding-mapping-excluded .peart-finding-mapping-chips {
+  margin-top: var(--space-2);
+}
+
+/* Struck through, not greyed: at this size a lighter grey against a grey chip is a difference
+   nobody reads, while a line through the code says "taken out" at a glance and survives both
+   themes. */
+.peart-finding-mapping-chip--excluded b {
+  text-decoration: line-through;
+  color: var(--color-text-muted);
 }
 
 /* Same row shape as the compliance form just below it: this card now carries two small forms, and
