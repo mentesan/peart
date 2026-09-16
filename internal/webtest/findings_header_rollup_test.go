@@ -115,6 +115,7 @@ func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
 	var landed string
 	var rollup *headerRollup
 	var paint []sevbarSegmentPaint
+	var layout *rollupMetricLayout
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
@@ -127,6 +128,7 @@ func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
 		chromedp.Poll(`document.getElementById("findings-header-filters")
 			.querySelectorAll(".peart-sevbar-part[data-progress-applied]").length > 0`, nil),
 		chromedp.Evaluate(sevbarPaintExpr, &paint),
+		chromedp.Evaluate(rollupMetricLayoutExpr("#findings-header-filters"), &layout),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open the findings screen): %v", err)
 	}
@@ -172,6 +174,37 @@ func TestFindingsHeaderShowsTheEngagementRollup(t *testing.T) {
 	// nothing here read, and they had been matching nothing since the rename that shared this bar with
 	// the cockpit: both screens drew an empty outline and every assertion above still passed.
 	assertSevbarSegmentsPainted(t, "findings header", paint)
+
+	// One line, which is this screen's own reading of the same metric the cockpit stacks. There, three
+	// metrics stand side by side and the stacking is what keeps them aligned; here there is one, and
+	// two rows of header height buy nothing over "6 achados".
+	//
+	// Asserted as the boxes overlapping vertically rather than as identical tops: number and label are
+	// different type sizes aligned on their shared baseline, so the smaller label's box legitimately
+	// starts lower. Overlapping at all is what a stacked metric can never do.
+	if layout == nil {
+		t.Fatal("no metric in the findings header to measure")
+	}
+	if layout.LabelTop >= layout.ValueBottom {
+		t.Errorf("the label's box starts at %.2f, at or below the number's bottom edge (%.2f): the metric is "+
+			"still stacked, and this header has no second metric to stay aligned with",
+			layout.LabelTop, layout.ValueBottom)
+	}
+	if layout.LabelLeft < layout.ValueRight {
+		t.Errorf("the label starts at x=%.2f, not clear of the number's right edge (%.2f): on one line the "+
+			"label follows the number, it does not sit under or over it", layout.LabelLeft, layout.ValueRight)
+	}
+	// Lowercase rather than none: the catalogue string is sentence-cased for the places that use it as
+	// a heading, and beside a number it has to read as a sentence. Solved in presentation because the
+	// alternative is a second catalogue key saying the same word in another case, in every locale.
+	if layout.Transform != "lowercase" {
+		t.Errorf("the label is cased by text-transform: %s, want lowercase -- after the number it reads as a "+
+			"sentence, not as a small-caps column heading (%q)", layout.Transform, layout.LabelText)
+	}
+	if layout.Spacing != "normal" {
+		t.Errorf("the label carries letter-spacing %s, want normal: that tracking belongs to the small-caps "+
+			"label the cockpit keeps, and reads as gaps between letters here", layout.Spacing)
+	}
 	watcher.Assert(t)
 }
 
@@ -480,4 +513,41 @@ func assertSevbarSegmentsPainted(t *testing.T, screen string, parts []sevbarSegm
 				"on this same page", part.Severity, screen, part.Background, part.Token, part.Severity)
 		}
 	}
+}
+
+// rollupMetricLayoutExpr measures one metric's number against its own label: where each box sits,
+// and how the label is being cased. Shared with cockpit_test.go, because the two screens have to
+// prove opposite things about the same markup -- one line here, stacked there.
+func rollupMetricLayoutExpr(scope string) string {
+	return `(() => {
+		const metric = document.querySelector("` + scope + ` .peart-rollup-metric");
+		if (!metric) return null;
+		const value = metric.querySelector(".peart-rollup-metric-value");
+		const label = metric.querySelector(".peart-rollup-metric-label");
+		if (!value || !label) return null;
+		const v = value.getBoundingClientRect();
+		const l = label.getBoundingClientRect();
+		const style = getComputedStyle(label);
+		return {
+			valueTop: v.top, valueBottom: v.bottom, valueRight: v.right, valueLeft: v.left,
+			labelTop: l.top, labelBottom: l.bottom, labelLeft: l.left,
+			labelText: label.textContent.trim(),
+			textTransform: style.textTransform,
+			letterSpacing: style.letterSpacing,
+		};
+	})()`
+}
+
+// rollupMetricLayout is what rollupMetricLayoutExpr returns.
+type rollupMetricLayout struct {
+	ValueTop    float64 `json:"valueTop"`
+	ValueBottom float64 `json:"valueBottom"`
+	ValueRight  float64 `json:"valueRight"`
+	ValueLeft   float64 `json:"valueLeft"`
+	LabelTop    float64 `json:"labelTop"`
+	LabelBottom float64 `json:"labelBottom"`
+	LabelLeft   float64 `json:"labelLeft"`
+	LabelText   string  `json:"labelText"`
+	Transform   string  `json:"textTransform"`
+	Spacing     string  `json:"letterSpacing"`
 }

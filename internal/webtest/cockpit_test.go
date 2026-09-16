@@ -941,6 +941,7 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 	var severityShares []float64
 	var severityClasses []string
 	var paint []sevbarSegmentPaint
+	var layout *rollupMetricLayout
 	if err := chromedp.Run(ctxB,
 		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
@@ -956,6 +957,7 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-sevbar-part"))
 			.map((el) => el.className.replace("peart-sevbar-part ", ""))`, &severityClasses),
 		chromedp.Evaluate(sevbarPaintExpr, &paint),
+		chromedp.Evaluate(rollupMetricLayoutExpr(".peart-cockpit-head"), &layout),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-cockpit-pane-head"))
 			.filter((el) => getComputedStyle(el).position === "sticky").length`, &stickyHeads),
 		chromedp.Click(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
@@ -996,6 +998,26 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 	// bar stopped belonging only to it, so they matched nothing and this head drew an empty outline
 	// too -- visible only after a reload forced past the stylesheet the browser was still holding.
 	assertSevbarSegmentsPainted(t, "cockpit head", paint)
+
+	// Stacked, and staying that way. The findings header reads the same metric on one line, which is
+	// right there and wrong here: three metrics stand side by side in this head, and their numbers
+	// share a row and their labels another only because each one stacks. The rule that gave the header
+	// its single line is scoped to the header's own container; this is what says so.
+	if layout == nil {
+		t.Fatal("no metric in the cockpit head to measure")
+	}
+	if layout.LabelTop < layout.ValueBottom {
+		t.Errorf("the label's box starts at %.2f, overlapping the number's own line (bottom %.2f): this head's "+
+			"metrics are stacked, and three of them side by side depend on it", layout.LabelTop, layout.ValueBottom)
+	}
+	if layout.LabelLeft != layout.ValueLeft {
+		t.Errorf("the label starts at x=%.2f and the number at x=%.2f: stacked, the two share a left edge",
+			layout.LabelLeft, layout.ValueLeft)
+	}
+	if layout.Transform != "uppercase" {
+		t.Errorf("the cockpit label's text-transform = %q, want uppercase: the small-caps label is this head's "+
+			"own reading, and nothing the findings header needed may reach it", layout.Transform)
+	}
 }
 
 // techniqueIDByExternalID returns the store-generated technique id and its own step id for

@@ -5385,6 +5385,30 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   margin-inline-start: var(--space-4);
 }
 
+/* One line here, stacked in the cockpit, one markup for both. The stacked metric is right in the
+   cockpit head, where three of them stand side by side and the stacking is what keeps their numbers
+   on one row and their labels on another; this header carries a single metric, so two rows of header
+   height buy nothing over "6 achados".
+   Scoped to this container rather than changed in severity-rollup.js on purpose: that module exists
+   because this exact markup, duplicated between the two screens, had already drifted once, and
+   editing it to suit one of them undoes the reason it was extracted.
+   Baseline, not centre: the number and its label are different type sizes, and what reads as one
+   sentence is the baseline they share, not their boxes.
+   Lowercased in presentation. common.findings is sentence-cased for the places that use it as a
+   heading ("Achados"), and beside a number it has to read as a sentence; a second catalogue key
+   saying the same word in another case would be a translation to keep in step with this one in every
+   locale, forever. */
+.peart-findings-header-rollup .peart-rollup-metric {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+.peart-findings-header-rollup .peart-rollup-metric-label {
+  text-transform: lowercase;
+  letter-spacing: normal;
+}
+
 .peart-sevbar-empty {
   margin: 0;
   color: var(--color-text-muted);
