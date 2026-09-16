@@ -151,9 +151,14 @@ func TestFindingTechniqueChipOmitsFullTitleFromBodyOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
 		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.WaitVisible(`.peart-finding-tchip`, chromedp.ByQuery),
-		chromedp.Text(`.peart-finding-tchip`, &chipBodyText, chromedp.ByQuery),
-		chromedp.AttributeValue(`.peart-finding-tchip`, "title", &chipTitleAttr, nil, chromedp.ByQuery),
+		// Scoped to the editing form. The Techniques card is rendered by the read-only view too, and
+		// switching to editing swaps one whole template for another, so lit discards that subtree and
+		// builds a new one: the bare selector resolves to the read-only chip, which is gone by the
+		// time its text is read -- "No node with given id found", twice in ten runs.
+		chromedp.WaitVisible(`.peart-finding-form .peart-finding-tchip`, chromedp.ByQuery),
+		chromedp.Text(`.peart-finding-form .peart-finding-tchip`, &chipBodyText, chromedp.ByQuery),
+		chromedp.AttributeValue(`.peart-finding-form .peart-finding-tchip`, "title", &chipTitleAttr, nil,
+			chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
