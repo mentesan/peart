@@ -134,6 +134,12 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._saving = false;
     this._saveError = "";
     this._pasteBusy = false;
+    // null, not "": "connectedCallback has not loaded anything yet", which is what keeps
+    // _followFindingId out of the way until the mount's own first _load has run. See both.
+    /** @type {string | null} */
+    this._loadedFindingId = null;
+    this._switching = false;
+    this._switchBlocked = false;
     /** @type {HTMLImageElement | null} */
     this._image = null;
     /** @type {{x: number, y: number} | null} */
@@ -154,6 +160,11 @@ export class PeartEvidenceAnnotator extends BaseElement {
   }
 
   updated() {
+    // Unconditional rather than gated on a changed-properties entry, and the id comparison inside is
+    // the real guard: a switch this element refused because the drawing would not save has to be able
+    // to resume later, when the pentester's own Save finally succeeds -- and that success is a state
+    // change in which findingId did not change at all.
+    this._followFindingId();
     this._redrawCanvas();
     this._applyZoom();
     this._resetViewportOnEvidenceChange();
@@ -176,7 +187,73 @@ export class PeartEvidenceAnnotator extends BaseElement {
     return this._load();
   }
 
+  /**
+   * Follows finding-id when it changes on an element that is already mounted -- the case both hosts
+   * that show one finding at a time produce, and the one this element used to ignore completely.
+   *
+   * findings-list.js and finding-drawer.js each render a single <peart-evidence-annotator> and change
+   * its finding-id as the pentester moves between findings; lit keeps the node and updates the
+   * attribute. Loading only from connectedCallback meant the list stayed on whichever finding this
+   * element saw first, for the rest of the page's life, with the id already pointing somewhere else.
+   * Measured before the fix: switching findings produced no second request at all, and the element
+   * reported the new finding's id beside the previous finding's evidence. That is not a cosmetic
+   * defect -- clicking a thumbnail there opens another finding's capture for annotation or deletion,
+   * while an upload made in the same breath goes to the finding actually selected.
+   *
+   * It belongs here and not in the hosts. "The id says one finding and the list shows another" is a
+   * broken promise of this element's own, so fixing it in a host would leave the next host to
+   * rediscover it; and the obvious host-side fix, forcing a remount, would break finding-create.js,
+   * where the id arrives after mount (the moment a draft comes into being) and a remount would throw
+   * away the canvas state that made the draft exist.
+   *
+   * Unsaved work is the same boundary switching prints and closing the canvas already are (see
+   * _selectEvidence and _closeCanvasSaving): the drawing goes to the server first, and if it will not
+   * go, nothing is switched and nothing is cleared -- the canvas stays on screen carrying its own
+   * error, because the alternative is destroying a redaction the pentester believes they drew.
+   * _switchBlocked is what stops that refusal from retrying the same failing request on every
+   * subsequent render; saveIfDirty clears it the moment a save does succeed, which is what lets the
+   * pentester's own Save release the switch that was waiting on it.
+   */
+  async _followFindingId() {
+    if (this._loadedFindingId === null) return; // connectedCallback owns the first load
+    if (this.findingId === this._loadedFindingId) return;
+    if (this._switching || this._switchBlocked) return;
+    this._switching = true;
+    try {
+      try {
+        await this.saveIfDirty();
+      } catch {
+        // saveIfDirty already set _saveError, and the drawing it failed on is still on screen.
+        this._switchBlocked = true;
+        return;
+      }
+      this._resetForNewFinding();
+      // Announced empty and already carrying the new id, before the fetch rather than after it: the
+      // editor's own evidence card mirrors this list through peart-evidence-items-changed and filters
+      // by finding id, so an announcement made with the old id would be dropped and leave the card
+      // showing the previous finding's thumbnails for as long as the request takes.
+      this._announceItems();
+      await this._load();
+    } finally {
+      this._switching = false;
+    }
+  }
+
+  /** Drops everything that belonged to the finding being left. Reached only from _followFindingId,
+   * past its save, so _closeCanvas here discards nothing that was not already written. */
+  _resetForNewFinding() {
+    this._items = [];
+    this._status = "loading";
+    this._errorMessage = "";
+    this._saveError = "";
+    this._zoom = 100;
+    this._closeCanvas();
+  }
+
   async _load() {
+    // Recorded before the await, so the property path (_followFindingId) and this one can never both
+    // decide to fetch the same list: whichever runs first claims the id.
+    this._loadedFindingId = this.findingId;
     if (!this.findingId) {
       this._status = "error";
       this._errorMessage = this.t("findingEditor.noneSelected");
@@ -350,7 +427,8 @@ export class PeartEvidenceAnnotator extends BaseElement {
   }
 
   /** Tears the canvas down, discarding whatever is in _shapes. Only ever called once that is safe:
-   * from _closeCanvasSaving, which writes first, and from the delete path, where the item the shapes
+   * from _closeCanvasSaving, which writes first; from _resetForNewFinding, which is reached only past
+   * the same write (see _followFindingId); and from the delete path, where the item the shapes
    * belonged to no longer exists and there is nothing to write them to. */
   _closeCanvas() {
     this._selectedId = "";
@@ -524,6 +602,10 @@ export class PeartEvidenceAnnotator extends BaseElement {
       this._items = this._items.map((item) => (item.id === updated.id ? updated : item));
       this._savedShapes = [...updated.shapes];
       this._shapes = [...updated.shapes];
+      // The drawing that was holding a refused finding switch is now on the server, so the switch may
+      // go ahead: _followFindingId is called from updated() and this assignment is itself followed by
+      // one. See _followFindingId.
+      this._switchBlocked = false;
     } catch (err) {
       // Set here, not left to each caller: findings-list.js's own _toggleEditRow calls this
       // directly (never through _saveAnnotation below), and still needs the same inline message

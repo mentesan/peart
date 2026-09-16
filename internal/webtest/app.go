@@ -43,6 +43,11 @@ type App struct {
 	Master *crypto.MasterIdentity
 	Server *httptest.Server
 	Demo   DemoData
+	// EvidenceRoot is the directory the evidence routes were registered against, exposed because
+	// store.CreateEvidence takes it as a parameter: a fixture that attaches evidence without going
+	// through a real upload (SeedEvidence) has to write the ciphertext where the download route will
+	// later look for it.
+	EvidenceRoot string
 	// DB is the raw connection New() built Store from. internal/store deliberately exposes no
 	// accessor for it (store.go: "its connection pool is unexported and there is no accessor for
 	// it, so a method defined outside this package has no way to reach the database directly"),
@@ -176,7 +181,7 @@ func New(t *testing.T) *App {
 		t.Fatalf("webtest: seed demo data: %v", err)
 	}
 
-	return &App{Store: st, Master: master, Server: srv, Demo: demo, DB: db}
+	return &App{Store: st, Master: master, Server: srv, Demo: demo, DB: db, EvidenceRoot: evidenceRoot}
 }
 
 // BaseURL returns the origin a test navigates chromedp to, and the origin LoginAs installs a cookie
