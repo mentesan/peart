@@ -192,8 +192,11 @@ func TestFindingTechniqueAddPickerContainedInCard(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
 		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.WaitVisible(`.peart-finding-technique-add-toggle`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-technique-add-toggle`, chromedp.ByQuery),
+		// Scoped to the editing form, and clicked only once still. The Techniques card is rendered by
+		// the read-only view too, so the bare toggle selector is already satisfied in the layout this
+		// test is leaving -- measured at y=441 there against y=213 once editing, which sent the click
+		// two hundred pixels past the button and left the picker closed for the full deadline.
+		ClickWhenStill(`.peart-finding-form .peart-finding-technique-add-toggle`),
 		chromedp.WaitVisible(`.peart-finding-technique-add select`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-finding-techniques").getBoundingClientRect().right`,
 			&cardRight),
