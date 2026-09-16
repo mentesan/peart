@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -422,5 +423,161 @@ func TestEmptyUnionRoundTripsAsNil(t *testing.T) {
 		t.Errorf("an empty union does not survive a round trip through the stored form: in memory %#v, "+
 			"decoded %#v -- a published revision would not compare equal to itself re-read",
 			snapshot.Mappings, decoded.Mappings)
+	}
+}
+
+// mappingEntryKeys is what the union tests below compare: the (taxonomy, code, origin) of every
+// entry, as a sorted list of strings, so a failure prints the whole set rather than the first
+// element that differed.
+func mappingEntryKeys(entries []FindingMappingEntry) []string {
+	keys := make([]string, 0, len(entries))
+	for _, e := range entries {
+		keys = append(keys, e.Taxonomy+" "+e.Code+" ("+string(e.Origin)+")")
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// TestFindingMappingUnionReadsWhatTheCardShows covers the four shapes the editor's Mappings card can
+// be asked for, each asserting the whole (taxonomy, code, origin) set rather than a count.
+func TestFindingMappingUnionReadsWhatTheCardShows(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a finding created from a technique, with none of its own", func(t *testing.T) {
+		fx := newMappingUnionFixture(t)
+		got, err := fx.s.FindingMappingUnion(ctx, fx.engagementID, fx.findingID)
+		if err != nil {
+			t.Fatalf("FindingMappingUnion: %v", err)
+		}
+		want := []string{
+			"cwe CWE-79 (technique)", "owasp ASVS V1.2.1 (technique)", "owasp WSTG-INPV-02 (technique)",
+		}
+		if !reflect.DeepEqual(mappingEntryKeys(got), want) {
+			t.Errorf("union = %v, want %v -- the case the union was built for: a finding born from a "+
+				"technique has no mappings of its own and everything it shows is inherited",
+				mappingEntryKeys(got), want)
+		}
+	})
+
+	t.Run("curated and inherited together", func(t *testing.T) {
+		fx := newMappingUnionFixture(t)
+		if _, err := fx.s.SetFindingMappings(ctx, fx.engagementID, fx.findingID, []domain.FindingMapping{
+			{Taxonomy: "cwe", Code: "CWE-79", Label: "XSS refletido no campo de busca"},
+			{Taxonomy: "cwe", Code: "CWE-20", Label: "Improper Input Validation"},
+		}); err != nil {
+			t.Fatalf("SetFindingMappings: %v", err)
+		}
+		got, err := fx.s.FindingMappingUnion(ctx, fx.engagementID, fx.findingID)
+		if err != nil {
+			t.Fatalf("FindingMappingUnion: %v", err)
+		}
+		want := []string{
+			"cwe CWE-20 (curated)", "cwe CWE-79 (curated)",
+			"owasp ASVS V1.2.1 (technique)", "owasp WSTG-INPV-02 (technique)",
+		}
+		if !reflect.DeepEqual(mappingEntryKeys(got), want) {
+			t.Errorf("union = %v, want %v", mappingEntryKeys(got), want)
+		}
+		// A code both sides carry is the pentester's, once, in their own words -- the same precedence
+		// publication freezes, which is what makes the origin badge honest.
+		for _, e := range got {
+			if e.Code == "CWE-79" && e.Label != "XSS refletido no campo de busca" {
+				t.Errorf("CWE-79 label = %q, want the curated wording", e.Label)
+			}
+		}
+	})
+
+	t.Run("curated only, on a finding linking no technique", func(t *testing.T) {
+		fx := newMappingUnionFixture(t)
+		if _, err := fx.s.SetFindingMappings(ctx, fx.engagementID, fx.unlinkedFindingID,
+			[]domain.FindingMapping{{Taxonomy: "capec", Code: "CAPEC-63", Label: "Cross-Site Scripting"}},
+		); err != nil {
+			t.Fatalf("SetFindingMappings: %v", err)
+		}
+		got, err := fx.s.FindingMappingUnion(ctx, fx.engagementID, fx.unlinkedFindingID)
+		if err != nil {
+			t.Fatalf("FindingMappingUnion: %v", err)
+		}
+		want := []string{"capec CAPEC-63 (curated)"}
+		if !reflect.DeepEqual(mappingEntryKeys(got), want) {
+			t.Errorf("union = %v, want %v", mappingEntryKeys(got), want)
+		}
+	})
+
+	t.Run("nothing on either side", func(t *testing.T) {
+		fx := newMappingUnionFixture(t)
+		got, err := fx.s.FindingMappingUnion(ctx, fx.engagementID, fx.unlinkedFindingID)
+		if err != nil {
+			t.Fatalf("FindingMappingUnion: %v", err)
+		}
+		if len(got) != 0 {
+			t.Errorf("union = %v, want none: this finding links no technique and carries no mappings",
+				mappingEntryKeys(got))
+		}
+	})
+}
+
+// TestFindingMappingUnionRefusesAFindingOfAnotherEngagement holds the scope invariant every read of
+// engagement data carries (CLAUDE.md's own first invariant): the route hands this method the
+// engagement it resolved from the finding, and a mismatched pair must not answer.
+func TestFindingMappingUnionRefusesAFindingOfAnotherEngagement(t *testing.T) {
+	ctx := context.Background()
+	fx := newMappingUnionFixture(t)
+	other := mustCreateEngagement(t, fx.s, mustCreateClient(t, fx.s).ID)
+
+	if _, err := fx.s.FindingMappingUnion(ctx, other.ID, fx.findingID); err == nil {
+		t.Error("a finding was read under an engagement it does not belong to")
+	}
+}
+
+// TestFindingMappingUnionAgreesWithPublication is the assertion this whole route exists to make
+// possible, and the one that has to outlive it.
+//
+// The union used to be computed in two places: here in Go, for what publication freezes, and again
+// in JavaScript, for the card on screen. They agreed on (taxonomy, code) only because the same rule
+// had been written twice, and they already disagreed on labels. The screen now reads this route, so
+// there is one implementation -- and this test is what stops a later change from quietly growing a
+// second one, by holding the route's answer and the frozen snapshot to the same set.
+//
+// Compared on (taxonomy, code) and not on labels, deliberately: that pair is the identity an
+// explicit exclusion will be recorded against, so it is the pair whose divergence would make an
+// exclusion stop matching and let a hand-removed code back into a published report.
+func TestFindingMappingUnionAgreesWithPublication(t *testing.T) {
+	ctx := context.Background()
+	fx := newMappingUnionFixture(t)
+
+	// Both halves present, so the test covers the curated and the inherited paths at once: agreeing
+	// on a finding with only one of them would leave the other free to drift.
+	if _, err := fx.s.SetFindingMappings(ctx, fx.engagementID, fx.findingID, []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "CWE-79", Label: "XSS refletido no campo de busca"},
+		{Taxonomy: "cwe", Code: "CWE-20", Label: "Improper Input Validation"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+
+	entries, err := fx.s.FindingMappingUnion(ctx, fx.engagementID, fx.findingID)
+	if err != nil {
+		t.Fatalf("FindingMappingUnion: %v", err)
+	}
+	res, err := fx.s.Publish(ctx, fx.engagementID, fx.findingID, "", &fx.userID)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	codes := func(pairs []string) []string { sort.Strings(pairs); return pairs }
+	var fromRoute, fromSnapshot []string
+	for _, e := range entries {
+		fromRoute = append(fromRoute, e.Taxonomy+" "+e.Code)
+	}
+	for _, m := range res.Revision.Snapshot.Mappings {
+		fromSnapshot = append(fromSnapshot, m.Taxonomy+" "+m.Code)
+	}
+	if len(fromRoute) == 0 {
+		t.Fatal("the route returned nothing: this fixture cannot tell agreement from two empty answers")
+	}
+	if !reflect.DeepEqual(codes(fromRoute), codes(fromSnapshot)) {
+		t.Errorf("the route answers %v and publication freezes %v -- one union, two answers: an "+
+			"exclusion recorded against one of these keys would stop matching the other",
+			codes(fromRoute), codes(fromSnapshot))
 	}
 }

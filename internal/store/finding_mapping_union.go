@@ -137,3 +137,73 @@ func unionFindingMappings(
 	}
 	return union
 }
+
+// MappingOrigin says where one entry of a finding's classification came from, which is what the
+// editor's card needs to badge a chip and what a later explicit-exclusion feature will need to know
+// whether the entry can be removed at all.
+type MappingOrigin string
+
+const (
+	// MappingOriginCurated is a mapping the pentester wrote on the finding itself.
+	MappingOriginCurated MappingOrigin = "curated"
+	// MappingOriginTechnique is a mapping inherited from a technique the finding links.
+	MappingOriginTechnique MappingOrigin = "technique"
+)
+
+// FindingMappingEntry is one entry of the union, already normalized into the finding's own
+// vocabulary, with the origin that produced it.
+type FindingMappingEntry struct {
+	domain.FindingMapping
+	Origin MappingOrigin `json:"origin"`
+}
+
+// FindingMappingUnion is the classification of findingID as a reader should see it right now: the
+// pentester's own mappings plus those of every technique the finding links, normalized into one
+// vocabulary and deduplicated by (Taxonomy, Code) -- the same list publication freezes, read live.
+//
+// It calls unionFindingMappings, the function publication itself calls, rather than reproducing the
+// rule. That is the entire point of this method existing: the union used to be computed twice, once
+// here in Go for the snapshot and once in JavaScript for the card, agreeing only because two people
+// had written the same normalization. They already disagreed on labels. An explicit exclusion is
+// recorded against a normalized key, so the day the two drifted, an exclusion would silently stop
+// matching and a code the pentester had removed by hand would come back in the published report.
+//
+// Origin is read off the curated set rather than decided a second time inside the union: an entry is
+// the pentester's exactly when its (Taxonomy, Code) is one they wrote, which is also why curated
+// wins a tie in unionFindingMappings. No second rule, no second place to drift.
+//
+// Live, not frozen: a mapping belongs to the technique, so the card shows what the catalogue says
+// today, and freezing stays where it belongs, in publication.
+func (s *Store) FindingMappingUnion(ctx context.Context, engagementID, findingID string) (
+	[]FindingMappingEntry, error,
+) {
+	finding, err := s.GetFinding(ctx, engagementID, findingID)
+	if err != nil {
+		return nil, err
+	}
+	inherited, err := inheritedTechniqueMappings(ctx, s.db, findingID)
+	if err != nil {
+		return nil, err
+	}
+	titles, err := s.mappingTitleIndex()
+	if err != nil {
+		return nil, fmt.Errorf("resolve mapping titles: %w", err)
+	}
+
+	type key struct{ taxonomy, code string }
+	curated := make(map[key]bool, len(finding.Mappings))
+	for _, m := range finding.Mappings {
+		curated[key{m.Taxonomy, m.Code}] = true
+	}
+
+	union := unionFindingMappings(finding.Mappings, inherited, titles)
+	entries := make([]FindingMappingEntry, 0, len(union))
+	for _, m := range union {
+		origin := MappingOriginTechnique
+		if curated[key{m.Taxonomy, m.Code}] {
+			origin = MappingOriginCurated
+		}
+		entries = append(entries, FindingMappingEntry{FindingMapping: m, Origin: origin})
+	}
+	return entries, nil
+}

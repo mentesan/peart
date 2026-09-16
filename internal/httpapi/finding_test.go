@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -869,5 +870,73 @@ func TestSetFindingMappingsNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 		[]domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-89"}})
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", rec.Code)
+	}
+}
+
+// TestGetFindingMappingsAnswersTheUnionWithOrigins is the route the editor's Mappings card reads.
+// It exists so the union is computed once, on the server, instead of once here and once again in
+// JavaScript from the technique catalogue -- see getFindingMappingsHandler's own comment, and
+// store.TestFindingMappingUnionAgreesWithPublication for the half that holds it to what publication
+// freezes.
+func TestGetFindingMappingsAnswersTheUnionWithOrigins(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	// Nothing curated yet: a finding with no mappings of its own and no technique answers an empty
+	// array, never null -- the card iterates what it is given.
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/mappings", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET mappings = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
+		t.Errorf("GET mappings on a finding with none = %s, want []", body)
+	}
+
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings", &admin,
+		[]domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT mappings = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/mappings", &admin, nil)
+	entries := decodeBody[[]store.FindingMappingEntry](t, rec)
+	if len(entries) != 1 {
+		t.Fatalf("GET mappings = %+v, want the one curated entry", entries)
+	}
+	if entries[0].Taxonomy != "cwe" || entries[0].Code != "CWE-89" {
+		t.Errorf("entry = %+v, want cwe/CWE-89", entries[0])
+	}
+	if entries[0].Origin != store.MappingOriginCurated {
+		t.Errorf("origin = %q, want %q: the pentester wrote this one, and that is what decides the "+
+			"chip's badge and, later, whether it may be excluded", entries[0].Origin, store.MappingOriginCurated)
+	}
+	if entries[0].Label != "SQL Injection" {
+		t.Errorf("label = %q, want the curated wording", entries[0].Label)
+	}
+}
+
+// TestGetFindingMappingsRefusesANonMember holds the deny-by-default rule every finding route carries:
+// the classification of a finding is engagement data like any other.
+func TestGetFindingMappingsRefusesANonMember(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	nonMember := pentesterActor(func(context.Context, string) (bool, error) { return false, nil })
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/mappings", &nonMember, nil)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET mappings as a non-member = %d, want 404: a refusal must not confirm the finding "+
+			"exists", rec.Code)
 	}
 }

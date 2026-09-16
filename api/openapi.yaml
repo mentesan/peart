@@ -2529,6 +2529,24 @@ paths:
   /findings/{findingId}/mappings:
     parameters:
       - $ref: "#/components/parameters/FindingId"
+    get:
+      tags: [findings]
+      summary: Read the finding's whole classification, curated and inherited
+      description: |
+        The union the editor's Mappings card shows and publication freezes: the pentester's own
+        mappings plus those of every technique the finding links, normalized into one taxonomy
+        vocabulary and deduplicated by (taxonomy, code), each entry carrying the origin it came
+        from. Read live, so a technique's mappings are whatever the catalogue says today; the
+        freeze happens only at publication, from this same union.
+      responses:
+        "200":
+          description: The finding's classification
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/FindingMappingEntry" }
+        "404": { $ref: "#/components/responses/NotFound" }
     put:
       tags: [findings]
       summary: Replace the CWE and OWASP mappings
@@ -4537,6 +4555,19 @@ components:
         taxonomy: { type: string, enum: [cwe, owasp, capec, other] }
         code: { type: string }
         label: { type: string }
+    FindingMappingEntry:
+      type: object
+      description: |
+        One entry of a finding's classification, already normalized. origin says whether the
+        pentester wrote it on the finding or it came from a linked technique -- what decides the
+        chip's badge on screen, and what a later explicit-exclusion feature reads to know whether an
+        entry may be removed.
+      required: [taxonomy, code, origin]
+      properties:
+        taxonomy: { type: string, enum: [cwe, owasp, capec, other] }
+        code: { type: string }
+        label: { type: string }
+        origin: { type: string, enum: [curated, technique] }
 
     FindingTechnique:
       type: object

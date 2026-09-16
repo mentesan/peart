@@ -42,6 +42,7 @@ func RegisterFindingRoutes(r *Router, st *store.Store, evidenceRoot string) {
 	r.HandleFunc("PUT /findings/{findingId}/severity-adjustment", Authenticated(), setSeverityAdjustmentHandler(st))
 	r.HandleFunc("DELETE /findings/{findingId}/severity-adjustment", Authenticated(), clearSeverityAdjustmentHandler(st))
 	r.HandleFunc("PUT /findings/{findingId}/mappings", Authenticated(), setFindingMappingsHandler(st))
+	r.HandleFunc("GET /findings/{findingId}/mappings", Authenticated(), getFindingMappingsHandler(st))
 }
 
 // requireFinding resolves findingID to its owning engagement and confirms actor may see that
@@ -1005,5 +1006,47 @@ func setFindingMappingsHandler(st *store.Store) http.HandlerFunc {
 			updated = []domain.FindingMapping{}
 		}
 		writeJSON(w, http.StatusOK, updated)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// GET /findings/{findingId}/mappings
+// ---------------------------------------------------------------------------------------------
+
+// getFindingMappingsHandler answers the finding's whole classification as a reader sees it: the
+// pentester's own mappings and those of every technique it links, in one vocabulary, deduplicated,
+// each entry saying which of the two it came from.
+//
+// The union used to be computed twice -- here in Go for what publication freezes, and again in
+// JavaScript for the card on screen -- agreeing only because the same rule had been written twice.
+// They already disagreed on labels. This route exists so the screen reads the server's answer
+// instead of assembling its own from the technique catalogue, which is also what removes the last
+// place a per-technique accumulation bug could live.
+//
+// Never a copy of the union: store.FindingMappingUnion calls unionFindingMappings, the same function
+// publication calls, and TestFindingMappingsRouteAgreesWithPublication holds the two together.
+func getFindingMappingsHandler(st *store.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, prob, ok := requireRole(r)
+		if !ok {
+			WriteProblem(w, prob)
+			return
+		}
+		findingID := r.PathValue("findingId")
+		f, err := requireFinding(r.Context(), st, actor, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+
+		entries, err := st.FindingMappingUnion(r.Context(), f.EngagementID, findingID)
+		if err != nil {
+			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
+		}
+		if entries == nil {
+			entries = []store.FindingMappingEntry{}
+		}
+		writeJSON(w, http.StatusOK, entries)
 	}
 }
