@@ -367,11 +367,6 @@
   color: var(--color-text-muted);
 }
 
-.peart-finding-preview-meta {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-muted);
-}
 
 .peart-finding-preview-text {
   margin: 0;
@@ -440,7 +435,7 @@
    NOT a CSS Grid, which is what both forms' primary fields used to share and is exactly what caused
    every "colado" complaint in the first place. A shared grid row is only ever as short as its
    shortest cell, which meant Title (one line) sat inside a row tall enough for Technical
-   description, .peart-finding-meta-row's own align-items: flex-end pushed Ativo's row down to the
+   description, the metadata row's own align-items: flex-end pushed Ativo's row down to the
    bottom of a row stretched to match Executive summary, and so on -- every one of those gaps was
    real, dead space inside a cell, not just the grid's own row-gap. Two independent flex columns
    instead: neither column's own row heights are matched to the other's at all, each one just stacks
@@ -454,23 +449,14 @@
   gap: var(--space-4);
 }
 
-.peart-primary-col {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  flex: 1 1 0;
-  min-width: 0;
-}
 
 /* engagement-detail.js's own "Report content" section: the same two-independent-columns shape as
-   .peart-primary-fields-flex/.peart-primary-col above (reported directly, elsewhere: a shared-row
-   grid hides dead space when the two columns' own content heights differ, which several
-   independent narrative textareas of unrelated lengths absolutely do), but not that same class pair
-   -- .peart-primary-col's own gap: var(--space-1) is tuned for a single title-plus-textarea pair,
-   not five independently labelled fields stacked in one column, which reads as cramped at that
-   spacing. A second, identically-shaped pair with .peart-field's own usual --space-4 rhythm between
-   fields instead, rather than repurposing a class whose existing caller (finding-create.js,
-   finding-editor.js) still needs its own tighter value unchanged. */
+   .peart-primary-fields-flex above (reported directly, elsewhere: a shared-row grid hides dead space
+   when the two columns' own content heights differ, which several independent narrative textareas of
+   unrelated lengths absolutely do), but its own pair of classes rather than the finding form's. The
+   finding form's column spacing is tuned for a single title-plus-textarea pair, not five
+   independently labelled fields stacked in one column, which reads as cramped at that rhythm; this
+   pair carries .peart-field's own usual --space-4 between fields instead. */
 .peart-narrative-fields-flex {
   display: flex;
   gap: var(--space-4);
@@ -509,52 +495,9 @@
   }
 }
 
-.peart-primary-fields-flex .peart-primary-techdesc {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
 
-.peart-primary-fields-flex .peart-primary-techdesc textarea {
-  flex: 1 1 auto;
-  min-height: 0;
-  /* height here is only the flex-basis floor (reported directly, fifth pass: "Descrição técnica
-     para 7 linhas"), matching textarea[name="technical_description"]'s own value below for
-     finding-create.js -- the actual rendered size still grows past it via flex-grow to match the
-     other column, same as before. */
-  height: 7.875rem;
-  /* Task SIZE-MEM-1 gave this field (web/js/textarea-size.js's own applyRememberedHeights) the
-     same per-finding pixel memory every other content field already has -- it used to be the one
-     textarea in this form that could not be dragged taller or shorter and stay that way across a
-     reload. resize: vertical still coexists with flex: 1 1 auto's own auto-fill sizing -- the
-     flex-computed height is only ever the starting point, a manual drag simply overrides it for
-     that element same as it would outside a flex column. */
-  resize: vertical;
-  overflow-y: auto;
-}
 
-/* Reported directly (third pass): "recomendação, referências e o bloco... devem estar do mesmo
-   tamanho do conjunto título, descrição técnica e resumo executivo" -- the two columns have to end
-   at the same height, not one running past the other. references_note is the right column's own
-   equivalent of .peart-primary-techdesc above: title/executive_summary/recommendation and the fixed
-   methodology/metadata block below references_note never change size, so references_note alone
-   absorbs whatever .peart-primary-fields-flex's own align-items: stretch leaves once the two columns
-   are forced to match the taller one's height (see _renderContentTextarea's own fillRemaining
-   parameter). */
-.peart-primary-fields-flex .peart-primary-fill-remaining {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
 
-.peart-primary-fields-flex .peart-primary-fill-remaining textarea {
-  flex: 1 1 auto;
-  min-height: 0;
-  resize: vertical;
-  overflow-y: auto;
-}
 
 /* Reported directly (fifth pass): explicit line counts this time -- Recommendation 5, References 4,
    Technical description 7, Executive summary 5. These four are a fixed, load-bearing proportion
@@ -571,9 +514,9 @@
    tokens.css), so N lines is N × 1.125rem, not a guessed round number.
    Recommendation and Executive summary are plain fixed fields in both forms, so one rule each covers
    finding-create.js and finding-editor.js alike; Technical description and References are each the
-   field that absorbs their own column's slack (see .peart-primary-techdesc and
-   .peart-primary-fill-remaining above) -- this only sets their own floor, the size before flex-grow
-   adds whatever the column still needs on top of it to keep both columns the same overall height. */
+   field that absorbs their own column's slack -- this only sets their own floor, the size before
+   flex-grow adds whatever the column still needs on top of it to keep both columns the same overall
+   height. */
 .peart-finding-form textarea[name="recommendation"] {
   height: 5.625rem; /* 5 lines */
 }
@@ -583,9 +526,9 @@
 }
 
 /* Both forms' own technical_description carry the same .peart-textarea-size-compact default class
-   and data-size-key as every other content field now (see _renderContentTextarea,
-   .peart-primary-techdesc textarea below) -- the bare [name=...] selector here is still what sets
-   the floor on first load in both, same reasoning as recommendation/executive_summary above. */
+   and data-size-key as every other content field now (see _renderContentTextarea) -- the bare
+   [name=...] selector here is still what sets the floor on first load in both, same reasoning as
+   recommendation/executive_summary above. */
 .peart-finding-form textarea[name="technical_description"] {
   height: 7.875rem; /* 7 lines */
 }
@@ -594,40 +537,9 @@
   height: 4.5rem; /* 4 lines */
 }
 
-/* Ativo/Severidade/etc nests inside the right .peart-primary-col now (reported directly, second
-   pass: "abaixo da caixa de texto Referências... o bloco do Passo da metodologia até o Prazo...
-   ocupando a segunda metade"), not a full-width row below the two-column block. Passo da
-   metodologia's own flex: 0 0 50% below is unchanged from before -- half of this row's own width,
-   which is now half of an already-half-page column, is what gives the 25%-of-the-form result asked
-   for. .peart-finding-meta-row's own flex-wrap: wrap still applies here, so Ativo/Classe/CVSS/
-   Severidade/Prazo wrap across more than one line once the column itself is narrower than the old
-   full-width row was. Fixed size (flex: 0 0 auto), same as .peart-finding-methodology-row below:
-   neither one is the field that absorbs the column's own slack, references_note is. */
-.peart-primary-meta1 {
-  flex: 0 0 auto;
-}
 
-/* Reported directly: Item da biblioteca, the "Adicionar" button and Passo da metodologia used to
-   wrap across as many as three separate lines by simple lack of room. Forcing all three onto one
-   (flex-wrap: nowrap, overriding .peart-finding-meta-row's own wrap above) plus giving Passo da
-   metodologia half the row and Item da biblioteca whatever is left -- both min-width: 0, so a flex
-   item can actually shrink below its own content's intrinsic width instead of blowing past its own
-   flex-basis -- is what makes that fit. Opening either dropdown still shows its own full option text
-   regardless: that is the native <select> popup's own behaviour, unrelated to how narrow the closed
-   control itself renders here. */
-.peart-finding-meta-row.peart-finding-methodology-row {
-  flex-wrap: nowrap;
-}
 
-.peart-finding-methodology-row .peart-field:has(select[name="origin_test_case_id"]) {
-  flex: 0 0 50%;
-  min-width: 0;
-}
 
-.peart-finding-methodology-row .peart-field:has(select[name="library_item_id"]) {
-  flex: 1 1 auto;
-  min-width: 0;
-}
 
 /* The button plus its own hint icon act as one compact unit within the row -- "o botão 'Adicionar à
    biblioteca' vai ser somente 'Adicionar' [com um] ?", the fuller explanation moved into the icon's
@@ -645,67 +557,20 @@
    now a plain sibling of .peart-finding-field, and .peart-finding-main's own flex column (already
    full width) is what stacks them, with no grid or wrapper class of their own left to style. */
 
-/* Fase 22's own "esses campos ocupam muito espaço": Class, Severity, CVSS and Prazo packed into
-   one dense row instead of sharing .peart-finding-form's own 14rem-minimum columns -- a slightly
-   smaller font (the user's own "se precisar diminua ligeiramente a fonte") is what lets several
-   short fields fit one row on an ordinary screen instead of wrapping across two or three.
-   Flex, not grid, in a follow-up pass: a field with a fixed set of options (Severity) or a single
-   number (CVSS, Prazo) should size to its own content and stop there, not stretch to share
-   whatever's left in an equal-width grid track -- exactly .peart-admin-create-form's own existing
-   "some fields grow, some opt out with .peart-field--auto" reasoning, reused here rather than
-   invented a second time. What DOES still need the room (Item da biblioteca, Passo da metodologia
-   in finding-create.js's own version of this row) is what that freed space actually goes to. */
-.peart-finding-meta-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2) var(--space-3);
-  font-size: var(--font-size-xs);
-}
 
-.peart-finding-meta-row .peart-field {
-  font-size: inherit;
-  flex: 1 1 9rem;
-}
 
-.peart-finding-meta-row .peart-field:has(select[name="severity"]) {
-  flex: 0 0 auto;
-}
 
-.peart-finding-meta-row select[name="severity"] {
-  width: 6.5rem;
-}
 
-.peart-finding-meta-row .peart-field:has(input[name="remediation_due_days"]) {
-  flex: 0 0 auto;
-}
 
-.peart-finding-meta-row input[name="remediation_due_days"] {
-  width: 3.5rem;
-}
 
-/* "aumente o campo Ativo para mostrar a string do ativo adequadamente": the one field in this row
-   whose own content (an asset's own name, picked freely when the asset was created) has no fixed,
-   known-length option set to size against -- min-width, not a fixed one, so it still grows past
-   this floor for a longer name. */
-.peart-finding-meta-row select[name="asset_id"] {
-  min-width: 11rem;
-}
 
-.peart-finding-meta-row .peart-library-item-add-button {
-  flex: 0 0 auto;
-  align-self: flex-end;
-}
 
-.peart-finding-meta-row input[type="number"]::-webkit-inner-spin-button,
-.peart-finding-meta-row input[type="number"]::-webkit-outer-spin-button,
 .peart-cvss-dialog input[type="number"]::-webkit-inner-spin-button,
 .peart-cvss-dialog input[type="number"]::-webkit-outer-spin-button {
   appearance: none;
   margin: 0;
 }
 
-.peart-finding-meta-row input[type="number"],
 .peart-cvss-dialog input[type="number"] {
   appearance: textfield;
 }
@@ -715,13 +580,6 @@
    número"); the picker moved into .peart-cvss-dialog below, a native <dialog> -- no JS-positioned
    overlay, no custom backdrop handling, the same reliance on a real browser feature this codebase
    already leans on for .peart-field-hint-icon's own native title tooltip. */
-/* .peart-finding-meta-row .peart-cvss-field, not .peart-cvss-field alone: specificity has to match
-   or beat .peart-finding-meta-row .peart-field's own flex:1 rule above, or that one wins on
-   specificity regardless of source order and this box stretches anyway. */
-.peart-finding-meta-row .peart-cvss-field {
-  flex: 0 0 auto;
-  width: 3.5rem;
-}
 
 .peart-cvss-summary,
 .peart-severity-adjustment-summary {
@@ -876,10 +734,9 @@
    section above the boundary, not below it.
    Fase 19's own fix for ".peart-finding-form's equal-width grid made every field -- including the
    submit button -- share the row evenly": a flex row instead, where a text field grows to take its
-   share of the leftover space (.peart-field's own default) and a field that should stay its natural
-   size (a short <select>, the submit button) opts out with .peart-field--auto. .peart-field--wide
-   still forces its own full-width row -- grid-column is a grid-only property, a no-op once this
-   overrides display to flex, so flex-basis: 100% is what does the same job here. */
+   share of the leftover space (.peart-field's own default). .peart-field--wide still forces its own
+   full-width row -- grid-column is a grid-only property, a no-op once this overrides display to
+   flex, so flex-basis: 100% is what does the same job here. */
 .peart-admin-create-form {
   display: flex;
   flex-wrap: wrap;
@@ -900,9 +757,6 @@
   flex: 1 1 12rem;
 }
 
-.peart-admin-create-form > .peart-field--auto {
-  flex: 0 0 auto;
-}
 
 .peart-admin-create-form > .peart-field--wide {
   flex-basis: 100%;
@@ -993,8 +847,8 @@
   border-color: var(--color-severity-medium);
 }
 
-/* Reported directly: the New/Edit Finding screen read as two different font sizes, the
-   .peart-finding-meta-row (Ativo/Classe/Severidade/CVSS) noticeably smaller than every other field's
+/* Reported directly: the New/Edit Finding screen read as two different font sizes, the metadata
+   fields (Ativo/Classe/Severidade/CVSS) noticeably smaller than every other field's
    label and textarea -- .peart-field's own --font-size-sm above is the shared default every other
    screen using this class (login, admin lists, portal enrollment) still gets, so the fix narrows to
    .peart-finding-form specifically rather than lowering that shared default under screens that were
