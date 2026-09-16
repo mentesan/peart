@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 .PHONY: fmt
 fmt: ## Format the code
@@ -164,6 +164,81 @@ lint: toolchain-check ## golangci-lint
 # directories this checks, not filtered out of them.
 js-syntax: ## Parse every application JS module (ESM), catching a syntax error before the browser suite
 	$(GO) run ./cmd/peart js-syntax
+
+# STRIP_CSS_COMMENTS blanks /* ... */ across lines, so dead-css reads selectors and never a class
+# name a comment merely mentions. Three names in this stylesheet are only ever written in prose
+# (.peart-field-hint, .peart-finding-create-actions, .peart-row--expanded), and a sweep that counted
+# those as declared would demand the deletion of rules that do not exist.
+define STRIP_CSS_COMMENTS
+{
+  line = $$0; out = ""
+  while (length(line) > 0) {
+    if (incomment) {
+      p = index(line, "*/")
+      if (p == 0) { line = ""; break }
+      line = substr(line, p + 2); incomment = 0
+    } else {
+      p = index(line, "/*")
+      if (p == 0) { out = out line; line = ""; break }
+      out = out substr(line, 1, p - 1); line = substr(line, p + 2); incomment = 1
+    }
+  }
+  print out
+}
+endef
+export STRIP_CSS_COMMENTS
+
+.PHONY: dead-css
+# A class selector in web/*.css whose name nothing emits. Commit 5061d4e renamed the severity bar's
+# classes to drop a "cockpit" prefix that no longer fitted and stopped halfway: five background
+# rules kept the old name, matched nothing, and the bar rendered as an empty outline on two screens
+# for weeks. Both screens' tests passed throughout, because they asserted the classes and the widths
+# and never the computed colour. A rule that matches nothing is invisible to every test there is,
+# which is why it needs a gate of its own rather than a better test.
+#
+# Interpolation is understood, and has to be: a name emitted as class="peart-foo--$${severity}"
+# leaves only "peart-foo--" in the source, so every variant is covered by that prefix. Without this
+# the sweep reports 64 names on a clean tree, about 86% of them that same correct pattern, and a
+# gate whose output is mostly noise is one people learn to skip.
+#
+# What it cannot see: a name built by concatenation ("peart-" + kind), or held in a constant and
+# passed to classList.add. Neither exists for a peart- class today -- checked when this was written,
+# and nav-state.js's own two constants are app--*, not peart-* -- but a rule reachable only that way
+# would be reported here as dead. Emit class names as literals, or as a literal prefix plus an
+# interpolation, and this stays accurate.
+#
+# The other half of the idea, "a class emitted with no rule to style it", is deliberately NOT here.
+# Measured on the same tree: 63 findings, and almost all of them structural, because this codebase
+# uses unstyled classes as test addresses on purpose -- .peart-finding-edit, .peart-evidence-save,
+# .peart-findings-clear-filters and their kind take their look from .peart-button and carry their own
+# name only so a test can click them. A gate that fails a deliberate pattern is wrong by
+# construction.
+#
+# No allowlist, on purpose. .line-length-allow exists because 708 inherited violations left a
+# ratchet as the only realistic route; this started at nine names -- twenty rule blocks, deleted in
+# the commit before this one -- and a file of exceptions born with nine lines is a file born to
+# grow. One rule, no exceptions: a CSS rule that matches nothing does not go in.
+dead-css: ## Fail on a class selector in web/*.css that nothing in web/js or web/*.html emits
+	@sources=$$(find web/js web/portal -name '*.js' 2>/dev/null; ls web/*.html web/portal/*.html 2>/dev/null); \
+	emitted=$$(cat $$sources | grep -o 'peart-[A-Za-z0-9_-]*' | sort -u); \
+	prefixes=$$(cat $$sources | grep -o 'peart-[A-Za-z0-9_-]*\$${' | sed 's/\$${$$//' | sort -u); \
+	declared=$$(awk "$$STRIP_CSS_COMMENTS" web/*.css web/portal/*.css 2>/dev/null \
+		| grep -o '\.peart-[A-Za-z0-9_-]*' | sed 's/^\.//' | sort -u); \
+	dead=""; \
+	for name in $$declared; do \
+		printf '%s\n' "$$emitted" | grep -qx "$$name" && continue; \
+		covered=no; \
+		for prefix in $$prefixes; do \
+			case "$$name" in $$prefix*) covered=yes; break;; esac; \
+		done; \
+		[ "$$covered" = yes ] || dead="$$dead.$$name\n"; \
+	done; \
+	if [ -n "$$dead" ]; then \
+		echo "CSS class selectors nothing emits (see the Makefile's 'dead-css' target):"; \
+		printf "$$dead" | sed 's/^/  /'; \
+		echo "delete the rule, or fix the name it was renamed away from."; \
+		exit 1; \
+	fi
 
 .PHONY: secrets
 # SAST (gosec, above) and secret detection are both moved-to-code checks: they only change result

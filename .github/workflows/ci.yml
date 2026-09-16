@@ -100,6 +100,13 @@ jobs:
         # check` runs locally, not a second copy that can drift from it.
         run: make line-length
 
+      - name: Dead CSS
+        # `make dead-css`: a class selector in web/*.css that nothing in web/js or web/*.html emits,
+        # which is what commit 5061d4e's half-finished rename left behind -- five background rules
+        # matching nothing, and a severity bar drawn as an empty outline on two screens while every
+        # test stayed green. The Makefile target, not a copy of it, so the two cannot drift.
+        run: make dead-css
+
       - run: go vet ./...
 
       - uses: golangci/golangci-lint-action@v8
