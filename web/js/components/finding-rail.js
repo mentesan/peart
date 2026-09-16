@@ -356,51 +356,31 @@ const CWE_SUGGESTION_LIST_ID = "finding-mapping-cwe-suggestions";
 // rather than from free text.
 const CURATED_TAXONOMIES = ["cwe", "owasp", "capec", "other"];
 
-/**
- * normalizeInheritedMapping converts a technique's mapping into the vocabulary a finding's own
- * mappings speak, so the two can be shown as one list and deduplicated against each other.
- *
- * This mirrors internal/store's own normalizeTechniqueMapping, which is the authority: that one
- * decides what publication freezes, and this one only decides what the card shows. They have to
- * agree, or a chip would appear twice on screen and once in the report -- so the rules are the same
- * three lines: CWE keeps its code under taxonomy cwe, every other framework is owasp with the
- * framework name prefixed onto the code unless the code already carries it, compared without case.
- *
- * @param {{framework: string, code: string, display_title?: string}} mapping
- * @returns {{taxonomy: string, code: string, label: string}}
- */
-function normalizeInheritedMapping(mapping) {
-  const label = mapping.display_title || mapping.code;
-  if (mapping.framework === "CWE") {
-    return { taxonomy: "cwe", code: mapping.code, label };
-  }
-  const code = mapping.code.toUpperCase().startsWith(mapping.framework.toUpperCase())
-    ? mapping.code
-    : `${mapping.framework} ${mapping.code}`;
-  return { taxonomy: "owasp", code, label };
-}
 
 /**
- * Every mapping of every technique this finding covers, plus the finding's own -- one list, with
- * where each came from marked -- and (task COMPLIANCE-OVERRIDE-CHECKPOINT) the finding's own
- * curation-aware compliance controls below them.
+ * The finding's classification -- one list, each entry saying where it came from -- and (task
+ * COMPLIANCE-OVERRIDE-CHECKPOINT) the finding's own curation-aware compliance controls below it.
+ *
+ * This renders `entries` and computes nothing. They arrive from GET /findings/{id}/mappings already
+ * normalized into one vocabulary, already deduplicated by (taxonomy, code), already carrying their
+ * origin. Until this task the card did that work itself, over a list the editor assembled by reading
+ * the catalogue technique by technique -- a second implementation of a union that already existed in
+ * Go, agreeing with it by coincidence and already disagreeing on labels. Explicit exclusion of an
+ * inherited mapping is recorded against a normalized key, so the day the two drifted an exclusion
+ * would have stopped matching in silence and a hand-removed code would have come back in the
+ * published report. One union now, on the server, and this draws it.
  *
  * Inherited chips stay live: a mapping belongs to the technique, not to the finding, so what shows
  * here is what the catalogue says today rather than what it said when the finding was written -- the
  * same reasoning task FINAL-1 applied when it replaced the frozen technique snapshot with a link.
- * Publication freezes the union of both (internal/store's own unionFindingMappings), which is why
- * this card can show them together without the inherited ones ever becoming rows on the finding.
+ * The route reads live; publication is still the only thing that freezes.
  *
  * Curation is additive: the pentester adds what the techniques do not cover and removes what they
- * themselves added. Removing an inherited mapping is deliberately not offered -- it would need a
- * per-finding suppression table, and the two existing answers to "this technique does not describe
- * this finding" are to unlink the technique or fix the catalogue.
+ * themselves added -- origin is what says which is which. Removing an inherited mapping is
+ * deliberately not offered yet; it needs a per-finding suppression table, and this route is the
+ * groundwork for exactly that.
  *
- * Deduplication follows the published rule, so the screen and the report agree: curated wins a tie
- * with an inherited mapping normalizing to the same (taxonomy, code), and the chip shows once.
- *
- * @param {{mappings: Array<{framework: string, code: string, display_title?: string}>,
- *   curated?: Array<{taxonomy: string, code: string, label?: string}>,
+ * @param {{entries: Array<{taxonomy: string, code: string, label?: string, origin: string}>,
  *   curationForm?: {taxonomy: string, code: string, label: string},
  *   curationError?: string, canCurate?: boolean,
  *   compliance?: Parameters<typeof renderComplianceSection>[0]}} model
@@ -409,36 +389,25 @@ function normalizeInheritedMapping(mapping) {
  *   compliance?: Parameters<typeof renderComplianceSection>[1]}} [actions]
  */
 export function renderMappingsCard(model, actions = {}) {
-  /** @type {Map<string, {taxonomy: string, code: string, label: string, curated: boolean}>} */
-  const byCode = new Map();
-  for (const mapping of model.curated ?? []) {
-    byCode.set(`${mapping.taxonomy} ${mapping.code}`, {
-      taxonomy: mapping.taxonomy, code: mapping.code, label: mapping.label || mapping.code, curated: true,
-    });
-  }
-  for (const mapping of model.mappings) {
-    const normalized = normalizeInheritedMapping(mapping);
-    const key = `${normalized.taxonomy} ${normalized.code}`;
-    if (byCode.has(key)) continue;
-    byCode.set(key, { ...normalized, curated: false });
-  }
-
+  const entries = model.entries ?? [];
   const form = model.curationForm ?? { taxonomy: "cwe", code: "", label: "" };
   return html`
     <section class="peart-card peart-finding-rail-card">
       <div class="peart-card-head"><h3>${t("cockpit.detail.mappings")}</h3></div>
       <div class="peart-card-body">
-        ${byCode.size === 0
+        ${entries.length === 0
           ? html`<p class="peart-card-empty">${t("findingEditor.noMappings")}</p>`
           : html`
               <div class="peart-finding-mapping-chips">
-                ${[...byCode.values()].map(
+                ${entries.map(
                   (mapping) => html`<span
-                    class="peart-finding-mapping-chip ${mapping.curated ? "peart-finding-mapping-chip--curated" : ""}"
+                    class="peart-finding-mapping-chip ${
+                      mapping.origin === "curated" ? "peart-finding-mapping-chip--curated" : ""
+                    }"
                     title=${mapping.label ?? nothing}
                   >
                     <b>${mapping.code}</b>
-                    ${mapping.curated
+                    ${mapping.origin === "curated"
                       ? html`<span class="peart-finding-mapping-origin">${t("findingMappings.curatedBadge")}</span>
                           ${actions.onRemoveMapping
                             ? html`<button

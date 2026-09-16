@@ -4135,6 +4135,17 @@ components:
           description: |
             Resolved for display: the bundled framework catalogue's own title for WSTG/ASVS, the
             stored title for CWE, or the code itself when nothing resolves.
+        taxonomy:
+          type: string
+          enum: [cwe, owasp, capec, other]
+          description: |
+            This mapping in the vocabulary a finding's own mappings speak, from the same
+            normalization publication freezes and GET /findings/{id}/mappings answers with.
+        normalized_code:
+          type: string
+          description: |
+            The code as that same normalization writes it: a bare ASVS or WSTG code gains its
+            framework prefix, a CWE code passes through.
 
     Methodology:
       type: object

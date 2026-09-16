@@ -186,7 +186,7 @@ export class PeartFindingCreate extends BaseElement {
     _draftCreating: { state: true },
     _evidenceCollapsed: { state: true },
     _evidenceItems: { state: true },
-    _techniqueMappings: { state: true },
+    _mappingEntries: { state: true },
     _pasteUploading: { state: true },
     _pasteError: { state: true },
     _deletingDraft: { state: true },
@@ -282,7 +282,8 @@ export class PeartFindingCreate extends BaseElement {
     /** Every mapping of every technique this finding will cover, for the rail's mappings card. Live
      * from the catalogue, never stored: a mapping belongs to the technique.
      * @type {import("../api.js").TechniqueMappingView[]} */
-    this._techniqueMappings = [];
+    /** @type {import("../api.js").FindingMappingEntry[]} */
+    this._mappingEntries = [];
     this._pasteUploading = false;
     this._pasteError = "";
     this._deletingDraft = false;
@@ -301,8 +302,8 @@ export class PeartFindingCreate extends BaseElement {
     // Asked while this form is on screen and never after: unregistering is what keeps the prompt
     // from appearing for a form that is gone -- see unsaved-guard.js's own doc comment.
     this._unregisterUnsavedGuard = registerUnsavedProvider(() => this.isDirty);
-    this._onTechniquesChanged = (/** @type {CustomEvent<{links: import("../api.js").FindingTechnique[]}>} */ event) => {
-      this._loadTechniqueMappings((event.detail?.links ?? []).map((link) => link.technique_id));
+    this._onTechniquesChanged = () => {
+      this._loadMappingEntries();
     };
     this.addEventListener("peart-finding-techniques-changed", this._onTechniquesChanged);
     const params = new URLSearchParams(location.search);
@@ -314,9 +315,7 @@ export class PeartFindingCreate extends BaseElement {
     await this._loadFormData(this.seedAssetId || params.get("asset") || "", params.get("test_case") || "");
     if (this.techniqueId) {
       await this._loadTechniqueDefaults();
-      // Before the finding exists there are no links to announce, and the technique it is seeded from
-      // is what it will cover: its mappings are the honest content of the card until then.
-      await this._loadTechniqueMappings([this.techniqueId]);
+      await this._loadMappingEntries();
     }
   }
 
@@ -327,23 +326,41 @@ export class PeartFindingCreate extends BaseElement {
     this.removeEventListener("peart-finding-techniques-changed", this._onTechniquesChanged);
   }
 
-  /** Reads each technique's own mappings from the catalogue for the rail's card. Failures leave the
-   * card empty: mappings are context beside a finding being written, never something it waits on.
-   * @param {string[]} techniqueIds */
-  async _loadTechniqueMappings(techniqueIds) {
-    if (techniqueIds.length === 0) {
-      this._techniqueMappings = [];
+  /**
+   * The rail's Mappings card, read whole from GET /findings/{id}/mappings once a draft exists.
+   *
+   * Two sources, because this form has two states. Once a draft exists there is a finding to ask
+   * about, and the answer is the union route's, the same one finding-editor.js reads. Before that --
+   * a form seeded from a technique, where nothing has been typed yet -- there is no finding, and what
+   * the card honestly shows is what that technique will contribute. That comes from the technique's
+   * own read, which now carries taxonomy and normalized_code from the very same
+   * normalizeTechniqueMapping publication uses, so this side still normalizes nothing.
+   *
+   * Failures leave the card empty: mappings are context beside a finding being written, never
+   * something it waits on.
+   */
+  async _loadMappingEntries() {
+    if (this._draftFindingId) {
+      try {
+        this._mappingEntries = await api.listFindingMappings(this._draftFindingId);
+      } catch {
+        this._mappingEntries = [];
+      }
       return;
     }
-    const results = await Promise.all(techniqueIds.map(async (id) => {
-      try {
-        const detail = await api.getTechnique(id, document.documentElement.lang);
-        return detail.mappings ?? [];
-      } catch {
-        return [];
-      }
-    }));
-    this._techniqueMappings = results.flat();
+    if (!this.techniqueId) {
+      this._mappingEntries = [];
+      return;
+    }
+    try {
+      const detail = await api.getTechnique(this.techniqueId, document.documentElement.lang);
+      this._mappingEntries = (detail.mappings ?? []).map((m) => ({
+        taxonomy: m.taxonomy, code: m.normalized_code, label: m.display_title || m.normalized_code,
+        origin: "technique",
+      }));
+    } catch {
+      this._mappingEntries = [];
+    }
   }
 
   /** Pre-fills the four inheritable fields from the technique this form was seeded with (task
@@ -1256,7 +1273,7 @@ export class PeartFindingCreate extends BaseElement {
              renders disabled with a note rather than being hidden, so the pentester sees that
              curation exists and when it becomes available. Deliberately not accumulated in memory
              for the submit: that would duplicate the write path for a small gain. -->
-        ${renderMappingsCard({ mappings: this._techniqueMappings, canCurate: false }, { onAddMapping: () => {} })}
+        ${renderMappingsCard({ entries: this._mappingEntries, canCurate: false }, { onAddMapping: () => {} })}
 
         <section class="peart-card peart-finding-rail-card">
           <div class="peart-card-head"><h3>${this.t("findingCreate.libraryItemLabel")}</h3></div>

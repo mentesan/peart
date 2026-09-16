@@ -123,7 +123,7 @@ export class PeartFindingEditor extends BaseElement {
     _currentUserId: { state: true },
     _highlightFields: { state: true },
     _links: { state: true },
-    _techniqueMappings: { state: true },
+    _mappingEntries: { state: true },
     _evidenceItems: { state: true },
     _references: { state: true },
     _activeTabs: { state: true },
@@ -163,7 +163,9 @@ export class PeartFindingEditor extends BaseElement {
     /** technique id -> that technique's own mappings, read live from the catalogue for the rail's
      * own mappings card. Never stored on the finding: a mapping belongs to the technique.
      * @type {Map<string, import("../api.js").TechniqueMappingView[]>} */
-    this._techniqueMappings = new Map();
+    /** @type {import("../api.js").FindingMappingEntry[]} */
+    this._mappingEntries = [];
+    this._mappingEntriesKey = "";
     /** What the annotator says this finding has attached, mirrored for the rail's evidence card. The
      * list belongs to peart-evidence-annotator; this only shows it.
      * @type {import("../api.js").Evidence[]} */
@@ -503,7 +505,11 @@ export class PeartFindingEditor extends BaseElement {
     this._activeTabs = new Map();
     await Promise.all([
       ...this._links.slice(1).map((link) => this._loadReference(link)),
-      ...this._links.map((link) => this._loadTechniqueMappings(link)),
+      // One request for the whole card, whatever the finding links: the server answers the union.
+      // This used to be one catalogue read per technique, assembled here -- three requests to open a
+      // finding covering two techniques, and the shape that let a per-technique cache leak another
+      // finding's chips into this one.
+      this._loadMappingEntries(),
       // A linked technique's own CWEs feed DeriveNISTControls (task COMPLIANCE-OVERRIDE-CHECKPOINT):
       // linking or unlinking a technique can change what the crosswalk derives, so the composed view
       // is re-read here too, the same live-refresh treatment the mappings chips already get above.
@@ -595,16 +601,42 @@ export class PeartFindingEditor extends BaseElement {
     }
   }
 
+  /** The whole card, in one read, for whatever this finding links right now.
+   *
+   * It replaces a Map of technique id -> that technique's own mappings, filled one catalogue read at
+   * a time and flattened for display. That arrangement carried two defects at once: it cost a request
+   * per linked technique, and because the Map was never scoped to a finding, the card showed the
+   * union of every finding visited since the page loaded. Both are gone with the list itself -- there
+   * is nothing per technique left to accumulate, and the list is replaced wholesale per finding, the
+   * contract finding-create.js always had.
+   *
+   * Called from _onLinksChanged, which fires once per finding load and again on every link change, so
+   * linking or unlinking a technique with the editor open still updates the chips immediately. */
   /** One linked technique's own mappings, for the rail's mappings card. Live by construction: this
    * asks the catalogue every time the links change, rather than reading anything the finding stored.
    * @param {import("../api.js").FindingTechnique} link */
-  async _loadTechniqueMappings(link) {
-    if (this._techniqueMappings.has(link.technique_id)) return;
+  async _loadMappingEntries(force = false) {
+    if (!this.findingId) {
+      this._mappingEntries = [];
+      this._mappingEntriesKey = "";
+      return;
+    }
+    // peart-finding-techniques announces more than once per finding -- twice on a mount, and it is
+    // mounted again when the editor switches from the read-only template to the editing one -- so the
+    // answer is keyed by what it would depend on and asked for only when that changes. Without this
+    // the single request per card became four identical ones.
+    const key = `${this.findingId}|${this._links.map((l) => `${l.technique_id}:${l.methodology_step_id}`).join(",")}`;
+    if (!force && key === this._mappingEntriesKey) return;
+    this._mappingEntriesKey = key;
     try {
-      const detail = await api.getTechnique(link.technique_id, document.documentElement.lang);
-      this._techniqueMappings = new Map([...this._techniqueMappings, [link.technique_id, detail.mappings ?? []]]);
+      this._mappingEntries = await api.listFindingMappings(this.findingId);
     } catch {
-      // A technique whose detail cannot be read contributes no chips. The card still shows the rest.
+      // The card goes empty rather than the editor breaking: mappings are context beside a finding
+      // being written, and a finding has to stay writable when they cannot be read. Same behaviour
+      // this had when it read the catalogue itself. The key is cleared so the next announce retries
+      // rather than being deduplicated against a load that produced nothing.
+      this._mappingEntries = [];
+      this._mappingEntriesKey = "";
     }
   }
 
@@ -1605,8 +1637,7 @@ export class PeartFindingEditor extends BaseElement {
              card -- reported directly. -->
         ${renderMappingsCard(
           {
-            mappings: this._allTechniqueMappings(),
-            curated: this._curatedMappings,
+            entries: this._mappingEntries,
             curationForm: this._mappingForm,
             curationError: this._mappingError,
             canCurate: true,
@@ -1673,6 +1704,10 @@ export class PeartFindingEditor extends BaseElement {
     try {
       this._curatedMappings = await api.replaceFindingMappings(this.findingId, next);
       this._mappingForm = { taxonomy: this._mappingForm.taxonomy, code: "", label: "" };
+      // The card draws the union, and the write above changed one half of it: the server is the only
+      // place that knows what the two make together, including whether this code was already
+      // inherited and so replaces an inherited chip rather than adding one.
+      await this._loadMappingEntries(true);
     } catch (err) {
       this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.saveError"));
     }
@@ -1687,37 +1722,14 @@ export class PeartFindingEditor extends BaseElement {
     const next = this._curatedMappings.filter((m) => !(m.taxonomy === taxonomy && m.code === code));
     try {
       this._curatedMappings = await api.replaceFindingMappings(this.findingId, next);
+      // Removing the pentester's own copy of a code a technique also maps does not remove the chip:
+      // it falls back to the inherited one. Only the server knows that, so the union is re-read.
+      await this._loadMappingEntries(true);
     } catch (err) {
       this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.removeError"));
     }
   }
 
-  /**
-   * The mappings the card inherits: those of the techniques this finding links right now, projected
-   * over _links rather than read off everything _techniqueMappings happens to hold.
-   *
-   * Reported in use, and reproduced: open the finding marked "sem tec." on a freshly loaded page and
-   * the card is empty; walk through the other rows first and it comes back full, one finding showing
-   * 22 chips for the single technique it covers -- CWE-79 from an XSS technique, CWE-434 from upload,
-   * CWE-200 from information exposure, all of them belonging to other rows of the list. The findings
-   * screen reuses one instance of this element across selections, so a projection that flattened the
-   * whole cache was showing the union of every finding visited since the page loaded.
-   *
-   * The cache itself is right and stays: a technique's mappings are a fact about the technique, not
-   * about any finding, and the same technique linked from ten findings is worth fetching once.
-   * Emptying it per finding would have fixed the symptom and cost that, and would have left the card
-   * stale in the other direction -- unlinking a technique with the editor open would keep showing its
-   * chips until the next reload, since nothing re-fetches a technique whose link just went away.
-   * _links is already rewritten per finding by _onLinksChanged, so projecting over it fixes both at
-   * once. finding-create.js's own _loadTechniqueMappings has always had this shape, which is why it
-   * never accumulated.
-   *
-   * Duplicates are not this function's problem: renderMappingsCard already collapses by taxonomy and
-   * code, which is what a technique linked twice under two steps needs anyway.
-   */
-  _allTechniqueMappings() {
-    return this._links.flatMap((link) => this._techniqueMappings.get(link.technique_id) ?? []);
-  }
 
   /** Fase 22's own CVSS vector picker: "criar um esquema listando as possibilidades de cada vetor
    * para escolha e após definir aparecer descritivo completo ao passar o mouse por cima". Picker

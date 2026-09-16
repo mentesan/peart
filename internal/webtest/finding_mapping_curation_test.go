@@ -3,6 +3,7 @@ package webtest
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
@@ -369,7 +370,11 @@ func countMappingRequests(ctx context.Context) func() int {
 	count := 0
 	chromedp.ListenTarget(ctx, func(ev any) {
 		sent, ok := ev.(*network.EventRequestWillBeSent)
-		if !ok || !strings.Contains(sent.Request.URL, "/mappings") {
+		// PUT only. The card reads its own contents from GET /findings/{id}/mappings now, and those
+		// reads are not what this counts: the question is whether the form sent a write it could have
+		// known would be refused. Counting every request to the path would have made "the card
+		// rendered" indistinguishable from "an empty code was submitted".
+		if !ok || sent.Request.Method != http.MethodPut || !strings.HasSuffix(sent.Request.URL, "/mappings") {
 			return
 		}
 		mu.Lock()

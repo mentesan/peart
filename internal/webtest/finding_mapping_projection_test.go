@@ -4,8 +4,10 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
@@ -319,5 +321,81 @@ func TestFindingMappingsDropWhenATechniqueIsUnlinked(t *testing.T) {
 	if got, want := sortedCodes(afterUnlink), sortedCodes(wantForA); !sameCodes(got, want) {
 		t.Errorf("after unlinking the second technique the card shows %v, want exactly %v -- an unlinked "+
 			"technique's mappings have to go with it, without a reload", got, want)
+	}
+}
+
+// countMappingReads counts the requests that fetch a finding's classification, and separately the
+// catalogue reads the card used to make one per linked technique. Both, because the point is not
+// only that the new route is called once -- it is that assembling the card no longer walks the
+// catalogue at all.
+func countMappingReads(ctx context.Context) (unionReads, techniqueReads func() int) {
+	var mu sync.Mutex
+	union, techniques := 0, 0
+	chromedp.ListenTarget(ctx, func(ev any) {
+		sent, ok := ev.(*network.EventRequestWillBeSent)
+		if !ok || sent.Request.Method != "GET" {
+			return
+		}
+		path := sent.Request.URL
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.HasSuffix(path, "/mappings"):
+			union++
+		case strings.Contains(path, "/techniques/"):
+			techniques++
+		}
+	})
+	return func() int { mu.Lock(); defer mu.Unlock(); return union },
+		func() int { mu.Lock(); defer mu.Unlock(); return techniques }
+}
+
+// TestFindingMappingsCardCostsOneRequest is a budget, asserted rather than assumed. Opening a
+// finding covering two techniques used to cost three reads for this one card -- one per technique,
+// plus the assembling this side did with them -- and that per-technique shape is what let a cache
+// keyed by technique leak one finding's chips into another. One request now answers the whole card,
+// and no catalogue read is part of drawing it.
+func TestFindingMappingsCardCostsOneRequest(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newMappingFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	unionReads, techniqueReads := countMappingReads(ctx)
+
+	var codes []string
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		openFindingForEditing(t, app, fx.onBoth),
+		// Settled before counting: the chips are the card's own last word, so their arrival is what
+		// says every request this card makes has been made.
+		chromedp.Poll(`(() => {
+			const card = document.querySelector(".peart-finding-form .peart-finding-mapping-form")?.closest(".peart-card");
+			return !!card && card.querySelectorAll(".peart-finding-mapping-chip").length > 0;
+		})()`, nil),
+		chromedp.Evaluate(mappingChipCodesExpr, &codes),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if len(codes) == 0 {
+		t.Fatal("the card drew no chips: a budget over a card that rendered nothing proves nothing")
+	}
+	if got := unionReads(); got != 1 {
+		t.Errorf("opening a finding covering two techniques made %d reads of its classification, want 1: "+
+			"the server answers the union, and the card asks once", got)
+	}
+	if got := techniqueReads(); got != 0 {
+		t.Errorf("drawing the card made %d catalogue reads, want 0: assembling the union here, technique "+
+			"by technique, is exactly what this route replaced", got)
 	}
 }

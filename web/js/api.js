@@ -794,6 +794,14 @@ export async function collectAllPages(pager) {
  * @property {string} code
  * @property {string} [label]
  */
+/**
+ * @typedef {Object} FindingMappingEntry
+ * @property {string} taxonomy
+ * @property {string} code Already normalized: a bare ASVS/WSTG code carries its framework prefix.
+ * @property {string} [label]
+ * @property {("curated"|"technique")} origin Who this entry came from -- the pentester, or a linked
+ *   technique. Decides the chip's badge, and whether it can be removed here.
+ */
 
 /**
  * @typedef {Object} ComposedControl One compliance control in a finding's own final, curation-aware
@@ -2230,6 +2238,21 @@ export function setSeverityAdjustment(findingId, input) {
 /** @param {string} findingId @returns {Promise<void>} */
 export function removeSeverityAdjustment(findingId) {
   return request("DELETE", `/findings/${seg(findingId)}/severity-adjustment`);
+}
+
+/**
+ * The finding's whole classification as the Mappings card shows it: the pentester's own plus every
+ * linked technique's, already normalized into one vocabulary, deduplicated, each entry saying which
+ * of the two it came from.
+ *
+ * Read from the server rather than assembled here on purpose. The union used to be computed twice --
+ * once in Go for what publication freezes and once in JavaScript for this card -- agreeing only
+ * because the same rule had been written twice, and already disagreeing on labels. See
+ * internal/httpapi's own getFindingMappingsHandler.
+ * @param {string} findingId @returns {Promise<FindingMappingEntry[]>}
+ */
+export function listFindingMappings(findingId) {
+  return request("GET", `/findings/${seg(findingId)}/mappings`);
 }
 
 /** @param {string} findingId @param {Mapping[]} mappings @returns {Promise<Mapping[]>} */

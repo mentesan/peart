@@ -73,6 +73,15 @@ type TechniqueMappingView struct {
 	// internal/techniques' own TestMappingsResolveAgainstFrameworkCatalogues should make that
 	// unreachable in practice, but a read path has no business failing over a display label.
 	DisplayTitle string `json:"display_title"`
+	// Taxonomy and NormalizedCode are this mapping said in the vocabulary a finding's own mappings
+	// speak, from normalizeTechniqueMapping -- the same function publication and
+	// FindingMappingUnion use. They are here so the creation form, which has no finding to ask the
+	// union route about until a draft exists, can still show what the technique it was seeded from
+	// will contribute, without a second normalization living in JavaScript. See
+	// finding_mapping_union.go's own normalizeTechniqueMapping for the rule and why there is only
+	// one copy of it.
+	Taxonomy       string `json:"taxonomy"`
+	NormalizedCode string `json:"normalized_code"`
 }
 
 // TechniqueDetail is GetTechnique's own result: the frozen spine, the seven fields of whichever
@@ -170,7 +179,11 @@ func getTechniqueDetail(ctx context.Context, q querier, s *Store, ref, locale st
 	}
 	t.Mappings = make([]TechniqueMappingView, len(mappings))
 	for i, m := range mappings {
-		t.Mappings[i] = TechniqueMappingView{TechniqueMapping: m, DisplayTitle: resolveMappingTitle(m, titles)}
+		normalized := normalizeTechniqueMapping(m, titles)
+		t.Mappings[i] = TechniqueMappingView{
+			TechniqueMapping: m, DisplayTitle: resolveMappingTitle(m, titles),
+			Taxonomy: normalized.Taxonomy, NormalizedCode: normalized.Code,
+		}
 	}
 
 	return t, nil
