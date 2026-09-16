@@ -356,8 +356,15 @@ func TestFindingEditorExtraFieldsToggle(t *testing.T) {
 		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="executive_summary"]`, chromedp.ByQuery),
 		// references_note now renders always-visible alongside these three, not behind the toggle.
+		// Scoped to .peart-finding-main, the editor's own column. peart-library-item-dialog is mounted
+		// inside peart-finding-editor as a closed <dialog> that is always in the DOM, and its form
+		// carries textareas with these very names -- so an unscoped query counted each field twice.
+		// The same trap SubmitFinding's own doc comment records for that dialog's submit button, which
+		// bit three tests in this package before anyone noticed it applies to fields too.
 		chromedp.Evaluate(`document.querySelectorAll(
-			'textarea[name="executive_summary"], textarea[name="technical_description"], textarea[name="recommendation"]'
+			'.peart-finding-main textarea[name="executive_summary"], ' +
+			'.peart-finding-main textarea[name="technical_description"], ' +
+			'.peart-finding-main textarea[name="recommendation"]'
 		).length`, &alwaysVisibleCount),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-extra-fields textarea").length`, &collapsedCount),
 		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
@@ -373,7 +380,10 @@ func TestFindingEditorExtraFieldsToggle(t *testing.T) {
 		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
 		chromedp.WaitNotPresent(`textarea[name="reproduction_checklist"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-extra-fields textarea").length`, &extraCountAfterCollapse),
-		chromedp.Evaluate(`document.querySelector('textarea[name="defense_note"]') !== null`, &otherSixPresentAfterCollapse),
+		// Scoped for the same reason: the library dialog carries its own defense_note, so the unscoped
+		// query answered "present" no matter what the editor's own extra fields were doing.
+		chromedp.Evaluate(`document.querySelector('.peart-extra-fields textarea[name="defense_note"]') !== null`,
+			&otherSixPresentAfterCollapse),
 		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="reproduction_checklist"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('textarea[name="exploitation_steps"]').value`, &exploitationStepsAfterReexpand),

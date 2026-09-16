@@ -268,7 +268,11 @@ func TestFindingCreateExtraFieldsFilledFirstOverBrowser(t *testing.T) {
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, chainNoteText), nil),
 		chromedp.Click(`.peart-finding-toggle-extra-fields`, chromedp.ByQuery),
-		chromedp.WaitNotPresent(`textarea[name="exploitation_steps"]`, chromedp.ByQuery),
+		// Scoped: peart-library-item-dialog, mounted inside peart-finding-create as an always-present
+		// closed <dialog>, carries its own textarea of this name, so the unscoped wait could never come
+		// true and spent the whole browser deadline finding that out.
+		chromedp.WaitNotPresent(`peart-finding-create .peart-extra-fields textarea[name="exploitation_steps"]`,
+			chromedp.ByQuery),
 		chromedp.WaitVisible(`textarea[name="chain_note"]`, chromedp.ByQuery),
 		chromedp.Evaluate(
 			`Array.from(document.querySelectorAll("peart-finding-create .peart-extra-fields textarea"))
