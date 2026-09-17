@@ -1,0 +1,142 @@
+# Convenções de verificação por mutação
+
+Este documento é sobre o procedimento: como plantar o defeito, como desfazer, e como interpretar o
+resultado. A regra em si está no `CLAUDE.md`, seção "Verificação por mutação".
+
+Os casos citados vêm de tarefas reais deste repositório, com o commit entre parênteses quando o caso
+deixou rastro no histórico. É o que separa regra de opinião.
+
+## Desfazer a mutação nunca usa git
+
+Antes de plantar, `cp arquivo arquivo.bak`; para restaurar, `mv arquivo.bak arquivo`. Nenhum
+`git checkout`, `git restore`, `git stash` ou `git reset` enquanto houver trabalho não commitado.
+
+Mutação acontece por definição em árvore suja, que é exatamente a situação em que os comandos de
+descarte do git destroem o que ainda não foi salvo. Isso não é hipótese: em 15/09/2026, dois
+acidentes na mesma sessão, um descartando alterações ainda não commitadas de um componente do
+front-end (`web/js/components/finding-editor.js`) e outro uma correção já escrita no portal
+(`cmd/peart-portal/serve.go`). Por serem trabalho não commitado, nenhum dos dois deixou rastro no
+histórico. A cópia de arquivo é boba de propósito: não depende do estado do índice nem de lembrar
+qual alteração era de quem.
+
+## Mutação que não compila não é reprovação
+
+Variável sem uso, import órfão, tipo que não fecha: o build quebrar prova que o compilador pega o
+erro de edição, não que o teste pega o defeito. Refaça até ser código válido que faz a coisa errada.
+
+Para o caso comum da variável que ficou órfã, a saída depende da linguagem, e a de uma não serve na
+outra:
+
+- **Go:** `_ = variavel`.
+- **JavaScript:** `void variavel`. Todo arquivo de `web/js` é módulo ES e portanto código estrito,
+  em que `_ = variavel` atribui a um identificador não declarado e lança `ReferenceError` na
+  execução. Medido no Chrome da suíte de browser em 17/09/2026. A mutação não quebra o build: ela
+  quebra a página por outro motivo, e a reprovação passa a não dizer nada sobre o defeito plantado.
+
+## Como escolher os defeitos
+
+Um defeito por afirmação que a tarefa fez. Não é cobertura de linha, é cobertura de promessa: para
+cada critério de aceitação existe uma mutação de uma linha que o viola, e ela tem de ficar vermelha.
+Na prática cai em três famílias: parâmetro que carrega a semântica (remover o filtro, a ordenação, o
+escopo); ponto de montagem e ciclo de vida (devolver o componente ao lugar anterior, remover a
+recarga de estado ou a guarda de idempotência); e estado de borda (renderizar o que deveria estar
+ausente no caso vazio, ou o contrário).
+
+Cinco a sete mutações costumam esgotar uma tarefa de interface. Muito mais que isso é sinal de que a
+tarefa deveria ter sido dividida.
+
+## Controle positivo se declara antes, nunca depois
+
+Existe mutação legítima cujo resultado esperado é verde: a que prova que algo é irrelevante
+("ordenar aqui é redundante, a função canônica já ordena"). Ela vale com uma condição: o resultado
+esperado e a afirmação que ela sustenta ficam escritos antes de rodar. Dito depois do fato, "esse
+era controle positivo" é indistinguível de justificar uma mutação que deveria ter reprovado e não
+reprovou. Toda mutação sem declaração prévia é mutação de defeito: verde nela é asserção fraca até
+prova em contrário.
+
+## Mutação verde tem três explicações, nesta ordem
+
+1. **Asserção fraca.** A mais comum. Uma asserção que afirmava só um piso passou porque, no nível
+   medido, a mutação era a identidade; virou faixa em torno do valor e passou a reprovar (zoom do
+   canvas de anotação, `855c8f8`).
+2. **O teste não chega no ramo que diz testar.** Num caso de falha de criação, o passo que deveria
+   provocar o erro acontecia depois de um `blur` que já havia criado o rascunho com sucesso: o que
+   falhava era a atualização, não a criação (`5bee49d`,
+   `TestCreateFindingKeepsTheFormWhenCreationFails`).
+3. **O comentário afirma mais do que o código entrega.** Um `return` que parecia código morto
+   comprava algo real: não emitir uma atualização para uma URL malformada, cuja falha mascararia o
+   motivo verdadeiro (`5bee49d`). A correção foi dupla: medir o que ele de fato evita, e reescrever
+   o comentário para afirmar só isso.
+
+Corolário: quando uma mutação óbvia não reprova, a primeira hipótese não é teste fraco, é a sua
+compreensão de quem produz o comportamento. Ao tentar mutar um limite de largura em CSS descobriu-se
+que as declarações que o comentário creditava eram inertes, e que a regra de especificidade maior
+que se supunha vencê-las também era: removidas uma a uma e todas juntas, nenhuma movia um pixel, e a
+contenção vinha do próprio layout do cartão (`d83b0ad`). A mutação encontrou o comentário errado,
+não o teste.
+
+## A asserção satisfeita pelo estado errado
+
+É a forma mais perigosa de asserção fraca, porque o teste parece dizer exatamente o que se quer.
+Cinco casos medidos entre 16 e 17/09/2026:
+
+- Esperar "zero miniaturas" é satisfeito também quando o cartão nem está renderizado, o que é
+  verdadeiro por um instante em toda troca. A espera tem de exigir o container presente e vazio
+  (`a5bd52a`).
+- Contar elementos por classe dentro de um cartão contava também os de um rodapé recolhido, o que
+  tornava "excluído" indistinguível de "ainda listado" (`13dddac`).
+- Contar requisições por sufixo de caminho passou a casar com um `GET` novo, então renderizar a tela
+  virava "uma escrita inválida foi submetida". O estreitamento para o verbo certo é o que a asserção
+  sempre quis dizer (`8bbdac9`).
+- Containment entre dois documentos é satisfeito por formatos diferentes: afirmar que dois
+  renderizadores "contêm" a mesma linha passa mesmo quando um deles a envolve numa lista e perde o
+  prefixo. A asserção certa extrai a linha de cada um e compara as duas (`79bb553`).
+- **Controle negativo escondido por outro mecanismo.** Um teste de filtro por escopo já tinha o
+  controle negativo certo (um registro de outro escopo que não pode aparecer), e mesmo assim a
+  mutação passou: aquele registro tinha severidade que o filtro de severidade do caso já escondia.
+  Escopo quebrado e escopo intacto ficavam idênticos (`7c4b81e`).
+
+Daí a versão afiada da regra: **ter controle negativo não basta; ele tem de ser invisível apenas
+pelo mecanismo sob teste.** Se qualquer outro filtro, ordenação ou recorte ativo no caso também o
+esconderia, o controle está confundido e o teste não distingue nada.
+
+Regra geral: pergunte de quantas maneiras a asserção pode ficar verde, e quantas delas são o estado
+que você quer. Se mais de uma, ela ainda não é exclusiva. Em nenhum dos cinco casos acima foi a
+revisão do teste que encontrou a fraqueza: em três foi uma mutação que passou quando devia reprovar
+(miniaturas, containment e controle confundido), e nos outros dois foi a suíte reprovando uma
+implementação correta (o rodapé recolhido e o `GET` novo).
+
+## A mensagem importa tanto quanto a cor
+
+Mutação que reprova por timeout genérico é meia prova: no dia em que o defeito for real, quem depura
+lê "contexto expirou" e não sabe o que quebrou. Onde a reprovação vier por timeout, separe a espera
+em asserções menores até que a falha nomeie o que divergiu.
+
+## Defeito de corrida exige repetição, não uma rodada
+
+Uma rodada verde com a mutação plantada não prova nada quando o defeito é uma corrida: o teste pode
+ter tido sorte. Repita o corpo do teste algumas vezes dentro do mesmo caso, e só aceite a mutação
+como reprovada quando ela reprova de forma consistente. Foi assim que um `POST` duplicado, com duas
+ocorrências em seis execuções, ficou coberto: o corpo do teste repete seis vezes, e com a correção
+revertida o defeito reaparecia na execução 4 de uma rodada e na 0 da seguinte (`5bee49d`).
+
+## Implementar a alternativa rejeitada também é mutação
+
+Quando uma abordagem foi rejeitada com um motivo declarado, implementá-la e medi-la custa pouco e às
+vezes derruba o motivo por um melhor. Num caso de cache que acumulava entre telas, a alternativa
+rejeitada (esvaziar o cache a cada troca, recusada por desperdiçar cache legítimo e por deixar o
+desvínculo desatualizado) foi implementada e falhou também no próprio sintoma que vinha corrigir
+(`6c66d3a`). A falha foi medida; a explicação dada no commit, cargas em voo reenchendo o cache
+depois da limpeza, é a causa provável e não foi instrumentada. Rejeição por medição vale mais que
+rejeição por argumento, e a medição só sustenta o que de fato mediu.
+
+## O que relatar
+
+Uma linha por mutação: o que foi plantado e o resultado, com o trecho da mensagem de falha. Quando a
+saída da suíte for truncada, redirecione para arquivo e relate dali; vermelho transitório cujo
+detalhe se perdeu no truncamento é sinal desperdiçado.
+
+## Quando não vale
+
+Correção de texto, ajuste de token de cor, renomeação sem mudança de comportamento, edição de
+documentação. Se a tarefa não declara comportamento novo, não há promessa para mutar.

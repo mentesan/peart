@@ -260,7 +260,13 @@ antes de um push que a CI vai revisar de qualquer forma.
 Todo guard, check ou teste que prova um comportamento deve ser provado ao contrário antes de ser
 aceito: introduza temporariamente o defeito que ele deveria pegar, confirme que ele reprova nomeando
 esse defeito, e só então restaure. Um check que sempre passa é falsa sensação de segurança, não
-proteção. Vale para teste de unidade, guard de CI e trava de contrato por igual.
+proteção. Vale para teste de unidade, guard de CI e trava de contrato por igual, e é condição para
+declarar uma tarefa pronta, não passo opcional de fim.
+
+Desfazer a mutação é por cópia de arquivo (`cp` antes, `mv` depois), nunca por comando de descarte
+do git: mutação acontece em árvore suja, e `git checkout` ali já apagou trabalho não commitado neste
+repositório. O procedimento completo, o que fazer quando uma mutação não reprova, e os casos de
+asserção que ficam verdes pelo motivo errado estão em `docs/mutation-testing-conventions.md`.
 
 # Performance e determinismo da suíte de teste
 
