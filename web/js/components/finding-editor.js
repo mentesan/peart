@@ -117,7 +117,6 @@ export class PeartFindingEditor extends BaseElement {
     _originTestCase: { state: true },
     _deleting: { state: true },
     _deleteError: { state: true },
-    _evidenceCollapsed: { state: true },
     _evidencePasteUploading: { state: true },
     _evidencePasteError: { state: true },
     _currentUserId: { state: true },
@@ -242,10 +241,6 @@ export class PeartFindingEditor extends BaseElement {
     this._originTestCase = null;
     this._deleting = false;
     this._deleteError = "";
-    // Collapsed by default, matching evidence-annotator.js's own writable-mount default before this
-    // element took over rendering its toggle and paste zone -- see _renderEvidenceToggleButton's
-    // own doc comment for why this element, not that one, owns it now.
-    this._evidenceCollapsed = true;
     this._evidencePasteUploading = false;
     this._evidencePasteError = "";
     this._currentUserId = "";
@@ -363,14 +358,7 @@ export class PeartFindingEditor extends BaseElement {
     this._load();
   }
 
-  /** Pushes _evidenceCollapsed to whichever <peart-evidence-annotator> currently matches this
-   * element's own findingId, every render: that sibling can mount after this element does (document
-   * order in finding.html), or not exist yet at all the first few renders, so a one-time push in
-   * connectedCallback would miss it -- this keeps retrying for free on every update instead. Cheap
-   * and idempotent when nothing changed. */
   updated() {
-    const annotator = this._findEvidenceAnnotator();
-    if (annotator) annotator.collapsed = this._evidenceCollapsed;
     applyRememberedHeights(this);
     // Task EDITOR-ADJUST-4: the drawer that hosts this element renders the footer actions
     // (renderFooterActions, below) into its own real .peart-drawer-foot, outside the scrolling
@@ -413,7 +401,7 @@ export class PeartFindingEditor extends BaseElement {
       // A successful upload always reveals the evidence area, even from collapsed: the pentester
       // acted on this specific screenshot moments ago, so hiding the result of their own action
       // would be surprising regardless of the section's resting state.
-      this._evidenceCollapsed = false;
+      annotator.collapsed = false;
     } catch (err) {
       this._evidencePasteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -451,30 +439,6 @@ export class PeartFindingEditor extends BaseElement {
     /** @type {HTMLInputElement | null} */
     const input = this.querySelector("#evidence-file-input");
     input?.click();
-  }
-
-  /** "Mostrar evidências" alone, compact -- split from the paste zone (below) since the two no
-   * longer always render together: the editing view's own actions row interleaves "Adicionar à
-   * biblioteca" between them (the exact order reported: "Campos extra, Mostrar evidências,
-   * Adicionar à biblioteca, Cole aqui..., Salvar, Concluir edição"), and the read-only view renders
-   * this toggle alone, with no paste zone at all -- pasting new evidence is an edit action, reported
-   * directly as wrong to still offer before "Editar" was ever clicked; toggling whether to look at
-   * evidence already there is not. evidence-annotator.js no longer renders this itself for a
-   * writable mount (see that element's own class-level doc comment); this element owns it now,
-   * keeping the actual <peart-evidence-annotator> sibling's own collapsed state in sync through
-   * _findEvidenceAnnotator and updated() (above) -- in both views alike, since viewing evidence
-   * never required edit mode even before this. */
-  _renderEvidenceToggleButton() {
-    return html`
-      <button
-        type="button"
-        class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
-        aria-expanded=${!this._evidenceCollapsed}
-        @click=${() => { this._evidenceCollapsed = !this._evidenceCollapsed; }}
-      >
-        ${this._evidenceCollapsed ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
-      </button>
-    `;
   }
 
   async _load() {
@@ -1538,7 +1502,6 @@ export class PeartFindingEditor extends BaseElement {
               </button>
             `
           : ""}
-        ${this._renderEvidenceToggleButton()}
       `;
     }
     return html`
@@ -1671,22 +1634,19 @@ export class PeartFindingEditor extends BaseElement {
             })),
           pasteBusy: this._evidencePasteUploading,
           pasteError: this._evidencePasteError,
-          collapsed: this._evidenceCollapsed,
         }, {
           onPaste: this._handleEvidencePaste,
           onChooseFile: this._openEvidenceFilePicker,
-          onToggleHide: () => { this._evidenceCollapsed = !this._evidenceCollapsed; },
+          onGoToEvidence: () => { this._findEvidenceAnnotator()?.reveal(); },
           fileInputId: "evidence-file-input",
           onFileChange: this._handleEvidenceFileChange,
           // The card's thumbnail is the pentester's nearest handle on a screenshot they just pasted;
           // before this it was inert, and reaching the same image meant walking down to the
-          // annotator's own list. Revealing goes through _evidenceCollapsed, not through the
-          // annotator's own property: updated() pushes this element's state down on every render, so
-          // setting the property there directly would be undone by the next one.
+          // annotator's own list.
           onOpenThumb: (evidenceId) => {
             const annotator = this._findEvidenceAnnotator();
             if (!annotator) return;
-            this._evidenceCollapsed = false;
+            annotator.collapsed = false;
             annotator.openEvidence(evidenceId);
           },
         })}

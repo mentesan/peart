@@ -71,15 +71,17 @@ function toolLabels() {
  * clicking or dragging on the canvas inert instead of starting a shape, since mousemove/mouseup only
  * ever act on a drag _onCanvasMouseDown itself started.
  *
- * Reported directly, twice: the paste zone and the show/hide toggle used to render as this
- * element's own full-width block above everything else, which was both too large and never in the
- * exact spot either host page actually wanted them (finding-create.js's own action row;
- * finding-editor.js's own Save/Finish editing/Delete row). Both are now the writable host's own
- * responsibility to render, wherever it wants, wired to this element's public uploadFile(file) and
- * its `collapsed` property -- see those members' own doc comments. readonly mode is the one
- * exception: nobody hosts a paste zone for it at all (readonly never accepts new evidence), so it
- * keeps a small self-rendered toggle here, exactly as before, for the findings-list.js "Expand"
- * preview.
+ * Reported directly, twice: the paste zone used to render as this element's own full-width block above
+ * everything else, which was both too large and never in the exact spot either host page wanted it.
+ * It is the writable host's own to render, wherever it wants, wired to this element's public
+ * uploadFile(file) -- see that method's doc comment.
+ *
+ * Whether the section is open is this element's own (task EVIDENCE-HEADING-DISCLOSURE). It draws the
+ * section's heading, and the heading is the control: one place that both shows and changes the state.
+ * It used to be the editor's, pushed down on every render, with a toggle in the drawer footer and a
+ * second one here for readonly mounts; a write from anywhere else was undone by the next push. A host
+ * picks the initial state with the `collapsed` attribute at mount, and reveals the section later by
+ * setting `collapsed` to false or calling reveal() -- a write that now stays written.
  *
  * @element peart-evidence-annotator
  * @attr {string} finding-id
@@ -90,9 +92,8 @@ export class PeartEvidenceAnnotator extends BaseElement {
   static properties = {
     findingId: { type: String, attribute: "finding-id" },
     readonly: { type: Boolean },
-    // Host-controlled for a writable mount (finding-create.js, finding-editor.js), which renders its
-    // own toggle button and passes this down; self-controlled for a readonly mount, which has no host
-    // to do that for it -- see this element's own doc comment and _renderReadonlyToggle.
+    // The initial state is the host's, set once as an attribute at mount; from then on it is this
+    // element's, changed by its own heading -- see the class doc comment.
     collapsed: { type: Boolean },
     _status: { state: true },
     _errorMessage: { state: true },
@@ -275,9 +276,8 @@ export class PeartEvidenceAnnotator extends BaseElement {
    * public because the paste zone that used to call this internally now lives in the writable host's
    * own template (finding-create.js's action row; finding-editor.js's Save/Delete row), which
    * extracts the File from its own paste event and forwards it here directly. Throws on failure:
-   * uploading state and any error message are the host's own to show now, the same shift `collapsed`
-   * already made for visibility. Never called for a readonly mount -- readonly hosts no paste zone
-   * anywhere, so nothing ever has a File to forward.
+   * uploading state and any error message are the host's own to show now. Never called for a readonly
+   * mount -- readonly hosts no paste zone anywhere, so nothing ever has a File to forward.
    * @param {File} file @returns {Promise<import("../api.js").Evidence>} */
   async uploadFile(file) {
     const created = await api.uploadEvidence(this.findingId, file);
@@ -513,12 +513,22 @@ export class PeartEvidenceAnnotator extends BaseElement {
     this._tool = tool;
   }
 
-  /** readonly's own self-toggle: no host renders one for it, since a readonly mount never hosts a
-   * paste zone (there is nothing writable to build a host-owned toggle around). Writable mounts never
-   * call this -- their own host button sets `collapsed` directly instead, see this element's own doc
-   * comment. */
-  _toggleCollapsedReadonly() {
+  _toggleCollapsed() {
     this.collapsed = !this.collapsed;
+  }
+
+  /** Takes the pentester to the section: opens it if it was closed, scrolls it into view and moves
+   * focus to its heading, so the next key press acts on the section rather than on whatever launched
+   * this. The rail card's shortcut calls it; the gestures that reveal the section as a side effect of
+   * something else -- a paste, a thumbnail -- set `collapsed` instead, since moving focus there would
+   * pull it away from the canvas they open. */
+  async reveal() {
+    this.collapsed = false;
+    await this.updateComplete;
+    /** @type {HTMLButtonElement | null} */
+    const heading = this.querySelector(".peart-evidence-heading-toggle");
+    heading?.scrollIntoView({ block: "start" });
+    heading?.focus();
   }
 
   _toggleLayout() {
@@ -750,32 +760,37 @@ export class PeartEvidenceAnnotator extends BaseElement {
     ctx.fill();
   }
 
-  /** readonly's own self-contained show/hide, unchanged in behavior from before this element gave up
-   * owning it for writable mounts -- see this element's own class-level doc comment. */
-  _renderReadonlyToggle() {
+  /** The section's heading, and its disclosure control: a real button inside the <h3>, which the
+   * stylesheet strips of every button look, so it reads as the title while Tab, Enter and Space work
+   * the way they do on any button. Rendered in every state, loading and error included, so the
+   * section keeps its name while there is nothing to show under it. */
+  _renderHeading() {
     return html`
-      <div class="peart-evidence-header">
+      <h3 class="peart-evidence-heading">
         <button
-          type="button"
-          class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
-          aria-expanded=${!this.collapsed}
-          @click=${this._toggleCollapsedReadonly}
-        >
-          ${this.collapsed ? this.t("evidenceAnnotator.showButton") : this.t("evidenceAnnotator.hideButton")}
-        </button>
-      </div>
+          type="button" class="peart-evidence-heading-toggle"
+          aria-expanded=${this.collapsed ? "false" : "true"}
+          @click=${this._toggleCollapsed}
+        >${this.t("common.evidence")}</button>
+      </h3>
     `;
   }
 
   render() {
     if (this._status === "loading") {
-      return html`<peart-list-state state="loading" message=${this.t("evidenceAnnotator.loading")}></peart-list-state>`;
+      return html`
+        ${this._renderHeading()}
+        <peart-list-state state="loading" message=${this.t("evidenceAnnotator.loading")}></peart-list-state>
+      `;
     }
     if (this._status === "error") {
-      return html`<peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>`;
+      return html`
+        ${this._renderHeading()}
+        <peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>
+      `;
     }
     return html`
-      ${this.readonly ? this._renderReadonlyToggle() : ""}
+      ${this._renderHeading()}
       ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
 
       <!-- Outside the collapsed guard (task EDITOR-ADJUST): collapsed means the item list is put

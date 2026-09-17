@@ -212,10 +212,14 @@ func TestRailThumbnailIsReachableByTabAndOpensOnEnter(t *testing.T) {
 }
 
 // TestRailThumbnailRevealsACollapsedAnnotator covers the state the card is actually in most of the
-// time: the editor mounts with the evidence area collapsed, and the card's thumbnails show anyway.
-// Opening an evidence from there has to reveal the area too, the same way a successful paste already
-// does -- otherwise closing the canvas drops the pentester back onto a card that gives no sign the
-// item list exists.
+// time: the section mounts collapsed, and the card's thumbnails show anyway. Opening an evidence from
+// there has to reveal the area too, the same way a successful paste already does -- otherwise closing
+// the canvas drops the pentester back onto a card that gives no sign the item list exists.
+//
+// The section's state is the annotator's own (task EVIDENCE-HEADING-DISCLOSURE), and the editor
+// writes to it from outside. The editor is made to render once more before the final reading: a host
+// that pushed its own idea of the state down on every render, as the editor once did, would close the
+// section again right there, and a reading taken before that render could not tell.
 func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -240,11 +244,15 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		// Put the evidence area away, the way the pentester does once a screenshot is attached and
-		// the rail's own thumbnail is all they still want to see of it.
-		chromedp.Click(".peart-finding-evidence-actions .peart-evidence-toggle-hidden", chromedp.ByQuery),
+		// the rail's own thumbnail is all they still want to see of it. Clicked only if it is open: the
+		// paste opened it, but a host still pushing its own state down would already have closed it
+		// again, and a blind click would then reopen it and fail this setup instead of the reveal below.
+		chromedp.Evaluate(`(() => {
+			const toggle = document.querySelector("`+evidenceHeadingToggle+`");
+			if (toggle.getAttribute("aria-expanded") === "true") toggle.click();
+		})()`, nil),
+		chromedp.Evaluate(headingExpandedWithin("false"), &expandedWhileCollapsed, awaitPromise),
 		chromedp.WaitNotPresent(".peart-evidence-list", chromedp.ByQuery),
-		chromedp.AttributeValue(".peart-finding-evidence-actions .peart-evidence-toggle-hidden", "aria-expanded",
-			&expandedWhileCollapsed, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (paste, then collapse the evidence area): %v", err)
 	}
@@ -269,9 +277,9 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Click(railThumbSelector, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
+		chromedp.Evaluate(rerenderEditorExpr, nil, awaitPromise),
 		chromedp.Evaluate(listStateExpr, &listState, awaitPromise),
-		chromedp.AttributeValue(".peart-finding-evidence-actions .peart-evidence-toggle-hidden", "aria-expanded",
-			&expandedAfterOpen, nil),
+		chromedp.AttributeValue(evidenceHeadingToggle, "aria-expanded", &expandedAfterOpen, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open the evidence from a collapsed card): %v", err)
 	}

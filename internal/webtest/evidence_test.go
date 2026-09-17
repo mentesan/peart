@@ -358,14 +358,13 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 
 		// A fresh navigation: the annotator has to load this from the API, not from any state kept
 		// in memory across the reload. Read-only again after the reload (a fresh mount never starts
-		// editing on its own): the item list is reachable there too (the toggle button, unlike the
-		// paste zone, still renders outside edit mode -- see finding-editor.js's own
-		// _renderEvidenceToggleButton doc comment), so it can expand and click Annotate on the
+		// editing on its own): the item list is reachable there too, since the section's own heading,
+		// unlike the paste zone, is there outside edit mode, so it can expand and click Annotate on the
 		// already-saved item without ever re-entering edit mode -- the reload itself, not "already
 		// expanded" or "still editing," is what this test means to prove.
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
-		chromedp.WaitVisible(".peart-evidence-toggle-hidden", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery),
+		chromedp.Click(evidenceHeadingToggle, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
 		chromedp.Click(".peart-evidence-annotate", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
@@ -455,9 +454,9 @@ func TestEvidenceCollapsedByDefaultWithAlwaysAvailablePasteZone(t *testing.T) {
 		// possible with zero clicks beyond "Editar".
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.WaitNotPresent(".peart-evidence-item", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.Click(evidenceHeadingToggle, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		chromedp.Click(evidenceHeadingToggle, chromedp.ByQuery),
 		chromedp.WaitNotPresent(".peart-evidence-item", chromedp.ByQuery),
 		// The paste zone is still there after collapsing again: the toggle only ever gates the list.
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
@@ -581,11 +580,10 @@ func TestEvidenceThumbnailShowsInlineOverBrowser(t *testing.T) {
 		// The list itself is collapsed by default in the docked editor (task shipped 2026-08-17, "Split
 		// evidence paste zone and toggle out to each host's own layout"), unrelated to and predating
 		// this assertion -- expanding it is what this test's own doc comment above always meant by
-		// "the thumbnail must already be part of the list render itself," it just never got updated for
-		// the toggle when that later task shipped. finding-editor.js's own toggle button, not
-		// evidence-annotator's readonly one (the docked pane is never readonly).
-		chromedp.WaitVisible(".peart-evidence-toggle-hidden", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		// "the thumbnail must already be part of the list render itself." The section's own heading
+		// opens it (task EVIDENCE-HEADING-DISCLOSURE).
+		chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery),
+		chromedp.Click(evidenceHeadingToggle, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -750,12 +748,12 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	// The card leads with the paste zone -- the primary gesture -- and puts attach and hide on one
-	// line under it (task EDITOR-RAIL-UNIFY compacted them), so this reads the card's own order with
-	// that row flattened in.
+	// The card leads with the paste zone -- the primary gesture -- and puts attach and the shortcut to
+	// the section on one line under it (task EDITOR-RAIL-UNIFY compacted them), so this reads the
+	// card's own order with that row flattened in.
 	const orderExpr = `Array.from(document.querySelectorAll(
 		".peart-finding-evidence-card > *, .peart-finding-evidence-actions > *"
-	)).map((el) => ["peart-evidence-paste-zone", "peart-evidence-toggle-hidden"]
+	)).map((el) => ["peart-evidence-paste-zone", "peart-evidence-go-to"]
 			.find((cls) => el.classList.contains(cls)))
 		.filter(Boolean)`
 
@@ -765,9 +763,8 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
-		// .peart-evidence-toggle-hidden alone would not discriminate: it renders in the read-only
-		// view's own actions row too (_renderReadOnly), so waiting on it can resolve before the
-		// click above has actually finished the async transition into edit mode.
+		// The rail card renders in the read-only view too, so waiting on anything in it could resolve
+		// before the click above has actually finished the async transition into edit mode.
 		// .peart-finding-save only ever renders while editing. Task EDITOR-ADJUST-4 moved the actions
 		// row out of the scrolling body into the drawer's own real footer (.peart-drawer-foot).
 		chromedp.WaitVisible(".peart-drawer-foot .peart-finding-save", chromedp.ByQuery),
@@ -781,9 +778,9 @@ func TestFindingEditorEvidenceToggleAndPasteInRailCard(t *testing.T) {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
 
-	// Paste zone first, then the toggle that reveals the fuller list: the card leads with the
-	// invitation, which is what task EDITOR-ADJUST's own mockup card puts under the thumbnails.
-	wantOrder := []string{"peart-evidence-paste-zone", "peart-evidence-toggle-hidden"}
+	// Paste zone first, then the shortcut to the fuller list: the card leads with the invitation,
+	// which is what task EDITOR-ADJUST's own mockup card puts under the thumbnails.
+	wantOrder := []string{"peart-evidence-paste-zone", "peart-evidence-go-to"}
 	if len(order) != len(wantOrder) {
 		t.Fatalf("evidence card contents = %v, want %v", order, wantOrder)
 	}
@@ -1062,12 +1059,11 @@ func TestEvidenceAnnotatorCaptionPersists(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
-		// The evidence section starts collapsed on every fresh mount (finding-editor.js's own
-		// _evidenceCollapsed defaults true) -- unlike right after a paste, which always reveals it,
-		// a plain reload needs the "Show evidence" toggle clicked before .peart-evidence-annotate
-		// exists at all.
-		chromedp.WaitVisible(".peart-evidence-toggle-hidden", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-toggle-hidden", chromedp.ByQuery),
+		// The evidence section starts collapsed on every fresh mount (the drawer mounts the annotator
+		// with `collapsed`) -- unlike right after a paste, which always reveals it, a plain reload needs
+		// the section's heading clicked before .peart-evidence-annotate exists at all.
+		chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery),
+		chromedp.Click(evidenceHeadingToggle, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
 		chromedp.Click(".peart-evidence-annotate", chromedp.ByQuery),
 		chromedp.WaitVisible(captionFieldSel, chromedp.ByQuery),

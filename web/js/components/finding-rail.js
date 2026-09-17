@@ -559,16 +559,22 @@ export function renderMappingsCard(model, actions = {}) {
  *
  * The paste zone is the primary gesture -- docs/ux-flows.md section 4 calls pasting "o caminho
  * principal" -- so it gets the width, and the two secondary controls share one line under it. Both
- * are still here: attaching a file is the keyboard and screen-reader path, and hiding puts the fuller
- * list away.
+ * are still here: attaching a file is the keyboard and screen-reader path, and the shortcut takes the
+ * pentester to the evidence section.
+ *
+ * The shortcut holds no state (task EVIDENCE-HEADING-DISCLOSURE). It used to read and flip whether the
+ * section was open, labelled Show or Hide; the section's own heading is that control now, and a
+ * second copy of the state here would need the annotator to report every change back to the host. It
+ * only goes there -- opening the section on the way -- so its label never changes and it carries no
+ * aria-expanded.
  *
  * A thumbnail is a real button when the host passes onOpenThumb, so Tab reaches it and Enter opens
  * the evidence on the annotate canvas. Optional because creation has no annotator to open yet at the
  * moment the card first renders; without it the thumbnail stays a plain, non-interactive image.
  *
  * @param {{thumbs: Array<{id: string, src: string, alt: string}>, pasteBusy: boolean,
- *   pasteError?: string, collapsed: boolean}} model
- * @param {{onPaste: (event: ClipboardEvent) => void, onChooseFile: () => void, onToggleHide: () => void,
+ *   pasteError?: string}} model
+ * @param {{onPaste: (event: ClipboardEvent) => void, onChooseFile: () => void, onGoToEvidence: () => void,
  *   fileInputId: string, onFileChange: (event: Event) => void,
  *   onOpenThumb?: (evidenceId: string) => void}} actions
  */
@@ -608,12 +614,10 @@ export function renderEvidenceCard(model, actions) {
             ${t("evidenceAnnotator.attachButton")}
           </button>
           <button
-            type="button"
-            class="peart-button peart-button--secondary peart-evidence-toggle-hidden"
-            aria-expanded=${!model.collapsed}
-            @click=${actions.onToggleHide}
+            type="button" class="peart-button peart-button--secondary peart-evidence-go-to"
+            @click=${actions.onGoToEvidence}
           >
-            ${model.collapsed ? t("evidenceAnnotator.showShortButton") : t("evidenceAnnotator.hideShortButton")}
+            ${t("evidenceAnnotator.goToButton")}
           </button>
         </div>
         <input id=${actions.fileInputId} type="file" accept="image/*" hidden @change=${actions.onFileChange} />

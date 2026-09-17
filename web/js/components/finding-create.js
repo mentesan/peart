@@ -184,7 +184,6 @@ export class PeartFindingCreate extends BaseElement {
     _error: { state: true },
     _draftFindingId: { state: true },
     _draftCreating: { state: true },
-    _evidenceCollapsed: { state: true },
     _evidenceItems: { state: true },
     _mappingEntries: { state: true },
     _pasteUploading: { state: true },
@@ -273,9 +272,6 @@ export class PeartFindingCreate extends BaseElement {
     /** @type {Promise<string> | null} not a reactive property: this is bookkeeping for
      * _ensureDraftFinding's own de-duplication, never read by render(). */
     this._draftCreatingPromise = null;
-    // Collapsed by default, matching evidence-annotator.js's own writable-mount default before this
-    // element took over owning it -- the rail's own evidence card controls it from outside now.
-    this._evidenceCollapsed = true;
     /** What the annotator says is attached, mirrored for the rail's evidence card.
      * @type {import("../api.js").Evidence[]} */
     this._evidenceItems = [];
@@ -588,7 +584,6 @@ export class PeartFindingCreate extends BaseElement {
     this._originTestCaseId = "";
     this._draftFindingId = "";
     this._lastWritten = "";
-    this._evidenceCollapsed = true;
     this._error = "";
   }
 
@@ -799,7 +794,9 @@ export class PeartFindingCreate extends BaseElement {
         // uploadFile's own select (task EDITOR-ADJUST: a paste opens the markup surface, always).
         annotator?.openEvidence(created.id);
       }
-      this._evidenceCollapsed = false;
+      /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
+      const annotator = this.querySelector("peart-evidence-annotator");
+      if (annotator) annotator.collapsed = false;
     } catch (err) {
       this._pasteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -926,7 +923,6 @@ export class PeartFindingCreate extends BaseElement {
       this._showExtraFields = false;
       this._libraryItemId = "";
       this._originTestCaseId = "";
-      this._evidenceCollapsed = true;
     } catch (err) {
       this._deleteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
     } finally {
@@ -1298,11 +1294,10 @@ export class PeartFindingCreate extends BaseElement {
             })),
           pasteBusy: this._pasteUploading,
           pasteError: this._pasteError,
-          collapsed: this._evidenceCollapsed,
         }, {
           onPaste: this._handlePaste,
           onChooseFile: this._openEvidenceFilePicker,
-          onToggleHide: () => { this._evidenceCollapsed = !this._evidenceCollapsed; },
+          onGoToEvidence: () => this._goToEvidence(),
           fileInputId: "evidence-file-input-create",
           onFileChange: this._handleEvidenceFileChange,
         })}
@@ -1837,14 +1832,29 @@ export class PeartFindingCreate extends BaseElement {
    * other full-width row in this form already uses) is what actually finishes the fix. Nothing
    * renders here at all before a draft finding exists, since peart-evidence-annotator has nothing yet
    * to load or show; the toggle and paste zone in the action row work with or without a draft
-   * already, this does not. `?collapsed` is this element's own state, not evidence-annotator's: see
-   * that element's own class-level doc comment for why a writable mount now controls that from
-   * outside. */
+   * already, this does not. It mounts closed; whether it is open is that element's own from then on
+   * (see its class doc comment). */
   _renderEvidenceAnnotator() {
     if (!this._draftFindingId) return "";
     return html`<peart-evidence-annotator
-      class="peart-field--wide" finding-id=${this._draftFindingId} ?collapsed=${this._evidenceCollapsed}
+      class="peart-field--wide" finding-id=${this._draftFindingId} collapsed
     ></peart-evidence-annotator>`;
+  }
+
+  /** The rail card's shortcut. With a draft there is an evidence section to go to, and the annotator
+   * takes the pentester there. Before the first write there is no section at all, and what exists is
+   * the card's own paste zone, so focus lands there, ready for the paste that creates the draft. */
+  _goToEvidence() {
+    /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
+    const annotator = this.querySelector("peart-evidence-annotator");
+    if (annotator) {
+      annotator.reveal();
+      return;
+    }
+    /** @type {HTMLElement | null} */
+    const pasteZone = this.querySelector(".peart-finding-evidence-card .peart-evidence-paste-zone");
+    pasteZone?.scrollIntoView({ block: "center" });
+    pasteZone?.focus();
   }
 
 }

@@ -1135,11 +1135,39 @@
 
 /* Evidence upload and annotation canvas (task 8.10). */
 
-.peart-evidence-header {
-  display: flex;
-  align-items: stretch;
+/* The section's heading is also its disclosure control (task EVIDENCE-HEADING-DISCLOSURE): a real
+   button inside the h3, stripped here of everything that makes it look like one, so it reads as a
+   title and still takes Tab, Enter and Space. The chevron follows aria-expanded alone, the same way
+   the extra-fields toggle does, so no class has to be kept in step with the state. */
+.peart-evidence-heading {
+  margin: 0 0 var(--space-2);
+}
+
+.peart-evidence-heading-toggle {
+  display: inline-flex;
+  align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.peart-evidence-heading-toggle::before {
+  content: "▸";
+  display: inline-block;
+  transition: transform 120ms ease;
+}
+
+.peart-evidence-heading-toggle[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+.peart-evidence-heading-toggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
 }
 
 /* Reported directly as too large for what it does: compact now, living in whichever host row asked
@@ -2849,8 +2877,9 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
 }
 
 /* The evidence heading separates two surfaces that were separate elements on the page this replaced.
-   Without it the annotator reads as part of the last field of the editor above it. */
-.peart-drawer--finding .peart-drawer-body > h3 {
+   Without it the annotator reads as part of the last field of the editor above it. The annotator
+   draws that heading itself now, so the rule follows it inside rather than matching a child h3. */
+.peart-drawer--finding .peart-evidence-heading {
   margin-top: var(--space-6);
   padding-top: var(--space-4);
   border-top: 1px solid var(--color-border);

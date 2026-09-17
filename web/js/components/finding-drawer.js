@@ -225,8 +225,7 @@ export class PeartFindingDrawer extends BaseElement {
         ?auto-edit=${this.autoEdit}
         highlight-fields=${this.highlightFields}
       ></peart-finding-editor>
-      <h3>${this.t("common.evidence")}</h3>
-      <peart-evidence-annotator finding-id=${this.findingId}></peart-evidence-annotator>
+      <peart-evidence-annotator finding-id=${this.findingId} collapsed></peart-evidence-annotator>
       <peart-finding-publish finding-id=${this.findingId}></peart-finding-publish>
     `;
   }

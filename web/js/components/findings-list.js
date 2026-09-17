@@ -1135,8 +1135,7 @@ export class PeartFindingsList extends BaseElement {
       </div>
       <div class="peart-findings-detail-body">
         <peart-finding-editor finding-id=${this._selectedId}></peart-finding-editor>
-        <h3>${this.t("common.evidence")}</h3>
-        <peart-evidence-annotator finding-id=${this._selectedId}></peart-evidence-annotator>
+        <peart-evidence-annotator finding-id=${this._selectedId} collapsed></peart-evidence-annotator>
         <peart-finding-publish finding-id=${this._selectedId} no-trigger></peart-finding-publish>
       </div>
       <div class="peart-findings-detail-actions">${this._detailEditorEl()?.renderFooterActions() ?? ""}</div>
