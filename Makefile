@@ -54,10 +54,13 @@ check-fast: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec 
 # prints goes to a timestamped log instead of the terminal, so the verdict is not buried under twenty
 # minutes of output -- a result that costs scrolling to read is a routine that stops being run.
 #
-# The log lives outside the repository on purpose: inside it would show up in `git status`, one
-# distracted `git add -A` away from a commit. A CHECK_LOG_DIR that resolves inside the tree is refused
-# rather than trusted. The wall time goes into every log on its own line, so the suite's growth, which
-# the longer test timeout would otherwise hide, stays a series anyone can grep.
+# What a log may never be is versioned: inside the tree and tracked, it shows up in `git status`, one
+# distracted `git add -A` away from a commit. So the question the guard asks is that one, and it asks
+# git (`git check-ignore`) rather than comparing paths: a directory the tree ignores -- `Claude
+# outputs/` among them -- carries the log where whoever reviews the run can read it, with no way for it
+# to reach a commit. Asked on every run, so a .gitignore that stops ignoring that directory tomorrow
+# brings the refusal back by itself. The wall time goes into every log on its own line, so the suite's
+# growth, which the longer test timeout would otherwise hide, stays a series anyone can grep.
 #
 # CHECK_LOG_CMD is what runs; it exists so the verdict itself can be proven against a small package
 # with a failure planted in it, without paying for the whole browser suite each time.
@@ -65,12 +68,15 @@ CHECK_LOG_DIR ?= $(HOME)/peart-check-runs
 CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check
 
 .PHONY: check-log
-check-log: ## make check into a timestamped log outside the tree; one-line verdict naming failed tests
+check-log: ## make check into a timestamped log git will not track; one-line verdict naming failed tests
 	@mkdir -p "$(CHECK_LOG_DIR)" || exit 2; \
 	dir=$$(cd "$(CHECK_LOG_DIR)" && pwd -P); repo=$$(pwd -P); \
 	case "$$dir/" in "$$repo"/*) \
-		rmdir "$(CHECK_LOG_DIR)" 2>/dev/null; \
-		echo "check-log: CHECK_LOG_DIR ($$dir) is inside the repository; point it outside"; exit 2;; \
+		if ! git check-ignore -q "$$dir"; then \
+			rmdir "$(CHECK_LOG_DIR)" 2>/dev/null; \
+			echo "check-log: CHECK_LOG_DIR ($$dir) is versioned, so a log there would be committed;" \
+				"point it at a directory the repository ignores, or outside it"; exit 2; \
+		fi;; \
 	esac; \
 	log="$$dir/$$(date +%Y%m%d-%H%M%S).log"; \
 	echo "check-log: running '$(CHECK_LOG_CMD)', output in $$log"; \

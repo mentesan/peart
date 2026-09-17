@@ -130,10 +130,10 @@ func TestCheckLogVerdict(t *testing.T) {
 	}
 }
 
-// TestCheckLogRefusesALogDirectoryInsideTheRepository covers the reason the log lives where it does:
-// a log inside the tree shows up in `git status` and is one `git add -A` from a commit. The directory
-// is reached through a symlink, so a check comparing the path as written would let it through.
-func TestCheckLogRefusesALogDirectoryInsideTheRepository(t *testing.T) {
+// TestCheckLogRefusesAVersionedLogDirectory covers what the guard is actually for: a log git would
+// track shows up in `git status` and is one `git add -A` from a commit. The directory is reached
+// through a symlink, so a check comparing the path as written would let it through.
+func TestCheckLogRefusesAVersionedLogDirectory(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repository root: %v", err)
@@ -152,7 +152,7 @@ func TestCheckLogRefusesALogDirectoryInsideTheRepository(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("check-log accepted a log directory inside the repository\n%s", output)
 	}
-	if !strings.Contains(output, "inside the repository") {
+	if !strings.Contains(output, "is versioned") {
 		t.Errorf("output does not say why it refused:\n%s", output)
 	}
 	if verdict != "" || strings.Contains(output, "should not run") {
@@ -164,5 +164,42 @@ func TestCheckLogRefusesALogDirectoryInsideTheRepository(t *testing.T) {
 	}
 	if len(after) != len(before) {
 		t.Errorf("log files at the repository root went from %v to %v", before, after)
+	}
+}
+
+// TestCheckLogAcceptsAnIgnoredDirectoryInsideTheRepository is the other half of asking git instead of
+// comparing paths (task CHECK-LOG-DIR-ALLOWS-IGNORED-PATHS): a directory the repository ignores cannot
+// reach a commit, and putting the run's log there is what lets whoever reviews the run read it without
+// anyone transcribing names into a chat.
+func TestCheckLogAcceptsAnIgnoredDirectoryInsideTheRepository(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repository root: %v", err)
+	}
+	// bin/ is ignored (.gitignore); the name is this test's own so nothing else collides with it.
+	dir := filepath.Join(root, "bin", "check-log-ignored-dir-test")
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+
+	// G204: dir is this file's own literal path under the repository root, never outside input.
+	ignored := exec.Command("git", "check-ignore", "-q", dir) //nolint:gosec // G204, see above
+	ignored.Dir = root
+	if err := ignored.Run(); err != nil {
+		t.Skipf("%s is not ignored by this repository, so this case would prove nothing: %v", dir, err)
+	}
+
+	verdict, code, output := runCheckLog(t, "echo all good", dir)
+
+	if code != 0 {
+		t.Fatalf("check-log refused an ignored directory inside the repository (exit %d)\n%s", code, output)
+	}
+	if !strings.HasPrefix(verdict, "check-log: PASS exit=0 ") {
+		t.Fatalf("verdict %q, want a passing run\n%s", verdict, output)
+	}
+	m := verdictLogPath.FindStringSubmatch(verdict)
+	if m == nil {
+		t.Fatalf("verdict %q names no log", verdict)
+	}
+	if _, err := os.Stat(m[1]); err != nil {
+		t.Errorf("the log the verdict names is not there: %v", err)
 	}
 }
