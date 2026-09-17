@@ -4593,7 +4593,13 @@ components:
       required: [taxonomy, code]
       properties:
         taxonomy: { type: string, enum: [cwe, owasp, capec, other] }
-        code: { type: string }
+        code:
+          type: string
+          description: >-
+            Stored as written, except under the cwe taxonomy, where a code typed as bare digits
+            (602), with a lowercase prefix (cwe-602) or with a space (CWE 602) is stored and
+            answered in the catalogue's own form, CWE-602. Any other cwe code is kept as written,
+            without an error. Codes that become the same pair are stored once, the first kept.
         label: { type: string }
     FindingMappings:
       type: object

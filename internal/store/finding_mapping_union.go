@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -67,6 +68,34 @@ func normalizeTechniqueMapping(m TechniqueMapping, titles mappingTitleIndex) dom
 		code = m.Framework + " " + code
 	}
 	return domain.FindingMapping{Taxonomy: "owasp", Code: code, Label: mappingLabel(m, titles, code)}
+}
+
+// curatedCWEForm matches the shapes a CWE is commonly typed in by hand -- bare digits, or the prefix
+// in any case followed by a hyphen or a space -- capturing the number.
+var curatedCWEForm = regexp.MustCompile(`^(?:(?i:cwe)[- ])?([0-9]+)$`)
+
+// canonicalCuratedCode is the form a curated code is stored in (task CURATED-CODE-CANONICAL-FORM).
+// The inherited half of the union comes out of the catalogue as "CWE-602", and the union matches the
+// two halves by (taxonomy, code): a curated "602" beside an inherited "CWE-602" was two chips, two
+// entries in the published report, for one classification.
+//
+// Only cwe, because it is the one taxonomy whose code has a form this codebase already speaks. The
+// codes under owasp, capec and other have no shape anything here defines, and inventing one would be
+// deciding without evidence. A cwe code this does not recognise is kept as typed, without an error:
+// the pentester may have a reason for it, and refusing the write would need a list of valid CWEs,
+// which is data that ages.
+//
+// Applied on write, never on read: the stored pair is the key the union deduplicates on and an
+// exclusion is recorded against, so a form fixed only for display would leave both disagreeing.
+func canonicalCuratedCode(taxonomy, code string) string {
+	if taxonomy != "cwe" {
+		return code
+	}
+	m := curatedCWEForm.FindStringSubmatch(code)
+	if m == nil {
+		return code
+	}
+	return "CWE-" + m[1]
 }
 
 // mappingLabel resolves the human-readable half of a normalized mapping: the bundled catalogue's

@@ -180,7 +180,8 @@ func (s *Store) CreateFinding(ctx context.Context, engagementID string, in Findi
 		if err := insertFinding(ctx, tx, f); err != nil {
 			return err
 		}
-		return replaceFindingMappings(ctx, tx, s, f.ID, f.Mappings)
+		f.Mappings, err = replaceFindingMappings(ctx, tx, s, f.ID, f.Mappings)
+		return err
 	})
 	if err != nil {
 		return Finding{}, fmt.Errorf("store: create finding in engagement %s: %w", engagementID, err)
@@ -327,9 +328,11 @@ func (s *Store) CreateFindingFromLibraryItem(ctx context.Context, engagementID, 
 		if err := insertFinding(ctx, tx, f); err != nil {
 			return err
 		}
-		if err := replaceFindingMappings(ctx, tx, s, f.ID, f.Mappings); err != nil {
+		stored, err := replaceFindingMappings(ctx, tx, s, f.ID, f.Mappings)
+		if err != nil {
 			return err
 		}
+		f.Mappings = stored
 
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE library_item SET usage_count = usage_count + 1 WHERE id = ?`, libraryItemID,
@@ -522,9 +525,11 @@ func (s *Store) ImportFindingsForRetest(
 			if err := insertFinding(ctx, tx, nf); err != nil {
 				return err
 			}
-			if err := replaceFindingMappings(ctx, tx, s, nf.ID, nf.Mappings); err != nil {
+			stored, err := replaceFindingMappings(ctx, tx, s, nf.ID, nf.Mappings)
+			if err != nil {
 				return err
 			}
+			nf.Mappings = stored
 			imported = append(imported, nf)
 		}
 		return nil
@@ -705,20 +710,40 @@ func insertFinding(ctx context.Context, tx *sql.Tx, f Finding) error {
 	return nil
 }
 
-func replaceFindingMappings(ctx context.Context, tx *sql.Tx, s *Store, findingID string, mappings []domain.FindingMapping) error {
+// replaceFindingMappings replaces findingID's own mappings and returns what it stored, which is not
+// always what it was given: codes are put in their canonical form and repeats dropped. Callers that
+// hand a Finding back without re-reading it assign the result, so a response never shows a form the
+// database does not hold.
+func replaceFindingMappings(
+	ctx context.Context, tx *sql.Tx, s *Store, findingID string, mappings []domain.FindingMapping,
+) ([]domain.FindingMapping, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM finding_mapping WHERE finding_id = ?`, findingID); err != nil {
-		return fmt.Errorf("clear mappings of finding %s: %w", findingID, err)
+		return nil, fmt.Errorf("clear mappings of finding %s: %w", findingID, err)
 	}
+	// Every write of a finding's own mappings passes through here -- the curation route, creation,
+	// creation from a library item or a technique, import for retest, and update -- so the canonical
+	// form is applied once, for all of them. Deduplicated after it, first entry winning: "602" and
+	// "CWE-602" in one set are now the same pair, and the unique index would turn that into a failed
+	// write.
+	var stored []domain.FindingMapping
+	seen := make(map[MappingKey]bool, len(mappings))
 	for _, m := range mappings {
+		m.Code = canonicalCuratedCode(m.Taxonomy, m.Code)
+		k := MappingKey{m.Taxonomy, m.Code}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
 		id := s.ids.NewULID(time.Now().UTC())
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO finding_mapping (id, finding_id, taxonomy, code, label) VALUES (?, ?, ?, ?, ?)`,
 			id, findingID, m.Taxonomy, m.Code, m.Label,
 		); err != nil {
-			return fmt.Errorf("insert mapping of finding %s: %w", findingID, err)
+			return nil, fmt.Errorf("insert mapping of finding %s: %w", findingID, err)
 		}
+		stored = append(stored, m)
 	}
-	return nil
+	return stored, nil
 }
 
 func listFindingMappings(ctx context.Context, q querier, findingID string) (mappings []domain.FindingMapping, err error) {
@@ -1101,7 +1126,8 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 			return err
 		}
 
-		if err := replaceFindingMappings(ctx, tx, s, findingID, in.Mappings); err != nil {
+		// The stored list is not kept: scanFinding below re-reads the whole finding, mappings included.
+		if _, err := replaceFindingMappings(ctx, tx, s, findingID, in.Mappings); err != nil {
 			return err
 		}
 
@@ -1293,7 +1319,8 @@ func (s *Store) SetFindingMappings(
 		if err := requireFindingInEngagement(ctx, tx, engagementID, findingID); err != nil {
 			return err
 		}
-		if err := replaceFindingMappings(ctx, tx, s, findingID, mappings); err != nil {
+		// Discarded because listFindingMappings below reads the same rows back in their stored order.
+		if _, err := replaceFindingMappings(ctx, tx, s, findingID, mappings); err != nil {
 			return err
 		}
 

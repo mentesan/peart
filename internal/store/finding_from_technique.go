@@ -106,7 +106,8 @@ func (s *Store) CreateFindingFromTechnique(
 		if err := insertFinding(ctx, tx, f); err != nil {
 			return err
 		}
-		if err := replaceFindingMappings(ctx, tx, s, f.ID, f.Mappings); err != nil {
+		// Only the id leaves this function, so the stored list has no one to be handed to.
+		if _, err := replaceFindingMappings(ctx, tx, s, f.ID, f.Mappings); err != nil {
 			return err
 		}
 

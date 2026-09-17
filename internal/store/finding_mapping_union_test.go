@@ -790,3 +790,61 @@ func TestPublishFreezesWithoutExcludedMappings(t *testing.T) {
 			"revision a client may already hold")
 	}
 }
+
+// TestCanonicalCuratedCode is the rule of task CURATED-CODE-CANONICAL-FORM case by case: three typed
+// shapes of a CWE become the catalogue's own form, the canonical form is left alone, a cwe code this
+// does not recognise is kept exactly as typed, and no other taxonomy is touched at all.
+func TestCanonicalCuratedCode(t *testing.T) {
+	tests := []struct {
+		name, taxonomy, code, want string
+	}{
+		{"bare digits", "cwe", "602", "CWE-602"},
+		{"lowercase prefix", "cwe", "cwe-602", "CWE-602"},
+		{"space as separator", "cwe", "CWE 602", "CWE-602"},
+		{"lowercase prefix and space", "cwe", "cwe 602", "CWE-602"},
+		{"already canonical", "cwe", "CWE-602", "CWE-602"},
+		{"digits followed by a letter", "cwe", "602a", "602a"},
+		{"free text", "cwe", "Improper Input Validation", "Improper Input Validation"},
+		{"prefix with no separator is not a shape the contract names", "cwe", "CWE602", "CWE602"},
+		{"surrounding space is not trimmed into a match", "cwe", " 602", " 602"},
+		{"owasp digits", "owasp", "602", "602"},
+		{"capec digits", "capec", "602", "602"},
+		{"other with a cwe-looking code", "other", "cwe-602", "cwe-602"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := canonicalCuratedCode(tt.taxonomy, tt.code); got != tt.want {
+				t.Errorf("canonicalCuratedCode(%q, %q) = %q, want %q", tt.taxonomy, tt.code, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCuratingTheBareNumberOfAnInheritedCWEIsOneChip is why the canonical form is not cosmetic. The
+// finding inherits CWE-79 from its technique; the pentester curates it again by typing "79". The union
+// matches its halves by (taxonomy, code), so a curated "79" was a second chip and a second entry in the
+// published report. Stored as CWE-79, it claims the inherited key and the finding carries it once.
+//
+// The technique's other codes are asserted alongside, so the case cannot pass on an empty union.
+func TestCuratingTheBareNumberOfAnInheritedCWEIsOneChip(t *testing.T) {
+	ctx := context.Background()
+	fx := newMappingUnionFixture(t)
+
+	if _, err := fx.s.SetFindingMappings(ctx, fx.engagementID, fx.findingID, []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "79", Label: "XSS, in the pentester's words"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+
+	got, err := fx.s.FindingMappingUnion(ctx, fx.engagementID, fx.findingID)
+	if err != nil {
+		t.Fatalf("FindingMappingUnion: %v", err)
+	}
+	want := []string{
+		"cwe CWE-79 (curated)", "owasp ASVS V1.2.1 (technique)", "owasp WSTG-INPV-02 (technique)",
+	}
+	if !reflect.DeepEqual(mappingEntryKeys(got), want) {
+		t.Errorf("union = %v, want %v -- the curated number and the inherited CWE are one classification",
+			mappingEntryKeys(got), want)
+	}
+}

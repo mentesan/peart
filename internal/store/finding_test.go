@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -1136,5 +1138,172 @@ func TestSetFindingMappingsWrongEngagementScope(t *testing.T) {
 	_, err := s.SetFindingMappings(ctx, e2.ID, f.ID, []domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-1"}})
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("SetFindingMappings with the wrong engagement scope = %v, want ErrNotFound", err)
+	}
+}
+
+// mappingPairs renders mappings as sorted "taxonomy code" pairs, the identity the union and the unique
+// index both use, so a comparison says which codes differ rather than only that the slices do.
+func mappingPairs(mappings []domain.FindingMapping) []string {
+	pairs := make([]string, 0, len(mappings))
+	for _, m := range mappings {
+		pairs = append(pairs, m.Taxonomy+" "+m.Code)
+	}
+	sort.Strings(pairs)
+	return pairs
+}
+
+// TestCuratedCWEIsStoredInCanonicalFormOnEveryWritePath covers task CURATED-CODE-CANONICAL-FORM on each
+// way a finding's own mappings are written, not only the curation route: each goes through
+// replaceFindingMappings, and a path that bypassed it, or handed back the list it was given instead of
+// the one it stored, would put "602" on screen beside an inherited "CWE-602" again.
+//
+// Each case checks both what the call returned and what a fresh read finds, because three of these
+// paths return the Finding they built in memory rather than re-reading it.
+func TestCuratedCWEIsStoredInCanonicalFormOnEveryWritePath(t *testing.T) {
+	ctx := context.Background()
+	typed := []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "602", Label: "Client-Side Enforcement of Server-Side Security"},
+		{Taxonomy: "owasp", Code: "A01", Label: "Broken Access Control"},
+	}
+	want := []string{"cwe CWE-602", "owasp A01"}
+
+	tests := []struct {
+		name  string
+		write func(t *testing.T, s *Store, engagementID, assetID string) (findingID string, returned []domain.FindingMapping)
+		want  []string
+	}{
+		{
+			name: "CreateFinding",
+			write: func(t *testing.T, s *Store, engagementID, assetID string) (string, []domain.FindingMapping) {
+				f := mustCreateFindingWith(t, s, engagementID, assetID, FindingInput{Mappings: typed})
+				return f.ID, f.Mappings
+			},
+			want: want,
+		},
+		{
+			name: "UpdateFinding",
+			write: func(t *testing.T, s *Store, engagementID, assetID string) (string, []domain.FindingMapping) {
+				f := mustCreateFinding(t, s, engagementID, assetID)
+				updated, err := s.UpdateFinding(ctx, engagementID, f.ID, FindingInput{
+					AssetID: assetID, Title: f.Title, Severity: f.Severity, Mappings: typed,
+				})
+				if err != nil {
+					t.Fatalf("UpdateFinding: %v", err)
+				}
+				return f.ID, updated.Mappings
+			},
+			want: want,
+		},
+		{
+			name: "SetFindingMappings",
+			write: func(t *testing.T, s *Store, engagementID, assetID string) (string, []domain.FindingMapping) {
+				f := mustCreateFinding(t, s, engagementID, assetID)
+				stored, err := s.SetFindingMappings(ctx, engagementID, f.ID, typed)
+				if err != nil {
+					t.Fatalf("SetFindingMappings: %v", err)
+				}
+				return f.ID, stored
+			},
+			want: want,
+		},
+		{
+			// Two spellings of one code in one set are one pair once canonical; before the dedup the
+			// unique index turned this into a failed write.
+			name: "SetFindingMappings with both spellings of one code",
+			write: func(t *testing.T, s *Store, engagementID, assetID string) (string, []domain.FindingMapping) {
+				f := mustCreateFinding(t, s, engagementID, assetID)
+				stored, err := s.SetFindingMappings(ctx, engagementID, f.ID, []domain.FindingMapping{
+					{Taxonomy: "cwe", Code: "cwe 602", Label: "typed"},
+					{Taxonomy: "cwe", Code: "CWE-602", Label: "canonical"},
+				})
+				if err != nil {
+					t.Fatalf("SetFindingMappings: %v", err)
+				}
+				return f.ID, stored
+			},
+			want: []string{"cwe CWE-602"},
+		},
+		{
+			name: "CreateFindingFromLibraryItem",
+			write: func(t *testing.T, s *Store, engagementID, assetID string) (string, []domain.FindingMapping) {
+				insertRawLibraryItem(t, s, "lib-canonical")
+				if _, err := s.db.ExecContext(ctx, `
+					INSERT INTO library_item_mapping (id, item_id, taxonomy, code, label)
+					VALUES ('libmap-602', 'lib-canonical', 'cwe', '602', 'typed by hand')`); err != nil {
+					t.Fatalf("insert library item mapping: %v", err)
+				}
+				f, err := s.CreateFindingFromLibraryItem(ctx, engagementID, assetID, "lib-canonical", nil)
+				if err != nil {
+					t.Fatalf("CreateFindingFromLibraryItem: %v", err)
+				}
+				return f.ID, f.Mappings
+			},
+			want: []string{"cwe CWE-602", "cwe CWE-79"},
+		},
+		{
+			// A row written before this task, in a form the migration does not convert, is canonical in
+			// the copy the import writes.
+			name: "ImportFindingsForRetest",
+			write: func(t *testing.T, s *Store, engagementID, assetID string) (string, []domain.FindingMapping) {
+				source := mustCreateEngagement(t, s, mustCreateClient(t, s).ID)
+				sourceAsset := mustCreateAsset(t, s, source.ID)
+				f := mustCreateFindingWith(t, s, source.ID, sourceAsset.ID, FindingInput{Mappings: typed})
+				if _, err := s.db.ExecContext(ctx,
+					`UPDATE finding_mapping SET code = 'cwe 602' WHERE finding_id = ? AND taxonomy = 'cwe'`, f.ID,
+				); err != nil {
+					t.Fatalf("write a legacy form: %v", err)
+				}
+				// Import requires the same client and an asset of the same name, so the target is built
+				// beside the source rather than taken from the arguments.
+				target := mustCreateEngagement(t, s, source.ClientID)
+				if _, err := s.CreateAsset(ctx, target.ID, AssetInput{
+					Name: sourceAsset.Name, Kind: sourceAsset.Kind,
+				}); err != nil {
+					t.Fatalf("CreateAsset: %v", err)
+				}
+				imported, skipped, err := s.ImportFindingsForRetest(ctx, target.ID, source.ID, []string{f.ID}, nil)
+				if err != nil || len(imported) != 1 {
+					t.Fatalf("ImportFindingsForRetest: imported %d, skipped %+v, err %v", len(imported), skipped, err)
+				}
+				return imported[0].ID, imported[0].Mappings
+			},
+			want: want,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newTestStoreWithSchema(t)
+			e := mustCreateEngagement(t, s, mustCreateClient(t, s).ID)
+			a := mustCreateAsset(t, s, e.ID)
+
+			findingID, returned := tt.write(t, s, e.ID, a.ID)
+
+			if got := mappingPairs(returned); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("the call returned %v, want %v", got, tt.want)
+			}
+			// Read with plain SQL, not listFindingMappings: a form fixed on the way out of the store would
+			// satisfy a read through it while the rows, the key the union and the exclusions match on,
+			// still held what was typed.
+			rows, err := s.db.QueryContext(ctx,
+				`SELECT taxonomy, code FROM finding_mapping WHERE finding_id = ?`, findingID)
+			if err != nil {
+				t.Fatalf("read rows: %v", err)
+			}
+			defer func() { closeT(t, rows) }()
+			var stored []domain.FindingMapping
+			for rows.Next() {
+				var m domain.FindingMapping
+				if err := rows.Scan(&m.Taxonomy, &m.Code); err != nil {
+					t.Fatalf("scan row: %v", err)
+				}
+				stored = append(stored, m)
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatalf("iterate rows: %v", err)
+			}
+			if got := mappingPairs(stored); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("the database holds %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

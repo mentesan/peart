@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"io/fs"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -468,5 +471,126 @@ func TestMigrateBackfillsCWEVersionFromCrosswalkVersion(t *testing.T) {
 	}
 	if cweVersion != "4.20" {
 		t.Errorf("cwe_version after migrating 0023 = %q, want the backfilled 4.20", cweVersion)
+	}
+}
+
+// TestMigrateCanonicalizesBareDigitCuratedCWEsAndLeavesRevisionsAlone is 0030's own proof. Built on a
+// schema migrated the normal way up to 0029, a fixture with one row of every kind the migration has
+// to tell apart, and a published revision whose snapshot still says "602".
+//
+// The revision is compared byte for byte, snapshot and hash, before and after: ADR 0006 makes it
+// immutable, and the divergence between the working copy and an older revision is the intended result.
+func TestMigrateCanonicalizesBareDigitCuratedCWEsAndLeavesRevisionsAlone(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "peart.db")
+
+	db, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, db) })
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("Conn: %v", err)
+	}
+	t.Cleanup(func() { closeT(t, conn) })
+
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("read migrations: %v", err)
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".sql") || name >= "0030" {
+			continue
+		}
+		raw, err := migrations.FS.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if err := applyFile(ctx, conn, name, string(raw)); err != nil {
+			t.Fatalf("apply %s: %v", name, err)
+		}
+	}
+
+	fixture := `
+INSERT INTO client (id, legal_name, display_name, created_at, updated_at)
+VALUES ('cli1','Acme S.A.','Acme','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+INSERT INTO engagement (id, client_id, code, title, finding_seq, created_at, updated_at)
+VALUES ('eng1','cli1','2026-001','Test engagement', 2, '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+INSERT INTO asset (id, engagement_id, name, kind, created_at, updated_at)
+VALUES ('asset1','eng1','Website','web_app','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+INSERT INTO finding (id, engagement_id, asset_id, seq, display_id, title, severity, created_at, updated_at)
+VALUES ('find1','eng1','asset1', 1, '2026-001-01', 'Mixed forms', 'high',
+        '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z'),
+       ('find2','eng1','asset1', 2, '2026-001-02', 'Both spellings', 'high',
+        '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z');
+INSERT INTO finding_mapping (id, finding_id, taxonomy, code, label) VALUES
+  ('m1','find1','cwe','602','bare digits'),
+  ('m2','find1','cwe','CWE-20','already canonical'),
+  ('m3','find1','cwe','cwe-79','typed form this migration leaves'),
+  ('m4','find1','cwe','602a','unrecognised'),
+  ('m5','find1','owasp','123','other taxonomy'),
+  ('m6','find2','cwe','89','bare duplicate'),
+  ('m7','find2','cwe','CWE-89','canonical twin');
+INSERT INTO finding_revision (id, finding_id, number, snapshot, content_hash, created_at)
+VALUES ('rev1','find1', 1, '{"mappings":[{"taxonomy":"cwe","code":"602","label":"bare digits"}]}', 'hash-602',
+        '2026-01-02T00:00:00Z');
+`
+	if _, err := conn.ExecContext(ctx, fixture); err != nil {
+		t.Fatalf("fixture: %v", err)
+	}
+
+	readRevision := func(q interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	}) (snapshot, hash string) {
+		t.Helper()
+		if err := q.QueryRowContext(ctx,
+			`SELECT snapshot, content_hash FROM finding_revision WHERE id = 'rev1'`,
+		).Scan(&snapshot, &hash); err != nil {
+			t.Fatalf("read revision: %v", err)
+		}
+		return snapshot, hash
+	}
+	snapshotBefore, hashBefore := readRevision(conn)
+
+	if err := Migrate(ctx, db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	rows, err := db.QueryContext(ctx,
+		`SELECT finding_id, taxonomy, code, label FROM finding_mapping ORDER BY finding_id, taxonomy, code`)
+	if err != nil {
+		t.Fatalf("read mappings: %v", err)
+	}
+	defer func() { closeT(t, rows) }()
+	var got []string
+	for rows.Next() {
+		var findingID, taxonomy, code, label string
+		if err := rows.Scan(&findingID, &taxonomy, &code, &label); err != nil {
+			t.Fatalf("scan mapping: %v", err)
+		}
+		got = append(got, findingID+" "+taxonomy+" "+code+" ("+label+")")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate mappings: %v", err)
+	}
+	want := []string{
+		"find1 cwe 602a (unrecognised)",
+		"find1 cwe CWE-20 (already canonical)",
+		"find1 cwe CWE-602 (bare digits)",
+		"find1 cwe cwe-79 (typed form this migration leaves)",
+		"find1 owasp 123 (other taxonomy)",
+		"find2 cwe CWE-89 (canonical twin)",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("mappings after 0030 =\n  %v\nwant\n  %v", got, want)
+	}
+
+	snapshotAfter, hashAfter := readRevision(db)
+	if snapshotAfter != snapshotBefore || hashAfter != hashBefore {
+		t.Errorf("published revision changed: snapshot %q -> %q, hash %q -> %q; a revision is immutable "+
+			"(ADR 0006) and keeps the form it was published with", snapshotBefore, snapshotAfter, hashBefore, hashAfter)
 	}
 }

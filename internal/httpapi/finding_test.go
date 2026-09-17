@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -810,6 +812,58 @@ func TestSetFindingMappingsReplacesWholesaleOverHTTP(t *testing.T) {
 	reread := decodeBody[findingResponse](t, rec)
 	if len(reread.Mappings) != 1 || reread.Mappings[0].Taxonomy != "owasp" {
 		t.Errorf("GET finding Mappings = %+v, want just the OWASP mapping", reread.Mappings)
+	}
+}
+
+// TestSetFindingMappingsStoresCuratedCWEInCanonicalForm is task CURATED-CODE-CANONICAL-FORM through the
+// route the card writes with: a cwe typed as bare digits is stored as CWE-<digits>, and every read
+// answers that form -- the write's own response, the union the card draws, and the finding itself.
+// Beside it, a code of another taxonomy and a cwe code the rule does not recognise go through untouched
+// and without an error.
+func TestSetFindingMappingsStoresCuratedCWEInCanonicalForm(t *testing.T) {
+	st := newTestStore(t)
+	mux := newTestMux(t, st)
+	e := mustCreateTestEngagement(t, st)
+	a := mustCreateTestAsset(t, st, e.ID)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+e.ID+"/findings", &admin, completeFindingBody(a.ID))
+	created := decodeBody[findingResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPut, "/findings/"+created.ID+"/mappings", &admin, []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "602", Label: "Client-Side Enforcement"},
+		{Taxonomy: "owasp", Code: "602", Label: "not ours to reshape"},
+		{Taxonomy: "cwe", Code: "602a", Label: "typed on purpose, or by mistake"},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT mappings = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	want := []string{"cwe 602a", "cwe CWE-602", "owasp 602"}
+	pairs := func(mappings []domain.FindingMapping) []string {
+		out := make([]string, 0, len(mappings))
+		for _, m := range mappings {
+			out = append(out, m.Taxonomy+" "+m.Code)
+		}
+		sort.Strings(out)
+		return out
+	}
+
+	if got := pairs(decodeBody[[]domain.FindingMapping](t, rec)); !reflect.DeepEqual(got, want) {
+		t.Errorf("PUT response = %v, want %v", got, want)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID+"/mappings", &admin, nil)
+	var union []domain.FindingMapping
+	for _, entry := range decodeBody[findingMappingsResponse](t, rec).Entries {
+		union = append(union, entry.FindingMapping)
+	}
+	if got := pairs(union); !reflect.DeepEqual(got, want) {
+		t.Errorf("GET mappings = %v, want %v", got, want)
+	}
+
+	rec = doRequest(t, mux, http.MethodGet, "/findings/"+created.ID, &admin, nil)
+	if got := pairs(decodeBody[findingResponse](t, rec).Mappings); !reflect.DeepEqual(got, want) {
+		t.Errorf("GET finding mappings = %v, want %v", got, want)
 	}
 }
 
