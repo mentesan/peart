@@ -847,23 +847,65 @@ export class PeartFindingCreate extends BaseElement {
    * placeholder title, with no evidence attached, is deleted on one click; anything more real asks
    * for confirmation first, the same window.confirm() gate engagement-detail.js's own _deleteAsset
    * already uses for a destructive action with no undo. */
-  async _cancelAndDeleteDraft() {
-    if (!this._draftFindingId) return;
-
+  /**
+   * Whether this draft holds anything worth keeping. One rule, asked by both the cancel button and
+   * every automatic exit (discardEmptyDraft), so the two can never disagree about what "empty" is.
+   *
+   * An upload still in flight counts as content. listEvidence can honestly answer "none" while a
+   * paste is still being sent, which is unlikely right after someone clicks Cancel and entirely
+   * ordinary when they paste a screenshot and close the drawer straight after. Every unknown here
+   * resolves to "has content": the wrong answer in that direction costs an empty row in the list,
+   * and in the other it deletes the capture the pentester just pasted.
+   */
+  async _draftHasContent() {
     const untouchedTitle = !this._title.trim() || this._title === this.t("findingCreate.untitledPlaceholder");
     // Fase 21's own content fields are reachable before the finding is even submitted now, so an
     // untouched title alone no longer proves there is nothing real to lose -- the pentester may
     // have started with Executive summary instead.
     const untouchedContent = CONTENT_FIELD_KEYS.every((key) => !this._content[key].trim());
-    let hasContent = !untouchedTitle || !untouchedContent;
-    if (!hasContent) {
-      try {
-        hasContent = (await api.listEvidence(this._draftFindingId)).length > 0;
-      } catch {
-        hasContent = true; // Unknown state: err on the side of asking before destroying anything.
-      }
+    if (!untouchedTitle || !untouchedContent) return true;
+    if (this._pasteUploading) return true;
+    try {
+      return (await api.listEvidence(this._draftFindingId)).length > 0;
+    } catch {
+      return true; // Unknown state: err on the side of keeping, never of destroying.
     }
-    if (hasContent && !window.confirm(this.t("findingCreate.cancelConfirm"))) return;
+  }
+
+  /**
+   * Deletes this draft if, and only if, it is provably empty -- and says nothing either way.
+   *
+   * Called by whoever takes the creation pane off screen: the drawer closing, the findings list
+   * switching to another finding or changing a filter. Reported from real use: those exits left a
+   * row reading "Achado sem título" behind every time, because _ensureDraftFinding has to create the
+   * finding on the first blur or paste so evidence has somewhere to attach.
+   *
+   * Leaving and cancelling are different gestures and behave differently on purpose. Cancel means "I
+   * want this gone", so it may ask before destroying something substantive. Leaving means "I am going
+   * elsewhere": it never destroys anything substantive and never asks. A draft with a pasted
+   * screenshot, a typed title or any filled field simply stays, silently -- a confirmation dialog on
+   * every close would be worse than the rows this exists to stop.
+   *
+   * A failed delete is swallowed: the pane closes, the draft stays, and that is exactly today's
+   * behaviour. An error dialog in the middle of someone leaving would be the same mistake as asking.
+   */
+  async discardEmptyDraft() {
+    if (!this._draftFindingId) return;
+    if (await this._draftHasContent()) return;
+    const id = this._draftFindingId;
+    try {
+      await api.deleteFinding(id);
+      this._draftFindingId = "";
+      this._lastWritten = "";
+    } catch {
+      // Stays. See this method's own doc comment.
+    }
+  }
+
+  async _cancelAndDeleteDraft() {
+    if (!this._draftFindingId) return;
+
+    if ((await this._draftHasContent()) && !window.confirm(this.t("findingCreate.cancelConfirm"))) return;
 
     this._deletingDraft = true;
     this._deleteError = "";

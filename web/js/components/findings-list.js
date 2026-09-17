@@ -344,9 +344,38 @@ export class PeartFindingsList extends BaseElement {
     if (nearEnd && this._hasMore && !this._loadingMore) this._loadNextPage();
   }
 
+  /**
+   * Takes an empty draft with the creation pane when this host stops showing it.
+   *
+   * Reported from real use: the list filled up with rows reading "Achado sem título", left behind by
+   * _ensureDraftFinding, which has to create the finding on the first blur or paste so evidence has
+   * somewhere to attach. The cancel button already cleaned up after itself; every other way out of
+   * the pane did not.
+   *
+   * Called from the six places this element stops creating -- the four filter changes, selecting a
+   * finding, and closing the detail pane. Deliberately NOT from _onFindingCreated, where a successful
+   * creation would be the thing on offer to delete.
+   *
+   * Checked rather than assumed, because the obvious reason is not the true one: finding-create.js
+   * dispatches peart-finding-created BEFORE _resetForm runs, so the draft id is still held while that
+   * listener is on the stack. What makes a stray call there harmless is the content rule instead --
+   * a finding cannot be submitted without a title, so anything successfully created always has
+   * content and is never deleted. That is a thin guarantee to lean on, which is why this is not wired
+   * there at all.
+   *
+   * Silent in both directions, and never a dialog: see finding-create.js's own discardEmptyDraft.
+   */
+  async _discardEmptyDraftBeforeLeaving() {
+    if (!this._creating) return;
+    /** @type {import("./finding-create.js").PeartFindingCreate | null} */
+    const createEl = this.querySelector("peart-finding-create");
+    await createEl?.discardEmptyDraft();
+  }
+
   /** @param {string} value @param {boolean} checked */
   async _toggleSeverity(value, checked) {
     if (!(await this._resolveEditorBeforeLeaving())) return;
+    await this._discardEmptyDraftBeforeLeaving();
     this.severity = checked ? [...this.severity, value] : this.severity.filter((s) => s !== value);
     this._selectedId = "";
     this._creating = false;
@@ -357,6 +386,7 @@ export class PeartFindingsList extends BaseElement {
   async _setClass(event) {
     const value = /** @type {HTMLSelectElement} */ (event.target).value;
     if (!(await this._resolveEditorBeforeLeaving())) return;
+    await this._discardEmptyDraftBeforeLeaving();
     this.findingClass = value;
     this._selectedId = "";
     this._creating = false;
@@ -367,6 +397,7 @@ export class PeartFindingsList extends BaseElement {
   async _setPublicationState(event) {
     const value = /** @type {HTMLSelectElement} */ (event.target).value;
     if (!(await this._resolveEditorBeforeLeaving())) return;
+    await this._discardEmptyDraftBeforeLeaving();
     this.publicationState = value;
     this._selectedId = "";
     this._creating = false;
@@ -375,6 +406,7 @@ export class PeartFindingsList extends BaseElement {
 
   async _clearFilters() {
     if (!(await this._resolveEditorBeforeLeaving())) return;
+    await this._discardEmptyDraftBeforeLeaving();
     this.severity = [];
     this.findingClass = "";
     this.publicationState = "";
@@ -526,6 +558,7 @@ export class PeartFindingsList extends BaseElement {
   async _selectFinding(id) {
     if (id === this._selectedId && !this._creating) return;
     if (!(await this._resolveEditorBeforeLeaving())) return;
+    await this._discardEmptyDraftBeforeLeaving();
     this._creating = false;
     this._selectedId = id;
   }
@@ -541,6 +574,7 @@ export class PeartFindingsList extends BaseElement {
    * viewports reach the same method from their own "back to list" control. */
   async _closeDetail() {
     if (!(await this._resolveEditorBeforeLeaving())) return;
+    await this._discardEmptyDraftBeforeLeaving();
     this._selectedId = "";
     this._creating = false;
   }

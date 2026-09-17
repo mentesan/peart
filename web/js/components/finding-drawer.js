@@ -123,6 +123,11 @@ export class PeartFindingDrawer extends BaseElement {
       await this.open();
       return;
     }
+    // After the saves above, never before: saveIfDirty is what turns typed text into content the
+    // check can see, and evaluating first would judge the draft on a state the server does not have
+    // yet. A provably empty draft is deleted here and nothing is asked either way -- see
+    // finding-create.js's own discardEmptyDraft.
+    await this._createEl()?.discardEmptyDraft();
     this.dispatchEvent(new CustomEvent("peart-finding-drawer-closed", { bubbles: true, composed: true }));
   }
 
