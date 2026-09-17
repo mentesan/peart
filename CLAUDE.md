@@ -272,10 +272,18 @@ asserção que ficam verdes pelo motivo errado estão em `docs/mutation-testing-
 
 Verificação por tarefa é dirigida, não a suíte inteira. Rode os testes do pacote (ou pacotes) que a
 mudança toca (`go test -short -race ./internal/<pacote>/...`), e, para sanidade mais ampla,
-`make test-short`. O `make check` completo, que inclui a suíte de browser, é ocasional (antes de um
-marco, ou quando a mudança mexe em código de browser), nunca a cada tarefa; a CI roda o conjunto
-completo a cada push e é a rede de segurança para isso. Rodar a suíte de browser inteira em toda
-tarefa é desperdício que trava o trabalho.
+`make test-short`. O `make check` completo, que inclui a suíte de browser, não roda a cada tarefa:
+rodar a suíte de browser inteira em toda tarefa é desperdício que trava o trabalho.
+
+A CI está suspensa por falta de créditos e, enquanto estiver, a rede de segurança é local: `make
+check-log` roda a suíte completa no modo do portão duas vezes ao dia, disparado à mão ao sair para o
+almoço e ao fim do expediente. O disparo é manual de propósito: contenção de CPU é causa conhecida de
+vermelho falso nesta suíte, e quem dispara sabe que está deixando a máquina livre. O resultado cabe
+numa linha de veredito, com os testes reprovados pelo nome; a saída inteira e o tempo de parede da
+rodada ficam num log em `~/peart-check-runs/`, fora da árvore, e a série desses tempos é o que decide
+quando reduzir a suíte. Consequência para o que "pronto" significa: tarefa que encosta em superfície
+coberta por teste de browser não se declara pronta contra `make check-fast`; fica pronta aguardando a
+próxima janela, e fecha depois dela.
 
 Setup de teste que hasheia senha usa parâmetros rápidos de Argon2id (`Time: 1, MemoryKiB: 8*1024,
 Threads: 1, KeyLen: 32, SaltLen: 16`), nunca `auth.DefaultPasswordParams` (o valor de produção,
@@ -285,8 +293,9 @@ Argon2. Parâmetros de produção no setup de teste levam os pacotes pesados (`h
 produção (`cmd/`).
 
 O loop rápido local é `make test-short` (só unidade e integração, `-short -race`, browser pulado); o
-`make test` completo, com a suíte de browser, é cinto-e-suspensório ocasional. A CI roda a suíte de
-browser num job isolado e com retry, num runner dedicado. Localmente, testes de browser (chromedp)
+`make test` completo, com a suíte de browser, roda nas janelas da rotina `make check-log` descrita
+acima. O job `browser` do `ci.yml` (isolado, com retry, num runner dedicado) continua no repositório
+e volta a valer quando a CI voltar, mas hoje não roda. Localmente, testes de browser (chromedp)
 deixam processos Chrome órfãos em sessões longas ou sob contenção, o que aparece como timeout falso;
 antes de suspeitar do código, `pkill -f -i chrome` e re-rode. Um vermelho de browser que sobrevive
 mais de uma sessão exige triagem, não convivência: isole, repita, categorize (flake real por

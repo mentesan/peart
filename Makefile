@@ -49,6 +49,48 @@ check: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec porta
 .PHONY: check-fast
 check-fast: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
+# The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
+# hand when the machine is about to be left alone, read afterwards from one line. Everything the run
+# prints goes to a timestamped log instead of the terminal, so the verdict is not buried under twenty
+# minutes of output -- a result that costs scrolling to read is a routine that stops being run.
+#
+# The log lives outside the repository on purpose: inside it would show up in `git status`, one
+# distracted `git add -A` away from a commit. A CHECK_LOG_DIR that resolves inside the tree is refused
+# rather than trusted. The wall time goes into every log on its own line, so the suite's growth, which
+# the longer test timeout would otherwise hide, stays a series anyone can grep.
+#
+# CHECK_LOG_CMD is what runs; it exists so the verdict itself can be proven against a small package
+# with a failure planted in it, without paying for the whole browser suite each time.
+CHECK_LOG_DIR ?= $(HOME)/peart-check-runs
+CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check
+
+.PHONY: check-log
+check-log: ## make check into a timestamped log outside the tree; one-line verdict naming failed tests
+	@mkdir -p "$(CHECK_LOG_DIR)" || exit 2; \
+	dir=$$(cd "$(CHECK_LOG_DIR)" && pwd -P); repo=$$(pwd -P); \
+	case "$$dir/" in "$$repo"/*) \
+		rmdir "$(CHECK_LOG_DIR)" 2>/dev/null; \
+		echo "check-log: CHECK_LOG_DIR ($$dir) is inside the repository; point it outside"; exit 2;; \
+	esac; \
+	log="$$dir/$$(date +%Y%m%d-%H%M%S).log"; \
+	echo "check-log: running '$(CHECK_LOG_CMD)', output in $$log"; \
+	{ echo "commit: $$(git describe --always --dirty 2>/dev/null)"; \
+		echo "started: $$(date '+%F %T')"; } > "$$log"; \
+	start=$$(date +%s); \
+	( $(CHECK_LOG_CMD) ) >> "$$log" 2>&1; status=$$?; \
+	wall=$$(( $$(date +%s) - start )); \
+	echo "wall-time-seconds: $$wall" >> "$$log"; \
+	echo "exit: $$status" >> "$$log"; \
+	if [ $$status -eq 0 ]; then \
+		echo "check-log: PASS exit=0 wall=$${wall}s log=$$log"; \
+	else \
+		failed=$$(grep -E '^[[:space:]]*--- FAIL: ' "$$log" | sed -E 's/^[[:space:]]*--- FAIL: ([^ ]+).*/\1/' \
+			| sort -u | tr '\n' ' ' | sed 's/ $$//'); \
+		failed=$${failed:-(no --- FAIL line: a build, lint or timeout failure, see the log)}; \
+		echo "check-log: FAIL exit=$$status wall=$${wall}s log=$$log failed: $$failed"; \
+	fi; \
+	exit $$status
+
 .PHONY: fmt
 fmt: ## Format the code
 	gofmt -w .
@@ -261,15 +303,18 @@ vuln: toolchain-check ## Known vulnerabilities in dependencies. Blocks the merge
 # stays parallel; the two browser packages run last, serialized with -p 1; their coverage
 # is folded back into the same profile (both are -race, so both are covermode=atomic, and
 # the two package sets are disjoint, so a single-header concatenation is a valid profile).
-# -timeout 20m, on both invocations, replaces go test's 600s default, which internal/httpapi and
+# -timeout 20m, on both invocations, replaced go test's 600s default, which internal/httpapi and
 # internal/store cross on a two core runner purely on setup cost (a temporary SQLite file plus all
 # twenty migrations per test, under -race). That is a band-aid, deliberately: it buys a green CI at
 # the price of a slower one, and task PROFILE-SLOW-TESTS removes the need by cutting the setup cost
 # itself, after which this is headroom rather than a requirement.
+# Raised to 30m (task LOCAL-FULL-SUITE-ROUTINE): the browser packages took 1149s against the 1200s
+# ceiling, so a slightly busier machine lost the whole run to a timeout that was not a failure. It
+# hides the suite growing, knowingly; check-log records the wall time of every run to keep that seen.
 test: ## Unit and integration tests
-	$(GO) test -race -timeout 20m -coverprofile=coverage.out \
+	$(GO) test -race -timeout 30m -coverprofile=coverage.out \
 		$$($(GO) list ./... | grep -vE '/internal/(webtest|portaltest)$$')
-	$(GO) test -race -p 1 -timeout 20m -coverprofile=coverage.browser.out \
+	$(GO) test -race -p 1 -timeout 30m -coverprofile=coverage.browser.out \
 		./internal/webtest/... ./internal/portaltest/...
 	@tail -n +2 coverage.browser.out >> coverage.out && rm -f coverage.browser.out
 
