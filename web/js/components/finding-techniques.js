@@ -70,6 +70,15 @@ export class PeartFindingTechniques extends BaseElement {
     this._linkError = "";
     this._linkBusy = false;
     this._adding = false;
+    // null for "nothing loaded yet", which here is a matter of reading rather than of correctness,
+    // and the difference is worth stating because the sibling case is not the same. The creation form
+    // does mount this element with no finding and no seed, so "" is a legitimate value for either
+    // property -- but _refresh keys on the pair, and a composite no real pair can spell as the empty
+    // string cannot collide with "" the way evidence-annotator.js's own sentinel could, where the key
+    // IS the finding id. There the distinction is load-bearing and has a test; here it is not, and
+    // saying otherwise would be claiming a guard this code does not need.
+    /** @type {string | null} */
+    this._loadedKey = null;
   }
 
   async connectedCallback() {
@@ -92,7 +101,29 @@ export class PeartFindingTechniques extends BaseElement {
     if (changed.has("engagementId")) this._loadLinkPairs();
   }
 
+  /**
+   * Loads what this element announces, once per finding it is actually asked about.
+   *
+   * Both entrances lead here: connectedCallback owns the first load, and updated() follows a later
+   * property change, which the creation form produces when its draft finally exists. On a first
+   * render both fire -- the properties have only just been applied from the attributes, so updated()
+   * sees them as changed -- and this element announced peart-finding-techniques-changed twice for
+   * every mount. Measured: two announces per mount, four per finding opened, since entering edit mode
+   * rebuilds this element from a different template. Every listener paid for each one;
+   * finding-editor.js's own compliance read is where it showed up as four requests.
+   *
+   * The key is what the load depends on, so an announce happens when the answer could differ and not
+   * when a property was merely reassigned its own value. Not a debounce or a timer: those hide the
+   * count behind the clock, and the next person to measure finds a number that depends on machine
+   * speed.
+   *
+   * _loadLinks is still called directly by _linkTechnique and _unlinkTechnique, which is what keeps
+   * linking and unlinking announcing immediately -- the key guards the property path, not the writes.
+   */
   _refresh() {
+    const key = `${this.findingId}|${this.seedTechniqueId}`;
+    if (key === this._loadedKey) return;
+    this._loadedKey = key;
     if (this.findingId) {
       this._loadLinks();
       return;
