@@ -70,6 +70,8 @@ export class PeartFindingsList extends BaseElement {
   static properties = {
     engagementId: { type: String, attribute: "engagement-id" },
     severity: { state: true },
+    assetId: { state: true },
+    _assetName: { state: true },
     findingClass: { state: true },
     publicationState: { state: true },
     _status: { state: true },
@@ -93,6 +95,8 @@ export class PeartFindingsList extends BaseElement {
     this.severity = [];
     this.findingClass = "";
     this.publicationState = "";
+    this.assetId = "";
+    this._assetName = "";
     this._status = "loading";
     /** @type {Array<import("../api.js").FindingSummary>} */
     this._items = [];
@@ -134,10 +138,20 @@ export class PeartFindingsList extends BaseElement {
     if (!this.engagementId) {
       this.engagementId = params.get("engagement") || "";
     }
-    // coverage-matrix.js's own "create a finding from this test case" links here with ?asset= and
-    // ?test_case= set; peart-finding-create reads both itself, so opening the create pane on
-    // arrival is enough to make that link land already applied, same as before this redesign.
-    if (params.get("test_case") || params.get("asset")) this._creating = true;
+    // Two parameters, two meanings, each the one its name states.
+    //
+    // ?test_case= is what means "I came here to write a finding about this test case", and it alone
+    // opens the creation pane. ?asset= means scope, and filters the list. coverage-matrix.js's own
+    // "create a finding from this test case" link carries both and now gets both: the creation pane
+    // opens with the asset preselected (peart-finding-create reads the parameter itself) and the
+    // list behind it is scoped to that asset.
+    //
+    // ?asset= used to open creation too, which is why a bookmark of findings.html?asset=X alone now
+    // filters instead of opening a blank form. Nothing in this codebase generates that link, and the
+    // new behaviour is what the parameter's own name promises.
+    if (params.get("test_case")) this._creating = true;
+    this.assetId = params.get("asset") || "";
+    if (this.assetId) this._loadAssetName();
     this._reload();
     // Not part of _reload: that runs again on every filter change, and this count deliberately
     // ignores filters, so recomputing it there would be work with no possible effect.
@@ -244,12 +258,16 @@ export class PeartFindingsList extends BaseElement {
   }
 
   get _hasActiveFilters() {
-    return this.severity.length > 0 || this.findingClass !== "" || this.publicationState !== "";
+    return this.severity.length > 0 || this.findingClass !== "" || this.publicationState !== "" ||
+      this.assetId !== "";
   }
 
   _currentFilters() {
     /** @type {Record<string, unknown>} */
     const filters = {};
+    // asset_id is the API's own name for it; ?asset= is the page's. The two layers are addressed
+    // differently on purpose and neither is renamed to match the other.
+    if (this.assetId) filters.asset_id = this.assetId;
     if (this.severity.length > 0) filters.severity = this.severity;
     if (this.findingClass) filters.class = this.findingClass;
     if (this.publicationState) filters.publication_state = this.publicationState;
@@ -353,6 +371,52 @@ export class PeartFindingsList extends BaseElement {
     this.publicationState = "";
     this._selectedId = "";
     this._creating = false;
+    // The asset goes too, and its parameter with it: this button says every filter is cleared, and
+    // leaving the scope standing would leave the chip contradicting it.
+    this._forgetAssetFilter();
+    this._reload();
+  }
+
+  /**
+   * The name of the asset the list is scoped to, for the chip. Fetched only while the filter is on,
+   * which is why it is not part of the screen's own load: this screen has no other reason to know
+   * about assets.
+   *
+   * There is no read for one asset by id, so this asks for the engagement's own list and finds it --
+   * one request, and the same one the asset picker elsewhere already makes.
+   *
+   * A failure leaves _assetName empty and nothing else happens. The chip falls back to the id, which
+   * still identifies the asset, and the list stays filtered: the name is how the scope reads, never
+   * whether it applies.
+   */
+  async _loadAssetName() {
+    if (!this.engagementId || !this.assetId) return;
+    try {
+      const assets = await api.listAssets(this.engagementId);
+      this._assetName = assets.find((asset) => asset.id === this.assetId)?.name ?? "";
+    } catch {
+      this._assetName = "";
+    }
+  }
+
+  /** Drops the asset scope and takes its parameter out of the address.
+   *
+   * replaceState, not pushState: whoever arrived from the cockpit's own findings counter expects the
+   * back button to return to the cockpit, not to an intermediate state of the screen they are already
+   * looking at. */
+  _forgetAssetFilter() {
+    if (!this.assetId) return;
+    this.assetId = "";
+    this._assetName = "";
+    const url = new URL(window.location.href);
+    url.searchParams.delete("asset");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }
+
+  async _clearAssetFilter() {
+    if (!(await this._resolveEditorBeforeLeaving())) return;
+    this._forgetAssetFilter();
+    this._selectedId = "";
     this._reload();
   }
 
@@ -653,7 +717,33 @@ export class PeartFindingsList extends BaseElement {
           ([value, label]) => html`<option value=${value} ?selected=${this.publicationState === value}>${label}</option>`,
         )}
       </select>
+      ${this._renderAssetChip()}
       ${this._renderHeaderRollup()}
+    `;
+  }
+
+  /** The asset the list is scoped to, said in words and removable.
+   *
+   * A chip rather than another select: the scope arrives from somewhere else (the cockpit's own
+   * findings counter, the coverage matrix) and is one thing at a time, which is a different kind of
+   * control from the severity/class/state filters chosen here and combined freely.
+   *
+   * Falls back to the id while the name is still loading or could not be read -- an opaque id is a
+   * poor label but an honest one, and far better than a chip that says nothing about a filter that
+   * is applied. */
+  _renderAssetChip() {
+    if (!this.assetId) return nothing;
+    return html`
+      <span class="peart-findings-asset-chip">
+        <span class="peart-findings-asset-chip-name">${this._assetName || this.assetId}</span>
+        <button
+          type="button"
+          class="peart-link-btn peart-findings-asset-chip-clear"
+          aria-label="${this.t("findingsList.clearAssetFilter")}"
+          title=${this.t("findingsList.clearAssetFilter")}
+          @click=${() => this._clearAssetFilter()}
+        >&times;</button>
+      </span>
     `;
   }
 

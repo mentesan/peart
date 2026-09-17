@@ -565,6 +565,7 @@
   "findingTechniques.linkedOnCreate": "Vinculada quando o achado for criado",
   "findingTechniques.primaryHint": "a primeira é a principal — governa qual aba é editável",
   "findingsList.backToListButton": "Voltar à lista",
+  "findingsList.clearAssetFilter": "Remover o filtro de ativo",
   "findingsList.collapseButton": "Recolher",
   "findingsList.discardButton": "Descartar",
   "findingsList.emptyFiltered": "Nenhum achado encontrado para os filtros atuais.",

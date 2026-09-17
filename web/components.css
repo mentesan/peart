@@ -5280,6 +5280,29 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
    _renderHeaderRollup). .app-header-filters is a wrapping flex row with a gap of its own, so this
    only needs the extra step that separates context from controls -- it is not another filter and
    should not read as one. */
+/* The asset the findings list is scoped to (task FINDINGS-ASSET-FILTER). A chip, not another select:
+   the scope arrives from another screen -- the cockpit's own findings counter, the coverage matrix --
+   and is one thing at a time, which reads differently from the severity/class/state filters chosen
+   here and combined freely. Sits between those filters and the rollup, which is the order it is read
+   in: what is being filtered, then what that leaves. */
+.peart-findings-asset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: var(--space-3);
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--color-brand);
+  border-radius: var(--radius-pill);
+  background: var(--color-selected);
+  color: var(--color-brand-text);
+  font-size: var(--font-size-xs);
+}
+
+.peart-findings-asset-chip-clear {
+  font-size: var(--font-size-sm);
+  line-height: 1;
+}
+
 .peart-findings-header-rollup {
   display: flex;
   align-items: center;

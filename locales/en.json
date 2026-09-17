@@ -565,6 +565,7 @@
   "findingTechniques.linkedOnCreate": "Linked when the finding is created",
   "findingTechniques.primaryHint": "the first is the primary one — it governs which tab is editable",
   "findingsList.backToListButton": "Back to list",
+  "findingsList.clearAssetFilter": "Remove the asset filter",
   "findingsList.collapseButton": "Collapse",
   "findingsList.discardButton": "Discard",
   "findingsList.emptyFiltered": "No finding found for the current filters.",
