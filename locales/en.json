@@ -95,6 +95,7 @@
   "cockpit.methodologyCustomBadge": "Custom",
   "cockpit.methodologyEmpty": "This methodology has no steps.",
   "cockpit.metric.findings": "findings",
+  "cockpit.metric.findingsLink": "See these findings",
   "cockpit.metric.tested": "tested",
   "cockpit.metric.withFinding": "with finding",
   "cockpit.navigatorFilterAriaLabel": "Filter techniques",

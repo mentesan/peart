@@ -427,3 +427,82 @@ func TestFindingsHeaderRollupFollowsTheAssetAndNothingElse(t *testing.T) {
 		t.Errorf("after removing the asset the header counts %q, want %q back", afterClear.Count, wholeEngagement.Count)
 	}
 }
+
+// TestCockpitFindingsCounterLinksToTheSameNumber is the last piece: the cockpit's findings count
+// leads to the findings list for that asset, and the two screens then show the same number.
+//
+// The equality is the point, not the href. A link to the right address that landed on a different
+// count would mean the two rollups had drifted, which is precisely what scoping the findings header
+// to its asset was for.
+func TestCockpitFindingsCounterLinksToTheSameNumber(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	fx := newAssetFilterFixture(t, app)
+
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, fx.engagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var href, cockpitCount, findingsCount string
+	var headerIsLink bool
+	if err := chromedp.Run(ctxB,
+		chromedp.EmulateViewport(1440, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+fx.engagementID+"&asset="+fx.assetID),
+		chromedp.WaitVisible(".peart-cockpit-head-rollup .peart-rollup-metric-link", chromedp.ByQuery),
+		// The head renders before its own findings list has been read, so the link exists while the
+		// count is still zero. Waited on the element's own loaded state rather than on the number, which
+		// would be waiting for the answer this test is here to check.
+		chromedp.Poll(`(() => {
+			const cockpit = document.querySelector("peart-cockpit");
+			return !!cockpit && cockpit._headFindings.length > 0;
+		})()`, nil),
+		chromedp.Evaluate(`(() => {
+			const link = document.querySelector(".peart-cockpit-head-rollup .peart-rollup-metric-link");
+			return link.getAttribute("href");
+		})()`, &href),
+		chromedp.Evaluate(`document.querySelector(".peart-cockpit-head-rollup .peart-rollup-metric-link")
+			.textContent.trim()`, &cockpitCount),
+
+		// Followed as a link, not navigated to by hand: what is asserted is where the anchor leads.
+		ClickWhenStill(".peart-cockpit-head-rollup .peart-rollup-metric-link"),
+		chromedp.WaitVisible(".peart-findings-asset-chip", chromedp.ByQuery),
+		chromedp.Poll(`(() => {
+			const m = document.querySelector("#findings-header-filters .peart-rollup-metric-value");
+			return !!m && m.textContent.trim() !== "";
+		})()`, nil),
+		chromedp.Evaluate(`document.querySelector("#findings-header-filters .peart-rollup-metric-value")
+			.textContent.trim()`, &findingsCount),
+		// And the findings screen's own metric is a plain number: it would be linking to itself.
+		chromedp.Evaluate(`!!document.querySelector("#findings-header-filters .peart-rollup-metric-link")`,
+			&headerIsLink),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !strings.Contains(href, "asset="+fx.assetID) || !strings.Contains(href, "engagement="+fx.engagementID) {
+		t.Errorf("the counter links to %q, want this engagement and this asset", href)
+	}
+	if cockpitCount != "2" {
+		t.Fatalf("the cockpit counts %q findings for this asset, want 2 -- without a known number there "+
+			"is nothing for the other screen to match", cockpitCount)
+	}
+	if findingsCount != cockpitCount {
+		t.Errorf("the cockpit says %q and the findings screen says %q: following the counter has to land "+
+			"on the findings it counted", cockpitCount, findingsCount)
+	}
+	if headerIsLink {
+		t.Error("the findings header's own metric is a link: on that screen it would point at itself, " +
+			"which is why href is optional")
+	}
+}

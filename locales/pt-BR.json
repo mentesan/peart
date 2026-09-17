@@ -95,6 +95,7 @@
   "cockpit.methodologyCustomBadge": "Personalizada",
   "cockpit.methodologyEmpty": "Esta metodologia não tem passos.",
   "cockpit.metric.findings": "achados",
+  "cockpit.metric.findingsLink": "Ver estes achados",
   "cockpit.metric.tested": "testadas",
   "cockpit.metric.withFinding": "c/ achado",
   "cockpit.navigatorFilterAriaLabel": "Filtrar técnicas",

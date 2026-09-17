@@ -1,5 +1,5 @@
 // @ts-check
-import { html } from "lit";
+import { html, nothing } from "lit";
 
 /**
  * The rollup a screen shows about a set of findings: a count as a big number with a small caps
@@ -19,15 +19,27 @@ import { html } from "lit";
 
 /**
  * One metric: a number, optionally over a total, under a small-caps label.
- * @param {{value: number|string, total?: number|string, label: string, valueClass?: string}} model
+ *
+ * href is optional and turns the number into a link. Optional because only one of the two screens
+ * that render this has anywhere to go: the cockpit's findings count leads to the findings list for
+ * that asset, while the findings header's own count is already the screen it would link to. A real
+ * <a>, not a click handler on the number, so it opens in a new tab, copies as a link and reads as one
+ * to a screen reader -- all things a div listening for clicks quietly is not.
+ * @param {{value: number|string, total?: number|string, label: string, valueClass?: string,
+ *   href?: string, linkTitle?: string}} model
  */
 export function renderMetric(model) {
+  const value = html`${model.value}${model.total === undefined
+    ? ""
+    : html`<span class="peart-rollup-metric-total">/${model.total}</span>`}`;
   return html`
     <div class="peart-rollup-metric">
       <span class="peart-rollup-metric-value ${model.valueClass ?? ""}">
-        ${model.value}${model.total === undefined
-          ? ""
-          : html`<span class="peart-rollup-metric-total">/${model.total}</span>`}
+        ${model.href
+          ? html`<a class="peart-rollup-metric-link" href=${model.href} title=${model.linkTitle ?? nothing}
+              >${value}</a
+            >`
+          : value}
       </span>
       <span class="peart-rollup-metric-label">${model.label}</span>
     </div>

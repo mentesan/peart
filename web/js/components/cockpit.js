@@ -829,6 +829,17 @@ export class PeartCockpit extends BaseElement {
    * severity bar. The first two are counted here from what the screen already holds -- the same
    * _stepProgress every step header in the navigator uses, summed -- so the head can never disagree
    * with the panel below it. */
+  /** Where the head's findings count leads: this engagement's findings, scoped to this asset.
+   *
+   * Empty while the asset is not resolved yet -- the cockpit picks a default asset of its own when
+   * the URL names none -- and renderMetric draws a plain number for an empty href rather than a link
+   * to a filter that would not apply. */
+  _findingsHref() {
+    if (!this.engagementId || !this.assetId) return "";
+    return `/findings.html?engagement=${encodeURIComponent(this.engagementId)}` +
+      `&asset=${encodeURIComponent(this.assetId)}`;
+  }
+
   _renderHeadRollup() {
     const methodology = this._methodology;
     let tested = 0;
@@ -842,7 +853,15 @@ export class PeartCockpit extends BaseElement {
     return html`
       <div class="peart-cockpit-head-rollup">
         ${renderMetric({ value: tested, total, label: this.t("cockpit.metric.tested") })}
-        ${renderMetric({ value: findings, label: this.t("cockpit.metric.findings") })}
+        <!-- The findings count leads to those findings. Same number on both sides: the findings
+             header's own rollup follows its asset filter, so arriving here lands on a screen showing
+             exactly what this number counted. -->
+        ${renderMetric({
+          value: findings,
+          label: this.t("cockpit.metric.findings"),
+          href: this._findingsHref(),
+          linkTitle: this.t("cockpit.metric.findingsLink"),
+        })}
         ${renderSeverityBar(this._severityCounts, {
           emptyLabel: this.t("cockpit.noFindingsYet"),
           severityLabels: severityLabels(),

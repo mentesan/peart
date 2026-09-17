@@ -5218,6 +5218,20 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   color: var(--color-severity-medium-on-surface);
 }
 
+/* The cockpit's own findings count is a link (task FINDINGS-ASSET-FILTER); the findings header's
+   identical metric is not, because there it would point at the screen already being read. Inherits
+   the number's size and weight rather than taking a link's own colour: it has to stay a figure that
+   happens to be reachable, not turn into a line of link text. */
+.peart-rollup-metric-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.peart-rollup-metric-link:hover,
+.peart-rollup-metric-link:focus-visible {
+  text-decoration: underline;
+}
+
 .peart-rollup-metric-total {
   color: var(--color-text-muted);
   font-weight: 400;
