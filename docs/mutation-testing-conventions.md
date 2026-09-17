@@ -19,6 +19,37 @@ front-end (`web/js/components/finding-editor.js`) e outro uma correção já esc
 histórico. A cópia de arquivo é boba de propósito: não depende do estado do índice nem de lembrar
 qual alteração era de quem.
 
+## Uma mutação por vez, conferida por hash antes da seguinte
+
+Restaurar não é o fim do passo; conferir que restaurou é. Entre uma mutação e a próxima, o arquivo
+tem de estar byte a byte igual à cópia tirada antes da primeira, e isso se prova comparando hash, não
+lendo o diff de olho.
+
+O motivo é medido. Em 17/09/2026, na tarefa EVIDENCE-HEADING-DISCLOSURE (`42192dc`), a restauração
+foi pulada entre rodadas e seis mutações se empilharam no mesmo arquivo. A partir da segunda, cada
+reprovação passou a ser sobre um estado que não era o que se queria julgar, e nenhuma delas provava o
+que dizia provar. A recuperação custou desfazer cada edição por texto inverso e reconferir o diff
+inteiro contra o commit, trabalho que a conferência automática teria tornado desnecessário.
+
+O laço que sustenta isso é curto:
+
+```sh
+cp "$f" "$f.bak"
+# planta a mutação, roda o teste, anota o resultado
+mv "$f.bak" "$f"
+# e então, obrigatoriamente, antes da próxima:
+git diff --quiet -- "$f" || echo "NAO RESTAUROU: $f"
+```
+
+A conferência contra o git aqui é leitura, não descarte, e por isso não conflita com a regra acima:
+`git diff --quiet` não escreve nada. Quando houver trabalho não commitado no mesmo arquivo, a
+comparação é contra a cópia, com `cmp -s "$f" "$f.bak"` antes do `mv`, ou com `sha256sum` dos dois.
+
+Empilhar de propósito é outra coisa e tem nome próprio: quando duas checagens deveriam cobrir coisas
+diferentes, prova-se isso mutando **cada uma sozinha**, e a mutação combinada só serve depois, para
+mostrar que juntas não deixam buraco. O empilhamento acidental é o oposto disso, porque ninguém
+escolheu a combinação.
+
 ## Mutação que não compila não é reprovação
 
 Variável sem uso, import órfão, tipo que não fecha: o build quebrar prova que o compilador pega o
