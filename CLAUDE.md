@@ -327,3 +327,5 @@ implícito. "library_item não ganha o campo porque risco é específico do enga
 framework demovida, não deletada", "Commit() intocado porque a hipótese do ticket não se comprovou na
 investigação" são fronteiras registradas, não omissões. O que não é nomeado vira omissão silenciosa
 que morde três meses depois; nomear é o que separa uma decisão de um esquecimento.
+
+@~/.claude/ticket_protocol.md
