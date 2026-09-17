@@ -379,6 +379,10 @@ const CURATED_TAXONOMIES = ["cwe", "owasp", "capec", "other"];
  * to a chip. The pentester's own is removed -- that deletes the row they wrote. An inherited one is
  * excluded: the technique keeps it, and the finding records that it does not apply here.
  *
+ * An exclusion write shows itself while it runs (task MAPPINGS-CARD-WRITE-LANDS-AT-ONCE): `writing`
+ * disables both affordances until the card has been re-read, because nothing else on the card moves
+ * before the answer arrives and a control that looks untouched reads as a dead one.
+ *
  * Excluded codes do not simply vanish. A state that changes the deliverable and shows up nowhere is
  * a defect this product has already paid for; so they leave the main list and reappear in a summary
  * row at the foot of the card -- "N excluded", closed by default, opening to a list that restores.
@@ -388,7 +392,7 @@ const CURATED_TAXONOMIES = ["cwe", "owasp", "capec", "other"];
  * @param {{entries: Array<{taxonomy: string, code: string, label?: string, origin: string}>,
  *   excluded?: Array<{taxonomy: string, code: string}>, excludedOpen?: boolean,
  *   curationForm?: {taxonomy: string, code: string, label: string},
- *   curationError?: string, canCurate?: boolean,
+ *   curationError?: string, canCurate?: boolean, writing?: boolean,
  *   compliance?: Parameters<typeof renderComplianceSection>[0]}} model
  * @param {{onCurationField?: (field: string, value: string) => void, onAddMapping?: () => void,
  *   onRemoveMapping?: (taxonomy: string, code: string) => void,
@@ -424,6 +428,7 @@ function renderExcludedMappings(model, actions = {}) {
               ? html`<button
                   type="button"
                   class="peart-link-btn peart-finding-mapping-restore"
+                  ?disabled=${model.writing === true}
                   aria-label="${t("findingMappings.restoreButton")}: ${mapping.code}"
                   @click=${() => actions.onRestoreMapping?.(mapping.taxonomy, mapping.code)}
                 >
@@ -473,6 +478,7 @@ export function renderMappingsCard(model, actions = {}) {
                             ? html`<button
                                 type="button"
                                 class="peart-link-btn peart-finding-mapping-exclude"
+                                ?disabled=${model.writing === true}
                                 title=${t("findingMappings.excludeTitle")}
                                 aria-label="${t("findingMappings.excludeButton")}: ${mapping.code}"
                                 @click=${() => actions.onExcludeMapping?.(mapping.taxonomy, mapping.code)}

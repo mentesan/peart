@@ -125,6 +125,7 @@ export class PeartFindingEditor extends BaseElement {
     _links: { state: true },
     _mappingEntries: { state: true },
     _mappingExclusions: { state: true },
+    _mappingWriting: { state: true },
     _evidenceItems: { state: true },
     _references: { state: true },
     _activeTabs: { state: true },
@@ -168,6 +169,11 @@ export class PeartFindingEditor extends BaseElement {
     this._mappingEntries = [];
     /** @type {import("../api.js").MappingKey[]} */
     this._mappingExclusions = [];
+    // True from the click on exclude or restore until the card has been re-read (task
+    // MAPPINGS-CARD-WRITE-LANDS-AT-ONCE). It is what the card shows while the write is in flight, and
+    // what refuses a second one: with nothing changing on screen before the answer, a card that gave
+    // no sign of working would read as a dead button.
+    this._mappingWriting = false;
     this._complianceKey = "";
     this._mappingEntriesKey = "";
     /** What the annotator says this finding has attached, mirrored for the rail's evidence card. The
@@ -1694,6 +1700,7 @@ export class PeartFindingEditor extends BaseElement {
             excluded: this._mappingExclusions,
             curationForm: this._mappingForm,
             curationError: this._mappingError,
+            writing: this._mappingWriting,
             canCurate: true,
             compliance: {
               controls: this._complianceControls, overrides: this._complianceOverrides, form: this._complianceForm,
@@ -1797,28 +1804,41 @@ export class PeartFindingEditor extends BaseElement {
    * @param {string} taxonomy @param {string} code
    */
   async _onExcludeMapping(taxonomy, code) {
-    if (!this.findingId) return;
+    if (!this.findingId || this._mappingWriting) return;
     this._mappingError = "";
-    const next = [...this._mappingExclusions, { taxonomy, code }];
-    try {
-      this._mappingExclusions = await api.replaceFindingMappingExclusions(this.findingId, next);
-      await this._reloadClassification();
-    } catch (err) {
-      this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.excludeError"));
-    }
+    await this._writeExclusions([...this._mappingExclusions, { taxonomy, code }]);
   }
 
   /** Puts an excluded code back: the same whole-set write, with the pair left out.
    * @param {string} taxonomy @param {string} code */
   async _onRestoreMapping(taxonomy, code) {
-    if (!this.findingId) return;
+    if (!this.findingId || this._mappingWriting) return;
     this._mappingError = "";
-    const next = this._mappingExclusions.filter((k) => !(k.taxonomy === taxonomy && k.code === code));
+    await this._writeExclusions(this._mappingExclusions.filter((k) => !(k.taxonomy === taxonomy && k.code === code)));
+  }
+
+  /** The one write path both exclusion gestures take, and the reason the card changes in a single
+   * render (task MAPPINGS-CARD-WRITE-LANDS-AT-ONCE).
+   *
+   * The PUT's own answer is deliberately not applied to anything the card draws. It carries the
+   * exclusions alone, which the footer draws, while the chips above come from the union -- so applying
+   * it left the card saying, for one round trip, that a code was both classified and excluded. Both
+   * halves arrive together now, from the read that follows, which is the only place that knows what
+   * the two make together (the argument _onAddMapping's own comment already makes). The answer still
+   * does what it always did: a rejected write throws instead of reaching the read.
+   *
+   * On failure nothing the card draws has changed, since nothing was applied before the write
+   * returned.
+   * @param {import("../api.js").MappingKey[]} next */
+  async _writeExclusions(next) {
+    this._mappingWriting = true;
     try {
-      this._mappingExclusions = await api.replaceFindingMappingExclusions(this.findingId, next);
+      await api.replaceFindingMappingExclusions(this.findingId, next);
       await this._reloadClassification();
     } catch (err) {
       this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.excludeError"));
+    } finally {
+      this._mappingWriting = false;
     }
   }
 

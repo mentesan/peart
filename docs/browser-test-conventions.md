@@ -57,6 +57,36 @@ Nenhuma das três categorias termina em "conviver silenciosamente". Um teste con
 quarentena explícita (`t.Skip` com o motivo escrito, a categoria, e o que destravaria) — nunca as
 duas coisas por omissão.
 
+## Espere pelo sinal que você vai afirmar (task MAPPINGS-CARD-WRITE-LANDS-AT-ONCE, 2026-09-17)
+
+Todo teste de browser espera por alguma coisa antes de ler o que afirma. Essa espera tem de ser
+sobre o mesmo estado da asserção. Esperar por um sinal vizinho — outro elemento, outra metade da
+mesma tela, a resposta de uma requisição anterior — deixa a leitura cair no estado de antes da
+mudança sempre que a requisição que a produz perde a corrida. Na máquina livre isso não aparece;
+sob `-race -p 1` aparece. O teste passa por intermitente quando é uma asserção olhando para o
+lugar errado.
+
+Dois casos medidos no mesmo dia, os dois no cartão de mapeamentos:
+
+- `TestFindingMappingExcludeAndRestoreOverBrowser` esperava o rodapé de excluídos aparecer, que
+  vinha da resposta do `PUT`, e lia os chips, que vinham do `GET` seguinte.
+- `TestFindingMappingsDropWhenATechniqueIsUnlinked` esperava a contagem de chips de técnica cair
+  para um, que é estado de outro componente, e lia os chips de mapeamento, que mudam uma
+  requisição depois.
+
+Os dois passavam isolados e reprovavam no portão. A correção foi a mesma nos dois: esperar a
+própria lista de chips atingir o conjunto esperado (`waitChipCodes`, em
+`finding_mapping_projection_test.go`), com leitura limitada que reprova dizendo o que estava na
+tela, em vez de expirar sem nomear nada.
+
+Três perguntas antes de escrever uma espera:
+
+1. Qual estado a asserção lê?
+2. Qual requisição produz esse estado?
+3. O que estou esperando chega com essa requisição, ou com outra?
+
+Se a resposta da terceira for "com outra", a espera está errada mesmo que o teste esteja verde hoje.
+
 ## Desfechos registrados (task TRIAGE-BROWSER-FLAKES, 2026-09-08)
 
 Dois vermelhos observados numa baseline limpa durante o trabalho da task NOTIFICATIONS-2, nenhum

@@ -25,7 +25,12 @@ type lockRequestCounter struct {
 }
 
 func countLockRequests(ctx context.Context, findingID string) *lockRequestCounter {
-	c := &lockRequestCounter{counts: map[string]int{}, suffix: "/findings/" + findingID + "/lock"}
+	return newRequestCounter(ctx, "/findings/"+findingID+"/lock")
+}
+
+// newRequestCounter counts requests by method for whatever path suffix it is given.
+func newRequestCounter(ctx context.Context, suffix string) *lockRequestCounter {
+	c := &lockRequestCounter{counts: map[string]int{}, suffix: suffix}
 	chromedp.ListenTarget(ctx, func(ev any) {
 		sent, ok := ev.(*network.EventRequestWillBeSent)
 		if !ok || !strings.HasSuffix(sent.Request.URL, c.suffix) {

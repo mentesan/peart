@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
@@ -180,6 +181,28 @@ func sameCodes(a, b []string) bool {
 	return true
 }
 
+// waitChipCodes reads the Mappings card until its chips are exactly want, and returns what they were
+// when it gave up waiting. It is what the tests here wait on after a write, instead of the footer or
+// another component's own count: those change one request earlier, so an assertion timed by them
+// reads the card as it was before the write landed, and passes or fails with the machine's load
+// (task MAPPINGS-CARD-WRITE-LANDS-AT-ONCE; the rule is in docs/browser-test-conventions.md).
+func waitChipCodes(want []string, got *[]string) chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			var shown []string
+			if err := chromedp.Evaluate(mappingChipCodesExpr, &shown).Do(ctx); err != nil {
+				return err
+			}
+			*got = shown
+			if sameCodes(sortedCodes(shown), sortedCodes(want)) || time.Now().After(deadline) {
+				return nil
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+}
+
 // TestFindingMappingsShowOnlyTheOpenFindingsOwnTechniques is the reported defect: the Mappings card
 // accumulated every finding visited since the page loaded. A finding covering one technique was
 // showing 22 chips, from techniques belonging to other rows of the list.
@@ -346,9 +369,15 @@ func TestFindingMappingsDropWhenATechniqueIsUnlinked(t *testing.T) {
 		// alone, with no reload anywhere.
 		ClickWhenStill(".peart-finding-form .peart-finding-tchip:nth-of-type(2) .peart-finding-tchip-remove"),
 		chromedp.Poll(`document.querySelectorAll(".peart-finding-form .peart-finding-tchip").length === 1`, nil),
-		chromedp.Evaluate(mappingChipCodesExpr, &afterUnlink),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
+	}
+
+	// The chip count of the techniques card is another component's own state, and it drops a request
+	// before this card is re-read: waiting on it and then reading the mappings reads them as they were
+	// before the unlink landed. What this asserts is what it waits for.
+	if err := chromedp.Run(ctx, waitChipCodes(wantForA, &afterUnlink)); err != nil {
+		t.Fatalf("chromedp.Run (wait for the card to catch up): %v", err)
 	}
 	watcher.Assert(t)
 
@@ -500,47 +529,44 @@ func TestFindingMappingExcludeAndRestoreOverBrowser(t *testing.T) {
 			).length > 0;
 		})()`, nil),
 		chromedp.Evaluate(mappingChipCodesExpr, &before),
-
-		// Exclude the first inherited chip. Clicked, not driven through the API: the affordance being
-		// reachable on the chip is half of what this test is about.
-		ClickWhenStill(".peart-finding-form .peart-finding-mapping-chip .peart-finding-mapping-exclude"),
-		chromedp.Poll(`!!document.querySelector(".peart-finding-form .peart-finding-mapping-excluded")`, nil),
-		chromedp.Evaluate(mappingChipCodesExpr, &afterExclude),
-		chromedp.Evaluate(excludedRowExpr, &row),
-
-		// It is the finding's own state, not this page's: a reload has to find it still excluded.
-		open,
-		chromedp.Poll(`!!document.querySelector(".peart-finding-form .peart-finding-mapping-excluded")`, nil),
-		chromedp.Evaluate(mappingChipCodesExpr, &afterReload),
-		chromedp.Evaluate(excludedRowExpr, &rowAfterReload),
-
-		// And back: opening the footer and restoring puts the code in the list again.
-		chromedp.Evaluate(`document.querySelector(".peart-finding-mapping-excluded").open = true`, nil),
-		ClickWhenStill(".peart-finding-mapping-excluded .peart-finding-mapping-restore"),
-		chromedp.Poll(`!document.querySelector(".peart-finding-form .peart-finding-mapping-excluded")`, nil),
-		chromedp.Evaluate(mappingChipCodesExpr, &afterRestore),
-		open,
-		chromedp.Poll(`(() => {
-			const card = document.querySelector(".peart-finding-form .peart-finding-mapping-form")?.closest(".peart-card");
-			return !!card && card.querySelectorAll(
-				".peart-finding-mapping-chips:not(.peart-finding-mapping-excluded *) .peart-finding-mapping-chip",
-			).length > 0;
-		})()`, nil),
-		chromedp.Evaluate(mappingChipCodesExpr, &afterRestoreReload),
 	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
+		t.Fatalf("chromedp.Run (open the finding): %v", err)
 	}
-	watcher.Assert(t)
 
 	if len(before) < 2 {
 		t.Fatalf("the finding shows %v: this test needs more than one inherited code, so that excluding "+
 			"one leaves something behind to tell an exclusion from an empty card", before)
 	}
-	excluded := before[0]
-	wantAfter := sortedCodes(before[1:])
+	// Known here and not inside the run, which is why the run is split: what every wait below waits for
+	// is this list, the one the assertions read.
+	excludedCode := before[0]
+	wantWithout := sortedCodes(before[1:])
 
-	if got := sortedCodes(afterExclude); !sameCodes(got, wantAfter) {
-		t.Errorf("after excluding %s the list shows %v, want %v", excluded, got, wantAfter)
+	if err := chromedp.Run(ctx,
+		// Exclude the first inherited chip. Clicked, not driven through the API: the affordance being
+		// reachable on the chip is half of what this test is about.
+		ClickWhenStill(".peart-finding-form .peart-finding-mapping-chip .peart-finding-mapping-exclude"),
+		waitChipCodes(wantWithout, &afterExclude),
+		chromedp.Evaluate(excludedRowExpr, &row),
+
+		// It is the finding's own state, not this page's: a reload has to find it still excluded.
+		open,
+		waitChipCodes(wantWithout, &afterReload),
+		chromedp.Evaluate(excludedRowExpr, &rowAfterReload),
+
+		// And back: opening the footer and restoring puts the code in the list again.
+		chromedp.Evaluate(`document.querySelector(".peart-finding-mapping-excluded").open = true`, nil),
+		ClickWhenStill(".peart-finding-mapping-excluded .peart-finding-mapping-restore"),
+		waitChipCodes(before, &afterRestore),
+		open,
+		waitChipCodes(before, &afterRestoreReload),
+	); err != nil {
+		t.Fatalf("chromedp.Run (exclude, reload, restore): %v", err)
+	}
+	watcher.Assert(t)
+
+	if got := sortedCodes(afterExclude); !sameCodes(got, wantWithout) {
+		t.Errorf("after excluding %s the list shows %v, want %v", excludedCode, got, wantWithout)
 	}
 	if !row.Present {
 		t.Fatal("nothing says the code was excluded: an exclusion changes the report and may never be " +
@@ -552,16 +578,16 @@ func TestFindingMappingExcludeAndRestoreOverBrowser(t *testing.T) {
 	if !strings.Contains(row.Summary, "1") {
 		t.Errorf("the footer reads %q, want it to count the one excluded code", row.Summary)
 	}
-	if len(row.Codes) != 1 || row.Codes[0] != excluded {
-		t.Errorf("the footer holds %v, want exactly the excluded %s", row.Codes, excluded)
+	if len(row.Codes) != 1 || row.Codes[0] != excludedCode {
+		t.Errorf("the footer holds %v, want exactly the excluded %s", row.Codes, excludedCode)
 	}
 
-	if got := sortedCodes(afterReload); !sameCodes(got, wantAfter) {
+	if got := sortedCodes(afterReload); !sameCodes(got, wantWithout) {
 		t.Errorf("after a reload the list shows %v, want %v: the exclusion belongs to the finding, not "+
-			"to the page", got, wantAfter)
+			"to the page", got, wantWithout)
 	}
-	if !rowAfterReload.Present || len(rowAfterReload.Codes) != 1 || rowAfterReload.Codes[0] != excluded {
-		t.Errorf("after a reload the footer holds %+v, want the one excluded %s", rowAfterReload, excluded)
+	if !rowAfterReload.Present || len(rowAfterReload.Codes) != 1 || rowAfterReload.Codes[0] != excludedCode {
+		t.Errorf("after a reload the footer holds %+v, want the one excluded %s", rowAfterReload, excludedCode)
 	}
 
 	if got := sortedCodes(afterRestore); !sameCodes(got, sortedCodes(before)) {
