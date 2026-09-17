@@ -1306,10 +1306,15 @@ export class PeartFindingCreate extends BaseElement {
              filled in comes before what gets read, the same order finding-editor.js's own rail
              already uses (EDITOR-ADJUST-7). -->
         <!-- canCurate false: a finding's own mappings are written through
-             PUT /findings/{id}/mappings, and there is no id until this form has been saved. The row
-             renders disabled with a note rather than being hidden, so the pentester sees that
-             curation exists and when it becomes available. Deliberately not accumulated in memory
-             for the submit: that would duplicate the write path for a small gain. -->
+             PUT /findings/{id}/mappings, and there is no id until this form has been saved. So the
+             curation row is not drawn at all here, and the note takes its place (task
+             CREATION-CURATION-FORM-HIDDEN). It used to be drawn disabled, to show that curation
+             exists and when it arrives; what that produced was a form-shaped thing inviting the
+             gesture it refuses -- reported by the pentester, who clicked the fields and went looking
+             for a stale build. The note carries what the disabled row was there to say, and hiding
+             an unavailable control is what the compliance section of this same card already does
+             (see finding-rail.js's own comment on the compliance model). Deliberately not accumulated in
+             memory for the submit: that would duplicate the write path for a small gain. -->
         ${renderMappingsCard({ entries: this._mappingEntries, canCurate: false }, { onAddMapping: () => {} })}
 
         <section class="peart-card peart-finding-rail-card">

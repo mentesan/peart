@@ -379,6 +379,10 @@ const CURATED_TAXONOMIES = ["cwe", "owasp", "capec", "other"];
  * to a chip. The pentester's own is removed -- that deletes the row they wrote. An inherited one is
  * excluded: the technique keeps it, and the finding records that it does not apply here.
  *
+ * `canCurate: false` (finding-create.js, before the first save) hides the curation row and leaves the
+ * note in its place -- the same answer the compliance section above gives to the same question, and
+ * for the same reason: a disabled form still reads as a form and invites the gesture it refuses.
+ *
  * An exclusion write shows itself while it runs (task MAPPINGS-CARD-WRITE-LANDS-AT-ONCE): `writing`
  * disables both affordances until the card has been re-read, because nothing else on the card moves
  * before the answer arrives and a control that looks untouched reads as a dead one.
@@ -492,65 +496,63 @@ export function renderMappingsCard(model, actions = {}) {
             `}
         ${actions.onAddMapping
           ? html`
-              <form
-                class="peart-finding-mapping-form"
-                @submit=${(/** @type {SubmitEvent} */ e) => {
-                  e.preventDefault();
-                  actions.onAddMapping?.();
-                }}
-              >
-                <select
-                  class="peart-rail-mini"
-                  aria-label=${t("findingMappings.taxonomyLabel")}
-                  ?disabled=${model.canCurate === false}
-                  .value=${form.taxonomy}
-                  @change=${(/** @type {Event} */ e) =>
-                    actions.onCurationField?.("taxonomy", /** @type {HTMLSelectElement} */ (e.target).value)}
-                >
-                  ${CURATED_TAXONOMIES.map(
-                    (taxonomy) => html`<option value=${taxonomy}>${t(`findingMappings.taxonomy.${taxonomy}`)}</option>`,
-                  )}
-                </select>
-                <!-- list only under the cwe taxonomy: the suggestions are CWE codes, and offering
-                     them while OWASP or CAPEC is selected would propose an answer in the wrong
-                     vocabulary. The attribute is dropped entirely rather than pointed at an empty
-                     datalist, so the browser shows no picker at all. -->
-                <input
-                  type="text" class="peart-rail-mini"
-                  aria-label=${t("findingMappings.codeLabel")}
-                  placeholder=${t("findingMappings.codePlaceholder")}
-                  list=${form.taxonomy === "cwe" ? CWE_SUGGESTION_LIST_ID : nothing}
-                  ?disabled=${model.canCurate === false}
-                  .value=${form.code}
-                  @input=${(/** @type {Event} */ e) =>
-                    actions.onCurationField?.("code", /** @type {HTMLInputElement} */ (e.target).value)}
-                />
-                ${form.taxonomy === "cwe"
-                  ? html`<datalist id=${CWE_SUGGESTION_LIST_ID}>
-                      ${CWE_SUGGESTIONS.map(
-                        (suggestion) => html`<option value=${suggestion.code}>${suggestion.title}</option>`,
-                      )}
-                    </datalist>`
-                  : ""}
-                <input
-                  type="text" class="peart-rail-mini"
-                  aria-label=${t("findingMappings.labelLabel")}
-                  placeholder=${t("findingMappings.labelPlaceholder")}
-                  ?disabled=${model.canCurate === false}
-                  .value=${form.label}
-                  @input=${(/** @type {Event} */ e) =>
-                    actions.onCurationField?.("label", /** @type {HTMLInputElement} */ (e.target).value)}
-                />
-                <button type="submit" class="peart-link-btn" ?disabled=${model.canCurate === false}>
-                  ${t("findingMappings.addButton")}
-                </button>
-              </form>
               ${model.canCurate === false
                 ? html`<p class="peart-card-empty">${t("findingMappings.unavailableWhileCreating")}</p>`
-                : ""}
-              ${model.curationError
-                ? html`<p class="peart-field-error" role="alert">${model.curationError}</p>`
-                : ""}
+                : html`
+                    <form
+                      class="peart-finding-mapping-form"
+                      @submit=${(/** @type {SubmitEvent} */ e) => {
+                        e.preventDefault();
+                        actions.onAddMapping?.();
+                      }}
+                    >
+                      <select
+                        class="peart-rail-mini"
+                        aria-label=${t("findingMappings.taxonomyLabel")}
+                        .value=${form.taxonomy}
+                        @change=${(/** @type {Event} */ e) =>
+                          actions.onCurationField?.("taxonomy", /** @type {HTMLSelectElement} */ (e.target).value)}
+                      >
+                        ${CURATED_TAXONOMIES.map(
+                          (taxonomy) => html`<option value=${taxonomy}>${t(`findingMappings.taxonomy.${taxonomy}`)}</option>`,
+                        )}
+                      </select>
+                      <!-- list only under the cwe taxonomy: the suggestions are CWE codes, and offering
+                           them while OWASP or CAPEC is selected would propose an answer in the wrong
+                           vocabulary. The attribute is dropped entirely rather than pointed at an empty
+                           datalist, so the browser shows no picker at all. -->
+                      <input
+                        type="text" class="peart-rail-mini"
+                        aria-label=${t("findingMappings.codeLabel")}
+                        placeholder=${t("findingMappings.codePlaceholder")}
+                        list=${form.taxonomy === "cwe" ? CWE_SUGGESTION_LIST_ID : nothing}
+                        .value=${form.code}
+                        @input=${(/** @type {Event} */ e) =>
+                          actions.onCurationField?.("code", /** @type {HTMLInputElement} */ (e.target).value)}
+                      />
+                      ${form.taxonomy === "cwe"
+                        ? html`<datalist id=${CWE_SUGGESTION_LIST_ID}>
+                            ${CWE_SUGGESTIONS.map(
+                              (suggestion) => html`<option value=${suggestion.code}>${suggestion.title}</option>`,
+                            )}
+                          </datalist>`
+                        : ""}
+                      <input
+                        type="text" class="peart-rail-mini"
+                        aria-label=${t("findingMappings.labelLabel")}
+                        placeholder=${t("findingMappings.labelPlaceholder")}
+                        .value=${form.label}
+                        @input=${(/** @type {Event} */ e) =>
+                          actions.onCurationField?.("label", /** @type {HTMLInputElement} */ (e.target).value)}
+                      />
+                      <button type="submit" class="peart-link-btn">
+                        ${t("findingMappings.addButton")}
+                      </button>
+                    </form>
+                    ${model.curationError
+                      ? html`<p class="peart-field-error" role="alert">${model.curationError}</p>`
+                      : ""}
+                  `}
             `
           : ""}
         ${renderExcludedMappings(model, actions)}

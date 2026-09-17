@@ -181,6 +181,21 @@ func TestMappingCardMarksProvenanceAndCuratesTheFindingsOwn(t *testing.T) {
 		}
 	}
 
+	// Named before it is used: the creation screen hides this form (task CREATION-CURATION-FORM-HIDDEN)
+	// and a condition put the wrong way round would hide it here too, which the curation below would
+	// otherwise report as a TypeError from this file's own JavaScript.
+	var formOnScreen bool
+	if err := chromedp.Run(ctx,
+		chromedp.Evaluate(`!!document.querySelector(".peart-finding-form .peart-finding-mapping-form")`,
+			&formOnScreen),
+	); err != nil {
+		t.Fatalf("chromedp.Run (look for the curation form): %v", err)
+	}
+	if !formOnScreen {
+		t.Fatal("the editor of a saved finding draws no curation form: curation is available here, and this " +
+			"is where it lives")
+	}
+
 	var added string
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(addMappingExpr("cwe", "CWE-20", "Improper Input Validation"), &added, awaitPromise),
@@ -397,12 +412,18 @@ func sortStrings(s []string) {
 	}
 }
 
-// TestMappingCurationIsDisabledWhileCreating covers the surface that has no finding id yet: the row
-// renders, disabled, with a note saying when it becomes available -- rather than vanishing, which
-// would leave the pentester unaware the feature exists at all.
-func TestMappingCurationIsDisabledWhileCreating(t *testing.T) {
+// TestMappingCurationIsHiddenWhileCreating covers the surface that has no finding id yet. The curation
+// row used to render there disabled, with a note saying when it becomes available; what that produced
+// was a form-shaped thing that refuses the gesture it invites, reported by the pentester who clicked
+// the fields and went looking for a stale build (task CREATION-CURATION-FORM-HIDDEN).
+//
+// The note stays, in its place, so the feature is not one nobody discovers. And the card is asserted
+// to still show what the linked technique contributes: hiding the row must not be achieved by leaving
+// the card empty, which would trade one defect for a worse one.
+func TestMappingCurationIsHiddenWhileCreating(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
+	fx := newMappingFixture(t, app)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()
@@ -411,38 +432,63 @@ func TestMappingCurationIsDisabledWhileCreating(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var disabled []bool
+	const create = "peart-finding-create"
+	const card = create + " .peart-finding-mapping-chips"
+	var controls int
 	var note string
+	var chips []string
 	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 900),
 		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		OpenFindingCreate(),
-		chromedp.WaitVisible("peart-finding-create .peart-finding-mapping-form", chromedp.ByQuery),
-		chromedp.Evaluate(`Array.from(document.querySelectorAll(
-			"peart-finding-create .peart-finding-mapping-form select, " +
-			"peart-finding-create .peart-finding-mapping-form input, " +
-			"peart-finding-create .peart-finding-mapping-form button"
-		)).map((el) => el.disabled)`, &disabled),
+		// A technique linked here is what gives the card something inherited to show, which is what
+		// makes "the row is gone" different from "the card is empty".
+		ClickWhenStill(create+" .peart-finding-technique-add-toggle"),
+		chromedp.Poll(`(() => {
+			const select = document.querySelector("`+create+` select[name='link_technique']");
+			return !!select && select.options.length > 1;
+		})()`, nil),
 		chromedp.Evaluate(`(() => {
-			const form = document.querySelector("peart-finding-create .peart-finding-mapping-form");
-			const notes = Array.from(form.parentElement.querySelectorAll(".peart-card-empty"));
+			const select = document.querySelector("`+create+` select[name='link_technique']");
+			select.value = select.options[1].value;
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		})()`, nil),
+		chromedp.Click(create+" .peart-finding-technique-add button", chromedp.ByQuery),
+		chromedp.WaitVisible(card+" .peart-finding-mapping-chip", chromedp.ByQuery),
+
+		chromedp.Evaluate(`document.querySelectorAll(
+			"`+create+` .peart-finding-mapping-form, " +
+			"`+create+` .peart-finding-mapping-form select, " +
+			"`+create+` .peart-finding-mapping-form input, " +
+			"`+create+` .peart-finding-mapping-form button"
+		).length`, &controls),
+		chromedp.Evaluate(`(() => {
+			const chips = document.querySelector("`+card+`");
+			const body = chips?.closest(".peart-card-body");
+			const notes = Array.from(body?.querySelectorAll(".peart-card-empty") ?? []);
 			return notes.length === 0 ? "" : notes[notes.length - 1].textContent.trim();
 		})()`, &note),
+		chromedp.Evaluate(`Array.from(document.querySelectorAll("`+card+` .peart-finding-mapping-chip b"))
+			.map((b) => b.textContent.trim())`, &chips),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
-	if len(disabled) == 0 {
-		t.Fatal("the curation row rendered no controls at all on the creation form")
-	}
-	for i, d := range disabled {
-		if !d {
-			t.Errorf("control %d of the curation row is enabled while creating, with no finding to write to", i)
-		}
+	watcher.Assert(t)
+
+	if controls != 0 {
+		t.Errorf("the creation card still draws %d curation control(s), want none: a disabled form still "+
+			"reads as a form", controls)
 	}
 	if note == "" {
-		t.Error("the disabled curation row carries no note explaining when it becomes available")
+		t.Error("the card says nothing about curation being available after saving: hidden without the note " +
+			"is a feature nobody finds")
 	}
-	watcher.Assert(t)
+	if len(chips) == 0 {
+		t.Error("the card shows no inherited chip: hiding the curation row may not be done by emptying the " +
+			"card")
+	}
 }
 
 // TestMappingCardShowsOneChipWhenCuratedMatchesInherited is the dedup rule of the published union
