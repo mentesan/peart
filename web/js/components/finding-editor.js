@@ -168,6 +168,7 @@ export class PeartFindingEditor extends BaseElement {
     this._mappingEntries = [];
     /** @type {import("../api.js").MappingKey[]} */
     this._mappingExclusions = [];
+    this._complianceKey = "";
     this._mappingEntriesKey = "";
     /** What the annotator says this finding has attached, mirrored for the rail's evidence card. The
      * list belongs to peart-evidence-annotator; this only shows it.
@@ -486,7 +487,10 @@ export class PeartFindingEditor extends BaseElement {
     if (this._finding.origin_test_case_id) {
       await this._resolveOriginTestCase(this._finding.engagement_id, this._finding.origin_test_case_id);
     }
-    await this._loadComplianceControls();
+    // Not loaded here. The controls derive from the linked techniques' own CWEs (store's own
+    // findingCWEs), and the links are not known yet at this point -- _onLinksChanged is what has
+    // them, always fires, and is where this is read. Loading here as well meant reading once against
+    // an empty link list and again against the real one.
     if (this.autoEdit && !this._autoEditDone) {
       this._autoEditDone = true;
       await this._startEditing();
@@ -523,8 +527,22 @@ export class PeartFindingEditor extends BaseElement {
   /** GET .../compliance-controls, for the Mappings card's own compliance section. Silent on
    * failure: a finding with no compliance data yet is not an error, and this runs on every load and
    * every link change, so a transient failure here should not block the rest of the editor. */
-  async _loadComplianceControls() {
-    if (!this.findingId) return;
+  async _loadComplianceControls(force = false) {
+    if (!this.findingId) {
+      this._complianceKey = "";
+      return;
+    }
+    // Keyed exactly on what the answer depends on: store's own findingCWEs walks the finding's linked
+    // techniques and reads their CWE mappings, and nothing else. Not the finding's own curated
+    // mappings, and not its exclusions -- so a curation write cannot change this and is deliberately
+    // not a reason to re-read.
+    //
+    // The key exists because peart-finding-techniques announces once per mount and the editor mounts
+    // it twice, once per render template; without it, opening a finding read this four times, which
+    // is the measurement this task came from.
+    const key = `${this.findingId}|${this._links.map((l) => `${l.technique_id}:${l.methodology_step_id}`).join(",")}`;
+    if (!force && key === this._complianceKey) return;
+    this._complianceKey = key;
     try {
       const result = await api.getFindingComplianceControls(this.findingId);
       this._complianceControls = result.controls ?? [];
@@ -532,6 +550,9 @@ export class PeartFindingEditor extends BaseElement {
     } catch {
       this._complianceControls = [];
       this._complianceOverrides = [];
+      // Cleared so the next announce retries rather than being deduplicated against a read that
+      // produced nothing.
+      this._complianceKey = "";
     }
   }
 
@@ -598,7 +619,10 @@ export class PeartFindingEditor extends BaseElement {
     this._complianceError = "";
     try {
       await api.removeComplianceOverride(this.findingId, overrideId);
-      await this._loadComplianceControls();
+      // Forced: the links did not change, so the key would refuse a read the write above just made
+      // necessary. The two upsert paths need no equivalent -- they take the composed view straight
+      // out of their own response.
+      await this._loadComplianceControls(true);
     } catch (err) {
       this._complianceError = api.apiErrorMessage(err, this.t("compliance.removeError"));
     }

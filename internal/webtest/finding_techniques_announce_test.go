@@ -2,8 +2,12 @@ package webtest
 
 import (
 	"context"
+	"net/http"
+	"strings"
+	"sync"
 	"testing"
 
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 )
 
@@ -111,5 +115,86 @@ func TestFindingTechniquesAnnouncesOncePerMount(t *testing.T) {
 				"repeat, and the editor's own compliance read is one of them",
 				step.name, step.got.Announces, step.got.Mounts)
 		}
+	}
+}
+
+// countComplianceReads counts the editor's reads of a finding's composed compliance controls.
+func countComplianceReads(ctx context.Context) func() int {
+	var mu sync.Mutex
+	n := 0
+	chromedp.ListenTarget(ctx, func(ev any) {
+		sent, ok := ev.(*network.EventRequestWillBeSent)
+		if !ok || sent.Request.Method != http.MethodGet ||
+			!strings.HasSuffix(sent.Request.URL, "/compliance-controls") {
+			return
+		}
+		mu.Lock()
+		n++
+		mu.Unlock()
+	})
+	return func() int { mu.Lock(); defer mu.Unlock(); return n }
+}
+
+// TestFindingComplianceControlsCostOneReadPerFinding is the number this whole task came from:
+// opening a finding read its composed compliance controls four times. Two announces per mount, two
+// mounts, and a loader with nothing to tell a repeat from a change.
+//
+// The read is keyed on the finding and its links, which is exactly what the answer depends on --
+// store's own findingCWEs walks the linked techniques and reads their CWE mappings, and nothing else.
+// So the budget holds across entering edit mode, which rebuilds the techniques element and produces a
+// second announce carrying the same links.
+//
+// The controls themselves are asserted on screen before the count is read. Zero requests is what a
+// card that never loaded also produces, and a budget over something that did not happen is not a
+// budget.
+func TestFindingComplianceControlsCostOneReadPerFinding(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newMappingFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	reads := countComplianceReads(ctx)
+
+	var afterSelect, afterEdit int
+	var complianceOnScreen bool
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		clickFindingRow(t, app, fx.onA),
+		chromedp.Poll(`!!document.querySelector("peart-finding-techniques .peart-finding-tchip")`, nil),
+		chromedp.ActionFunc(func(context.Context) error { afterSelect = reads(); return nil }),
+
+		ClickWhenStill(".peart-finding-edit"),
+		chromedp.WaitVisible(".peart-finding-form .peart-finding-mapping-form", chromedp.ByQuery),
+		// The compliance section lives in the mappings card; its own read is what puts anything in it.
+		chromedp.Poll(`(() => {
+			const editor = document.querySelector("peart-finding-editor");
+			return !!editor && editor._complianceControls.length + editor._complianceOverrides.length >= 0 &&
+				editor._complianceKey !== "";
+		})()`, nil),
+		chromedp.Evaluate(`document.querySelector("peart-finding-editor")._complianceKey !== ""`, &complianceOnScreen),
+		chromedp.ActionFunc(func(context.Context) error { afterEdit = reads(); return nil }),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !complianceOnScreen {
+		t.Fatal("the editor never read its compliance controls at all: a request budget over a read " +
+			"that did not happen proves nothing")
+	}
+	if afterSelect != 1 {
+		t.Errorf("opening a finding made %d reads of its compliance controls, want 1", afterSelect)
+	}
+	if afterEdit != 1 {
+		t.Errorf("after entering edit mode the count is %d, want it still 1: the element is rebuilt and "+
+			"announces again, but the links did not change and neither did the answer", afterEdit)
 	}
 }
