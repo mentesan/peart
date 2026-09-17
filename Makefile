@@ -64,12 +64,30 @@ check-fast: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec 
 #
 # CHECK_LOG_CMD is what runs; it exists so the verdict itself can be proven against a small package
 # with a failure planted in it, without paying for the whole browser suite each time.
+#
+# A run measures one tree or it measures nothing (task CHECK-LOG-MEASURES-ONE-TREE). web/embed.go
+# embeds the whole front-end, so each `go test` invocation exercises the files that were on disk when
+# that package was compiled: a tree that changes mid-run produces two measurements mixed together,
+# attributable to no commit. So an uncommitted change refuses the run before anything compiles, and
+# HEAD and the working tree are compared at the end against what they were at the start.
+# CHECK_LOG_ALLOW_DIRTY=1 measures the tree as it is, which is a legitimate thing to want; the verdict
+# then says so, because the reader of one line is the one who has to know what was measured.
 CHECK_LOG_DIR ?= $(HOME)/peart-check-runs
 CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check
+CHECK_LOG_ALLOW_DIRTY ?=
 
 .PHONY: check-log
 check-log: ## make check into a timestamped log git will not track; one-line verdict naming failed tests
-	@mkdir -p "$(CHECK_LOG_DIR)" || exit 2; \
+	@dirty=$$(git status --porcelain); \
+	if [ -n "$$dirty" ] && [ -z "$(CHECK_LOG_ALLOW_DIRTY)" ]; then \
+		echo "check-log: the working tree is dirty, so this run could not be attributed to any commit:"; \
+		echo "$$dirty"; \
+		echo "check-log: commit first, or set CHECK_LOG_ALLOW_DIRTY=1 to measure the tree as it is"; \
+		exit 2; \
+	fi; \
+	head_before=$$(git rev-parse --short HEAD 2>/dev/null); \
+	tree_state=clean; [ -n "$$dirty" ] && tree_state=dirty; \
+	mkdir -p "$(CHECK_LOG_DIR)" || exit 2; \
 	dir=$$(cd "$(CHECK_LOG_DIR)" && pwd -P); repo=$$(pwd -P); \
 	case "$$dir/" in "$$repo"/*) \
 		if ! git check-ignore -q "$$dir"; then \
@@ -81,20 +99,35 @@ check-log: ## make check into a timestamped log git will not track; one-line ver
 	log="$$dir/$$(date +%Y%m%d-%H%M%S).log"; \
 	echo "check-log: running '$(CHECK_LOG_CMD)', output in $$log"; \
 	{ echo "commit: $$(git describe --always --dirty 2>/dev/null)"; \
+		echo "tree-at-start: $$tree_state"; \
 		echo "started: $$(date '+%F %T')"; } > "$$log"; \
 	start=$$(date +%s); \
 	( $(CHECK_LOG_CMD) ) >> "$$log" 2>&1; status=$$?; \
 	wall=$$(( $$(date +%s) - start )); \
+	head_after=$$(git rev-parse --short HEAD 2>/dev/null); dirty_after=$$(git status --porcelain); \
+	moved=""; \
+	if [ "$$head_after" != "$$head_before" ]; then moved="HEAD went from $$head_before to $$head_after"; fi; \
+	if [ "$$dirty_after" != "$$dirty" ]; then \
+		moved="$${moved:+$$moved, and }the working tree changed while the run was going"; \
+	fi; \
 	echo "wall-time-seconds: $$wall" >> "$$log"; \
+	echo "tree-at-end: $${moved:-unchanged}" >> "$$log"; \
 	echo "exit: $$status" >> "$$log"; \
+	mark="commit=$$head_before$${dirty:+ DIRTY-TREE}"; \
 	if [ $$status -eq 0 ]; then \
-		echo "check-log: PASS exit=0 wall=$${wall}s log=$$log"; \
+		verdict="check-log: PASS exit=0 wall=$${wall}s $$mark log=$$log"; \
 	else \
 		failed=$$(grep -E '^[[:space:]]*--- FAIL: ' "$$log" | sed -E 's/^[[:space:]]*--- FAIL: ([^ ]+).*/\1/' \
 			| sort -u | tr '\n' ' ' | sed 's/ $$//'); \
 		failed=$${failed:-(no --- FAIL line: a build, lint or timeout failure, see the log)}; \
-		echo "check-log: FAIL exit=$$status wall=$${wall}s log=$$log failed: $$failed"; \
+		verdict="check-log: FAIL exit=$$status wall=$${wall}s $$mark log=$$log failed: $$failed"; \
 	fi; \
+	if [ -n "$$moved" ]; then \
+		echo "$$verdict MEASURED-TWO-TREES: $$moved -- this run says nothing about either"; \
+		if [ $$status -eq 0 ]; then exit 3; fi; \
+		exit $$status; \
+	fi; \
+	echo "$$verdict"; \
 	exit $$status
 
 .PHONY: fmt

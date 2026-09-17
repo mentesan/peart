@@ -2,12 +2,14 @@ package makefile
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // runCheckLog runs `make check-log` from the repository root with the command and log directory it
@@ -25,8 +27,11 @@ func runCheckLog(t *testing.T, command, logDir string) (verdict string, code int
 		t.Fatalf("resolve repository root: %v", err)
 	}
 	// G204: command and logDir come from this file's own literals and t.TempDir, never from outside.
+	// CHECK_LOG_ALLOW_DIRTY: these cases are about the verdict, and they run against this repository,
+	// whose tree is dirty whenever someone is working in it. The refusal itself has its own cases below,
+	// in a scratch repository where the state is the test's to choose.
 	cmd := exec.Command("make", "--no-print-directory", "check-log", //nolint:gosec // G204, see above
-		"CHECK_LOG_CMD="+command, "CHECK_LOG_DIR="+logDir)
+		"CHECK_LOG_CMD="+command, "CHECK_LOG_DIR="+logDir, "CHECK_LOG_ALLOW_DIRTY=1")
 	cmd.Dir = root
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "MAKEFLAGS=") && !strings.HasPrefix(kv, "MAKELEVEL=") {
@@ -201,5 +206,199 @@ func TestCheckLogAcceptsAnIgnoredDirectoryInsideTheRepository(t *testing.T) {
 	}
 	if _, err := os.Stat(m[1]); err != nil {
 		t.Errorf("the log the verdict names is not there: %v", err)
+	}
+}
+
+// newScratchRepo is a git repository of its own, with one commit, for the cases about what the tree
+// was doing during a run: dirtying this repository, or committing into it, to watch check-log react
+// is not something a test may do.
+func newScratchRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.email", "check-log-test@example.invalid"},
+		{"config", "user.name", "check-log test"},
+	} {
+		gitInScratch(t, dir, args...)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("one\n"), 0o600); err != nil {
+		t.Fatalf("write the scratch file: %v", err)
+	}
+	gitInScratch(t, dir, "add", "-A")
+	gitInScratch(t, dir, "commit", "-qm", "first")
+	return dir
+}
+
+func gitInScratch(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...) //nolint:gosec // G204: args are this file's own literals.
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v in the scratch repository: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+// runCheckLogInScratch runs this repository's own check-log target with a scratch repository as the
+// working directory, so the tree it measures is the one the test controls.
+func runCheckLogInScratch(t *testing.T, repo string, vars ...string) (verdict string, code int, output string) {
+	t.Helper()
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not on PATH")
+	}
+	makefile, err := filepath.Abs(filepath.Join("..", "..", "Makefile"))
+	if err != nil {
+		t.Fatalf("resolve the Makefile: %v", err)
+	}
+	args := append([]string{"--no-print-directory", "-f", makefile, "check-log"}, vars...)
+	cmd := exec.Command("make", args...) //nolint:gosec // G204: args are literals and temp paths.
+	cmd.Dir = repo
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "MAKEFLAGS=") && !strings.HasPrefix(kv, "MAKELEVEL=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &exitErr):
+		code = exitErr.ExitCode()
+	default:
+		t.Fatalf("run make check-log: %v", err)
+	}
+	output = string(out)
+	for _, line := range strings.Split(output, "\n") {
+		if strings.HasPrefix(line, "check-log: PASS") || strings.HasPrefix(line, "check-log: FAIL") {
+			verdict = line
+		}
+	}
+	return verdict, code, output
+}
+
+// TestCheckLogRefusesADirtyTree is task CHECK-LOG-MEASURES-ONE-TREE's first half: twenty minutes spent
+// measuring a tree that no commit describes buys nothing, so an uncommitted change stops the run
+// before anything is compiled -- proven here by there being no log at all, not merely by the exit code.
+func TestCheckLogRefusesADirtyTree(t *testing.T) {
+	repo := newScratchRepo(t)
+	logDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("two\n"), 0o600); err != nil {
+		t.Fatalf("dirty the scratch tree: %v", err)
+	}
+
+	verdict, code, output := runCheckLogInScratch(t, repo, "CHECK_LOG_CMD=echo should not run",
+		"CHECK_LOG_DIR="+logDir)
+
+	if code == 0 {
+		t.Fatalf("check-log ran on a dirty tree\n%s", output)
+	}
+	if !strings.Contains(output, "the working tree is dirty") {
+		t.Errorf("the refusal does not say why:\n%s", output)
+	}
+	if !strings.Contains(output, "file.txt") {
+		t.Errorf("the refusal does not name what is uncommitted:\n%s", output)
+	}
+	if verdict != "" || strings.Contains(output, "should not run") {
+		t.Errorf("the run happened anyway:\n%s", output)
+	}
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		t.Fatalf("read the log directory: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("%d log(s) written for a run that was refused, want none", len(entries))
+	}
+}
+
+// TestCheckLogMeasuresADirtyTreeWhenAllowed is the escape, and what it costs: measuring uncommitted
+// work is legitimate, and whoever reads the one line afterwards has to know that is what happened.
+func TestCheckLogMeasuresADirtyTreeWhenAllowed(t *testing.T) {
+	repo := newScratchRepo(t)
+	logDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, "file.txt"), []byte("two\n"), 0o600); err != nil {
+		t.Fatalf("dirty the scratch tree: %v", err)
+	}
+
+	verdict, code, output := runCheckLogInScratch(t, repo, "CHECK_LOG_CMD=echo all good",
+		"CHECK_LOG_DIR="+logDir, "CHECK_LOG_ALLOW_DIRTY=1")
+
+	if code != 0 {
+		t.Fatalf("check-log refused a dirty tree although it was allowed (exit %d)\n%s", code, output)
+	}
+	if !strings.Contains(verdict, "DIRTY-TREE") {
+		t.Errorf("verdict %q, want it to mark the tree as dirty", verdict)
+	}
+}
+
+// TestCheckLogVerdictNamesTheCommit covers what makes a green readable a week later: which commit it
+// was measured on.
+func TestCheckLogVerdictNamesTheCommit(t *testing.T) {
+	repo := newScratchRepo(t)
+	logDir := t.TempDir()
+	head := strings.TrimSpace(gitInScratch(t, repo, "rev-parse", "--short", "HEAD"))
+
+	verdict, code, output := runCheckLogInScratch(t, repo, "CHECK_LOG_CMD=echo all good",
+		"CHECK_LOG_DIR="+logDir)
+
+	if code != 0 {
+		t.Fatalf("check-log failed on a clean tree (exit %d)\n%s", code, output)
+	}
+	if !strings.Contains(verdict, "commit="+head) {
+		t.Errorf("verdict %q, want it to name the commit measured (%s)", verdict, head)
+	}
+	if strings.Contains(verdict, "DIRTY-TREE") {
+		t.Errorf("verdict %q marks a clean tree as dirty", verdict)
+	}
+}
+
+// TestCheckLogFailsWhenTheTreeChangesDuringTheRun is what happened on 17/09/2026: a run started on one
+// tree, a commit landed thirteen minutes in, and the result named five failing tests that belong to no
+// commit. Each `go test` invocation compiles the embedded front-end as it is on disk at that moment,
+// so a run spanning a commit is two measurements mixed together.
+//
+// The run is held open by a command that waits for a file, so the commit lands squarely inside it
+// rather than by timing luck; the handshake files live outside the repository, since creating them
+// inside it would be a tree change of its own.
+func TestCheckLogFailsWhenTheTreeChangesDuringTheRun(t *testing.T) {
+	repo := newScratchRepo(t)
+	logDir := t.TempDir()
+	sync := t.TempDir()
+	started := filepath.Join(sync, "started")
+	release := filepath.Join(sync, "release")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			if _, err := os.Stat(started); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		gitInScratch(t, repo, "commit", "-q", "--allow-empty", "-m", "landed mid-run")
+		if err := os.WriteFile(release, nil, 0o600); err != nil {
+			t.Errorf("release the run: %v", err)
+		}
+	}()
+
+	command := fmt.Sprintf("sh -c 'touch %s; while [ ! -f %s ]; do sleep 0.05; done'", started, release)
+	verdict, code, output := runCheckLogInScratch(t, repo, "CHECK_LOG_CMD="+command,
+		"CHECK_LOG_DIR="+logDir)
+	<-done
+
+	if code == 0 {
+		t.Fatalf("check-log reported success for a run that spanned a commit\n%s", output)
+	}
+	if !strings.Contains(verdict, "MEASURED-TWO-TREES") {
+		t.Errorf("verdict %q, want it to say the tree changed under the run", verdict)
+	}
+	if !strings.Contains(verdict, "HEAD went from") {
+		t.Errorf("verdict %q, want it to name what moved", verdict)
 	}
 }
