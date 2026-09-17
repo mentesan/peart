@@ -89,6 +89,10 @@ func (s *Store) LinkTechnique(
 		); err != nil {
 			return fmt.Errorf("insert link: %w", err)
 		}
+		// The linked techniques are half of the published union: a new link can add codes to it.
+		if err := markPendingChanges(ctx, tx, findingID); err != nil {
+			return err
+		}
 
 		if _, err := upsertExecutionCoverage(ctx, tx, s, engagementID, assetID, methodologyStepID, techniqueID,
 			ExecutionCoverageInput{Status: domain.CoverageTestedWithFinding}, nil,
@@ -139,6 +143,9 @@ func (s *Store) UnlinkTechnique(ctx context.Context, findingID, techniqueID, met
 			return err
 		}
 		if err := renumberFindingTechniques(ctx, tx, findingID); err != nil {
+			return err
+		}
+		if err := markPendingChanges(ctx, tx, findingID); err != nil {
 			return err
 		}
 		return revertCoverageIfLastFinding(ctx, tx, s, engagementID, assetID, methodologyStepID, techniqueID)

@@ -360,6 +360,11 @@ func (s *Store) SetFindingMappingExclusions(
 			}
 		}
 
+		// Exclusions change the published union as surely as curation does.
+		if err := markPendingChanges(ctx, tx, findingID); err != nil {
+			return err
+		}
+
 		var err error
 		result, err = findingMappingExclusions(ctx, tx, findingID)
 		return err

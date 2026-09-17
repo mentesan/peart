@@ -105,6 +105,17 @@ O estado não é uma coluna própria. Ele é lido de duas colunas de `finding`:
 | preenchido | 0 | publicado |
 | preenchido | 1 | publicado com edição em andamento |
 
+"Alteração no conteúdo" é qualquer escrita feita no próprio achado que mude uma entrada do snapshot
+que a publicação congela, não só os campos de texto: a severidade ajustada e a classificação contam.
+Como a classificação publicada é a união do curado com o herdado das técnicas vinculadas, menos as
+exclusões, curar mapeamento, excluir mapeamento herdado, vincular e desvincular técnica também
+marcam o achado. O import do catálogo não marca, embora regrave os mapeamentos herdados de todo
+achado que vincula a técnica atualizada: é uma escrita no catálogo, alcança achados de vários
+engajamentos de uma vez e regrava conjuntos idênticos, e acendê-los todos é decisão à parte. A
+marcação mora num ponto só (`markPendingChanges`, em `internal/store/publish.go`), não compara
+conteúdo (gravar o mesmo conjunto marca igual), e não é retroativa: achado cuja classificação mudou
+antes dessa regra existir segue sem marca até a próxima escrita.
+
 O portal sempre lê `finding_revision` apontada por `published_revision_id`. Ele nunca lê as colunas
 de conteúdo de `finding`. Esse é o mecanismo que faz a edição não vazar para o cliente, e não uma
 regra de template.

@@ -1083,8 +1083,8 @@ func findingSortValueOf(ctx context.Context, q querier, spec findingSortSpec, en
 // once, by ReleaseGeneratedReport, per task 16.7's own design (see Finding's doc comment).
 //
 // has_pending_changes is the one derived column this method does write, but not from FindingInput:
-// it is set to whether the finding already has a published_revision_id, computed by the database
-// in the same statement. A finding with no published revision yet is a draft, not "pending" in the
+// markPendingChanges sets it to whether the finding already has a published_revision_id, computed by
+// the database in the same transaction. A finding with no published revision yet is a draft, not "pending" in the
 // sense docs/ux-flows.md section 5 means; one that was already published and is being edited again
 // is exactly the "alterações não publicadas" state that section describes, and Publish (a later
 // file) is the only thing that clears it back to false.
@@ -1105,8 +1105,7 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 				executive_summary = ?, technical_description = ?, recommendation = ?, risk = ?,
 				references_note = ?, defense_note = ?, deepening_impact = ?, chain_note = ?,
 				exploitation_steps = ?, reproduction_checklist = ?, objection_draft = ?, presentation_notes = ?,
-				origin_test_case_id = ?, updated_at = ?,
-				has_pending_changes = (published_revision_id IS NOT NULL)
+				origin_test_case_id = ?, updated_at = ?
 			WHERE id = ? AND engagement_id = ?`,
 			in.AssetID, in.Title, defaultFindingClass(in.Class), in.Severity,
 			in.SeverityAdjusted, in.SeverityAdjustReason, in.SeverityAdjustedBy, in.SeverityAdjustedAt,
@@ -1123,6 +1122,9 @@ func (s *Store) UpdateFinding(ctx context.Context, engagementID, findingID strin
 			return fmt.Errorf("update finding: %w", err)
 		}
 		if err := requireRowsAffected(result); err != nil {
+			return err
+		}
+		if err := markPendingChanges(ctx, tx, findingID); err != nil {
 			return err
 		}
 
@@ -1264,6 +1266,9 @@ func (s *Store) SetSeverityAdjustment(
 		); err != nil {
 			return fmt.Errorf("set severity adjustment of finding %s: %w", findingID, err)
 		}
+		if err := markPendingChanges(ctx, tx, findingID); err != nil {
+			return err
+		}
 
 		var err error
 		f, err = scanFinding(ctx, tx, engagementID, findingID)
@@ -1295,6 +1300,9 @@ func (s *Store) ClearSeverityAdjustment(ctx context.Context, engagementID, findi
 		); err != nil {
 			return fmt.Errorf("clear severity adjustment of finding %s: %w", findingID, err)
 		}
+		if err := markPendingChanges(ctx, tx, findingID); err != nil {
+			return err
+		}
 
 		var err error
 		f, err = scanFinding(ctx, tx, engagementID, findingID)
@@ -1321,6 +1329,9 @@ func (s *Store) SetFindingMappings(
 		}
 		// Discarded because listFindingMappings below reads the same rows back in their stored order.
 		if _, err := replaceFindingMappings(ctx, tx, s, findingID, mappings); err != nil {
+			return err
+		}
+		if err := markPendingChanges(ctx, tx, findingID); err != nil {
 			return err
 		}
 

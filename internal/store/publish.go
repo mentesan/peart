@@ -240,6 +240,30 @@ func setPublishedRevision(ctx context.Context, tx *sql.Tx, findingID, revisionID
 	return nil
 }
 
+// markPendingChanges records that findingID was just written in a way publication would freeze, and
+// is the one place that decides what that means: pending only for a finding that already has a
+// published revision, since a draft has nothing published to differ from. Computed by the database
+// in the caller's transaction, so the flag and the write it follows commit or roll back together.
+//
+// Every write made on the finding itself to an entry of domain.FindingSnapshot calls this (task
+// PENDING-CHANGES-COVERS-CLASSIFICATION): UpdateFinding for the fields, SetSeverityAdjustment and
+// ClearSeverityAdjustment for the adjusted severity, and -- because Mappings is the union of the
+// curated half, the linked techniques and the exclusions -- SetFindingMappings,
+// SetFindingMappingExclusions, LinkTechnique and UnlinkTechnique. The catalogue import does not,
+// although it rewrites the inherited half of every finding linking an updated technique: that is a
+// write to the catalogue, reaching findings of many engagements at once with sets that are often
+// identical, and lighting them all is a separate decision. It does not compare anything: a write
+// that leaves the snapshot as it was still marks, which is cheaper and harder to get wrong than
+// deciding sameness here. Publish is the only thing that clears it.
+func markPendingChanges(ctx context.Context, tx *sql.Tx, findingID string) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE finding SET has_pending_changes = (published_revision_id IS NOT NULL) WHERE id = ?`, findingID,
+	); err != nil {
+		return fmt.Errorf("mark pending changes of finding %s: %w", findingID, err)
+	}
+	return nil
+}
+
 func clearPendingChanges(ctx context.Context, tx *sql.Tx, findingID string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE finding SET has_pending_changes = 0 WHERE id = ?`, findingID)
 	if err != nil {

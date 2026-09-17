@@ -557,3 +557,143 @@ func TestGetFindingRevisionByID(t *testing.T) {
 		t.Errorf("GetFindingRevisionByID(bogus) = %v, want ErrNotFound", err)
 	}
 }
+
+// TestEveryWriteToASnapshotEntryMarksPendingChanges is task PENDING-CHANGES-COVERS-CLASSIFICATION: each
+// write that changes what Publish would freeze leaves a published finding marked as changed, and a
+// draft unmarked, through markPendingChanges. Mappings is the union of curation, exclusions and the
+// linked techniques, so all four of those writes are here beside the field edit and the adjusted
+// severity, which also lives in the snapshot and did not mark either.
+//
+// Every case keeps a second published finding in the same engagement untouched, and asserts it still
+// clean at the end: "the target is marked" would also hold for a write that marked every finding it
+// could reach. And every case publishes again at the end, since the flag is only useful if Publish
+// still clears it.
+func TestEveryWriteToASnapshotEntryMarksPendingChanges(t *testing.T) {
+	type write func(t *testing.T, fx findingFromTechniqueFixture, findingID string)
+	link := func(t *testing.T, fx findingFromTechniqueFixture, findingID string) {
+		t.Helper()
+		if _, err := fx.s.LinkTechnique(context.Background(), findingID, fx.techniqueID, fx.stepID); err != nil {
+			t.Fatalf("LinkTechnique: %v", err)
+		}
+	}
+	adjust := func(t *testing.T, fx findingFromTechniqueFixture, findingID string) {
+		t.Helper()
+		if _, err := fx.s.SetSeverityAdjustment(context.Background(), fx.engagementID, findingID,
+			domain.SeverityLow, "negotiated with the client", &fx.userID); err != nil {
+			t.Fatalf("SetSeverityAdjustment: %v", err)
+		}
+	}
+
+	tests := []struct {
+		name string
+		// prepare runs before the finding is published, for a write that needs something to undo.
+		prepare write
+		write   write
+	}{
+		{
+			name: "UpdateFinding",
+			write: func(t *testing.T, fx findingFromTechniqueFixture, findingID string) {
+				in := completeFindingInput(fx.assetID)
+				in.Title = "SQL injection in login, reworded"
+				if _, err := fx.s.UpdateFinding(context.Background(), fx.engagementID, findingID, in); err != nil {
+					t.Fatalf("UpdateFinding: %v", err)
+				}
+			},
+		},
+		{name: "SetSeverityAdjustment", write: adjust},
+		{
+			name:    "ClearSeverityAdjustment",
+			prepare: adjust,
+			write: func(t *testing.T, fx findingFromTechniqueFixture, findingID string) {
+				if _, err := fx.s.ClearSeverityAdjustment(context.Background(), fx.engagementID, findingID); err != nil {
+					t.Fatalf("ClearSeverityAdjustment: %v", err)
+				}
+			},
+		},
+		{
+			name: "SetFindingMappings",
+			write: func(t *testing.T, fx findingFromTechniqueFixture, findingID string) {
+				if _, err := fx.s.SetFindingMappings(context.Background(), fx.engagementID, findingID,
+					[]domain.FindingMapping{{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"}},
+				); err != nil {
+					t.Fatalf("SetFindingMappings: %v", err)
+				}
+			},
+		},
+		{
+			name: "SetFindingMappingExclusions",
+			write: func(t *testing.T, fx findingFromTechniqueFixture, findingID string) {
+				if _, err := fx.s.SetFindingMappingExclusions(context.Background(), fx.engagementID, findingID,
+					[]MappingKey{{Taxonomy: "cwe", Code: "CWE-79"}},
+				); err != nil {
+					t.Fatalf("SetFindingMappingExclusions: %v", err)
+				}
+			},
+		},
+		{name: "LinkTechnique", write: link},
+		{
+			name:    "UnlinkTechnique",
+			prepare: link,
+			write: func(t *testing.T, fx findingFromTechniqueFixture, findingID string) {
+				if err := fx.s.UnlinkTechnique(context.Background(), findingID, fx.techniqueID, fx.stepID); err != nil {
+					t.Fatalf("UnlinkTechnique: %v", err)
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		for _, published := range []bool{true, false} {
+			name := tt.name + "/draft stays unmarked"
+			if published {
+				name = tt.name + "/published is marked"
+			}
+			t.Run(name, func(t *testing.T) {
+				ctx := context.Background()
+				fx := setupFindingFromTechniqueFixture(t)
+				target := mustCreateCompleteFinding(t, fx.s, fx.engagementID, fx.assetID)
+				control := mustCreateCompleteFinding(t, fx.s, fx.engagementID, fx.assetID)
+				pending := func(findingID string) bool {
+					t.Helper()
+					f, err := fx.s.GetFinding(ctx, fx.engagementID, findingID)
+					if err != nil {
+						t.Fatalf("GetFinding: %v", err)
+					}
+					return f.HasPendingChanges
+				}
+				publish := func(findingID string) {
+					t.Helper()
+					if _, err := fx.s.Publish(ctx, fx.engagementID, findingID, "", &fx.userID); err != nil {
+						t.Fatalf("Publish: %v", err)
+					}
+				}
+
+				if tt.prepare != nil {
+					tt.prepare(t, fx, target.ID)
+				}
+				if published {
+					publish(target.ID)
+				}
+				publish(control.ID)
+				if pending(target.ID) || pending(control.ID) {
+					t.Fatal("a finding is already marked before the write under test: the case proves nothing")
+				}
+
+				tt.write(t, fx, target.ID)
+
+				if got := pending(target.ID); got != published {
+					t.Errorf("has_pending_changes after %s = %v, want %v (published: %v)", tt.name, got, published, published)
+				}
+				if pending(control.ID) {
+					t.Errorf("%s marked another published finding of the same engagement", tt.name)
+				}
+				if published {
+					publish(target.ID)
+					if pending(target.ID) {
+						t.Error("publishing again did not clear has_pending_changes")
+					}
+				}
+			})
+		}
+	}
+}
