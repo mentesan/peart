@@ -315,3 +315,115 @@ func TestFindingsListKeepsTheAssetFilterAcrossOtherFilters(t *testing.T) {
 		}
 	}
 }
+
+// headerRollupStateExpr reads the header's own count and the severity segments beside it.
+const headerRollupStateExpr = `(() => {
+	const header = document.getElementById("findings-header-filters");
+	const metric = header?.querySelector(".peart-rollup-metric-value");
+	return {
+		count: metric ? metric.textContent.trim() : "",
+		classes: Array.from(header?.querySelectorAll(".peart-sevbar-part") ?? [])
+			.map((el) => el.className.replace("peart-sevbar-part ", "")).sort(),
+	};
+})()`
+
+type headerRollupState struct {
+	Count   string   `json:"count"`
+	Classes []string `json:"classes"`
+}
+
+// TestFindingsHeaderRollupFollowsTheAssetAndNothingElse is the scope-versus-cut distinction, both
+// halves in one test because they are one decision.
+//
+// The asset replaces the scope, so the count follows it: an engagement-wide number beside a chip
+// saying the list is one asset's is a contradiction the pentester can see. Severity, class and state
+// are cuts within that scope, so the count stays put as they are toggled -- it is what the list is
+// read against, not a second readout of the list.
+//
+// The fixture's two assets carry different distributions on purpose, so the scoped count can never
+// be mistaken for the engagement's by coincidence.
+func TestFindingsHeaderRollupFollowsTheAssetAndNothingElse(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newAssetFilterFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	severityButton := `#findings-header-filters button[aria-label$="High"], ` +
+		`#findings-header-filters button[aria-label$="Alta"]`
+
+	var wholeEngagement, scoped, afterSeverityOn, afterClear *headerRollupState
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+
+		// Unscoped first, as the oracle for what "the whole engagement" reads.
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.Poll(`(() => {
+			const m = document.querySelector("#findings-header-filters .peart-rollup-metric-value");
+			return !!m && m.textContent.trim() !== "";
+		})()`, nil),
+		chromedp.Evaluate(headerRollupStateExpr, &wholeEngagement),
+
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID+"&asset="+fx.assetID),
+		chromedp.WaitVisible(".peart-findings-asset-chip", chromedp.ByQuery),
+		chromedp.Poll(`(() => {
+			const m = document.querySelector("#findings-header-filters .peart-rollup-metric-value");
+			return !!m && m.textContent.trim() === "2";
+		})()`, nil),
+		chromedp.Evaluate(headerRollupStateExpr, &scoped),
+
+		// A cut within the scope: the number must not move.
+		ClickWhenStill(severityButton),
+		chromedp.Sleep(600*1000*1000),
+		chromedp.Evaluate(headerRollupStateExpr, &afterSeverityOn),
+
+		// And removing the scope widens it back.
+		ClickWhenStill(".peart-findings-asset-chip-clear"),
+		chromedp.Poll(`(() => {
+			const m = document.querySelector("#findings-header-filters .peart-rollup-metric-value");
+			return !!m && m.textContent.trim() === "4";
+		})()`, nil),
+		chromedp.Evaluate(headerRollupStateExpr, &afterClear),
+	); err != nil {
+		var last *headerRollupState
+		_ = chromedp.Run(ctx, chromedp.Evaluate(headerRollupStateExpr, &last))
+		t.Fatalf("chromedp.Run: %v (header now: %+v)", err, last)
+	}
+	watcher.Assert(t)
+
+	if wholeEngagement.Count != "4" {
+		t.Fatalf("the unscoped header counts %q, want 4 -- the fixture's own four findings", wholeEngagement.Count)
+	}
+	if scoped.Count != "2" {
+		t.Errorf("the scoped header counts %q, want 2: the asset replaces the scope, so the count is "+
+			"that asset's", scoped.Count)
+	}
+	if scoped.Count == wholeEngagement.Count {
+		t.Error("the scoped and unscoped counts are equal, so this fixture cannot tell one from the other")
+	}
+	// The bar follows too: the filtered asset is all high, the engagement also has a low.
+	if len(scoped.Classes) != 1 || scoped.Classes[0] != "peart-sevbar-part--high" {
+		t.Errorf("the scoped bar shows %v, want only the high segment", scoped.Classes)
+	}
+	if len(wholeEngagement.Classes) != 2 {
+		t.Errorf("the unscoped bar shows %v, want both severities the engagement has", wholeEngagement.Classes)
+	}
+
+	if afterSeverityOn.Count != scoped.Count {
+		t.Errorf("toggling a severity filter moved the count from %q to %q: severity is a cut within "+
+			"the scope, and the count is what the list is read against", scoped.Count, afterSeverityOn.Count)
+	}
+	if len(afterSeverityOn.Classes) != len(scoped.Classes) {
+		t.Errorf("toggling a severity filter changed the bar from %v to %v", scoped.Classes, afterSeverityOn.Classes)
+	}
+
+	if afterClear.Count != wholeEngagement.Count {
+		t.Errorf("after removing the asset the header counts %q, want %q back", afterClear.Count, wholeEngagement.Count)
+	}
+}

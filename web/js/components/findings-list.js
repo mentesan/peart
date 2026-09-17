@@ -233,6 +233,14 @@ export class PeartFindingsList extends BaseElement {
    * A scan that fails leaves _headerRollupReady false and the header simply shows no count, the way
    * the cockpit's own head falls back: nothing else on this screen depends on it.
    *
+   * It follows the asset filter and ignores every other one, and the difference is not arbitrary.
+   * Severity, class and state are cuts WITHIN a scope, and the count beside them is the context that
+   * scope has -- moving it as they are toggled would make it another readout of the same list rather
+   * than the thing the list is being read against. An asset is not a cut, it replaces the scope: with
+   * one filtered and a chip saying so, an engagement-wide "6 findings" next to it is a visible
+   * contradiction. It also lines the two screens up, since the cockpit's own rollup is already
+   * per-asset -- arriving from there by the findings counter, the number is the same on both sides.
+   *
    * Second-order cost, stated rather than discovered later: this walks every page of the
    * engagement's findings (50 per request) on load. One or two requests at today's sizes, and this
    * screen already pages through the whole list as the pentester scrolls. Past a few thousand
@@ -243,8 +251,9 @@ export class PeartFindingsList extends BaseElement {
     /** @type {Record<string, number>} */
     const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
     try {
-      // No filters, deliberately: see this method's own doc comment.
-      const findings = await api.collectAllPages(api.listFindings(this.engagementId, {}));
+      // The asset, and only the asset: see this method's own doc comment.
+      const scope = this.assetId ? { asset_id: this.assetId } : {};
+      const findings = await api.collectAllPages(api.listFindings(this.engagementId, scope));
       for (const finding of findings) {
         const severity = finding.severity_adjusted ?? finding.severity;
         if (counts[severity] !== undefined) counts[severity] += 1;
@@ -408,6 +417,9 @@ export class PeartFindingsList extends BaseElement {
     if (!this.assetId) return;
     this.assetId = "";
     this._assetName = "";
+    // The rollup is scoped to the asset, so widening the list widens the count with it. Not part of
+    // _reload, which runs for every filter change and must not move this number.
+    this._loadHeaderRollup();
     const url = new URL(window.location.href);
     url.searchParams.delete("asset");
     window.history.replaceState(window.history.state, "", url.toString());
@@ -747,9 +759,10 @@ export class PeartFindingsList extends BaseElement {
     `;
   }
 
-  /** The engagement's own findings count and severity distribution, beside the filters rather than
-   * among them: it is context about the engagement, not another control, and it deliberately does
-   * not move when a filter does (see _loadHeaderRollup).
+  /** The findings count and severity distribution of whatever the list is scoped to, beside the
+   * filters rather than among them: it is context for the list, not another control, and it
+   * deliberately does not move when severity, class or state is toggled (see _loadHeaderRollup for
+   * why the asset is the one filter it does follow).
    *
    * Rendered through severity-rollup.js, the same functions the cockpit head uses, so the two
    * screens cannot drift into showing the same thing two ways. Nothing at all until the scan has
