@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/mentesan/peart/internal/compliance"
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -543,5 +545,103 @@ func TestComposedPrivacyArticlesNoNexusForBlankCWEs(t *testing.T) {
 		if len(got) != 0 {
 			t.Errorf("ComposedPrivacyArticles(%s) = %+v, want empty: CWE-601 is a deliberately blank privacy CWE", fw, got)
 		}
+	}
+}
+
+// TestFindingCWEsReadsTheClassification is the rule this change is about: everything deriving from
+// "what is this finding" reads the union, not one of its sources.
+//
+// The fixture's technique maps CWE-79 plus an ASVS and a WSTG code, which is what makes the taxonomy
+// filter mean something here -- the union speaks in four taxonomies and the crosswalks key on CWE
+// ids alone.
+func TestFindingCWEsReadsTheClassification(t *testing.T) {
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name     string
+		curated  []domain.FindingMapping
+		excluded []MappingKey
+		want     []string
+	}{
+		{
+			name: "inherited only, which is what it always did",
+			want: []string{"CWE-79"},
+		},
+		{
+			name: "a hand-curated CWE derives too, which it did not before",
+			curated: []domain.FindingMapping{
+				{Taxonomy: "cwe", Code: "CWE-89", Label: "SQL Injection"},
+			},
+			want: []string{"CWE-79", "CWE-89"},
+		},
+		{
+			name:     "an excluded CWE stops deriving",
+			excluded: []MappingKey{{Taxonomy: "cwe", Code: "CWE-79"}},
+			want:     nil,
+		},
+		{
+			name: "a curated CWE the technique also maps counts once",
+			curated: []domain.FindingMapping{
+				{Taxonomy: "cwe", Code: "CWE-79", Label: "XSS no campo de busca"},
+			},
+			want: []string{"CWE-79"},
+		},
+		{
+			// Curated beats excluded in the union, and this is that rule reaching derivation: the
+			// pentester asserted the code by hand, so it still classifies the finding and still derives.
+			name: "a curated CWE survives an exclusion of the same code",
+			curated: []domain.FindingMapping{
+				{Taxonomy: "cwe", Code: "CWE-79", Label: "XSS no campo de busca"},
+			},
+			excluded: []MappingKey{{Taxonomy: "cwe", Code: "CWE-79"}},
+			want:     []string{"CWE-79"},
+		},
+		{
+			// A code no crosswalk knows is not this function's problem, and not an error either: it
+			// reaches derivation and matches nothing. The no-op is asserted against the crosswalk in
+			// TestDerivedControlsFollowTheClassification below; here it is simply carried.
+			name: "a curated code outside any crosswalk is carried, not rejected",
+			curated: []domain.FindingMapping{
+				{Taxonomy: "cwe", Code: "CWE-99999", Label: "Inventado"},
+			},
+			want: []string{"CWE-79", "CWE-99999"},
+		},
+		{
+			// The union carries ASVS and WSTG under the owasp taxonomy; letting them through here would
+			// hand the crosswalk codes it keys nothing on.
+			name: "an owasp entry never passes as a CWE",
+			curated: []domain.FindingMapping{
+				{Taxonomy: "owasp", Code: "ASVS V1.2.1", Label: "Verify"},
+				{Taxonomy: "capec", Code: "CAPEC-63", Label: "XSS"},
+			},
+			want: []string{"CWE-79"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newMappingUnionFixture(t)
+			if len(tc.curated) > 0 {
+				if _, err := fx.s.SetFindingMappings(ctx, fx.engagementID, fx.findingID, tc.curated); err != nil {
+					t.Fatalf("SetFindingMappings: %v", err)
+				}
+			}
+			if len(tc.excluded) > 0 {
+				if _, err := fx.s.SetFindingMappingExclusions(
+					ctx, fx.engagementID, fx.findingID, tc.excluded,
+				); err != nil {
+					t.Fatalf("SetFindingMappingExclusions: %v", err)
+				}
+			}
+
+			got, err := fx.s.FindingCWEs(ctx, fx.findingID)
+			if err != nil {
+				t.Fatalf("FindingCWEs: %v", err)
+			}
+			sort.Strings(got)
+			want := append([]string(nil), tc.want...)
+			sort.Strings(want)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("CWEs = %v, want %v", got, want)
+			}
+		})
 	}
 }

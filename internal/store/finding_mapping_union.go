@@ -242,17 +242,9 @@ func (s *Store) FindingMappingUnion(ctx context.Context, engagementID, findingID
 	if err != nil {
 		return nil, err
 	}
-	inherited, err := inheritedTechniqueMappings(ctx, s.db, findingID)
+	union, err := findingUnionMappings(ctx, s.db, s, findingID)
 	if err != nil {
 		return nil, err
-	}
-	excluded, err := findingMappingExclusions(ctx, s.db, findingID)
-	if err != nil {
-		return nil, err
-	}
-	titles, err := s.mappingTitleIndex()
-	if err != nil {
-		return nil, fmt.Errorf("resolve mapping titles: %w", err)
 	}
 
 	type key struct{ taxonomy, code string }
@@ -261,7 +253,6 @@ func (s *Store) FindingMappingUnion(ctx context.Context, engagementID, findingID
 		curated[key{m.Taxonomy, m.Code}] = true
 	}
 
-	union := unionFindingMappings(finding.Mappings, inherited, excluded, titles)
 	entries := make([]FindingMappingEntry, 0, len(union))
 	for _, m := range union {
 		origin := MappingOriginTechnique
@@ -271,6 +262,36 @@ func (s *Store) FindingMappingUnion(ctx context.Context, engagementID, findingID
 		entries = append(entries, FindingMappingEntry{FindingMapping: m, Origin: origin})
 	}
 	return entries, nil
+}
+
+// findingUnionMappings assembles a finding's classification: what the pentester curated, what its
+// linked techniques map, less what it excludes, normalized and deduplicated by unionFindingMappings
+// -- the one function publication freezes from and the mappings route answers with.
+//
+// Tx-agnostic, taking a querier, because its callers span both: the route reads it outside a
+// transaction, publication computes the same union inside its own, and compliance derivation reaches
+// it from both (live reads and the release-time freeze). No caller assembles these three parts
+// itself; there is one place where "what this finding is classified as" is decided.
+func findingUnionMappings(ctx context.Context, q querier, s *Store, findingID string) (
+	[]domain.FindingMapping, error,
+) {
+	curated, err := listFindingMappings(ctx, q, findingID)
+	if err != nil {
+		return nil, err
+	}
+	inherited, err := inheritedTechniqueMappings(ctx, q, findingID)
+	if err != nil {
+		return nil, err
+	}
+	excluded, err := findingMappingExclusions(ctx, q, findingID)
+	if err != nil {
+		return nil, err
+	}
+	titles, err := s.mappingTitleIndex()
+	if err != nil {
+		return nil, fmt.Errorf("resolve mapping titles: %w", err)
+	}
+	return unionFindingMappings(curated, inherited, excluded, titles), nil
 }
 
 // SetFindingMappingExclusions replaces findingID's whole set of excluded codes, scoped to

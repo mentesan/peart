@@ -337,12 +337,20 @@ func scanComplianceControlOverride(
 	return o, nil
 }
 
-// FindingCWEs returns the distinct CWE ids named by every technique findingID is linked to, the same
-// live input compliance.DeriveNISTControls resolves into a finding's own NIST controls -- shared,
-// exported home for what internal/report/loader.go's own findingCWEs used to compute privately for
-// the report alone (task COMPLIANCE-OVERRIDE-CHECKPOINT): ComposedNISTControls below and the editor's
-// own read endpoint need the identical collection, and duplicating it a second time would let the two
-// silently drift.
+// FindingCWEs returns the distinct CWE ids of findingID's own classification -- the union of what the
+// pentester curated, what its linked techniques map, and less what it excludes -- which is the live
+// input compliance.DeriveNISTControls and DerivePrivacyNexuses both resolve into a finding's own
+// controls.
+//
+// The classification, not one of its sources. This used to walk the linked techniques and read their
+// mappings directly, which made it the last surviving duplicate of "what is this finding" after the
+// mappings series removed the others, and it showed: excluding a CWE took the code off the card and
+// out of the report while the NIST control derived from it stayed. Anything deriving from what a
+// finding IS has to read the conclusion.
+//
+// Both directions, deliberately. An excluded CWE stops deriving, and a hand-curated CWE starts --
+// the latter did not happen before. If the classification is the authority, it is the authority both
+// ways; that is the rule, not a tolerated side effect.
 func (s *Store) FindingCWEs(ctx context.Context, findingID string) ([]string, error) {
 	cwes, err := findingCWEs(ctx, s.db, s, findingID)
 	if err != nil {
@@ -351,36 +359,33 @@ func (s *Store) FindingCWEs(ctx context.Context, findingID string) ([]string, er
 	return cwes, nil
 }
 
-// findingCWEsLocale is the locale findingCWEs asks getTechniqueDetail for. Any accepted locale would
-// do: a technique's own Mappings are frozen-spine, identical across every locale that translates it,
-// so the CWEs this collects never depend on which one is requested -- "en" only because it is
-// guaranteed to exist, the same reasoning internal/report/loader.go's own former copy of this
-// function documented.
-const findingCWEsLocale = "en"
-
-// findingCWEs is FindingCWEs' own tx-agnostic core, taking a querier so a future caller inside a
-// transaction (the release-time freeze, ComposedNISTControls) reads the same snapshot the rest of
-// its own transaction commits or rolls back with.
+// findingCWEs is FindingCWEs' own tx-agnostic core, taking a querier so a caller inside a transaction
+// (the release-time freeze) reads the same snapshot the rest of its own transaction commits or rolls
+// back with.
+//
+// It calls findingUnionMappings rather than assembling the three parts again: the whole point of
+// reading the classification is that there is one place where the classification is decided, and a
+// second assembly here would be the drift this change exists to end.
+//
+// Only the cwe taxonomy. The union speaks in four -- cwe, owasp, capec, other -- and the crosswalks
+// key on CWE ids alone, so an ASVS or WSTG code entering here would be looked up as though it were
+// one and match nothing at best. A curated code the crosswalk does not know derives nothing and that
+// is the whole of it: silence, not an error. The pentester wrote a valid classification this
+// crosswalk has no entry for, and stopping the screen over that would be out of all proportion.
 func findingCWEs(ctx context.Context, q querier, s *Store, findingID string) ([]string, error) {
-	links, err := listFindingTechniques(ctx, q, findingID)
+	union, err := findingUnionMappings(ctx, q, s, findingID)
 	if err != nil {
-		return nil, fmt.Errorf("list linked techniques: %w", err)
+		return nil, err
 	}
 
-	seen := make(map[string]bool)
+	seen := make(map[string]bool, len(union))
 	var cwes []string
-	for _, link := range links {
-		detail, err := getTechniqueDetail(ctx, q, s, link.TechniqueID, findingCWEsLocale)
-		if err != nil {
-			return nil, fmt.Errorf("load technique %s: %w", link.TechniqueID, err)
+	for _, m := range union {
+		if m.Taxonomy != "cwe" || seen[m.Code] {
+			continue
 		}
-		for _, m := range detail.Mappings {
-			if m.Framework != "CWE" || seen[m.Code] {
-				continue
-			}
-			seen[m.Code] = true
-			cwes = append(cwes, m.Code)
-		}
+		seen[m.Code] = true
+		cwes = append(cwes, m.Code)
 	}
 	return cwes, nil
 }
