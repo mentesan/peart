@@ -114,6 +114,7 @@ export class PeartFindingEditor extends BaseElement {
     _saveError: { state: true },
     _saveFieldErrors: { state: true },
     _lockConflict: { state: true },
+    _leaving: { state: true },
     _originTestCase: { state: true },
     _deleting: { state: true },
     _deleteError: { state: true },
@@ -235,6 +236,15 @@ export class PeartFindingEditor extends BaseElement {
     this._saveFieldErrors = [];
     /** @type {{holderDisplayName: string, holderSince: string} | null} */
     this._lockConflict = null;
+    // True while stopEditing() is resolving this finding's own edit, which the host awaits before it
+    // changes finding-id. The Editar button is refused for as long as it lasts: a lock taken on a
+    // finding the application is already leaving is a lock nothing releases (task
+    // LOCK-LEFT-BEHIND-ON-SWITCH).
+    this._leaving = false;
+    // Whether this element currently holds the server-side lock of the finding it loaded. Set when
+    // _startEditing acquires it, cleared only by a release that succeeded, so a release that failed
+    // leaves it standing for willUpdate to try once more on the way out.
+    this._lockHeld = false;
     /** @type {ReturnType<typeof setInterval> | null} */
     this._renewTimer = null;
     /** @type {{code: string, title: string} | null} */
@@ -332,18 +342,29 @@ export class PeartFindingEditor extends BaseElement {
    * and connectedCallback's own _load() call only ever fires once per instance, which would
    * otherwise leave this element showing whichever finding it first loaded forever.
    *
-   * The host is the one required to have already resolved any edit in progress (stopEditing(),
-   * releasing the lock) before it ever changes finding-id -- see that method's own doc comment. This
-   * only defends the same guarantee a second way: _editing is forced off and any lock-renewal timer
-   * stopped here regardless, since by contract there should be nothing left to save or release by
-   * the time a new id arrives, and an id change is not itself a save -- any draft still sitting in
-   * _form is simply dropped, never persisted from here. */
+   * The host is required to have resolved any edit in progress (stopEditing(), releasing the lock)
+   * before it ever changes finding-id -- see that method's own doc comment. This does not assume it
+   * went through: _editing is forced off, the renewal timer stopped, and the lock released if this
+   * element is still holding one, which happens when the release stopEditing tried failed. An id
+   * change is not a save, so any draft still sitting in _form is dropped, never persisted from here.
+   *
+   * The release is fired and not awaited (task LOCK-LEFT-BEHIND-ON-SWITCH). Making the switch wait on
+   * a request whose failure the TTL already covers would trade a rare stuck lock for a screen that
+   * stalls whenever the network does. The finding being released is _loadedFindingId: findingId is
+   * already the new one by the time this runs. */
   willUpdate(changed) {
     if (!changed.has("findingId")) return;
     if (!this.findingId || this.findingId === this._loadedFindingId) return;
     this._stopRenewal();
     this._editing = false;
     this._lockConflict = null;
+    if (this._lockHeld) {
+      const left = this._loadedFindingId;
+      this._lockHeld = false;
+      api.releaseFindingLock(left).catch(() => {
+        // Nothing to do here that the TTL does not already do: the switch must not depend on it.
+      });
+    }
     // Emptied here, where a change of subject is known, and not inside the two loaders: they run on the
     // new finding's announce, which only comes after its links are read, and until then the card would
     // keep drawing the finding just left. The keys go too, so that returning to that finding before its
@@ -858,6 +879,10 @@ export class PeartFindingEditor extends BaseElement {
   }
 
   async _startEditing() {
+    // Refused while the host is leaving this finding: the button is disabled for that whole window
+    // (renderFooterActions), and this is the same refusal for whatever reaches the method anyway --
+    // a click already in flight, a keyboard activation, a caller of this element's own API.
+    if (this._leaving) return;
     this._lockConflict = null;
     try {
       await api.acquireFindingLock(this.findingId);
@@ -869,6 +894,7 @@ export class PeartFindingEditor extends BaseElement {
       }
       return;
     }
+    this._lockHeld = true;
     this._form = this._formFromFinding();
     this._savedForm = { ...this._form };
     this._extraFieldsOrder = this._computeExtraFieldsOrder();
@@ -1230,11 +1256,19 @@ export class PeartFindingEditor extends BaseElement {
     }
     this._stopRenewal();
     this._editing = false;
+    // Set for the whole resolution, which the host awaits before it changes finding-id: while it runs,
+    // this finding is still on screen with its own Editar button, and a click there used to take a
+    // lock nothing would release (task LOCK-LEFT-BEHIND-ON-SWITCH).
+    this._leaving = true;
     try {
       await api.releaseFindingLock(this.findingId);
+      this._lockHeld = false;
     } catch {
       // Best effort: an unreleased lock still expires on its own (findingLockTTL), which
       // docs/ux-flows.md section 5 already accepts as the fallback for an abandoned session.
+      // _lockHeld is deliberately left standing, so willUpdate tries once more when the id changes.
+    } finally {
+      this._leaving = false;
     }
     this._finding = await api.getFinding(this.findingId).catch(() => this._finding);
     return true;
@@ -1482,6 +1516,7 @@ export class PeartFindingEditor extends BaseElement {
       return html`
         <button
           type="button" class="peart-button peart-button--primary peart-finding-edit"
+          ?disabled=${this._leaving}
           @click=${() => this._startEditing()}
         >
           ${this.t("common.edit")}
