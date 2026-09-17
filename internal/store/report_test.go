@@ -1279,3 +1279,111 @@ func TestReleaseGeneratedReportDoesNotRefreezeOnRerelease(t *testing.T) {
 		t.Fatalf("frozen after re-release = %+v, want only the original SC-8 row, never re-computed", frozen)
 	}
 }
+
+// TestReleaseFreezesTheClassificationsControlsAndLeavesEarlierReleasesAlone is the frozen half of
+// "compliance derives from the finding's classification".
+//
+// Two releases, one before excluding a CWE and one after. The second must freeze without the control
+// that CWE derived; the first, re-read, must still carry it. That is what a frozen release is for --
+// it holds what it derived on the day, and a later decision produces a new one rather than rewriting
+// the old.
+//
+// A control that REMAINS is frozen alongside the one that leaves, on purpose. "The control is absent
+// from the second release" is equally true of a freeze that derived nothing at all, so the assertion
+// would be satisfied by the feature being broken outright.
+func TestReleaseFreezesTheClassificationsControlsAndLeavesEarlierReleasesAlone(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	// CWE-79 from the technique derives SI-10(6); CWE-287 curated by hand derives IA-2.
+	stepID, techID := mustFindBundledTechnique(t, s, "TECH-INPV-002")
+	if _, err := s.LinkTechnique(ctx, f.ID, techID, stepID); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+	if _, err := s.SetFindingMappings(ctx, e.ID, f.ID, []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "CWE-287", Label: "Improper Authentication"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+
+	release := func(name string) []GeneratedReportComplianceControl {
+		t.Helper()
+		pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+		if err != nil {
+			t.Fatalf("%s: Publish: %v", name, err)
+		}
+		r, err := s.CreateGeneratedReport(ctx, e.ID, nil, name, domain.ReportFormatPDF, "en", nil)
+		if err != nil {
+			t.Fatalf("%s: CreateGeneratedReport: %v", name, err)
+		}
+		if _, err := s.FinalizeGeneratedReport(
+			ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir(),
+		); err != nil {
+			t.Fatalf("%s: FinalizeGeneratedReport: %v", name, err)
+		}
+		releaser := "releaser-" + name
+		insertRawUser(t, s, releaser)
+		if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
+			t.Fatalf("%s: ReleaseGeneratedReport: %v", name, err)
+		}
+		frozen, err := s.ListGeneratedReportComplianceControls(ctx, r.ID)
+		if err != nil {
+			t.Fatalf("%s: ListGeneratedReportComplianceControls: %v", name, err)
+		}
+		t.Cleanup(func() {
+			after, err := s.ListGeneratedReportComplianceControls(ctx, r.ID)
+			if err != nil {
+				t.Errorf("%s: re-reading the frozen rows: %v", name, err)
+				return
+			}
+			if !reflect.DeepEqual(frozenControlIDs(after), frozenControlIDs(frozen)) {
+				t.Errorf("%s: frozen rows changed from %v to %v during this test: a released report holds "+
+					"what it derived on the day", name, frozenControlIDs(frozen), frozenControlIDs(after))
+			}
+		})
+		return frozen
+	}
+
+	first := release("before")
+	if !contains(frozenControlIDs(first), "SI-10(6)") || !contains(frozenControlIDs(first), "IA-2") {
+		t.Fatalf("the first release froze %v, want both SI-10(6) and IA-2: without both there is nothing "+
+			"to tell an exclusion from a derivation that failed", frozenControlIDs(first))
+	}
+
+	if _, err := s.SetFindingMappingExclusions(ctx, e.ID, f.ID, []MappingKey{
+		{Taxonomy: "cwe", Code: "CWE-79"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappingExclusions: %v", err)
+	}
+
+	second := release("after")
+	if contains(frozenControlIDs(second), "SI-10(6)") {
+		t.Errorf("the second release froze %v, want SI-10(6) gone: the exclusion was recorded before it",
+			frozenControlIDs(second))
+	}
+	if !contains(frozenControlIDs(second), "IA-2") {
+		t.Fatalf("the second release froze %v, want IA-2 still there -- a release with nothing in it "+
+			"would satisfy the assertion above for the wrong reason", frozenControlIDs(second))
+	}
+
+	// The earlier release is re-read here as well as in the cleanup above, so the failure names the
+	// right thing whichever way it breaks.
+	if !contains(frozenControlIDs(first), "SI-10(6)") {
+		t.Error("the already-released report lost SI-10(6): a frozen release must not be rewritten by a " +
+			"later decision")
+	}
+}
+
+// frozenControlIDs is the set of control ids a release froze.
+func frozenControlIDs(rows []GeneratedReportComplianceControl) []string {
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.Control)
+	}
+	sort.Strings(out)
+	return out
+}

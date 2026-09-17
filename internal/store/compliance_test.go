@@ -645,3 +645,261 @@ func TestFindingCWEsReadsTheClassification(t *testing.T) {
 		})
 	}
 }
+
+// controlIDs is the set of control ids a composed view carries, for the tests below that care about
+// which controls are present rather than about their wording.
+func controlIDs(controls []compliance.ComposedControl) []string {
+	out := make([]string, 0, len(controls))
+	for _, c := range controls {
+		out = append(out, c.ControlID)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// TestDerivedControlsFollowTheClassification is the live half of this change, on both frameworks that
+// derive: excluding a CWE stops it deriving, and curating one starts it.
+//
+// Every assertion keeps a control that REMAINS beside the one that leaves. "The control disappeared"
+// is equally true of a derivation that collapsed and returned nothing, and a test that only checked
+// for an absence would be green for that too. CWE-79 derives SI-10(6) and the curated CWE-287
+// derives IA-2, so the two can never be mistaken for each other.
+func TestDerivedControlsFollowTheClassification(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+
+	// TECH-INPV-002 maps CWE-79, which the bundled crosswalk derives SI-10(6) from.
+	stepID, techID := mustFindBundledTechnique(t, s, "TECH-INPV-002")
+	if _, err := s.LinkTechnique(ctx, f.ID, techID, stepID); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+
+	inherited, err := s.ComposedNISTControls(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("ComposedNISTControls: %v", err)
+	}
+	if !contains(controlIDs(inherited), "SI-10(6)") {
+		t.Fatalf("the linked technique derives %v, want SI-10(6) among them: this fixture cannot show a "+
+			"code being excluded if nothing derives from it", controlIDs(inherited))
+	}
+
+	// Curating a CWE by hand now derives, which it never did while this read the techniques directly.
+	if _, err := s.SetFindingMappings(ctx, e.ID, f.ID, []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "CWE-287", Label: "Improper Authentication"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+	withCurated, err := s.ComposedNISTControls(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("ComposedNISTControls: %v", err)
+	}
+	if !contains(controlIDs(withCurated), "IA-2") {
+		t.Errorf("controls = %v, want IA-2 among them: a hand-curated CWE classifies the finding and so "+
+			"derives from it", controlIDs(withCurated))
+	}
+	if !contains(controlIDs(withCurated), "SI-10(6)") {
+		t.Errorf("controls = %v, want the inherited SI-10(6) still there: curating adds, it does not "+
+			"replace", controlIDs(withCurated))
+	}
+
+	// Excluding the inherited CWE takes its control away, and leaves the curated one's standing.
+	if _, err := s.SetFindingMappingExclusions(ctx, e.ID, f.ID, []MappingKey{
+		{Taxonomy: "cwe", Code: "CWE-79"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappingExclusions: %v", err)
+	}
+	afterExclusion, err := s.ComposedNISTControls(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("ComposedNISTControls: %v", err)
+	}
+	if contains(controlIDs(afterExclusion), "SI-10(6)") {
+		t.Errorf("controls = %v, want SI-10(6) gone: the pentester said CWE-79 does not apply to this "+
+			"finding", controlIDs(afterExclusion))
+	}
+	if !contains(controlIDs(afterExclusion), "IA-2") {
+		t.Fatalf("controls = %v, want IA-2 still there -- without a control that remains, SI-10(6) being "+
+			"absent would prove only that derivation returned nothing at all", controlIDs(afterExclusion))
+	}
+}
+
+// TestDerivedPrivacyArticlesFollowTheClassification is the same rule on the other derivation. The
+// expected answer after excluding is read from the product on a finding where it cannot be wrong --
+// one carrying only the curated CWE -- rather than by restating the nexus-to-article table here,
+// which would have to be kept in step with the catalogue forever.
+func TestDerivedPrivacyArticlesFollowTheClassification(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+
+	// The oracle: a finding with no technique at all, classified by hand with CWE-200 alone.
+	oracleFinding := mustCreateFinding(t, s, e.ID, a.ID)
+	if _, err := s.SetFindingMappings(ctx, e.ID, oracleFinding.ID, []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "CWE-200", Label: "Information Exposure"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappings (oracle): %v", err)
+	}
+	oracle, err := s.ComposedPrivacyArticles(ctx, e.ID, oracleFinding.ID, compliance.FrameworkLGPD)
+	if err != nil {
+		t.Fatalf("ComposedPrivacyArticles (oracle): %v", err)
+	}
+	if len(oracle) == 0 {
+		t.Fatal("a hand-curated CWE-200 derives no article at all: either curated CWEs are still not " +
+			"reaching derivation, or this crosswalk has nothing to say about CWE-200")
+	}
+
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+	stepID, techID := mustFindBundledTechnique(t, s, "TECH-INPV-002")
+	if _, err := s.LinkTechnique(ctx, f.ID, techID, stepID); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+	if _, err := s.SetFindingMappings(ctx, e.ID, f.ID, []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "CWE-200", Label: "Information Exposure"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+	if _, err := s.SetFindingMappingExclusions(ctx, e.ID, f.ID, []MappingKey{
+		{Taxonomy: "cwe", Code: "CWE-79"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappingExclusions: %v", err)
+	}
+
+	got, err := s.ComposedPrivacyArticles(ctx, e.ID, f.ID, compliance.FrameworkLGPD)
+	if err != nil {
+		t.Fatalf("ComposedPrivacyArticles: %v", err)
+	}
+	if len(got) == 0 {
+		t.Fatal("no articles at all: the curated CWE-200 should still be classifying this finding")
+	}
+	if !reflect.DeepEqual(controlIDs(got), controlIDs(oracle)) {
+		t.Errorf("articles = %v, want %v -- what the excluded CWE-79 contributed is gone and what the "+
+			"curated CWE-200 contributes remains", controlIDs(got), controlIDs(oracle))
+	}
+}
+
+// TestCuratedControlOverrideSurvivesAnExclusion holds the line between the two decisions. Excluding a
+// mapping is about the classification; removing a derived control is about the control. Neither
+// undoes the other: a control the pentester removed stays removed while the CWE that derived it is
+// still in the union.
+func TestCuratedControlOverrideSurvivesAnExclusion(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateFinding(t, s, e.ID, a.ID)
+
+	stepID, techID := mustFindBundledTechnique(t, s, "TECH-INPV-002")
+	if _, err := s.LinkTechnique(ctx, f.ID, techID, stepID); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+	if _, err := s.SetFindingMappings(ctx, e.ID, f.ID, []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "CWE-287", Label: "Improper Authentication"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+	// The pentester removes the control IA-2 derives, while CWE-287 stays in the classification.
+	if _, err := s.UpsertComplianceControlOverride(ctx, e.ID, f.ID, ComplianceControlOverrideInput{
+		Framework: compliance.FrameworkNIST80053, Control: "IA-2", Op: compliance.OpRemove,
+	}, nil); err != nil {
+		t.Fatalf("UpsertComplianceControlOverride: %v", err)
+	}
+
+	got, err := s.ComposedNISTControls(ctx, e.ID, f.ID)
+	if err != nil {
+		t.Fatalf("ComposedNISTControls: %v", err)
+	}
+	if contains(controlIDs(got), "IA-2") {
+		t.Errorf("controls = %v, want IA-2 absent: the pentester removed that control, and CWE-287 still "+
+			"classifying the finding does not undo their decision", controlIDs(got))
+	}
+	if !contains(controlIDs(got), "SI-10(6)") {
+		t.Fatalf("controls = %v, want the inherited SI-10(6) still there: an override of one control "+
+			"must not take the rest with it", controlIDs(got))
+	}
+}
+
+// contains is a local helper: these tests assert about membership in a small set of control ids.
+func contains(ids []string, want string) bool {
+	for _, id := range ids {
+		if id == want {
+			return true
+		}
+	}
+	return false
+}
+
+// TestComplianceReviewForReleaseFollowsTheClassification covers the consumer of findingCWEs that is
+// easiest to forget: the release checkpoint's own review, which a DPO reads before deciding to
+// release. It is live by design -- there is no frozen table yet at that moment -- so it has to show
+// the exclusion the pentester recorded, or the person approving the release is reading a
+// classification the report will not carry.
+func TestComplianceReviewForReleaseFollowsTheClassification(t *testing.T) {
+	ctx := context.Background()
+	s := newMethodologyLibrary(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	a := mustCreateAsset(t, s, e.ID)
+	f := mustCreateCompleteFinding(t, s, e.ID, a.ID)
+
+	stepID, techID := mustFindBundledTechnique(t, s, "TECH-INPV-002")
+	if _, err := s.LinkTechnique(ctx, f.ID, techID, stepID); err != nil {
+		t.Fatalf("LinkTechnique: %v", err)
+	}
+	if _, err := s.SetFindingMappings(ctx, e.ID, f.ID, []domain.FindingMapping{
+		{Taxonomy: "cwe", Code: "CWE-287", Label: "Improper Authentication"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappings: %v", err)
+	}
+
+	pub, err := s.Publish(ctx, e.ID, f.ID, "", nil)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "review", domain.ReportFormatPDF, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(
+		ctx, e.ID, r.ID, []byte("x"), []string{pub.Revision.ID}, t.TempDir(),
+	); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	before, err := s.ComplianceReviewForRelease(ctx, e.ID, r.ID)
+	if err != nil {
+		t.Fatalf("ComplianceReviewForRelease: %v", err)
+	}
+	if len(before) != 1 {
+		t.Fatalf("review = %+v, want the one finding in the manifest", before)
+	}
+	if !contains(controlIDs(before[0].Controls), "SI-10(6)") ||
+		!contains(controlIDs(before[0].Controls), "IA-2") {
+		t.Fatalf("the review shows %v, want both SI-10(6) and IA-2 before anything is excluded",
+			controlIDs(before[0].Controls))
+	}
+
+	if _, err := s.SetFindingMappingExclusions(ctx, e.ID, f.ID, []MappingKey{
+		{Taxonomy: "cwe", Code: "CWE-79"},
+	}); err != nil {
+		t.Fatalf("SetFindingMappingExclusions: %v", err)
+	}
+
+	after, err := s.ComplianceReviewForRelease(ctx, e.ID, r.ID)
+	if err != nil {
+		t.Fatalf("ComplianceReviewForRelease: %v", err)
+	}
+	if contains(controlIDs(after[0].Controls), "SI-10(6)") {
+		t.Errorf("the review still shows %v: the DPO would be approving a classification the report "+
+			"will not carry", controlIDs(after[0].Controls))
+	}
+	if !contains(controlIDs(after[0].Controls), "IA-2") {
+		t.Fatalf("the review shows %v, want IA-2 still there -- an empty review would satisfy the "+
+			"assertion above without the feature working", controlIDs(after[0].Controls))
+	}
+}
