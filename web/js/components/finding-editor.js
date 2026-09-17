@@ -349,6 +349,17 @@ export class PeartFindingEditor extends BaseElement {
     this._stopRenewal();
     this._editing = false;
     this._lockConflict = null;
+    // Emptied here, where a change of subject is known, and not inside the two loaders: they run on the
+    // new finding's announce, which only comes after its links are read, and until then the card would
+    // keep drawing the finding just left. The keys go too, so that returning to that finding before its
+    // announce arrived is not deduplicated into an empty card. A link change on the same finding never
+    // passes through here, so its card stays filled until the new answer replaces it.
+    this._mappingEntries = [];
+    this._mappingExclusions = [];
+    this._mappingEntriesKey = "";
+    this._complianceControls = [];
+    this._complianceOverrides = [];
+    this._complianceKey = "";
     this._load();
   }
 
@@ -487,10 +498,10 @@ export class PeartFindingEditor extends BaseElement {
     if (this._finding.origin_test_case_id) {
       await this._resolveOriginTestCase(this._finding.engagement_id, this._finding.origin_test_case_id);
     }
-    // Not loaded here. The controls derive from the linked techniques' own CWEs (store's own
-    // findingCWEs), and the links are not known yet at this point -- _onLinksChanged is what has
-    // them, always fires, and is where this is read. Loading here as well meant reading once against
-    // an empty link list and again against the real one.
+    // Not loaded here. The controls derive from the CWEs of the finding's classification, which
+    // depends on its links, and the links are not known yet at this point -- _onLinksChanged is what
+    // has them, always fires, and is where this is read. Loading here as well meant reading once
+    // against an empty link list and again against the real one.
     if (this.autoEdit && !this._autoEditDone) {
       this._autoEditDone = true;
       await this._startEditing();
@@ -532,10 +543,12 @@ export class PeartFindingEditor extends BaseElement {
       this._complianceKey = "";
       return;
     }
-    // Keyed exactly on what the answer depends on: store's own findingCWEs walks the finding's linked
-    // techniques and reads their CWE mappings, and nothing else. Not the finding's own curated
-    // mappings, and not its exclusions -- so a curation write cannot change this and is deliberately
-    // not a reason to re-read.
+    // The answer depends on the finding's whole classification: store's own findingCWEs reads the
+    // union -- the linked techniques' CWEs plus the pentester's curated ones, minus the exclusions --
+    // and the compliance overrides compose on top of that. The key covers only the links, because
+    // links are what arrive by announce, and an announce is the one caller that repeats itself. The
+    // other inputs change only through this element's own writes, and each of those forces the read
+    // (_reloadClassification, _onUndoComplianceOverride) or takes the view from its own response.
     //
     // The key exists because peart-finding-techniques announces once per mount and the editor mounts
     // it twice, once per render template; without it, opening a finding read this four times, which
@@ -545,9 +558,13 @@ export class PeartFindingEditor extends BaseElement {
     this._complianceKey = key;
     try {
       const result = await api.getFindingComplianceControls(this.findingId);
+      // Superseded while in flight -- by a switch to another finding, or by a later link change -- so
+      // this answer describes something no longer on screen.
+      if (key !== this._complianceKey) return;
       this._complianceControls = result.controls ?? [];
       this._complianceOverrides = result.overrides ?? [];
     } catch {
+      if (key !== this._complianceKey) return;
       this._complianceControls = [];
       this._complianceOverrides = [];
       // Cleared so the next announce retries rather than being deduplicated against a read that
@@ -638,10 +655,8 @@ export class PeartFindingEditor extends BaseElement {
    * contract finding-create.js always had.
    *
    * Called from _onLinksChanged, which fires once per finding load and again on every link change, so
-   * linking or unlinking a technique with the editor open still updates the chips immediately. */
-  /** One linked technique's own mappings, for the rail's mappings card. Live by construction: this
-   * asks the catalogue every time the links change, rather than reading anything the finding stored.
-   * @param {import("../api.js").FindingTechnique} link */
+   * linking or unlinking a technique with the editor open still updates the chips immediately.
+   * @param {boolean} force read even when the links did not change, after a write to the other inputs */
   async _loadMappingEntries(force = false) {
     if (!this.findingId) {
       this._mappingEntries = [];
@@ -658,9 +673,13 @@ export class PeartFindingEditor extends BaseElement {
     this._mappingEntriesKey = key;
     try {
       const answer = await api.listFindingMappings(this.findingId);
+      // Superseded while in flight, as in _loadComplianceControls: an answer for a finding already
+      // left must not land on the one now open.
+      if (key !== this._mappingEntriesKey) return;
       this._mappingEntries = answer.entries ?? [];
       this._mappingExclusions = answer.excluded ?? [];
     } catch {
+      if (key !== this._mappingEntriesKey) return;
       // The card goes empty rather than the editor breaking: mappings are context beside a finding
       // being written, and a finding has to stay writable when they cannot be read. Same behaviour
       // this had when it read the catalogue itself. The key is cleared so the next announce retries
@@ -669,6 +688,14 @@ export class PeartFindingEditor extends BaseElement {
       this._mappingExclusions = [];
       this._mappingEntriesKey = "";
     }
+  }
+
+  /** Re-reads both halves of the card after a write to the finding's curated mappings or its
+   * exclusions. Both, because compliance is derived from the same classification the chips show:
+   * re-reading only the chips is how excluding a CWE left the control it derived on screen. Forced,
+   * because neither write touches the links the two keys are made of. */
+  async _reloadClassification() {
+    await Promise.all([this._loadMappingEntries(true), this._loadComplianceControls(true)]);
   }
 
   /** @param {import("../api.js").FindingTechnique} link */
@@ -1741,7 +1768,7 @@ export class PeartFindingEditor extends BaseElement {
       // The card draws the union, and the write above changed one half of it: the server is the only
       // place that knows what the two make together, including whether this code was already
       // inherited and so replaces an inherited chip rather than adding one.
-      await this._loadMappingEntries(true);
+      await this._reloadClassification();
     } catch (err) {
       this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.saveError"));
     }
@@ -1758,7 +1785,7 @@ export class PeartFindingEditor extends BaseElement {
       this._curatedMappings = await api.replaceFindingMappings(this.findingId, next);
       // Removing the pentester's own copy of a code a technique also maps does not remove the chip:
       // it falls back to the inherited one. Only the server knows that, so the union is re-read.
-      await this._loadMappingEntries(true);
+      await this._reloadClassification();
     } catch (err) {
       this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.removeError"));
     }
@@ -1780,7 +1807,7 @@ export class PeartFindingEditor extends BaseElement {
     const next = [...this._mappingExclusions, { taxonomy, code }];
     try {
       this._mappingExclusions = await api.replaceFindingMappingExclusions(this.findingId, next);
-      await this._loadMappingEntries(true);
+      await this._reloadClassification();
     } catch (err) {
       this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.excludeError"));
     }
@@ -1794,7 +1821,7 @@ export class PeartFindingEditor extends BaseElement {
     const next = this._mappingExclusions.filter((k) => !(k.taxonomy === taxonomy && k.code === code));
     try {
       this._mappingExclusions = await api.replaceFindingMappingExclusions(this.findingId, next);
-      await this._loadMappingEntries(true);
+      await this._reloadClassification();
     } catch (err) {
       this._mappingError = api.apiErrorMessage(err, this.t("findingMappings.excludeError"));
     }

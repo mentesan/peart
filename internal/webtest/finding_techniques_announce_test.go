@@ -139,10 +139,11 @@ func countComplianceReads(ctx context.Context) func() int {
 // opening a finding read its composed compliance controls four times. Two announces per mount, two
 // mounts, and a loader with nothing to tell a repeat from a change.
 //
-// The read is keyed on the finding and its links, which is exactly what the answer depends on --
-// store's own findingCWEs walks the linked techniques and reads their CWE mappings, and nothing else.
-// So the budget holds across entering edit mode, which rebuilds the techniques element and produces a
-// second announce carrying the same links.
+// The read is keyed on the finding and its links, because the links are what an announce carries and
+// an announce is what repeats. The answer also depends on the finding's curated mappings and its
+// exclusions, which store's own findingCWEs reads through the union; those change only through the
+// editor's own writes, which force the read instead. So the budget holds across entering edit mode,
+// which rebuilds the techniques element and produces a second announce carrying the same links.
 //
 // The controls themselves are asserted on screen before the count is read. Zero requests is what a
 // card that never loaded also produces, and a budget over something that did not happen is not a

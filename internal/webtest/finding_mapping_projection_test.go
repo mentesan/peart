@@ -135,13 +135,27 @@ func newMappingFixture(t *testing.T, app *App) mappingFixture {
 // which is where the rail -- and so the Mappings card -- is rendered.
 func openFindingForEditing(t *testing.T, app *App, findingID string) chromedp.Tasks {
 	t.Helper()
+	editorOn := `(() => {
+		const editor = document.querySelector("peart-finding-editor");
+		return !!editor && editor.findingId === "` + findingID + `" && editor.finding?.id === "` + findingID + `" &&
+			editor._status === "ready"`
 	return chromedp.Tasks{
 		clickFindingRow(t, app, findingID),
+		// Leaving a finding that is being edited is not immediate: the host awaits stopEditing() -- a
+		// lock release and a re-read of that finding -- before it changes the selection, and for all
+		// that time the finding being left sits in its read-only view with its own Editar button. A
+		// click there re-opened the old finding for editing, its form satisfied the wait below, and the
+		// card read afterwards was the old finding's. Measured under -race, where those two requests
+		// are slow enough for the click to land between them. So the editor has to be on the new
+		// finding, loaded and not editing, before the button is looked for.
+		chromedp.Poll(editorOn+` && !editor.isEditing; })()`, nil),
+		// Clicked still, because entering edit mode moves everything below it.
+		ClickWhenStill(".peart-finding-edit"),
 		// The Techniques card and the rail exist in the read-only view too, so waiting for either
 		// unscoped would be satisfied in the layout being left; .peart-finding-form exists only while
-		// editing. Clicked still, because entering edit mode moves everything below it.
-		ClickWhenStill(".peart-finding-edit"),
-		chromedp.WaitVisible(".peart-finding-form .peart-finding-mapping-form", chromedp.ByQuery),
+		// editing, and it has to be this finding that is.
+		chromedp.Poll(editorOn+` && editor.isEditing &&
+			!!document.querySelector(".peart-finding-form .peart-finding-mapping-form"); })()`, nil),
 	}
 }
 
@@ -190,6 +204,13 @@ func TestFindingMappingsShowOnlyTheOpenFindingsOwnTechniques(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
+	requests := watchClassificationRequests(ctx)
+	// Each reading waits for that finding's own answer, counted across the whole run: the card is
+	// emptied on every switch, so reading as soon as edit mode opens would read the empty card the
+	// switch draws rather than the finding's classification.
+	answered := func(findingID string, times int) chromedp.Tasks {
+		return chromedp.Tasks{requests.waitGetsFinished("/findings/"+findingID+"/mappings", times), nextPaint()}
+	}
 
 	var wantForB, wantForA, gotForA, gotForB []string
 	if err := chromedp.Run(ctx,
@@ -200,18 +221,22 @@ func TestFindingMappingsShowOnlyTheOpenFindingsOwnTechniques(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		openFindingForEditing(t, app, fx.onB),
+		answered(fx.onB, 1),
 		chromedp.Evaluate(mappingChipCodesExpr, &wantForB),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		openFindingForEditing(t, app, fx.onA),
+		answered(fx.onA, 1),
 		chromedp.Evaluate(mappingChipCodesExpr, &wantForA),
 
 		// And now the gesture that produced the report: two findings in one page, no reload between.
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		openFindingForEditing(t, app, fx.onA),
+		answered(fx.onA, 2),
 		chromedp.Evaluate(mappingChipCodesExpr, &gotForA),
 		openFindingForEditing(t, app, fx.onB),
+		answered(fx.onB, 2),
 		chromedp.Evaluate(mappingChipCodesExpr, &gotForB),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -249,6 +274,7 @@ func TestFindingMappingsCardIsEmptyForAFindingWithNoTechnique(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
+	requests := watchClassificationRequests(ctx)
 
 	var afterTechniqueFinding []string
 	var card *mappingCardState
@@ -258,8 +284,15 @@ func TestFindingMappingsCardIsEmptyForAFindingWithNoTechnique(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		openFindingForEditing(t, app, fx.onA),
+		requests.waitGetsFinished("/findings/"+fx.onA+"/mappings", 1),
+		nextPaint(),
 		chromedp.Evaluate(mappingChipCodesExpr, &afterTechniqueFinding),
 		openFindingForEditing(t, app, fx.onNone),
+		// The form being on screen says edit mode opened, not that this finding's classification
+		// arrived, and an empty card is also what the switch itself draws before it does. Its own
+		// answer is what this assertion is about, so the answer is what is waited for.
+		requests.waitGetsFinished("/findings/"+fx.onNone+"/mappings", 1),
+		nextPaint(),
 		chromedp.Evaluate(mappingCardEmptyExpr, &card),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
