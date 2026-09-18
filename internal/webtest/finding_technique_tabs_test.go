@@ -134,13 +134,6 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 		Step{"read the reference", chromedp.Evaluate(`document.querySelector(
 			"#compose-panel-`+findingID+`-recommendation-1 .peart-compose-reference-text").textContent.trim()`,
 			&referenceText)},
-		// Re-opened right before the copy: every announce from the techniques element resets
-		// _activeTabs (finding-editor.js, _onLinksChanged), which snaps every reference tab back to the
-		// finding's own content, and an announce landing between the two clicks took the panel away
-		// under this step. The reset itself is the product's, and reported as such; what this test is
-		// about is what the copy does, so it makes sure the tab it copies from is the open one.
-		Step{"the reference tab is the open one",
-			chromedp.Click(`#compose-`+findingID+`-recommendation-1`, chromedp.ByQuery)},
 		Step{"copy it into the finding's own field",
 			ClickWhenStill(`#compose-panel-` + findingID + `-recommendation-1 .peart-compose-copy`)},
 		Step{"read the field after the copy", chromedp.Value(`peart-finding-editor textarea[name="recommendation"]`,

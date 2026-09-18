@@ -188,8 +188,16 @@ export class PeartFindingEditor extends BaseElement {
      * @type {Map<string, import("../api.js").FindingFromTechniqueDefaults>}
      */
     this._references = new Map();
-    /** field key -> which tab is showing, as an index into _links.
-     * @type {Map<string, number>} */
+    /** field key -> the technique whose reference tab is showing, by id; a key absent, or holding "",
+     * means the first tab, which is the finding's own content and not a technique at all.
+     *
+     * By technique and never by position (task COMPOSE-TAB-KEEPS-ITS-PLACE). This used to hold an
+     * index into _links, a list another element replaces on every announce, so the only safe thing to
+     * do on an announce was to throw the whole selection away -- and the pentester reading a reference
+     * lost their place whenever anything reannounced. An id survives a list rebuilt with the same
+     * techniques, and stops pointing at anything at all when its technique is unlinked, which is
+     * exactly the difference between the two failures.
+     * @type {Map<string, string>} */
     this._activeTabs = new Map();
     /** @type {{technique_id: string, technique_title: string, methodology_step_id: string,
      *   step_title: string, key: string}[]} every (step, technique) pair the engagement's own
@@ -376,6 +384,10 @@ export class PeartFindingEditor extends BaseElement {
     // keep drawing the finding just left. The keys go too, so that returning to that finding before its
     // announce arrived is not deduplicated into an empty card. A link change on the same finding never
     // passes through here, so its card stays filled until the new answer replaces it.
+    // The open reference tabs go with the finding they belong to: the next finding's own techniques
+    // have nothing to do with them (task COMPOSE-TAB-KEEPS-ITS-PLACE). This is where that happens now
+    // -- _onLinksChanged used to do it as a side effect of clearing on every announce.
+    this._activeTabs = new Map();
     this._mappingEntries = [];
     this._mappingExclusions = [];
     this._mappingEntriesKey = "";
@@ -511,7 +523,10 @@ export class PeartFindingEditor extends BaseElement {
    */
   async _onLinksChanged(event) {
     this._links = event.detail?.links ?? [];
-    this._activeTabs = new Map();
+    // The open tabs are deliberately not touched here: an announce is not a change, and the techniques
+    // element announces more than once per finding. A selection whose technique is no longer linked
+    // needs no pruning either -- _activeTabIndex resolves it to the finding's own content, one rule in
+    // one place, and a technique linked again finds its tab where it was left.
     await Promise.all([
       ...this._links.slice(1).map((link) => this._loadReference(link)),
       // One request for the whole card, whatever the finding links: the server answers the union.
@@ -713,12 +728,26 @@ export class PeartFindingEditor extends BaseElement {
    */
   _copyToPrimary(key, value) {
     this._setField(key, value);
-    this._activeTabs = new Map([...this._activeTabs, [key, 0]]);
+    this._selectTab(key, "");
   }
 
-  /** @param {string} key @param {number} index */
-  _selectTab(key, index) {
-    this._activeTabs = new Map([...this._activeTabs, [key, index]]);
+  /** Selects which tab key's own field shows: a technique's id for its reference, or "" for the
+   * finding's own content, which is the first tab.
+   * @param {string} key @param {string} techniqueID */
+  _selectTab(key, techniqueID) {
+    this._activeTabs = new Map([...this._activeTabs, [key, techniqueID]]);
+  }
+
+  /** Where the selection of key's own field sits in the current list: the position of the selected
+   * technique, or 0 -- the finding's own content -- when nothing is selected or the selected technique
+   * is not linked any more. Resolved at render, never stored, so a list rebuilt around the same
+   * techniques leaves every open tab where it was.
+   * @param {string} key @returns {number} */
+  _activeTabIndex(key) {
+    const techniqueID = this._activeTabs.get(key);
+    if (!techniqueID) return 0;
+    const index = this._links.findIndex((link) => link.technique_id === techniqueID);
+    return index === -1 ? 0 : index;
   }
 
   /**
@@ -747,7 +776,7 @@ export class PeartFindingEditor extends BaseElement {
               aria-controls=${`compose-panel-${this.findingId}-${key}-${i}`}
               aria-selected=${i === active ? "true" : "false"} tabindex=${i === active ? "0" : "-1"}
               class="peart-compose-tab ${i === active ? "peart-compose-tab--active" : ""}"
-              @click=${() => this._selectTab(key, i)}
+              @click=${() => this._selectTab(key, i === 0 ? "" : link.technique_id)}
             >
               <span class="peart-compose-tab-dot" aria-hidden="true"></span>
               ${i === 0
@@ -788,7 +817,7 @@ export class PeartFindingEditor extends BaseElement {
     const next = e.key === "ArrowRight"
       ? (active + 1) % this._links.length
       : (active - 1 + this._links.length) % this._links.length;
-    this._selectTab(key, next);
+    this._selectTab(key, next === 0 ? "" : this._links[next].technique_id);
     /** @type {HTMLElement | null} */
     (this.querySelector(`#compose-${this.findingId}-${key}-${next}`))?.focus();
   }
@@ -1597,7 +1626,7 @@ export class PeartFindingEditor extends BaseElement {
    */
   _renderField(key, label, control, extraClass = "") {
     const tabbed = COMPOSABLE_FIELDS.has(key) && this._links.length >= 2;
-    const active = this._activeTabs.get(key) ?? 0;
+    const active = this._activeTabIndex(key);
     const highlight = this._highlightFields.has(key) ? "peart-field--highlight" : "";
     return html`
       <div class="peart-finding-field peart-field ${extraClass} ${tabbed ? "peart-compose" : ""} ${highlight}">
