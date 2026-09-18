@@ -69,7 +69,12 @@ type Labels struct {
 
 	ColumnID, ColumnAsset, ColumnTitle              string
 	ColumnClass, ColumnSeverity, ColumnVerification string
-	ColumnSeverityAdjusted                          string
+	// ColumnCount heads the quantity column of the findings summary table (task
+	// RETEST-SUMMARY-CROSSES-SEVERITY-AND-VERIFICATION). The other two columns of that table reuse
+	// ColumnSeverity and ColumnVerification, the matrix's own headers, so the summary and the table
+	// under it name the same things the same way.
+	ColumnCount            string
+	ColumnSeverityAdjusted string
 
 	ColumnCategory, ColumnTestCase, ColumnStatus, ColumnReason, ColumnStatusCounts string
 
@@ -225,6 +230,7 @@ var enLabels = Labels{
 
 	ColumnID: "ID", ColumnAsset: "Asset", ColumnTitle: "Title",
 	ColumnClass: "Class", ColumnSeverity: "Severity", ColumnVerification: "Verification",
+	ColumnCount:            "Findings",
 	ColumnSeverityAdjusted: "Severity Adjusted",
 
 	ColumnCategory: "Category", ColumnTestCase: "Test case", ColumnStatus: "Status",
@@ -316,6 +322,7 @@ var ptBRLabels = Labels{
 
 	ColumnID: "ID", ColumnAsset: "Ativo", ColumnTitle: "Título",
 	ColumnClass: "Classe", ColumnSeverity: "Severidade", ColumnVerification: "Verificação",
+	ColumnCount:            "Achados",
 	ColumnSeverityAdjusted: "Severidade Ajustada",
 
 	ColumnCategory: "Categoria", ColumnTestCase: "Caso de teste", ColumnStatus: "Status",

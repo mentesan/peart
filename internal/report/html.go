@@ -117,12 +117,12 @@ type pageView struct {
 	// ScopeWindowSentence and FindingsSummaryIntro are already fully composed by model.go's own
 	// Resolve, from fixed labels and formatted numbers/dates only -- no user-controlled content --
 	// so a plain string is enough; html/template's own contextual escaping still applies to them
-	// like any other plain field. FindingsSummaryCounts is Document's own []SeverityCount, used
+	// like any other plain field. FindingsSummaryRows is Document's own []FindingsSummaryRow, used
 	// directly here for the same reason VersionHistory is: no restricted-Markdown field, no
 	// separate view type needed.
-	ScopeWindowSentence   string
-	FindingsSummaryIntro  string
-	FindingsSummaryCounts []SeverityCount
+	ScopeWindowSentence  string
+	FindingsSummaryIntro string
+	FindingsSummaryRows  []FindingsSummaryRow
 
 	// VersionHistory carries no restricted-Markdown field (Notes is the pentester's own plain
 	// release-time text, not content the restricted subset applies to), so Document's own
@@ -336,10 +336,10 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 		TestTypeNotes: testTypeNotesHTML, ObjectiveText: objectiveHTML,
 		LegalNotesText: legalNotesHTML, ContactInfoText: contactInfoHTML,
 		ScopeWindowSentence: doc.ScopeWindowSentence, FindingsSummaryIntro: doc.FindingsSummaryIntro,
-		FindingsSummaryCounts: doc.FindingsSummaryCounts,
-		VersionHistory:        doc.VersionHistory,
-		PrivacyNoticeActive:   doc.PrivacyNoticeActive,
-		PrivacyCaveatText:     doc.PrivacyCaveatText, PrivacyLimitationsText: doc.PrivacyLimitationsText,
+		FindingsSummaryRows: doc.FindingsSummaryRows,
+		VersionHistory:      doc.VersionHistory,
+		PrivacyNoticeActive: doc.PrivacyNoticeActive,
+		PrivacyCaveatText:   doc.PrivacyCaveatText, PrivacyLimitationsText: doc.PrivacyLimitationsText,
 		GroupByAsset: doc.GroupByAsset, AssetGroups: groups,
 		Conclusion:                doc.Conclusion,
 		CoverageRows:              coverageRows,
@@ -747,7 +747,13 @@ const pageTemplateSource = `<!DOCTYPE html>
 <section id="findings-matrix">
 <h2>{{.Labels.SectionFindingsMatrix}}</h2>
 {{if .FindingsSummaryIntro}}<p>{{.FindingsSummaryIntro}}</p>
-<ul class="findings-summary">{{range .FindingsSummaryCounts}}<li>{{.Label}} {{.Count}}</li>{{end}}</ul>{{end}}
+<table class="findings-summary">
+<thead><tr><th>{{.Labels.ColumnSeverity}}</th><th>{{.Labels.ColumnCount}}</th>
+<th>{{.Labels.ColumnVerification}}</th></tr></thead>
+<tbody>
+{{range .FindingsSummaryRows}}<tr><td>{{.Severity}}</td><td>{{.Count}}</td><td>{{.Verification}}</td></tr>
+{{end}}</tbody>
+</table>{{end}}
 {{range .AssetGroups}}
 {{if $.GroupByAsset}}<h3>{{.Asset.Name}}</h3>{{end}}
 {{if .Matrix}}

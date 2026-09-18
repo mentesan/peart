@@ -144,8 +144,14 @@ func writeMarkdownFindingsMatrix(b *strings.Builder, doc Document, labels Labels
 	fmt.Fprintf(b, "## %s\n\n", labels.SectionFindingsMatrix)
 	if doc.FindingsSummaryIntro != "" {
 		fmt.Fprintf(b, "%s\n\n", doc.FindingsSummaryIntro)
-		for _, c := range doc.FindingsSummaryCounts {
-			fmt.Fprintf(b, "* %s %d\n", c.Label, c.Count)
+		// A table, not a list of bullets: the client asked to show, without exposing the findings
+		// themselves, that the test happened and how each group ended (task
+		// RETEST-SUMMARY-CROSSES-SEVERITY-AND-VERIFICATION). html.go prints the identical rows, in the
+		// identical order, from the same Document field -- neither renderer counts anything itself.
+		fmt.Fprintf(b, "| %s | %s | %s |\n", labels.ColumnSeverity, labels.ColumnCount, labels.ColumnVerification)
+		b.WriteString("| --- | --- | --- |\n")
+		for _, row := range doc.FindingsSummaryRows {
+			fmt.Fprintf(b, "| %s | %d | %s |\n", row.Severity, row.Count, row.Verification)
 		}
 		b.WriteString("\n")
 	}

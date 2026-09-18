@@ -262,8 +262,8 @@ type Document struct {
 	// is the breakdown that follows it, one entry per severity actually present, critical to info --
 	// reported directly: a comma-separated list read poorly next to the same breakdown VersionHistory
 	// and the matrix table itself already present as rows, so a writer renders this one as a list too.
-	FindingsSummaryIntro  string
-	FindingsSummaryCounts []SeverityCount
+	FindingsSummaryIntro string
+	FindingsSummaryRows  []FindingsSummaryRow
 
 	// VersionHistory is the report's own automatic version-control table (docs/prd.md's "controle de
 	// versões do documento"), one row per past release of any format or profile, oldest first. Empty
@@ -363,12 +363,18 @@ type FindingComplianceBlock struct {
 	Controls  []compliance.ComposedControl
 }
 
-// SeverityCount is one line of the findings summary's severity breakdown: Label is already resolved
-// through Labels.SeverityLabel, and Count is how many findings landed at that effective severity
-// (SeverityAdjusted when the row has one, Severity otherwise).
-type SeverityCount struct {
-	Label string
-	Count int
+// FindingsSummaryRow is one line of the findings summary table that opens the matrix section: how many
+// findings share one effective severity and one verification status. Labels are already resolved, by
+// the same Labels methods the matrix's own rows use, so a renderer never translates anything a second
+// time (contract 7 of task RETEST-SUMMARY-CROSSES-SEVERITY-AND-VERIFICATION).
+//
+// Only combinations that actually occur become rows: a table padded with zeros for every severity a
+// report has no finding in reads as a form, and formatStatusCounts (markdown.go) already refuses the
+// same padding in the coverage annex for the same reason.
+type FindingsSummaryRow struct {
+	Severity     string
+	Count        int
+	Verification string
 }
 
 // VersionEntry is one row of Document.VersionHistory: Date and Author are read straight off the
@@ -512,7 +518,7 @@ func Resolve(in Input) Document {
 
 	doc.AssetGroups = buildAssetGroups(in.Assets, in.Findings, in.FieldDefaults, labels, in.ComplianceProvenance)
 	doc.ScopeWindowSentence = buildScopeWindowSentence(doc.Cover.TestWindowStart, doc.Cover.TestWindowEnd, labels)
-	doc.FindingsSummaryIntro, doc.FindingsSummaryCounts = buildFindingsSummary(doc.AssetGroups, labels)
+	doc.FindingsSummaryIntro, doc.FindingsSummaryRows = buildFindingsSummary(doc.AssetGroups, labels)
 	doc.VersionHistory = buildVersionHistory(in.ReleasedVersions)
 	if hasPrivacyComplianceBlock(doc.AssetGroups) {
 		doc.PrivacyNoticeActive = true
@@ -1022,15 +1028,35 @@ var severitySummaryOrder = []domain.Severity{
 	domain.SeverityCritical, domain.SeverityHigh, domain.SeverityMedium, domain.SeverityLow, domain.SeverityInfo,
 }
 
-// buildFindingsSummary composes the "N findings were identified, distributed across severities:"
-// lead sentence that opens the findings matrix, plus the severity breakdown that follows it as a
-// list, counting every finding across every asset group by its own effective severity --
-// SeverityAdjusted when the row has one, Severity otherwise, the same precedence the matrix's own
-// row colouring already applies. Both are empty when there are no findings at all: announcing zero
-// findings in a report that also shows Labels.NoFindings under the matrix itself would say the same
-// thing twice, worse the second time.
-func buildFindingsSummary(groups []AssetGroup, labels Labels) (string, []SeverityCount) {
-	counts := make(map[domain.Severity]int, len(severitySummaryOrder))
+// verificationSummaryOrder is the order the summary's verification states are read in, worst news
+// first: a finding that was fixed and came back is what a reader of a page taken out of context has to
+// meet before the fixed ones, not after them. Never alphabetical, and never the enum's own declaration
+// order, both of which would bury reopened between fixed and open.
+var verificationSummaryOrder = []domain.VerificationStatus{
+	domain.VerificationReopened, domain.VerificationOpen,
+	domain.VerificationPartiallyFixed, domain.VerificationFixed,
+}
+
+// buildFindingsSummary composes the "N findings were identified, distributed across severities:" lead
+// sentence that opens the findings matrix, plus the table that follows it: one row per (effective
+// severity, verification status) pair that actually occurs, counted over the very rows the matrix
+// lists, so the summary can never describe a population the table below it does not show.
+//
+// Effective severity is SeverityAdjusted when the row has one and Severity otherwise -- the same
+// precedence the matrix's own row colouring applies. The matrix keeps showing the transition ("High →
+// Medium"); the summary counts the destination, which is the severity the finding is answered for.
+//
+// Both results are empty when there are no findings at all: announcing zero findings in a report that
+// also shows Labels.NoFindings under the matrix itself would say the same thing twice, worse the
+// second time. There is no total row either -- the sentence right above already says it, and a
+// printed repetition is one more thing that can disagree with itself; what keeps the two in step is a
+// test, not redundancy on the page.
+func buildFindingsSummary(groups []AssetGroup, labels Labels) (string, []FindingsSummaryRow) {
+	type cell struct {
+		severity     domain.Severity
+		verification domain.VerificationStatus
+	}
+	counts := make(map[cell]int, len(severitySummaryOrder)*len(verificationSummaryOrder))
 	total := 0
 	for _, g := range groups {
 		for _, row := range g.Matrix {
@@ -1038,7 +1064,7 @@ func buildFindingsSummary(groups []AssetGroup, labels Labels) (string, []Severit
 			if row.SeverityAdjusted != nil {
 				sev = domain.Severity(*row.SeverityAdjusted)
 			}
-			counts[sev]++
+			counts[cell{sev, domain.VerificationStatus(row.VerificationStatus)}]++
 			total++
 		}
 	}
@@ -1046,15 +1072,23 @@ func buildFindingsSummary(groups []AssetGroup, labels Labels) (string, []Severit
 		return "", nil
 	}
 
-	breakdown := make([]SeverityCount, 0, len(severitySummaryOrder))
+	rows := make([]FindingsSummaryRow, 0, len(counts))
 	for _, sev := range severitySummaryOrder {
-		if n := counts[sev]; n > 0 {
-			breakdown = append(breakdown, SeverityCount{Label: labels.SeverityLabel(string(sev)), Count: n})
+		for _, status := range verificationSummaryOrder {
+			n := counts[cell{sev, status}]
+			if n == 0 {
+				continue
+			}
+			rows = append(rows, FindingsSummaryRow{
+				Severity:     labels.SeverityLabel(string(sev)),
+				Count:        n,
+				Verification: labels.VerificationLabel(string(status)),
+			})
 		}
 	}
 	intro := labels.FindingsSummarySentence
 	if total == 1 {
 		intro = labels.FindingsSummarySentenceOne
 	}
-	return fmt.Sprintf(intro, total), breakdown
+	return fmt.Sprintf(intro, total), rows
 }

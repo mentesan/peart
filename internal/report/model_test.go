@@ -780,45 +780,54 @@ func TestBuildFindingsSummary(t *testing.T) {
 	adjusted := "critical"
 	groups := []AssetGroup{
 		{Matrix: []MatrixRow{
-			{Severity: "critical"},
-			{Severity: "high", SeverityAdjusted: &adjusted},
-			{Severity: "high"},
-			{Severity: "medium"},
+			{Severity: "critical", VerificationStatus: "open"},
+			{Severity: "high", SeverityAdjusted: &adjusted, VerificationStatus: "fixed"},
+			{Severity: "high", VerificationStatus: "open"},
+			{Severity: "medium", VerificationStatus: "open"},
 		}},
 	}
 
-	intro, counts := buildFindingsSummary(groups, enLabels)
+	intro, rows := buildFindingsSummary(groups, enLabels)
 	wantIntro := "4 findings were identified, distributed across severities:"
 	if intro != wantIntro {
 		t.Errorf("buildFindingsSummary(...) intro = %q, want %q", intro, wantIntro)
 	}
-	wantCounts := []SeverityCount{{Label: "Critical", Count: 2}, {Label: "High", Count: 1}, {Label: "Medium", Count: 1}}
-	if !reflect.DeepEqual(counts, wantCounts) {
-		t.Errorf("buildFindingsSummary(...) counts = %+v, want %+v", counts, wantCounts)
+	// The adjusted row counts at its destination (critical), and it lands on its own line because it
+	// ended in another verification state than the critical finding beside it.
+	wantRows := []FindingsSummaryRow{
+		{Severity: "Critical", Count: 1, Verification: "Open"},
+		{Severity: "Critical", Count: 1, Verification: "Fixed"},
+		{Severity: "High", Count: 1, Verification: "Open"},
+		{Severity: "Medium", Count: 1, Verification: "Open"},
+	}
+	if !reflect.DeepEqual(rows, wantRows) {
+		t.Errorf("buildFindingsSummary(...) rows = %+v, want %+v", rows, wantRows)
 	}
 }
 
 func TestBuildFindingsSummarySingular(t *testing.T) {
-	groups := []AssetGroup{{Matrix: []MatrixRow{{Severity: "critical"}}}}
+	groups := []AssetGroup{{Matrix: []MatrixRow{{Severity: "critical", VerificationStatus: "open"}}}}
 
-	intro, counts := buildFindingsSummary(groups, enLabels)
+	intro, rows := buildFindingsSummary(groups, enLabels)
 	wantIntro := "1 finding was identified, distributed across severities:"
 	if intro != wantIntro {
 		t.Errorf("buildFindingsSummary(...) intro = %q, want %q", intro, wantIntro)
 	}
-	wantCounts := []SeverityCount{{Label: "Critical", Count: 1}}
-	if !reflect.DeepEqual(counts, wantCounts) {
-		t.Errorf("buildFindingsSummary(...) counts = %+v, want %+v", counts, wantCounts)
+	wantRows := []FindingsSummaryRow{{Severity: "Critical", Count: 1, Verification: "Open"}}
+	if !reflect.DeepEqual(rows, wantRows) {
+		t.Errorf("buildFindingsSummary(...) rows = %+v, want %+v", rows, wantRows)
 	}
 
-	introPT, countsPT := buildFindingsSummary(groups, ptBRLabels)
+	introPT, rowsPT := buildFindingsSummary(groups, ptBRLabels)
 	wantIntroPT := "Foi identificado 1 achado, distribuído entre as severidades:"
 	if introPT != wantIntroPT {
 		t.Errorf("buildFindingsSummary(...) intro = %q, want %q", introPT, wantIntroPT)
 	}
-	wantCountsPT := []SeverityCount{{Label: "Crítica", Count: 1}}
-	if !reflect.DeepEqual(countsPT, wantCountsPT) {
-		t.Errorf("buildFindingsSummary(...) counts = %+v, want %+v", countsPT, wantCountsPT)
+	wantRowsPT := []FindingsSummaryRow{
+		{Severity: "Crítica", Count: 1, Verification: ptBRLabels.VerificationLabel("open")},
+	}
+	if !reflect.DeepEqual(rowsPT, wantRowsPT) {
+		t.Errorf("buildFindingsSummary(...) rows = %+v, want %+v", rowsPT, wantRowsPT)
 	}
 }
 
