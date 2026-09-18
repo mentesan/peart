@@ -32,7 +32,10 @@ func NewWatcher(ctx context.Context, t *testing.T) *Watcher {
 	w := &Watcher{}
 	chromedp.ListenTarget(ctx, w.handle)
 	if err := chromedp.Run(ctx, log.Enable(), runtime.Enable()); err != nil {
-		t.Fatalf("webtest: enable browser event capture: %v", err)
+		// What the browser itself printed on the way up, captured by newBrowserContext: this is the
+		// first thing every browser test runs, so it is where a browser that never came up is reported
+		// (task DIALOG-TRIGGER-CLICK-LANDS, which removed a second probe that said the same thing later).
+		t.Fatalf("webtest: enable browser event capture: %v; the browser said: %s", err, browserSaid(ctx))
 	}
 	return w
 }

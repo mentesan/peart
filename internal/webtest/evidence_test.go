@@ -332,11 +332,6 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	// Task BROWSER-SUITE-HANGS-AT-THE-DEADLINE: this test burned its whole deadline in the 915b9fe
-	// gate run instead of failing on an assertion. Asked before the first gesture, so a browser that
-	// never became usable is reported as that rather than waited out.
-	RequireLiveSession(ctx, t)
-
 	watcher := NewWatcher(ctx, t)
 
 	var shapeCountAfterReload int
@@ -349,20 +344,20 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
 		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-annotate", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-annotate"),
 		// 100 is the synthetic test image's own exact width (pasteScreenshotExpr): canvas.width > 0
 		// is not enough to wait on, since an unset <canvas> defaults to 300, already > 0, well
 		// before the image has actually loaded and _redrawCanvas has resized it for real.
 		chromedp.Poll(`document.querySelector(".peart-evidence-canvas")?.width === 100`, nil),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-save"),
 		chromedp.Evaluate(waitForDirtyIndicatorExpr("All saved"), nil,
 			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
 
@@ -374,9 +369,9 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 		// expanded" or "still editing," is what this test means to prove.
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery),
-		chromedp.Click(evidenceHeadingToggle, chromedp.ByQuery),
+		ClickWhenStill(evidenceHeadingToggle),
 		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-annotate", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-annotate"),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapeCountAfterReload),
 	); err != nil {

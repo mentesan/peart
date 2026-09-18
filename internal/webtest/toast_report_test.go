@@ -38,11 +38,6 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	// Task BROWSER-SUITE-HANGS-AT-THE-DEADLINE: this test burned its whole deadline in the 915b9fe
-	// gate run instead of failing on an assertion. Asked before the first gesture, so a browser that
-	// never became usable is reported as that rather than waited out.
-	RequireLiveSession(ctx, t)
-
 	watcher := NewWatcher(ctx, t)
 
 	// Phase 1: generate, polled to "ready", raises the generated toast.
@@ -52,9 +47,9 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
 		// Task REDESIGN-REPORTS: generating happens in a side drawer, and the versions are cards.
 		chromedp.WaitVisible(".peart-page-head .peart-button--primary", chromedp.ByQuery),
-		chromedp.Click(".peart-page-head .peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(".peart-page-head .peart-button--primary"),
 		chromedp.WaitVisible(`.peart-drawer[open] select[name="profile_id"]`, chromedp.ByQuery),
-		chromedp.Click(`.peart-drawer[open] button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-drawer[open] button[type="submit"]`),
 		chromedp.WaitVisible(".peart-report-list .peart-report-card", chromedp.ByQuery),
 		chromedp.Poll(
 			`document.querySelector(".peart-report-card")?.textContent.includes("Ready")`, nil,
@@ -74,12 +69,12 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-report-list .peart-report-card", chromedp.ByQuery),
-		chromedp.Click(".peart-report-actions button.peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill(".peart-report-actions button.peart-button--secondary"),
 		chromedp.WaitVisible(".peart-report-release-dialog[open]", chromedp.ByQuery),
-		chromedp.Click(".peart-report-release-dialog .peart-finding-publish-dialog-actions .peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(".peart-report-release-dialog .peart-finding-publish-dialog-actions .peart-button--primary"),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &releasedToastText, chromedp.ByQuery),
-		chromedp.Click(".peart-toast--success .peart-toast-dismiss", chromedp.ByQuery),
+		ClickWhenStill(".peart-toast--success .peart-toast-dismiss"),
 		chromedp.Poll(`document.querySelectorAll(".peart-toast--success").length === 0`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (release toast): %v", err)
@@ -92,7 +87,7 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 	var withdrawnToastText string
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(".peart-report-actions button.peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill(".peart-report-actions button.peart-button--secondary"),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &withdrawnToastText, chromedp.ByQuery),
 	); err != nil {

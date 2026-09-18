@@ -96,6 +96,10 @@ func reportStall(ctx context.Context, testName, stepName string, done <-chan str
 		// is waiting for something: the two are opposite repairs.
 		closedDialogs: Array.from(document.querySelectorAll("dialog:not([open])"))
 			.map((d) => d.className || "(unclassed)"),
+		// A button that was really pressed holds focus: mousedown focuses it. body means no press
+		// landed on any control.
+		focus: document.activeElement ? document.activeElement.tagName + "." +
+			(typeof document.activeElement.className === "string" ? document.activeElement.className : "?") : "none",
 	}))()`, &page))
 	if err != nil {
 		sayStall("webtest-stall: at=%s test=%s step=%q the browser stopped answering after "+

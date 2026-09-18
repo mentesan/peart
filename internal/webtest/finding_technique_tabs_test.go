@@ -42,11 +42,6 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
 
-	// Task BROWSER-SUITE-HANGS-AT-THE-DEADLINE: this test burned its whole deadline in the 915b9fe
-	// gate run instead of failing on an assertion. Asked before the first gesture, so a browser that
-	// never became usable is reported as that rather than waited out.
-	RequireLiveSession(browserCtx, t)
-
 	watcher := NewWatcher(browserCtx, t)
 
 	// One technique: the editor is exactly what it was, no tabs around any field.
@@ -76,7 +71,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 		// present before a finding exists is the affordance, not a select nobody asked for yet.
 		Step{"the picker's own button appears",
 			chromedp.WaitVisible(".peart-finding-technique-add-toggle", chromedp.ByQuery)},
-		Step{"open the picker", chromedp.Click(".peart-finding-technique-add-toggle", chromedp.ByQuery)},
+		Step{"open the picker", ClickWhenStill(".peart-finding-technique-add-toggle")},
 		// The options come from the engagement's own methodology, so the control can exist a beat
 		// before it has anything to offer.
 		Step{"the picker offers the engagement's own pairs", chromedp.Poll(`(() => {
@@ -88,7 +83,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 			select.value = select.options[1].value;
 			select.dispatchEvent(new Event("change", { bubbles: true }));
 		})()`, nil)},
-		Step{"link it", chromedp.Click(`.peart-finding-technique-add button`, chromedp.ByQuery)},
+		Step{"link it", ClickWhenStill(`.peart-finding-technique-add button`)},
 		Step{"the finding lists two techniques",
 			chromedp.Poll(`document.querySelectorAll(".peart-finding-technique-list li").length === 2`, nil)},
 		// Task EDITOR-ADJUST-4 moved the actions into the drawer's own real footer
@@ -106,7 +101,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 		// rendered, so the shared classes would resolve to the same node -- the ids are precision for
 		// the reader and for the day a second panel is open, not the fix for anything.
 		Step{"open the recommendation's reference tab",
-			chromedp.Click(`#compose-`+findingID+`-recommendation-1`, chromedp.ByQuery)},
+			ClickWhenStill(`#compose-` + findingID + `-recommendation-1`)},
 		// The reference is fetched when the technique is linked, so the panel can be on screen before
 		// its text is: the copy button enables itself only once there is something to copy, which is
 		// the same fact this needs to wait for.
@@ -163,7 +158,7 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 	// Save, then unlink the primary technique: the promotion happens in the store, and what has to
 	// hold here is that the content the pentester composed is not touched by it.
 	if err := chromedp.Run(browserCtx,
-		chromedp.Click(".peart-drawer-foot .peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-drawer-foot .peart-finding-save"),
 		chromedp.Sleep(700*time.Millisecond),
 	); err != nil {
 		t.Fatalf("chromedp.Run (save): %v", err)

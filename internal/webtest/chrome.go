@@ -77,8 +77,9 @@ func newBrowserContextWith(parent context.Context, execPath string) (context.Con
 	// nowhere before this. chromedp's own protocol errors already reach stderr; the launched process's
 	// output did not, which is exactly where "it never came up" would be written. Kept in a bounded
 	// buffer rather than streamed, because a run that already prints a line per test does not need
-	// every browser's startup chatter as well -- RequireLiveSession prints it at the one moment it
-	// answers a question.
+	// every browser's startup chatter as well: NewWatcher is the first thing every browser test runs,
+	// so a browser that cannot start is already reported there, in about three seconds, and this is
+	// what that report can quote.
 	output := newBrowserOutput()
 	opts = append(opts, chromedp.CombinedOutput(output))
 	if execPath != "" {
@@ -145,53 +146,6 @@ func browserSaid(ctx context.Context) string {
 		return said
 	}
 	return "(nothing)"
-}
-
-// liveSessionProbeTimeout bounds the proof that the browser answers. Under chromedp's own 20-second
-// wait for the browser's websocket URL and well under the 60-second test deadline: a session that
-// never became usable has to be reported as that, quickly, instead of being waited out by whatever
-// gesture came first (task BROWSER-SUITE-HANGS-AT-THE-DEADLINE).
-const liveSessionProbeTimeout = 8 * time.Second
-
-// liveSessionAnswer is what the page is asked to say back. A value of this test harness's own, so an
-// answer proves the page evaluated it rather than that some default came back.
-const liveSessionAnswer = "peart-live-session"
-
-// RequireLiveSession proves the browser this test was given is up and answering, before the first
-// gesture that assumes it.
-//
-// Four tests of the 915b9fe gate run failed by burning their entire deadline: the browser that was
-// never there cannot fail a WaitVisible, it can only never satisfy it, and sixty seconds later the
-// message says a gesture timed out, naming the gesture and not the cause. This asks the one question
-// that separates the two, and is worth its own round trip for that reason alone.
-//
-// The probe deliberately does not derive a context with a timeout: the first Run is what launches the
-// browser, and a deadline on it would stop the browser rather than bound the wait (chromedp's own
-// Run doc says so). So the wait is bounded here, and the browser is left to the test's own context.
-func RequireLiveSession(ctx context.Context, t *testing.T) {
-	t.Helper()
-	var answer string
-	done := make(chan error, 1)
-	go func() {
-		done <- chromedp.Run(ctx,
-			chromedp.Navigate("about:blank"),
-			chromedp.Evaluate(`"`+liveSessionAnswer+`"`, &answer),
-		)
-	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("the browser session never became usable: %v; the browser said: %s",
-				err, browserSaid(ctx))
-		}
-		if answer != liveSessionAnswer {
-			t.Fatalf("the browser session answered %q, want %q: it is up but not running this test's own "+
-				"script", answer, liveSessionAnswer)
-		}
-	case <-time.After(liveSessionProbeTimeout):
-		t.Fatalf("the browser session was still not usable after %s, so nothing below would have been "+
-			"about this test; the browser said: %s", liveSessionProbeTimeout, browserSaid(ctx))
-	}
 }
 
 // ---------------------------------------------------------------------------------------------

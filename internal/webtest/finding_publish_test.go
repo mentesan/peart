@@ -103,11 +103,6 @@ func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
-	// Task BROWSER-SUITE-HANGS-AT-THE-DEADLINE: this test burned its whole deadline in the 915b9fe
-	// gate run instead of failing on an assertion. Asked before the first gesture, so a browser that
-	// never became usable is reported as that rather than waited out.
-	RequireLiveSession(ctx, t)
-
 	watcher := NewWatcher(ctx, t)
 
 	var firstResultText, secondResultText string
@@ -118,21 +113,21 @@ func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
 		Step{"open the finding", chromedp.Navigate(app.BaseURL() + "/finding.html?id=" + findingID)},
 		Step{"the publish trigger is there",
 			chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery)},
-		Step{"open the publish dialog", chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery)},
+		Step{"open the publish dialog", ClickWhenStill(".peart-finding-publish-trigger")},
 		Step{"the dialog offers publishing",
 			chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery)},
-		Step{"publish", chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery)},
+		Step{"publish", ClickWhenStill(".peart-finding-publish-button")},
 		Step{"the first result arrives", chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery)},
 		Step{"read the first result",
 			chromedp.Text(".peart-finding-publish-result", &firstResultText, chromedp.ByQuery)},
-		Step{"dismiss the dialog", chromedp.Click(".peart-finding-publish-result .peart-button", chromedp.ByQuery)},
+		Step{"dismiss the dialog", ClickWhenStill(".peart-finding-publish-result .peart-button")},
 		Step{"the dialog closes",
 			chromedp.WaitNotPresent(".peart-finding-publish-dialog[open]", chromedp.ByQuery)},
 		Step{"open the publish dialog again",
-			chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery)},
+			ClickWhenStill(".peart-finding-publish-trigger")},
 		Step{"the dialog offers publishing again",
 			chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery)},
-		Step{"publish the unchanged finding", chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery)},
+		Step{"publish the unchanged finding", ClickWhenStill(".peart-finding-publish-button")},
 		Step{"the second result arrives", chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery)},
 		Step{"read the second result",
 			chromedp.Text(".peart-finding-publish-result", &secondResultText, chromedp.ByQuery)},
