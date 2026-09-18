@@ -185,6 +185,12 @@ func writeMarkdownFindingsDetail(b *strings.Builder, doc Document, labels Labels
 			writeMarkdownFindingDetail(b, d, labels)
 		}
 	}
+	// At the foot of the section whose lines it is about, not on a page of its own: the notice answers
+	// "where did these titles come from", and it is read where they are. Empty unless this document
+	// actually reproduces a CWE title -- mitreNotice decides that for both renderers alike.
+	if notice := mitreNotice(doc, labels); notice != "" {
+		fmt.Fprintf(b, "%s\n\n", notice)
+	}
 }
 
 // writeMarkdownPrivacyNotice mirrors html.go's own privacy-notice section (task PRIVACY-CROSSWALK):

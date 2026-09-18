@@ -294,6 +294,15 @@ table.matrix tr.sev-info td:first-child      { border-left: 3pt solid #475569; }
  * .nist-provenance is a further step down (#94a3b8, matching the page footer's own citation text),
  * on its own line: the source belongs to the reader who wants to verify it, not to the sentence a
  * reader skims past. */
+/* The MITRE notice sits at the foot of the findings section, in the same voice as .nist-provenance:
+ * it is provenance for the titles printed above it, not a sentence anyone reads on the way through
+ * (task REPORT-CARRIES-ITS-MITRE-NOTICE). */
+.mitre-notice {
+  margin-top: 12pt;
+  font-size: 7.5pt;
+  color: #94a3b8;
+}
+
 .nist-controls {
   font-size: 8pt;
   color: #64748b;

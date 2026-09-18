@@ -22,9 +22,16 @@ The following are original works of The PEART Authors, licensed CC-BY-SA-4.0:
 The following original PEART work-product is licensed CC-BY-4.0, not CC-BY-SA-4.0
 (task COMPLIANCE-PROVENANCE-LICENSE): neither of its two sources carries a
 ShareAlike obligation for it to inherit -- NIST SP 800-53 is US-Gov public domain,
-and CWE identifiers are MITRE's own referenced facts, not reproduced content --
-so CC-BY keeps the crosswalk citable and adoptable without a share-alike
-condition it has no source to owe, while still requiring attribution to PEART:
+and these crosswalk files cite CWE identifiers alone, which are referenced facts
+rather than reproduced content -- so CC-BY keeps the crosswalk citable and
+adoptable without a share-alike condition it has no source to owe, while still
+requiring attribution to PEART:
+
+That holds for the crosswalks and for them only. Elsewhere this repository does
+reproduce MITRE's own text: the technique catalogues carry CWE titles verbatim in
+their mapping entries (see their own source.attribution), and the delivered report
+prints those titles beside the code, with a notice naming the CWE release they came
+from (task REPORT-CARRIES-ITS-MITRE-NOTICE, internal/report).
 
 - catalogs/crosswalks/cwe-nist-800-53-rev5-1.0.yaml - PEART CWE -> NIST SP 800-53
   rev5 crosswalk (mapping to CWE 4.20): a relation, not a certification. Curated

@@ -123,6 +123,23 @@ type Labels struct {
 	// sentence template itself, so a locale with different grammar than pt-BR's own gendered
 	// prepositions could still be added without touching either format string.
 	PrivacyLawLGPD, PrivacyLawGDPR string
+	// MitreCWENotice is the attribution the delivered report carries whenever it reproduces CWE titles
+	// (task REPORT-CARRIES-ITS-MITRE-NOTICE). Four things, because MITRE's own terms of use ask for
+	// them: where the titles come from, which release, MITRE's own copyright designation, and the
+	// trademark. No year range in the designation -- the notice already names the version, which is
+	// what fixes the release, and a range is one more thing that ages by itself.
+	//
+	// One %s: the CWE release those titles were taken from,
+	// which mitreNotice fills from cweCatalogueVersion -- never written into this string, so a
+	// catalogue update changes one constant and both languages follow. Translated like every other
+	// label here, since a notice in the other language in the middle of a delivered report reads as
+	// carelessness.
+	//
+	// No URL in the text, deliberately: assertNoTaxonomyEnum (markdown_test.go, html_test.go) refuses
+	// the lowercase storage enum "cwe" anywhere in a delivered document, and cwe.mitre.org carries it.
+	// The guard is worth more than the link, and "Common Weakness Enumeration, by The MITRE
+	// Corporation" is what a reader needs to find it.
+	MitreCWENotice string
 	// SectionPrivacyNotice titles the once-per-document privacy notice section (task
 	// PRIVACY-CROSSWALK item 7): compliance.PrivacyReadingCaveat and
 	// compliance.PrivacyCrosswalkLimitations, DPO-approved fixed pt-BR wording printed verbatim under
@@ -189,6 +206,10 @@ var enLabels = Labels{
 	SectionConclusion:       "Conclusion",
 
 	ColumnVersionDate: "Date", ColumnVersionNumber: "Version", ColumnVersionAuthor: "Author", ColumnVersionNotes: "Changes",
+
+	MitreCWENotice: "The CWE titles printed in the classification lines above are reproduced from the " +
+		"Common Weakness Enumeration, version %s, by The MITRE Corporation. Copyright © The MITRE " +
+		"Corporation. CWE is a trademark of The MITRE Corporation. Used with permission.",
 
 	ScopeWindowSentence:        "Between %s and %s, security testing procedures were carried out under the scope described below.",
 	FindingsSummarySentenceOne: "%d finding was identified, distributed across severities:",
@@ -276,6 +297,10 @@ var ptBRLabels = Labels{
 	SectionConclusion:       "Conclusão",
 
 	ColumnVersionDate: "Data", ColumnVersionNumber: "Versão", ColumnVersionAuthor: "Autor", ColumnVersionNotes: "Alterações",
+
+	MitreCWENotice: "Os títulos de CWE impressos nas linhas de classificação acima são reproduzidos da " +
+		"Common Weakness Enumeration, versão %s, da The MITRE Corporation. Copyright © The MITRE " +
+		"Corporation. CWE é marca registrada da The MITRE Corporation. Usado com permissão.",
 
 	ScopeWindowSentence:        "Entre os dias %s e %s, foram executados os procedimentos de teste de segurança descritos no escopo abaixo.",
 	FindingsSummarySentenceOne: "Foi identificado %d achado, distribuído entre as severidades:",

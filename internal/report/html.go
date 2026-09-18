@@ -72,9 +72,12 @@ func GenerateHTML(doc Document, evidence EvidencePaths) (string, error) {
 // plain strings, left to html/template's own contextual escaping.
 type pageView struct {
 	ProfileName, Locale, WatermarkText, ConfidentialityLabel string
-	ActiveSections                                           map[string]bool
-	Labels                                                   Labels
-	CSS                                                      template.CSS
+	// MitreNotice is the attribution for the CWE titles this document reproduces, already composed by
+	// mitreNotice -- the same string markdown.go prints, empty when there is nothing to attribute.
+	MitreNotice    string
+	ActiveSections map[string]bool
+	Labels         Labels
+	CSS            template.CSS
 
 	Cover coverView
 
@@ -320,6 +323,7 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 		ProfileName: doc.ProfileName, Locale: doc.Locale,
 		WatermarkText: doc.WatermarkText, ConfidentialityLabel: doc.ConfidentialityLabel,
 		ActiveSections: active, Labels: ResolveLabels(doc.Locale), CSS: themeCSS,
+		MitreNotice:         mitreNotice(doc, ResolveLabels(doc.Locale)),
 		Cover:               buildCoverView(doc.Cover),
 		ReleaseIdentifier:   doc.ReleaseIdentifier,
 		CoverImageSrc:       coverImageSrc,
@@ -798,6 +802,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 </article>
 {{end}}
 {{end}}
+{{with .MitreNotice}}<p class="mitre-notice">{{.}}</p>{{end}}
 </section>
 {{end}}
 
