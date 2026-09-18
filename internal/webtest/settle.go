@@ -29,14 +29,26 @@ import (
 // chromedp polls on requestAnimationFrame by default, and two frames sixteen milliseconds apart both
 // fall inside the network wait whose response is what moves the element.
 //
-// This is a narrowing, never a weakened assertion: an element that never settles, or never appears,
-// still fails on the enclosing context's own deadline exactly as before.
+// A disabled control is the same patology arriving by another door (task
+// BROWSER-WAITS-MATCH-ASSERTIONS): it is visible and perfectly still, so the wait is satisfied at
+// once, and the browser swallows the click without an error. The failure then surfaces thirty seconds
+// later at whatever came next, naming a deadline instead of the gesture that never happened. Both
+// forms are refused here -- the `disabled` property, and aria-disabled="true" for the controls that
+// are not form elements -- and the memo of the last position is dropped with them, so a control that
+// becomes enabled still has to hold still for two samples before being clicked.
+//
+// This is a narrowing, never a weakened assertion: an element that never settles, never appears or
+// never enables still fails on the enclosing context's own deadline exactly as before.
 func ClickWhenStill(sel string) chromedp.Tasks {
 	quoted := strconv.Quote(sel)
 	still := `(() => {
 	  const seen = (window.__peartStillPos = window.__peartStillPos || {});
 	  const el = document.querySelector(` + quoted + `);
 	  if (!el) { delete seen[` + quoted + `]; return false; }
+	  if (el.disabled === true || el.getAttribute("aria-disabled") === "true") {
+	    delete seen[` + quoted + `];
+	    return false;
+	  }
 	  const r = el.getBoundingClientRect();
 	  if (r.width === 0 || r.height === 0) { delete seen[` + quoted + `]; return false; }
 	  const now = [r.top, r.left, r.width, r.height].map(Math.round).join(":");

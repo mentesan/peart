@@ -62,51 +62,92 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 	// live around the editable fields, so they exist in edit mode -- in the read-only view the
 	// content renders as the report-style preview, which has no fields to compose into.
 	var tabsAfterLink int
-	var referenceText, recommendationAfterCopy string
-	if err := chromedp.Run(browserCtx,
+	var referenceText, recommendationAfterCopy, referenceProblem string
+	// Step by step, each named: this sequence is long, and a timeout inside one chromedp.Run reported
+	// only that the whole thing expired -- which is how it arrived from the gate, naming nothing (task
+	// BROWSER-WAITS-MATCH-ASSERTIONS).
+	RunSteps(browserCtx, t,
 		// The picker is behind its own dashed button since task MULTILINK-CREATE -- what has to be
 		// present before a finding exists is the affordance, not a select nobody asked for yet.
-		chromedp.WaitVisible(".peart-finding-technique-add-toggle", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-technique-add-toggle", chromedp.ByQuery),
+		Step{"the picker's own button appears",
+			chromedp.WaitVisible(".peart-finding-technique-add-toggle", chromedp.ByQuery)},
+		Step{"open the picker", chromedp.Click(".peart-finding-technique-add-toggle", chromedp.ByQuery)},
 		// The options come from the engagement's own methodology, so the control can exist a beat
 		// before it has anything to offer.
-		chromedp.Poll(`(() => {
+		Step{"the picker offers the engagement's own pairs", chromedp.Poll(`(() => {
 			const select = document.querySelector("select[name='link_technique']");
 			return !!select && select.options.length > 1;
-		})()`, nil),
-		chromedp.Evaluate(`(() => {
+		})()`, nil)},
+		Step{"choose the second technique", chromedp.Evaluate(`(() => {
 			const select = document.querySelector("select[name='link_technique']");
 			select.value = select.options[1].value;
 			select.dispatchEvent(new Event("change", { bubbles: true }));
-		})()`, nil),
-		chromedp.Click(`.peart-finding-technique-add button`, chromedp.ByQuery),
-		chromedp.Poll(`document.querySelectorAll(".peart-finding-technique-list li").length === 2`, nil),
+		})()`, nil)},
+		Step{"link it", chromedp.Click(`.peart-finding-technique-add button`, chromedp.ByQuery)},
+		Step{"the finding lists two techniques",
+			chromedp.Poll(`document.querySelectorAll(".peart-finding-technique-list li").length === 2`, nil)},
 		// Task EDITOR-ADJUST-4 moved the actions into the drawer's own real footer
 		// (.peart-drawer-foot), a sibling of peart-finding-editor rather than a descendant of it, so
 		// the click has to reach past the editor element to find them.
-		chromedp.Click(".peart-drawer-foot .peart-finding-edit", chromedp.ByQuery),
-		chromedp.WaitVisible(`peart-finding-editor textarea[name="recommendation"]`, chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-compose-tabs").length`, &tabsAfterLink),
+		Step{"enter edit mode", ClickWhenStill(".peart-drawer-foot .peart-finding-edit")},
+		Step{"the editable fields are on screen",
+			chromedp.WaitVisible(`peart-finding-editor textarea[name="recommendation"]`, chromedp.ByQuery)},
+		Step{"count the tab strips",
+			chromedp.Evaluate(`document.querySelectorAll(".peart-compose-tabs").length`, &tabsAfterLink)},
 		// One strip per inheritable field is asserted below; here we read the recommendation's own
 		// second tab, which is the newly linked technique's reference.
-		chromedp.Evaluate(`(() => {
-			const strip = document.querySelector("textarea[name='recommendation']")
-				.closest(".peart-compose").querySelector(".peart-compose-tabs");
-			strip.querySelectorAll("[role='tab']")[1].click();
-		})()`, nil),
+		// By id (the editor's own compose-<finding>-<field>-<tab>), so every step below says which field
+		// it acts on. Measured, so the comment does not claim more: today only the open tab's panel is
+		// rendered, so the shared classes would resolve to the same node -- the ids are precision for
+		// the reader and for the day a second panel is open, not the fix for anything.
+		Step{"open the recommendation's reference tab",
+			chromedp.Click(`#compose-`+findingID+`-recommendation-1`, chromedp.ByQuery)},
 		// The reference is fetched when the technique is linked, so the panel can be on screen before
 		// its text is: the copy button enables itself only once there is something to copy, which is
 		// the same fact this needs to wait for.
-		chromedp.Poll(`(() => {
-			const copy = document.querySelector(".peart-compose-copy");
-			return !!copy && !copy.disabled;
-		})()`, nil),
-		chromedp.Text(`.peart-compose-reference-text`, &referenceText, chromedp.ByQuery),
-		chromedp.Click(`.peart-compose-copy`, chromedp.ByQuery),
-		chromedp.Value(`peart-finding-editor textarea[name="recommendation"]`, &recommendationAfterCopy,
-			chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run (compose from the reference tab): %v", err)
+		//
+		// Bounded and read back rather than polled to the context's deadline: this is the step that
+		// expired on the gate, and "a function never became true" says nothing about why. What comes
+		// back names which technique was linked, which references the editor holds, and what the panel
+		// is showing, which is what a reader needs to tell a slow fetch from one that failed and was
+		// swallowed (finding-editor.js's own _loadReference catches and leaves the panel loading).
+		Step{"the reference text arrives", chromedp.Evaluate(`(async () => {
+			// Scoped to the recommendation's own panel, by id, for the same reason the tab click above is.
+			const block = () => document.querySelector("#compose-panel-`+findingID+`-recommendation-1");
+			const ready = () => {
+				const copy = block()?.querySelector(".peart-compose-copy");
+				return !!copy && !copy.disabled;
+			};
+			const deadline = Date.now() + 10000;
+			while (!ready() && Date.now() < deadline) {
+				await new Promise((r) => setTimeout(r, 50));
+			}
+			if (ready()) return "";
+			const editor = document.querySelector("peart-finding-editor");
+			return JSON.stringify({
+				links: (editor?._links ?? []).map((l) => l.technique_id),
+				referencesLoaded: Array.from(editor?._references?.keys() ?? []),
+				editing: editor?._editing,
+				panelText: block()?.querySelector(".peart-compose-reference-text")?.textContent?.trim() ?? null,
+			});
+		})()`, &referenceProblem, awaitPromise)},
+		Step{"read the reference", chromedp.Evaluate(`document.querySelector(
+			"#compose-panel-`+findingID+`-recommendation-1 .peart-compose-reference-text").textContent.trim()`,
+			&referenceText)},
+		// Re-opened right before the copy: every announce from the techniques element resets
+		// _activeTabs (finding-editor.js, _onLinksChanged), which snaps every reference tab back to the
+		// finding's own content, and an announce landing between the two clicks took the panel away
+		// under this step. The reset itself is the product's, and reported as such; what this test is
+		// about is what the copy does, so it makes sure the tab it copies from is the open one.
+		Step{"the reference tab is the open one",
+			chromedp.Click(`#compose-`+findingID+`-recommendation-1`, chromedp.ByQuery)},
+		Step{"copy it into the finding's own field",
+			ClickWhenStill(`#compose-panel-` + findingID + `-recommendation-1 .peart-compose-copy`)},
+		Step{"read the field after the copy", chromedp.Value(`peart-finding-editor textarea[name="recommendation"]`,
+			&recommendationAfterCopy, chromedp.ByQuery)},
+	)
+	if referenceProblem != "" {
+		t.Fatalf("the linked technique's own reference never became copyable: %s", referenceProblem)
 	}
 	// One strip per inheritable field: title, technical description, recommendation, references.
 	if tabsAfterLink != 4 {

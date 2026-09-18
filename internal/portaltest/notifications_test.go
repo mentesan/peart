@@ -3,13 +3,19 @@ package portaltest
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/store"
 	"github.com/mentesan/peart/internal/webtest"
 )
+
+// awaitPromise makes chromedp.Evaluate wait for the promise the expression returns, which the waits
+// in this file are written as.
+func awaitPromise(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }
 
 // mustInsertNotification is a raw-SQL insert, the same discipline internal/portal/
 // notifications_test.go's own identically named helper uses: no store method creates this row
@@ -88,6 +94,36 @@ func TestNotificationsIndicatorShowsUnreadBadgeAndListsItems(t *testing.T) {
 	watcher.Assert(t)
 }
 
+// notificationsLoadedExpr waits for the notifications element to be holding what the server sent, and
+// reports how many it has. The bell renders the moment the element mounts; the badge, and the absence
+// of one, are answers about the list, which arrives a request later (task
+// BROWSER-WAITS-MATCH-ASSERTIONS). Waiting for the bell and reading the badge is reading before the
+// state under test exists, and it passed or failed with how busy the machine was.
+func notificationsLoadedExpr(want int) string {
+	return fmt.Sprintf(`(async () => {
+		const deadline = Date.now() + 5000;
+		const count = () => document.querySelector("peart-notifications")?._notifications?.length ?? -1;
+		while (count() !== %d && Date.now() < deadline) {
+			await new Promise((r) => setTimeout(r, 20));
+		}
+		await document.querySelector("peart-notifications")?.updateComplete;
+		return count();
+	})()`, want)
+}
+
+// badgePresentExpr waits for the badge to reach the state the case is about and reports what it
+// found, so a failure says what was on screen instead of expiring somewhere else.
+func badgePresentExpr(want bool) string {
+	return fmt.Sprintf(`(async () => {
+		const deadline = Date.now() + 3000;
+		const present = () => document.querySelector(".peart-notifications-badge") !== null;
+		while (present() !== %t && Date.now() < deadline) {
+			await new Promise((r) => setTimeout(r, 20));
+		}
+		return present();
+	})()`, want)
+}
+
 // TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload is the ticket's own explicit
 // read-state contract: opening the panel marks its newest notification as the new "seen until"
 // watermark, in localStorage, not on the server (the portal has no write route for this at all --
@@ -106,13 +142,19 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 
 	ctx, watcher := newBrowserContext(t)
 
+	var loadedBeforeClose int
 	var badgeExistsBeforeClose bool
 	if err := chromedp.Run(ctx,
 		LoginViaUI(app.BaseURL(), tenant.Email, tenant.Password),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector(".peart-notifications-badge") !== null`, &badgeExistsBeforeClose),
+		chromedp.Evaluate(notificationsLoadedExpr(2), &loadedBeforeClose, awaitPromise),
+		chromedp.Evaluate(badgePresentExpr(true), &badgeExistsBeforeClose, awaitPromise),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
+	}
+	if loadedBeforeClose != 2 {
+		t.Fatalf("the panel is holding %d notification(s), want the 2 inserted: the badge is about them, so "+
+			"reading it before they arrive says nothing", loadedBeforeClose)
 	}
 	if !badgeExistsBeforeClose {
 		t.Fatal("badge is absent before the panel was ever opened, want it present (2 unread)")
@@ -125,7 +167,7 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 		// Closing is what commits the watermark (PeartNotifications._close) -- opening alone must
 		// not have cleared it yet, which the next click (closing) is what this test actually proves.
 		chromedp.Click(".peart-notifications-bell", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector(".peart-notifications-badge") !== null`, &badgeExistsAfterClose),
+		chromedp.Evaluate(badgePresentExpr(false), &badgeExistsAfterClose, awaitPromise),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open then close panel): %v", err)
 	}
@@ -133,13 +175,21 @@ func TestNotificationsOpeningPanelZeroesBadgeAndPersistsAcrossReload(t *testing.
 		t.Error("badge is still present after closing the panel once, want it cleared")
 	}
 
+	var loadedAfterReload int
 	var badgeExistsAfterReload bool
 	if err := chromedp.Run(ctx,
 		chromedp.Reload(),
 		chromedp.WaitVisible(".peart-notifications-bell", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelector(".peart-notifications-badge") !== null`, &badgeExistsAfterReload),
+		// The same two rows come back from the server after a reload, so "no badge" only means the
+		// watermark survived once they are back: read before that, it is the empty list talking.
+		chromedp.Evaluate(notificationsLoadedExpr(2), &loadedAfterReload, awaitPromise),
+		chromedp.Evaluate(badgePresentExpr(false), &badgeExistsAfterReload, awaitPromise),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reload): %v", err)
+	}
+	if loadedAfterReload != 2 {
+		t.Fatalf("after the reload the panel is holding %d notification(s), want the same 2: an absent badge "+
+			"over an empty list proves nothing", loadedAfterReload)
 	}
 	if badgeExistsAfterReload {
 		t.Error("badge reappeared after a page reload, want the localStorage watermark to survive it")

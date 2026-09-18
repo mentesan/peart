@@ -55,7 +55,13 @@ func TestTextareaSizeModulePixelExactAndPerKey(t *testing.T) {
 	})()`
 	var r result
 	if err := chromedp.Run(ctx,
-		chromedp.Navigate(app.BaseURL()+"/"),
+		// /login.html, not "/": this test signs nobody in, and "/" mounts the identity element, which
+		// redirects a session-less visitor to the login page. The module below was then imported into a
+		// document that was navigating away, which CDP reports as "Inspected target navigated or
+		// closed" -- an infrastructure-looking failure with an ordinary cause (task
+		// BROWSER-WAITS-MATCH-ASSERTIONS). The login page is where that redirect lands, so it stays put,
+		// and /js/textarea-size.js is served to any page alike.
+		chromedp.Navigate(app.BaseURL()+"/login.html"),
 		chromedp.WaitReady("body"),
 		chromedp.Evaluate(script, &r, func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
 	); err != nil {
