@@ -776,21 +776,33 @@ export class PeartEvidenceAnnotator extends BaseElement {
     `;
   }
 
+  /** One template, with the heading outside the branch that picks a state (task
+   * EVIDENCE-HEADING-SURVIVES-THE-LOAD). Lit reuses nodes within a template and throws the whole tree
+   * away when the template itself changes, so a heading repeated inside three alternative templates
+   * was destroyed and rebuilt on every status change: focus put on the disclosure while the list was
+   * still loading was lost the moment it arrived, and anything holding that node was left holding a
+   * node no longer in the document. Only the body below swaps templates, which is where a swap is
+   * what is meant. */
   render() {
+    return html`
+      ${this._renderHeading()}
+      ${this._renderBody()}
+    `;
+  }
+
+  /** What sits under the heading: the loading and error states, or the section proper. */
+  _renderBody() {
     if (this._status === "loading") {
       return html`
-        ${this._renderHeading()}
         <peart-list-state state="loading" message=${this.t("evidenceAnnotator.loading")}></peart-list-state>
       `;
     }
     if (this._status === "error") {
       return html`
-        ${this._renderHeading()}
         <peart-list-state state="error" message=${this._errorMessage} @peart-retry=${this._load}></peart-list-state>
       `;
     }
     return html`
-      ${this._renderHeading()}
       ${this._errorMessage ? html`<p class="peart-field-error">${this._errorMessage}</p>` : ""}
 
       <!-- Outside the collapsed guard (task EDITOR-ADJUST): collapsed means the item list is put
