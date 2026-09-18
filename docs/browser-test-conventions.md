@@ -87,6 +87,33 @@ Três perguntas antes de escrever uma espera:
 
 Se a resposta da terceira for "com outra", a espera está errada mesmo que o teste esteja verde hoje.
 
+### O mesmo erro do lado do clique (task BROWSER-WAITS-MATCH-ASSERTIONS, 2026-09-18)
+
+Esperar pelo estado certo não basta se o gesto não acontece. `ClickWhenStill` esperava o elemento
+manter posição e tamanho por duas amostras e clicava, sem olhar se ele estava habilitado. Um botão
+desabilitado é visível e está parado, então a espera era satisfeita de imediato, o navegador engolia o
+clique sem erro, e a reprovação aparecia trinta segundos depois no `Poll` seguinte, nomeando um prazo
+em vez do gesto que não houve. É a mesma patologia do elemento que se move, por outra porta.
+
+O auxiliar passa a recusar as duas formas, `disabled` e `aria-disabled="true"`, e a esquecer a posição
+memorizada enquanto o controle estiver assim, de modo que um controle que habilita ainda precisa ficar
+parado por duas amostras antes de receber o clique. Continua sendo estreitamento e nunca asserção
+enfraquecida: o que nunca habilita reprova no prazo do contexto, como antes.
+
+O buraco era inalcançável até 17/09, quando duas tarefas passaram a desabilitar afordâncias durante
+transições. Toda vez que uma tela ganhar um controle que se desabilita, este é o auxiliar que já
+cuida do caso.
+
+### Falha que não diz onde parou (task BROWSER-WAITS-MATCH-ASSERTIONS, 2026-09-18)
+
+Uma sequência longa dentro de um `chromedp.Run` sob um `t.Fatalf` reporta que a corrida inteira
+expirou, e nada mais. Quem lê aprende que algo demorou, não qual gesto não aconteceu, e a rodada do
+portão que custou vinte minutos entrega um nome de teste sem causa.
+
+`RunSteps` (`steps.go`) roda passos nomeados e reprova dizendo qual parou. Custa uma ida ao navegador
+por passo e compra uma falha que aponta. Use em toda sequência com mais de uns poucos gestos: foi o
+passo nomeado, e não a leitura de código, que revelou a causa do reset das abas de composição.
+
 ## Desfechos registrados (task TRIAGE-BROWSER-FLAKES, 2026-09-08)
 
 Dois vermelhos observados numa baseline limpa durante o trabalho da task NOTIFICATIONS-2, nenhum
