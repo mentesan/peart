@@ -172,8 +172,10 @@
   "complianceFrameworks.freezeNote": "A report already released keeps the framework set it was released with; changing this here applies to drafts and future releases, not to a report already delivered.",
   "complianceFrameworks.gdpr": "GDPR",
   "complianceFrameworks.heading": "Compliance frameworks",
+  "complianceFrameworks.loadFailed": "Could not read which optional frameworks are enabled. Reload the page to try again.",
   "complianceFrameworks.lgpd": "LGPD",
   "complianceFrameworks.nist": "NIST 800-53",
+  "complianceFrameworks.stillLoading": "Checking which optional frameworks are enabled…",
 
   "coverageMatrix.applying": "Applying...",
   "coverageMatrix.bulkApplyError": "Could not apply the bulk action.",

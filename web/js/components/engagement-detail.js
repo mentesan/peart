@@ -168,6 +168,11 @@ export class PeartEngagementDetail extends BaseElement {
     _complianceExpanded: { state: true },
     _complianceSaving: { state: true },
     _complianceError: { state: true },
+    // Its own status, not the page's (task COMPLIANCE-CHECKLIST-DOES-NOT-CLAIM-COMPLETENESS): _status
+    // turns "ready" once the engagement itself is read, while this set is a second request that
+    // resolves later. Sharing _status is what made a list that did not know yet look like a list with
+    // nothing to show.
+    _complianceStatus: { state: true },
   };
 
   constructor() {
@@ -226,6 +231,8 @@ export class PeartEngagementDetail extends BaseElement {
     this._complianceExpanded = false;
     this._complianceSaving = false;
     this._complianceError = "";
+    /** @type {"loading"|"ready"|"error"} */
+    this._complianceStatus = "loading";
     const params = new URLSearchParams(window.location.search);
     this._engagementId = params.get("id") ?? "";
     // Task CLONE-B2b's own two URL params, set only by _cloneEngagement's own navigation below, never
@@ -283,9 +290,12 @@ export class PeartEngagementDetail extends BaseElement {
       const result = await api.getEngagementComplianceFrameworks(this._engagementId);
       this._complianceEnabled = result.frameworks;
       this._complianceOptIn = new Set(result.frameworks.filter((f) => f !== COMPLIANCE_FRAMEWORK_NIST));
+      this._complianceStatus = "ready";
     } catch {
-      // Left at the constructor's own always-on-NIST default: the same "nothing beyond the baseline
-      // to show" tolerance _loadEngagementFrameworks follows on its own failure.
+      // The screen stays up and NIST stays on it -- that tolerance is deliberate and kept. What ends
+      // here is the failure passing for an answer: a read that did not happen said "no opt-in", which
+      // is a claim about this engagement's own report that nobody made.
+      this._complianceStatus = "error";
     }
   }
 
@@ -332,6 +342,9 @@ export class PeartEngagementDetail extends BaseElement {
   // re-derived locally -- unlike _saveFrameworks' own taxonomy save, which has no such response to
   // read back and instead trusts its own already-mutated local state.
   async _saveComplianceFrameworks() {
+    // Guarded here as well as by the disabled button: this write replaces the whole set, so saving
+    // over a set that never arrived silently drops whatever was already opted in.
+    if (this._complianceStatus !== "ready") return;
     this._complianceSaving = true;
     this._complianceError = "";
     try {
@@ -832,17 +845,38 @@ export class PeartEngagementDetail extends BaseElement {
   // ever changes what a draft or a future release presents, never rewrites a report already
   // delivered -- complianceFrameworks.freezeNote says so once, plainly, since a save button that
   // silently means "not retroactive" is the kind of thing an operator only discovers the hard way.
+  /** The row that stands where the opt-in frameworks would be until the read answers.
+   *
+   * A list showing NIST alone says two different things -- "this engagement opted into nothing" and
+   * "the read has not come back" -- and on a screen that decides what the delivered report presents,
+   * the second must not be read as the first (task COMPLIANCE-CHECKLIST-DOES-NOT-CLAIM-COMPLETENESS).
+   * A failed read gets its own row rather than the pending one: it is not going to resolve on its
+   * own, so it says what to do about it. */
+  _renderComplianceUnknown() {
+    return this._complianceStatus === "error"
+      ? html`<li class="peart-compliance-framework-unknown peart-compliance-framework-unknown--failed">
+          ${this.t("complianceFrameworks.loadFailed")}
+        </li>`
+      : html`<li class="peart-compliance-framework-unknown peart-compliance-framework-unknown--pending">
+          ${this.t("complianceFrameworks.stillLoading")}
+        </li>`;
+  }
+
   _renderComplianceFrameworks() {
     return html`
       <p class="peart-compliance-framework-freeze-note">${this.t("complianceFrameworks.freezeNote")}</p>
       <ul class="peart-compliance-framework-checklist">
         <li>${this.t("complianceFrameworks.nist")}</li>
-        ${this._complianceEnabled.includes(COMPLIANCE_FRAMEWORK_LGPD)
-          ? html`<li>${this.t("complianceFrameworks.lgpd")}</li>`
-          : ""}
-        ${this._complianceEnabled.includes(COMPLIANCE_FRAMEWORK_GDPR)
-          ? html`<li>${this.t("complianceFrameworks.gdpr")}</li>`
-          : ""}
+        ${this._complianceStatus === "ready"
+          ? html`
+              ${this._complianceEnabled.includes(COMPLIANCE_FRAMEWORK_LGPD)
+                ? html`<li>${this.t("complianceFrameworks.lgpd")}</li>`
+                : ""}
+              ${this._complianceEnabled.includes(COMPLIANCE_FRAMEWORK_GDPR)
+                ? html`<li>${this.t("complianceFrameworks.gdpr")}</li>`
+                : ""}
+            `
+          : this._renderComplianceUnknown()}
       </ul>
       ${this._isAdmin
         ? html`
@@ -865,32 +899,36 @@ export class PeartEngagementDetail extends BaseElement {
                         ${this.t("complianceFrameworks.alwaysOnNote")}
                       </span>
                     </li>
-                    <li>
-                      <label>
-                        <input
-                          type="checkbox" .checked=${this._complianceOptIn.has(COMPLIANCE_FRAMEWORK_LGPD)}
-                          @change=${(/** @type {Event} */ ev) => this._toggleComplianceChecked(
-                            COMPLIANCE_FRAMEWORK_LGPD, /** @type {HTMLInputElement} */ (ev.target).checked,
-                          )}
-                        >
-                        ${this.t("complianceFrameworks.lgpd")}
-                      </label>
-                    </li>
-                    <li>
-                      <label>
-                        <input
-                          type="checkbox" .checked=${this._complianceOptIn.has(COMPLIANCE_FRAMEWORK_GDPR)}
-                          @change=${(/** @type {Event} */ ev) => this._toggleComplianceChecked(
-                            COMPLIANCE_FRAMEWORK_GDPR, /** @type {HTMLInputElement} */ (ev.target).checked,
-                          )}
-                        >
-                        ${this.t("complianceFrameworks.gdpr")}
-                      </label>
-                    </li>
+                    ${this._complianceStatus === "ready"
+                      ? html`
+                          <li>
+                            <label>
+                              <input
+                                type="checkbox" .checked=${this._complianceOptIn.has(COMPLIANCE_FRAMEWORK_LGPD)}
+                                @change=${(/** @type {Event} */ ev) => this._toggleComplianceChecked(
+                                  COMPLIANCE_FRAMEWORK_LGPD, /** @type {HTMLInputElement} */ (ev.target).checked,
+                                )}
+                              >
+                              ${this.t("complianceFrameworks.lgpd")}
+                            </label>
+                          </li>
+                          <li>
+                            <label>
+                              <input
+                                type="checkbox" .checked=${this._complianceOptIn.has(COMPLIANCE_FRAMEWORK_GDPR)}
+                                @change=${(/** @type {Event} */ ev) => this._toggleComplianceChecked(
+                                  COMPLIANCE_FRAMEWORK_GDPR, /** @type {HTMLInputElement} */ (ev.target).checked,
+                                )}
+                              >
+                              ${this.t("complianceFrameworks.gdpr")}
+                            </label>
+                          </li>
+                        `
+                      : this._renderComplianceUnknown()}
                   </ul>
                   <button
                     class="peart-button peart-button--primary" type="button"
-                    ?disabled=${this._complianceSaving}
+                    ?disabled=${this._complianceSaving || this._complianceStatus !== "ready"}
                     @click=${this._saveComplianceFrameworks}
                   >
                     ${this.t("common.save")}

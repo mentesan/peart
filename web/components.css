@@ -1743,6 +1743,21 @@ dialog.peart-evidence-drawer .peart-evidence-canvas-viewport {
   line-height: 1.5;
 }
 
+/* The row standing where the opt-in frameworks go until the read answers (task
+   COMPLIANCE-CHECKLIST-DOES-NOT-CLAIM-COMPLETENESS). Muted, because it is not a framework: it says
+   the list is not the answer yet. The failed variant is not muted -- a read that will not resolve on
+   its own is the one thing here the operator has to act on. */
+.peart-compliance-framework-unknown {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-style: italic;
+}
+
+.peart-compliance-framework-unknown--failed {
+  color: var(--color-severity-high);
+  font-style: normal;
+}
+
 /* SELECTION-3's own "always enabled" caption beside the disabled NIST checkbox. */
 .peart-compliance-framework-note {
   margin-left: var(--space-2);

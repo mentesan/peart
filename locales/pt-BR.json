@@ -172,8 +172,10 @@
   "complianceFrameworks.freezeNote": "Um relatório já liberado mantém o conjunto de frameworks com que foi liberado; mudar aqui vale para rascunhos e liberações futuras, não altera um relatório já entregue.",
   "complianceFrameworks.gdpr": "GDPR",
   "complianceFrameworks.heading": "Frameworks de compliance",
+  "complianceFrameworks.loadFailed": "Não foi possível ler quais frameworks opcionais estão ligados. Recarregue a página para tentar de novo.",
   "complianceFrameworks.lgpd": "LGPD",
   "complianceFrameworks.nist": "NIST 800-53",
+  "complianceFrameworks.stillLoading": "Verificando quais frameworks opcionais estão ligados…",
 
   "coverageMatrix.applying": "Aplicando...",
   "coverageMatrix.bulkApplyError": "Não foi possível aplicar a ação em massa.",
