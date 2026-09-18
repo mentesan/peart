@@ -385,19 +385,20 @@ func TestClosingTheCreatePaneKeepsADraftWhoseUploadIsStillInFlight(t *testing.T)
 			watcher := NewWatcher(ctx, t)
 
 			var flagSet bool
-			if err := chromedp.Run(ctx,
-				openCreateAndMakeADraft(app.BaseURL(), fx.engagementID, app.Demo.Admin),
-				chromedp.Evaluate(clearTitleExpr, nil),
-				chromedp.Evaluate(`(() => {
+			// Named steps (task GATE-RUN-SHOWS-ITS-TIMES): making the draft is itself a sequence of waits,
+			// and a red here said only "waiting for function failed", which fits four of them.
+			RunSteps(ctx, t,
+				Step{"open the creation pane and make a draft",
+					openCreateAndMakeADraft(app.BaseURL(), fx.engagementID, app.Demo.Admin)},
+				Step{"erase the title again", chromedp.Evaluate(clearTitleExpr, nil)},
+				Step{"set the in-flight flag", chromedp.Evaluate(`(() => {
 					const create = document.querySelector("peart-finding-create");
 					create._pasteUploading = `+boolLiteral(tc.uploading)+`;
 					return create._pasteUploading === `+boolLiteral(tc.uploading)+`;
-				})()`, &flagSet),
-				ClickWhenStill(".peart-findings-detail-close"),
-				chromedp.Poll(`!document.querySelector("peart-finding-create")`, nil),
-			); err != nil {
-				t.Fatalf("chromedp.Run: %v", err)
-			}
+				})()`, &flagSet)},
+				Step{"close the pane", ClickWhenStill(".peart-findings-detail-close")},
+				Step{"the pane is gone", chromedp.Poll(`!document.querySelector("peart-finding-create")`, nil)},
+			)
 			watcher.Assert(t)
 
 			if !flagSet {

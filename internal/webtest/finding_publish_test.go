@@ -106,25 +106,32 @@ func TestFindingPublishUnchangedSecondTimeReportsNoNewRevision(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var firstResultText, secondResultText string
-	if err := chromedp.Run(ctx,
-		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
-		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
-		chromedp.Text(".peart-finding-publish-result", &firstResultText, chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-result .peart-button", chromedp.ByQuery), // dismiss, closes the dialog
-		chromedp.WaitNotPresent(".peart-finding-publish-dialog[open]", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
-		chromedp.Text(".peart-finding-publish-result", &secondResultText, chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
-	}
+	// Named steps (task GATE-RUN-SHOWS-ITS-TIMES): this sequence publishes twice, and every red it has
+	// produced was the whole run expiring, which said nothing about which of the two got stuck.
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the finding", chromedp.Navigate(app.BaseURL() + "/finding.html?id=" + findingID)},
+		Step{"the publish trigger is there",
+			chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery)},
+		Step{"open the publish dialog", chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery)},
+		Step{"the dialog offers publishing",
+			chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery)},
+		Step{"publish", chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery)},
+		Step{"the first result arrives", chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery)},
+		Step{"read the first result",
+			chromedp.Text(".peart-finding-publish-result", &firstResultText, chromedp.ByQuery)},
+		Step{"dismiss the dialog", chromedp.Click(".peart-finding-publish-result .peart-button", chromedp.ByQuery)},
+		Step{"the dialog closes",
+			chromedp.WaitNotPresent(".peart-finding-publish-dialog[open]", chromedp.ByQuery)},
+		Step{"open the publish dialog again",
+			chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery)},
+		Step{"the dialog offers publishing again",
+			chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery)},
+		Step{"publish the unchanged finding", chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery)},
+		Step{"the second result arrives", chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery)},
+		Step{"read the second result",
+			chromedp.Text(".peart-finding-publish-result", &secondResultText, chromedp.ByQuery)},
+	)
 
 	if !strings.Contains(firstResultText, "Revision 1 published") {
 		t.Errorf("first publish result = %q, want it to report revision 1", firstResultText)

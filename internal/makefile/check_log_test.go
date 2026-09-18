@@ -402,3 +402,94 @@ func TestCheckLogFailsWhenTheTreeChangesDuringTheRun(t *testing.T) {
 		t.Errorf("verdict %q, want it to name what moved", verdict)
 	}
 }
+
+// TestCheckLogAsksForATimePerTest is task GATE-RUN-SHOWS-ITS-TIMES' first half: every recent red of
+// the browser suite was a clock, and a log carrying times only for what failed cannot say whether the
+// tail is near the ceiling or only the failures are. The gate run asks `go test` for a line per test.
+//
+// Two readings, because they fail for different reasons: the target's own command has to carry the
+// verbosity (a log full of PASS lines proves nothing if it came from a command the test wrote itself),
+// and a run's log has to end up with those lines in it.
+func TestCheckLogAsksForATimePerTest(t *testing.T) {
+	makefile := readMakefile(t)
+	if !strings.Contains(makefile, "CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check TEST_VERBOSE=-v") {
+		t.Error("check-log's own default command does not ask for a time per test")
+	}
+	if !strings.Contains(makefile, "$(GO) test -race $(TEST_VERBOSE)") ||
+		!strings.Contains(makefile, "$(GO) test -race -p 1 $(TEST_VERBOSE)") {
+		t.Error("the test target does not take the verbosity the gate run passes it")
+	}
+	// Empty by default, so the shared target stays quiet for whoever runs it in a terminal.
+	if !strings.Contains(makefile, "\nTEST_VERBOSE ?=\n") {
+		t.Error("TEST_VERBOSE is not empty by default: running the suite outside the gate would be verbose")
+	}
+
+	logDir := t.TempDir()
+	_, code, output := runCheckLog(t, "go test -v ./internal/domain/", logDir)
+	if code != 0 {
+		t.Fatalf("the sample run failed (exit %d)\n%s", code, output)
+	}
+	passLines := 0
+	for _, line := range strings.Split(readOnlyLog(t, logDir), "\n") {
+		if strings.HasPrefix(line, "--- PASS: ") {
+			passLines++
+		}
+	}
+	if passLines == 0 {
+		t.Error("the log carries no duration for a test that passed, which is the whole series this task " +
+			"exists to start")
+	}
+}
+
+// TestCheckLogVerdictNamesTheSlowest is the other half: the series that matters is the tail, and it
+// has to be readable without opening a log of megabytes. Ordered slowest first, since the question is
+// always what is closest to the ceiling.
+func TestCheckLogVerdictNamesTheSlowest(t *testing.T) {
+	logDir := t.TempDir()
+	// Out of order on purpose, and with a fast test between the slow ones, so a verdict that merely
+	// echoed the log's own order would be caught.
+	command := `printf -- '--- PASS: TestQuick (0.20s)\n--- PASS: TestSlow (41.00s)\n` +
+		`--- PASS: TestMiddle (12.50s)\n--- FAIL: TestSlowest (58.30s)\n--- PASS: TestFourth (9.00s)\n` +
+		`--- PASS: TestFifth (3.00s)\n'`
+
+	verdict, _, output := runCheckLog(t, command, logDir)
+	if verdict == "" {
+		t.Fatalf("no verdict\n%s", output)
+	}
+	_, slowest, found := strings.Cut(verdict, " slowest: ")
+	if !found {
+		t.Fatalf("verdict %q names no slowest tests", verdict)
+	}
+	want := "TestSlowest 58.30s, TestSlow 41.00s, TestMiddle 12.50s, TestFourth 9.00s, TestFifth 3.00s"
+	if slowest != want {
+		t.Errorf("verdict lists\n  %s\nwant\n  %s", slowest, want)
+	}
+}
+
+// readOnlyLog returns the contents of the single log the run wrote into dir.
+func readOnlyLog(t *testing.T, dir string) string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read the log directory: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("%d files in the log directory, want the one log the run wrote", len(entries))
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, entries[0].Name()))
+	if err != nil {
+		t.Fatalf("read the log: %v", err)
+	}
+	return string(raw)
+}
+
+// readMakefile returns this repository's own Makefile, the way TestCheckFastMirrorsCheckExceptBrowserSuite
+// already reads it: what the gate runs is written there, and a claim about it is checked against it.
+func readMakefile(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("../..", "Makefile"))
+	if err != nil {
+		t.Fatalf("read Makefile: %v", err)
+	}
+	return string(raw)
+}

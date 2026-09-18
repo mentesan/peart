@@ -72,12 +72,21 @@ check-fast: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec 
 # HEAD and the working tree are compared at the end against what they were at the start.
 # CHECK_LOG_ALLOW_DIRTY=1 measures the tree as it is, which is a legitimate thing to want; the verdict
 # then says so, because the reader of one line is the one who has to know what was measured.
+#
+# The gate run measures (task GATE-RUN-SHOWS-ITS-TIMES): it asks `go test` for a line per test, not
+# only per failure, because a suite whose every recent red is a clock needs the times of what passes
+# to say anything at all about the budget. The verbosity belongs to this run and not to the shared
+# target: TEST_VERBOSE is empty everywhere else, so `make test` in a terminal reads as it always did.
+# The five slowest go into the verdict, ordered by time, because the tail is what approaches the
+# ceiling and nobody greps a log of megabytes to find it; the names of what failed stay last, where
+# whoever reads one line after a red looks first.
 CHECK_LOG_DIR ?= $(HOME)/peart-check-runs
-CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check
+CHECK_LOG_CMD ?= $(MAKE) --no-print-directory check TEST_VERBOSE=-v
 CHECK_LOG_ALLOW_DIRTY ?=
+TEST_VERBOSE ?=
 
 .PHONY: check-log
-check-log: ## make check into a timestamped log git will not track; one-line verdict naming failed tests
+check-log: ## make check into a timestamped log git will not track; verdict names the slowest and any failure
 	@dirty=$$(git status --porcelain); \
 	if [ -n "$$dirty" ] && [ -z "$(CHECK_LOG_ALLOW_DIRTY)" ]; then \
 		echo "check-log: the working tree is dirty, so this run could not be attributed to any commit:"; \
@@ -114,13 +123,17 @@ check-log: ## make check into a timestamped log git will not track; one-line ver
 	echo "tree-at-end: $${moved:-unchanged}" >> "$$log"; \
 	echo "exit: $$status" >> "$$log"; \
 	mark="commit=$$head_before$${dirty:+ DIRTY-TREE}"; \
+	slowest=$$(grep -E '^--- (PASS|FAIL): ' "$$log" \
+		| sed -E 's/^--- (PASS|FAIL): ([^ ]+) \(([0-9.]+)s\)/\3 \2/' \
+		| sort -rn | head -5 | awk '{ printf "%s%s %ss", (NR>1 ? ", " : ""), $$2, $$1 }'); \
+	slow="$${slowest:+ slowest: $$slowest}"; \
 	if [ $$status -eq 0 ]; then \
-		verdict="check-log: PASS exit=0 wall=$${wall}s $$mark log=$$log"; \
+		verdict="check-log: PASS exit=0 wall=$${wall}s $$mark log=$$log$$slow"; \
 	else \
 		failed=$$(grep -E '^[[:space:]]*--- FAIL: ' "$$log" | sed -E 's/^[[:space:]]*--- FAIL: ([^ ]+).*/\1/' \
 			| sort -u | tr '\n' ' ' | sed 's/ $$//'); \
 		failed=$${failed:-(no --- FAIL line: a build, lint or timeout failure, see the log)}; \
-		verdict="check-log: FAIL exit=$$status wall=$${wall}s $$mark log=$$log failed: $$failed"; \
+		verdict="check-log: FAIL exit=$$status wall=$${wall}s $$mark log=$$log$$slow failed: $$failed"; \
 	fi; \
 	if [ -n "$$moved" ]; then \
 		echo "$$verdict MEASURED-TWO-TREES: $$moved -- this run says nothing about either"; \
@@ -351,9 +364,9 @@ vuln: toolchain-check ## Known vulnerabilities in dependencies. Blocks the merge
 # ceiling, so a slightly busier machine lost the whole run to a timeout that was not a failure. It
 # hides the suite growing, knowingly; check-log records the wall time of every run to keep that seen.
 test: ## Unit and integration tests
-	$(GO) test -race -timeout 30m -coverprofile=coverage.out \
+	$(GO) test -race $(TEST_VERBOSE) -timeout 30m -coverprofile=coverage.out \
 		$$($(GO) list ./... | grep -vE '/internal/(webtest|portaltest)$$')
-	$(GO) test -race -p 1 -timeout 30m -coverprofile=coverage.browser.out \
+	$(GO) test -race -p 1 $(TEST_VERBOSE) -timeout 30m -coverprofile=coverage.browser.out \
 		./internal/webtest/... ./internal/portaltest/...
 	@tail -n +2 coverage.browser.out >> coverage.out && rm -f coverage.browser.out
 

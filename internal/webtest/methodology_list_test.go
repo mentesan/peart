@@ -193,33 +193,37 @@ func TestMethodologyDetailDrawerOverBrowser(t *testing.T) {
 
 	const openDrawerSel = `peart-methodology-list dialog.peart-drawer[open]`
 	var accessibleName, drawerHTML, drawerClass, firstStepPositionText string
-	if err := chromedp.Run(cctx,
-		DesktopViewport(),
-		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/methodologies.html"),
-		chromedp.WaitVisible(`peart-methodology-list table.peart-table--card`, chromedp.ByQuery),
-		chromedp.Poll(methodologyTableContainsTextExpr(systemMethodology.Title), nil),
-		chromedp.Evaluate(rowButtonExpr(systemMethodology.Title, "View")+`.click()`, nil),
-		chromedp.WaitVisible(openDrawerSel, chromedp.ByQuery),
-		chromedp.Poll(fmt.Sprintf(
+	// Named steps, so a run that stops says where (task GATE-RUN-SHOWS-ITS-TIMES): every red this test
+	// has produced was a wait expiring, reported as "waiting for function failed" with nothing about
+	// which wait it was.
+	RunSteps(cctx, t,
+		Step{"log in", chromedp.Tasks{DesktopViewport(), LoginAs(app.BaseURL(), app.Demo.Admin)}},
+		Step{"open the methodologies screen", chromedp.Navigate(app.BaseURL() + "/methodologies.html")},
+		Step{"the methodology table renders",
+			chromedp.WaitVisible(`peart-methodology-list table.peart-table--card`, chromedp.ByQuery)},
+		Step{"the bundled methodology is listed",
+			chromedp.Poll(methodologyTableContainsTextExpr(systemMethodology.Title), nil)},
+		Step{"open its detail drawer",
+			chromedp.Evaluate(rowButtonExpr(systemMethodology.Title, "View")+`.click()`, nil)},
+		Step{"the drawer opens", chromedp.WaitVisible(openDrawerSel, chromedp.ByQuery)},
+		Step{"the drawer shows the first technique's own title", chromedp.Poll(fmt.Sprintf(
 			`document.querySelector(%q)?.textContent.includes(%q)`, openDrawerSel, firstTechniqueTitle,
-		), nil),
-		chromedp.Evaluate(fmt.Sprintf(`(() => {
+		), nil)},
+		Step{"read the drawer's accessible name", chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const dialog = document.querySelector(%q);
 			const labelId = dialog.getAttribute("aria-labelledby");
 			return labelId ? (document.getElementById(labelId)?.textContent ?? "").trim() : "";
-		})()`, openDrawerSel), &accessibleName),
-		chromedp.AttributeValue(openDrawerSel, "class", &drawerClass, nil, chromedp.ByQuery),
-		chromedp.Text(
+		})()`, openDrawerSel), &accessibleName)},
+		Step{"read the drawer's class",
+			chromedp.AttributeValue(openDrawerSel, "class", &drawerClass, nil, chromedp.ByQuery)},
+		Step{"read the first step's own position", chromedp.Text(
 			openDrawerSel+` .peart-methodology-step:first-child .peart-methodology-step-position`,
 			&firstStepPositionText, chromedp.ByQuery,
-		),
-		chromedp.OuterHTML(openDrawerSel, &drawerHTML, chromedp.ByQuery),
-		chromedp.KeyEvent(kb.Escape),
-		chromedp.WaitNotPresent(openDrawerSel, chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
-	}
+		)},
+		Step{"read the drawer", chromedp.OuterHTML(openDrawerSel, &drawerHTML, chromedp.ByQuery)},
+		Step{"Escape closes it", chromedp.KeyEvent(kb.Escape)},
+		Step{"the drawer is gone", chromedp.WaitNotPresent(openDrawerSel, chromedp.ByQuery)},
+	)
 	watcher.Assert(t)
 
 	if accessibleName != systemMethodology.Title {
