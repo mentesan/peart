@@ -28,3 +28,4 @@ abaixo, leia o ADR correspondente.
 | [0014](0014-frontend-lit-sem-build.md) | Front-end em Lit, sem build e sem página única | Aceito |
 | [0015](0015-transacao-por-arquivo-com-excecao-de-pragma.md) | Uma transação por arquivo de migration, com exceção nomeada para o pragma de chave estrangeira | Aceito |
 | [0016](0016-backup-implementado-antes-da-cifragem.md) | Mecânica de backup implementada antes da cifragem existir | Aceito |
+| [0017](0017-resumo-de-reteste-como-artefato-proprio.md) | Resumo de reteste como artefato | Aceito |
