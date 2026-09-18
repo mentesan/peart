@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/auth"
 )
@@ -22,6 +24,104 @@ func complianceCheckboxSelector(label string) string {
 	return fmt.Sprintf(`Array.from(document.querySelectorAll(".peart-compliance-framework-checklist input")).find(
 		(el) => el.closest("label")?.textContent.includes(%q)
 	)`, label)
+}
+
+// complianceLoadWatcher reports when a GET of an engagement's own compliance-framework set has
+// finished, which is what this test settles on before reading the read-only summary.
+//
+// PeartEngagementDetail renders that summary from its constructor's own always-on-NIST default and
+// replaces it when _loadComplianceFrameworks resolves, with no state in between: "NIST 800-53"
+// alone is what a card that is still loading and a card whose engagement has no opt-in both say.
+// Reading the card the instant it becomes visible therefore asserts on whichever of the two arrived
+// first, which is how this test failed three times in five (task
+// ENGAGEMENT-COMPLIANCE-FRAMEWORKS-SAVE-LANDS: the PUT went out, the API held LGPD, and the summary
+// had been read one render too early).
+//
+// What it waits for is the answer having arrived, never the text it is about to assert on -- the
+// same settle signal finding_mapping_stale_window_test.go's own classificationHold uses. Waiting for
+// the summary to say "LGPD" would make the assertion unable to fail: a product that stopped
+// rendering what it loaded would time out mutely instead of reporting a wrong summary.
+type complianceLoadWatcher struct {
+	mu       sync.Mutex
+	pending  map[network.RequestID]bool
+	finished int
+}
+
+func newComplianceLoadWatcher(ctx context.Context) *complianceLoadWatcher {
+	w := &complianceLoadWatcher{pending: map[network.RequestID]bool{}}
+	chromedp.ListenTarget(ctx, func(ev any) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		switch e := ev.(type) {
+		case *network.EventRequestWillBeSent:
+			if e.Request.Method == "GET" && strings.HasSuffix(e.Request.URL, "/compliance-frameworks") {
+				w.pending[e.RequestID] = true
+			}
+		case *network.EventLoadingFinished:
+			if w.pending[e.RequestID] {
+				delete(w.pending, e.RequestID)
+				w.finished++
+			}
+		case *network.EventLoadingFailed:
+			// Counted too: a load that failed is still an answer, and the summary's own catch leaves
+			// the default in place. Swallowing it here would turn that into a mute timeout.
+			if w.pending[e.RequestID] {
+				delete(w.pending, e.RequestID)
+				w.finished++
+			}
+		}
+	})
+	return w
+}
+
+// loads is how many compliance-framework reads have finished so far, the mark a wait is taken against.
+func (w *complianceLoadWatcher) loads() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.finished
+}
+
+// waitForLoadSince blocks until a read that started after *mark has finished and the element has
+// rendered it. The mark is read when the action runs, not when it is built, so it can be taken by an
+// earlier action in the same chromedp.Tasks.
+func (w *complianceLoadWatcher) waitForLoadSince(mark *int) chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		for w.loads() <= *mark {
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("no compliance-framework read finished after load #%d: %w", *mark, ctx.Err())
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		return chromedp.Evaluate(
+			`document.querySelector("peart-engagement-detail").updateComplete.then(() => true)`,
+			nil, awaitPromise,
+		).Do(ctx)
+	})
+}
+
+// waitForCompliancePUT blocks until the save's own write has been sent, and names its absence when it
+// never is.
+//
+// It runs before the poll that reads the API back, because the two failures are opposite repairs and
+// the slower one used to hide the faster: a click swallowed by a re-render and a write that did not
+// stick both ended as the poll expiring on "waiting for function failed: timeout", which points at
+// neither (task ENGAGEMENT-COMPLIANCE-FRAMEWORKS-SAVE-LANDS).
+func waitForCompliancePUT(requests *lockRequestCounter, want int) chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		deadline := time.After(5 * time.Second)
+		for requests.count("PUT") < want {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-deadline:
+				return fmt.Errorf("no PUT /compliance-frameworks went out (%d sent, want %d): the save click "+
+					"never reached the button", requests.count("PUT"), want)
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		return nil
+	})
 }
 
 // TestEngagementComplianceFrameworksToggleAndSave is task SELECTION-3's own end-to-end proof, the
@@ -41,6 +141,13 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
+	// The PUT count separates a save that never left the page from one that left and did not stick
+	// (task ENGAGEMENT-COMPLIANCE-FRAMEWORKS-SAVE-LANDS' own first question). It stays asserted: a
+	// click swallowed by a re-render has to fail here, naming the missing request, rather than thirty
+	// seconds later as an empty summary.
+	requests := newRequestCounter(ctx, "/compliance-frameworks")
+	loads := newComplianceLoadWatcher(ctx)
+	var loadMark int
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	if err := chromedp.Run(ctx,
@@ -69,10 +176,12 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	var nistDisabled, nistChecked bool
 	var readOnlyBeforeSave, freezeNoteText, alwaysOnNoteText string
 	if err := chromedp.Run(ctx,
+		chromedp.ActionFunc(func(context.Context) error { loadMark = loads.loads(); return nil }),
 		chromedp.Evaluate(rowLinkSel+".click()", nil),
 		WaitForLocationContaining("/engagement.html?id="),
 		OpenEngagementSettings(),
 		chromedp.WaitVisible(`.peart-compliance-framework-checklist`, chromedp.ByQuery),
+		loads.waitForLoadSince(&loadMark),
 		chromedp.Text(`.peart-compliance-framework-checklist`, &readOnlyBeforeSave, chromedp.ByQuery),
 		chromedp.Text(`.peart-compliance-framework-freeze-note`, &freezeNoteText, chromedp.ByQuery),
 		chromedp.Click(`.peart-compliance-framework-checklist ~ button.peart-button--secondary`, chromedp.ByQuery),
@@ -110,6 +219,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(complianceCheckboxSelector("LGPD")+".click()", nil),
 		chromedp.Click(`.peart-compliance-framework-checklist ~ button.peart-button--primary`, chromedp.ByQuery),
+		waitForCompliancePUT(requests, 1),
 		chromedp.Poll(fmt.Sprintf(`(async () => {
 			const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());
 			const eng = page.items.find((e) => e.title === %q);
@@ -122,6 +232,10 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	); err != nil {
 		t.Fatalf("chromedp.Run (check LGPD, save): %v", err)
 	}
+	if got := requests.count("PUT"); got != 1 {
+		t.Fatalf("PUT /compliance-frameworks went out %d time(s), want exactly 1 -- the save click never "+
+			"reached the button, so nothing below says anything about persistence", got)
+	}
 	wantSaved := map[string]bool{"NIST-800-53": true, "LGPD": true}
 	if len(savedFrameworks) != 2 || !wantSaved[savedFrameworks[0]] || !wantSaved[savedFrameworks[1]] {
 		t.Fatalf("saved frameworks = %v, want exactly {NIST-800-53, LGPD} -- GDPR must never have been sent", savedFrameworks)
@@ -132,9 +246,11 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	var readOnlyAfterSave string
 	var lgpdCheckedAfterReload bool
 	if err := chromedp.Run(ctx,
+		chromedp.ActionFunc(func(context.Context) error { loadMark = loads.loads(); return nil }),
 		chromedp.Reload(),
 		OpenEngagementSettings(),
 		chromedp.WaitVisible(`.peart-compliance-framework-checklist`, chromedp.ByQuery),
+		loads.waitForLoadSince(&loadMark),
 		chromedp.Text(`.peart-compliance-framework-checklist`, &readOnlyAfterSave, chromedp.ByQuery),
 		chromedp.Click(`.peart-compliance-framework-checklist ~ button.peart-button--secondary`, chromedp.ByQuery),
 		chromedp.WaitVisible(`.peart-compliance-framework-checklist input`, chromedp.ByQuery),
@@ -154,6 +270,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(complianceCheckboxSelector("LGPD")+".click()", nil),
 		chromedp.Click(`.peart-compliance-framework-checklist ~ button.peart-button--primary`, chromedp.ByQuery),
+		waitForCompliancePUT(requests, 2),
 		chromedp.Poll(fmt.Sprintf(`(async () => {
 			const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());
 			const eng = page.items.find((e) => e.title === %q);
@@ -165,6 +282,10 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 		})()`, admin.EngagementTitle), &revertedFrameworks, chromedp.WithPollingTimeout(5*time.Second)),
 	); err != nil {
 		t.Fatalf("chromedp.Run (uncheck LGPD, save): %v", err)
+	}
+	if got := requests.count("PUT"); got != 2 {
+		t.Errorf("PUT /compliance-frameworks went out %d time(s) in total, want 2 -- the second save's own "+
+			"click was swallowed", got)
 	}
 	if len(revertedFrameworks) != 1 || revertedFrameworks[0] != "NIST-800-53" {
 		t.Errorf("frameworks after unchecking LGPD = %v, want exactly [NIST-800-53]", revertedFrameworks)
