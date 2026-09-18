@@ -38,6 +38,11 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
+	// Task BROWSER-SUITE-HANGS-AT-THE-DEADLINE: this test burned its whole deadline in the 915b9fe
+	// gate run instead of failing on an assertion. Asked before the first gesture, so a browser that
+	// never became usable is reported as that rather than waited out.
+	RequireLiveSession(ctx, t)
+
 	watcher := NewWatcher(ctx, t)
 
 	// Phase 1: generate, polled to "ready", raises the generated toast.

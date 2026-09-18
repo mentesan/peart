@@ -332,9 +332,19 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
 	defer cancel()
 
+	// Task BROWSER-SUITE-HANGS-AT-THE-DEADLINE: this test burned its whole deadline in the 915b9fe
+	// gate run instead of failing on an assertion. Asked before the first gesture, so a browser that
+	// never became usable is reported as that rather than waited out.
+	RequireLiveSession(ctx, t)
+
 	watcher := NewWatcher(ctx, t)
 
 	var shapeCountAfterReload int
+	// One long Run rather than named steps, and this test burned its whole deadline inside it twice in
+	// nine batches while the browser kept answering: the watch says what the page looked like while it
+	// waited, so the next occurrence arrives with a reading instead of a bare deadline (task
+	// BROWSER-SUITE-HANGS-AT-THE-DEADLINE).
+	defer WatchStall(ctx, t, "annotate, save, reload and read the shapes back")()
 	if err := chromedp.Run(ctx,
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),

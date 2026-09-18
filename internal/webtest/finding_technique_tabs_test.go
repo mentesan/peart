@@ -42,6 +42,11 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 	browserCtx, cancel = context.WithTimeout(browserCtx, BrowserTestTimeout)
 	defer cancel()
 
+	// Task BROWSER-SUITE-HANGS-AT-THE-DEADLINE: this test burned its whole deadline in the 915b9fe
+	// gate run instead of failing on an assertion. Asked before the first gesture, so a browser that
+	// never became usable is reported as that rather than waited out.
+	RequireLiveSession(browserCtx, t)
+
 	watcher := NewWatcher(browserCtx, t)
 
 	// One technique: the editor is exactly what it was, no tabs around any field.
