@@ -411,3 +411,50 @@ func SubmitFinding() chromedp.Action {
 func DesktopViewport() chromedp.Action {
 	return chromedp.EmulateViewport(1280, 800)
 }
+
+// clickFindingRow clicks the findings screen's row for findingID, in either of the two shapes that
+// screen has: the overview table it opens in, and the master-detail list it becomes once something
+// is selected. Matched on the display id, the only finding identity either row actually renders.
+func clickFindingRow(t *testing.T, app *App, findingID string) chromedp.Action {
+	t.Helper()
+	finding, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding %s: %v", findingID, err)
+	}
+	return chromedp.Evaluate(`(() => {
+	  const label = (r) => (r.querySelector(".peart-findings-row-id") ?? r.firstElementChild)?.textContent.trim();
+	  const row = Array.from(document.querySelectorAll(".peart-findings-overview-row, .peart-findings-row"))
+	    .find((r) => label(r) === "`+finding.DisplayID+`");
+	  if (!row) throw new Error("no row for `+finding.DisplayID+`");
+	  row.click();
+	})()`, nil)
+}
+
+// OpenFindingForEditing selects a finding's row on the findings screen and puts that finding in edit
+// mode, waiting first for the editor to be showing it.
+//
+// The wait before the click is the whole point (task EVIDENCE-SWITCH-CARD-STAYS-EMPTY). Leaving a
+// finding is not immediate: the host awaits stopEditing() -- a save if there is a draft, then the lock
+// release -- and only then changes finding-id. For that whole window the finding being left is still
+// on screen with its own Editar button, and a click there is either taken by it or, once that button
+// is disabled during the switch, swallowed by the browser. Either way the finding the test asked for
+// never enters edit mode, everything the editing layout renders is missing, and the failure arrives
+// thirty seconds later as a deadline naming an empty list.
+//
+// Measured at d65836a: in four runs of five the button was disabled at the instant of the click, and
+// the second finding never reached edit mode; at 42192dc, before that button was ever disabled, the
+// click was taken by the finding being left instead, with the same result.
+func OpenFindingForEditing(t *testing.T, app *App, findingID string) chromedp.Tasks {
+	t.Helper()
+	editorOn := `(() => {
+		const editor = document.querySelector("peart-finding-editor");
+		return !!editor && editor.findingId === "` + findingID + `" && editor.finding?.id === "` + findingID + `" &&
+			editor._status === "ready"`
+	return chromedp.Tasks{
+		clickFindingRow(t, app, findingID),
+		chromedp.Poll(editorOn+` && !editor.isEditing; })()`, nil),
+		// Clicked still, because entering edit mode moves everything below it.
+		ClickWhenStill(".peart-finding-edit"),
+		chromedp.Poll(editorOn+` && editor.isEditing; })()`, nil),
+	}
+}

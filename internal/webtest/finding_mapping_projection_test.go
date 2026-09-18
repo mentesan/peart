@@ -136,27 +136,16 @@ func newMappingFixture(t *testing.T, app *App) mappingFixture {
 // which is where the rail -- and so the Mappings card -- is rendered.
 func openFindingForEditing(t *testing.T, app *App, findingID string) chromedp.Tasks {
 	t.Helper()
-	editorOn := `(() => {
-		const editor = document.querySelector("peart-finding-editor");
-		return !!editor && editor.findingId === "` + findingID + `" && editor.finding?.id === "` + findingID + `" &&
-			editor._status === "ready"`
 	return chromedp.Tasks{
-		clickFindingRow(t, app, findingID),
-		// Leaving a finding that is being edited is not immediate: the host awaits stopEditing() -- a
-		// lock release and a re-read of that finding -- before it changes the selection, and for all
-		// that time the finding being left sits in its read-only view with its own Editar button. A
-		// click there re-opened the old finding for editing, its form satisfied the wait below, and the
-		// card read afterwards was the old finding's. Measured under -race, where those two requests
-		// are slow enough for the click to land between them. So the editor has to be on the new
-		// finding, loaded and not editing, before the button is looked for.
-		chromedp.Poll(editorOn+` && !editor.isEditing; })()`, nil),
-		// Clicked still, because entering edit mode moves everything below it.
-		ClickWhenStill(".peart-finding-edit"),
+		OpenFindingForEditing(t, app, findingID),
 		// The Techniques card and the rail exist in the read-only view too, so waiting for either
 		// unscoped would be satisfied in the layout being left; .peart-finding-form exists only while
-		// editing, and it has to be this finding that is.
-		chromedp.Poll(editorOn+` && editor.isEditing &&
-			!!document.querySelector(".peart-finding-form .peart-finding-mapping-form"); })()`, nil),
+		// editing, and this file's own cases read the card inside it.
+		chromedp.Poll(`(() => {
+			const editor = document.querySelector("peart-finding-editor");
+			return !!editor && editor.findingId === "`+findingID+`" && editor.isEditing &&
+				!!document.querySelector(".peart-finding-form .peart-finding-mapping-form");
+		})()`, nil),
 	}
 }
 

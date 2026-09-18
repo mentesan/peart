@@ -45,24 +45,6 @@ func countEvidenceListRequests(ctx context.Context) func(findingID string) int {
 	}
 }
 
-// clickFindingRow clicks the findings screen's row for findingID, in either of the two shapes that
-// screen has: the overview table it opens in, and the master-detail list it becomes once something
-// is selected. Matched on the display id, the only finding identity either row actually renders.
-func clickFindingRow(t *testing.T, app *App, findingID string) chromedp.Action {
-	t.Helper()
-	finding, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
-	if err != nil {
-		t.Fatalf("GetFinding %s: %v", findingID, err)
-	}
-	return chromedp.Evaluate(`(() => {
-	  const label = (r) => (r.querySelector(".peart-findings-row-id") ?? r.firstElementChild)?.textContent.trim();
-	  const row = Array.from(document.querySelectorAll(".peart-findings-overview-row, .peart-findings-row"))
-	    .find((r) => label(r) === "`+finding.DisplayID+`");
-	  if (!row) throw new Error("no row for `+finding.DisplayID+`");
-	  row.click();
-	})()`, nil)
-}
-
 // TestEvidenceThumbnailsFollowTheSelectedFindingOverBrowser is the reported defect: "todos os achados
 // do engajamento novo têm as mesmas imagens de evidência".
 //
@@ -98,12 +80,14 @@ func TestEvidenceThumbnailsFollowTheSelectedFindingOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
-		clickFindingRow(t, app, findingA),
-		ClickWhenStill(".peart-finding-edit"),
+		OpenFindingForEditing(t, app, findingA),
 		chromedp.Poll(`document.querySelectorAll(".peart-finding-evidence-thumbs img").length === 2`, nil),
 		chromedp.Evaluate(railThumbEvidenceIDsExpr, &shownForA),
-		clickFindingRow(t, app, findingB),
-		ClickWhenStill(".peart-finding-edit"),
+		// Waited on rather than clicked blind: the switch is asynchronous, and clicking Editar before the
+		// editor is on this finding leaves it in the read-only view, with no rail card at all -- which is
+		// what this test then reported as an empty thumbnail list thirty seconds later (task
+		// EVIDENCE-SWITCH-CARD-STAYS-EMPTY).
+		OpenFindingForEditing(t, app, findingB),
 		// Exclusive to the settled new state: the only finding whose evidence is exactly this one id.
 		// Before the fix this never comes true -- the rail keeps the two captures of the finding that
 		// was open first -- and the failure below names what was on screen instead of a bare deadline.
@@ -339,13 +323,15 @@ func TestEvidenceThumbnailsClearBeforeTheNewFindingLoads(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
-		clickFindingRow(t, app, findingA),
-		ClickWhenStill(".peart-finding-edit"),
+		OpenFindingForEditing(t, app, findingA),
 		chromedp.Poll(`document.querySelectorAll(".peart-finding-evidence-thumbs img").length === 2`, nil),
 		network.SetBlockedURLs().WithURLPatterns(
 			[]*network.BlockPattern{{URLPattern: "*://*:*/api/v1/findings/*/evidence", Block: true}}),
-		clickFindingRow(t, app, findingB),
-		ClickWhenStill(".peart-finding-edit"),
+		// Waited on rather than clicked blind: the switch is asynchronous, and clicking Editar before the
+		// editor is on this finding leaves it in the read-only view, with no rail card at all -- which is
+		// what this test then reported as an empty thumbnail list thirty seconds later (task
+		// EVIDENCE-SWITCH-CARD-STAYS-EMPTY).
+		OpenFindingForEditing(t, app, findingB),
 		// The card itself has to be on screen, for the second finding, with no thumbnails in it. Polling
 		// for "no thumbnails" alone would be satisfied by the card not being rendered yet, which is true
 		// for a moment on every switch and proves nothing.
