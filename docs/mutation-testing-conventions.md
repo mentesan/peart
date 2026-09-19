@@ -151,6 +151,31 @@ como reprovada quando ela reprova de forma consistente. Foi assim que um `POST` 
 ocorrências em seis execuções, ficou coberto: o corpo do teste repete seis vezes, e com a correção
 revertida o defeito reaparecia na execução 4 de uma rodada e na 0 da seguinte (`5bee49d`).
 
+## Duas mecânicas que cumprem a mesma regra tornam a mutação de uma delas inalcançável
+
+Quando duas construções diferentes garantem o mesmo comportamento, mutar uma não reprova nada: a
+outra ainda segura o resultado, e a mutação verde é lida como asserção fraca quando é redundância.
+Foi o caso de `RequireLiveSession`, uma sonda que provava que o navegador estava vivo antes do
+primeiro gesto, ao lado de `NewWatcher`, que já forçava a alocação e já nomeava um navegador que não
+sobe. Mutar a sonda não mudava nada porque o `NewWatcher` chegava antes. A sonda saiu
+(`12118d1`), e o relato que ela carregava foi para onde a garantia de fato mora.
+
+Diagnóstico: mutação verde numa checagem que parece obviamente necessária é sinal de procurar quem
+mais cumpre aquela regra, antes de concluir qualquer coisa sobre o teste. A saída é escolher uma das
+duas mecânicas e remover a outra, não somar uma terceira.
+
+## Taxa de intermitência medida em máquina ociosa não é a taxa do portão
+
+Contar quantas vezes um defeito de corrida aparece em N rodadas isoladas mede aquela máquina naquele
+momento, e não o que a rodada do portão encontra. O mesmo teste deu 2 reprovações em 5 num dia e 0 em
+20 no seguinte, com o defeito comprovadamente ainda presente: a mutação do mesmo dia o reproduziu em
+1 de 20 (`8618f18`). Vinte rodadas verdes numa máquina livre não são prova de cura, e zero
+reprovações numa linha de base não são prova de ausência.
+
+Corolário prático: quando houver como provar o mecanismo de forma determinística (um marcador lido no
+instante em que a espera antiga retorna, um estado que só o documento novo pode ter), essa prova vale
+mais que qualquer contagem de repetições, e é ela que deve decidir se o conserto é cego ou não.
+
 ## Implementar a alternativa rejeitada também é mutação
 
 Quando uma abordagem foi rejeitada com um motivo declarado, implementá-la e medi-la custa pouco e às

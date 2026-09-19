@@ -114,6 +114,34 @@ portão que custou vinte minutos entrega um nome de teste sem causa.
 por passo e compra uma falha que aponta. Use em toda sequência com mais de uns poucos gestos: foi o
 passo nomeado, e não a leitura de código, que revelou a causa do reset das abas de composição.
 
+### Esperar por uma navegação nunca é `chromedp.Poll` (task HEADER-TITLE-WAITS-FOR-THE-RELOAD, 2026-09-19)
+
+`chromedp.Poll` roda dentro de um contexto de execução do navegador e é destruído junto com ele. Se
+o que se espera é justamente uma navegação, o `Poll` morre no instante em que a coisa esperada
+acontece, e a falha chega como `Inspected target navigated or closed (-32000)`. Medido: vinte
+reprovações em vinte tentativas, na primeira versão do conserto desta task.
+
+Espera por navegação se faz do lado Go, uma pergunta por ida ao navegador, tratando contexto trocado
+no meio da pergunta como motivo para perguntar de novo e não como falha. Dois auxiliares já fazem
+isso e são o idioma a copiar: `WaitForLocationContaining`, quando a URL muda, e `WaitForDocumentLang`,
+quando ela não muda.
+
+### O nó que existe dos dois lados da transição não é espera (mesma task)
+
+Dois testes esperavam `#profile-locale` reaparecer depois que a troca de idioma dispara
+`location.reload()`. Aquele select está também no documento que está sendo substituído, já com o
+valor que o teste acabou de escolher, então a espera era satisfeita pela página ainda na tela. Com um
+marcador no documento antigo, em quatro de seis execuções a espera antiga retornou no meio do
+recarregamento: marcador já apagado, `documentElement.lang` ainda no idioma velho, e o próprio select
+momentaneamente ausente logo depois de o `WaitVisible` tê-lo encontrado. A navegação emitida nessa
+janela é cancelada pelo recarregamento, e é daí que veio o `net::ERR_ABORTED` que reprovou a rodada do
+portão de 18/09.
+
+A pergunta que separa uma espera boa de uma inútil é a mesma da seção acima, com uma palavra trocada:
+**o que estou esperando já era verdade antes?** Se era, a espera não distingue nada. Aqui o
+discriminador é `documentElement.lang`, que só o documento recarregado sabe dizer, e que
+`TestHTMLLangFollowsSessionLocaleNotTheStaticShell` prova por conta própria.
+
 ## Desfechos registrados (task TRIAGE-BROWSER-FLAKES, 2026-09-08)
 
 Dois vermelhos observados numa baseline limpa durante o trabalho da task NOTIFICATIONS-2, nenhum
