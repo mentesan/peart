@@ -87,7 +87,7 @@ func TestFindingDrawerChildDialogEscapeKeepsDrawerOpen(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] peart-finding-editor`, chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-trigger"),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open]", chromedp.ByQuery),
 		chromedp.KeyEvent(kb.Escape),
 		chromedp.WaitNotPresent(".peart-finding-publish-dialog[open]", chromedp.ByQuery),

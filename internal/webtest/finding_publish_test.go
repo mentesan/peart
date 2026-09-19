@@ -64,13 +64,13 @@ func TestFindingPublishDialogShowsIrreversibleWarningAndClosesOnCancel(t *testin
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-trigger"),
 		chromedp.WaitVisible(".peart-finding-publish-warning", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-publish-warning", &warningText, chromedp.ByQuery),
 		// The Dismiss button inside the pre-publish view (not .peart-finding-publish-result's own,
 		// which only exists after a real publish): backs out without ever clicking
 		// .peart-finding-publish-button.
-		chromedp.Click(".peart-finding-publish-dialog-actions .peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-dialog-actions .peart-button--secondary"),
 		chromedp.WaitNotPresent(".peart-finding-publish-dialog[open]", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -192,9 +192,9 @@ func TestFindingPublishAfterEditShowsChangedFieldsList(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-trigger"),
 		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-button"),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-publish-result", &resultText, chromedp.ByQuery),
 	); err != nil {
@@ -242,9 +242,9 @@ func TestFindingPublishMissingRequiredFieldShowsError(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-publish-trigger", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-trigger", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-trigger"),
 		chromedp.WaitVisible(".peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-button", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-button"),
 		chromedp.WaitVisible(".peart-finding-publish-error", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-publish-error", &errorText, chromedp.ByQuery),
 		// peart-publish-incomplete (finding-publish.js's own doc comment): the sibling

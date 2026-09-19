@@ -764,7 +764,7 @@ func TestFindingsListPublishFromDetailPaneOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-dialog .peart-finding-publish-button", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-dialog .peart-finding-publish-button"),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -821,7 +821,7 @@ func TestFindingsListRepublishFromDetailPaneOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-dialog .peart-finding-publish-button", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-dialog .peart-finding-publish-button"),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -872,7 +872,7 @@ func TestFindingsListPublishFlushesPendingChangesBeforeValidatingOverBrowser(t *
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent !== "All saved"`, nil),
 		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-dialog .peart-finding-publish-button", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-dialog .peart-finding-publish-button"),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -950,7 +950,7 @@ func TestFindingsListPublishIncompleteOpensHighlightedEditOverBrowser(t *testing
 		chromedp.WaitVisible(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-publish-dialog .peart-finding-publish-button", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-publish-dialog .peart-finding-publish-button"),
 		chromedp.WaitVisible("peart-finding-editor .peart-field--highlight", chromedp.ByQuery),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll("peart-finding-editor .peart-field--highlight"))
 			.map((el) => el.querySelector("textarea, input")?.name).sort()`, &highlightedFields),
