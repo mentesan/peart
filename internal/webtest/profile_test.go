@@ -117,10 +117,14 @@ func TestChangeOwnLocaleOverBrowser(t *testing.T) {
 	var languageHeading string
 	if err := chromedp.Run(ctx,
 		selectOptionByText(`#profile-locale`, "Português (Brasil)"),
-		// The picker's own change handler reloads the page; waiting for the select to exist again,
-		// now pre-selected to the new locale, is also waiting for that reload -- and everything it
-		// re-fetches, including the catalogue -- to have completed.
-		chromedp.WaitVisible(`#profile-locale`, chromedp.ByQuery),
+		// Same wait, same reason as header_title_test.go's own: #profile-locale exists in the document
+		// being replaced, already holding the value this test just picked, so its presence says nothing
+		// about the reload. documentElement.lang is the one thing only the reloaded document says
+		// (web/js/i18n.js sets it from the session locale), and
+		// TestHTMLLangFollowsSessionLocaleNotTheStaticShell is the proof that it follows the session and
+		// not the static shell. Here the lost race read the heading in English rather than aborting a
+		// navigation, because nothing navigates afterwards (task HEADER-TITLE-WAITS-FOR-THE-RELOAD).
+		WaitForDocumentLang("pt-BR"),
 		// XPath rather than a plain `h3` selector: task 16.2 added an avatar section with its own
 		// <h3> ahead of this one in document order, so "the first h3" no longer names this heading.
 		chromedp.Text(`//div[label[@for="profile-locale"]]/preceding-sibling::h3[1]`, &languageHeading, chromedp.NodeVisible),

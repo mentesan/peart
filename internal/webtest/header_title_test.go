@@ -96,9 +96,18 @@ func TestHeaderTitleTranslatesWithLocale(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/profile.html"),
 		chromedp.WaitVisible(`#profile-locale`, chromedp.ByQuery),
 		selectOptionByText(`#profile-locale`, "Português (Brasil)"),
-		// The picker's own change handler reloads the page; waiting for the select to exist again is
-		// also waiting for that reload, and everything it re-fetches, to have completed.
-		chromedp.WaitVisible(`#profile-locale`, chromedp.ByQuery),
+		// Waiting for #profile-locale to exist again proved nothing: that select is in the document
+		// being replaced too, and the value this test just picked is already pt-BR there, so the wait
+		// was satisfied by the page still on screen. Measured, with a marker on the old document: in
+		// four of six runs the old wait returned mid-reload -- marker already gone, documentElement.lang
+		// still "en", the select itself momentarily absent right after WaitVisible had found it -- and
+		// a navigation issued into that window is cancelled by the reload, which is
+		// net::ERR_ABORTED (task HEADER-TITLE-WAITS-FOR-THE-RELOAD).
+		//
+		// documentElement.lang is what only the reloaded document can say: web/js/i18n.js sets it from
+		// the session locale, so it reads "en" until the reload lands. WaitForDocumentLang's own comment
+		// says why the question is asked from Go rather than with chromedp.Poll.
+		WaitForDocumentLang("pt-BR"),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".app-topbar-title", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelector(".app-topbar-title")?.textContent.trim().length > 0`, nil),

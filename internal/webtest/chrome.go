@@ -273,6 +273,41 @@ func OpenEngagementAssets() chromedp.Action { return OpenEngagementDrawer("asset
 // OpenEngagementSettings opens the drawer holding report images, finding import and the danger zone.
 func OpenEngagementSettings() chromedp.Action { return OpenEngagementDrawer("settings") }
 
+// documentLangPollInterval is how often WaitForDocumentLang asks again. It is the gap between two
+// questions, never a stand-in for one: the wait ends when the answer changes, or on the enclosing
+// deadline, and never after a fixed delay.
+const documentLangPollInterval = 25 * time.Millisecond
+
+// WaitForDocumentLang waits until the document answering is one whose documentElement.lang is lang.
+//
+// It is what a test waits for across a reload the page triggers on its own -- changing the interface
+// language, today's only such case. Nothing that is already on screen can satisfy it: web/js/i18n.js
+// sets documentElement.lang from the session locale, so it holds the old locale until the reloaded
+// document applies the new one, which is the guarantee TestHTMLLangFollowsSessionLocaleNotTheStatic
+// Shell proves on its own.
+//
+// A Go-side loop rather than chromedp.Poll, because what is being waited for is a navigation: Poll
+// runs inside one execution context and is destroyed together with it, so it reports "Inspected
+// target navigated or closed" at the exact moment the reload it waits for happens -- measured, in
+// twenty runs out of twenty. Each attempt here is its own round trip, so a context replaced
+// mid-question is an error to ask through rather than a failure, and the wait still ends on the
+// enclosing deadline, unchanged (task HEADER-TITLE-WAITS-FOR-THE-RELOAD).
+func WaitForDocumentLang(lang string) chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		for {
+			var got string
+			if err := chromedp.Evaluate(`document.documentElement.lang`, &got).Do(ctx); err == nil && got == lang {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("no document with documentElement.lang %q after the reload: %w", lang, ctx.Err())
+			case <-time.After(documentLangPollInterval):
+			}
+		}
+	})
+}
+
 // WaitForLocationContaining waits until the page's own URL contains want, ignoring the errors a
 // navigation in flight produces: an app that navigates itself (the engagement duplicate flow) tears
 // the execution context down under any JS-based poll, so this asks from the Go side and retries
