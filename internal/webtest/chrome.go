@@ -294,17 +294,27 @@ const documentLangPollInterval = 25 * time.Millisecond
 // enclosing deadline, unchanged (task HEADER-TITLE-WAITS-FOR-THE-RELOAD).
 func WaitForDocumentLang(lang string) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		for {
+		deadline := time.Now().Add(waitHelperLimit)
+		last := "(never answered)"
+		for time.Now().Before(deadline) {
 			var got string
-			if err := chromedp.Evaluate(`document.documentElement.lang`, &got).Do(ctx); err == nil && got == lang {
-				return nil
+			if err := chromedp.Evaluate(`document.documentElement.lang`, &got).Do(ctx); err == nil {
+				if got == lang {
+					return nil
+				}
+				last = got
 			}
 			select {
 			case <-ctx.Done():
-				return fmt.Errorf("no document with documentElement.lang %q after the reload: %w", lang, ctx.Err())
+				return ctx.Err()
 			case <-time.After(documentLangPollInterval):
 			}
 		}
+		// Its own limit, not the test's (task DRAWER-CLICKS-SETTLE-AND-WAITS-NAME-THEMSELVES): riding
+		// the test deadline meant a reload that never landed cost sixty seconds and reported the gesture
+		// after it, which is the report this whole line of work exists to stop producing.
+		return fmt.Errorf("webtest: WaitForDocumentLang(%q) gave up after %s: the document still says lang=%q, "+
+			"so the reload that would carry the new locale never landed", lang, waitHelperLimit, last)
 	})
 }
 
@@ -314,11 +324,17 @@ func WaitForDocumentLang(lang string) chromedp.Action {
 // rather than treating "inspected target navigated" as a failure.
 func WaitForLocationContaining(want string) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(20 * time.Second)
+		// waitHelperLimit is this function's own former literal, now shared with the other two waits so
+		// all three give up the same way and say so.
+		deadline := time.Now().Add(waitHelperLimit)
+		last := "(never answered)"
 		for time.Now().Before(deadline) {
 			var current string
-			if err := chromedp.Location(&current).Do(ctx); err == nil && strings.Contains(current, want) {
-				return nil
+			if err := chromedp.Location(&current).Do(ctx); err == nil {
+				if strings.Contains(current, want) {
+					return nil
+				}
+				last = current
 			}
 			select {
 			case <-ctx.Done():
@@ -326,7 +342,7 @@ func WaitForLocationContaining(want string) chromedp.Action {
 			case <-time.After(100 * time.Millisecond):
 			}
 		}
-		return fmt.Errorf("webtest: url never came to contain %q", want)
+		return fmt.Errorf("webtest: url never came to contain %q after %s: it is still %s", want, waitHelperLimit, last)
 	})
 }
 
