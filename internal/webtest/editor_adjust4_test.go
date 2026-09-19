@@ -238,7 +238,7 @@ func TestFindingDrawerActionsLiveInRealFooter(t *testing.T) {
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-drawer-foot .peart-finding-edit") !== null`, &editInFoot),
 		chromedp.Evaluate(`document.querySelector(".peart-drawer-body .peart-finding-edit") !== null`, &editInBody),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-finding-save`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-drawer-foot .peart-finding-save") !== null`, &saveInFoot),
 		chromedp.Evaluate(`document.querySelector(".peart-drawer-body .peart-finding-save") !== null`, &saveInBody),

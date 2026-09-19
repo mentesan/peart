@@ -51,15 +51,15 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	const secondPersonName = "Segunda Pessoa"
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/users.html"]`),
 		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
 		// before anything can be typed into it.
 		chromedp.WaitVisible(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
-		chromedp.Click(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-user-list .peart-list-toolbar button`),
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, "segunda@example.com"),
 		setInputValue(`input[name="display_name"]`, secondPersonName),
-		chromedp.Click(`peart-user-list button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-user-list button[type="submit"]`),
 		chromedp.WaitVisible(".peart-pending-link", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (invite second user): %v", err)
@@ -74,7 +74,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`#portfolio-create-client`, chromedp.ByQuery),
 		selectOptionByText(`#portfolio-create-client`, "Acme"),
 		setInputValue(`#portfolio-create-title`, engagementTitle),
-		chromedp.Click(`.peart-portfolio-create-dialog button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-portfolio-create-dialog button[type="submit"]`),
 		WaitForLocationContaining("/engagement.html?id="),
 		chromedp.WaitVisible(`peart-engagement-dashboard`, chromedp.ByQuery),
 		chromedp.Location(&urlAfterCreate),
@@ -116,7 +116,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	// same as it always did within one continuous open session -- only a fresh open of the drawer
 	// itself skips the summary now, not a save-then-edit-again inside the same one.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`peart-engagement-detail button.peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail button.peart-button--primary`),
 		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
 		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, "Administradora"),
 		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),

@@ -53,18 +53,18 @@ func TestEditClientOverBrowser(t *testing.T) {
 	const newNotes = "Cliente reativado após revisão de contrato."
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/clients.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/clients.html"]`),
 		// The row's own first button is "Editar" (client-list.js's own _renderRow order: Editar, Logo,
 		// Excluir), which opens the edit drawer rather than an inline row any more.
 		chromedp.WaitVisible("peart-client-list table tbody tr button", chromedp.ByQuery),
-		chromedp.Click("peart-client-list table tbody tr button", chromedp.ByQuery),
+		ClickWhenStill("peart-client-list table tbody tr button"),
 		chromedp.WaitVisible(`input[id="client-display-name"]`, chromedp.ByQuery),
 		setInputValue(`input[id="client-display-name"]`, newName),
 		setInputValue(`input[id="client-notes"]`, newNotes),
 		// Scoped through .peart-drawer-foot: the toolbar's own "+ Novo cliente" button is also a
 		// .peart-button--primary and comes first in DOM order, so an unscoped selector would match it
 		// instead of the drawer's own submit.
-		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestDeleteClientOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="display_name"]`, disposableName),
 		setInputValue(`input[name="legal_name"]`, "Cliente Descartável ME"),
-		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-client-list table tbody")?.textContent.includes(%q)`, disposableName,
 		), nil),

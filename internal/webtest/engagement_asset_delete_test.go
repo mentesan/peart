@@ -58,7 +58,7 @@ func TestEngagementDetailAssetDeleteCascadesDraftFindingsOverBrowser(t *testing.
 		// was called with, then auto-accepting, is the standard way to both observe and drive a
 		// native confirmation dialog from a test.
 		chromedp.Evaluate(`window.confirm = (msg) => { window.__confirmMessage = msg; return true; }`, nil),
-		chromedp.Click(`peart-engagement-detail tbody tr:first-child button:nth-of-type(2)`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail tbody tr:first-child button:nth-of-type(2)`),
 		chromedp.WaitVisible(`.peart-list-state--empty, .peart-list-state[state="empty"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.__confirmMessage`, &confirmMessage),
 	); err != nil {

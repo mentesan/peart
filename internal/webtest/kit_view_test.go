@@ -108,7 +108,7 @@ func TestKitViewShowsDraftAndPublishedFindingsWithEvidence(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/reports.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-page-head .peart-button--primary", chromedp.ByQuery),
-		chromedp.Click(".peart-page-head .peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(".peart-page-head .peart-button--primary"),
 		chromedp.WaitVisible(`.peart-drawer[open] #report-format`, chromedp.ByQuery),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll('#report-format option')).map((o) => o.value).join(',')`, &formatOptions),
 	); err != nil {

@@ -33,11 +33,11 @@ func pasteTwoScreenshotsAndCloseCanvas(baseURL, findingID string, admin DemoUser
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		// Polls the images, not the buttons: the buttons are the thing under test, and waiting on them
 		// here would turn "the host never passed onOpenThumb" into an unnamed timeout inside a helper.
@@ -119,7 +119,7 @@ func TestRailThumbnailOpensThatEvidenceOnTheCanvas(t *testing.T) {
 	}
 
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Click(railThumbSelector+`:nth-of-type(1)`, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
@@ -241,7 +241,7 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		// Put the evidence area away, the way the pentester does once a screenshot is attached and
 		// the rail's own thumbnail is all they still want to see of it. Clicked only if it is open: the
@@ -322,7 +322,7 @@ func TestEvidenceThumbnailDoesNotGrowOnHover(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-list .peart-evidence-thumb", chromedp.ByQuery),
 		chromedp.WaitVisible(railThumbSelector, chromedp.ByQuery),

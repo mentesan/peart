@@ -48,7 +48,7 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— high"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
-		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-editor .peart-cvss-summary"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
 		// A short settle: under concurrent load, the dialog can report open a beat before every one
 		// of its own 8 <select> children has finished attaching.
@@ -82,7 +82,7 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 		cvssMetricSet("peart-finding-editor", 7, "H"), // A: High
 		chromedp.Poll(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
 		chromedp.Evaluate(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector').textContent`, &vectorText),
-		chromedp.Click("peart-finding-editor .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-editor .peart-cvss-dialog .peart-button--secondary"),
 		chromedp.WaitNotPresent("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (pick 8th metric and close dialog): %v", err)
@@ -99,7 +99,7 @@ func TestFindingEditorCvssPickerBuildsVectorAndScore(t *testing.T) {
 		// The Save button lives in the detail pane's own real footer (task FINDINGS-REDESIGN,
 		// formerly the drawer's, task EDITOR-ADJUST-4), a sibling of peart-finding-editor, not a
 		// descendant of it.
-		chromedp.Click(".peart-findings-detail-actions .peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-detail-actions .peart-finding-save"),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (read score, save): %v", err)
@@ -154,7 +154,7 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
 		chromedp.WaitVisible("peart-finding-create .peart-cvss-summary", chromedp.ByQuery),
-		chromedp.Click("peart-finding-create .peart-cvss-summary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-create .peart-cvss-summary"),
 		chromedp.WaitVisible("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
 		chromedp.Sleep(150*time.Millisecond),
 		cvssMetricSet("peart-finding-create", 0, "N"), // AV: Network
@@ -166,7 +166,7 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 		cvssMetricSet("peart-finding-create", 6, "H"), // I: High
 		cvssMetricSet("peart-finding-create", 7, "H"), // A: High -- FIRST.org's own 9.8 example
 		chromedp.Poll(`document.querySelector('peart-finding-create .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
-		chromedp.Click("peart-finding-create .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-create .peart-cvss-dialog .peart-button--secondary"),
 		chromedp.WaitNotPresent("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
 		chromedp.Evaluate(severityValueExpr, &severityAfterCvss),
 	); err != nil {
@@ -191,14 +191,14 @@ func TestFindingCreateCvssSuggestsSeverityUntilManuallyChanged(t *testing.T) {
 
 	var severityAfterSecondCvssChange string
 	if err := chromedp.Run(ctx,
-		chromedp.Click("peart-finding-create .peart-cvss-summary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-create .peart-cvss-summary"),
 		chromedp.WaitVisible("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
 		chromedp.Sleep(150*time.Millisecond),
 		// AV: Physical instead of Network drops the score well out of "critical" territory --
 		// if the suggestion were still live, severity would move; it must not.
 		cvssMetricSet("peart-finding-create", 0, "P"),
 		chromedp.Poll(`document.querySelector('peart-finding-create .peart-cvss-dialog-vector')?.textContent?.startsWith("CVSS:3.1")`, nil),
-		chromedp.Click("peart-finding-create .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-create .peart-cvss-dialog .peart-button--secondary"),
 		chromedp.WaitNotPresent("peart-finding-create .peart-cvss-dialog[open]", chromedp.ByQuery),
 		chromedp.Evaluate(severityValueExpr, &severityAfterSecondCvssChange),
 	); err != nil {
@@ -233,26 +233,26 @@ func TestFindingEditorCvssNonV31VectorStaysFreeText(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— low"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
-		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-editor .peart-cvss-summary"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
 		chromedp.Sleep(150*time.Millisecond),
 		// No vector yet, so the picker is the default -- switch to free text explicitly to type one
 		// the picker's own 8 metrics cannot represent.
-		chromedp.Click("peart-finding-editor .peart-cvss-dialog .peart-button--link", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-editor .peart-cvss-dialog .peart-button--link"),
 		chromedp.WaitVisible(`peart-finding-editor .peart-cvss-dialog input[name="cvss_vector"]`, chromedp.ByQuery),
 		setInputValue(`peart-finding-editor .peart-cvss-dialog input[name="cvss_vector"]`, v4Vector),
-		chromedp.Click("peart-finding-editor .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-editor .peart-cvss-dialog .peart-button--secondary"),
 		chromedp.WaitNotPresent("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
 		// The Save button lives in the detail pane's own real footer (task FINDINGS-REDESIGN,
 		// formerly the drawer's, task EDITOR-ADJUST-4), a sibling of peart-finding-editor, not a
 		// descendant of it.
-		chromedp.Click(".peart-findings-detail-actions .peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-detail-actions .peart-finding-save"),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
 		CloseFindingDrawer(),
 		chromedp.WaitNotPresent("peart-finding-editor", chromedp.ByQuery),
 		OpenFindingEditor("— low"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
-		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-editor .peart-cvss-summary"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -306,7 +306,7 @@ func TestFindingEditorCvssDrivesSeverityOverBrowser(t *testing.T) {
 		chromedp.WaitVisible("peart-finding-editor .peart-sevpick", chromedp.ByQuery),
 		// Opening changes nothing: the stored severity is somebody's decision until an edit says so.
 		chromedp.Evaluate(severityValue, &onOpen),
-		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-editor .peart-cvss-summary"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
 		chromedp.Sleep(150*time.Millisecond),
 		cvssMetricSet("peart-finding-editor", 0, "N"), // AV: Network
@@ -320,13 +320,13 @@ func TestFindingEditorCvssDrivesSeverityOverBrowser(t *testing.T) {
 		chromedp.Poll(`document.querySelector('peart-finding-editor .peart-cvss-dialog-vector')
 			?.textContent?.startsWith("CVSS:3.1")`, nil),
 		chromedp.Evaluate(severityValue, &afterCvss),
-		chromedp.Click("peart-finding-editor .peart-cvss-dialog .peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-editor .peart-cvss-dialog .peart-button--secondary"),
 		chromedp.WaitNotPresent("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
 		PickSeverity("peart-finding-editor", "low"),
 		chromedp.Evaluate(severityValue, &afterManualPick),
 		// One more CVSS edit, and the score decides again: that is what "until the CVSS changes"
 		// means, and it is why this is not the creation form's permanent latch.
-		chromedp.Click("peart-finding-editor .peart-cvss-summary", chromedp.ByQuery),
+		ClickWhenStill("peart-finding-editor .peart-cvss-summary"),
 		chromedp.WaitVisible("peart-finding-editor .peart-cvss-dialog[open]", chromedp.ByQuery),
 		chromedp.Sleep(150*time.Millisecond),
 		cvssMetricSet("peart-finding-editor", 5, "L"), // C: Low, dropping the score out of critical

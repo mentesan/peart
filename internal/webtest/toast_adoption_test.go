@@ -107,7 +107,7 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="display_name"]`, "TOAST-2 proof client"),
 		setInputValue(`input[name="legal_name"]`, "TOAST-2 proof client Ltda."),
-		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &createToastText, chromedp.ByQuery),
 	); err != nil {

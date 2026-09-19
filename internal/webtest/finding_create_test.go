@@ -52,7 +52,7 @@ func TestCreateAssetAndFindingOverBrowser(t *testing.T) {
 		// never the finding form with an empty, unusable asset picker.
 		chromedp.WaitVisible(`input[name="name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="name"]`, assetName),
-		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-finding-create form button[type="submit"]`),
 
 		// Once the asset is created, the finding form itself replaces it. Its own Create button lives
 		// in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of peart-finding-create rather

@@ -747,14 +747,14 @@ func TestAnnotatePickerScrollsOnItsOwnWithManyCaptures(t *testing.T) {
 	tasks := chromedp.Tasks{
 		chromedp.EmulateViewport(1280, 1200),
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 400, 400),
-		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 	}
 	for i := 0; i < 11; i++ {
 		tasks = append(tasks,
 			chromedp.Evaluate(pasteSizedScreenshotExpr(400, 400), nil, awaitPromise),
 			chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
-			chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+			ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 			chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		)
 	}

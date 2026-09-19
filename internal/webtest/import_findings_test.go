@@ -78,7 +78,7 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(`.peart-findings-card-import-link`, chromedp.ByQuery),
-		chromedp.Click(`.peart-findings-card-import-link`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-findings-card-import-link`),
 		chromedp.WaitVisible(
 			`dialog[data-section="settings"][open] peart-import-findings`, chromedp.ByQuery,
 		),

@@ -89,11 +89,11 @@ func TestFindingTitleHasTheSameBoxInBothEditorHosts(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-finding", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-head-finding", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-head-finding"),
 		// The drawer opens on the finding as read, the same as the docked pane: the title is an
 		// editable input only in edit mode, which is the state both halves of this comparison measure.
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] .peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`dialog.peart-drawer--finding[open] .peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`dialog.peart-drawer--finding[open] .peart-finding-edit`),
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] .peart-finding-field-title input`,
 			chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector(

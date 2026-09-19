@@ -67,7 +67,7 @@ func TestDrawerCloseSavesTypedTextIntoTheDraft(t *testing.T) {
 		chromedp.SendKeys(`peart-finding-create textarea[name="executive_summary"]`, summary, chromedp.ByQuery),
 		chromedp.WaitVisible(`.peart-drawer-foot .peart-finding-cancel-draft`, chromedp.ByQuery),
 		// Closed the way a pentester closes it, not submitted.
-		chromedp.Click(".peart-drawer--finding .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-drawer--finding .peart-drawer-close"),
 		chromedp.WaitNotPresent(`dialog.peart-drawer--finding[open]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (type, then close the drawer): %v", err)
@@ -129,11 +129,11 @@ func TestDrawerCloseSavesTheEditorsPendingEdit(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-finding", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-head-finding", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-head-finding"),
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] .peart-finding-edit`, chromedp.ByQuery),
 		chromedp.AttributeValue(`dialog.peart-drawer--finding[open] peart-finding-editor`, "finding-id",
 			&findingID, nil),
-		chromedp.Click(`dialog.peart-drawer--finding[open] .peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`dialog.peart-drawer--finding[open] .peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-finding-field-title input`, chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const input = document.querySelector(".peart-finding-field-title input");
@@ -142,7 +142,7 @@ func TestDrawerCloseSavesTheEditorsPendingEdit(t *testing.T) {
 			return true;
 		})()`, nil),
 		chromedp.SendKeys(`.peart-finding-field-title input`, edited, chromedp.ByQuery),
-		chromedp.Click(".peart-drawer--finding .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-drawer--finding .peart-drawer-close"),
 		chromedp.WaitNotPresent(`dialog.peart-drawer--finding[open]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit, then close the drawer): %v", err)
@@ -225,7 +225,7 @@ func TestDrawerStaysOpenWhenTheSaveOnCloseFails(t *testing.T) {
 			t.Fatalf("no draft titled %q to delete: the test never reached the state it is about", title)
 			return nil
 		}),
-		chromedp.Click(".peart-drawer--finding .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-drawer--finding .peart-drawer-close"),
 		chromedp.Evaluate(`(async () => {
 			const deadline = Date.now() + 8000;
 			while (Date.now() < deadline) {
@@ -447,11 +447,11 @@ func TestDrawerStaysOpenWhenTheEditorSaveOnCloseFails(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-finding", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-head-finding", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-head-finding"),
 		chromedp.WaitVisible(`dialog.peart-drawer--finding[open] .peart-finding-edit`, chromedp.ByQuery),
 		chromedp.AttributeValue(`dialog.peart-drawer--finding[open] peart-finding-editor`, "finding-id",
 			&findingID, nil),
-		chromedp.Click(`dialog.peart-drawer--finding[open] .peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`dialog.peart-drawer--finding[open] .peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-finding-field-title input`, chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const input = document.querySelector(".peart-finding-field-title input");
@@ -465,7 +465,7 @@ func TestDrawerStaysOpenWhenTheEditorSaveOnCloseFails(t *testing.T) {
 		chromedp.ActionFunc(func(context.Context) error {
 			return app.Store.DeleteFinding(context.Background(), app.Demo.EngagementID, findingID, t.TempDir())
 		}),
-		chromedp.Click(".peart-drawer--finding .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-drawer--finding .peart-drawer-close"),
 		chromedp.Evaluate(`(async () => {
 			const deadline = Date.now() + 8000;
 			// The editor shows a failed save on .peart-finding-lock-conflict, the same line a lock

@@ -156,7 +156,7 @@ func TestClientCreateDrawerAddsContactsOverBrowser(t *testing.T) {
 		setContactFieldValue(0, "Role", "Information security"),
 		setContactAuthorizer(0, true),
 		setContactFieldValue(1, "Name", "João Lima"),
-		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 	)
 	if err := chromedp.Run(ctx, actions...); err != nil {
@@ -211,7 +211,7 @@ func TestClientCreateDrawerWithoutContactsOverBrowser(t *testing.T) {
 	actions = append(actions,
 		setInputValue(`input[name="display_name"]`, displayName),
 		setInputValue(`input[name="legal_name"]`, "No Contacts Co Ltda."),
-		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 	)
 	if err := chromedp.Run(ctx, actions...); err != nil {
@@ -255,7 +255,7 @@ func TestClientEditDrawerLoadsAndReplacesContactsOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`.peart-contact-row`, chromedp.ByQuery),
 		setContactFieldValue(0, "Name", "Marina Souza"),
 		setContactFieldValue(1, "Name", "João Lima"),
-		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 	)
 	if err := chromedp.Run(ctx, seedActions...); err != nil {
@@ -301,7 +301,7 @@ func TestClientEditDrawerLoadsAndReplacesContactsOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		clickContactRemove(1),
-		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (remove contact and save): %v", err)

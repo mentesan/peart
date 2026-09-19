@@ -353,7 +353,7 @@ func TestFindingEditorExtraFieldsToggle(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`textarea[name="executive_summary"]`, chromedp.ByQuery),
 		// references_note now renders always-visible alongside these three, not behind the toggle.
 		// Scoped to .peart-finding-main, the editor's own column. peart-library-item-dialog is mounted
@@ -377,7 +377,7 @@ func TestFindingEditorExtraFieldsToggle(t *testing.T) {
 			textarea.value = %q;
 			textarea.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, exploitationStepsText), nil),
-		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-toggle-extra-fields"),
 		chromedp.WaitNotPresent(`textarea[name="reproduction_checklist"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-extra-fields textarea").length`, &extraCountAfterCollapse),
 		// Scoped for the same reason: the library dialog carries its own defense_note, so the unscoped

@@ -74,13 +74,13 @@ func TestEngagementDetailCloneButtonAdminOnlyOverBrowser(t *testing.T) {
 			&pentesterHasTitleInput),
 		// _isAdmin is already known by now (settled during the first open above), so resetForReopen's
 		// own gate check is synchronous here -- no second settle sleep needed.
-		chromedp.Click(`dialog[data-section="edit"] .peart-drawer-close`, chromedp.ByQuery),
+		ClickWhenStill(`dialog[data-section="edit"] .peart-drawer-close`),
 		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`peart-engagement-detail a[href*="findings.html"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('peart-engagement-detail input[name="title"]') !== null`,
 			&pentesterHasTitleInputOnReopen),
-		chromedp.Click(`dialog[data-section="edit"] .peart-drawer-close`, chromedp.ByQuery),
+		ClickWhenStill(`dialog[data-section="edit"] .peart-drawer-close`),
 		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
 		OpenEngagementSettings(),
 		chromedp.Evaluate(findDuplicateExpr, &pentesterDuplicateButtons),

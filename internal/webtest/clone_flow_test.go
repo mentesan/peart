@@ -95,7 +95,7 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 	// showModal() reflects it); waiting on it before polling for Duplicate is what actually waits for
 	// peart-engagement-detail to have mounted, not merely for the click to have been dispatched.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`[data-drawer="settings"]`, chromedp.ByQuery),
+		ClickWhenStill(`[data-drawer="settings"]`),
 		chromedp.WaitVisible(`dialog[data-section="settings"][open]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open source settings drawer): %v", err)
@@ -165,9 +165,9 @@ func TestCloneEngagementOpensInEditWithImportPreselectedOverBrowser(t *testing.T
 	var preselected string
 	var findingListed bool
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`dialog[data-section="edit"][open] .peart-drawer-close`, chromedp.ByQuery),
+		ClickWhenStill(`dialog[data-section="edit"][open] .peart-drawer-close`),
 		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
-		chromedp.Click(`[data-drawer="settings"]`, chromedp.ByQuery),
+		ClickWhenStill(`[data-drawer="settings"]`),
 		chromedp.WaitVisible(`dialog[data-section="settings"][open] .peart-import-findings-fieldset`, chromedp.ByQuery),
 		chromedp.Value(`#import-findings-source`, &preselected, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-import-findings-list").textContent.includes("CLONE-B2b carried-over finding")`, &findingListed),

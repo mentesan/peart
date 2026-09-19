@@ -762,7 +762,7 @@ func TestFindingsListPublishFromDetailPaneOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingEditor("— low"),
 		chromedp.WaitVisible(".peart-findings-publish-trigger", chromedp.ByQuery),
-		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-publish-trigger"),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-publish-dialog .peart-finding-publish-button"),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
@@ -819,7 +819,7 @@ func TestFindingsListRepublishFromDetailPaneOverBrowser(t *testing.T) {
 		// straight away does not exist yet.
 		SelectFindingFromOverview("editado"),
 		chromedp.WaitVisible(".peart-findings-publish-trigger", chromedp.ByQuery),
-		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-publish-trigger"),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-publish-dialog .peart-finding-publish-button"),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
@@ -870,7 +870,7 @@ func TestFindingsListPublishFlushesPendingChangesBeforeValidatingOverBrowser(t *
 			el.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, newSummary), nil),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent !== "All saved"`, nil),
-		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-publish-trigger"),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-publish-dialog .peart-finding-publish-button"),
 		chromedp.WaitVisible(".peart-finding-publish-result", chromedp.ByQuery),
@@ -948,7 +948,7 @@ func TestFindingsListPublishIncompleteOpensHighlightedEditOverBrowser(t *testing
 		// -- nothing is selected on arrival any more.
 		SelectFindingFromOverview("Achado incompleto"),
 		chromedp.WaitVisible(".peart-findings-publish-trigger", chromedp.ByQuery),
-		chromedp.Click(".peart-findings-publish-trigger", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-publish-trigger"),
 		chromedp.WaitVisible(".peart-finding-publish-dialog[open] .peart-finding-publish-button", chromedp.ByQuery),
 		ClickWhenStill(".peart-finding-publish-dialog .peart-finding-publish-button"),
 		chromedp.WaitVisible("peart-finding-editor .peart-field--highlight", chromedp.ByQuery),

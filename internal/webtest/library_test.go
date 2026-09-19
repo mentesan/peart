@@ -63,10 +63,10 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	var drawerOpenBeforeClick, drawerOpenAfterClick bool
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/library.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/library.html"]`),
 		chromedp.WaitVisible(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector("peart-library-list dialog.peart-drawer[open]")`, &drawerOpenBeforeClick),
-		chromedp.Click(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-library-list .peart-list-toolbar button`),
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="title"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector("peart-library-list dialog.peart-drawer[open]")`, &drawerOpenAfterClick),
 		setInputValue(`input[name="title"]`, originalTitle),
@@ -74,7 +74,7 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 		// Scoped through .peart-drawer-foot: nothing else on this screen has a submit button, but
 		// every other REDESIGN drawer test scopes the same way, and matching that convention costs
 		// nothing here.
-		chromedp.Click(`peart-library-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-library-list .peart-drawer-foot button[type="submit"]`),
 		// The drawer's own submit closes it and reloads the whole list (this._load()); polling the
 		// table's own text is what actually waits for that round trip to settle, the same reasoning
 		// this test already needed before the redesign, now against the card table instead of an
@@ -94,13 +94,13 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		// Exactly one row exists at this point (the item just created), so its own single "Edit"
 		// button is unambiguous by position.
-		chromedp.Click(`peart-library-list tbody button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-library-list tbody button`),
 		// The edit drawer opens pre-filled with the SAME field id the create drawer just used
 		// (library-item-fields.js's own idPrefix "library-drawer" for this host) -- proving _editingId
 		// really did switch this into edit mode against the same markup, not a second form.
 		chromedp.WaitVisible(`.peart-drawer[open] input#library-drawer-title`, chromedp.ByQuery),
 		setInputValue(`input#library-drawer-title`, editedTitle),
-		chromedp.Click(`peart-library-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-library-list .peart-drawer-foot button[type="submit"]`),
 		chromedp.Poll(tableContainsTextExpr(editedTitle), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit library item): %v", err)
@@ -217,7 +217,7 @@ func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 	var titleWidth, executiveSummaryWidth float64
 	if err := chromedp.Run(ctx,
 		chromedp.WaitVisible(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
-		chromedp.Click(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-library-list .peart-list-toolbar button`),
 		chromedp.WaitVisible(`peart-library-list dialog.peart-drawer[open]`, chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const dialog = document.querySelector("peart-library-list dialog.peart-drawer[open]");
@@ -305,7 +305,7 @@ func TestDeleteLibraryItemOverBrowser(t *testing.T) {
 		chromedp.Poll(tableContainsTextExpr(toDelete.Title), nil),
 		// The create drawer never offers "Excluir": nothing to delete yet, and never the list's own
 		// card either -- library-list.js's own _renderRow has no delete button at all, only "Edit".
-		chromedp.Click(`peart-library-list .peart-list-toolbar button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-library-list .peart-list-toolbar button`),
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="title"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const footer = document.querySelector("peart-library-list .peart-drawer[open] .peart-drawer-foot");
@@ -323,7 +323,7 @@ func TestDeleteLibraryItemOverBrowser(t *testing.T) {
 	if err := chromedp.Run(cctx,
 		// Exactly one row exists, so its own single "Edit" button is unambiguous by position, the
 		// same reasoning TestCreateEditLibraryItemAndUseInFindingOverBrowser already uses.
-		chromedp.Click(`peart-library-list tbody button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-library-list tbody button`),
 		chromedp.WaitVisible(`.peart-drawer[open] input#library-drawer-title`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		chromedp.Evaluate(`Array.from(

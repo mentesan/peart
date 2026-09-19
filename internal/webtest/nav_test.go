@@ -86,11 +86,11 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 		// Task CLIENTS-REDESIGN: creating a client now opens a drawer (the toolbar's own "+ Novo
 		// cliente" button) rather than an always-open inline form.
 		chromedp.WaitVisible(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
-		chromedp.Click(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-list-toolbar button.peart-button--primary`),
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="display_name"]`, clientDisplayName),
 		setInputValue(`input[name="legal_name"]`, "Nova Cliente Ltda ME"),
-		chromedp.Click(`peart-client-list .peart-drawer-foot button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-drawer-foot button[type="submit"]`),
 		// newLoginTestServer already seeds one client ("Acme"), so a table is already on screen
 		// before this click: waiting on the second row, not the table itself, is what actually
 		// waits for POST /clients and the reload it triggers to have finished.
@@ -122,7 +122,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`#portfolio-create-client`, chromedp.ByQuery),
 		selectOptionByText(`#portfolio-create-client`, clientDisplayName),
 		setInputValue(`#portfolio-create-title`, engagementTitle),
-		chromedp.Click(`.peart-portfolio-create-dialog button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-portfolio-create-dialog button[type="submit"]`),
 		WaitForLocationContaining("/engagement.html?id="),
 		chromedp.WaitVisible(`peart-engagement-dashboard`, chromedp.ByQuery),
 		chromedp.Location(&urlAfterCreate),

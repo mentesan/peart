@@ -55,13 +55,13 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	var drawerOpenBefore, drawerOpenAfterClick bool
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/users.html"]`),
 		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
 		// before anything can be typed into it -- and that it starts closed is half of why the
 		// drawer exists, the roster being what this screen is for.
 		chromedp.WaitVisible(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector("peart-user-list dialog.peart-drawer[open]")`, &drawerOpenBefore),
-		chromedp.Click(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-user-list .peart-list-toolbar button`),
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="email"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector("peart-user-list dialog.peart-drawer[open]")`, &drawerOpenAfterClick),
 		setInputValue(`input[name="email"]`, invitedEmail),
@@ -210,7 +210,7 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 		// Task REDESIGN-USERS: the invite form lives in a side drawer now, so it has to be opened
 		// before anything can be typed into it.
 		chromedp.WaitVisible(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
-		chromedp.Click(`peart-user-list .peart-list-toolbar button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-user-list .peart-list-toolbar button`),
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, invitedEmail),
 		setInputValue(`input[name="display_name"]`, "Descartável"),

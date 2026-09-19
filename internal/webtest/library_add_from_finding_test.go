@@ -57,21 +57,21 @@ func TestAddToLibraryFromFindingCreateFormOverBrowser(t *testing.T) {
 		// references_note lives behind "Extra fields" -- proves the dialog's own prefill reads
 		// _content generically (this._openLibraryItemDialog's own mapping), not a hand-picked subset
 		// that happened to leave the always-visible three working and everything past them untested.
-		chromedp.Click(`peart-finding-create .peart-finding-toggle-extra-fields`, chromedp.ByQuery),
+		ClickWhenStill(`peart-finding-create .peart-finding-toggle-extra-fields`),
 		chromedp.WaitVisible(`peart-finding-create textarea[name="references_note"]`, chromedp.ByQuery),
 		setInputValue(`peart-finding-create textarea[name="references_note"]`, references),
-		chromedp.Click(`peart-finding-create .peart-library-item-add-button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-finding-create .peart-library-item-add-button`),
 		chromedp.WaitVisible(`.peart-library-item-dialog input#library-dialog-title`, chromedp.ByQuery),
 		chromedp.Value(`.peart-library-item-dialog input#library-dialog-title`, &prefilledTitle, chromedp.ByQuery),
 		chromedp.Value(`.peart-library-item-dialog textarea#library-dialog-references-note`, &prefilledReferences, chromedp.ByQuery),
-		chromedp.Click(`.peart-library-item-dialog form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-library-item-dialog form button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-library-item-dialog-success`, chromedp.ByQuery),
 		chromedp.Evaluate(closeLibraryItemDialogExpr("Close"), nil),
 		// The dialog was modal (showModal): the rest of the page is inert until it closes, so the
 		// cancel-draft click below would silently no-op if it ran before this.
 		chromedp.WaitNotPresent(`.peart-library-item-dialog[open]`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-findings-detail-actions .peart-finding-cancel-draft`),
 		chromedp.WaitNotPresent(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -135,10 +135,10 @@ func TestAddToLibraryWhileEditingFindingOverBrowser(t *testing.T) {
 		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`input[name="title"]`, unsavedTitle),
-		chromedp.Click(".peart-library-item-add-button", chromedp.ByQuery),
+		ClickWhenStill(".peart-library-item-add-button"),
 		chromedp.WaitVisible(`.peart-library-item-dialog input#library-dialog-title`, chromedp.ByQuery),
 		chromedp.Value(`.peart-library-item-dialog input#library-dialog-title`, &prefilledTitle, chromedp.ByQuery),
-		chromedp.Click(`.peart-library-item-dialog form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-library-item-dialog form button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-library-item-dialog-success`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -187,9 +187,9 @@ func TestAddToLibraryFromReadOnlyFindingOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		// Not .peart-finding-edit clicked anywhere in this test: this is the read-only path.
-		chromedp.Click(".peart-library-item-add-button", chromedp.ByQuery),
+		ClickWhenStill(".peart-library-item-add-button"),
 		chromedp.WaitVisible(`.peart-library-item-dialog input#library-dialog-title`, chromedp.ByQuery),
-		chromedp.Click(`.peart-library-item-dialog form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-library-item-dialog form button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-library-item-dialog-success`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

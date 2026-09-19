@@ -83,13 +83,13 @@ func TestFindingRailAdjustmentSaveAndClearOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-severity-adjustment-summary`, chromedp.ByQuery),
-		chromedp.Click(`.peart-severity-adjustment-summary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-severity-adjustment-summary`),
 		chromedp.WaitVisible(`.peart-severity-adjustment-dialog[open]`, chromedp.ByQuery),
-		chromedp.Click(`.peart-severity-adjustment-dialog .peart-sevpick-btn--critical`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-severity-adjustment-dialog .peart-sevpick-btn--critical`),
 		setInputValue(`.peart-severity-adjustment-dialog textarea`, reason),
-		chromedp.Click(`.peart-severity-adjustment-dialog .peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-severity-adjustment-dialog .peart-button--primary`),
 		chromedp.WaitNotPresent(`.peart-severity-adjustment-dialog[open]`, chromedp.ByQuery),
 		chromedp.Text(`.peart-severity-adjustment-summary`, &summaryAfterSave, chromedp.ByQuery),
 	); err != nil {
@@ -117,9 +117,9 @@ func TestFindingRailAdjustmentSaveAndClearOverBrowser(t *testing.T) {
 
 	var summaryAfterClear string
 	if err := chromedp.Run(ctxB,
-		chromedp.Click(`.peart-severity-adjustment-summary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-severity-adjustment-summary`),
 		chromedp.WaitVisible(`.peart-severity-adjustment-dialog[open]`, chromedp.ByQuery),
-		chromedp.Click(`.peart-severity-adjustment-dialog .peart-button--danger`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-severity-adjustment-dialog .peart-button--danger`),
 		chromedp.WaitNotPresent(`.peart-severity-adjustment-dialog[open]`, chromedp.ByQuery),
 		chromedp.Text(`.peart-severity-adjustment-summary`, &summaryAfterClear, chromedp.ByQuery),
 	); err != nil {
@@ -172,17 +172,17 @@ func TestFindingRailAdjustmentRequiresReasonOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-severity-adjustment-summary`, chromedp.ByQuery),
-		chromedp.Click(`.peart-severity-adjustment-summary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-severity-adjustment-summary`),
 		chromedp.WaitVisible(`.peart-severity-adjustment-dialog[open]`, chromedp.ByQuery),
-		chromedp.Click(`.peart-severity-adjustment-dialog .peart-sevpick-btn--low`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-severity-adjustment-dialog .peart-sevpick-btn--low`),
 		// No reason typed: Save must refuse, inline, without ever reaching the network -- checked
 		// below against this element's own client-side message text, not merely "some error appeared",
 		// since severityAdjustmentBody.validate() (internal/httpapi/finding.go) would reject an empty
 		// reason too, with a differently worded message; a network round trip's own latency would also
 		// make this a slow, flaky wait instead of the same-tick rejection a client-side guard gives.
-		chromedp.Click(`.peart-severity-adjustment-dialog .peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-severity-adjustment-dialog .peart-button--primary`),
 		chromedp.WaitVisible(`.peart-severity-adjustment-dialog .peart-field-error`, chromedp.ByQuery),
 		chromedp.Text(`.peart-severity-adjustment-dialog .peart-field-error`, &errorText, chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector(".peart-severity-adjustment-dialog[open]")`, &dialogStillOpen),
@@ -237,11 +237,11 @@ func TestFindingCreateAdjustmentSavesAgainstDraftOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`peart-finding-create input#finding-title`, chromedp.ByQuery),
 		setInputValue(`peart-finding-create input#finding-title`, title),
 		chromedp.WaitVisible(`peart-finding-create .peart-severity-adjustment-summary`, chromedp.ByQuery),
-		chromedp.Click(`peart-finding-create .peart-severity-adjustment-summary`, chromedp.ByQuery),
+		ClickWhenStill(`peart-finding-create .peart-severity-adjustment-summary`),
 		chromedp.WaitVisible(`peart-finding-create .peart-severity-adjustment-dialog[open]`, chromedp.ByQuery),
-		chromedp.Click(`peart-finding-create .peart-severity-adjustment-dialog .peart-sevpick-btn--low`, chromedp.ByQuery),
+		ClickWhenStill(`peart-finding-create .peart-severity-adjustment-dialog .peart-sevpick-btn--low`),
 		setInputValue(`peart-finding-create .peart-severity-adjustment-dialog textarea`, reason),
-		chromedp.Click(`peart-finding-create .peart-severity-adjustment-dialog .peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`peart-finding-create .peart-severity-adjustment-dialog .peart-button--primary`),
 		chromedp.WaitNotPresent(`peart-finding-create .peart-severity-adjustment-dialog[open]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

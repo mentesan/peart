@@ -130,7 +130,7 @@ func TestEngagementDashboardShowsRealCountsAndOpensSettings(t *testing.T) {
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`.peart-drawer[open] input[name="title"]`, newTitle),
-		chromedp.Click(`.peart-drawer[open] form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-drawer[open] form button[type="submit"]`),
 		chromedp.Poll(`document.querySelector(".peart-drawer[open] peart-engagement-detail h2")
 			?.textContent.trim() === "`+newTitle+`"`, nil, chromedp.WithPollingTimeout(30*time.Second)),
 		chromedp.Text(`.peart-drawer[open] peart-engagement-detail h2`, &headingAfterSave, chromedp.ByQuery),
@@ -225,7 +225,7 @@ func TestEngagementEditDrawerResetsOnReopenOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(titleSel, chromedp.ByQuery),
 		chromedp.Value(titleSel, &originalTitle, chromedp.ByQuery),
 		setInputValue(titleSel, untypedJunk),
-		chromedp.Click(`dialog[data-section="edit"] .peart-drawer-close`, chromedp.ByQuery),
+		ClickWhenStill(`dialog[data-section="edit"] .peart-drawer-close`),
 		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open, type, close): %v", err)
@@ -259,7 +259,7 @@ func TestEngagementEditDrawerResetsOnReopenOverBrowser(t *testing.T) {
 	// first reopen already consumed.
 	if err := chromedp.Run(ctx,
 		setInputValue(titleSel, untypedJunk),
-		chromedp.Click(`dialog[data-section="edit"] .peart-drawer-close`, chromedp.ByQuery),
+		ClickWhenStill(`dialog[data-section="edit"] .peart-drawer-close`),
 		chromedp.WaitNotPresent(`dialog[data-section="edit"][open]`, chromedp.ByQuery),
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(titleSel, chromedp.ByQuery),
@@ -340,7 +340,7 @@ func TestEngagementDrawersAreFocusedAndFitTheirPanel(t *testing.T) {
 
 	// Closing before the next one, since these are three dialogs over the same surface and only one
 	// is ever meant to be modal at a time.
-	if err := chromedp.Run(ctx, chromedp.Click(`dialog.peart-drawer[open] .peart-drawer-close`, chromedp.ByQuery),
+	if err := chromedp.Run(ctx, ClickWhenStill(`dialog.peart-drawer[open] .peart-drawer-close`),
 		chromedp.WaitNotPresent(`dialog.peart-drawer[open]`, chromedp.ByQuery)); err != nil {
 		t.Fatalf("chromedp.Run (close assets drawer): %v", err)
 	}

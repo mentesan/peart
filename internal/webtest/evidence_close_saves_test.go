@@ -86,7 +86,7 @@ func TestClosingTheCanvasSavesTheDrawing(t *testing.T) {
 		{
 			name:     "header close control",
 			finding:  app.Demo.FindingID["medium"],
-			closeVia: chromedp.Tasks{chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery)},
+			closeVia: chromedp.Tasks{ClickWhenStill(".peart-evidence-drawer .peart-drawer-close")},
 		},
 		{
 			name:     "escape",
@@ -153,7 +153,7 @@ func TestClosingWithoutDrawingSendsNoRequest(t *testing.T) {
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Click(railThumbSelector, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Click(railThumbSelector, chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
@@ -189,21 +189,21 @@ func TestSwitchingPrintsSavesTheOneBeingLeft(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		// Two prints: the first is drawn on, then left for the second without saving by hand.
 		openAnnotateCanvasWith(app.BaseURL(), findingID, app.Demo.Admin, 300, 200),
-		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Evaluate(pasteSizedScreenshotExpr(320, 240), nil, awaitPromise),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Poll(`document.querySelectorAll(".peart-evidence-picker-item").length === 2`, nil),
 		// Back onto the first print, draw there, then switch to the second through the picker.
-		chromedp.Click(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item"),
 		chromedp.Poll(`document.querySelector(".peart-evidence-modal-sub")?.textContent.includes("1 of 2")`, nil),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-picker li:nth-child(2) .peart-evidence-picker-item", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-picker li:nth-child(2) .peart-evidence-picker-item"),
 		chromedp.Poll(`document.querySelector(".peart-evidence-modal-sub")?.textContent.includes("2 of 2")`, nil),
 		chromedp.Evaluate(waitForStoredShapesExpr(0), &storedOnFirst, awaitPromise),
 		// And going back shows it again.
-		chromedp.Click(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item"),
 		chromedp.Poll(`document.querySelector(".peart-evidence-modal-sub")?.textContent.includes("1 of 2")`, nil),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapesBackOnFirst),
 	); err != nil {
@@ -343,7 +343,7 @@ func TestDeletingTheOpenPrintStillClosesTheCanvas(t *testing.T) {
 		openAnnotateCanvasWith(app.BaseURL(), app.Demo.FindingID["low"], app.Demo.Admin, 300, 200),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-drawer .peart-drawer-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		// Reopen, then delete the item from the list behind it.
 		chromedp.Click(railThumbSelector, chromedp.ByQuery),

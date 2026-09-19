@@ -241,7 +241,7 @@ func TestEvidenceAnnotatorDeleteOverBrowser(t *testing.T) {
 		CloseEvidenceDrawer(),
 		chromedp.WaitVisible(".peart-evidence-delete", chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(".peart-evidence-delete", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-delete"),
 		chromedp.Poll(`!document.querySelector(".peart-evidence-item")`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -504,7 +504,7 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 		CloseEvidenceDrawer(),
 		chromedp.WaitVisible(".peart-evidence-toggle-layout", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-list").className`, &defaultClass),
-		chromedp.Click(".peart-evidence-toggle-layout", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-toggle-layout"),
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-list").className`, &afterToggleClass),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -1063,7 +1063,7 @@ func TestEvidenceAnnotatorCaptionPersists(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		// The evidence section starts collapsed on every fresh mount (the drawer mounts the annotator
 		// with `collapsed`) -- unlike right after a paste, which always reveals it, a plain reload needs
 		// the section's heading clicked before .peart-evidence-annotate exists at all.
