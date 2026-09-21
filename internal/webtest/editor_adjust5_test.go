@@ -36,7 +36,7 @@ func TestFindingTechniquesIsChildOfMainColumnOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		// .peart-finding-techniques alone would not discriminate: _renderReadOnly renders it too
 		// (unconditionally, "whether or not the finding is being edited"), outside .peart-finding-main
 		// entirely, so waiting on it can resolve on that still-visible copy before the click above has
@@ -150,7 +150,7 @@ func TestFindingTechniqueChipOmitsFullTitleFromBodyOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		// Scoped to the editing form. The Techniques card is rendered by the read-only view too, and
 		// switching to editing swaps one whole template for another, so lit discards that subtree and
 		// builds a new one: the bare selector resolves to the read-only chip, which is gone by the
@@ -200,7 +200,7 @@ func TestFindingRemediationDaysInputHasNoSpinnerAppearanceOverBrowser(t *testing
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`input[name="remediation_due_days"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('input[name="remediation_due_days"]').type`, &inputType),
 		chromedp.Evaluate(

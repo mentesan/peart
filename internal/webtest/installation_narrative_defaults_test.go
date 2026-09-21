@@ -33,7 +33,7 @@ func TestInstallationSettingsNarrativeDefaultsOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`#default-report-opening-title`, chromedp.ByQuery),
 		setInputValue(`#default-report-opening-title`, "Web Application Penetration Test Report"),
 		setInputValue(`#default-conclusion-text`, "Overall security posture is adequate."),
-		chromedp.Click(`peart-installation-settings button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-installation-settings button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-toast--success`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (fill and save): %v", err)

@@ -132,12 +132,12 @@ func TestEnrollInviteFlowOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		setInputValue(`input[name="password"]`, password),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		chromedp.WaitVisible(".peart-setup-recovery-codes", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-setup-recovery-codes li").length`, &recoveryCodeCount),
-		chromedp.Click(`.peart-setup-card input[type="checkbox"]`, chromedp.ByQuery),
-		chromedp.Click(".peart-setup-card button.peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card input[type="checkbox"]`),
+		ClickWhenStill(".peart-setup-card button.peart-button--primary"),
 
 		// .app-header is on enroll.html too, so waiting on it alone would not prove the redirect to
 		// "/" actually happened; .app-header-identity only ever renders once PeartHeaderIdentity has
@@ -223,7 +223,7 @@ func TestEnrollPasswordResetFlowOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="password"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("#enroll-qr-canvas").length`, &qrCanvasCount),
 		setInputValue(`input[name="password"]`, newPassword),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		// See TestEnrollInviteFlowOverBrowser's own comment: .app-header alone is on enroll.html
 		// too, so this waits on .app-header-identity, which only the redirected-to panel page ever

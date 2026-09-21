@@ -130,7 +130,7 @@ func TestEngagementDetailAssetDeleteBlockedByPublishedFindingOverBrowser(t *test
 		// window.alert blocks the event loop the same way window.confirm does; capturing its message
 		// instead of letting it hang is the same technique, one-way rather than yes/no.
 		chromedp.Evaluate(`window.alert = (msg) => { window.__alertMessage = msg; }`, nil),
-		chromedp.Click(`peart-engagement-detail tbody tr:first-child button:nth-of-type(2)`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail tbody tr:first-child button:nth-of-type(2)`),
 		chromedp.Poll(`window.__alertMessage !== undefined`, nil),
 		chromedp.Evaluate(`window.__alertMessage`, &alertMessage),
 	); err != nil {

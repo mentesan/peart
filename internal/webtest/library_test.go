@@ -50,10 +50,10 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/library.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -142,14 +142,14 @@ func TestCreateEditLibraryItemAndUseInFindingOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(baseURL+"/"),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
-		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href^="/engagement.html?id="]`),
 		WaitForLocationContaining("/engagement.html?id="),
 		chromedp.WaitVisible(`a[href^="/findings.html?engagement="]`, chromedp.ByQuery),
-		chromedp.Click(`a[href^="/findings.html?engagement="]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href^="/findings.html?engagement="]`),
 		OpenFindingCreate(),
 		chromedp.WaitVisible(`input[name="name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="name"]`, "app.example.com"),
-		chromedp.Click(`peart-finding-create form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-finding-create form button[type="submit"]`),
 		// The asset form's own submit swaps in the finding form; the <select> itself exists as soon
 		// as that happens, but its own options only populate once PeartFindingCreate's async
 		// searchLibraryItems call resolves, so this waits on an actual non-placeholder <option>, not
@@ -201,12 +201,12 @@ func TestLibraryDrawerAccessibleNameAndEscapeOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/library.html"]`, chromedp.ByQuery),
-		chromedp.Click(`a[href="/library.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/library.html"]`),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
 	}

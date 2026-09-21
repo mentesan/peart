@@ -68,7 +68,7 @@ func openMappingCuration(baseURL, findingID string, admin DemoUser) chromedp.Tas
 		LoginAs(baseURL, admin),
 		chromedp.Navigate(baseURL + "/finding.html?id=" + findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-finding-mapping-form", chromedp.ByQuery),
 	}
 }

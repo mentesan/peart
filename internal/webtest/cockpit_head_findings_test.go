@@ -180,7 +180,7 @@ func TestCockpitHeadFindingsChipOpensDrawerWithNoTechniqueSelected(t *testing.T)
 			`!!document.querySelector(".peart-cockpit-execution .peart-cockpit-placeholder")`, &noTechniqueSelected,
 		),
 		chromedp.Text(".peart-cockpit-head-finding .peart-cockpit-head-finding-title", &firstChipTitle, chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-head-finding", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-head-finding"),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reach the rail and click a chip): %v", err)
 	}

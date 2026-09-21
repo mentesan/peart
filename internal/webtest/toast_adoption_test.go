@@ -70,7 +70,7 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
-		chromedp.Click(`.peart-admin-create-form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-admin-create-form button[type="submit"]`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &saveToastText, chromedp.ByQuery),
 	); err != nil {
@@ -103,7 +103,7 @@ func TestToastAdoptionAcrossSurfacesOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
 		chromedp.WaitVisible(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
-		chromedp.Click(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-list-toolbar button.peart-button--primary`),
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 		setInputValue(`input[name="display_name"]`, "TOAST-2 proof client"),
 		setInputValue(`input[name="legal_name"]`, "TOAST-2 proof client Ltda."),

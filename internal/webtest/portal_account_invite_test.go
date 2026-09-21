@@ -34,11 +34,11 @@ func TestInvitePortalAccountShowsRawTokenOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
 	); err != nil {
@@ -66,7 +66,7 @@ func TestInvitePortalAccountShowsRawTokenOverBrowser(t *testing.T) {
 		setInputValue(`input[name="email"]`, invitedEmail),
 		setInputValue(`input[name="display_name"]`, invitedName),
 		selectOptionByText(`select[name="client_id"]`, "Acme"),
-		chromedp.Click(`peart-user-list button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-user-list button[type="submit"]`),
 		chromedp.WaitVisible(".peart-pending-link input", chromedp.ByQuery),
 		chromedp.Value(".peart-pending-link input", &pendingToken, chromedp.ByQuery),
 	); err != nil {

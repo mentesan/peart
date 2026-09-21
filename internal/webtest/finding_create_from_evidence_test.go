@@ -108,7 +108,7 @@ func TestCreateFindingStartingFromPastedEvidenceOverBrowser(t *testing.T) {
 		// the real annotator's own auto-expand-on-paste, since that upload happened before the real
 		// component even existed.
 		chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery),
-		chromedp.Click(evidenceHeadingToggle, chromedp.ByQuery),
+		ClickWhenStill(evidenceHeadingToggle),
 		chromedp.WaitVisible(".peart-evidence-item", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-item").length`, &evidenceItemCount),
 	); err != nil {
@@ -194,7 +194,7 @@ func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
 		// peart-finding-create, not a descendant of it.
 		chromedp.WaitVisible(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-findings-detail-actions .peart-finding-cancel-draft`),
 		// The draft's own paste zone reappears once the delete completes and this element resets
 		// back to its pristine, no-draft state -- the same signal used to know the round trip
 		// finished, rather than a fixed sleep.

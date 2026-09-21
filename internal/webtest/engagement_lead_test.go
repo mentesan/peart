@@ -39,10 +39,10 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -68,9 +68,9 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	const engagementTitle = "Engajamento com responsável"
 	var urlAfterCreate string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
-		chromedp.Click(`.peart-portfolio-actions button`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-portfolio-actions button`),
 		chromedp.WaitVisible(`#portfolio-create-client`, chromedp.ByQuery),
 		selectOptionByText(`#portfolio-create-client`, "Acme"),
 		setInputValue(`#portfolio-create-title`, engagementTitle),
@@ -104,7 +104,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
 		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, secondPersonName),
-		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
 		chromedp.Poll(leadSummaryShows(secondPersonName), nil, chromedp.WithPollingTimeout(5*time.Second)),
 	); err != nil {
 		t.Fatalf("chromedp.Run (assign lead): %v", err)
@@ -119,7 +119,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 		ClickWhenStill(`peart-engagement-detail button.peart-button--primary`),
 		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
 		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, "Administradora"),
-		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
 		chromedp.Poll(leadSummaryShows("Administradora"), nil, chromedp.WithPollingTimeout(5*time.Second)),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reassign lead): %v", err)

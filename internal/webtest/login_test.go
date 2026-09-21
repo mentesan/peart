@@ -224,11 +224,11 @@ func TestLoginFullFlowOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		setInputValue(`input[name="email"]`, account.Email),
 		setInputValue(`input[name="password"]`, account.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		// Back on "/", now with a real session: the Painel's own KPI grid only ever appears once
 		// GET /portfolio/dashboard succeeded (task PAINEL), so waiting for it is also waiting for
@@ -339,7 +339,7 @@ func TestLoginInvalidCredentialsAnnounceErrorViaAlert(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, account.Email),
 		setInputValue(`input[name="password"]`, "not the real password"),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`[role="alert"]`, chromedp.ByQuery),
 		chromedp.Text(`[role="alert"]`, &alertText, chromedp.ByQuery),
 	); err != nil {

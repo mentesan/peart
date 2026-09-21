@@ -32,10 +32,10 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		// PeartHeaderIdentity only renders its own name link once a real session has loaded.
 		chromedp.WaitVisible(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
 	); err != nil {
@@ -45,12 +45,12 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 	const newPassword = "a different correct horse battery staple"
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`.app-header-identity a[href="/profile.html"]`),
 		chromedp.WaitVisible(`input[name="current_password"]`, chromedp.ByQuery),
 		setInputValue(`input[name="current_password"]`, admin.Password),
 		setInputValue(`input[name="new_password"]`, newPassword),
 		setInputValue(`input[name="confirm_password"]`, newPassword),
-		chromedp.Click(`peart-profile button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-profile button[type="submit"]`),
 		// Task TOAST-2 migrated the inline success paragraph to the shared toast singleton.
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 	); err != nil {
@@ -62,14 +62,14 @@ func TestChangeOwnPasswordOverBrowser(t *testing.T) {
 	code2 := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`.app-header-identity button`, chromedp.ByQuery),
+		ClickWhenStill(`.app-header-identity button`),
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, newPassword),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code2),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/clients.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (log in with new password): %v", err)
@@ -103,12 +103,12 @@ func TestChangeOwnLocaleOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
-		chromedp.Click(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`.app-header-identity a[href="/profile.html"]`),
 		chromedp.WaitVisible(`#profile-locale`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and open profile): %v", err)
@@ -163,12 +163,12 @@ func TestUploadAndRemoveOwnAvatarFromProfileOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
-		chromedp.Click(`.app-header-identity a[href="/profile.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`.app-header-identity a[href="/profile.html"]`),
 		chromedp.WaitReady(`#profile-avatar-upload`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`#profile-avatar-upload`, []string{avatarFile}, chromedp.ByQuery),
 		chromedp.WaitVisible(`.profile-avatar img.peart-avatar-thumb`, chromedp.ByQuery),
@@ -180,7 +180,7 @@ func TestUploadAndRemoveOwnAvatarFromProfileOverBrowser(t *testing.T) {
 	// with the remove button -- :last-of-type is what still picks remove specifically, the second
 	// of the two.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`.profile-avatar button:last-of-type`, chromedp.ByQuery),
+		ClickWhenStill(`.profile-avatar button:last-of-type`),
 		chromedp.WaitNotPresent(`.profile-avatar img.peart-avatar-thumb`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (remove avatar): %v", err)

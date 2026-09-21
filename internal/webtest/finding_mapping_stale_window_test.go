@@ -593,7 +593,7 @@ func TestFindingMappingsCardStaysFilledWhileALinkChangeLoads(t *testing.T) {
 
 		setFramePhase("held"),
 		hold.hold(fx.onA),
-		chromedp.Click(".peart-finding-form .peart-finding-technique-add button", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-form .peart-finding-technique-add button"),
 		hold.waitPaused(),
 		waitFramesShowingCard("held", fx.onA, 10),
 

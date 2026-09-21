@@ -33,10 +33,10 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -48,13 +48,13 @@ func TestEngagementDetailEditAndPersistOverBrowser(t *testing.T) {
 	// summary "Edit" button to click through first -- OpenEngagementEdit's own wait already means the
 	// title input is on screen.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href^="/engagement.html?id="]`),
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`peart-engagement-detail input[name="title"]`, newTitle),
 		selectOptionByText(`peart-engagement-detail select[name="status"]`, "In progress"),
 		setInputValue(`peart-engagement-detail textarea[name="scope_text"]`, newScope),
-		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
 		chromedp.WaitReady(`peart-engagement-detail h2`, chromedp.ByQuery),
 		chromedp.Poll(headingContainsTextExpr(newTitle), nil),
 	); err != nil {
@@ -137,10 +137,10 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -152,7 +152,7 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 	const selector = `peart-engagement-detail select[name="report_locale"]`
 	var optionsText string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href^="/engagement.html?id="]`),
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(selector, chromedp.ByQuery),
 		chromedp.Text(selector, &optionsText, chromedp.ByQuery),
@@ -188,7 +188,7 @@ func TestEngagementDetailReportLocaleSelectOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		selectOptionByText(selector, "Português (Brasil)"),
 		OpenEngagementEdit(),
-		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
 		chromedp.Poll(fmt.Sprintf(`!document.querySelector(%q)`, selector), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (save the report locale): %v", err)
@@ -276,12 +276,12 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
-		chromedp.Click(`a[href^="/engagement.html?id="]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href^="/engagement.html?id="]`),
 		OpenEngagementAssets(),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="name"]`, chromedp.ByQuery),
 	); err != nil {
@@ -292,7 +292,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		OpenEngagementAssets(),
 		setInputValue(`peart-engagement-detail input[name="name"]`, assetName),
-		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
 		chromedp.Poll(elementContainsTextExpr("peart-engagement-detail", assetName), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (create asset): %v", err)
@@ -301,10 +301,10 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	const editedAssetName = "app2.example.com"
 	if err := chromedp.Run(ctx,
 		OpenEngagementAssets(),
-		chromedp.Click(`peart-engagement-detail tbody button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail tbody button`),
 		chromedp.WaitVisible(`peart-engagement-detail tbody input[name="name"]`, chromedp.ByQuery),
 		setInputValue(`peart-engagement-detail tbody input[name="name"]`, editedAssetName),
-		chromedp.Click(`peart-engagement-detail tbody button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail tbody button[type="submit"]`),
 		chromedp.Poll(elementContainsTextExpr("peart-engagement-detail", editedAssetName), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit asset): %v", err)
@@ -327,7 +327,7 @@ func TestEngagementDetailAssetCreateEditDeleteOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
 		OpenEngagementAssets(),
-		chromedp.Click(`peart-engagement-detail tbody tr:first-child button:nth-of-type(2)`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail tbody tr:first-child button:nth-of-type(2)`),
 		chromedp.WaitVisible(`.peart-list-state--empty, .peart-list-state[state="empty"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (delete asset): %v", err)

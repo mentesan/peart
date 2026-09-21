@@ -41,7 +41,7 @@ func TestFindingEditorCvssVectorDisplayHasNoPrefix(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-finding-cvss-vector`, chromedp.ByQuery),
 		chromedp.Text(`.peart-finding-cvss-vector`, &vectorText, chromedp.ByQuery),
 	); err != nil {
@@ -89,7 +89,7 @@ func TestFindingRailDispositionLabelsAndOrder(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-finding-save`, chromedp.ByQuery),
 		chromedp.Evaluate(`Array.from(
 			document.querySelectorAll('.peart-finding-rail .peart-card-row .peart-card-row-meta')
@@ -147,7 +147,7 @@ func TestFindingRailMappingsCardHasNoLiveLegend(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-finding-mapping-chip`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-finding-mapping-chip").length`, &chipCount),
 		chromedp.Evaluate(`document.querySelector(".peart-finding-mappings-live") !== null`, &legendPresent),
@@ -191,7 +191,7 @@ func TestFindingTechniqueAddPickerContainedInCard(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		// Scoped to the editing form, and clicked only once still. The Techniques card is rendered by
 		// the read-only view too, so the bare toggle selector is already satisfied in the layout this
 		// test is leaving -- measured at y=441 there against y=213 once editing, which sent the click
@@ -282,7 +282,7 @@ func TestFindingRailDraftBadgeCarriesWarningClass(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-status-badge--draft`, chromedp.ByQuery),
 		chromedp.AttributeValue(`.peart-status-badge--draft`, "class", &draftBadgeClass, nil, chromedp.ByQuery),
 	); err != nil {

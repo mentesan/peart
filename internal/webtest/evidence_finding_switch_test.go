@@ -246,7 +246,7 @@ func TestEvidenceSwitchingFindingKeepsTheDrawingWhenItCannotSave(t *testing.T) {
 		// holding proceeds on its own. Without this the pentester is left on a finding the element no
 		// longer claims to be showing, with no way out but a reload.
 		network.SetBlockedURLs().WithURLPatterns(nil),
-		chromedp.Click(".peart-evidence-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-save"),
 		chromedp.Poll(`(() => {
 		  const ids = `+annotatorItemIDsExpr+`;
 		  return ids.length === 1 && ids[0] === "`+onlyOfB.ID+`";

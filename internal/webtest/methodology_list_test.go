@@ -84,7 +84,7 @@ func TestMethodologyListShowsCatalogueOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/"),
 		// Proves the nav item itself, not just that the page happens to exist at the right URL.
 		chromedp.WaitVisible(`a[href="/methodologies.html"]`, chromedp.ByQuery),
-		chromedp.Click(`a[href="/methodologies.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/methodologies.html"]`),
 		chromedp.WaitVisible(`peart-methodology-list table.peart-table--card`, chromedp.ByQuery),
 		chromedp.Poll(methodologyTableContainsTextExpr(userMethodology.Title), nil),
 		chromedp.OuterHTML("peart-methodology-list", &tableHTML, chromedp.ByQuery),

@@ -111,7 +111,7 @@ func TestFindingsListSeverityFilterNarrowsResults(t *testing.T) {
 		// page header, not this element's own light DOM: #findings-header-filters
 		// button:has(peart-severity-badge[severity="critical"]) finds the chip by the severity it
 		// carries, independent of its own label text or locale.
-		chromedp.Click(`#findings-header-filters button:has(peart-severity-badge[severity="critical"])`, chromedp.ByQuery),
+		ClickWhenStill(`#findings-header-filters button:has(peart-severity-badge[severity="critical"])`),
 		chromedp.Poll(`document.querySelectorAll(".peart-findings-overview-row").length === 1`, nil),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-overview-row").length`, &rowCount),
 		chromedp.Evaluate(
@@ -162,7 +162,7 @@ func TestFindingsListEmptyStateOffersClearFilters(t *testing.T) {
 		})()`, nil),
 		chromedp.WaitVisible(".peart-list-state--empty", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-overview-row").length`, &afterFilterRows),
-		chromedp.Click(".peart-findings-clear-filters", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-clear-filters"),
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-overview-row").length`, &afterClearRows),
 	); err != nil {
@@ -537,7 +537,7 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 		// to the one high-severity finding there first, then clicking that one remaining row, is what
 		// enters master-detail on it deterministically.
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
-		chromedp.Click(`#findings-header-filters button:has(peart-severity-badge[severity="high"])`, chromedp.ByQuery),
+		ClickWhenStill(`#findings-header-filters button:has(peart-severity-badge[severity="high"])`),
 		chromedp.Poll(`document.querySelectorAll(".peart-findings-overview-row").length === 1`, nil),
 		chromedp.Evaluate(`document.querySelector(".peart-findings-overview-row").click()`, nil),
 		chromedp.WaitVisible(".peart-findings-row", chromedp.ByQuery),
@@ -570,7 +570,7 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 		// change (task FINDINGS-REDESIGN's own item 2), so this also lands back in the overview table
 		// with five rows -- clicking the first one re-enters master-detail deterministically at
 		// position 1 of 5, which is what the "2 of 5" assertion after one next-click below depends on.
-		chromedp.Click(`#findings-header-filters button:has(peart-severity-badge[severity="high"])`, chromedp.ByQuery),
+		ClickWhenStill(`#findings-header-filters button:has(peart-severity-badge[severity="high"])`),
 		chromedp.Poll(`document.querySelectorAll(".peart-findings-overview-row").length === 5`, nil),
 		chromedp.Evaluate(`document.querySelector(".peart-findings-overview-row").click()`, nil),
 		chromedp.WaitVisible("peart-finding-editor", chromedp.ByQuery),
@@ -582,7 +582,7 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 
 	var idAfterNext, positionAfterNext string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`.peart-findings-detail-nav .peart-findings-detail-arrow:nth-child(2)`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-findings-detail-nav .peart-findings-detail-arrow:nth-child(2)`),
 		chromedp.Poll(fmt.Sprintf(findingIDExpr+" !== %q", idBeforeNext), nil),
 		chromedp.Evaluate(findingIDExpr, &idAfterNext),
 		chromedp.Text(".peart-findings-detail-position", &positionAfterNext, chromedp.ByQuery),
@@ -598,7 +598,7 @@ func TestFindingsListNavigationArrowsFollowFilteredOrderOverBrowser(t *testing.T
 
 	var idAfterPrev string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`.peart-findings-detail-nav .peart-findings-detail-arrow:nth-child(1)`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-findings-detail-nav .peart-findings-detail-arrow:nth-child(1)`),
 		chromedp.Poll(fmt.Sprintf(findingIDExpr+" === %q", idBeforeNext), nil),
 		chromedp.Evaluate(findingIDExpr, &idAfterPrev),
 	); err != nil {
@@ -649,7 +649,7 @@ func TestEditFindingInDetailPaneOverBrowser(t *testing.T) {
 			input.value = %q;
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, newTitle), nil),
-		chromedp.Click(".peart-findings-detail-actions .peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-detail-actions .peart-finding-save"),
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent === "All saved"`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit and save): %v", err)
@@ -658,7 +658,7 @@ func TestEditFindingInDetailPaneOverBrowser(t *testing.T) {
 	var listHTML string
 	var editorStillPresent bool
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-findings-detail-close", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-detail-close"),
 		// Waits for the screen to be back in overview, which is the state closing actually produces.
 		// It used to wait for the list to show the edited title -- which was already true before the
 		// click, since saving patches the row on the spot, so the wait returned immediately and the
@@ -719,7 +719,7 @@ func TestFindingsListDeleteFromDetailPaneOverBrowser(t *testing.T) {
 		OpenFindingEditor(findingTitle),
 		chromedp.WaitVisible(".peart-findings-detail-actions .peart-finding-delete", chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(".peart-findings-detail-actions .peart-finding-delete", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-detail-actions .peart-finding-delete"),
 		chromedp.Poll(fmt.Sprintf(
 			`!document.querySelector(".peart-findings-list-pane")?.textContent.includes(%q)`, findingTitle,
 		), nil),
@@ -1023,7 +1023,7 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent !== "All saved"`, nil),
 		chromedp.Evaluate(clickRow("— high"), nil),
 		chromedp.WaitVisible(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
-		chromedp.Click(".peart-findings-confirm-switch .peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-confirm-switch .peart-button--secondary"),
 		chromedp.WaitNotPresent(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
 		chromedp.Value(`peart-finding-editor input[name="title"]`, &titleAfterCancel, chromedp.ByQuery),
 		chromedp.Evaluate(findingIDExpr+fmt.Sprintf(" === %q", criticalID), &stillOnCritical),
@@ -1045,7 +1045,7 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(clickRow("— high"), nil),
 		chromedp.WaitVisible(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
-		chromedp.Click(".peart-findings-confirm-switch .peart-button--danger", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-confirm-switch .peart-button--danger"),
 		chromedp.Poll(fmt.Sprintf(findingIDExpr+" === %q", highID), nil),
 		chromedp.Evaluate(findingIDExpr, &idAfterDiscard),
 	); err != nil {
@@ -1070,7 +1070,7 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 	var idAfterSaveAndContinue string
 	if err := chromedp.Run(ctx,
 		chromedp.WaitVisible(`.peart-findings-detail-actions .peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-findings-detail-actions .peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-findings-detail-actions .peart-finding-edit`),
 		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const input = document.querySelector('peart-finding-editor input[name="title"]');
@@ -1080,7 +1080,7 @@ func TestFindingsListSwitchWithUnsavedChangesResolvesLockOverBrowser(t *testing.
 		chromedp.Poll(`document.querySelector(".peart-finding-dirty-indicator")?.textContent !== "All saved"`, nil),
 		chromedp.Evaluate(clickRow("— low"), nil),
 		chromedp.WaitVisible(".peart-findings-confirm-switch[open]", chromedp.ByQuery),
-		chromedp.Click(".peart-findings-confirm-switch .peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-confirm-switch .peart-button--primary"),
 		chromedp.Poll(fmt.Sprintf(findingIDExpr+" === %q", lowID), nil),
 		chromedp.Evaluate(findingIDExpr, &idAfterSaveAndContinue),
 	); err != nil {
@@ -1183,7 +1183,7 @@ func TestConfirmSwitchIgnoresTheCloseOfAnAlreadyAnsweredRound(t *testing.T) {
 	}
 
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-findings-confirm-switch .peart-button--danger", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-confirm-switch .peart-button--danger"),
 		chromedp.Evaluate(fmt.Sprintf(`(async () => {
 			const read = () => document.querySelector("peart-finding-editor")?.getAttribute("finding-id") ?? "";
 			const deadline = Date.now() + 5000;

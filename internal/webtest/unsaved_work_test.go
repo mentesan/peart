@@ -45,7 +45,7 @@ func TestDrawerCloseSavesTypedTextIntoTheDraft(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID+"&step="+f.stepID+"&technique="+f.techniqueIDs[0]),
 		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-finding-open"),
 		chromedp.WaitVisible(`peart-finding-create input[name="title"]`, chromedp.ByQuery),
 		// The technique's own defaults arrive asynchronously and would overwrite a title typed before
 		// they land.
@@ -198,7 +198,7 @@ func TestDrawerStaysOpenWhenTheSaveOnCloseFails(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID+"&step="+f.stepID+"&technique="+f.techniqueIDs[0]),
 		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-finding-open"),
 		chromedp.WaitVisible(`peart-finding-create input[name="title"]`, chromedp.ByQuery),
 		chromedp.Poll(`(document.querySelector('peart-finding-create input[name="title"]')?.value ?? "") !== ""`,
 			nil),
@@ -276,7 +276,7 @@ func TestUnsavedGuardAnswersForWhatIsOnScreen(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-finding-field-title input", chromedp.ByQuery),
 		// Nothing typed yet: an editor merely open is not unsaved work.
 		chromedp.Evaluate(unsavedGuardExpr, &onArrival, awaitPromise),
@@ -295,7 +295,7 @@ func TestUnsavedGuardAnswersForWhatIsOnScreen(t *testing.T) {
 	}
 
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-save"),
 		chromedp.Poll(`document.querySelector("peart-finding-editor")?.isDirty === false`, nil),
 		// The provider reads the same state saveIfDirty does, so a successful save settles this with
 		// nothing to reset: that is the claim, and this is what holds it.
@@ -348,7 +348,7 @@ func TestUnsavedGuardForgetsAPanelThatLeftTheScreen(t *testing.T) {
 		chromedp.Evaluate(unsavedGuardExpr, &whileTyping, awaitPromise),
 		// Selecting a finding replaces the creation pane with the editor, on the same page: the
 		// creation element is disconnected, and its provider has to go with it.
-		chromedp.Click(".peart-findings-row", chromedp.ByQuery),
+		ClickWhenStill(".peart-findings-row"),
 		chromedp.Poll(`!document.querySelector("peart-finding-create")`, nil),
 		chromedp.Evaluate(`!document.querySelector("peart-finding-create")`, &createGone),
 		chromedp.Evaluate(unsavedGuardExpr, &afterTeardown, awaitPromise),

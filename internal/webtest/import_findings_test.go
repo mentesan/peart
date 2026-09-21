@@ -125,12 +125,12 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	// task's own "botão desabilitado sem seleção."
 	var disabledWithNoneSelected, enabledWithAllSelected bool
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`.peart-import-findings-select-all input`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-import-findings-select-all input`),
 		chromedp.Evaluate(
 			`document.querySelector(".peart-import-findings-fieldset button.peart-button--primary").disabled`,
 			&disabledWithNoneSelected,
 		),
-		chromedp.Click(`.peart-import-findings-select-all input`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-import-findings-select-all input`),
 		chromedp.Evaluate(
 			`!document.querySelector(".peart-import-findings-fieldset button.peart-button--primary").disabled`,
 			&enabledWithAllSelected,
@@ -148,7 +148,7 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	var resultText, skippedText string
 	var hasStatusRole bool
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`.peart-import-findings-fieldset button.peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-import-findings-fieldset button.peart-button--primary`),
 		chromedp.WaitVisible(`.peart-import-findings-result`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('.peart-import-findings-result[role="status"]') !== null`, &hasStatusRole),
 		chromedp.Text(`.peart-import-findings-result p`, &resultText, chromedp.ByQuery),
@@ -228,7 +228,7 @@ func TestFindingsCardImportEntryPointGatedByRoleOverBrowser(t *testing.T) {
 				chromedp.Evaluate(
 					`document.querySelector(".peart-findings-card-import-link") !== null`, &linkPresent,
 				),
-				chromedp.Click(`.peart-findings-card-import-link`, chromedp.ByQuery),
+				ClickWhenStill(`.peart-findings-card-import-link`),
 				// Report images render in Settings regardless of role (_renderSettingsSection's own
 				// unconditional first half), so this waits on that rather than on the gated picker,
 				// which a pentester run would never see and so never satisfy.

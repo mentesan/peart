@@ -40,7 +40,7 @@ func TestReferencesFieldPersistsAndShowsInReportStylePreviewOverBrowser(t *testi
 		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
 		setInputValue(`#finding-title`, findingTitle),
 		setInputValue(`peart-finding-create textarea[name="references_note"]`, references),
-		chromedp.Click(`peart-finding-create .peart-finding-toggle-extra-fields`, chromedp.ByQuery),
+		ClickWhenStill(`peart-finding-create .peart-finding-toggle-extra-fields`),
 		chromedp.WaitVisible(`peart-finding-create .peart-extra-fields textarea`, chromedp.ByQuery),
 		chromedp.Evaluate(
 			`document.querySelector("peart-finding-create .peart-extra-fields textarea").name`,

@@ -36,7 +36,7 @@ func TestFindingEditorFieldErrorLinksAriaInvalidAndDescribedbyToInput(t *testing
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(inputSel, chromedp.ByQuery),
 		chromedp.AttributeValue(inputSel, "aria-invalid", &invalidBefore, &hadInvalidBefore, chromedp.ByQuery),
 		chromedp.AttributeValue(inputSel, "aria-describedby", &describedbyBefore, &hadDescribedbyBefore, chromedp.ByQuery),
@@ -57,7 +57,7 @@ func TestFindingEditorFieldErrorLinksAriaInvalidAndDescribedbyToInput(t *testing
 			input.value = "-1";
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, nil),
-		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-save"),
 		chromedp.WaitVisible("#"+errorID, chromedp.ByQuery),
 		chromedp.AttributeValue(inputSel, "aria-invalid", &invalidAfter, nil, chromedp.ByQuery),
 		chromedp.AttributeValue(inputSel, "aria-describedby", &describedbyAfter, nil, chromedp.ByQuery),

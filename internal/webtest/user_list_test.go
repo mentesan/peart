@@ -36,11 +36,11 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		// PeartNav only shows "Usuários" for an admin session, so waiting for it also proves the
 		// role check itself worked, not only that login succeeded.
@@ -67,7 +67,7 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 		setInputValue(`input[name="email"]`, invitedEmail),
 		setInputValue(`input[name="display_name"]`, invitedName),
 		selectOptionByText(`select[name="role"]`, "Pentester"),
-		chromedp.Click(`peart-user-list button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-user-list button[type="submit"]`),
 		chromedp.WaitVisible(".peart-pending-link input", chromedp.ByQuery),
 		chromedp.Value(".peart-pending-link input", &inviteLink, chromedp.ByQuery),
 	); err != nil {
@@ -131,11 +131,11 @@ func TestInviteUserAndRedeemOverBrowser(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		setInputValue(`input[name="password"]`, password),
 		setInputValue(`input[name="code"]`, totpCode),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		chromedp.WaitVisible(".peart-setup-recovery-codes", chromedp.ByQuery),
-		chromedp.Click(`.peart-setup-card input[type="checkbox"]`, chromedp.ByQuery),
-		chromedp.Click(".peart-setup-card button.peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card input[type="checkbox"]`),
+		ClickWhenStill(".peart-setup-card button.peart-button--primary"),
 
 		// See enroll_test.go's own comment: .app-header is on every page, including enroll.html
 		// itself, so only .app-header-identity actually proves the redirect to the panel happened.
@@ -195,12 +195,12 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/users.html"]`),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
 	}
@@ -215,7 +215,7 @@ func TestDeleteUserOverBrowser(t *testing.T) {
 		setInputValue(`input[name="email"]`, invitedEmail),
 		setInputValue(`input[name="display_name"]`, "Descartável"),
 		selectOptionByText(`select[name="role"]`, "Pentester"),
-		chromedp.Click(`peart-user-list button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-user-list button[type="submit"]`),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector("peart-user-list table tbody")?.textContent.includes(%q)`, invitedEmail,
 		), nil),
@@ -270,12 +270,12 @@ func TestDeactivateLastActiveAdminShowsServerRefusalOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/users.html"]`),
 		chromedp.WaitVisible("peart-user-list table", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
@@ -338,12 +338,12 @@ func TestDeleteLastActiveAdminShowsSpecificMessageOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/users.html"]`),
 		chromedp.WaitVisible("peart-user-list table", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login and navigate): %v", err)
@@ -415,12 +415,12 @@ func TestUserRowActionsGroupedWithSeparatorBeforeDeleteOverBrowser(t *testing.T)
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
-		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/users.html"]`),
 		chromedp.WaitVisible("peart-user-list .peart-user-row-actions", chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const wrapper = document.querySelector("peart-user-list .peart-user-row-actions");

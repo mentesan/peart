@@ -91,7 +91,7 @@ func TestEngagementDetailDiscardDuplicateOverBrowser(t *testing.T) {
 		// internal/webtest/client_edit_test.go's own delete flow already uses, not a real dialog
 		// listener, since chromedp never gets control back until this resolves it.
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(cancelOrDiscardButtonSel, chromedp.ByQuery),
+		ClickWhenStill(cancelOrDiscardButtonSel),
 		// Not a[href*="findings.html"] any more: task ENGAGEMENT-DASH-1 put that link on the
 		// dashboard too, so it is already present on the clone's own page and the wait resolved
 		// before the discard had navigated anywhere, leaving Location reading the URL we came from.
@@ -136,7 +136,7 @@ func TestEngagementDetailSavingClonedEngagementClearsDiscardContextOverBrowser(t
 	if err := chromedp.Run(ctx,
 		OpenEngagementEdit(),
 		setInputValue(`peart-engagement-detail input[name="title"]`, newTitle),
-		chromedp.Click(`peart-engagement-detail form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
 		chromedp.WaitReady(`peart-engagement-detail h2`, chromedp.ByQuery),
 		chromedp.Poll(headingContainsTextExpr(newTitle), nil),
 	); err != nil {
@@ -152,7 +152,7 @@ func TestEngagementDetailSavingClonedEngagementClearsDiscardContextOverBrowser(t
 	var buttonText string
 	if err := chromedp.Run(ctx,
 		OpenEngagementEdit(),
-		chromedp.Click(`peart-engagement-detail button`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail button`),
 		chromedp.WaitVisible(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
 		chromedp.Text(cancelOrDiscardButtonSel, &buttonText, chromedp.ByQuery),
 	); err != nil {
@@ -213,7 +213,7 @@ func TestEngagementDetailNormalEditCancelDoesNotPurgeOverBrowser(t *testing.T) {
 	// this is not the "close, then reopen" case task ENGAGEMENT-EDIT-DRAWER-RESET's own reset
 	// targets, and this assertion is unaffected by it.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(cancelOrDiscardButtonSel, chromedp.ByQuery),
+		ClickWhenStill(cancelOrDiscardButtonSel),
 		OpenEngagementEdit(),
 		chromedp.WaitNotPresent(`peart-engagement-detail input[name="title"]`, chromedp.ByQuery),
 	); err != nil {

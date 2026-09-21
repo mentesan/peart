@@ -31,7 +31,7 @@ func TestEvidenceFileUploadInFindingEditorOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitReady("#evidence-file-input", chromedp.ByQuery),
 		chromedp.SetUploadFiles("#evidence-file-input", []string{evidenceFile}, chromedp.ByQuery),
 		// A file chosen through the picker reaches the same peart-evidence-annotator.uploadFile the
@@ -39,7 +39,7 @@ func TestEvidenceFileUploadInFindingEditorOverBrowser(t *testing.T) {
 		// behavior TestEvidenceThumbnailShowsInlineOverBrowser (evidence_test.go) already confirms for
 		// paste, closed here the same way: back to the item list without saving an annotation.
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Click(".peart-evidence-canvas-actions button.peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-canvas-actions button.peart-button--secondary"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-evidence-thumb", chromedp.ByQuery),
 	); err != nil {

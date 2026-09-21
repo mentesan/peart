@@ -192,7 +192,7 @@ func TestComposeTabSurvivesAnAnnounceAndANewLink(t *testing.T) {
 			select.value = Array.from(select.options).find((o) => o.value.startsWith("`+fx.spareID+`:")).value;
 			select.dispatchEvent(new Event("change", { bubbles: true }));
 		})()`, nil),
-		chromedp.Click(".peart-finding-form .peart-finding-technique-add button", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-form .peart-finding-technique-add button"),
 		chromedp.Poll(`document.querySelectorAll(".peart-finding-form .peart-finding-tchip").length === 4`, nil),
 		chromedp.Evaluate(`document.querySelector("peart-finding-editor").updateComplete.then(() => true)`,
 			nil, awaitPromise),

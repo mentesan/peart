@@ -80,7 +80,7 @@ func TestClosingTheCanvasSavesTheDrawing(t *testing.T) {
 			name:    "footer close button",
 			finding: app.Demo.FindingID["high"],
 			closeVia: chromedp.Tasks{
-				chromedp.Click(".peart-evidence-canvas-actions button.peart-button--secondary", chromedp.ByQuery),
+				ClickWhenStill(".peart-evidence-canvas-actions button.peart-button--secondary"),
 			},
 		},
 		{
@@ -112,7 +112,7 @@ func TestClosingTheCanvasSavesTheDrawing(t *testing.T) {
 				// What the server has, read off the list the API answered with.
 				chromedp.Evaluate(waitForStoredShapesExpr(0), &storedAfterClose, awaitPromise),
 				// And it comes back on screen when the print is opened again.
-				chromedp.Click(railThumbSelector, chromedp.ByQuery),
+				ClickWhenStill(railThumbSelector),
 				chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 				chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapesOnReopen),
 			); err != nil {
@@ -149,13 +149,13 @@ func TestClosingWithoutDrawingSendsNoRequest(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		openAnnotateCanvasWith(app.BaseURL(), app.Demo.FindingID["info"], app.Demo.Admin, 300, 200),
 		// Closed and reopened three times, untouched each time.
-		chromedp.Click(".peart-evidence-canvas-actions button.peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-canvas-actions button.peart-button--secondary"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Click(railThumbSelector, chromedp.ByQuery),
+		ClickWhenStill(railThumbSelector),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Click(railThumbSelector, chromedp.ByQuery),
+		ClickWhenStill(railThumbSelector),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.KeyEvent(kb.Escape),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
@@ -293,7 +293,7 @@ func TestClosingKeepsTheCanvasOpenWhenTheSaveFails(t *testing.T) {
 			return app.Store.DeleteEvidence(context.Background(), app.Demo.EngagementID, items[0].ID,
 				t.TempDir())
 		}),
-		chromedp.Click(".peart-evidence-canvas-actions button.peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-canvas-actions button.peart-button--secondary"),
 		chromedp.Evaluate(`(async () => {
 			const deadline = Date.now() + 8000;
 			const readError = () => document.querySelector(".peart-evidence-canvas-wrap .peart-field-error");
@@ -346,7 +346,7 @@ func TestDeletingTheOpenPrintStillClosesTheCanvas(t *testing.T) {
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
 		// Reopen, then delete the item from the list behind it.
-		chromedp.Click(railThumbSelector, chromedp.ByQuery),
+		ClickWhenStill(railThumbSelector),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		// Deleting asks for confirmation, and chromedp blocks on a real dialog: answered the way every
 		// other delete test in this package answers it.

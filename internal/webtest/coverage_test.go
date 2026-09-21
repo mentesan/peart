@@ -152,7 +152,7 @@ func TestCoverageMatrixPicksAssetWhenNoneSelected(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/coverage.html?engagement="+app.Demo.EngagementID),
 		chromedp.WaitVisible(".peart-coverage-asset-picker a", chromedp.ByQuery),
 		chromedp.Text(".peart-coverage-asset-picker a", &pickerLinkText, chromedp.ByQuery),
-		chromedp.Click(".peart-coverage-asset-picker a", chromedp.ByQuery),
+		ClickWhenStill(".peart-coverage-asset-picker a"),
 		chromedp.WaitVisible(".peart-coverage-category", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-coverage-category").length`, &categoryCount),
 	); err != nil {
@@ -194,7 +194,7 @@ func TestCoverageMatrixBulkApplyInformsWrittenAndPreserved(t *testing.T) {
 			select.value = "tested_with_finding";
 			select.dispatchEvent(new Event("change", { bubbles: true }));
 		})()`, nil),
-		chromedp.Click(".peart-coverage-category:first-of-type .peart-coverage-bulk-apply", chromedp.ByQuery),
+		ClickWhenStill(".peart-coverage-category:first-of-type .peart-coverage-bulk-apply"),
 		chromedp.WaitVisible(".peart-coverage-category:first-of-type .peart-coverage-bulk-message", chromedp.ByQuery),
 		chromedp.Text(".peart-coverage-category:first-of-type .peart-coverage-bulk-message", &messageText, chromedp.ByQuery),
 		chromedp.Text(".peart-coverage-category:first-of-type .peart-coverage-counts", &countsAfter, chromedp.ByQuery),
@@ -243,7 +243,7 @@ func TestCoverageMatrixIndividualEditRequiresReasonAndSaves(t *testing.T) {
 			select.value = "not_applicable";
 			select.dispatchEvent(new Event("change", { bubbles: true }));
 		})()`, rowSelector), nil),
-		chromedp.Click(rowSelector+" .peart-coverage-row-save", chromedp.ByQuery),
+		ClickWhenStill(rowSelector+" .peart-coverage-row-save"),
 		chromedp.WaitVisible(rowSelector+" .peart-coverage-row-error", chromedp.ByQuery),
 		chromedp.Text(rowSelector+" .peart-coverage-row-error", &rowErrorText, chromedp.ByQuery),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
@@ -251,7 +251,7 @@ func TestCoverageMatrixIndividualEditRequiresReasonAndSaves(t *testing.T) {
 			input.value = "Fora do escopo combinado";
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, rowSelector), nil),
-		chromedp.Click(rowSelector+" .peart-coverage-row-save", chromedp.ByQuery),
+		ClickWhenStill(rowSelector+" .peart-coverage-row-save"),
 		// A successful save clears the local edit, and the Salvar button only renders while dirty:
 		// its disappearance is the save completing.
 		chromedp.WaitNotPresent(rowSelector+" .peart-coverage-row-save", chromedp.ByQuery),
@@ -326,7 +326,7 @@ func TestCoverageMatrixIndividualEditWithNoExistingRowSaves(t *testing.T) {
 	var originText string
 	if err := chromedp.Run(ctx,
 		selectOptionByText(rowSelector+" select", "Tested, no finding"),
-		chromedp.Click(rowSelector+" .peart-coverage-row-save", chromedp.ByQuery),
+		ClickWhenStill(rowSelector+" .peart-coverage-row-save"),
 		// A successful save clears the local edit, and the Salvar button only renders while dirty:
 		// its disappearance is the save completing.
 		chromedp.WaitNotPresent(rowSelector+" .peart-coverage-row-save", chromedp.ByQuery),

@@ -39,10 +39,10 @@ func loginThroughForm(baseURL string, account loginTestAccount) []chromedp.Actio
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, account.Email),
 		setInputValue(`input[name="password"]`, account.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/clients.html"]`, chromedp.ByQuery),
 	}
 }
@@ -53,7 +53,7 @@ func openCreateClientDrawer(baseURL string) []chromedp.Action {
 	return []chromedp.Action{
 		chromedp.Navigate(baseURL + "/clients.html"),
 		chromedp.WaitVisible(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
-		chromedp.Click(`peart-client-list .peart-list-toolbar button.peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-list-toolbar button.peart-button--primary`),
 		chromedp.WaitVisible(`input[name="display_name"]`, chromedp.ByQuery),
 	}
 }
@@ -149,8 +149,8 @@ func TestClientCreateDrawerAddsContactsOverBrowser(t *testing.T) {
 	actions = append(actions,
 		setInputValue(`input[name="display_name"]`, displayName),
 		setInputValue(`input[name="legal_name"]`, "Contacts Proof Co Ltda."),
-		chromedp.Click(`peart-client-list .peart-contact-add`, chromedp.ByQuery),
-		chromedp.Click(`peart-client-list .peart-contact-add`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-contact-add`),
+		ClickWhenStill(`peart-client-list .peart-contact-add`),
 		chromedp.WaitVisible(`.peart-contact-row`, chromedp.ByQuery),
 		setContactFieldValue(0, "Name", "Marina Souza"),
 		setContactFieldValue(0, "Role", "Information security"),
@@ -250,8 +250,8 @@ func TestClientEditDrawerLoadsAndReplacesContactsOverBrowser(t *testing.T) {
 	seedActions = append(seedActions,
 		setInputValue(`input[name="display_name"]`, displayName),
 		setInputValue(`input[name="legal_name"]`, "Edit Contacts Co Ltda."),
-		chromedp.Click(`peart-client-list .peart-contact-add`, chromedp.ByQuery),
-		chromedp.Click(`peart-client-list .peart-contact-add`, chromedp.ByQuery),
+		ClickWhenStill(`peart-client-list .peart-contact-add`),
+		ClickWhenStill(`peart-client-list .peart-contact-add`),
 		chromedp.WaitVisible(`.peart-contact-row`, chromedp.ByQuery),
 		setContactFieldValue(0, "Name", "Marina Souza"),
 		setContactFieldValue(1, "Name", "João Lima"),

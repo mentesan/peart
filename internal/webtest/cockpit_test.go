@@ -198,7 +198,7 @@ func TestCockpitSelectingTechniqueUpdatesURLAndAriaCurrent(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
-		chromedp.Click(targetRow, chromedp.ByQuery),
+		ClickWhenStill(targetRow),
 		chromedp.AttributeValue(targetRow, "aria-current", &ariaCurrent, nil, chromedp.ByQuery),
 		chromedp.Location(&currentURL),
 	); err != nil {
@@ -290,7 +290,7 @@ func TestCockpitShowsBindUIWhenNoMethodologyBound(t *testing.T) {
 		chromedp.SetValue(".peart-cockpit-bind-select", f.methodologyID, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-cockpit-bind-select")
 			.dispatchEvent(new Event("change", { bubbles: true }))`, nil),
-		chromedp.Click(".peart-cockpit-bind .peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-bind .peart-button--primary"),
 		chromedp.WaitVisible(".peart-cockpit-step", chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (bind and reload): %v", err)
@@ -358,7 +358,7 @@ func TestCockpitDetailPaneShowsSelectedTechniqueAndSwapsOnClick(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
-		chromedp.Click(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
+		ClickWhenStill(cockpitTechniqueRowSelector(first)),
 		chromedp.WaitVisible(".peart-cockpit-detail-title", chromedp.ByQuery),
 		chromedp.Text(".peart-cockpit-detail-title", &titleAfterFirst, chromedp.ByQuery),
 		chromedp.Text(
@@ -394,7 +394,7 @@ func TestCockpitDetailPaneShowsSelectedTechniqueAndSwapsOnClick(t *testing.T) {
 
 	var titleAfterSecond string
 	if err := chromedp.Run(ctxB,
-		chromedp.Click(cockpitTechniqueRowSelector(second), chromedp.ByQuery),
+		ClickWhenStill(cockpitTechniqueRowSelector(second)),
 		chromedp.Poll(
 			fmt.Sprintf(`document.querySelector(".peart-cockpit-detail-title")?.textContent.trim() === %q`,
 				secondDetail.Title),
@@ -491,9 +491,9 @@ func TestCockpitDetailPaneResyncsOnPopState(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
-		chromedp.Click(cockpitTechniqueRowSelector(first), chromedp.ByQuery),
+		ClickWhenStill(cockpitTechniqueRowSelector(first)),
 		chromedp.Poll(titleIs(firstDetail.Title), nil),
-		chromedp.Click(cockpitTechniqueRowSelector(second), chromedp.ByQuery),
+		ClickWhenStill(cockpitTechniqueRowSelector(second)),
 		chromedp.Poll(titleIs(secondDetail.Title), nil),
 		chromedp.NavigateBack(),
 		chromedp.Poll(titleIs(firstDetail.Title), nil),
@@ -552,9 +552,9 @@ func TestCockpitExecutionCommitsStatusWithoutReasonImmediately(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
-		chromedp.Click(targetRow, chromedp.ByQuery),
+		ClickWhenStill(targetRow),
 		chromedp.WaitVisible(`.peart-cockpit-status-option[data-status="tested_no_finding"]`, chromedp.ByQuery),
-		chromedp.Click(`.peart-cockpit-status-option[data-status="tested_no_finding"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-cockpit-status-option[data-status="tested_no_finding"]`),
 		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "tested_no_finding"), nil),
 		chromedp.AttributeValue(
 			`.peart-cockpit-step[data-step-id="`+f.stepID+`"] .peart-cockpit-progress-bar`,
@@ -615,11 +615,11 @@ func TestCockpitExecutionRequiresReasonForNotApplicable(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
-		chromedp.Click(targetRow, chromedp.ByQuery),
+		ClickWhenStill(targetRow),
 		chromedp.WaitVisible(`.peart-cockpit-status-option[data-status="not_applicable"]`, chromedp.ByQuery),
-		chromedp.Click(`.peart-cockpit-status-option[data-status="not_applicable"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-cockpit-status-option[data-status="not_applicable"]`),
 		chromedp.WaitVisible("#peart-cockpit-reason-input", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-reason .peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-reason .peart-button--primary"),
 		chromedp.WaitVisible("#peart-cockpit-reason-error", chromedp.ByQuery),
 		chromedp.Text("#peart-cockpit-reason-error", &reasonErrorText, chromedp.ByQuery),
 	); err != nil {
@@ -631,7 +631,7 @@ func TestCockpitExecutionRequiresReasonForNotApplicable(t *testing.T) {
 
 	if err := chromedp.Run(ctxB,
 		chromedp.SendKeys("#peart-cockpit-reason-input", reasonText, chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-reason .peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-reason .peart-button--primary"),
 		chromedp.Poll(cockpitStatusDotClassPoll(targetRow, "not_applicable"), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (fill reason and save): %v", err)
@@ -703,9 +703,9 @@ func TestCockpitCreateFindingFromTechniquePrefillsAndReflectsInCoverage(t *testi
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
-		chromedp.Click(targetRow, chromedp.ByQuery),
+		ClickWhenStill(targetRow),
 		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-finding-open"),
 		// The defaults arrive after the form renders, so the field existing is not the same as the
 		// field being pre-filled: this waits for the value itself.
 		chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.value === %q`, titleInput, defaults.Title), nil),
@@ -961,7 +961,7 @@ func TestCockpitVisualStructureOverBrowser(t *testing.T) {
 		chromedp.Evaluate(rollupMetricLayoutExpr(".peart-cockpit-head"), &layout),
 		chromedp.Evaluate(`Array.from(document.querySelectorAll(".peart-cockpit-pane-head"))
 			.filter((el) => getComputedStyle(el).position === "sticky").length`, &stickyHeads),
-		chromedp.Click(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
+		ClickWhenStill(cockpitTechniqueRowSelector(target)),
 		chromedp.WaitVisible(".peart-cockpit-execution .peart-card", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-cockpit-execution .peart-card").length`, &cardCount),
 	); err != nil {
@@ -1122,7 +1122,7 @@ func TestCockpitTechniqueFilterNarrowsListAndPreservesSelection(t *testing.T) {
 
 		// Select TECH-CSRF-001 before ever filtering, so later steps can prove selection survives
 		// being hidden by the filter.
-		chromedp.Click(row(csrfID), chromedp.ByQuery),
+		ClickWhenStill(row(csrfID)),
 		chromedp.WaitVisible(".peart-cockpit-detail-title", chromedp.ByQuery),
 
 		// "CROSS" (uppercase, case-insensitive) must match both TECH-CSRF-001 and TECH-INPV-002, in

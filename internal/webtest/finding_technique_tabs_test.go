@@ -226,9 +226,9 @@ func TestFindingTechniquesVisibleWhileCreatingOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
-		chromedp.Click(cockpitTechniqueRowSelector(target), chromedp.ByQuery),
+		ClickWhenStill(cockpitTechniqueRowSelector(target)),
 		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-finding-open"),
 		// The chip is rendered before the technique's own name has been read back, so this waits for
 		// the name rather than for the element -- the same distinction the cockpit's own prefill test
 		// makes, and for the same reason. .peart-finding-tchip-code, not .peart-report-chip: task
@@ -311,9 +311,9 @@ func TestFindingCreateRendersTheSharedRailOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(f.techniqueIDs[0]), chromedp.ByQuery),
-		chromedp.Click(cockpitTechniqueRowSelector(f.techniqueIDs[0]), chromedp.ByQuery),
+		ClickWhenStill(cockpitTechniqueRowSelector(f.techniqueIDs[0])),
 		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-finding-open"),
 		chromedp.WaitVisible(create+" .peart-finding-rail", chromedp.ByQuery),
 		// Seeded from a technique, so the mappings card has that technique's own mappings to show.
 		chromedp.Poll(`document.querySelectorAll("`+create+` .peart-finding-mapping-chip").length > 0`, nil),
@@ -390,7 +390,7 @@ func TestFindingCreateLinksASecondTechniqueBeforeSavingOverBrowser(t *testing.T)
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(cockpitTechniqueRowSelector(seeded), chromedp.ByQuery),
-		chromedp.Click(cockpitTechniqueRowSelector(seeded), chromedp.ByQuery),
+		ClickWhenStill(cockpitTechniqueRowSelector(seeded)),
 		// The button sits under this technique's own findings list, which is still loading when the
 		// button first becomes visible: it moves down as the list fills in, and a click read from the
 		// earlier position lands on nothing, leaving the drawer shut for the full deadline.
@@ -411,7 +411,7 @@ func TestFindingCreateLinksASecondTechniqueBeforeSavingOverBrowser(t *testing.T)
 			select.value = select.options[1].value;
 			select.dispatchEvent(new Event("change", { bubbles: true }));
 		})()`, nil),
-		chromedp.Click(create+" .peart-finding-technique-add button", chromedp.ByQuery),
+		ClickWhenStill(create+" .peart-finding-technique-add button"),
 		chromedp.Poll(`document.querySelectorAll("`+create+` .peart-finding-technique-list li").length === 2`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

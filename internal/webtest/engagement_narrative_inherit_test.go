@@ -81,7 +81,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 
 	var previewText string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(hintSel+" summary", chromedp.ByQuery),
+		ClickWhenStill(hintSel+" summary"),
 		chromedp.Text(hintSel+" details p", &previewText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open default preview): %v", err)
@@ -105,7 +105,7 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 
 	var fieldValueAfterRevert, hintAfterRevert string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(hintSel+" button.peart-narrative-revert", chromedp.ByQuery),
+		ClickWhenStill(hintSel+" button.peart-narrative-revert"),
 		chromedp.Value(fieldSel, &fieldValueAfterRevert, chromedp.ByQuery),
 		// Revert goes back to the inheriting variant: wait for its own <details> to reappear.
 		chromedp.WaitReady(hintSel+` details.peart-narrative-default-preview`, chromedp.ByQuery),

@@ -58,11 +58,11 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, account.Email),
 		setInputValue(`input[name="password"]`, account.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		// Back on "/", now with a real session: PeartNav is only mounted once the panel is, so
 		// waiting for its own "Clientes" link is also waiting for the whole login chain to have
@@ -78,7 +78,7 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 		// Clicked in the sidebar, which is simply there since task REDESIGN-NAV -- no gesture stands
 		// between a caller and a link any more, which is the "menu presente e navegável" criterion
 		// this test exists for.
-		chromedp.Click(`a[href="/clients.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/clients.html"]`),
 		// The URL first, from the Go side: a click that navigates tears down the execution context a
 		// DOM-side wait polls in, and this repository has been bitten by that twice (see
 		// WaitForLocationContaining's own doc comment). Wait for the new page, then for its content.
@@ -116,9 +116,9 @@ func TestNavCreateClientAndEngagementOverBrowser(t *testing.T) {
 	const engagementTitle = "Teste de intrusão interna"
 	var titleFieldValue, urlAfterCreate string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
-		chromedp.Click(`.peart-portfolio-actions button`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-portfolio-actions button`),
 		chromedp.WaitVisible(`#portfolio-create-client`, chromedp.ByQuery),
 		selectOptionByText(`#portfolio-create-client`, clientDisplayName),
 		setInputValue(`#portfolio-create-title`, engagementTitle),
@@ -179,7 +179,7 @@ func TestNavSidebarStatesOverBrowser(t *testing.T) {
 		chromedp.Evaluate(`!!document.querySelector(".app-sidebar-collapse")`, &chevronButtonExists),
 		chromedp.Evaluate(`document.querySelector(".app-sidebar-mark").getAttribute("aria-pressed")`, &pressedAtRest),
 		// The mark itself is the collapse/expand toggle now.
-		chromedp.Click(".app-sidebar-mark", chromedp.ByQuery),
+		ClickWhenStill(".app-sidebar-mark"),
 		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-collapsed")`, &collapsedAfterClick),
 		chromedp.Evaluate(`document.querySelector(".app-sidebar-mark").getAttribute("aria-pressed")`,
 			&pressedAfterClick),
@@ -230,7 +230,7 @@ func TestNavSidebarStatesOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/clients.html"),
 		chromedp.WaitVisible(".app-burger", chromedp.ByQuery),
-		chromedp.Click(".app-burger", chromedp.ByQuery),
+		ClickWhenStill(".app-burger"),
 		chromedp.WaitVisible(".app-nav-scrim", chromedp.ByQuery),
 		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-open")`, &openAfterBurger),
 		chromedp.KeyEvent(kb.Escape),

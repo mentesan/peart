@@ -296,7 +296,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 	// Once off, T1 is gone for good from the default view -- reactivating it needs the "Show
 	// inactive test cases" checkbox first, the only way this codebase offers to see it again.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(frameworkDrawerSel+` input[type="checkbox"]`, chromedp.ByQuery),
+		ClickWhenStill(frameworkDrawerSel+` input[type="checkbox"]`),
 		chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes("T1")`, frameworkDrawerSel), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (show inactive): %v", err)
@@ -334,7 +334,7 @@ func TestDeactivateTestCaseOverBrowser(t *testing.T) {
 	// Unchecking "Show inactive" and confirming T1 is back proves the reactivation reached the
 	// server, not only that the checkbox's own local state changed.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(frameworkDrawerSel+` input[type="checkbox"]`, chromedp.ByQuery),
+		ClickWhenStill(frameworkDrawerSel+` input[type="checkbox"]`),
 		chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes("T1")`, frameworkDrawerSel), nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (hide inactive again): %v", err)
@@ -458,7 +458,7 @@ func TestEditAndDeleteCategoryOverBrowser(t *testing.T) {
 		chromedp.Evaluate(categoryEditButtonExpr+".click()", nil),
 		chromedp.WaitVisible(".peart-framework-categories-list input[type=\"text\"]", chromedp.ByQuery),
 		setInputValue(`.peart-framework-categories-list input[type="text"]`, renamedCategory),
-		chromedp.Click(`.peart-framework-categories-list form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-framework-categories-list form button[type="submit"]`),
 		chromedp.Poll(fmt.Sprintf(
 			`document.querySelector(".peart-framework-categories-list")?.textContent.includes(%q)`, renamedCategory,
 		), nil),

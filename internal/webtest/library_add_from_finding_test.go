@@ -132,7 +132,7 @@ func TestAddToLibraryWhileEditingFindingOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`input[name="title"]`, unsavedTitle),
 		ClickWhenStill(".peart-library-item-add-button"),

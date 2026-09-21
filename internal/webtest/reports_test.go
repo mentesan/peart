@@ -171,7 +171,7 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 		// bottom-right corner of a table this short in a small enough viewport (confirmed directly:
 		// elementFromPoint at the Withdraw button's own center otherwise returns the toast itself).
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
-		chromedp.Click(".peart-toast--success .peart-toast-dismiss", chromedp.ByQuery),
+		ClickWhenStill(".peart-toast--success .peart-toast-dismiss"),
 		chromedp.Poll(`document.querySelectorAll(".peart-toast--success").length === 0`, nil),
 	); err != nil {
 		t.Fatalf("chromedp.Run (release): %v", err)
@@ -210,7 +210,7 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 
 	if err := chromedp.Run(browserCtx,
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(".peart-report-actions button.peart-button--secondary", chromedp.ByQuery),
+		ClickWhenStill(".peart-report-actions button.peart-button--secondary"),
 		chromedp.Poll(
 			`!document.querySelector(".peart-report-card")?.textContent.includes("Withdraw")`, nil,
 		),

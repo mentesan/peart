@@ -32,7 +32,7 @@ func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, account.Email),
 		setInputValue(`input[name="password"]`, account.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll('input[name="recovery_code"]').length`, &recoveryFieldCountBeforeToggle),
 	); err != nil {
@@ -45,7 +45,7 @@ func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 	var focusedInRecoveryMode string
 	var codeFieldCountInRecoveryMode int
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`button.peart-button--link`, chromedp.ByQuery),
+		ClickWhenStill(`button.peart-button--link`),
 		chromedp.WaitVisible(`input[name="recovery_code"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &focusedInRecoveryMode),
 		chromedp.Evaluate(`document.querySelectorAll('input[name="code"]').length`, &codeFieldCountInRecoveryMode),
@@ -62,7 +62,7 @@ func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 	var focusedBackInTotpMode string
 	var recoveryFieldCountBackInTotpMode int
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`button.peart-button--link`, chromedp.ByQuery),
+		ClickWhenStill(`button.peart-button--link`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &focusedBackInTotpMode),
 		chromedp.Evaluate(`document.querySelectorAll('input[name="recovery_code"]').length`, &recoveryFieldCountBackInTotpMode),
@@ -77,10 +77,10 @@ func TestLoginWithRecoveryCodeOverBrowser(t *testing.T) {
 	}
 
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`button.peart-button--link`, chromedp.ByQuery),
+		ClickWhenStill(`button.peart-button--link`),
 		chromedp.WaitVisible(`input[name="recovery_code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="recovery_code"]`, account.RecoveryCode),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		// Back on "/", now with a real session: the same proof TestLoginFullFlowOverBrowser's own
 		// TOTP-code path uses that the session the login flow established is what the Painel's own
 		// API calls are actually using, not merely that a redirect happened.

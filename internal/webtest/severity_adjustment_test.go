@@ -40,7 +40,7 @@ func TestFindingRailAdjustmentRowShowsNoneWhenEmptyOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`.peart-severity-adjustment-summary`, chromedp.ByQuery),
 		chromedp.Text(`.peart-severity-adjustment-summary`, &summaryText, chromedp.ByQuery),
 	); err != nil {

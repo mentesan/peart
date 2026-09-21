@@ -146,7 +146,7 @@ func TestAdminSetupFullFlowOverBrowser(t *testing.T) {
 		// A real Click on the submit button, not chromedp.Submit: that action calls the native
 		// HTMLFormElement.submit(), which the HTML spec requires to never fire a "submit" event at
 		// all, so Lit's own @submit binding (PeartAdminSetup._submitCredentials) would never run.
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		// The totp step: a QR canvas and the same URI as copyable text.
 		chromedp.WaitVisible("#setup-qr-canvas", chromedp.ByQuery),
@@ -164,15 +164,15 @@ func TestAdminSetupFullFlowOverBrowser(t *testing.T) {
 	var recoveryCodeCount int
 	if err := chromedp.Run(ctx,
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 
 		// The recovery step: codes shown once, a checkbox gating the continue button.
 		chromedp.WaitVisible(".peart-setup-recovery-codes", chromedp.ByQuery),
 		chromedp.Evaluate(
 			`document.querySelectorAll(".peart-setup-recovery-codes li").length`, &recoveryCodeCount,
 		),
-		chromedp.Click(`.peart-setup-card input[type="checkbox"]`, chromedp.ByQuery),
-		chromedp.Click(".peart-setup-card button.peart-button--primary", chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card input[type="checkbox"]`),
+		ClickWhenStill(".peart-setup-card button.peart-button--primary"),
 
 		// docs/ux-flows.md section 3 step 6: redirected to the panel, already authenticated -- no
 		// second login. Waiting on the sidebar (task REDESIGN-NAV put the navigation there, and the

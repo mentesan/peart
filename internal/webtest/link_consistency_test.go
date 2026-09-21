@@ -101,7 +101,7 @@ func TestBreadcrumbLinkNeverReadsVisitedPurpleOverBrowser(t *testing.T) {
 	// Follow the crumb for real -- it opens "/" -- then come back: a real visited history entry now
 	// exists for that URL, the exact state a naive a:visited rule would have painted purple.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(crumbSel, chromedp.ByQuery),
+		ClickWhenStill(crumbSel),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(crumbSel, chromedp.ByQuery),
@@ -143,7 +143,7 @@ func TestPainelRowActionLinkNeverReadsVisitedPurpleOverBrowser(t *testing.T) {
 	assertNotVisitedPurple(t, "Painel row action link (never visited)", before)
 
 	if err := chromedp.Run(ctx,
-		chromedp.Click(actionSel, chromedp.ByQuery),
+		ClickWhenStill(actionSel),
 		WaitForLocationContaining("/engagement.html?id="),
 		chromedp.WaitVisible(`peart-engagement-dashboard`, chromedp.ByQuery),
 		chromedp.Navigate(app.BaseURL()+"/"),

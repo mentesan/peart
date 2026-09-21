@@ -137,7 +137,7 @@ func openFindingEditor(baseURL, findingID string, admin DemoUser) chromedp.Tasks
 		LoginAs(baseURL, admin),
 		chromedp.Navigate(baseURL + "/finding.html?id=" + findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-finding-mapping-chip", chromedp.ByQuery),
 	}
 }
@@ -455,7 +455,7 @@ func TestMappingCurationIsHiddenWhileCreating(t *testing.T) {
 			select.value = select.options[1].value;
 			select.dispatchEvent(new Event("change", { bubbles: true }));
 		})()`, nil),
-		chromedp.Click(create+" .peart-finding-technique-add button", chromedp.ByQuery),
+		ClickWhenStill(create+" .peart-finding-technique-add button"),
 		chromedp.WaitVisible(card+" .peart-finding-mapping-chip", chromedp.ByQuery),
 
 		chromedp.Evaluate(`document.querySelectorAll(

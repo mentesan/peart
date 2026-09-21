@@ -72,7 +72,7 @@ func TestFindingTitleHasTheSameBoxInBothEditorHosts(t *testing.T) {
 		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-findings-overview-row").click()`, nil),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-finding-field-title input", chromedp.ByQuery),
 		chromedp.Evaluate(titleFieldStyleExpr, &docked),
 	); err != nil {
@@ -171,7 +171,7 @@ func TestFindingTitleHoverOnlyChangesTheBorder(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-finding-field-title input", chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const input = document.querySelector(".peart-finding-field-title input");

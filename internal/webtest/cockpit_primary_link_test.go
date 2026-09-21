@@ -40,7 +40,7 @@ func TestEngagementDetailLinksToCockpitOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+app.Demo.EngagementID),
 		chromedp.WaitVisible(linkSelector, chromedp.ByQuery),
-		chromedp.Click(linkSelector, chromedp.ByQuery),
+		ClickWhenStill(linkSelector),
 		chromedp.WaitVisible(".peart-cockpit-bind-select", chromedp.ByQuery),
 		chromedp.Location(&currentURL),
 	); err != nil {
@@ -79,7 +79,7 @@ func TestEngagementPanelLinksToCockpitOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.WaitVisible(rowLink, chromedp.ByQuery),
 		chromedp.Text(rowLink, &rowLinkText, chromedp.ByQuery),
-		chromedp.Click(rowLink, chromedp.ByQuery),
+		ClickWhenStill(rowLink),
 		chromedp.WaitVisible(".peart-cockpit-bind-select", chromedp.ByQuery),
 		chromedp.Location(&currentURL),
 	); err != nil {

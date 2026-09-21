@@ -140,7 +140,7 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		chromedp.Text(".peart-finding-dirty-indicator", &beforeEdit, chromedp.ByQuery),
 		// A real input event, not chromedp.Clear+SendKeys: Clear only sets the "value" DOM attribute
@@ -152,7 +152,7 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, newTitle), nil),
 		chromedp.Text(".peart-finding-dirty-indicator", &afterEdit, chromedp.ByQuery),
-		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-save"),
 		// Poll the dirty indicator's own text directly, not the save button's disabled state as a
 		// timing proxy for it: both properties change in the same synchronous continuation once the
 		// PATCH resolves, but only this is the actual condition the test cares about.
@@ -166,7 +166,7 @@ func TestFindingEditorAcquireEditSaveTracksDirtyState(t *testing.T) {
 		})()`, &afterSave, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
-		chromedp.Click(".peart-finding-stop-editing", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-stop-editing"),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-finding-preview .peart-finding-preview-text", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-preview", &afterStopEditing, chromedp.ByQuery),
@@ -225,14 +225,14 @@ func TestFindingEditorRiskFieldSavesAndAppearsInPreview(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`textarea[name="risk"]`, chromedp.ByQuery),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const el = document.querySelector('textarea[name="risk"]');
 			el.value = %q;
 			el.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, riskText), nil),
-		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-save"),
 		chromedp.Evaluate(`(async () => {
 			const el = document.querySelector(".peart-finding-dirty-indicator");
 			const deadline = Date.now() + 5000;
@@ -243,7 +243,7 @@ func TestFindingEditorRiskFieldSavesAndAppearsInPreview(t *testing.T) {
 		})()`, &afterSave, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
-		chromedp.Click(".peart-finding-stop-editing", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-stop-editing"),
 		chromedp.WaitVisible(".peart-finding-preview .peart-finding-preview-text", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-preview", &afterStopEditing, chromedp.ByQuery),
 	); err != nil {
@@ -291,7 +291,7 @@ func TestFindingEditorStopEditingSavesUnsavedChangeFirst(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const input = document.querySelector('input[name="title"]');
@@ -300,7 +300,7 @@ func TestFindingEditorStopEditingSavesUnsavedChangeFirst(t *testing.T) {
 		})()`, newTitle), nil),
 		// No click on .peart-finding-save anywhere in this test: "Concluir edição" alone must persist
 		// this on its own.
-		chromedp.Click(".peart-finding-stop-editing", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-stop-editing"),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-header", &afterStopEditingText, chromedp.ByQuery),
 	); err != nil {
@@ -367,7 +367,7 @@ func TestFindingEditorExtraFieldsToggle(t *testing.T) {
 			'.peart-finding-main textarea[name="recommendation"]'
 		).length`, &alwaysVisibleCount),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-extra-fields textarea").length`, &collapsedCount),
-		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-toggle-extra-fields"),
 		chromedp.WaitVisible(`textarea[name="exploitation_steps"]`, chromedp.ByQuery),
 		// All seven at once now, not a first tier of two: exploitation_steps, reproduction_checklist,
 		// defense_note, deepening_impact, chain_note, objection_draft, presentation_notes.
@@ -384,7 +384,7 @@ func TestFindingEditorExtraFieldsToggle(t *testing.T) {
 		// query answered "present" no matter what the editor's own extra fields were doing.
 		chromedp.Evaluate(`document.querySelector('.peart-extra-fields textarea[name="defense_note"]') !== null`,
 			&otherSixPresentAfterCollapse),
-		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-toggle-extra-fields"),
 		chromedp.WaitVisible(`textarea[name="reproduction_checklist"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector('textarea[name="exploitation_steps"]').value`, &exploitationStepsAfterReexpand),
 	); err != nil {
@@ -458,7 +458,7 @@ func TestFindingEditorExtraFieldsFilledFirstOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
 		// The two filled fields, in DOM order, no click needed to see either.
 		chromedp.Evaluate(
@@ -466,7 +466,7 @@ func TestFindingEditorExtraFieldsFilledFirstOverBrowser(t *testing.T) {
 			&filledNamesBeforeToggle,
 		),
 		chromedp.Evaluate(`document.querySelector(".peart-finding-toggle-extra-fields") !== null`, &toggleVisibleBeforeClick),
-		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-toggle-extra-fields"),
 		chromedp.WaitVisible(`textarea[name="exploitation_steps"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -511,7 +511,7 @@ func TestFindingEditorTechnicalDescriptionLayout(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["high"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`textarea[name="technical_description"]`, chromedp.ByQuery),
 		// No click on .peart-finding-toggle-extra-fields anywhere in this test: references_note must
 		// already be there.
@@ -563,7 +563,7 @@ func TestFindingEditorRemediationDueDaysDefaultsAndIsEditable(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`input[name="remediation_due_days"]`, chromedp.ByQuery),
 		chromedp.Value(`input[name="remediation_due_days"]`, &defaultValue, chromedp.ByQuery),
 	); err != nil {
@@ -580,7 +580,7 @@ func TestFindingEditorRemediationDueDaysDefaultsAndIsEditable(t *testing.T) {
 			input.value = "3";
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		})()`, nil),
-		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-save"),
 		chromedp.Evaluate(`(async () => {
 			const el = document.querySelector(".peart-finding-dirty-indicator");
 			const deadline = Date.now() + 5000;
@@ -626,7 +626,7 @@ func TestFindingEditorSeverityChangeOverwritesRemediationDueDays(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`input[name="remediation_due_days"]`, chromedp.ByQuery),
 		// A custom value first, standing in for whatever the pentester had already typed -- it must
 		// not survive the severity change below.
@@ -674,7 +674,7 @@ func TestFindingEditorShowsHolderWhenLockedByAnotherUser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["medium"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-finding-lock-conflict", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-lock-conflict", &conflictText, chromedp.ByQuery),
 	); err != nil {
@@ -730,9 +730,9 @@ func TestFindingEditorLockedNoticeDistinguishesOwnLockFromAnothers(t *testing.T)
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["low"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-finding-save", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-save", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-save"),
 		chromedp.WaitVisible(".peart-finding-locked-notice", chromedp.ByQuery),
 		chromedp.Text(".peart-finding-locked-notice", &noticeForOwnLock, chromedp.ByQuery),
 	); err != nil {
@@ -776,7 +776,7 @@ func TestFindingEditorRenewalKeepsEditingAlive(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+app.Demo.FindingID["low"]),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		chromedp.Evaluate(findingEditorRenewProbeExpr, &got, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
@@ -846,7 +846,7 @@ func TestDeleteFindingOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-delete", chromedp.ByQuery),
 		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		chromedp.Click(".peart-finding-delete", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-delete"),
 		chromedp.WaitVisible("peart-findings-list", chromedp.ByQuery),
 		chromedp.Location(&locationAfterDelete),
 	); err != nil {
@@ -887,7 +887,7 @@ func TestFindingEditorShowsOneTitleWhileEditingOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("peart-finding-editor .peart-finding-header h2").length`, &headings),
 		chromedp.Text("peart-finding-editor .peart-finding-id-chip", &chipText, chromedp.ByQuery),

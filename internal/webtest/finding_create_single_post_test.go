@@ -319,7 +319,7 @@ func TestCreateFindingFromTechniqueSendsExactlyOnePost(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+
 			"&asset="+app.Demo.AssetID+"&step="+f.stepID+"&technique="+f.techniqueIDs[0]),
 		chromedp.WaitVisible(".peart-cockpit-finding-open", chromedp.ByQuery),
-		chromedp.Click(".peart-cockpit-finding-open", chromedp.ByQuery),
+		ClickWhenStill(".peart-cockpit-finding-open"),
 		chromedp.WaitVisible(`peart-finding-create input[name="title"]`, chromedp.ByQuery),
 		// The seeded title arrives asynchronously, with the technique's own defaults: clearing before
 		// it lands lets it overwrite whatever this test typed, which is a flake, not a defect.

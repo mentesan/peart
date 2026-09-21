@@ -33,10 +33,10 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/frameworks.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -49,7 +49,7 @@ func TestImportBundledCatalogueOverBrowser(t *testing.T) {
 	var pageText string
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/frameworks.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/frameworks.html"]`),
 		chromedp.WaitVisible(`peart-framework-list table`, chromedp.ByQuery),
 		chromedp.Text(`peart-framework-list`, &pageText, chromedp.ByQuery),
 	); err != nil {
@@ -106,12 +106,12 @@ func TestExpandFrameworkShowsTestCasesOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/frameworks.html"]`, chromedp.ByQuery),
-		chromedp.Click(`a[href="/frameworks.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/frameworks.html"]`),
 		chromedp.WaitVisible(`peart-framework-list table`, chromedp.ByQuery),
 		chromedp.Evaluate(bundledImportButtonExpr(bundledName)+".click()", nil),
 		chromedp.Poll(`document.querySelectorAll("peart-framework-list table").length >= 2`, nil),

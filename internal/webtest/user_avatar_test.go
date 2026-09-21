@@ -59,10 +59,10 @@ func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/users.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -70,7 +70,7 @@ func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/users.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/users.html"]`),
 		chromedp.WaitVisible(`peart-user-list table`, chromedp.ByQuery),
 		// The file input stays hidden regardless of what triggers it (a real <button> now, task
 		// A11Y-FILE-TRIGGERS), so this waits on it existing rather than being visible -- the same
@@ -86,7 +86,7 @@ func TestUploadAndRemoveOwnAvatarOverBrowser(t *testing.T) {
 	// The upload trigger is a <button> too now, sharing the same tbody cell as the remove button --
 	// :last-of-type is what still picks remove specifically, the second of the two.
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`peart-user-list tbody button:last-of-type`, chromedp.ByQuery),
+		ClickWhenStill(`peart-user-list tbody button:last-of-type`),
 		chromedp.WaitNotPresent(`peart-user-list img.peart-avatar-thumb`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (remove avatar): %v", err)

@@ -120,13 +120,13 @@ func TestTextareaSizeAppliesExactPixelPerFindingOverBrowser(t *testing.T) {
 
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingA),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`textarea[name="technical_description"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="technical_description"]')).height`, &heightA),
 
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingB),
 		chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-		chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-edit`),
 		chromedp.WaitVisible(`textarea[name="technical_description"]`, chromedp.ByQuery),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="technical_description"]')).height`, &heightB),
 	); err != nil {

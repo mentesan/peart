@@ -156,10 +156,10 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -184,7 +184,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 		loads.waitForLoadSince(&loadMark),
 		chromedp.Text(`.peart-compliance-framework-checklist`, &readOnlyBeforeSave, chromedp.ByQuery),
 		chromedp.Text(`.peart-compliance-framework-freeze-note`, &freezeNoteText, chromedp.ByQuery),
-		chromedp.Click(`.peart-compliance-framework-checklist ~ button.peart-button--secondary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--secondary`),
 		chromedp.WaitVisible(`.peart-compliance-framework-checklist input`, chromedp.ByQuery),
 		chromedp.Evaluate(complianceCheckboxSelector("NIST 800-53")+".disabled", &nistDisabled),
 		chromedp.Evaluate(complianceCheckboxSelector("NIST 800-53")+".checked", &nistChecked),
@@ -218,7 +218,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	var savedFrameworks []string
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(complianceCheckboxSelector("LGPD")+".click()", nil),
-		chromedp.Click(`.peart-compliance-framework-checklist ~ button.peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--primary`),
 		waitForCompliancePUT(requests, 1),
 		chromedp.Poll(fmt.Sprintf(`(async () => {
 			const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());
@@ -252,7 +252,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 		chromedp.WaitVisible(`.peart-compliance-framework-checklist`, chromedp.ByQuery),
 		loads.waitForLoadSince(&loadMark),
 		chromedp.Text(`.peart-compliance-framework-checklist`, &readOnlyAfterSave, chromedp.ByQuery),
-		chromedp.Click(`.peart-compliance-framework-checklist ~ button.peart-button--secondary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--secondary`),
 		chromedp.WaitVisible(`.peart-compliance-framework-checklist input`, chromedp.ByQuery),
 		chromedp.Evaluate(complianceCheckboxSelector("LGPD")+".checked", &lgpdCheckedAfterReload),
 	); err != nil {
@@ -269,7 +269,7 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 	var revertedFrameworks []string
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(complianceCheckboxSelector("LGPD")+".click()", nil),
-		chromedp.Click(`.peart-compliance-framework-checklist ~ button.peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--primary`),
 		waitForCompliancePUT(requests, 2),
 		chromedp.Poll(fmt.Sprintf(`(async () => {
 			const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());

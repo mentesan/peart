@@ -171,7 +171,7 @@ func TestNewAssetFormDoesNotHideFindingFormOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
 		chromedp.Value(`#finding-title`, &titleWhileAssetFormOpen, chromedp.ByQuery),
 
-		chromedp.Click(`.peart-finding-inline-asset button[type="button"].peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-inline-asset button[type="button"].peart-button--primary`),
 		chromedp.WaitNotPresent(`.peart-finding-inline-asset`, chromedp.ByQuery),
 		// The asset picker is a chip now (task EDITOR-ADJUST-6), not a <select>; _submitAsset auto-
 		// selects the asset it just created, so the newly-created name is what the chip shows.

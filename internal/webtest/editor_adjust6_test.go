@@ -40,7 +40,7 @@ func TestFindingTopStacksTechniquesThenTitleOverBrowser(t *testing.T) {
 			openIt: chromedp.ActionFunc(func(ctx context.Context) error {
 				return chromedp.Run(ctx,
 					chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-					chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+					ClickWhenStill(".peart-finding-edit"),
 					chromedp.WaitVisible(".peart-finding-save", chromedp.ByQuery),
 				)
 			}),
@@ -144,7 +144,7 @@ func TestFindingCreateAssetChipSwitcherOverBrowser(t *testing.T) {
 				OpenFindingCreate(),
 				chromedp.WaitVisible(".peart-finding-create-asset-header .peart-asset-chip--selected", chromedp.ByQuery),
 				chromedp.Text(".peart-finding-create-asset-header .peart-asset-chip-name", &chipText, chromedp.ByQuery),
-				chromedp.Click(".peart-finding-create-asset-header .peart-asset-chip--selected", chromedp.ByQuery),
+				ClickWhenStill(".peart-finding-create-asset-header .peart-asset-chip--selected"),
 				chromedp.WaitVisible(".peart-asset-switcher", chromedp.ByQuery),
 				chromedp.Evaluate(`document.querySelectorAll(".peart-asset-switcher-search").length`, &searchInputCount),
 				chromedp.Evaluate(
@@ -210,12 +210,12 @@ func TestFindingCreateAssetSwitcherSearchFiltersAndPicksOverBrowser(t *testing.T
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+engagement.ID),
 		OpenFindingCreate(),
 		chromedp.WaitVisible(".peart-finding-create-asset-header .peart-asset-chip--selected", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-create-asset-header .peart-asset-chip--selected", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-create-asset-header .peart-asset-chip--selected"),
 		chromedp.WaitVisible(".peart-asset-switcher-search", chromedp.ByQuery),
 		setInputValue(".peart-asset-switcher-search", "payments"),
 		chromedp.Poll(`document.querySelectorAll(".peart-asset-switcher-row").length === 1`, nil),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-asset-switcher-row").length`, &visibleRowCount),
-		chromedp.Click(".peart-asset-switcher-row", chromedp.ByQuery),
+		ClickWhenStill(".peart-asset-switcher-row"),
 		chromedp.WaitNotPresent(".peart-asset-switcher", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-asset-switcher") !== null`, &switcherPresentAfterPick),
 		chromedp.Text(".peart-finding-create-asset-header .peart-asset-chip-name", &chipTextAfterPick, chromedp.ByQuery),
@@ -260,7 +260,7 @@ func TestFindingCreateExtraFieldsFilledFirstOverBrowser(t *testing.T) {
 		setInputValue(`#finding-title`, "Filled-first on create"),
 		// Reaches chain_note directly through the toggle once, types into it, then collapses again --
 		// after which it must reappear on its own, unconditionally, since it now has content.
-		chromedp.Click(`.peart-finding-toggle-extra-fields`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-toggle-extra-fields`),
 		chromedp.WaitVisible(`textarea[name="chain_note"]`, chromedp.ByQuery),
 		chromedp.Evaluate(fmt.Sprintf(`(() => {
 			const textarea = document.querySelector('textarea[name="chain_note"]');

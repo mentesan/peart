@@ -40,7 +40,7 @@ func TestToasterOverBrowser(t *testing.T) {
 		// <details>/<summary>), so the field is already in the DOM with no disclosure to open first.
 		chromedp.WaitVisible(`#default-report-opening-title`, chromedp.ByQuery),
 		setInputValue(`#default-report-opening-title`, "Web Application Penetration Test Report"),
-		chromedp.Click(`peart-installation-settings form button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-installation-settings form button[type="submit"]`),
 		chromedp.WaitVisible(`.peart-toast--success`, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelectorAll("peart-toaster").length`, &toasterCount),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-toast--success").length`, &successCount),
@@ -78,7 +78,7 @@ func TestToasterOverBrowser(t *testing.T) {
 
 	var errorCountAfterDismiss int
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`.peart-toast--error .peart-toast-dismiss`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-toast--error .peart-toast-dismiss`),
 		chromedp.Poll(`document.querySelectorAll(".peart-toast--error").length === 0`, nil),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-toast--error").length`, &errorCountAfterDismiss),
 	); err != nil {

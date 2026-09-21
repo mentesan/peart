@@ -29,7 +29,7 @@ func pasteTwoScreenshotsAndCloseCanvas(baseURL, findingID string, admin DemoUser
 		LoginAs(baseURL, admin),
 		chromedp.Navigate(baseURL + "/finding.html?id=" + findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
@@ -100,7 +100,7 @@ func TestRailThumbnailOpensThatEvidenceOnTheCanvas(t *testing.T) {
 
 	var counter, firstPressed, secondPressed string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(railThumbSelector+`:nth-of-type(2)`, chromedp.ByQuery),
+		ClickWhenStill(railThumbSelector+`:nth-of-type(2)`),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-modal-sub", &counter, chromedp.ByQuery),
 		chromedp.Evaluate(pickerPressedExpr(1), &firstPressed),
@@ -121,7 +121,7 @@ func TestRailThumbnailOpensThatEvidenceOnTheCanvas(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
 		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
-		chromedp.Click(railThumbSelector+`:nth-of-type(1)`, chromedp.ByQuery),
+		ClickWhenStill(railThumbSelector+`:nth-of-type(1)`),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Text(".peart-evidence-modal-sub", &counter, chromedp.ByQuery),
 		chromedp.Evaluate(pickerPressedExpr(1), &firstPressed),
@@ -237,7 +237,7 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
@@ -275,7 +275,7 @@ func TestRailThumbnailRevealsACollapsedAnnotator(t *testing.T) {
 
 	var listState string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(railThumbSelector, chromedp.ByQuery),
+		ClickWhenStill(railThumbSelector),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
 		chromedp.Evaluate(rerenderEditorExpr, nil, awaitPromise),
 		chromedp.Evaluate(listStateExpr, &listState, awaitPromise),
@@ -318,7 +318,7 @@ func TestEvidenceThumbnailDoesNotGrowOnHover(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),

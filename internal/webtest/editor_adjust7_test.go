@@ -108,7 +108,7 @@ func TestFindingRailEvidenceBeforeMappingsOverBrowser(t *testing.T) {
 			openIt: chromedp.ActionFunc(func(ctx context.Context) error {
 				return chromedp.Run(ctx,
 					chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-					chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+					ClickWhenStill(".peart-finding-edit"),
 				)
 			}),
 		},
@@ -196,9 +196,9 @@ func TestExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+finding.ID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-toggle-extra-fields", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-toggle-extra-fields"),
 		chromedp.WaitVisible(`textarea[name="deepening_impact"]`, chromedp.ByQuery),
 		chromedp.Evaluate(orderScript, &orderAfterOpen),
 	); err != nil {
@@ -271,7 +271,7 @@ func TestFindingCreateExtraFieldsReorderOnBlurNotInputOverBrowser(t *testing.T) 
 		OpenFindingCreate(),
 		chromedp.WaitVisible(`#finding-title`, chromedp.ByQuery),
 		setInputValue(`#finding-title`, "Create: reorder on blur, not on input"),
-		chromedp.Click(`.peart-finding-toggle-extra-fields`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-finding-toggle-extra-fields`),
 		chromedp.WaitVisible(`textarea[name="chain_note"]`, chromedp.ByQuery),
 		chromedp.Evaluate(orderScript, &orderAfterOpen),
 	); err != nil {
@@ -375,7 +375,7 @@ func TestCriticalCVSSScoreColorOverBrowser(t *testing.T) {
 		// The CVSS score badge, like the rest of the rail, only exists once editing (_renderRail is
 		// _renderEditor's own, absent from the read-only view).
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-finding-cvss-score--critical", chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const score = document.querySelector(".peart-finding-cvss-score--critical");

@@ -109,7 +109,7 @@ func openAnnotateCanvasWith(baseURL, findingID string, admin DemoUser, width, he
 		LoginAs(baseURL, admin),
 		chromedp.Navigate(baseURL + "/finding.html?id=" + findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteSizedScreenshotExpr(width, height), nil, awaitPromise),
 		chromedp.WaitVisible(".peart-evidence-canvas", chromedp.ByQuery),
@@ -443,7 +443,7 @@ func TestAnnotateCanvasSwitchingEvidenceResetsZoomAndScroll(t *testing.T) {
 	var levelAfter int
 	var afterSwitch viewportMetrics
 	if err := chromedp.Run(ctx,
-		chromedp.Click(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item", chromedp.ByQuery),
+		ClickWhenStill(".peart-evidence-picker li:nth-child(1) .peart-evidence-picker-item"),
 		chromedp.Poll(`document.querySelector(".peart-evidence-canvas").width === 600`, nil),
 		chromedp.Evaluate(`parseInt(document.querySelector(".peart-evidence-zoom-level").textContent, 10)`, &levelAfter),
 		chromedp.Evaluate(viewportMetricsExpr, &afterSwitch),
@@ -771,7 +771,7 @@ func TestAnnotatePickerScrollsOnItsOwnWithManyCaptures(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		tasks,
 		// Back onto the canvas through the rail card's own thumbnail, which is where the picker lives.
-		chromedp.Click(railThumbSelector, chromedp.ByQuery),
+		ClickWhenStill(railThumbSelector),
 		chromedp.WaitVisible(".peart-evidence-picker", chromedp.ByQuery),
 		chromedp.Evaluate(`(() => {
 			const picker = document.querySelector(".peart-evidence-picker");

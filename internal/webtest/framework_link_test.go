@@ -69,10 +69,10 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/frameworks.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -81,10 +81,10 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	var frameworkListHTML string
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/frameworks.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/frameworks.html"]`),
 		chromedp.WaitVisible(`input[name="catalogue"]`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`input[name="catalogue"]`, []string{catalogueFile}, chromedp.ByQuery),
-		chromedp.Click(`peart-framework-list button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`peart-framework-list button[type="submit"]`),
 		// task 12.2's own bundled-catalogues section renders a <table> unconditionally once any
 		// admin session loads the page, before this upload ever happens -- WaitVisible on "table"
 		// alone is vacuously true against that one, the same class of bug library_test.go's own
@@ -109,16 +109,16 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 	)
 	var checkedAfterSave bool
 	if err := chromedp.Run(ctx,
-		chromedp.Click(`a[href="/"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.Evaluate(frameworkRowLinkSel+".click()", nil),
 		WaitForLocationContaining("/engagement.html?id="),
 		OpenEngagementSettings(),
 		chromedp.WaitVisible(`peart-engagement-detail button.peart-button--secondary`, chromedp.ByQuery),
-		chromedp.Click(`peart-engagement-detail button.peart-button--secondary`, chromedp.ByQuery),
+		ClickWhenStill(`peart-engagement-detail button.peart-button--secondary`),
 		chromedp.WaitVisible(".peart-framework-checklist input", chromedp.ByQuery),
 		chromedp.Evaluate(frameworkCheckboxSelector("Test Catalogue", "1.0")+".click()", nil),
-		chromedp.Click(`.peart-framework-checklist ~ button.peart-button--primary`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-framework-checklist ~ button.peart-button--primary`),
 		// Saving closes the checklist; polling the server directly (through fetch(), same technique
 		// engagement_lead_test.go already established) is what proves the PUT actually persisted,
 		// not only that the button was clicked.

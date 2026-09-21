@@ -47,7 +47,7 @@ func TestCreateFindingFromCoverageOverBrowser(t *testing.T) {
 
 	var assetSelectValue, testCaseSelectText string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(createFindingLinkSelector, chromedp.ByQuery),
+		ClickWhenStill(createFindingLinkSelector),
 		// No OpenFindingCreate() here on purpose, and that is half of what this test proves since
 		// task FINAL-3b: the create form is behind a button now, and arriving with ?asset= and
 		// ?test_case= has to open it on its own, or this link would land one step short of the

@@ -49,7 +49,7 @@ func testFindingEditorModifierEnterSaves(t *testing.T, useMeta bool) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`input[name="title"]`, newTitle),
 		dispatchModifierEnter(`input[name="title"]`, useMeta),
@@ -62,7 +62,7 @@ func testFindingEditorModifierEnterSaves(t *testing.T, useMeta bool) {
 	if err := chromedp.Run(ctx,
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible(`input[name="title"]`, chromedp.ByQuery),
 		chromedp.Value(`input[name="title"]`, &titleAfterReload, chromedp.ByQuery),
 	); err != nil {

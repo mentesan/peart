@@ -302,7 +302,7 @@ func TestFindingEditorCvssDrivesSeverityOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible("peart-finding-editor .peart-sevpick", chromedp.ByQuery),
 		// Opening changes nothing: the stored severity is somebody's decision until an edit says so.
 		chromedp.Evaluate(severityValue, &onOpen),
@@ -375,7 +375,7 @@ func TestFindingRailSeverityAndCvssPresentationOverBrowser(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
 		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		chromedp.Click(".peart-finding-edit", chromedp.ByQuery),
+		ClickWhenStill(".peart-finding-edit"),
 		chromedp.WaitVisible("peart-finding-editor .peart-sevpick", chromedp.ByQuery),
 		chromedp.Evaluate(`getComputedStyle(
 			document.querySelector("peart-finding-editor .peart-finding-rail .peart-cvss-summary")

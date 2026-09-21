@@ -60,10 +60,10 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery),
 		setInputValue(`input[name="email"]`, admin.Email),
 		setInputValue(`input[name="password"]`, admin.Password),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery),
 		setInputValue(`input[name="code"]`, code),
-		chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery),
+		ClickWhenStill(`.peart-setup-card button[type="submit"]`),
 		chromedp.WaitVisible(`a[href="/settings.html"]`, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (login): %v", err)
@@ -71,7 +71,7 @@ func TestInstallationSettingsCoverHeaderAndPositionOverBrowser(t *testing.T) {
 
 	if err := chromedp.Run(ctx,
 		DesktopViewport(),
-		chromedp.Click(`a[href="/settings.html"]`, chromedp.ByQuery),
+		ClickWhenStill(`a[href="/settings.html"]`),
 		chromedp.WaitVisible(`peart-installation-settings`, chromedp.ByQuery),
 		chromedp.WaitReady(`peart-installation-settings #cover-image-upload`, chromedp.ByQuery),
 		chromedp.SetUploadFiles(`peart-installation-settings #cover-image-upload`, []string{coverFile}, chromedp.ByQuery),

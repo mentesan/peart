@@ -92,10 +92,10 @@ func TestComplianceChecklistDoesNotClaimCompleteness(t *testing.T) {
 		Step{"the login form is there", chromedp.WaitVisible(`input[name="email"]`, chromedp.ByQuery)},
 		Step{"type the email", setInputValue(`input[name="email"]`, admin.Email)},
 		Step{"type the password", setInputValue(`input[name="password"]`, admin.Password)},
-		Step{"submit the credentials", chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery)},
+		Step{"submit the credentials", ClickWhenStill(`.peart-setup-card button[type="submit"]`)},
 		Step{"the second factor is asked", chromedp.WaitVisible(`input[name="code"]`, chromedp.ByQuery)},
 		Step{"type the code", setInputValue(`input[name="code"]`, code)},
-		Step{"submit the code", chromedp.Click(`.peart-setup-card button[type="submit"]`, chromedp.ByQuery)},
+		Step{"submit the code", ClickWhenStill(`.peart-setup-card button[type="submit"]`)},
 		Step{"the portfolio is there", chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery)},
 	)
 

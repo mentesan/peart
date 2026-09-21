@@ -111,7 +111,7 @@ func TestEngagementDetailDangerZoneOverBrowser(t *testing.T) {
 
 	var urlAfterPurge string
 	if err := chromedp.Run(ctx,
-		chromedp.Click(deleteButtonSel, chromedp.ByQuery),
+		ClickWhenStill(deleteButtonSel),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
 		chromedp.Location(&urlAfterPurge),
 	); err != nil {
