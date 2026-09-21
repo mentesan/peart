@@ -735,6 +735,20 @@ func (s *Store) WithdrawGeneratedReport(
 		if err != nil {
 			return err
 		}
+		// Nothing to withdraw, so nothing happens: no update, no event, no cascade (task
+		// WITHDRAW-ONLY-WHAT-WAS-RELEASED). The route stays idempotent and still answers 204 -- the
+		// state asked for is the state already there -- but idempotent has to mean the second call
+		// does nothing, not that it repeats every effect of the first.
+		//
+		// It matters here more than it looks. Before the cascade existed this was an UPDATE nulling
+		// two already-null columns; now the same gesture on a ready-but-never-released full report
+		// would withdraw every released summary of the engagement, and would write a
+		// generated_report.withdrawn for a document that was never in circulation. On a trail that
+		// exists to say who took what out of circulation, both are false entries.
+		if r.ReleasedAt == nil {
+			result = r
+			return nil
+		}
 		if err := withdrawOne(ctx, tx, s, r, withdrawnBy, nil); err != nil {
 			return err
 		}

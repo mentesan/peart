@@ -271,8 +271,10 @@ func TestCascadeIsAllOrNothing(t *testing.T) {
 		t.Fatalf("install the trigger: %v", err)
 	}
 
+	// Reported, not fatal: what the failure has to say is both that the call lied and what it left
+	// behind, and stopping here would hide the second half -- which is the half about rollback.
 	if _, err := fx.s.WithdrawGeneratedReport(ctx, fx.engagement, full, &fx.releaser); err == nil {
-		t.Fatal("the withdrawal reported success although one of its own audit writes was refused")
+		t.Error("the withdrawal reported success although one of its own audit writes was refused")
 	}
 
 	for _, tc := range []struct{ name, id string }{
@@ -317,5 +319,80 @@ func TestVersionHistoryListsOnlyFullReports(t *testing.T) {
 		t.Errorf("version history has %d entries, want 2: the released summary is not a version of the "+
 			"report, and a client reading \"version 3\" would be counting a document they were never "+
 			"told about", len(versions))
+	}
+}
+
+// TestWithdrawingSomethingNeverReleasedDoesNothing is task WITHDRAW-ONLY-WHAT-WAS-RELEASED.
+//
+// Before the cascade existed, withdrawing a report nobody had released was an UPDATE nulling two
+// already-null columns: harmless, and never tested for that reason. With the cascade it became a
+// gesture that withdraws every released summary of the engagement and writes a withdrawal event for
+// a document that was never in circulation -- and DELETE on a release is exactly the kind of route a
+// script or a re-sent request calls twice.
+func TestWithdrawingSomethingNeverReleasedDoesNothing(t *testing.T) {
+	ctx := context.Background()
+	fx := newWithdrawalFixture(t)
+
+	neverReleased := fx.ready(t, fx.engagement, domain.ReportDocumentKindFull)
+	summaryA := fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+	summaryB := fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+
+	withdrawer := "withdrawer-1"
+	insertRawUser(t, fx.s, withdrawer)
+	if _, err := fx.s.WithdrawGeneratedReport(ctx, fx.engagement, neverReleased, &withdrawer); err != nil {
+		t.Fatalf("WithdrawGeneratedReport: %v", err)
+	}
+
+	for _, tc := range []struct{ name, id string }{
+		{"the first summary", summaryA},
+		{"the second summary", summaryB},
+	} {
+		if !fx.isReleased(t, fx.engagement, tc.id) {
+			t.Errorf("%s was withdrawn by a gesture on a report that was never released: the cascade "+
+				"fired for a document nobody had put in circulation", tc.name)
+		}
+	}
+	for _, id := range []string{neverReleased, summaryA, summaryB} {
+		for _, e := range fx.reportEvents(t, fx.engagement, id) {
+			if e.Action == auditActionReportWithdrawn {
+				t.Errorf("a withdrawal event was recorded for %s although nothing was withdrawn: on a "+
+					"trail that exists to say who took what out of circulation, that is a false entry", id)
+			}
+		}
+	}
+}
+
+// TestWithdrawingTwiceRecordsOneEvent is the repeated call, which is the shape that actually reaches
+// this code: the same DELETE arriving twice must not make the second one a second withdrawal.
+func TestWithdrawingTwiceRecordsOneEvent(t *testing.T) {
+	ctx := context.Background()
+	fx := newWithdrawalFixture(t)
+
+	full := fx.released(t, fx.engagement, domain.ReportDocumentKindFull)
+	summary := fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+
+	withdrawer := "withdrawer-1"
+	insertRawUser(t, fx.s, withdrawer)
+	for i := 0; i < 2; i++ {
+		if _, err := fx.s.WithdrawGeneratedReport(ctx, fx.engagement, full, &withdrawer); err != nil {
+			t.Fatalf("WithdrawGeneratedReport (call %d): %v", i+1, err)
+		}
+	}
+
+	countWithdrawals := func(id string) int {
+		n := 0
+		for _, e := range fx.reportEvents(t, fx.engagement, id) {
+			if e.Action == auditActionReportWithdrawn {
+				n++
+			}
+		}
+		return n
+	}
+	if got := countWithdrawals(full); got != 1 {
+		t.Errorf("the full report has %d withdrawal events after two calls, want 1: the second call "+
+			"asked for a state that was already true", got)
+	}
+	if got := countWithdrawals(summary); got != 1 {
+		t.Errorf("the summary has %d withdrawal events after two calls on the report, want 1", got)
 	}
 }

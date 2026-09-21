@@ -516,3 +516,52 @@ func TestSubmitRetestSummaryViaHTTP(t *testing.T) {
 		}
 	})
 }
+
+// TestWithdrawIsIdempotentOverHTTP is task WITHDRAW-ONLY-WHAT-WAS-RELEASED at the route: withdrawing
+// is idempotent, so a repeated DELETE still answers 204 -- but idempotent has to mean the second call
+// does nothing, not that it repeats the first one's effects.
+func TestWithdrawIsIdempotentOverHTTP(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 2, 4)
+	mux := newReportsTestMux(t, st, q, fx.root)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+		map[string]any{"profile_id": fx.profileID, "format": "pdf"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("submit status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	submitted := decodeBody[generatedReportResponse](t, rec)
+	q.Close()
+
+	// Never released: the route is asked to reach a state that is already the current one.
+	rec = doRequest(t, mux, http.MethodDelete, "/reports/"+submitted.ID+"/release", &admin, nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("withdraw of a report that was never released = %d, want 204", rec.Code)
+	}
+
+	// Released, then withdrawn twice: the second call answers the same way and changes nothing.
+	rec = doRequest(t, mux, http.MethodPost, "/reports/"+submitted.ID+"/release", &admin, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("release status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	for i := 0; i < 2; i++ {
+		rec := doRequest(t, mux, http.MethodDelete, "/reports/"+submitted.ID+"/release", &admin, nil)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("withdraw call %d = %d, want 204", i+1, rec.Code)
+		}
+	}
+
+	var withdrawals int
+	if err := db.QueryRow(
+		`SELECT count(*) FROM audit_event WHERE action = ? AND subject_id = ?`,
+		"generated_report.withdrawn", submitted.ID,
+	).Scan(&withdrawals); err != nil {
+		t.Fatalf("count withdrawal events: %v", err)
+	}
+	if withdrawals != 1 {
+		t.Errorf("withdrawal events = %d, want 1: three DELETEs, one of them on a report that was never "+
+			"released and one repeating a withdrawal already done", withdrawals)
+	}
+}
