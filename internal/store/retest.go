@@ -290,3 +290,27 @@ func deriveVerificationStatusFromHistory(ctx context.Context, q querier, finding
 
 	return domain.DeriveVerificationStatus(outcomes), nil
 }
+
+// LatestRetestAt is the date of the most recent retest anywhere in engagementID, or nil when the
+// engagement has none.
+//
+// It exists for the retest summary (ADR 0018), which must not claim a retest that never happened:
+// with a date it says the states reflect a retest and when; without one it says they reflect the
+// initial test. Scoped through finding, like every other read of this table: a retest belongs to a
+// finding, and a finding to exactly one engagement.
+func (s *Store) LatestRetestAt(ctx context.Context, engagementID string) (*string, error) {
+	var performedOn sql.NullString
+	err := s.db.QueryRowContext(ctx, `
+		SELECT max(r.performed_on)
+		FROM retest r
+		JOIN finding f ON f.id = r.finding_id
+		WHERE f.engagement_id = ?`, engagementID,
+	).Scan(&performedOn)
+	if err != nil {
+		return nil, fmt.Errorf("store: latest retest of engagement %s: %w", engagementID, err)
+	}
+	if !performedOn.Valid {
+		return nil, nil
+	}
+	return &performedOn.String, nil
+}

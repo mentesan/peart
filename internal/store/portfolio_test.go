@@ -115,7 +115,8 @@ func TestPortfolioDashboardAggregatesKPIsAndEngagementList(t *testing.T) {
 	// readyToRelease: a ready, unreleased report -- the "a liberar" refinement.
 	profileID := "profile-" + readyToRelease.ID
 	insertRawReportProfile(t, s, profileID)
-	report, err := s.CreateGeneratedReport(ctx, readyToRelease.ID, &profileID, "x", domain.ReportFormatPDF, "en", nil)
+	report, err := s.CreateGeneratedReport(
+		ctx, readyToRelease.ID, &profileID, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}

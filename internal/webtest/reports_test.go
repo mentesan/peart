@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // TestReportRoutesReachableThroughApp is the harness's own required proof, ahead of any UI that
@@ -137,7 +138,8 @@ func TestReportReleaseAndWithdraw(t *testing.T) {
 	app := New(t)
 	ctx := context.Background()
 
-	r, err := app.Store.CreateGeneratedReport(ctx, app.Demo.EngagementID, nil, "x", "pdf", "pt-BR", nil)
+	r, err := app.Store.CreateGeneratedReport(
+		ctx, app.Demo.EngagementID, nil, "x", "pdf", domain.ReportDocumentKindFull, "pt-BR", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}

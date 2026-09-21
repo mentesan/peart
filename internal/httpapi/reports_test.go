@@ -448,3 +448,71 @@ func TestReleaseWithdrawNonMemberGetsNotFoundNotForbidden(t *testing.T) {
 		t.Errorf("withdraw status = %d, want 404", rec.Code)
 	}
 }
+
+// TestSubmitRetestSummaryViaHTTP is contract 3: the body carries document_kind, it defaults to the
+// full report, and a summary in anything but PDF is refused by name rather than by a constraint
+// violation the caller would have to interpret.
+func TestSubmitRetestSummaryViaHTTP(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 2, 4)
+	mux := newReportsTestMux(t, st, q, fx.root)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	t.Run("a summary in xlsx is refused, naming the field", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+			map[string]any{"profile_id": fx.profileID, "format": "xlsx", "document_kind": "retest_summary"})
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d, want 422; body = %s", rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "document_kind") {
+			t.Errorf("body = %s, want it to name document_kind", rec.Body.String())
+		}
+	})
+
+	t.Run("a kind nothing reads is refused", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+			map[string]any{"profile_id": fx.profileID, "format": "pdf", "document_kind": "resumo"})
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("status = %d, want 422; body = %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("a body with no kind still asks for the full report", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+			map[string]any{"profile_id": fx.profileID, "format": "markdown"})
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		got := decodeBody[generatedReportResponse](t, rec)
+		if got.DocumentKind != "full" {
+			t.Errorf("DocumentKind = %q, want full: every caller written before the kind existed has to "+
+				"keep getting what it always got", got.DocumentKind)
+		}
+		if got.SummaryOfReportID != nil {
+			t.Errorf("SummaryOfReportID = %v, want null on a full report", got.SummaryOfReportID)
+		}
+	})
+
+	t.Run("a summary in pdf is accepted and says what it is", func(t *testing.T) {
+		rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+			map[string]any{"profile_id": fx.profileID, "format": "pdf", "document_kind": "retest_summary"})
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+		}
+		got := decodeBody[generatedReportResponse](t, rec)
+		if got.DocumentKind != "retest_summary" {
+			t.Errorf("DocumentKind = %q, want retest_summary", got.DocumentKind)
+		}
+
+		q.Close() // waits for the job, so the summary is asserted as a document that really rendered
+		rec = doRequest(t, mux, http.MethodGet, "/reports/"+got.ID, &admin, nil)
+		ready := decodeBody[generatedReportResponse](t, rec)
+		if ready.Status != "ready" {
+			t.Fatalf("Status = %q (error %q), want ready", ready.Status, ready.Error)
+		}
+		if ready.DocumentKind != "retest_summary" {
+			t.Errorf("DocumentKind after generation = %q, want retest_summary", ready.DocumentKind)
+		}
+	})
+}

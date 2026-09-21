@@ -195,7 +195,8 @@ func TestQueueSubmitUnknownProfile(t *testing.T) {
 		t.Fatalf("CreateEngagement: %v", err)
 	}
 
-	_, err = q.Submit(context.Background(), e.ID, "no-such-profile", domain.ReportFormatPDF, "en", nil)
+	_, err = q.Submit(
+		context.Background(), e.ID, "no-such-profile", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("Submit with an unknown profile = %v, want it to wrap store.ErrNotFound", err)
 	}
@@ -216,7 +217,9 @@ func TestQueueSubmitAndRunGeneratesReadyReport(t *testing.T) {
 	reportRoot := t.TempDir()
 	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, reportRoot, t.TempDir(), 2, 4)
 
-	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatPDF, "pt-BR", nil)
+	report, err := q.Submit(
+		context.Background(), fx.engagementID, fx.profileID,
+		domain.ReportFormatPDF, domain.ReportDocumentKindFull, "pt-BR", nil)
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
@@ -265,7 +268,9 @@ func TestQueueSubmitLocaleOverridesProfileAndEngagement(t *testing.T) {
 	reportRoot := t.TempDir()
 	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, reportRoot, t.TempDir(), 2, 4)
 
-	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatMarkdown, "pt-BR", nil)
+	report, err := q.Submit(
+		context.Background(), fx.engagementID, fx.profileID,
+		domain.ReportFormatMarkdown, domain.ReportDocumentKindFull, "pt-BR", nil)
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
@@ -301,7 +306,8 @@ func TestQueueRunGeneratesEachFormat(t *testing.T) {
 			fx := newQueueTestFixture(t, st, db)
 			q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), t.TempDir(), 1, 1)
 
-			report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, format, "en", nil)
+			report, err := q.Submit(
+				context.Background(), fx.engagementID, fx.profileID, format, domain.ReportDocumentKindFull, "en", nil)
 			if err != nil {
 				t.Fatalf("Submit: %v", err)
 			}
@@ -331,7 +337,9 @@ func TestQueueSubmitRejectsUnknownFormat(t *testing.T) {
 	// generated_report.format's own CHECK constraint refuses the insert regardless, a second,
 	// independent layer that run's own defensive default case in its format switch backs up but
 	// never actually has to reach.
-	_, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormat("bogus"), "en", nil)
+	_, err := q.Submit(
+		context.Background(), fx.engagementID, fx.profileID,
+		domain.ReportFormat("bogus"), domain.ReportDocumentKindFull, "en", nil)
 	if err == nil {
 		t.Fatal("Submit with an unknown format = nil error, want the CHECK constraint to refuse it")
 	}
@@ -346,7 +354,8 @@ func TestQueueSubmitFailsClosedWhenBacklogIsFull(t *testing.T) {
 	// receiver ready).
 	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), t.TempDir(), 0, 0)
 
-	report, err := q.Submit(context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatPDF, "en", nil)
+	report, err := q.Submit(
+		context.Background(), fx.engagementID, fx.profileID, domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}

@@ -331,7 +331,8 @@ func TestReleaseGeneratedReportNotifiesWithNilSeverity(t *testing.T) {
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
 
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -377,7 +378,8 @@ func TestReleaseGeneratedReportNotifiesAgainOnRerelease(t *testing.T) {
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
 
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}

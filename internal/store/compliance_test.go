@@ -861,7 +861,8 @@ func TestComplianceReviewForReleaseFollowsTheClassification(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "review", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "review", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}

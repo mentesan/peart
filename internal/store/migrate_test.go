@@ -438,10 +438,19 @@ func TestMigrateBackfillsCWEVersionFromCrosswalkVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateFinding: %v", err)
 	}
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
-	if err != nil {
-		t.Fatalf("CreateGeneratedReport: %v", err)
+	// Written with raw SQL rather than through CreateGeneratedReport: this test deliberately stops
+	// the schema at 0023, and the store's own writer inserts columns later migrations add, so it
+	// would fail here for a reason that has nothing to do with what this test is about.
+	reportID := "01M3REPORTFORBACKFILL0000"
+	if _, err := conn.ExecContext(ctx, `
+		INSERT INTO generated_report (id, engagement_id, profile_name, format, locale, status, enc_scheme,
+			generated_at)
+		VALUES (?, ?, 'x', 'pdf', 'en', 'pending', 'none', '2026-01-01T00:00:00Z')`,
+		reportID, e.ID,
+	); err != nil {
+		t.Fatalf("insert generated_report: %v", err)
 	}
+	r := GeneratedReport{ID: reportID}
 
 	// The row 0023 must backfill, written the way freezeComplianceControlsAtRelease itself did before
 	// this migration existed: no cwe_version column to set yet.

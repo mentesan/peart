@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/mentesan/peart/internal/domain"
 )
 
 // TestReportActionsRaiseToastsOverBrowser is task TOAST-3's own end-to-end proof: generate (once
@@ -25,7 +26,8 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 	app := New(t)
 	ctx0 := context.Background()
 
-	r, err := app.Store.CreateGeneratedReport(ctx0, app.Demo.EngagementID, nil, "x", "pdf", "pt-BR", nil)
+	r, err := app.Store.CreateGeneratedReport(
+		ctx0, app.Demo.EngagementID, nil, "x", "pdf", domain.ReportDocumentKindFull, "pt-BR", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}

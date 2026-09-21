@@ -22,7 +22,8 @@ func TestCreateGeneratedReportStartsPending(t *testing.T) {
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
 
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "Cliente Padrão", domain.ReportFormatPDF, "pt-BR", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "Cliente Padrão", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "pt-BR", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -51,7 +52,9 @@ func TestCreateGeneratedReportStartsPending(t *testing.T) {
 
 func TestCreateGeneratedReportUnknownEngagement(t *testing.T) {
 	s := newTestStoreWithSchema(t)
-	_, err := s.CreateGeneratedReport(context.Background(), "no-such-engagement", nil, "x", domain.ReportFormatPDF, "en", nil)
+	_, err := s.CreateGeneratedReport(
+		context.Background(), "no-such-engagement", nil, "x",
+		domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("CreateGeneratedReport for an unknown engagement = %v, want ErrNotFound", err)
 	}
@@ -68,11 +71,13 @@ func TestListGeneratedReports(t *testing.T) {
 	e1 := mustCreateEngagement(t, s, c.ID)
 	e2 := mustCreateEngagement(t, s, c.ID)
 
-	pending, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	pending, err := s.CreateGeneratedReport(
+		ctx, e1.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport (pending): %v", err)
 	}
-	readyRaw, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatMarkdown, "en", nil)
+	readyRaw, err := s.CreateGeneratedReport(
+		ctx, e1.ID, nil, "x", domain.ReportFormatMarkdown, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport (ready): %v", err)
 	}
@@ -80,7 +85,8 @@ func TestListGeneratedReports(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FinalizeGeneratedReport: %v", err)
 	}
-	failedRaw, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatXLSX, "en", nil)
+	failedRaw, err := s.CreateGeneratedReport(
+		ctx, e1.ID, nil, "x", domain.ReportFormatXLSX, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport (failed): %v", err)
 	}
@@ -92,7 +98,8 @@ func TestListGeneratedReports(t *testing.T) {
 		t.Fatalf("GetGeneratedReport (failed): %v", err)
 	}
 
-	if _, err := s.CreateGeneratedReport(ctx, e2.ID, nil, "x", domain.ReportFormatPDF, "en", nil); err != nil {
+	if _, err := s.CreateGeneratedReport(
+		ctx, e2.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil); err != nil {
 		t.Fatalf("CreateGeneratedReport (other engagement): %v", err)
 	}
 
@@ -116,7 +123,8 @@ func TestFinalizeGeneratedReportWritesPlaintextAndManifest(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -174,7 +182,8 @@ func TestFinalizeGeneratedReportAuditsTheFingerprint(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -230,7 +239,8 @@ func TestGetGeneratedReportContentReturnsBytesWhenReady(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -257,7 +267,8 @@ func TestGetGeneratedReportContentRefusesUnlessReady(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -291,7 +302,8 @@ func TestGetGeneratedReportContentScopedToEngagement(t *testing.T) {
 	c := mustCreateClient(t, s)
 	e1 := mustCreateEngagement(t, s, c.ID)
 	e2 := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e1.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -321,7 +333,8 @@ func TestMarkReportFailed(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -351,7 +364,8 @@ func TestFinalizeOrFailReportScopedToEngagement(t *testing.T) {
 	c := mustCreateClient(t, s)
 	e1 := mustCreateEngagement(t, s, c.ID)
 	e2 := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e1.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -377,7 +391,8 @@ func TestReleaseGeneratedReportRequiresReady(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -414,7 +429,8 @@ func TestReleaseGeneratedReportRefusesKitFormat(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatKit, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatKit, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -441,7 +457,8 @@ func TestReleaseGeneratedReportStoresReleaseNotes(t *testing.T) {
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
 
-	r1, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r1, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -463,7 +480,8 @@ func TestReleaseGeneratedReportStoresReleaseNotes(t *testing.T) {
 		t.Errorf("GetGeneratedReport ReleaseNotes = %q, want the note to survive a fresh read", reread.ReleaseNotes)
 	}
 
-	r2, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r2, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -492,7 +510,8 @@ func TestListReleasedReportVersionsOrdersOldestFirstAndExcludesUnreleased(t *tes
 	insertRawUser(t, s, alice)
 	insertRawUser(t, s, bob)
 
-	r1, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r1, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -504,7 +523,8 @@ func TestListReleasedReportVersionsOrdersOldestFirstAndExcludesUnreleased(t *tes
 	}
 
 	// Generated but never released: must not appear at all.
-	r2, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatXLSX, "en", nil)
+	r2, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatXLSX, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -512,7 +532,8 @@ func TestListReleasedReportVersionsOrdersOldestFirstAndExcludesUnreleased(t *tes
 		t.Fatalf("FinalizeGeneratedReport: %v", err)
 	}
 
-	r3, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatMarkdown, "en", nil)
+	r3, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatMarkdown, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -543,7 +564,8 @@ func TestWithdrawGeneratedReportClearsReleaseAndIsIdempotent(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -579,7 +601,8 @@ func TestReleaseOrWithdrawScopedToEngagement(t *testing.T) {
 	c := mustCreateClient(t, s)
 	e1 := mustCreateEngagement(t, s, c.ID)
 	e2 := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e1.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e1.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -617,7 +640,8 @@ func TestReleaseGeneratedReportFixesRemediationDueOnAtFirstRelease(t *testing.T)
 		t.Fatalf("Publish: %v", err)
 	}
 
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -672,7 +696,8 @@ func TestReleaseGeneratedReportNeverMovesAnAlreadyFixedDate(t *testing.T) {
 	releaser := "releaser-1"
 	insertRawUser(t, s, releaser)
 
-	r1, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r1, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport (first): %v", err)
 	}
@@ -690,7 +715,8 @@ func TestReleaseGeneratedReportNeverMovesAnAlreadyFixedDate(t *testing.T) {
 		t.Fatal("RemediationDueOn = nil after the first release, want it fixed")
 	}
 
-	r2, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r2, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport (second): %v", err)
 	}
@@ -725,7 +751,8 @@ func TestWithdrawGeneratedReportDoesNotRevertRemediationDueOn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -814,7 +841,8 @@ func TestReleaseGeneratedReportFreezesComplianceControls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -877,7 +905,8 @@ func TestReleaseGeneratedReportSkipsFreezingFrameworkWithNoDerivableNexus(t *tes
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -928,7 +957,8 @@ func TestReleaseGeneratedReportFreezesPrivacyArticlesPerFramework(t *testing.T) 
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -1006,7 +1036,8 @@ func TestComplianceProvenanceForReport(t *testing.T) {
 		if _, err := s.Publish(ctx, e.ID, f.ID, "", nil); err != nil {
 			t.Fatalf("Publish: %v", err)
 		}
-		r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+		r, err := s.CreateGeneratedReport(
+			ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 		if err != nil {
 			t.Fatalf("CreateGeneratedReport: %v", err)
 		}
@@ -1031,7 +1062,8 @@ func TestComplianceProvenanceForReport(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Publish: %v", err)
 		}
-		r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+		r, err := s.CreateGeneratedReport(
+			ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 		if err != nil {
 			t.Fatalf("CreateGeneratedReport: %v", err)
 		}
@@ -1062,7 +1094,8 @@ func TestComplianceProvenanceForReport(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Publish: %v", err)
 		}
-		r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+		r, err := s.CreateGeneratedReport(
+			ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 		if err != nil {
 			t.Fatalf("CreateGeneratedReport: %v", err)
 		}
@@ -1114,7 +1147,8 @@ func TestComplianceProvenanceForReportResolvesEachFrameworkIndependently(t *test
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -1179,7 +1213,8 @@ func TestReleasedReportComplianceControlsStayFrozenAfterOverrideChanges(t *testi
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -1246,7 +1281,8 @@ func TestReleaseGeneratedReportDoesNotRefreezeOnRerelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -1316,7 +1352,8 @@ func TestReleaseFreezesTheClassificationsControlsAndLeavesEarlierReleasesAlone(t
 		if err != nil {
 			t.Fatalf("%s: Publish: %v", name, err)
 		}
-		r, err := s.CreateGeneratedReport(ctx, e.ID, nil, name, domain.ReportFormatPDF, "en", nil)
+		r, err := s.CreateGeneratedReport(
+			ctx, e.ID, nil, name, domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 		if err != nil {
 			t.Fatalf("%s: CreateGeneratedReport: %v", name, err)
 		}

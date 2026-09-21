@@ -493,7 +493,8 @@ func TestGetFindingAndListFindingsReadRemediationDueOnLive(t *testing.T) {
 		t.Errorf("RemediationDueOn before any release = %v, want nil", before.RemediationDueOn)
 	}
 
-	report, err := st.CreateGeneratedReport(context.Background(), e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	report, err := st.CreateGeneratedReport(
+		context.Background(), e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}

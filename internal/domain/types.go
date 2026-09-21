@@ -548,6 +548,20 @@ func (f ReportFormat) Releasable() bool {
 	return f != ReportFormatKit
 }
 
+// ReleasableReportFormats lists every format a report may be delivered to a client in, so a caller
+// that has to name them all -- a query looking for whatever was released, rather than one report --
+// reads them from Releasable instead of repeating its rule and drifting from it.
+func ReleasableReportFormats() []ReportFormat {
+	all := []ReportFormat{ReportFormatPDF, ReportFormatMarkdown, ReportFormatXLSX, ReportFormatKit}
+	releasable := make([]ReportFormat, 0, len(all))
+	for _, f := range all {
+		if f.Releasable() {
+			releasable = append(releasable, f)
+		}
+	}
+	return releasable
+}
+
 // ReportStatus is a generated report's own lifecycle, task 7.4's asynchronous generation: a row is
 // born pending and moves to exactly one of ready or failed, never back. Values match the CHECK on
 // generated_report.status in migrations/0004_report_generation_state.sql.

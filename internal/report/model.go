@@ -238,6 +238,11 @@ type Document struct {
 
 	ScopeText, MethodologyText string
 
+	// LatestRetestAt is when the engagement's most recent retest was performed, nil when it has had
+	// none. Only the retest summary prints it, and what it prints changes with it: the states either
+	// reflect a retest, with its date, or the initial test (ADR 0018).
+	LatestRetestAt *string
+
 	// Optional report narrative content (migrations/0011_engagement_report_narrative.sql), copied
 	// verbatim from the engagement. Each is the zero value when unset, so a writer gates its own
 	// section on plain truthiness and a report never shows one of these empty -- the same rule
@@ -446,6 +451,10 @@ type Input struct {
 	// happens), the same "nothing to compute" case ReleaseIdentifier itself stays empty for.
 	ReportID, ReportGeneratedAt string
 
+	// LatestRetestAt is the engagement's most recent retest date, nil when it has had none, loaded by
+	// LoadInput and carried through to the Document for the retest summary's own sentence.
+	LatestRetestAt *string
+
 	// CoverImageID/HeaderImageID/HeaderImagePosition are already the final, resolved values
 	// (engagement's own override applied ahead of the installation's own default, or empty/"left"
 	// when neither exists) -- LoadInput's own job, since only it can read the files these ids name.
@@ -494,6 +503,7 @@ func Resolve(in Input) Document {
 		Cover:                buildCover(in.Client, in.Contacts, in.Engagement, in.Assets),
 		ReleaseIdentifier:    buildReleaseIdentifier(in.Engagement.Code, in.ReportID, in.ReportGeneratedAt),
 		ScopeText:            in.Engagement.ScopeText,
+		LatestRetestAt:       in.LatestRetestAt,
 		MethodologyText:      in.Engagement.MethodologyText,
 		ReportOpeningTitle:   firstNonEmpty(in.Engagement.ReportOpeningTitle, in.Installation.DefaultReportOpeningTitle),
 		ReportOpeningText:    firstNonEmpty(in.Engagement.ReportOpeningText, in.Installation.DefaultReportOpeningText),

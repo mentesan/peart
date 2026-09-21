@@ -3216,6 +3216,11 @@ paths:
               properties:
                 profile_id: { type: string }
                 format: { $ref: "#/components/schemas/ReportFormat" }
+                document_kind:
+                  $ref: "#/components/schemas/ReportDocumentKind"
+                  description: |
+                    Defaults to full. A retest_summary is only available as pdf; any other format is
+                    a 422 naming document_kind.
                 locale:
                   type: string
                   description: Overrides the profile and engagement locale for this run.
@@ -3594,6 +3599,14 @@ components:
     EngagementStatus:
       type: string
       enum: [planning, in_progress, reporting, closed]
+    ReportDocumentKind:
+      type: string
+      enum: [full, retest_summary]
+      description: |
+        What the document is, as opposed to how it is encoded (ADR 0018). full is the engagement's
+        report; retest_summary states that the test happened and how it ended, carrying no finding
+        content, and exists only as pdf. kit remains a format rather than a kind, the one documented
+        exception, because moving it would mean rebuilding the table.
     ReportFormat:
       type: string
       enum: [pdf, markdown, xlsx, kit]
@@ -4966,6 +4979,12 @@ components:
           type: string
           description: Kept even if the profile is later deleted.
         format: { $ref: "#/components/schemas/ReportFormat" }
+        document_kind: { $ref: "#/components/schemas/ReportDocumentKind" }
+        summary_of_report_id:
+          type: [string, "null"]
+          description: |
+            The full report a retest summary cites, frozen when the summary was requested. Null on a
+            full report, and on a summary generated while the engagement had no released full report.
         locale: { type: string }
         status: { type: string, enum: [pending, ready, failed] }
         size_bytes: { type: [integer, "null"] }

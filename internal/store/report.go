@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -36,6 +37,14 @@ type GeneratedReport struct {
 	GeneratedAt  string
 	ReleasedAt   *string
 	ReleasedBy   *string
+	// DocumentKind says what this row is, as opposed to how it is encoded (ADR 0018): the
+	// engagement's report proper, or the retest summary that carries its outcome and no finding
+	// content at all. Every row written before the kind existed reads back as full.
+	DocumentKind domain.ReportDocumentKind
+	// SummaryOfReportID is the full report a summary was generated against, frozen at the moment the
+	// job was accepted. Null on every full report, and on a summary generated when the engagement had
+	// no released full report -- which the summary then says in writing.
+	SummaryOfReportID *string
 	// ReleaseNotes is the only free-text part of the automatic version-control table
 	// (migrations/0012_report_release_notes.sql): what the pentester typed when releasing this
 	// version, everything else in a version-history row (date, version number, author) derived from
@@ -51,7 +60,7 @@ type GeneratedReport struct {
 // the row still says what produced it.
 func (s *Store) CreateGeneratedReport(
 	ctx context.Context, engagementID string, profileID *string, profileName string,
-	format domain.ReportFormat, locale string, generatedBy *string,
+	format domain.ReportFormat, kind domain.ReportDocumentKind, locale string, generatedBy *string,
 ) (GeneratedReport, error) {
 	var result GeneratedReport
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
@@ -65,18 +74,38 @@ func (s *Store) CreateGeneratedReport(
 		// has no master key to decrypt against (ADR 0007), and an internal-only copy just duplicates
 		// content the database already holds in claro. See docs/adr/0008's own correction note,
 		// TestCreateGeneratedReportStartsPending and TestFinalizeGeneratedReportWritesPlaintextAndManifest.
+		if !kind.Valid() {
+			return fmt.Errorf("%w: %q", domain.ErrInvalidReportDocumentKind, kind)
+		}
+		if !kind.AllowsFormat(format) {
+			return fmt.Errorf("%w: %s cannot be written as %s", ErrReportKindFormatMismatch, kind, format)
+		}
+
 		r := GeneratedReport{
 			ID: s.ids.NewULID(now), EngagementID: engagementID, ProfileID: profileID, ProfileName: profileName,
-			Format: format, Locale: locale, Status: domain.ReportStatusPending, EncScheme: "none",
-			GeneratedBy: generatedBy, GeneratedAt: formatTime(now),
+			Format: format, DocumentKind: kind, Locale: locale, Status: domain.ReportStatusPending,
+			EncScheme: "none", GeneratedBy: generatedBy, GeneratedAt: formatTime(now),
+		}
+		// Resolved here, inside the same transaction as the insert, and never again: the generator
+		// reads it back off this row rather than deciding a second time, which is what makes ADR
+		// 0018's "the stored reference and the printed one are the same" structural instead of a rule
+		// someone has to keep. The cost is that a release landing between the request and the
+		// rendering is not picked up -- the summary cites what was released when it was asked for,
+		// which is the reading its own date supports.
+		if kind == domain.ReportDocumentKindRetestSummary {
+			referenced, err := latestReleasedFullReport(ctx, tx, engagementID, locale)
+			if err != nil {
+				return err
+			}
+			r.SummaryOfReportID = referenced
 		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO generated_report (
-				id, engagement_id, profile_id, profile_name, format, locale,
-				status, error, enc_scheme, generated_by, generated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
-			r.ID, r.EngagementID, r.ProfileID, r.ProfileName, string(r.Format), r.Locale,
-			string(r.Status), r.EncScheme, r.GeneratedBy, r.GeneratedAt,
+				id, engagement_id, profile_id, profile_name, format, document_kind, summary_of_report_id,
+				locale, status, error, enc_scheme, generated_by, generated_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
+			r.ID, r.EngagementID, r.ProfileID, r.ProfileName, string(r.Format), string(r.DocumentKind),
+			r.SummaryOfReportID, r.Locale, string(r.Status), r.EncScheme, r.GeneratedBy, r.GeneratedAt,
 		); err != nil {
 			return fmt.Errorf("insert generated_report: %w", err)
 		}
@@ -87,6 +116,51 @@ func (s *Store) CreateGeneratedReport(
 		return GeneratedReport{}, fmt.Errorf("store: create generated report for engagement %s: %w", engagementID, err)
 	}
 	return result, nil
+}
+
+// ErrReportKindFormatMismatch means CreateGeneratedReport was asked for a document in an encoding
+// its kind does not have: today, a retest summary in anything but PDF. The database refuses the same
+// pairing through its own CHECK; this exists so the refusal has a name before the row is attempted.
+var ErrReportKindFormatMismatch = errors.New("store: report document kind cannot use that format")
+
+// latestReleasedFullReport is the report a summary cites: the full document, ready and released, of
+// this engagement and this locale, with the most recent release, in any format a client may receive.
+//
+// Every part of that is a decision (ADR 0018, decision 2). Same locale, because the summary reprints
+// the engagement's own scope text and a reader comparing the two documents has to find them in one
+// language. Released rather than merely ready, because an internal draft is not something a third
+// party can be pointed at -- and a withdrawal clears released_at, so a withdrawn report stops being
+// eligible by the same condition. Any releasable format, because what is being cited is the report,
+// not one encoding of it; kit is excluded for the reason it is never releasable at all.
+//
+// Null, not an error, when nothing satisfies it: the summary is still a valid document, and says in
+// writing that no full report had been released when it was generated.
+func latestReleasedFullReport(ctx context.Context, q querier, engagementID, locale string) (*string, error) {
+	formats := domain.ReleasableReportFormats()
+	args := []any{engagementID, locale, string(domain.ReportDocumentKindFull), string(domain.ReportStatusReady)}
+	placeholders := make([]string, 0, len(formats))
+	for _, f := range formats {
+		placeholders = append(placeholders, "?")
+		args = append(args, string(f))
+	}
+	// The format list is built from domain.ReleasableReportFormats, never spelled out here, so this
+	// cannot drift from Releasable; the placeholders are bound, the values never interpolated.
+	query := `
+		SELECT id FROM generated_report
+		WHERE engagement_id = ? AND locale = ? AND document_kind = ? AND status = ?
+		  AND released_at IS NOT NULL
+		  AND format IN (` + strings.Join(placeholders, ", ") + `)
+		ORDER BY released_at DESC, id DESC
+		LIMIT 1`
+
+	var id string
+	switch err := q.QueryRowContext(ctx, query, args...).Scan(&id); {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("resolve the full report for a summary of engagement %s: %w", engagementID, err)
+	}
+	return &id, nil
 }
 
 // ListReportRevisions returns the delivery manifest FinalizeGeneratedReport recorded for reportID,
@@ -173,7 +247,8 @@ func (s *Store) GetGeneratedReportContent(
 // to poll it or to diagnose why it failed, not only the ones already visible to the client.
 func (s *Store) ListGeneratedReports(ctx context.Context, engagementID string) ([]GeneratedReport, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, engagement_id, profile_id, profile_name, format, locale, status, error,
+		SELECT id, engagement_id, profile_id, profile_name, format, document_kind, summary_of_report_id,
+		       locale, status, error,
 		       storage_path, size_bytes, sha256, enc_scheme, generated_by, generated_at, released_at, released_by,
 		       release_notes
 		FROM generated_report WHERE engagement_id = ?
@@ -187,15 +262,17 @@ func (s *Store) ListGeneratedReports(ctx context.Context, engagementID string) (
 	reports := []GeneratedReport{}
 	for rows.Next() {
 		var r GeneratedReport
-		var format, status string
+		var format, kind, status string
 		if err := rows.Scan(
-			&r.ID, &r.EngagementID, &r.ProfileID, &r.ProfileName, &format, &r.Locale, &status, &r.Error,
+			&r.ID, &r.EngagementID, &r.ProfileID, &r.ProfileName, &format, &kind, &r.SummaryOfReportID,
+			&r.Locale, &status, &r.Error,
 			&r.StoragePath, &r.SizeBytes, &r.SHA256, &r.EncScheme, &r.GeneratedBy, &r.GeneratedAt, &r.ReleasedAt, &r.ReleasedBy,
 			&r.ReleaseNotes,
 		); err != nil {
 			return nil, fmt.Errorf("store: list generated reports of engagement %s: %w", engagementID, err)
 		}
 		r.Format, r.Status = domain.ReportFormat(format), domain.ReportStatus(status)
+		r.DocumentKind = domain.ReportDocumentKind(kind)
 		reports = append(reports, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -252,14 +329,16 @@ func (s *Store) ListReleasedReportVersions(ctx context.Context, engagementID str
 
 func scanGeneratedReport(ctx context.Context, q querier, engagementID, reportID string) (GeneratedReport, error) {
 	var r GeneratedReport
-	var format, status string
+	var format, kind, status string
 	err := q.QueryRowContext(ctx, `
-		SELECT id, engagement_id, profile_id, profile_name, format, locale, status, error,
+		SELECT id, engagement_id, profile_id, profile_name, format, document_kind, summary_of_report_id,
+		       locale, status, error,
 		       storage_path, size_bytes, sha256, enc_scheme, generated_by, generated_at, released_at, released_by,
 		       release_notes
 		FROM generated_report WHERE id = ? AND engagement_id = ?`, reportID, engagementID,
 	).Scan(
-		&r.ID, &r.EngagementID, &r.ProfileID, &r.ProfileName, &format, &r.Locale, &status, &r.Error,
+		&r.ID, &r.EngagementID, &r.ProfileID, &r.ProfileName, &format, &kind, &r.SummaryOfReportID,
+		&r.Locale, &status, &r.Error,
 		&r.StoragePath, &r.SizeBytes, &r.SHA256, &r.EncScheme, &r.GeneratedBy, &r.GeneratedAt, &r.ReleasedAt, &r.ReleasedBy,
 		&r.ReleaseNotes,
 	)
@@ -267,6 +346,7 @@ func scanGeneratedReport(ctx context.Context, q querier, engagementID, reportID 
 		return GeneratedReport{}, wrapNotFound(err)
 	}
 	r.Format, r.Status = domain.ReportFormat(format), domain.ReportStatus(status)
+	r.DocumentKind = domain.ReportDocumentKind(kind)
 	return r, nil
 }
 

@@ -293,6 +293,14 @@ func LoadInput(
 		revisionIDs = append(revisionIDs, *f.PublishedRevisionID)
 	}
 
+	// The retest summary must not claim a retest that never happened (ADR 0018): with a date it says
+	// the states reflect one, without it that they reflect the initial test. Loaded for every report,
+	// like everything else here, rather than on a branch that would only run for one kind.
+	latestRetestAt, err := st.LatestRetestAt(ctx, engagementID)
+	if err != nil {
+		return Input{}, nil, nil, fmt.Errorf("report: load latest retest of engagement %s: %w", engagementID, err)
+	}
+
 	in := Input{
 		Profile: profile, Sections: sections, FieldDefaults: fieldDefaults,
 		Client: client, Contacts: contacts, Engagement: engagement, Assets: assets,
@@ -301,6 +309,7 @@ func LoadInput(
 		ComplianceProvenance: provenance,
 		ReportID:             reportID,
 		ReportGeneratedAt:    reportGeneratedAt,
+		LatestRetestAt:       latestRetestAt,
 	}
 	if coverImage != nil {
 		in.CoverImageID = coverImage.ID

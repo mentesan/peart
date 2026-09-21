@@ -18,7 +18,8 @@ func mustReleaseGeneratedReport(t *testing.T, ctx context.Context, s *Store) (En
 	t.Helper()
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -91,7 +92,8 @@ func TestImportGeneratedReportSignatureRefusedWhenNotReleased(t *testing.T) {
 	s := newTestStoreWithSchema(t)
 	c := mustCreateClient(t, s)
 	e := mustCreateEngagement(t, s, c.ID)
-	r, err := s.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}

@@ -27,11 +27,30 @@ type Labels struct {
 	SectionMethodology      string
 	SectionConfidentiality  string
 	SectionScopeLimitations string
-	SectionTestType         string
-	SectionObjective        string
-	SectionLegalAspects     string
-	SectionContactInfo      string
-	SectionVersionHistory   string
+
+	// The retest summary's own strings (ADR 0018). It is a document that circulates on its own, with
+	// no full report beside it, so every sentence here has to stay true read alone: SummaryPurpose
+	// says what the document is and, as plainly, what it does not carry; SummaryRetestedOn (one %s,
+	// the retest date) and SummaryNoRetest are the pair that keeps it from claiming a retest that
+	// never happened; SummaryReferenceNone is what stands where a reference would be; and
+	// SummaryReferenceHashNote says the hash is the generated document's, because a signed copy is a
+	// different file.
+	SummaryTitle             string
+	SummaryPurpose           string
+	SummaryRetestedOn        string
+	SummaryNoRetest          string
+	SummaryReferenceTitle    string
+	SummaryReferenceNone     string
+	SummaryReferenceHashNote string
+	ColumnProfile            string
+	ColumnFormat             string
+	ColumnGeneratedAt        string
+	ColumnHash               string
+	SectionTestType          string
+	SectionObjective         string
+	SectionLegalAspects      string
+	SectionContactInfo       string
+	SectionVersionHistory    string
 	// ReleaseIdentifierLabel prefixes Document.ReleaseIdentifier on the cover page (task
 	// REPORT-SIGNED-IMPORT item 1) -- a caption, not a section title, so it has no matching
 	// Section* sibling: the identifier is one line inside the cover section, not a section of its
@@ -199,16 +218,29 @@ var enLabels = Labels{
 	SectionMethodology:      "Methodology",
 	SectionConfidentiality:  "Confidentiality",
 	SectionScopeLimitations: "Scope limitations",
-	SectionTestType:         "Test type",
-	SectionObjective:        "Objective",
-	SectionLegalAspects:     "Legal aspects",
-	SectionContactInfo:      "Contact information",
-	SectionVersionHistory:   "Version history",
-	ReleaseIdentifierLabel:  "Release identifier",
-	SectionFindingsMatrix:   "Findings matrix",
-	SectionFindingsDetail:   "Findings",
-	SectionCoverage:         "Coverage",
-	SectionConclusion:       "Conclusion",
+	SummaryTitle:            "Retest summary",
+	SummaryPurpose: "This document states that the security test described below took place and how " +
+		"it ended. It carries no finding titles, descriptions, evidence or recommendations.",
+	SummaryRetestedOn: "The verification states below reflect the retest performed on %s.",
+	SummaryNoRetest: "No retest has been recorded for this engagement: the verification states below " +
+		"reflect the initial test.",
+	SummaryReferenceTitle: "Full report referenced",
+	SummaryReferenceNone: "No full report had been released for this engagement when this summary was " +
+		"generated, so there is none to reference.",
+	SummaryReferenceHashNote: "The hash above is of the document PEART generated. A copy signed afterwards " +
+		"is a different file and carries its own hash.",
+	ColumnGeneratedAt:      "Generated at",
+	ColumnHash:             "Hash (SHA-256)",
+	SectionTestType:        "Test type",
+	SectionObjective:       "Objective",
+	SectionLegalAspects:    "Legal aspects",
+	SectionContactInfo:     "Contact information",
+	SectionVersionHistory:  "Version history",
+	ReleaseIdentifierLabel: "Release identifier",
+	SectionFindingsMatrix:  "Findings matrix",
+	SectionFindingsDetail:  "Findings",
+	SectionCoverage:        "Coverage",
+	SectionConclusion:      "Conclusion",
 
 	ColumnVersionDate: "Date", ColumnVersionNumber: "Version", ColumnVersionAuthor: "Author", ColumnVersionNotes: "Changes",
 
@@ -291,16 +323,29 @@ var ptBRLabels = Labels{
 	SectionMethodology:      "Metodologia",
 	SectionConfidentiality:  "Confidencialidade",
 	SectionScopeLimitations: "Limitações do escopo",
-	SectionTestType:         "Tipo de teste",
-	SectionObjective:        "Objetivo",
-	SectionLegalAspects:     "Aspectos legais",
-	SectionContactInfo:      "Informações de contato",
-	SectionVersionHistory:   "Controle de versões",
-	ReleaseIdentifierLabel:  "Identificador de liberação",
-	SectionFindingsMatrix:   "Matriz de achados",
-	SectionFindingsDetail:   "Achados",
-	SectionCoverage:         "Cobertura",
-	SectionConclusion:       "Conclusão",
+	SummaryTitle:            "Resumo de reteste",
+	SummaryPurpose: "Este documento declara que o teste de segurança descrito abaixo aconteceu e como " +
+		"terminou. Ele não contém título, descrição, evidência nem recomendação de achado.",
+	SummaryRetestedOn: "Os estados de verificação abaixo refletem o reteste realizado em %s.",
+	SummaryNoRetest: "Nenhum reteste foi registrado neste engajamento: os estados de verificação abaixo " +
+		"refletem o teste inicial.",
+	SummaryReferenceTitle: "Relatório completo referenciado",
+	SummaryReferenceNone: "Não havia relatório completo liberado neste engajamento quando este resumo foi " +
+		"gerado, portanto não há o que referenciar.",
+	SummaryReferenceHashNote: "O hash acima é o do documento gerado pelo PEART. Uma cópia assinada depois é " +
+		"outro arquivo e tem hash próprio.",
+	ColumnGeneratedAt:      "Gerado em",
+	ColumnHash:             "Hash (SHA-256)",
+	SectionTestType:        "Tipo de teste",
+	SectionObjective:       "Objetivo",
+	SectionLegalAspects:    "Aspectos legais",
+	SectionContactInfo:     "Informações de contato",
+	SectionVersionHistory:  "Controle de versões",
+	ReleaseIdentifierLabel: "Identificador de liberação",
+	SectionFindingsMatrix:  "Matriz de achados",
+	SectionFindingsDetail:  "Achados",
+	SectionCoverage:        "Cobertura",
+	SectionConclusion:      "Conclusão",
 
 	ColumnVersionDate: "Data", ColumnVersionNumber: "Versão", ColumnVersionAuthor: "Autor", ColumnVersionNotes: "Alterações",
 

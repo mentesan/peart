@@ -170,7 +170,8 @@ func TestLoadInputReadsRemediationDueOnLive(t *testing.T) {
 	// Release a report that includes this finding's published revision -- this is what should fix
 	// remediation_due_on on the live finding row (internal/store's own report_test.go proves the
 	// store half of this already; this test is only about which of the two sources LoadInput reads).
-	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := st.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -259,7 +260,8 @@ func TestLoadInputUsesFrozenNISTProvenanceForReleasedReport(t *testing.T) {
 
 	renditionRoot, installationRoot := t.TempDir(), t.TempDir()
 
-	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := st.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -402,7 +404,8 @@ func TestLoadInputRendersFrozenControlsForReleasedReport(t *testing.T) {
 	mustInsertReportProfile(t, db, profileID)
 	renditionRoot, installationRoot := t.TempDir(), t.TempDir()
 
-	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := st.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -503,7 +506,8 @@ func TestLoadInputPopulatesReleasedVersions(t *testing.T) {
 		t.Fatalf("Resolve(...).VersionHistory before any release = %+v, want nil", got)
 	}
 
-	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := st.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -549,7 +553,8 @@ func TestLoadInputPopulatesReleaseIdentifierFromReportID(t *testing.T) {
 	profileID := "profile-" + e.ID
 	mustInsertReportProfile(t, db, profileID)
 
-	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := st.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}
@@ -989,7 +994,8 @@ func TestLoadInputRendersFrozenPrivacyArticlesForReleasedReport(t *testing.T) {
 	mustInsertReportProfile(t, db, profileID)
 	renditionRoot, installationRoot := t.TempDir(), t.TempDir()
 
-	r, err := st.CreateGeneratedReport(ctx, e.ID, nil, "x", domain.ReportFormatPDF, "en", nil)
+	r, err := st.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
 	if err != nil {
 		t.Fatalf("CreateGeneratedReport: %v", err)
 	}

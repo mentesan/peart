@@ -228,6 +228,24 @@ func parseVersion(raw string) []int {
 // gerar o PDF, o serviço está no ar" is exactly this -- the sidecar came up after cmd/peart, or
 // after cmd/peart's own single startup attempt happened to run.
 func (c *Client) Render(ctx context.Context, doc Document, assets []Asset) (pdf []byte, err error) {
+	return c.render(ctx, doc, assets, GenerateHTML)
+}
+
+// RenderSummary produces the retest summary's PDF: the same sidecar, the same job directory, the
+// same metadata normalisation, and a different HTML document with a different cut of the same data
+// (ADR 0018). No assets are staged because the summary carries no finding content at all, so there
+// is no evidence for it to embed -- which is also why its own generator takes no EvidencePaths.
+func (c *Client) RenderSummary(ctx context.Context, doc Document, ref *SummaryReference) (pdf []byte, err error) {
+	return c.render(ctx, doc, nil, func(d Document, _ EvidencePaths) (string, error) {
+		return GenerateSummaryHTML(d, ref)
+	})
+}
+
+// render is what Render and RenderSummary share: everything about driving the sidecar, with the
+// document's own HTML left to build.
+func (c *Client) render(
+	ctx context.Context, doc Document, assets []Asset, build func(Document, EvidencePaths) (string, error),
+) (pdf []byte, err error) {
 	if !c.verified.Load() {
 		if checkErr := c.CheckVersion(ctx); checkErr != nil {
 			return nil, fmt.Errorf("report: sidecar version not verified: %w", checkErr)
@@ -250,7 +268,7 @@ func (c *Client) Render(ctx context.Context, doc Document, assets []Asset) (pdf 
 		return nil, fmt.Errorf("report: stage assets: %w", err)
 	}
 
-	html, err := GenerateHTML(doc, evidencePaths)
+	html, err := build(doc, evidencePaths)
 	if err != nil {
 		return nil, err
 	}

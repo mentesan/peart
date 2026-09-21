@@ -54,22 +54,28 @@ func requireReportScope(ctx context.Context, st *store.Store, actor Actor, repor
 
 // generatedReportResponse is api/openapi.yaml's GeneratedReport schema.
 type generatedReportResponse struct {
-	ID           string   `json:"id"`
-	EngagementID string   `json:"engagement_id"`
-	ProfileID    *string  `json:"profile_id"`
-	ProfileName  string   `json:"profile_name"`
-	Format       string   `json:"format"`
-	Locale       string   `json:"locale"`
-	Status       string   `json:"status"`
-	SizeBytes    *int64   `json:"size_bytes"`
-	SHA256       *string  `json:"sha256"`
-	RevisionIDs  []string `json:"revision_ids"`
-	GeneratedBy  *string  `json:"generated_by"`
-	GeneratedAt  string   `json:"generated_at"`
-	ReleasedAt   *string  `json:"released_at"`
-	ReleasedBy   *string  `json:"released_by"`
-	ReleaseNotes string   `json:"release_notes"`
-	Error        string   `json:"error"`
+	ID           string  `json:"id"`
+	EngagementID string  `json:"engagement_id"`
+	ProfileID    *string `json:"profile_id"`
+	ProfileName  string  `json:"profile_name"`
+	Format       string  `json:"format"`
+	// DocumentKind says what the document is, as opposed to how it is encoded (ADR 0018): a PDF is
+	// either the engagement's full report or the retest summary, and the format no longer tells them
+	// apart. SummaryOfReportID is the full report a summary cites, null on a full report and on a
+	// summary generated when nothing had been released.
+	DocumentKind      string   `json:"document_kind"`
+	SummaryOfReportID *string  `json:"summary_of_report_id"`
+	Locale            string   `json:"locale"`
+	Status            string   `json:"status"`
+	SizeBytes         *int64   `json:"size_bytes"`
+	SHA256            *string  `json:"sha256"`
+	RevisionIDs       []string `json:"revision_ids"`
+	GeneratedBy       *string  `json:"generated_by"`
+	GeneratedAt       string   `json:"generated_at"`
+	ReleasedAt        *string  `json:"released_at"`
+	ReleasedBy        *string  `json:"released_by"`
+	ReleaseNotes      string   `json:"release_notes"`
+	Error             string   `json:"error"`
 
 	// Signature is task REPORT-SIGNED-IMPORT item 3's own imported artefact, nil for a report that
 	// has none -- fetched the same lenient way RevisionIDs is, just below: any error (there is, in
@@ -93,7 +99,8 @@ func newGeneratedReportResponse(ctx context.Context, st *store.Store, r store.Ge
 	}
 	return generatedReportResponse{
 		ID: r.ID, EngagementID: r.EngagementID, ProfileID: r.ProfileID, ProfileName: r.ProfileName,
-		Format: string(r.Format), Locale: r.Locale, Status: string(r.Status),
+		Format: string(r.Format), DocumentKind: string(r.DocumentKind), SummaryOfReportID: r.SummaryOfReportID,
+		Locale: r.Locale, Status: string(r.Status),
 		SizeBytes: r.SizeBytes, SHA256: r.SHA256, RevisionIDs: revisionIDs,
 		GeneratedBy: r.GeneratedBy, GeneratedAt: r.GeneratedAt,
 		ReleasedAt: r.ReleasedAt, ReleasedBy: r.ReleasedBy, ReleaseNotes: r.ReleaseNotes, Error: r.Error,
@@ -133,11 +140,14 @@ func listGeneratedReportsHandler(st *store.Store) http.HandlerFunc {
 }
 
 // submitReportRequestBody is POST .../reports' request shape: profile_id and format are required,
-// locale is optional and falls back to the engagement's own ReportLocale.
+// locale is optional and falls back to the engagement's own ReportLocale, and document_kind is
+// optional and defaults to the full report -- every caller written before the kind existed keeps
+// asking for exactly what it always got.
 type submitReportRequestBody struct {
-	ProfileID string `json:"profile_id"`
-	Format    string `json:"format"`
-	Locale    string `json:"locale"`
+	ProfileID    string `json:"profile_id"`
+	Format       string `json:"format"`
+	DocumentKind string `json:"document_kind"`
+	Locale       string `json:"locale"`
 }
 
 func submitReportHandler(st *store.Store, q *report.Queue) http.HandlerFunc {
@@ -171,6 +181,24 @@ func submitReportHandler(st *store.Store, q *report.Queue) http.HandlerFunc {
 				Field: "format", Code: "invalid", Message: "format must be one of pdf, markdown, xlsx, kit",
 			})
 		}
+		kind := domain.ReportDocumentKindFull
+		if body.DocumentKind != "" {
+			kind, err = domain.ParseReportDocumentKind(body.DocumentKind)
+			if err != nil {
+				fields = append(fields, FieldError{
+					Field: "document_kind", Code: "invalid",
+					Message: "document_kind must be one of full, retest_summary",
+				})
+			}
+		}
+		// Refused here rather than left to the database's own CHECK: the caller gets the field name
+		// and the reason, which a constraint violation surfacing as a 500 would not give them.
+		if err == nil && !kind.AllowsFormat(format) {
+			fields = append(fields, FieldError{
+				Field: "document_kind", Code: "invalid",
+				Message: "document_kind retest_summary is only available as pdf",
+			})
+		}
 		if len(fields) > 0 {
 			WriteProblem(w, ValidationFailed("invalid request body", fields))
 			return
@@ -182,7 +210,7 @@ func submitReportHandler(st *store.Store, q *report.Queue) http.HandlerFunc {
 		}
 
 		userID := actor.UserID
-		result, err := q.Submit(r.Context(), engagementID, body.ProfileID, format, locale, &userID)
+		result, err := q.Submit(r.Context(), engagementID, body.ProfileID, format, kind, locale, &userID)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				WriteProblem(w, ValidationFailed("invalid request body", []FieldError{

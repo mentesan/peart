@@ -17,6 +17,12 @@ type job struct {
 	ReportID     string
 	ProfileID    string
 	Format       domain.ReportFormat
+	// Kind is what the job produces: the engagement's report, or the retest summary. Separate from
+	// Format because they answer different questions (ADR 0018) -- the summary is a PDF too.
+	Kind domain.ReportDocumentKind
+	// SummaryOfReportID is the full report the summary cites, resolved once when the row was created
+	// and carried here so the generator prints exactly what was stored, never a second decision.
+	SummaryOfReportID *string
 	// Locale is whatever Submit's own caller requested, already resolved against the engagement's
 	// own ReportLocale fallback by the time CreateGeneratedReport stored it -- reported directly:
 	// this field did not exist before, so the request-chosen locale reached generated_report.locale
@@ -89,21 +95,24 @@ func (q *Queue) Close() {
 // immediately, with a reason the caller can show to a pentester as-is, rather than leaving a pending
 // row that would never actually run.
 func (q *Queue) Submit(
-	ctx context.Context, engagementID, profileID string, format domain.ReportFormat, locale string, requestedBy *string,
+	ctx context.Context, engagementID, profileID string, format domain.ReportFormat,
+	kind domain.ReportDocumentKind, locale string, requestedBy *string,
 ) (store.GeneratedReport, error) {
 	profile, err := q.store.GetReportProfile(ctx, profileID)
 	if err != nil {
 		return store.GeneratedReport{}, fmt.Errorf("report: submit: %w", err)
 	}
 
-	report, err := q.store.CreateGeneratedReport(ctx, engagementID, &profileID, profile.Name, format, locale, requestedBy)
+	report, err := q.store.CreateGeneratedReport(
+		ctx, engagementID, &profileID, profile.Name, format, kind, locale, requestedBy)
 	if err != nil {
 		return store.GeneratedReport{}, fmt.Errorf("report: submit: %w", err)
 	}
 
 	select {
 	case q.jobs <- job{
-		EngagementID: engagementID, ReportID: report.ID, ProfileID: profileID, Format: format, Locale: report.Locale,
+		EngagementID: engagementID, ReportID: report.ID, ProfileID: profileID, Format: format,
+		Kind: report.DocumentKind, SummaryOfReportID: report.SummaryOfReportID, Locale: report.Locale,
 	}:
 	default:
 		const reason = "fila de geração cheia, tente novamente em alguns minutos"
@@ -114,6 +123,30 @@ func (q *Queue) Submit(
 	}
 
 	return report, nil
+}
+
+// summaryReference turns the id frozen on the summary's own row into what the document prints. It
+// reads the referenced report rather than deciding anything: the choice was made once, inside the
+// transaction that created the row (CreateGeneratedReport), and this is the same report by
+// construction -- which is what ADR 0018 means by the stored reference and the printed one being the
+// same. Nil id, nil reference, and the document says so in writing.
+func (q *Queue) summaryReference(ctx context.Context, j job) (*SummaryReference, error) {
+	if j.SummaryOfReportID == nil {
+		return nil, nil
+	}
+	referenced, err := q.store.GetGeneratedReport(ctx, j.EngagementID, *j.SummaryOfReportID)
+	if err != nil {
+		return nil, fmt.Errorf("report: load the referenced full report %s: %w", *j.SummaryOfReportID, err)
+	}
+	ref := &SummaryReference{
+		ID:          referenced.ID,
+		Format:      string(referenced.Format),
+		GeneratedAt: referenced.GeneratedAt,
+	}
+	if referenced.SHA256 != nil {
+		ref.SHA256 = *referenced.SHA256
+	}
+	return ref, nil
 }
 
 // run executes one job end to end: load, resolve, render, persist. Every failure path ends in
@@ -145,27 +178,43 @@ func (q *Queue) run(ctx context.Context, j job) {
 	// loading it regardless is a deliberately simple, single code path rather than a parameter that
 	// would only ever be conditionally populated for one of four formats.
 	var artifact []byte
-	switch j.Format {
-	case domain.ReportFormatPDF:
+	switch {
+	// The kind is asked before the format, because it is the kind that decides what document this is
+	// (ADR 0018): the summary is a PDF as well, so a switch on format alone would render the full
+	// report for it. Its reference comes off the row, decided when the job was accepted, so nothing
+	// here chooses it a second time.
+	case j.Kind == domain.ReportDocumentKindRetestSummary:
+		var ref *SummaryReference
+		ref, err = q.summaryReference(ctx, j)
+		if err != nil {
+			fail("não foi possível resolver o relatório completo referenciado", err)
+			return
+		}
+		artifact, err = q.render.RenderSummary(ctx, doc, ref)
+		if err != nil {
+			fail("falha ao gerar o PDF", err)
+			return
+		}
+	case j.Format == domain.ReportFormatPDF:
 		artifact, err = q.render.Render(ctx, doc, assets)
 		if err != nil {
 			fail("falha ao gerar o PDF", err)
 			return
 		}
-	case domain.ReportFormatXLSX:
+	case j.Format == domain.ReportFormatXLSX:
 		artifact, err = GenerateXLSX(doc)
 		if err != nil {
 			fail("falha ao gerar a planilha", err)
 			return
 		}
-	case domain.ReportFormatMarkdown:
+	case j.Format == domain.ReportFormatMarkdown:
 		text, genErr := GenerateMarkdown(doc)
 		if genErr != nil {
 			fail("falha ao gerar o markdown", genErr)
 			return
 		}
 		artifact = []byte(text)
-	case domain.ReportFormatKit:
+	case j.Format == domain.ReportFormatKit:
 		text, genErr := GenerateKit(doc)
 		if genErr != nil {
 			fail("falha ao gerar o kit de montagem", genErr)
