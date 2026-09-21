@@ -2,7 +2,7 @@
 import { html } from "lit";
 import { BaseElement } from "../base.js";
 import * as api from "../api.js";
-import { REPORT_LOCALE_LABELS, reportFormatLabels, reportStatusLabels } from "../labels.js";
+import { REPORT_LOCALE_LABELS, reportFormatLabels, reportStatusLabels, reportDocumentKindLabels} from "../labels.js";
 import { renderCrumbs } from "../crumbs.js";
 import "./list-state.js";
 
@@ -53,6 +53,7 @@ export class PeartReportsList extends BaseElement {
     _profilesStatus: { state: true },
     _selectedProfileId: { state: true },
     _selectedFormat: { state: true },
+    _selectedDocumentKind: { state: true },
     _selectedLocale: { state: true },
     _hasUnpublishedChanges: { state: true },
     _submitting: { state: true },
@@ -86,6 +87,10 @@ export class PeartReportsList extends BaseElement {
     this._selectedProfileId = "";
     /** @type {import("../api.js").ReportFormat} */
     this._selectedFormat = "pdf";
+    // What the document is, as opposed to how it is encoded (ADR 0018). Full by default, which is
+    // what this form asked for before the choice existed.
+    /** @type {import("../api.js").ReportDocumentKind} */
+    this._selectedDocumentKind = "full";
     this._selectedLocale = "";
     /** @type {boolean | null} null means the check has not resolved yet. */
     this._hasUnpublishedChanges = null;
@@ -226,6 +231,7 @@ export class PeartReportsList extends BaseElement {
       const report = await api.generateReport(this._engagementId, {
         profile_id: this._selectedProfileId,
         format: this._selectedFormat,
+        document_kind: this._selectedDocumentKind,
         locale: this._selectedLocale || undefined,
       });
       this._reports = [report, ...this._reports];
@@ -556,6 +562,9 @@ export class PeartReportsList extends BaseElement {
                     this._selectedFormat = /** @type {import("../api.js").ReportFormat} */ (
                       /** @type {HTMLSelectElement} */ (e.target).value
                     );
+                    // The summary exists only as PDF, so choosing another encoding puts the kind
+                    // back rather than leaving a hidden choice the API would refuse.
+                    if (this._selectedFormat !== "pdf") this._selectedDocumentKind = "full";
                   }}
                 >
                   ${Object.entries(formats)
@@ -569,6 +578,29 @@ export class PeartReportsList extends BaseElement {
                     .map(([value, label]) => html`<option value=${value} ?selected=${value === this._selectedFormat}>${label}</option>`)}
                 </select>
               </div>
+              ${this._selectedFormat === "pdf"
+                ? html`
+                    <div class="peart-field">
+                      <label for="report-document-kind">${this.t("reportGenerate.documentKindLabel")}</label>
+                      <select
+                        id="report-document-kind" name="document_kind"
+                        @change=${(/** @type {Event} */ e) => {
+                          this._selectedDocumentKind =
+                            /** @type {import("../api.js").ReportDocumentKind} */ (
+                              /** @type {HTMLSelectElement} */ (e.target).value
+                            );
+                        }}
+                      >
+                        ${Object.entries(reportDocumentKindLabels()).map(
+                          ([value, label]) => html`<option
+                            value=${value} ?selected=${value === this._selectedDocumentKind}
+                          >${label}</option>`,
+                        )}
+                      </select>
+                      <p class="peart-field-hint">${this.t("reportGenerate.documentKindHint")}</p>
+                    </div>
+                  `
+                : ""}
               <div class="peart-field">
                 <label for="report-locale">${this.t("reportGenerate.localeLabel")}</label>
                 <select

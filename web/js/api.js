@@ -318,7 +318,8 @@ export async function collectAllPages(pager) {
 /** @typedef {("web_app"|"api"|"mobile_app"|"network"|"cloud"|"desktop_app"|"iot"|"other")} AssetKind */
 /** @typedef {("black_box"|"gray_box"|"white_box")} TestType */
 /** @typedef {("planning"|"in_progress"|"reporting"|"closed")} EngagementStatus */
-/** @typedef {("pdf"|"markdown"|"xlsx"|"kit")} ReportFormat */
+/** @typedef {"full"|"retest_summary"} ReportDocumentKind
+ * @typedef {("pdf"|"markdown"|"xlsx"|"kit")} ReportFormat */
 /** @typedef {("effective"|"partially_effective"|"ineffective")} RetestResult */
 /** @typedef {{critical: number, high: number, medium: number, low: number, info: number}} SeverityCounts */
 
@@ -1027,6 +1028,8 @@ export async function collectAllPages(pager) {
  * @property {?string} profile_id
  * @property {string} profile_name Kept even if the profile is later deleted.
  * @property {ReportFormat} format
+ * @property {ReportDocumentKind} document_kind
+ * @property {?string} summary_of_report_id
  * @property {string} locale
  * @property {("pending"|"ready"|"failed")} status
  * @property {?number} size_bytes
@@ -2527,7 +2530,8 @@ export function listGeneratedReports(engagementId) {
 
 /**
  * Generation is asynchronous: poll getGeneratedReport until status is `ready`.
- * @param {string} engagementId @param {{profile_id: string, format: ReportFormat, locale?: string}} input
+ * @param {string} engagementId
+ * @param {{profile_id: string, format: ReportFormat, document_kind?: ReportDocumentKind, locale?: string}} input
  * @returns {Promise<GeneratedReport>}
  */
 export function generateReport(engagementId, input) {

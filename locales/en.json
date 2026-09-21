@@ -850,6 +850,8 @@
   "reportFormat.pdf": "PDF",
   "reportFormat.xlsx": "Spreadsheet (XLSX)",
 
+  "reportDocumentKind.full": "Full report",
+  "reportDocumentKind.retestSummary": "Retest summary",
   "reportGenerate.columnFormat": "Format",
   "reportGenerate.columnGeneratedAt": "Generated at",
   "reportGenerate.columnProfile": "Profile",
@@ -859,6 +861,8 @@
   "reportGenerate.columnStatus": "Status",
   "reportGenerate.deliveredOn": "on",
   "reportGenerate.errorLabel": "Failure:",
+  "reportGenerate.documentKindHint": "The retest summary states that the test happened and how it ended, with no finding content. It is available as PDF only.",
+  "reportGenerate.documentKindLabel": "Document",
   "reportGenerate.formatLabel": "Format",
   "reportGenerate.generateButton": "Generate report",
   "reportGenerate.generatedToast": "Report generated.",

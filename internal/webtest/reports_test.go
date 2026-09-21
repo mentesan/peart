@@ -273,3 +273,80 @@ func TestReportGenerateShowsUnpublishedChangesWarning(t *testing.T) {
 		t.Errorf("warning link href = %q, want %q", linkHref, want)
 	}
 }
+
+// TestGenerateRetestSummaryFromTheDrawerOverBrowser is criterion 9: the choice between the full
+// report and the retest summary exists on screen, only for PDF, and a summary asked for there really
+// reaches ready.
+//
+// The kind picker appearing only for PDF is asserted on both sides -- present with PDF, gone after
+// switching to xlsx -- because a picker that was always there would satisfy the first half alone,
+// and the summary exists in no other encoding.
+func TestGenerateRetestSummaryFromTheDrawerOverBrowser(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	const drawerKindSel = `.peart-drawer[open] #report-document-kind`
+	var kindWithXLSX int
+	var generatedKind, generatedStatus string
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the reports screen", chromedp.Navigate(
+			app.BaseURL() + "/reports.html?engagement=" + app.Demo.EngagementID)},
+		Step{"the generate button is there",
+			chromedp.WaitVisible(".peart-page-head .peart-button--primary", chromedp.ByQuery)},
+		Step{"open the generate drawer", ClickWhenStill(".peart-page-head .peart-button--primary")},
+		Step{"the drawer offers the format", chromedp.WaitVisible(
+			`.peart-drawer[open] #report-format`, chromedp.ByQuery)},
+		Step{"and, for pdf, the document kind", chromedp.WaitVisible(drawerKindSel, chromedp.ByQuery)},
+
+		Step{"choose a format the summary cannot use", chromedp.SetValue(
+			`.peart-drawer[open] #report-format`, "xlsx", chromedp.ByQuery)},
+		Step{"the kind picker is gone", chromedp.Poll(
+			`document.querySelector("`+drawerKindSel+`") === null`, nil)},
+		Step{"count it", chromedp.Evaluate(
+			`document.querySelectorAll("`+drawerKindSel+`").length`, &kindWithXLSX)},
+
+		Step{"go back to pdf", chromedp.SetValue(
+			`.peart-drawer[open] #report-format`, "pdf", chromedp.ByQuery)},
+		Step{"the kind picker is back", chromedp.WaitVisible(drawerKindSel, chromedp.ByQuery)},
+		Step{"ask for the retest summary", chromedp.SetValue(
+			drawerKindSel, "retest_summary", chromedp.ByQuery)},
+		Step{"submit", ClickWhenStill(`.peart-drawer[open] button[type="submit"]`)},
+
+		// Read from the API rather than from the row on screen: what this proves is that a summary
+		// asked for through this form really generates, and the document's own kind is what says so.
+		Step{"the summary reaches ready", chromedp.Poll(`(async () => {
+			const list = await fetch("/api/v1/engagements/`+app.Demo.EngagementID+`/reports",
+				{ credentials: "same-origin" }).then((r) => r.json());
+			const summary = (list.items ?? list).find((r) => r.document_kind === "retest_summary");
+			return !!summary && summary.status === "ready";
+		})()`, nil, chromedp.WithPollingTimeout(20*time.Second))},
+		Step{"read what was generated", chromedp.Evaluate(`(async () => {
+			const list = await fetch("/api/v1/engagements/`+app.Demo.EngagementID+`/reports",
+				{ credentials: "same-origin" }).then((r) => r.json());
+			const summary = (list.items ?? list).find((r) => r.document_kind === "retest_summary");
+			return summary.document_kind + "|" + summary.status;
+		})()`, &generatedKind, awaitPromise)},
+	)
+	watcher.Assert(t)
+
+	if kindWithXLSX != 0 {
+		t.Errorf("the document-kind picker is on screen with xlsx chosen (%d), want it offered only for "+
+			"pdf: the summary exists in no other encoding", kindWithXLSX)
+	}
+	parts := strings.SplitN(generatedKind, "|", 2)
+	if len(parts) == 2 {
+		generatedKind, generatedStatus = parts[0], parts[1]
+	}
+	if generatedKind != "retest_summary" || generatedStatus != "ready" {
+		t.Errorf("the generated document is %q in status %q, want a retest_summary that reached ready",
+			generatedKind, generatedStatus)
+	}
+}

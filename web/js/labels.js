@@ -127,6 +127,15 @@ export function reportFormatLabels() {
   };
 }
 
+/** What a generated document is, as opposed to how it is encoded (ADR 0018).
+ * @returns {Record<string, string>} */
+export function reportDocumentKindLabels() {
+  return {
+    full: t("reportDocumentKind.full"),
+    retest_summary: t("reportDocumentKind.retestSummary"),
+  };
+}
+
 /**
  * COVERAGE_STATUSES_REQUIRING_REASON are CoverageStatus values docs/ux-flows.md section 7 requires
  * a reason for -- both here and, authoritatively, server-side; this list only lets the coverage

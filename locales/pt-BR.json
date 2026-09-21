@@ -850,6 +850,8 @@
   "reportFormat.pdf": "PDF",
   "reportFormat.xlsx": "Planilha (XLSX)",
 
+  "reportDocumentKind.full": "Relatório completo",
+  "reportDocumentKind.retestSummary": "Resumo de reteste",
   "reportGenerate.columnFormat": "Formato",
   "reportGenerate.columnGeneratedAt": "Gerado em",
   "reportGenerate.columnProfile": "Perfil",
@@ -859,6 +861,8 @@
   "reportGenerate.columnStatus": "Estado",
   "reportGenerate.deliveredOn": "em",
   "reportGenerate.errorLabel": "Falha:",
+  "reportGenerate.documentKindHint": "O resumo de reteste declara que o teste aconteceu e como terminou, sem conteúdo de achado. Existe apenas em PDF.",
+  "reportGenerate.documentKindLabel": "Documento",
   "reportGenerate.formatLabel": "Formato",
   "reportGenerate.generateButton": "Gerar relatório",
   "reportGenerate.generatedToast": "Relatório gerado.",
