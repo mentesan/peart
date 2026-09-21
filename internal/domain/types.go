@@ -473,6 +473,57 @@ func (f ReportFormat) Valid() bool {
 	return false
 }
 
+// ReportDocumentKind is what a generated report *is*, as opposed to how it is encoded. Values match
+// the CHECK on generated_report.document_kind in migrations/0031_generated_report_document_kind.sql.
+//
+// Separate from ReportFormat because the two answer different questions (ADR 0018): pdf, markdown
+// and xlsx are encodings, and the kind says whether the document is the engagement's full report or
+// the retest summary that carries only its outcome. ReportFormatKit is the one place the old
+// conflation survives, deliberately: the kit never reaches a client, and moving it here would cost
+// the table rebuild that ADR exists to avoid.
+type ReportDocumentKind string
+
+const (
+	// ReportDocumentKindFull is the engagement's report proper, and the default for every row that
+	// existed before the kind did.
+	ReportDocumentKindFull ReportDocumentKind = "full"
+	// ReportDocumentKindRetestSummary is the document a client can show to a third party to say the
+	// test happened and how it ended, carrying no finding content at all.
+	ReportDocumentKindRetestSummary ReportDocumentKind = "retest_summary"
+)
+
+// ErrInvalidReportDocumentKind means a value is not one of the two document kinds the schema allows.
+var ErrInvalidReportDocumentKind = errors.New("domain: invalid report document kind")
+
+// ParseReportDocumentKind converts s to a ReportDocumentKind, refusing anything outside the CHECK
+// constraint on generated_report.document_kind.
+func ParseReportDocumentKind(s string) (ReportDocumentKind, error) {
+	v := ReportDocumentKind(s)
+	if !v.Valid() {
+		return "", fmt.Errorf("%w: %q", ErrInvalidReportDocumentKind, s)
+	}
+	return v, nil
+}
+
+// Valid reports whether k is one of the two defined document kinds.
+func (k ReportDocumentKind) Valid() bool {
+	switch k {
+	case ReportDocumentKindFull, ReportDocumentKindRetestSummary:
+		return true
+	}
+	return false
+}
+
+// AllowsFormat reports whether a document of this kind may be encoded as f. The summary is a PDF and
+// only a PDF: that is the form that circulates outside the system and the one that can be signed,
+// and the database refuses any other pairing through the same rule.
+func (k ReportDocumentKind) AllowsFormat(f ReportFormat) bool {
+	if k == ReportDocumentKindRetestSummary {
+		return f == ReportFormatPDF
+	}
+	return true
+}
+
 // FileExtension is the extension a downloaded artefact of this format should carry, which is not
 // always f's own string value: ReportFormatMarkdown and ReportFormatKit are both plain Markdown text
 // on disk (GenerateMarkdown, GenerateKit, internal/report/markdown.go), so both need the extension
