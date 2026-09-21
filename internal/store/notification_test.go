@@ -389,7 +389,7 @@ func TestReleaseGeneratedReportNotifiesAgainOnRerelease(t *testing.T) {
 	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
 		t.Fatalf("ReleaseGeneratedReport (first): %v", err)
 	}
-	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID); err != nil {
+	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID, nil); err != nil {
 		t.Fatalf("WithdrawGeneratedReport: %v", err)
 	}
 	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {

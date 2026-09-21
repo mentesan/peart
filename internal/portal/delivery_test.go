@@ -216,7 +216,7 @@ func TestGeneratedButUnreleasedReportIsInvisibleToPortal(t *testing.T) {
 	}
 
 	// Withdraw, then confirm it goes invisible again without ceasing to exist.
-	if _, err := st.WithdrawGeneratedReport(ctx, engagement.ID, generated.ID); err != nil {
+	if _, err := st.WithdrawGeneratedReport(ctx, engagement.ID, generated.ID, nil); err != nil {
 		t.Fatalf("WithdrawGeneratedReport: %v", err)
 	}
 	reports, err = rs.ListReports(ctx, actor, engagement.ID)

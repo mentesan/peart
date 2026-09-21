@@ -578,7 +578,7 @@ func TestWithdrawGeneratedReportClearsReleaseAndIsIdempotent(t *testing.T) {
 		t.Fatalf("ReleaseGeneratedReport: %v", err)
 	}
 
-	got, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID)
+	got, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID, nil)
 	if err != nil {
 		t.Fatalf("WithdrawGeneratedReport: %v", err)
 	}
@@ -590,7 +590,7 @@ func TestWithdrawGeneratedReportClearsReleaseAndIsIdempotent(t *testing.T) {
 	}
 
 	// Idempotent: withdrawing an already-unreleased report is not an error.
-	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID); err != nil {
+	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID, nil); err != nil {
 		t.Errorf("second WithdrawGeneratedReport = %v, want nil", err)
 	}
 }
@@ -615,7 +615,7 @@ func TestReleaseOrWithdrawScopedToEngagement(t *testing.T) {
 	if _, err := s.ReleaseGeneratedReport(ctx, e2.ID, r.ID, &releaser, ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("ReleaseGeneratedReport from a different engagement = %v, want ErrNotFound", err)
 	}
-	if _, err := s.WithdrawGeneratedReport(ctx, e2.ID, r.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.WithdrawGeneratedReport(ctx, e2.ID, r.ID, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("WithdrawGeneratedReport from a different engagement = %v, want ErrNotFound", err)
 	}
 }
@@ -772,7 +772,7 @@ func TestWithdrawGeneratedReportDoesNotRevertRemediationDueOn(t *testing.T) {
 		t.Fatal("RemediationDueOn = nil after release, want it fixed")
 	}
 
-	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID); err != nil {
+	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID, nil); err != nil {
 		t.Fatalf("WithdrawGeneratedReport: %v", err)
 	}
 
@@ -1294,7 +1294,7 @@ func TestReleaseGeneratedReportDoesNotRefreezeOnRerelease(t *testing.T) {
 	if _, err := s.ReleaseGeneratedReport(ctx, e.ID, r.ID, &releaser, ""); err != nil {
 		t.Fatalf("ReleaseGeneratedReport (first): %v", err)
 	}
-	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID); err != nil {
+	if _, err := s.WithdrawGeneratedReport(ctx, e.ID, r.ID, nil); err != nil {
 		t.Fatalf("WithdrawGeneratedReport: %v", err)
 	}
 

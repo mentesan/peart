@@ -563,6 +563,13 @@ func (s *Store) ReleaseGeneratedReport(
 			return err
 		}
 
+		if err := recordReportReleaseEvent(ctx, tx, s, reportReleaseEvent{
+			action: auditActionReportReleased, actor: releasedBy, engagementID: engagementID,
+			reportID: reportID, kind: r.DocumentKind, format: r.Format,
+		}); err != nil {
+			return err
+		}
+
 		result, err = scanGeneratedReport(ctx, tx, engagementID, reportID)
 		return err
 	})
@@ -570,6 +577,121 @@ func (s *Store) ReleaseGeneratedReport(
 		return GeneratedReport{}, fmt.Errorf("store: release report %s in engagement %s: %w", reportID, engagementID, err)
 	}
 	return result, nil
+}
+
+// cascadeWithdrawSummaries takes every released retest summary of the engagement down with the full
+// report being withdrawn, in the same transaction (ADR 0018, decision 3).
+//
+// Wider than "the summary that cites this report", deliberately. A summary's numbers come from the
+// engagement's own frozen revisions, not from any one report, so a summary generated before anything
+// had been released -- which cites nothing at all -- would survive the withdrawal that exposes its
+// numbers as wrong. The cost of the wider rule is a gesture: releasing again, one document at a time.
+// The cost of the narrower one is a document making a false claim while it circulates.
+//
+// Only summaries, and only released ones: withdrawing a summary is not a reason to touch anything
+// else, and a summary nobody released has nothing to take away.
+func cascadeWithdrawSummaries(
+	ctx context.Context, tx *sql.Tx, s *Store, cause GeneratedReport, actor *string,
+) error {
+	if cause.DocumentKind != domain.ReportDocumentKindFull {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT id FROM generated_report
+		WHERE engagement_id = ? AND document_kind = ? AND released_at IS NOT NULL AND id <> ?
+		ORDER BY id`,
+		cause.EngagementID, string(domain.ReportDocumentKindRetestSummary), cause.ID,
+	)
+	if err != nil {
+		return fmt.Errorf("list released summaries of engagement %s: %w", cause.EngagementID, err)
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("scan released summary of engagement %s: %w", cause.EngagementID, err)
+		}
+		ids = append(ids, id)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("list released summaries of engagement %s: %w", cause.EngagementID, err)
+	}
+
+	// Read and closed before writing: SQLite will not let the same transaction update a table it is
+	// still walking a cursor over, and a loop that wrote as it read would work until the day the
+	// driver stopped buffering.
+	for _, id := range ids {
+		summary, err := scanGeneratedReport(ctx, tx, cause.EngagementID, id)
+		if err != nil {
+			return err
+		}
+		if err := withdrawOne(ctx, tx, s, summary, actor, &cause); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// The two report lifecycle events (ADR 0018, decision 4). Neither existed before: a release left its
+// trace on the row itself (released_at, released_by) and a withdrawal cleared both and left nothing
+// at all, so "who un-published the document a client had already downloaded" had no answer anywhere.
+const (
+	auditActionReportReleased  = "generated_report.released"
+	auditActionReportWithdrawn = "generated_report.withdrawn"
+)
+
+// reportReleaseEvent is one lifecycle event's own inputs. causedBy names the report whose withdrawal
+// forced this one, and is empty on the gesture someone actually made: reading the trail afterwards,
+// that is the difference between "I withdrew this" and "this went with that", and without it a
+// cascade looks like a consultant withdrawing three documents in the same second.
+type reportReleaseEvent struct {
+	action       string
+	actor        *string
+	engagementID string
+	reportID     string
+	kind         domain.ReportDocumentKind
+	format       domain.ReportFormat
+	causedBy     string
+}
+
+func recordReportReleaseEvent(ctx context.Context, tx *sql.Tx, s *Store, e reportReleaseEvent) error {
+	// Identifiers and enums only, never a field of report content: CLAUDE.md's own rule for the audit
+	// trail. The kind is what makes a cascade readable at all, since every row in one is a summary.
+	detail := map[string]any{"document_kind": string(e.kind), "format": string(e.format)}
+	if e.causedBy != "" {
+		detail["caused_by_report_id"] = e.causedBy
+	}
+	actorKind := AuditActorInternal
+	if e.actor == nil {
+		actorKind = AuditActorSystem
+	}
+	_, err := recordAuditEvent(ctx, tx, s, AuditEventInput{
+		Surface: AuditSurfaceInternal, ActorUserID: e.actor, ActorKind: actorKind,
+		Action: e.action, SubjectType: "generated_report", SubjectID: e.reportID,
+		EngagementID: &e.engagementID, Detail: detail,
+	})
+	return err
+}
+
+// withdrawOne clears one report's release and records it. Split out because a cascade withdraws
+// several in one transaction and every one of them has to leave the same trace.
+func withdrawOne(
+	ctx context.Context, tx *sql.Tx, s *Store, r GeneratedReport, actor *string, causedBy *GeneratedReport,
+) error {
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE generated_report SET released_at = NULL, released_by = NULL WHERE id = ?`, r.ID,
+	); err != nil {
+		return fmt.Errorf("withdraw generated_report %s: %w", r.ID, err)
+	}
+	event := reportReleaseEvent{
+		action: auditActionReportWithdrawn, actor: actor, engagementID: r.EngagementID,
+		reportID: r.ID, kind: r.DocumentKind, format: r.Format,
+	}
+	if causedBy != nil {
+		event.causedBy = causedBy.ID
+	}
+	return recordReportReleaseEvent(ctx, tx, s, event)
 }
 
 // fixRemediationDueOnForFirstRelease is ReleaseGeneratedReport's own helper: see that function's doc
@@ -603,19 +725,22 @@ func fixRemediationDueOnForFirstRelease(ctx context.Context, tx *sql.Tx, reportI
 // what a client downloaded while released is out of this system's control, and this artefact was
 // never encrypted to begin with (FinalizeGeneratedReport's own doc comment), so there is no key to
 // destroy and no re-encryption step that would meaningfully change what withdrawal protects.
-func (s *Store) WithdrawGeneratedReport(ctx context.Context, engagementID, reportID string) (GeneratedReport, error) {
+func (s *Store) WithdrawGeneratedReport(
+	ctx context.Context, engagementID, reportID string, withdrawnBy *string,
+) (GeneratedReport, error) {
 	var result GeneratedReport
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		if err := requireReportInEngagement(ctx, tx, engagementID, reportID); err != nil {
+		r, err := scanGeneratedReport(ctx, tx, engagementID, reportID)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE generated_report SET released_at = NULL, released_by = NULL WHERE id = ?`, reportID,
-		); err != nil {
-			return fmt.Errorf("withdraw generated_report %s: %w", reportID, err)
+		if err := withdrawOne(ctx, tx, s, r, withdrawnBy, nil); err != nil {
+			return err
+		}
+		if err := cascadeWithdrawSummaries(ctx, tx, s, r, withdrawnBy); err != nil {
+			return err
 		}
 
-		var err error
 		result, err = scanGeneratedReport(ctx, tx, engagementID, reportID)
 		return err
 	})

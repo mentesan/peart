@@ -52,7 +52,7 @@ func TestSummaryReferenceChoosesTheRightFullReport(t *testing.T) {
 	}
 	withdrawn := readyReleasedReport(t, s, engagement.ID, "pt-BR", domain.ReportFormatPDF,
 		domain.ReportDocumentKindFull, releaser)
-	if _, err := s.WithdrawGeneratedReport(ctx, engagement.ID, withdrawn); err != nil {
+	if _, err := s.WithdrawGeneratedReport(ctx, engagement.ID, withdrawn, nil); err != nil {
 		t.Fatalf("WithdrawGeneratedReport: %v", err)
 	}
 	otherLocale := readyReleasedReport(t, s, engagement.ID, "en", domain.ReportFormatPDF,

@@ -406,7 +406,8 @@ func withdrawReportHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		if _, err := st.WithdrawGeneratedReport(r.Context(), engagementID, reportID); err != nil {
+		userID := actor.UserID
+		if _, err := st.WithdrawGeneratedReport(r.Context(), engagementID, reportID, &userID); err != nil {
 			WriteProblem(w, storeErrorProblem(r.Context(), err))
 			return
 		}

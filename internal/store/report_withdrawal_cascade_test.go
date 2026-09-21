@@ -1,0 +1,297 @@
+package store
+
+import (
+	"context"
+	"testing"
+
+	"github.com/mentesan/peart/internal/domain"
+)
+
+// withdrawalFixture is an engagement with a releaser, plus a way to make released documents of
+// either kind, which is all four criteria below need.
+type withdrawalFixture struct {
+	s          *Store
+	engagement string
+	other      string
+	releaser   string
+}
+
+func newWithdrawalFixture(t *testing.T) withdrawalFixture {
+	t.Helper()
+	s := newTestStoreWithSchema(t)
+	client := mustCreateClient(t, s)
+	fx := withdrawalFixture{
+		s:          s,
+		engagement: mustCreateEngagement(t, s, client.ID).ID,
+		other:      mustCreateEngagement(t, s, client.ID).ID,
+		releaser:   "releaser-1",
+	}
+	insertRawUser(t, s, fx.releaser)
+	return fx
+}
+
+// ready makes a report of kind and stops before releasing it.
+func (fx withdrawalFixture) ready(t *testing.T, engagementID string, kind domain.ReportDocumentKind) string {
+	t.Helper()
+	ctx := context.Background()
+	r, err := fx.s.CreateGeneratedReport(
+		ctx, engagementID, nil, "Perfil", domain.ReportFormatPDF, kind, "pt-BR", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := fx.s.FinalizeGeneratedReport(
+		ctx, engagementID, r.ID, []byte("documento"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+	return r.ID
+}
+
+// released makes a report of kind and releases it.
+func (fx withdrawalFixture) released(t *testing.T, engagementID string, kind domain.ReportDocumentKind) string {
+	t.Helper()
+	id := fx.ready(t, engagementID, kind)
+	if _, err := fx.s.ReleaseGeneratedReport(context.Background(), engagementID, id, &fx.releaser, ""); err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+	return id
+}
+
+func (fx withdrawalFixture) isReleased(t *testing.T, engagementID, reportID string) bool {
+	t.Helper()
+	r, err := fx.s.GetGeneratedReport(context.Background(), engagementID, reportID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport: %v", err)
+	}
+	return r.ReleasedAt != nil
+}
+
+// reportEvents returns the lifecycle events recorded for reportID, newest first.
+func (fx withdrawalFixture) reportEvents(t *testing.T, engagementID, reportID string) []AuditEvent {
+	t.Helper()
+	all, err := fx.s.ListAuditEvents(context.Background(), AuditEventFilter{EngagementID: engagementID}, "", 200)
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	var mine []AuditEvent
+	for _, e := range all {
+		if e.SubjectID == reportID &&
+			(e.Action == auditActionReportReleased || e.Action == auditActionReportWithdrawn) {
+			mine = append(mine, e)
+		}
+	}
+	return mine
+}
+
+func detailOf(t *testing.T, e AuditEvent) map[string]any {
+	t.Helper()
+	if e.Detail == nil {
+		return map[string]any{}
+	}
+	return e.Detail
+}
+
+// TestReleaseAndWithdrawAreAudited is contract 1, for every report: until now a release left its
+// trace on the row itself and a withdrawal cleared that trace and left nothing, so "who un-published
+// the document the client had already downloaded" had no answer anywhere.
+func TestReleaseAndWithdrawAreAudited(t *testing.T) {
+	fx := newWithdrawalFixture(t)
+	full := fx.released(t, fx.engagement, domain.ReportDocumentKindFull)
+
+	events := fx.reportEvents(t, fx.engagement, full)
+	if len(events) != 1 || events[0].Action != auditActionReportReleased {
+		t.Fatalf("after releasing, events = %+v, want exactly one %s", events, auditActionReportReleased)
+	}
+	if events[0].ActorUserID == nil || *events[0].ActorUserID != fx.releaser {
+		t.Errorf("release event actor = %v, want the user who released (%s)", events[0].ActorUserID, fx.releaser)
+	}
+	if events[0].SubjectType != "generated_report" {
+		t.Errorf("release event subject type = %q, want generated_report", events[0].SubjectType)
+	}
+
+	withdrawer := "withdrawer-1"
+	insertRawUser(t, fx.s, withdrawer)
+	if _, err := fx.s.WithdrawGeneratedReport(
+		context.Background(), fx.engagement, full, &withdrawer); err != nil {
+		t.Fatalf("WithdrawGeneratedReport: %v", err)
+	}
+
+	events = fx.reportEvents(t, fx.engagement, full)
+	if len(events) != 2 {
+		t.Fatalf("after withdrawing, events = %+v, want two", events)
+	}
+	var withdrawal *AuditEvent
+	for i := range events {
+		if events[i].Action == auditActionReportWithdrawn {
+			withdrawal = &events[i]
+		}
+	}
+	if withdrawal == nil {
+		t.Fatalf("no %s event was recorded", auditActionReportWithdrawn)
+	}
+	if withdrawal.ActorUserID == nil || *withdrawal.ActorUserID != withdrawer {
+		t.Errorf("withdrawal actor = %v, want %s", withdrawal.ActorUserID, withdrawer)
+	}
+	if got := detailOf(t, *withdrawal)["caused_by_report_id"]; got != nil {
+		t.Errorf("a withdrawal someone actually performed names a cause (%v): that field is what tells "+
+			"a gesture from a consequence", got)
+	}
+}
+
+// TestWithdrawingAFullReportTakesReleasedSummariesWithIt is contract 2, with one case per thing the
+// cascade must and must not touch. The case that decides is the first: a report withdrawn because a
+// finding was wrong, with a summary still circulating that says how many were fixed.
+func TestWithdrawingAFullReportTakesReleasedSummariesWithIt(t *testing.T) {
+	fx := newWithdrawalFixture(t)
+
+	full := fx.released(t, fx.engagement, domain.ReportDocumentKindFull)
+	releasedSummary := fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+	secondSummary := fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+	unreleasedSummary := fx.ready(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+	otherEngagementSummary := fx.released(t, fx.other, domain.ReportDocumentKindRetestSummary)
+	otherFull := fx.released(t, fx.engagement, domain.ReportDocumentKindFull)
+
+	withdrawer := "withdrawer-1"
+	insertRawUser(t, fx.s, withdrawer)
+	if _, err := fx.s.WithdrawGeneratedReport(
+		context.Background(), fx.engagement, full, &withdrawer); err != nil {
+		t.Fatalf("WithdrawGeneratedReport: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name, engagementID, reportID string
+		wantReleased                 bool
+	}{
+		{"the full report withdrawn", fx.engagement, full, false},
+		{"a released summary of the same engagement", fx.engagement, releasedSummary, false},
+		{"a second released summary", fx.engagement, secondSummary, false},
+		{"a summary nobody released", fx.engagement, unreleasedSummary, false},
+		{"a released summary of another engagement", fx.other, otherEngagementSummary, true},
+		{"another full report of the same engagement", fx.engagement, otherFull, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := fx.isReleased(t, tc.engagementID, tc.reportID); got != tc.wantReleased {
+				t.Errorf("released = %v, want %v", got, tc.wantReleased)
+			}
+		})
+	}
+
+	// Contract 3: each cascaded withdrawal has its own event, naming what caused it.
+	for _, id := range []string{releasedSummary, secondSummary} {
+		events := fx.reportEvents(t, fx.engagement, id)
+		var withdrawal *AuditEvent
+		for i := range events {
+			if events[i].Action == auditActionReportWithdrawn {
+				withdrawal = &events[i]
+			}
+		}
+		if withdrawal == nil {
+			t.Fatalf("summary %s was withdrawn with no event of its own", id)
+		}
+		if got := detailOf(t, *withdrawal)["caused_by_report_id"]; got != full {
+			t.Errorf("cascaded withdrawal of %s names cause %v, want %s: reading the trail afterwards, "+
+				"that is the difference between a gesture and a consequence", id, got, full)
+		}
+	}
+
+	// And the summary nobody released was never withdrawn, so it has no withdrawal event either.
+	for _, e := range fx.reportEvents(t, fx.engagement, unreleasedSummary) {
+		if e.Action == auditActionReportWithdrawn {
+			t.Error("a summary that was never released produced a withdrawal event")
+		}
+	}
+}
+
+// TestWithdrawingASummaryTouchesNothingElse is contract 3's other half, and the one that keeps the
+// cascade from being a rule about withdrawals in general.
+func TestWithdrawingASummaryTouchesNothingElse(t *testing.T) {
+	fx := newWithdrawalFixture(t)
+	full := fx.released(t, fx.engagement, domain.ReportDocumentKindFull)
+	summaryA := fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+	summaryB := fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+
+	if _, err := fx.s.WithdrawGeneratedReport(
+		context.Background(), fx.engagement, summaryA, &fx.releaser); err != nil {
+		t.Fatalf("WithdrawGeneratedReport: %v", err)
+	}
+
+	if fx.isReleased(t, fx.engagement, summaryA) {
+		t.Error("the summary asked for was not withdrawn")
+	}
+	if !fx.isReleased(t, fx.engagement, full) {
+		t.Error("withdrawing a summary withdrew the full report: nothing propagates upwards")
+	}
+	if !fx.isReleased(t, fx.engagement, summaryB) {
+		t.Error("withdrawing a summary withdrew another summary")
+	}
+
+	// Releasing never propagates either, in any direction.
+	if _, err := fx.s.ReleaseGeneratedReport(
+		context.Background(), fx.engagement, summaryA, &fx.releaser, ""); err != nil {
+		t.Fatalf("re-release: %v", err)
+	}
+	newSummary := fx.ready(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+	if _, err := fx.s.ReleaseGeneratedReport(
+		context.Background(), fx.engagement, full, &fx.releaser, ""); err != nil {
+		t.Fatalf("re-release full: %v", err)
+	}
+	if fx.isReleased(t, fx.engagement, newSummary) {
+		t.Error("releasing the full report released a summary nobody released")
+	}
+}
+
+// TestCascadeIsAllOrNothing is contract 4. The cascade turns one gesture into several state changes,
+// so a partial one is the worst outcome available: a full report withdrawn while a summary quoting
+// its numbers stays up, or the reverse, with nothing in the trail to say which happened.
+//
+// The failure is forced at the audit write of the second summary -- in the middle of the cascade,
+// after two documents have already been updated -- by a trigger this test installs on audit_event.
+// No seam in the product: what is being asserted is that the transaction is the unit, and a trigger
+// makes the database refuse one write exactly the way a real constraint would.
+func TestCascadeIsAllOrNothing(t *testing.T) {
+	ctx := context.Background()
+	fx := newWithdrawalFixture(t)
+
+	full := fx.released(t, fx.engagement, domain.ReportDocumentKindFull)
+	summaryA := fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+	summaryB := fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+
+	// Ordered by id in the cascade, so the later of the two is the one that fails, and the earlier one
+	// has already been written by then.
+	later := summaryB
+	if summaryA > summaryB {
+		later = summaryA
+	}
+	// The id is spelled into the statement because SQLite refuses a bound parameter inside a trigger
+	// body. It is a ULID this test just created, never input, and nothing else here interpolates.
+	if _, err := fx.s.db.ExecContext(ctx, `
+		CREATE TRIGGER refuse_one_audit_write BEFORE INSERT ON audit_event
+		WHEN NEW.subject_id = '`+later+`'
+		BEGIN SELECT RAISE(ABORT, 'forced audit failure'); END`,
+	); err != nil {
+		t.Fatalf("install the trigger: %v", err)
+	}
+
+	if _, err := fx.s.WithdrawGeneratedReport(ctx, fx.engagement, full, &fx.releaser); err == nil {
+		t.Fatal("the withdrawal reported success although one of its own audit writes was refused")
+	}
+
+	for _, tc := range []struct{ name, id string }{
+		{"the full report", full},
+		{"the first summary", summaryA},
+		{"the second summary", summaryB},
+	} {
+		if !fx.isReleased(t, fx.engagement, tc.id) {
+			t.Errorf("%s was withdrawn although the transaction failed: a half-done cascade leaves a "+
+				"document contradicting another with nothing in the trail to say so", tc.name)
+		}
+	}
+
+	// And no trace of a withdrawal that did not happen.
+	for _, id := range []string{full, summaryA, summaryB} {
+		for _, e := range fx.reportEvents(t, fx.engagement, id) {
+			if e.Action == auditActionReportWithdrawn {
+				t.Errorf("a withdrawal event survived the rolled-back transaction for %s", id)
+			}
+		}
+	}
+}
