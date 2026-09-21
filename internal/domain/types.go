@@ -548,6 +548,20 @@ func (f ReportFormat) Releasable() bool {
 	return f != ReportFormatKit
 }
 
+// FileBaseName is what a downloaded artefact of this kind is called, before its own extension.
+//
+// The summary is a different document from the report, and the two used to reach a client's disk
+// under the same name: whoever had both ended up with "report.pdf" and "report (1).pdf", with
+// nothing but the order of downloading to say which was which (task
+// RETEST-SUMMARY-FOLLOWS-WITHDRAWAL). Plain ASCII and no locale, because this becomes a filename on
+// a machine nobody here controls.
+func (k ReportDocumentKind) FileBaseName() string {
+	if k == ReportDocumentKindRetestSummary {
+		return "retest-summary"
+	}
+	return "report"
+}
+
 // ReleasableReportFormats lists every format a report may be delivered to a client in, so a caller
 // that has to name them all -- a query looking for whatever was released, rather than one report --
 // reads them from Releasable instead of repeating its rule and drifting from it.

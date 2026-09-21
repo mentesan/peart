@@ -305,8 +305,9 @@ func (s *Store) ListReleasedReportVersions(ctx context.Context, engagementID str
 		SELECT gr.released_at, ua.display_name, gr.release_notes
 		FROM generated_report gr
 		JOIN user_account ua ON ua.id = gr.released_by
-		WHERE gr.engagement_id = ? AND gr.released_at IS NOT NULL
-		ORDER BY gr.released_at ASC, gr.id ASC`, engagementID,
+		WHERE gr.engagement_id = ? AND gr.released_at IS NOT NULL AND gr.document_kind = ?
+		ORDER BY gr.released_at ASC, gr.id ASC`,
+		engagementID, string(domain.ReportDocumentKindFull),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("store: list released report versions of engagement %s: %w", engagementID, err)

@@ -2,7 +2,9 @@
 import { html } from "lit";
 import { BaseElement } from "/js/base.js";
 import * as api from "/js/api.js";
-import { severityLabels, classLabels, verificationLabels, reportFormatLabels } from "/js/labels.js";
+import {
+  severityLabels, classLabels, verificationLabels, reportFormatLabels, reportDocumentKindLabels,
+} from "/js/labels.js";
 
 /** Fase 23's own "o timezone do portal deve acompanhar o mesmo do browser": generated_at
  * (api/openapi-portal.yaml: format date-time) used to render as the raw RFC3339 string GET
@@ -295,11 +297,13 @@ export class PeartEngagementDetail extends BaseElement {
       return html`<div class="peart-list-state">${this.t("engagementDetail.reportsEmpty")}</div>`;
     }
     const formats = reportFormatLabels();
+    const kinds = reportDocumentKindLabels();
     return html`
       <div class="peart-table-scroll">
       <table class="peart-table">
         <thead>
           <tr>
+            <th>${this.t("engagementDetail.documentHeader")}</th>
             <th>${this.t("engagementDetail.formatHeader")}</th><th>${this.t("engagementDetail.generatedAtHeader")}</th>
             <th>${this.t("engagementDetail.sizeHeader")}</th><th>SHA-256</th>
             <th>${this.t("engagementDetail.signedHeader")}</th><th></th>
@@ -308,6 +312,7 @@ export class PeartEngagementDetail extends BaseElement {
         <tbody>
           ${this._reports.map((r) => html`
             <tr>
+              <td>${kinds[r.document_kind] ?? r.document_kind}</td>
               <td>${formats[r.format] ?? r.format}</td>
               <td>${formatGeneratedAt(r.generated_at)}</td>
               <td>${r.size_bytes.toLocaleString()} ${this.t("engagementDetail.bytesSuffix")}</td>

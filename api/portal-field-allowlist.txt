@@ -32,6 +32,7 @@ display_id
 display_name
 disposition
 disposition_reason
+document_kind
 email
 ends_on
 engagement_id

@@ -924,3 +924,49 @@ func TestGetFindingRecordsAuditOnDenial(t *testing.T) {
 		t.Errorf("Result = %q, want denied", found.Result)
 	}
 }
+
+// TestListReportsTellsTheDocumentsApart is contract 5: two documents reach the client as PDFs, and
+// the client has no other way to know which is the engagement's report and which is the summary that
+// carries only its outcome.
+//
+// It also pins what must not travel: summary_of_report_id is the link the system keeps, and the
+// client sees what the document prints, not that.
+func TestListReportsTellsTheDocumentsApart(t *testing.T) {
+	st, db, rs := newTestReadFixture(t)
+	client := mustCreateTestClient(t, st, "Acme")
+	e := mustCreateTestEngagement(t, st, client.ID, nil)
+	insertRawGeneratedReport(t, st, db, "report-full", e.ID, "pdf", true)
+	insertRawGeneratedReport(t, st, db, "report-summary", e.ID, "pdf", true)
+	if _, err := db.ExecContext(context.Background(),
+		`UPDATE generated_report SET document_kind = 'retest_summary', summary_of_report_id = 'report-full'
+		 WHERE id = 'report-summary'`); err != nil {
+		t.Fatalf("make one of them a summary: %v", err)
+	}
+
+	got, err := rs.ListReports(context.Background(), testActor(client.ID), e.ID)
+	if err != nil {
+		t.Fatalf("ListReports: %v", err)
+	}
+	kinds := map[string]string{}
+	for _, rep := range got {
+		kinds[rep.ID] = rep.DocumentKind
+	}
+	if kinds["report-full"] != "full" {
+		t.Errorf("the full report is listed as %q, want full", kinds["report-full"])
+	}
+	if kinds["report-summary"] != "retest_summary" {
+		t.Errorf("the summary is listed as %q, want retest_summary: both are PDFs, and this is what "+
+			"tells the client which document they are looking at", kinds["report-summary"])
+	}
+
+	// What the portal must not carry. Asserted over the serialised response, because a field added to
+	// the struct without being wanted here is exactly what would slip through a check on the struct.
+	body, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(body), "summary_of_report_id") || strings.Contains(string(body), "report-full\"") &&
+		strings.Contains(string(body), "summary_of") {
+		t.Errorf("the portal exposes the internal link between the two documents: %s", body)
+	}
+}

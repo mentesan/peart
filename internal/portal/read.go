@@ -713,8 +713,13 @@ func (r *ReadService) GetClientName(ctx context.Context, clientID string) (strin
 // PortalReport is api/openapi-portal.yaml's PortalReport schema.
 type PortalReport struct {
 	ID, Format, Locale, SHA256 string
-	SizeBytes                  int64
-	GeneratedAt                string
+	// DocumentKind says which document this is, because two of them arrive here as PDFs and the
+	// client has no other way to tell the engagement's report from the retest summary (ADR 0018).
+	// summary_of_report_id deliberately does not come: the client sees what the document prints, not
+	// the link the system keeps.
+	DocumentKind string
+	SizeBytes    int64
+	GeneratedAt  string
 
 	// Signed, SignedProvider and SignedAt are task REPORT-SIGNED-IMPORT item 4's own highlight: when
 	// true, SHA256/SizeBytes above already name the signed artefact (generated_report_signature),
@@ -741,7 +746,7 @@ type PortalReport struct {
 // download will actually return.
 func (r *ReadService) ListReports(ctx context.Context, actor Actor, engagementID string) ([]PortalReport, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT gr.id, gr.format, gr.locale,
+		SELECT gr.id, gr.format, gr.document_kind, gr.locale,
 		       COALESCE(grs.sha256, gr.sha256), COALESCE(grs.size_bytes, gr.size_bytes), gr.generated_at,
 		       grs.provider, grs.signed_at
 		FROM generated_report gr
@@ -759,7 +764,8 @@ func (r *ReadService) ListReports(ctx context.Context, actor Actor, engagementID
 		var rep PortalReport
 		var provider, signedAt sql.NullString
 		if err := rows.Scan(
-			&rep.ID, &rep.Format, &rep.Locale, &rep.SHA256, &rep.SizeBytes, &rep.GeneratedAt, &provider, &signedAt,
+			&rep.ID, &rep.Format, &rep.DocumentKind, &rep.Locale, &rep.SHA256, &rep.SizeBytes,
+			&rep.GeneratedAt, &provider, &signedAt,
 		); err != nil {
 			return nil, fmt.Errorf("portal: list reports of engagement %s: %w", engagementID, err)
 		}

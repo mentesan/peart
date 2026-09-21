@@ -606,6 +606,13 @@ components:
       properties:
         id: { type: string }
         format: { type: string, enum: [pdf, markdown, xlsx] }
+        document_kind:
+          type: string
+          enum: [full, retest_summary]
+          description: |
+            What the document is, as opposed to how it is encoded. full is the engagement's report;
+            retest_summary states that the test happened and how it ended, with no finding content.
+            Both arrive as PDFs, so this is what tells them apart.
         locale: { type: string }
         size_bytes: { type: integer }
         sha256:

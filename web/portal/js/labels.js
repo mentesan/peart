@@ -73,3 +73,13 @@ export function reportFormatLabels() {
     kit: t("reportFormat.kit"),
   };
 }
+
+/** What a delivered document is, as opposed to how it is encoded (ADR 0018). Both the report and the
+ * retest summary arrive as PDFs, so this is what tells a client which one they are looking at.
+ * @returns {Record<string, string>} */
+export function reportDocumentKindLabels() {
+  return {
+    full: t("reportDocumentKind.full"),
+    retest_summary: t("reportDocumentKind.retestSummary"),
+  };
+}

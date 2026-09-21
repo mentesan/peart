@@ -359,11 +359,48 @@ export class PeartReportsList extends BaseElement {
   }
 
   /** @param {string} reportId */
+  /** How many released retest summaries of this engagement a withdrawal would take with it.
+   *
+   * Read from the list already on screen rather than asked of the server: this component holds every
+   * report of the engagement, the cascade's own rule is "released summaries of this engagement", and
+   * a round trip would only re-fetch what is in hand. It reports what the store will do, not a second
+   * rule -- if the two ever disagree, the store is right and this number is the bug.
+   * @param {import("../api.js").GeneratedReport} report
+   */
+  _summariesWithdrawnWith(report) {
+    if (report.document_kind !== "full") return 0;
+    return this._reports.filter(
+      (r) => r.document_kind === "retest_summary" && r.released_at && r.id !== report.id,
+    ).length;
+  }
+
+  /** @param {string} reportId */
   async _withdraw(reportId) {
-    if (!window.confirm(this.t("reportGenerate.withdrawConfirm"))) return;
+    const report = this._reports.find((r) => r.id === reportId);
+    // The cascade turns one gesture into changes nobody clicked, so the count is said before the
+    // confirmation, never after. It is information and not a choice: there is no withdrawing without
+    // it (ADR 0018, decision 3).
+    const alsoWithdrawn = report ? this._summariesWithdrawnWith(report) : 0;
+    let message = this.t("reportGenerate.withdrawConfirm");
+    if (alsoWithdrawn > 0) {
+      const template = alsoWithdrawn === 1
+        ? this.t("reportGenerate.withdrawCascadeOne")
+        : this.t("reportGenerate.withdrawCascadeMany");
+      message += "\n\n" + template.replace("{n}", String(alsoWithdrawn));
+    }
+    if (!window.confirm(message)) return;
     try {
-      const updated = await api.withdrawReport(reportId).then(() => api.getGeneratedReport(reportId));
-      this._reports = this._reports.map((r) => (r.id === reportId ? updated : r));
+      await api.withdrawReport(reportId);
+      if (alsoWithdrawn > 0) {
+        // The cascade changed documents this list holds its own copy of, and patching only the row
+        // that was clicked would leave those summaries on screen still saying "released" until
+        // something else happened to reload. Re-reading is the honest answer to a write whose extent
+        // the server decided.
+        await this._loadReports();
+      } else {
+        const updated = await api.getGeneratedReport(reportId);
+        this._reports = this._reports.map((r) => (r.id === reportId ? updated : r));
+      }
       this.notify(this.t("reportGenerate.withdrawnToast"));
     } catch (err) {
       this.notify(api.apiErrorMessage(err, this.t("reportGenerate.withdrawError")), "error");
@@ -695,12 +732,17 @@ export class PeartReportsList extends BaseElement {
   _renderReportCard(r, statuses, formats) {
     const pending = r.status === "pending";
     return html`
-      <article class="peart-report-card">
+      <article class="peart-report-card" data-report-id=${r.id}>
         <div class="peart-report-cover ${pending ? "peart-report-cover--pending" : ""}" aria-hidden="true"></div>
         <div>
           <div class="peart-report-title">${r.profile_name}</div>
           <div class="peart-report-meta">
             <span class="peart-report-chip">${formats[r.format] ?? r.format}</span>
+            <!-- Which document this is, beside how it is encoded: two of them are PDFs, and the
+                 format chip alone stopped saying which is which (ADR 0018). -->
+            <span class="peart-report-chip peart-report-chip--kind"
+              >${reportDocumentKindLabels()[r.document_kind] ?? r.document_kind}</span
+            >
             <span>${formatTimestamp(r.generated_at)}</span>
             <span>${r.size_bytes != null ? formatSize(r.size_bytes) : "—"}</span>
             ${r.sha256
@@ -748,7 +790,7 @@ export class PeartReportsList extends BaseElement {
           ${r.released_at
             ? html`
                 <button
-                  class="peart-button peart-button--secondary" type="button"
+                  class="peart-button peart-button--secondary peart-report-withdraw" type="button"
                   @click=${() => this._withdraw(r.id)}
                 >
                   ${this.t("reportGenerate.withdrawButton")}

@@ -104,16 +104,16 @@ type PortalReportContent struct {
 // task will audit on its own side.
 func (r *ReadService) GetReportContent(ctx context.Context, actor Actor, reportID string) (PortalReportContent, error) {
 	row := r.db.QueryRowContext(ctx, `
-		SELECT gr.storage_path, gr.enc_scheme, gr.format, grs.storage_path
+		SELECT gr.storage_path, gr.enc_scheme, gr.format, gr.document_kind, grs.storage_path
 		FROM generated_report gr
 		JOIN engagement e ON e.id = gr.engagement_id
 		LEFT JOIN generated_report_signature grs ON grs.generated_report_id = gr.id
 		WHERE gr.id = ? AND e.client_id = ? AND gr.released_at IS NOT NULL`,
 		reportID, actor.ClientID)
 
-	var storagePath, encScheme, format string
+	var storagePath, encScheme, format, documentKind string
 	var signedStoragePath sql.NullString
-	if err := row.Scan(&storagePath, &encScheme, &format, &signedStoragePath); err != nil {
+	if err := row.Scan(&storagePath, &encScheme, &format, &documentKind, &signedStoragePath); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			r.auditReportAccess(ctx, actor, reportID, store.AuditResultDenied)
 		}
@@ -137,7 +137,10 @@ func (r *ReadService) GetReportContent(ctx context.Context, actor Actor, reportI
 	}
 
 	r.auditReportAccess(ctx, actor, reportID, store.AuditResultSuccess)
-	filename := "report." + domain.ReportFormat(format).FileExtension()
+	// Named by what the document is, not only by how it is encoded: a summary and a report used to
+	// arrive on a client's disk under the same name.
+	filename := domain.ReportDocumentKind(documentKind).FileBaseName() + "." +
+		domain.ReportFormat(format).FileExtension()
 	return PortalReportContent{Data: data, Filename: filename}, nil
 }
 

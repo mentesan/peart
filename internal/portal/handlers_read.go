@@ -290,12 +290,17 @@ func getFindingHandler(readSvc *ReadService) http.HandlerFunc {
 // ---------------------------------------------------------------------------------------------
 
 type portalReportResponse struct {
-	ID          string `json:"id"`
-	Format      string `json:"format"`
-	Locale      string `json:"locale"`
-	SizeBytes   int64  `json:"size_bytes"`
-	SHA256      string `json:"sha256"`
-	GeneratedAt string `json:"generated_at"`
+	ID     string `json:"id"`
+	Format string `json:"format"`
+	// DocumentKind is what this document is, as opposed to how it is encoded: two of them arrive as
+	// PDFs and nothing else on this screen tells the engagement's report from the retest summary.
+	// summary_of_report_id stays out of the portal on purpose -- the client sees what the document
+	// prints, never the link the system keeps.
+	DocumentKind string `json:"document_kind"`
+	Locale       string `json:"locale"`
+	SizeBytes    int64  `json:"size_bytes"`
+	SHA256       string `json:"sha256"`
+	GeneratedAt  string `json:"generated_at"`
 	// Signed, SignedProvider and SignedAt are task REPORT-SIGNED-IMPORT item 4's own highlight: the
 	// front end shows the "assinado digitalmente" seal only when Signed is true, with
 	// SignedProvider/SignedAt beside it. SHA256/SizeBytes above already name the signed artefact in
@@ -316,7 +321,7 @@ func listReportsHandler(readSvc *ReadService) http.HandlerFunc {
 		out := make([]portalReportResponse, len(reports))
 		for i, rep := range reports {
 			out[i] = portalReportResponse{
-				ID: rep.ID, Format: rep.Format, Locale: rep.Locale,
+				ID: rep.ID, Format: rep.Format, DocumentKind: rep.DocumentKind, Locale: rep.Locale,
 				SizeBytes: rep.SizeBytes, SHA256: rep.SHA256, GeneratedAt: rep.GeneratedAt,
 				Signed: rep.Signed, SignedProvider: rep.SignedProvider, SignedAt: rep.SignedAt,
 			}

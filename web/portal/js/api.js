@@ -363,6 +363,7 @@ export async function collectAllPages(pager) {
  * @typedef {Object} PortalReport
  * @property {string} id
  * @property {ReportFormat} format
+ * @property {"full"|"retest_summary"} document_kind
  * @property {string} locale
  * @property {number} size_bytes
  * @property {string} sha256 Names whichever bytes this milestone actually serves: the signed

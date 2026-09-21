@@ -261,13 +261,13 @@ func TestCascadeIsAllOrNothing(t *testing.T) {
 	if summaryA > summaryB {
 		later = summaryA
 	}
-	// The id is spelled into the statement because SQLite refuses a bound parameter inside a trigger
-	// body. It is a ULID this test just created, never input, and nothing else here interpolates.
-	if _, err := fx.s.db.ExecContext(ctx, `
-		CREATE TRIGGER refuse_one_audit_write BEFORE INSERT ON audit_event
-		WHEN NEW.subject_id = '`+later+`'
-		BEGIN SELECT RAISE(ABORT, 'forced audit failure'); END`,
-	); err != nil {
+	// G202: the id is spelled into the statement because SQLite refuses a bound parameter inside a
+	// trigger body. It is a ULID this test created three lines up, never input.
+	//nolint:gosec
+	trigger := `CREATE TRIGGER refuse_one_audit_write BEFORE INSERT ON audit_event
+		WHEN NEW.subject_id = '` + later + `'
+		BEGIN SELECT RAISE(ABORT, 'forced audit failure'); END`
+	if _, err := fx.s.db.ExecContext(ctx, trigger); err != nil {
 		t.Fatalf("install the trigger: %v", err)
 	}
 
@@ -293,5 +293,29 @@ func TestCascadeIsAllOrNothing(t *testing.T) {
 				t.Errorf("a withdrawal event survived the rolled-back transaction for %s", id)
 			}
 		}
+	}
+}
+
+// TestVersionHistoryListsOnlyFullReports is contract 7's first half. ListReleasedReportVersions
+// feeds the version-history table printed inside the full report, and a released summary would walk
+// in there as a version of the report -- a document telling a client it is version 3 of something
+// whose version 2 was a different document entirely.
+//
+// The summary is not a version of the report. That it circulated at all is in the audit trail this
+// task adds, which is where that belongs.
+func TestVersionHistoryListsOnlyFullReports(t *testing.T) {
+	fx := newWithdrawalFixture(t)
+	fx.released(t, fx.engagement, domain.ReportDocumentKindFull)
+	fx.released(t, fx.engagement, domain.ReportDocumentKindRetestSummary)
+	fx.released(t, fx.engagement, domain.ReportDocumentKindFull)
+
+	versions, err := fx.s.ListReleasedReportVersions(context.Background(), fx.engagement)
+	if err != nil {
+		t.Fatalf("ListReleasedReportVersions: %v", err)
+	}
+	if len(versions) != 2 {
+		t.Errorf("version history has %d entries, want 2: the released summary is not a version of the "+
+			"report, and a client reading \"version 3\" would be counting a document they were never "+
+			"told about", len(versions))
 	}
 }
