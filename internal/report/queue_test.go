@@ -374,3 +374,81 @@ func TestQueueSubmitFailsClosedWhenBacklogIsFull(t *testing.T) {
 		t.Errorf("persisted Status = %q, want %q", got.Status, domain.ReportStatusFailed)
 	}
 }
+
+// TestSummaryReferencePrintsWhatWasStored is criterion 6's invariant at the one place the printed
+// value is produced: what the document shows is read off the summary's own row, never resolved a
+// second time.
+//
+// Two full reports are released, so a resolver that decided again here would have another id
+// available to return, and returning the stored one would not be luck.
+func TestSummaryReferencePrintsWhatWasStored(t *testing.T) {
+	ctx := context.Background()
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	q := NewQueue(st, fakeSidecar(t), fx.renditionRoot, t.TempDir(), t.TempDir(), 1, 4)
+	t.Cleanup(q.Close)
+
+	releaser := "releaser-1"
+	insertRawUserForQueue(t, db, releaser)
+
+	release := func(format domain.ReportFormat) string {
+		r, err := st.CreateGeneratedReport(
+			ctx, fx.engagementID, nil, "Perfil", format, domain.ReportDocumentKindFull, "pt-BR", nil)
+		if err != nil {
+			t.Fatalf("CreateGeneratedReport: %v", err)
+		}
+		if _, err := st.FinalizeGeneratedReport(
+			ctx, fx.engagementID, r.ID, []byte("documento"), nil, t.TempDir()); err != nil {
+			t.Fatalf("FinalizeGeneratedReport: %v", err)
+		}
+		if _, err := st.ReleaseGeneratedReport(ctx, fx.engagementID, r.ID, &releaser, ""); err != nil {
+			t.Fatalf("ReleaseGeneratedReport: %v", err)
+		}
+		return r.ID
+	}
+	other := release(domain.ReportFormatMarkdown)
+	stored := release(domain.ReportFormatPDF)
+
+	ref, err := q.summaryReference(ctx, job{EngagementID: fx.engagementID, SummaryOfReportID: &stored})
+	if err != nil {
+		t.Fatalf("summaryReference: %v", err)
+	}
+	if ref == nil {
+		t.Fatal("no reference was produced for a summary whose row carries one")
+	}
+	if ref.ID != stored {
+		t.Errorf("the document would print %q while the row stores %q: the reference was decided twice, "+
+			"and the two can now disagree", ref.ID, stored)
+	}
+	if ref.ID == other {
+		t.Error("the document prints a report other than the one stored")
+	}
+	if ref.SHA256 == "" || ref.Format != string(domain.ReportFormatPDF) {
+		t.Errorf("the reference carries format %q and hash %q, want the stored report's own",
+			ref.Format, ref.SHA256)
+	}
+
+	// And with no reference on the row, none is produced: the document then says so in writing.
+	none, err := q.summaryReference(ctx, job{EngagementID: fx.engagementID})
+	if err != nil {
+		t.Fatalf("summaryReference (no reference): %v", err)
+	}
+	if none != nil {
+		t.Errorf("a summary whose row cites nothing produced %+v", none)
+	}
+}
+
+// insertRawUserForQueue writes the bare user_account row ReleaseGeneratedReport's own foreign key
+// needs, without the account machinery this test has no other use for.
+func insertRawUserForQueue(t *testing.T, db *sql.DB, id string) {
+	t.Helper()
+	const now = "2026-01-01T00:00:00Z"
+	if _, err := db.Exec(`
+		INSERT INTO user_account (id, kind, role, email, display_name, password_hash, totp_enabled,
+			is_active, created_at, updated_at)
+		VALUES (?, 'internal', 'admin', ?, 'Releaser', 'x', 0, 0, ?, ?)`,
+		id, id+"@example.invalid", now, now,
+	); err != nil {
+		t.Fatalf("insert user_account: %v", err)
+	}
+}
