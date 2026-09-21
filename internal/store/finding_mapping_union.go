@@ -70,32 +70,43 @@ func normalizeTechniqueMapping(m TechniqueMapping, titles mappingTitleIndex) dom
 	return domain.FindingMapping{Taxonomy: "owasp", Code: code, Label: mappingLabel(m, titles, code)}
 }
 
-// curatedCWEForm matches the shapes a CWE is commonly typed in by hand -- bare digits, or the prefix
-// in any case followed by a hyphen or a space -- capturing the number.
-var curatedCWEForm = regexp.MustCompile(`^(?:(?i:cwe)[- ])?([0-9]+)$`)
+// curatedCodeForms are the taxonomies whose published identifier has a shape this codebase can speak,
+// and the shapes each is commonly typed in by hand: bare digits, or the prefix in any case followed
+// by a hyphen or a space, capturing the number. The canonical form is the taxonomy in upper case, a
+// hyphen and the number, which is how both catalogues publish their own identifiers.
+var curatedCodeForms = map[string]*regexp.Regexp{
+	"cwe":   regexp.MustCompile(`^(?:(?i:cwe)[- ])?([0-9]+)$`),
+	"capec": regexp.MustCompile(`^(?:(?i:capec)[- ])?([0-9]+)$`),
+}
 
 // canonicalCuratedCode is the form a curated code is stored in (task CURATED-CODE-CANONICAL-FORM).
 // The inherited half of the union comes out of the catalogue as "CWE-602", and the union matches the
 // two halves by (taxonomy, code): a curated "602" beside an inherited "CWE-602" was two chips, two
 // entries in the published report, for one classification.
 //
-// Only cwe, because it is the one taxonomy whose code has a form this codebase already speaks. The
-// codes under owasp, capec and other have no shape anything here defines, and inventing one would be
-// deciding without evidence. A cwe code this does not recognise is kept as typed, without an error:
-// the pentester may have a reason for it, and refusing the write would need a list of valid CWEs,
+// cwe and capec, because their published identifiers have a form -- CWE-79, CAPEC-66 -- and the same
+// hand-typing habit produces the same collision: two findings carrying "CAPEC-66" and "capec 66" were
+// two entries for one mapping, since the union deduplicates on (taxonomy, code). No CAPEC catalogue
+// is bundled, and none is being proposed here; what is fixed is the writing of a code typed by hand
+// (task HYGIENE-CAPEC-CHECKLOG-DEADCSS, item 1).
+//
+// The codes under owasp and other have no shape anything here defines, and inventing one would be
+// deciding without evidence. A code this does not recognise is kept as typed, without an error: the
+// pentester may have a reason for it, and refusing the write would need a list of valid identifiers,
 // which is data that ages.
 //
 // Applied on write, never on read: the stored pair is the key the union deduplicates on and an
 // exclusion is recorded against, so a form fixed only for display would leave both disagreeing.
 func canonicalCuratedCode(taxonomy, code string) string {
-	if taxonomy != "cwe" {
+	form, ok := curatedCodeForms[taxonomy]
+	if !ok {
 		return code
 	}
-	m := curatedCWEForm.FindStringSubmatch(code)
+	m := form.FindStringSubmatch(code)
 	if m == nil {
 		return code
 	}
-	return "CWE-" + m[1]
+	return strings.ToUpper(taxonomy) + "-" + m[1]
 }
 
 // mappingLabel resolves the human-readable half of a normalized mapping: the bundled catalogue's

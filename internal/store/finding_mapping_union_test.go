@@ -791,9 +791,11 @@ func TestPublishFreezesWithoutExcludedMappings(t *testing.T) {
 	}
 }
 
-// TestCanonicalCuratedCode is the rule of task CURATED-CODE-CANONICAL-FORM case by case: three typed
-// shapes of a CWE become the catalogue's own form, the canonical form is left alone, a cwe code this
-// does not recognise is kept exactly as typed, and no other taxonomy is touched at all.
+// TestCanonicalCuratedCode is the rule of task CURATED-CODE-CANONICAL-FORM case by case, extended to
+// CAPEC by HYGIENE-CAPEC-CHECKLOG-DEADCSS: the typed shapes of a CWE and of a CAPEC become their own
+// published form, a canonical code is left alone, a code neither shape recognises is kept exactly as
+// typed, and a taxonomy without a published shape is not touched at all -- not even when what was
+// typed looks like one that has.
 func TestCanonicalCuratedCode(t *testing.T) {
 	tests := []struct {
 		name, taxonomy, code, want string
@@ -807,9 +809,18 @@ func TestCanonicalCuratedCode(t *testing.T) {
 		{"free text", "cwe", "Improper Input Validation", "Improper Input Validation"},
 		{"prefix with no separator is not a shape the contract names", "cwe", "CWE602", "CWE602"},
 		{"surrounding space is not trimmed into a match", "cwe", " 602", " 602"},
+		{"capec bare digits", "capec", "66", "CAPEC-66"},
+		{"capec lowercase prefix", "capec", "capec-66", "CAPEC-66"},
+		{"capec space as separator", "capec", "CAPEC 66", "CAPEC-66"},
+		{"capec mixed case and space", "capec", "Capec 66", "CAPEC-66"},
+		{"capec already canonical", "capec", "CAPEC-66", "CAPEC-66"},
+		{"capec free text", "capec", "Session Hijacking", "Session Hijacking"},
+		{"capec prefix with no separator is not a shape the contract names", "capec", "CAPEC66", "CAPEC66"},
+		// A taxonomy whose published identifier has no shape this codebase defines passes through,
+		// including when what was typed looks like one that does.
 		{"owasp digits", "owasp", "602", "602"},
-		{"capec digits", "capec", "602", "602"},
 		{"other with a cwe-looking code", "other", "cwe-602", "cwe-602"},
+		{"other with a capec-looking code", "other", "capec-66", "capec-66"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
