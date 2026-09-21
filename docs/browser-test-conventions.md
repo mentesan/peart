@@ -142,6 +142,41 @@ A pergunta que separa uma espera boa de uma inútil é a mesma da seção acima,
 discriminador é `documentElement.lang`, que só o documento recarregado sabe dizer, e que
 `TestHTMLLangFollowsSessionLocaleNotTheStaticShell` prova por conta própria.
 
+### A espera é pelo efeito do gesto, não pelo valor que a asserção lê (task READS-WAIT-FOR-THE-EFFECT, 2026-09-21)
+
+Com o `click-guard`, todo clique acontece. O que sobra é o outro lado: a leitura feita no instante
+seguinte ao gesto, ou depois de uma espera sobre um vizinho, lê o estado de antes. Dois casos medidos
+no cockpit:
+
+- `aria-current` lido logo depois do clique na linha da técnica. O clique escreve o estado de forma
+  síncrona, mas quem pinta o atributo é o render seguinte do Lit. Lido dos dois lados do
+  `updateComplete`, numa avaliação só, o atributo vale `"false"` antes e `"true"` depois.
+- A linha do cabeçalho esperava o segmento da metodologia e lia o idioma, que chega por outra
+  requisição (`GET /engagements/{id}`). Com essa requisição segurada, a espera antiga está satisfeita e
+  o idioma não está na tela.
+
+A espera certa é pelo **efeito** do gesto (o render ter acontecido, a requisição que produz o estado
+ter chegado), e não pelo próprio valor que a asserção vai comparar. Esperar pelo valor afirmado faz a
+asserção deixar de reprovar: quando o valor errado chega, o teste expira numa espera em vez de dizer
+o que leu.
+
+Isto é convenção e não guarda. O `click-guard` funciona porque a regra dele é total (nenhum
+`chromedp.Click` direto, sem exceção, verificável por texto). "Nenhuma leitura logo depois de um gesto
+sem espera" não é: um `chromedp.Evaluate` que aguarda por dentro satisfaz a regra, e só lendo se sabe.
+Uma guarda que exige julgamento vira lista de exceções, e esta suíte não tem lista de exceções.
+
+### Mudar a forma de uma requisição exige procurar quem a intercepta (task LOCK-RELEASED-ON-LEAVE, 2026-09-21)
+
+A liberação da trava ganhou `?only_mine=true`. Dois testes que seguram essa requisição na rede
+(`finding_lock_switch_test.go`) casavam por um `URLPattern` terminado em `.../lock`; com a query nova
+o padrão deixou de casar, a requisição nunca foi pausada, e os dois reprovaram com `the page never made
+the reads this test holds: 0 held, want 1`. Nenhum `check-fast` pegaria isso, porque a suíte de
+navegador fica fora dele; foi a rodada completa.
+
+Antes do commit que muda caminho, parâmetro ou método de uma requisição do front-end, procure na suíte
+os padrões sobre aquela URL (`grep -rn "URLPattern" internal/webtest | grep <trecho do caminho>`) e
+rode isolados os testes que os usam. Custa um minuto; esperar a rodada completa achar custa vinte.
+
 ## Desfechos registrados (task TRIAGE-BROWSER-FLAKES, 2026-09-08)
 
 Dois vermelhos observados numa baseline limpa durante o trabalho da task NOTIFICATIONS-2, nenhum
