@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -174,6 +175,16 @@ func TestCockpitNavigatorRendersStepsInExecutionOrderWithStatusAndBadge(t *testi
 // TestCockpitSelectingTechniqueUpdatesURLAndAriaCurrent is the navigator's own selection contract
 // UI-2/UI-3 will build on: a click writes step and technique into the URL (a real history entry, not
 // a re-fetch) and marks that row aria-current, without reloading the page.
+// cockpitRendered waits for the cockpit to have finished the update it has pending, which is what
+// paints whatever a gesture or a load just changed.
+//
+// Local to this file on purpose: two uses do not make a package helper, and the two here are about
+// this element in particular.
+func cockpitRendered() chromedp.Action {
+	return chromedp.Evaluate(
+		`document.querySelector("peart-cockpit").updateComplete.then(() => true)`, nil, awaitPromise)
+}
+
 func TestCockpitSelectingTechniqueUpdatesURLAndAriaCurrent(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -199,6 +210,15 @@ func TestCockpitSelectingTechniqueUpdatesURLAndAriaCurrent(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
 		ClickWhenStill(targetRow),
+		// The click sets a reactive property and Lit paints aria-current on its next update, so the
+		// attribute is written by that render and not by the click (task READS-WAIT-FOR-THE-EFFECT;
+		// measured below in cockpitSelectionIsPaintedByTheRender). Reading without waiting for the
+		// update read the value from before the click -- "false", the message this test failed with
+		// twice in five gate batches.
+		//
+		// The wait is the render finishing, not the attribute's own value: waiting for "true" would
+		// make the assertion below unable to fail, turning a real defect into a mute timeout.
+		cockpitRendered(),
 		chromedp.AttributeValue(targetRow, "aria-current", &ariaCurrent, nil, chromedp.ByQuery),
 		chromedp.Location(&currentURL),
 	); err != nil {
@@ -1327,6 +1347,12 @@ func TestCockpitHeadCombinesStatusLocaleAndMethodologyOnOneLine(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
 		chromedp.WaitVisible(".peart-cockpit-head-methodology", chromedp.ByQuery),
+		// The methodology and the engagement are two requests, and this header draws a segment from
+		// each: waiting for the methodology says nothing about the engagement, whose locale is what
+		// the assertions below read. That is how this test failed -- the head line was already there,
+		// carrying the methodology and nothing else yet.
+		chromedp.Poll(`!!document.querySelector("peart-cockpit")?._engagement`, nil),
+		cockpitRendered(),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-cockpit-head-sub").length`, &subLineCount),
 		chromedp.Text(".peart-cockpit-head-sub", &lineText, chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-cockpit-head-sub code") !== null`, &hasCode),
@@ -1662,4 +1688,130 @@ func containsString(haystack []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// TestCockpitSelectionIsPaintedByTheRenderNotByTheClick is the deterministic proof behind the wait
+// added to TestCockpitSelectingTechniqueUpdatesURLAndAriaCurrent (task READS-WAIT-FOR-THE-EFFECT).
+//
+// No request is involved: _selectTechnique sets two reactive properties and writes the URL, all
+// synchronously, and Lit paints aria-current on its next update. So the mechanism is not a race with
+// the network and cannot be held open on it -- it is shown here instead by reading the attribute
+// twice inside one evaluation, on either side of that update.
+//
+// The URL is asserted in the same reading, and for the opposite reason: pushState happens inside the
+// click's own handler, so it is already true before any render.
+func TestCockpitSelectionIsPaintedByTheRenderNotByTheClick(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	target := f.techniqueIDs[0]
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	targetRow := `.peart-cockpit-technique[data-technique-id="` + target + `"]`
+	var raw string
+	var reading struct {
+		Before   string `json:"before"`
+		After    string `json:"after"`
+		URLAfter string `json:"urlAfter"`
+	}
+	if err := chromedp.Run(ctxB,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/cockpit.html?engagement="+app.Demo.EngagementID+"&asset="+app.Demo.AssetID),
+		chromedp.WaitVisible(targetRow, chromedp.ByQuery),
+		chromedp.Evaluate(`(async () => {
+			const row = document.querySelector(`+"`"+targetRow+"`"+`);
+			row.click();
+			// Read before yielding: the handler has run, so the URL is already written, and the
+			// attribute still holds whatever the last render painted.
+			const before = row.getAttribute("aria-current");
+			const urlAfter = window.location.search;
+			await document.querySelector("peart-cockpit").updateComplete;
+			return JSON.stringify({
+				before, after: row.getAttribute("aria-current"), urlAfter,
+			});
+		})()`, &raw, awaitPromise),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	if err := json.Unmarshal([]byte(raw), &reading); err != nil {
+		t.Fatalf("unmarshal the reading %q: %v", raw, err)
+	}
+
+	if reading.Before != "false" {
+		t.Errorf("aria-current immediately after the click = %q, want %q: if the click already painted "+
+			"it, the wait this proof justifies would be unnecessary", reading.Before, "false")
+	}
+	if reading.After != "true" {
+		t.Errorf("aria-current after the update = %q, want %q", reading.After, "true")
+	}
+	if !strings.Contains(reading.URLAfter, "technique="+target) {
+		t.Errorf("the URL right after the click = %q, want the technique already in it: pushState runs "+
+			"inside the handler, so this one needs no render", reading.URLAfter)
+	}
+}
+
+// TestCockpitHeadLocaleWaitsForItsOwnRequest is the deterministic proof behind the wait added to
+// TestCockpitHeadCombinesStatusLocaleAndMethodologyOnOneLine (task READS-WAIT-FOR-THE-EFFECT).
+//
+// The head draws one segment from the methodology and another from the engagement, each from its own
+// request. Held on the network, what used to be a race becomes a fixed state: the methodology
+// segment is on screen, the wait the test used to make is satisfied, and the locale the assertions
+// read is not there yet. Released, it arrives.
+func TestCockpitHeadLocaleWaitsForItsOwnRequest(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+	hold := watchClassificationRequests(ctxB)
+	engagementRead := []*fetch.RequestPattern{
+		{URLPattern: "*://*:*/api/v1/engagements/" + app.Demo.EngagementID},
+	}
+
+	var whileHeld, afterRelease string
+	RunSteps(ctxB, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"hold the engagement read", hold.holdPatterns(engagementRead)},
+		Step{"open the cockpit", chromedp.Navigate(
+			app.BaseURL() + "/cockpit.html?engagement=" + app.Demo.EngagementID + "&asset=" + app.Demo.AssetID)},
+		Step{"the page asked for the engagement", hold.waitPausedN(1)},
+		// Exactly the wait this test used to make, and it is satisfied while the locale is still in
+		// flight -- which is the defect, held still.
+		Step{"the methodology segment is on screen", chromedp.WaitVisible(
+			".peart-cockpit-head-methodology", chromedp.ByQuery)},
+		Step{"read the head line", chromedp.Text(".peart-cockpit-head-sub", &whileHeld, chromedp.ByQuery)},
+
+		Step{"let the engagement through", hold.release()},
+		Step{"the engagement landed", chromedp.Poll(
+			`!!document.querySelector("peart-cockpit")?._engagement`, nil)},
+		Step{"the head rendered it", cockpitRendered()},
+		Step{"read the head line again", chromedp.Text(".peart-cockpit-head-sub", &afterRelease, chromedp.ByQuery)},
+	)
+	watcher.Assert(t)
+
+	if strings.Contains(whileHeld, "Português (Brasil)") {
+		t.Fatalf("the locale was already on screen while its own request was held (%q): this run never "+
+			"reached the state it is about", whileHeld)
+	}
+	if !strings.Contains(afterRelease, "Português (Brasil)") {
+		t.Errorf("after the engagement arrived the head line is %q, want the report locale's human name "+
+			"in it", afterRelease)
+	}
 }

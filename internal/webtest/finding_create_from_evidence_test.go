@@ -141,20 +141,23 @@ func TestCreateFindingFromHTMLClipboardPasteOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
-		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		OpenFindingCreate(),
-		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteHTMLImageExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
+	// Named steps (task READS-WAIT-FOR-THE-EFFECT): this stalled for the full sixty seconds in the
+	// 42f14e8 batches, reported as one deadline over five gestures, which says nothing about which of
+	// them never happened.
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the findings screen", chromedp.Navigate(
+			app.BaseURL() + "/findings.html?engagement=" + app.Demo.EngagementID)},
+		Step{"open the creation pane", OpenFindingCreate()},
+		Step{"the paste zone is there", chromedp.WaitVisible(
+			"peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery)},
+		Step{"paste a screenshot as HTML", chromedp.Evaluate(pasteHTMLImageExpr, nil,
+			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) })},
 		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
 		// peart-finding-create, not a descendant of it.
-		chromedp.WaitVisible(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
-	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
-	}
+		Step{"the draft exists, so its Cancel appears", chromedp.WaitVisible(
+			`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery)},
+	)
 	watcher.Assert(t)
 }
 

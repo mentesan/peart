@@ -208,21 +208,24 @@ func TestClosingTheCreatePaneKeepsADraftWithEvidence(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	if err := chromedp.Run(ctx,
-		openCreateAndMakeADraft(app.BaseURL(), fx.engagementID, app.Demo.Admin),
+	// Named steps (task READS-WAIT-FOR-THE-EFFECT): this one has two Polls, and its recorded failure
+	// -- "waiting for function failed: timeout", thirty-two seconds -- named neither.
+	RunSteps(ctx, t,
+		Step{"open the creation pane and make a draft",
+			openCreateAndMakeADraft(app.BaseURL(), fx.engagementID, app.Demo.Admin)},
 		// Title erased too, so the screenshot is the ONLY thing keeping this draft alive: with a title
 		// left in place the test would pass without evidence ever being consulted.
-		chromedp.Evaluate(clearTitleExpr, nil),
-		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise),
-		chromedp.Poll(`document.querySelectorAll(".peart-finding-evidence-thumbs img").length === 1`, nil),
-		ClickWhenStill(".peart-evidence-drawer .peart-drawer-close"),
-		chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery),
-		ClickWhenStill(".peart-findings-detail-close"),
-		chromedp.Poll(`!document.querySelector("peart-finding-create")`, nil),
-	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
-	}
+		Step{"erase the title", chromedp.Evaluate(clearTitleExpr, nil)},
+		Step{"the paste zone is there", chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery)},
+		Step{"paste a screenshot", chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise)},
+		Step{"the thumbnail is on the card", chromedp.Poll(
+			`document.querySelectorAll(".peart-finding-evidence-thumbs img").length === 1`, nil)},
+		Step{"close the annotation drawer", ClickWhenStill(".peart-evidence-drawer .peart-drawer-close")},
+		Step{"the canvas is gone", chromedp.WaitNotPresent(".peart-evidence-canvas", chromedp.ByQuery)},
+		Step{"close the creation pane", ClickWhenStill(".peart-findings-detail-close")},
+		Step{"the creation pane is gone", chromedp.Poll(
+			`!document.querySelector("peart-finding-create")`, nil)},
+	)
 	watcher.Assert(t)
 
 	findings, err := app.Store.ListFindings(context.Background(), fx.engagementID, store.FindingFilter{}, "", "", 100)
