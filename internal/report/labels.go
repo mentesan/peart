@@ -229,6 +229,8 @@ var enLabels = Labels{
 		"generated, so there is none to reference.",
 	SummaryReferenceHashNote: "The hash above is of the document PEART generated. A copy signed afterwards " +
 		"is a different file and carries its own hash.",
+	ColumnProfile:          "Profile",
+	ColumnFormat:           "Format",
 	ColumnGeneratedAt:      "Generated at",
 	ColumnHash:             "Hash (SHA-256)",
 	SectionTestType:        "Test type",
@@ -334,6 +336,8 @@ var ptBRLabels = Labels{
 		"gerado, portanto não há o que referenciar.",
 	SummaryReferenceHashNote: "O hash acima é o do documento gerado pelo PEART. Uma cópia assinada depois é " +
 		"outro arquivo e tem hash próprio.",
+	ColumnProfile:          "Perfil",
+	ColumnFormat:           "Formato",
 	ColumnGeneratedAt:      "Gerado em",
 	ColumnHash:             "Hash (SHA-256)",
 	SectionTestType:        "Tipo de teste",

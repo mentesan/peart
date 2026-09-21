@@ -196,3 +196,32 @@ func TestReportLocaleFollowsProfileOverrideNotEngagement(t *testing.T) {
 		t.Errorf("output contains the English findings-matrix label, want the engagement's own locale overridden:\n%s", out)
 	}
 }
+
+// TestEveryLabelHasAValueInEveryLocale is what catches a field added to the struct and filled in
+// nowhere: the document then renders an empty <dt>, which no test asserting on the value beside it
+// would notice.
+//
+// Found exactly that way, and that is why it exists: the retest summary printed "<dt></dt>" for its
+// profile and format rows because two fields had been declared and never given a value in either
+// catalogue (task RETEST-SUMMARY-GENERATES). Reflection over the struct rather than a list of names,
+// so a field added tomorrow is covered without anyone remembering to add it here.
+func TestEveryLabelHasAValueInEveryLocale(t *testing.T) {
+	for _, tc := range []struct {
+		locale string
+		labels Labels
+	}{{"en", enLabels}, {"pt-BR", ptBRLabels}} {
+		t.Run(tc.locale, func(t *testing.T) {
+			v := reflect.ValueOf(tc.labels)
+			for i := 0; i < v.NumField(); i++ {
+				field := v.Type().Field(i)
+				if v.Field(i).Kind() != reflect.String {
+					continue // the maps have their own coverage, in TestEveryLocaleCoversEveryEnumValue
+				}
+				if v.Field(i).String() == "" {
+					t.Errorf("%s has no value in %s: a document using it prints an empty label",
+						field.Name, tc.locale)
+				}
+			}
+		})
+	}
+}
