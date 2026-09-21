@@ -196,3 +196,82 @@ func TestSummaryHTMLNeverClaimsARetestThatDidNotHappen(t *testing.T) {
 		}
 	})
 }
+
+// TestSummaryHTMLCarriesThePrivacyNoticeUnderTheSameCondition is task
+// RETEST-SUMMARY-CARRIES-PRIVACY-LIMITS: the caveat that qualifies a finding count travels with the
+// count, and only when the full report would print it too.
+//
+// Each case asserts against both documents, which is what keeps the condition honest: checking the
+// summary alone would prove "it appears when I tell it to", not "it appears exactly when the full
+// report says it should". The active case would pass with a notice hardcoded on; the inactive one
+// catches that, and together they pin the condition rather than the output.
+func TestSummaryHTMLCarriesThePrivacyNoticeUnderTheSameCondition(t *testing.T) {
+	const caveat = "Ressalva de leitura de privacidade do fixture."
+	const limitations = "Limitações do cruzamento de privacidade do fixture."
+
+	tests := []struct {
+		name   string
+		active bool
+	}{
+		{name: "an engagement whose findings carry a privacy crosswalk", active: true},
+		{name: "an engagement with none", active: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := summaryFixture()
+			doc.PrivacyNoticeActive = tt.active
+			if tt.active {
+				doc.PrivacyCaveatText, doc.PrivacyLimitationsText = caveat, limitations
+			}
+
+			summary, err := GenerateSummaryHTML(doc, nil)
+			if err != nil {
+				t.Fatalf("GenerateSummaryHTML: %v", err)
+			}
+			full, err := GenerateHTML(doc, EvidencePaths{})
+			if err != nil {
+				t.Fatalf("GenerateHTML: %v", err)
+			}
+
+			for _, text := range []string{caveat, limitations} {
+				inSummary := strings.Contains(summary, text)
+				inFull := strings.Contains(full, text)
+				if inSummary != tt.active {
+					t.Errorf("the summary carries %q = %v, want %v", text, inSummary, tt.active)
+				}
+				if inFull != tt.active {
+					t.Errorf("the full report carries %q = %v, want %v: the two documents no longer "+
+						"answer the same question, so this comparison has stopped being one", text, inFull, tt.active)
+				}
+			}
+
+			// The section itself, not only its text. With the notice inactive both texts are empty, so a
+			// template that printed the block unconditionally would emit a heading over two blank
+			// paragraphs and every assertion above would still pass -- measured, when the mutation that
+			// drops the condition went green.
+			if got := strings.Contains(summary, `id="summary-privacy-notice"`); got != tt.active {
+				t.Errorf("the summary renders the privacy section = %v, want %v: an empty one is a heading "+
+					"with nothing under it in a document that circulates alone", got, tt.active)
+			}
+			if got := strings.Contains(full, `id="privacy-notice"`); got != tt.active {
+				t.Errorf("the full report renders the privacy section = %v, want %v", got, tt.active)
+			}
+		})
+	}
+}
+
+// TestSummaryHTMLNamesItsOwnLanguage is the other half of contract 2: a document that circulates on
+// its own says which language it is in, beside the rest of its identification.
+func TestSummaryHTMLNamesItsOwnLanguage(t *testing.T) {
+	doc := summaryFixture()
+	doc.Locale = "pt-BR"
+
+	out, err := GenerateSummaryHTML(doc, nil)
+	if err != nil {
+		t.Fatalf("GenerateSummaryHTML: %v", err)
+	}
+	identification := out[strings.Index(out, `id="summary-identification"`):strings.Index(out, `id="summary-scope"`)]
+	if !strings.Contains(identification, "Idioma") || !strings.Contains(identification, "pt-BR") {
+		t.Errorf("the identification block does not name the document's own language:\n%s", identification)
+	}
+}

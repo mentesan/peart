@@ -62,9 +62,15 @@ type summaryView struct {
 	ScopeText            template.HTML
 	ScopeLimitationsText template.HTML
 	RetestSentence       string
-	FindingsSummaryIntro string
-	FindingsSummaryRows  []FindingsSummaryRow
-	Reference            *SummaryReference
+	// The privacy notice travels with the numbers it qualifies, under the same condition the full
+	// report prints it (task RETEST-SUMMARY-CARRIES-PRIVACY-LIMITS). A summary circulates alone, so a
+	// caveat left behind in the full report is a caveat nobody reading this document ever sees, next
+	// to a finding count that would then read as a stronger claim than the test supports.
+	PrivacyNoticeActive                       bool
+	PrivacyCaveatText, PrivacyLimitationsText string
+	FindingsSummaryIntro                      string
+	FindingsSummaryRows                       []FindingsSummaryRow
+	Reference                                 *SummaryReference
 }
 
 func buildSummaryView(doc Document, ref *SummaryReference) (summaryView, error) {
@@ -95,9 +101,14 @@ func buildSummaryView(doc Document, ref *SummaryReference) (summaryView, error) 
 		ScopeText:            scopeHTML,
 		ScopeLimitationsText: limitationsHTML,
 		RetestSentence:       retest,
-		FindingsSummaryIntro: doc.FindingsSummaryIntro,
-		FindingsSummaryRows:  doc.FindingsSummaryRows,
-		Reference:            ref,
+		// Copied, never re-derived: what decides whether the notice is printed is Resolve's own rule,
+		// and a second rule here could disagree with the full report about the same engagement.
+		PrivacyNoticeActive:    doc.PrivacyNoticeActive,
+		PrivacyCaveatText:      doc.PrivacyCaveatText,
+		PrivacyLimitationsText: doc.PrivacyLimitationsText,
+		FindingsSummaryIntro:   doc.FindingsSummaryIntro,
+		FindingsSummaryRows:    doc.FindingsSummaryRows,
+		Reference:              ref,
 	}, nil
 }
 
@@ -122,6 +133,7 @@ const summaryTemplateSource = `<!DOCTYPE html>
 {{if .Cover.EndsOn}}<dt>{{.Labels.ColumnEnd}}</dt><dd>{{.Cover.EndsOn}}</dd>{{end}}
 <dt>{{.Labels.ReleaseIdentifierLabel}}</dt><dd>{{.ReleaseIdentifier}}</dd>
 <dt>{{.Labels.ColumnProfile}}</dt><dd>{{.ProfileName}}</dd>
+<dt>{{.Labels.ColumnLocale}}</dt><dd>{{.Locale}}</dd>
 </dl>
 </section>
 
@@ -135,6 +147,14 @@ const summaryTemplateSource = `<!DOCTYPE html>
 <section id="summary-scope-limitations">
 <h2>{{.Labels.SectionScopeLimitations}}</h2>
 {{.ScopeLimitationsText}}
+</section>
+{{end}}
+
+{{if .PrivacyNoticeActive}}
+<section id="summary-privacy-notice">
+<h2>{{.Labels.SectionPrivacyNotice}}</h2>
+<p>{{.PrivacyCaveatText}}</p>
+<p>{{.PrivacyLimitationsText}}</p>
 </section>
 {{end}}
 

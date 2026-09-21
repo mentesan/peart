@@ -43,14 +43,18 @@ type Labels struct {
 	SummaryReferenceNone     string
 	SummaryReferenceHashNote string
 	ColumnProfile            string
-	ColumnFormat             string
-	ColumnGeneratedAt        string
-	ColumnHash               string
-	SectionTestType          string
-	SectionObjective         string
-	SectionLegalAspects      string
-	SectionContactInfo       string
-	SectionVersionHistory    string
+	// ColumnLocale heads the summary's own language row. The value beside it is the locale code
+	// itself, not a human name: a name would need its own per-locale mapping to keep in step, for no
+	// gain in a document whose purpose is being checkable against the report it cites.
+	ColumnLocale          string
+	ColumnFormat          string
+	ColumnGeneratedAt     string
+	ColumnHash            string
+	SectionTestType       string
+	SectionObjective      string
+	SectionLegalAspects   string
+	SectionContactInfo    string
+	SectionVersionHistory string
 	// ReleaseIdentifierLabel prefixes Document.ReleaseIdentifier on the cover page (task
 	// REPORT-SIGNED-IMPORT item 1) -- a caption, not a section title, so it has no matching
 	// Section* sibling: the identifier is one line inside the cover section, not a section of its
@@ -230,6 +234,7 @@ var enLabels = Labels{
 	SummaryReferenceHashNote: "The hash above is of the document PEART generated. A copy signed afterwards " +
 		"is a different file and carries its own hash.",
 	ColumnProfile:          "Profile",
+	ColumnLocale:           "Language",
 	ColumnFormat:           "Format",
 	ColumnGeneratedAt:      "Generated at",
 	ColumnHash:             "Hash (SHA-256)",
@@ -337,6 +342,7 @@ var ptBRLabels = Labels{
 	SummaryReferenceHashNote: "O hash acima é o do documento gerado pelo PEART. Uma cópia assinada depois é " +
 		"outro arquivo e tem hash próprio.",
 	ColumnProfile:          "Perfil",
+	ColumnLocale:           "Idioma",
 	ColumnFormat:           "Formato",
 	ColumnGeneratedAt:      "Gerado em",
 	ColumnHash:             "Hash (SHA-256)",
