@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -410,6 +410,35 @@ spec: ## Validate the OpenAPI contracts, diff them against the registered routes
 	# migration produces (task 5.13), internal surface only; that half has no -strict gate and always
 	# fails on a real divergence.
 	$(GO) run ./cmd/peart spec-diff -spec api/openapi.yaml -portal-spec api/openapi-portal.yaml -strict
+
+# Every click in the browser suite goes through ClickWhenStill (task WEBTEST-NO-BARE-CLICK).
+#
+# chromedp's own Click reads the element's box model and dispatches a mouse event at those
+# coordinates, as two separate round trips: anything that reflows the page in between sends the click
+# to whatever now occupies that point, and the gesture is lost with no error at all. The test then
+# fails at whatever it waited for next, sixty seconds later, naming a deadline instead of the click
+# that never landed. Three tasks in one week ended at that same mechanism before this became a rule.
+#
+# A rule rather than a judgement, because the two sweeps that tried to judge -- "clicks on drawer or
+# modal surfaces" -- both leaked: the surface is not what decides, a control whose place or state is
+# still settling is. And no exception list, for the reason dead-css's own comment gives: a rule with
+# exceptions on its first day is a rule built to grow them. A click that genuinely cannot settle is a
+# thing to report and look at, not to exempt.
+#
+# Only chromedp.Click: a click made with element.click() inside chromedp.Evaluate never goes through
+# coordinates, so it cannot lose the race this is about.
+.PHONY: click-guard
+click-guard: ## Fail on a bare chromedp.Click in internal/webtest; every click settles first
+	@hits=$$(grep -rn 'chromedp\.Click(' internal/webtest --include='*.go' \
+		| grep -v '^internal/webtest/settle.go:' || true); \
+	if [ -n "$$hits" ]; then \
+		echo "bare chromedp.Click in the browser suite (see the Makefile's 'click-guard' target):"; \
+		printf '%s\n' "$$hits" | sed 's/^/  /'; \
+		echo "use ClickWhenStill(selector) instead: it waits for the element to hold the same box twice"; \
+		echo "before clicking, so the gesture cannot be dispatched at coordinates the element has already"; \
+		echo "left -- which is silent, and surfaces a minute later as some other step's timeout."; \
+		exit 1; \
+	fi
 
 .PHONY: portal-guard
 # Two guards over api/openapi-portal.yaml: no field name outside a reviewed allowlist appears
