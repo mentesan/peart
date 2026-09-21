@@ -396,3 +396,134 @@ func TestWithdrawingTwiceRecordsOneEvent(t *testing.T) {
 		t.Errorf("the summary has %d withdrawal events after two calls on the report, want 1", got)
 	}
 }
+
+// derefOrNil prints what a nullable column holds, never the address of the pointer holding it -- a
+// failure message reading "released_by = 0x6fa13f1ae130" says nothing about what went wrong, which is
+// what this one said before it was read.
+func derefOrNil(v *string) string {
+	if v == nil {
+		return "<nil>"
+	}
+	return *v
+}
+
+// countRowsIn is these tests' own counter for the two tables a release writes into besides the
+// report row itself.
+func countRowsIn(t *testing.T, s *Store, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRowContext(context.Background(), query, args...).Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	return n
+}
+
+// TestReleasingTwiceChangesNothingTheSecondTime is task RELEASE-ONLY-WHAT-IS-NOT-RELEASED, the
+// mirror of the withdrawal one.
+//
+// Four separate things went wrong on a second release, and the test asserts all four because they
+// fail independently: the delivery date of a document the client already holds became the date of
+// the second call, the release notes were overwritten (with empty, when the second call carried
+// none), the client was notified of a document that is not new, and the trail showed two releases of
+// one delivery. The notification is the one that leaves the system.
+func TestReleasingTwiceChangesNothingTheSecondTime(t *testing.T) {
+	ctx := context.Background()
+	fx := newWithdrawalFixture(t)
+	report := fx.ready(t, fx.engagement, domain.ReportDocumentKindFull)
+
+	first, err := fx.s.ReleaseGeneratedReport(ctx, fx.engagement, report, &fx.releaser, "Primeira entrega.")
+	if err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+
+	other := "releaser-2"
+	insertRawUser(t, fx.s, other)
+	second, err := fx.s.ReleaseGeneratedReport(ctx, fx.engagement, report, &other, "")
+	if err != nil {
+		t.Fatalf("ReleaseGeneratedReport (second): %v", err)
+	}
+
+	// released_at cannot fail on its own here, and saying so is the point: both calls land inside the
+	// same second, so a rewritten timestamp is identical to the original one. It stays because it
+	// would catch a rewrite that moved the date further, and because the two assertions beside it --
+	// the releaser and the notes, which change with the second call whatever the clock does -- are
+	// what actually prove the row was not touched. Measured: with the guard removed, these two fail
+	// and this one does not.
+	if second.ReleasedAt == nil || *second.ReleasedAt != *first.ReleasedAt {
+		t.Errorf("released_at after the second call = %s, want the first release's own %s: that date is "+
+			"when the client got the document", derefOrNil(second.ReleasedAt), derefOrNil(first.ReleasedAt))
+	}
+	if second.ReleasedBy == nil || *second.ReleasedBy != fx.releaser {
+		t.Errorf("released_by = %s, want the first releaser %q", derefOrNil(second.ReleasedBy), fx.releaser)
+	}
+	if second.ReleaseNotes != "Primeira entrega." {
+		t.Errorf("release_notes = %q, want the first call's own: a second call with no notes must not "+
+			"erase what was written about the delivery", second.ReleaseNotes)
+	}
+
+	notifications := countRowsIn(t, fx.s,
+		`SELECT count(*) FROM notification WHERE type = ? AND subject_id = ?`,
+		NotificationTypeReportReady, report)
+	if notifications != 1 {
+		t.Errorf("report_ready notifications = %d, want 1: the second call would reach the client as a "+
+			"document that is not new", notifications)
+	}
+
+	releases := 0
+	for _, e := range fx.reportEvents(t, fx.engagement, report) {
+		if e.Action == auditActionReportReleased {
+			releases++
+		}
+	}
+	if releases != 1 {
+		t.Errorf("release events = %d, want 1: one delivery, one release", releases)
+	}
+}
+
+// TestReleasingAgainAfterAWithdrawalIsARealRelease is the other side, and the one that keeps the
+// guard from being "never release twice": a document put back into circulation is a real delivery,
+// with its own date, its own notification and its own event.
+func TestReleasingAgainAfterAWithdrawalIsARealRelease(t *testing.T) {
+	ctx := context.Background()
+	fx := newWithdrawalFixture(t)
+	report := fx.ready(t, fx.engagement, domain.ReportDocumentKindFull)
+
+	first, err := fx.s.ReleaseGeneratedReport(ctx, fx.engagement, report, &fx.releaser, "Primeira entrega.")
+	if err != nil {
+		t.Fatalf("ReleaseGeneratedReport: %v", err)
+	}
+	if _, err := fx.s.WithdrawGeneratedReport(ctx, fx.engagement, report, &fx.releaser); err != nil {
+		t.Fatalf("WithdrawGeneratedReport: %v", err)
+	}
+	again, err := fx.s.ReleaseGeneratedReport(ctx, fx.engagement, report, &fx.releaser, "Segunda entrega.")
+	if err != nil {
+		t.Fatalf("ReleaseGeneratedReport (after withdrawal): %v", err)
+	}
+
+	if again.ReleasedAt == nil {
+		t.Fatal("the report was not released again after being withdrawn")
+	}
+	if *again.ReleasedAt < *first.ReleasedAt {
+		t.Errorf("released_at after re-release = %v, want at or after the first one (%v)",
+			*again.ReleasedAt, *first.ReleasedAt)
+	}
+	if again.ReleaseNotes != "Segunda entrega." {
+		t.Errorf("release_notes = %q, want the re-release's own", again.ReleaseNotes)
+	}
+
+	if got := countRowsIn(t, fx.s,
+		`SELECT count(*) FROM notification WHERE type = ? AND subject_id = ?`,
+		NotificationTypeReportReady, report); got != 2 {
+		t.Errorf("report_ready notifications = %d, want 2: a document put back into circulation is news "+
+			"the client is meant to hear", got)
+	}
+	releases := 0
+	for _, e := range fx.reportEvents(t, fx.engagement, report) {
+		if e.Action == auditActionReportReleased {
+			releases++
+		}
+	}
+	if releases != 2 {
+		t.Errorf("release events = %d, want 2", releases)
+	}
+}

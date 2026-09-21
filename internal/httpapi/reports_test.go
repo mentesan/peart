@@ -565,3 +565,50 @@ func TestWithdrawIsIdempotentOverHTTP(t *testing.T) {
 			"released and one repeating a withdrawal already done", withdrawals)
 	}
 }
+
+// TestReleasingTwiceOverHTTPAnswersWithTheFirstRelease is criterion 3: the second POST answers the
+// way it always did, carrying the state of the release that actually happened.
+func TestReleasingTwiceOverHTTPAnswersWithTheFirstRelease(t *testing.T) {
+	st, db := newReportsTestStore(t)
+	fx := newReportsTestFixture(t, st, db)
+	q := report.NewQueue(st, fakeRenderSidecar(t), t.TempDir(), fx.root, t.TempDir(), 2, 4)
+	mux := newReportsTestMux(t, st, q, fx.root)
+	admin := mustCreateActorWithAccount(t, st, domain.UserRoleAdmin, nil)
+
+	rec := doRequest(t, mux, http.MethodPost, "/engagements/"+fx.engagement.ID+"/reports", &admin,
+		map[string]any{"profile_id": fx.profileID, "format": "pdf"})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("submit status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	submitted := decodeBody[generatedReportResponse](t, rec)
+	q.Close()
+
+	rec = doRequest(t, mux, http.MethodPost, "/reports/"+submitted.ID+"/release", &admin,
+		map[string]any{"release_notes": "Primeira entrega."})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first release = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	first := decodeBody[generatedReportResponse](t, rec)
+
+	rec = doRequest(t, mux, http.MethodPost, "/reports/"+submitted.ID+"/release", &admin,
+		map[string]any{"release_notes": ""})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second release = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	second := decodeBody[generatedReportResponse](t, rec)
+
+	if second.ReleasedAt == nil || first.ReleasedAt == nil || *second.ReleasedAt != *first.ReleasedAt {
+		t.Errorf("released_at = %v, want the first release's own %v", second.ReleasedAt, first.ReleasedAt)
+	}
+
+	var notifications int
+	if err := db.QueryRow(
+		`SELECT count(*) FROM notification WHERE type = 'report_ready' AND subject_id = ?`, submitted.ID,
+	).Scan(&notifications); err != nil {
+		t.Fatalf("count notifications: %v", err)
+	}
+	if notifications != 1 {
+		t.Errorf("report_ready notifications = %d, want 1: a re-sent request must not reach the client "+
+			"as a new document", notifications)
+	}
+}

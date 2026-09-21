@@ -537,6 +537,22 @@ func (s *Store) ReleaseGeneratedReport(
 		if !r.Format.Releasable() {
 			return ErrReportFormatNotReleasable
 		}
+		// Already released, so nothing to do -- and doing it again would be four separate lies (task
+		// RELEASE-ONLY-WHAT-IS-NOT-RELEASED). The delivery date of a document the client already holds
+		// would become the date of the second click, its release notes would be overwritten (with
+		// empty, when the second call carries none), the client would be notified of a document that
+		// is not new, and the trail would show two releases of one delivery.
+		//
+		// After the refusals above, never before: a re-sent request on a report that is not ready, or
+		// in a format that cannot be delivered, still gets the error that names why.
+		//
+		// This is about a second release of the same release. Releasing again after a withdrawal is a
+		// real event -- the document goes back into circulation -- and reaches everything below,
+		// because released_at is null by then.
+		if r.ReleasedAt != nil {
+			result = r
+			return nil
+		}
 
 		now := formatTime(time.Now().UTC())
 		if _, err := tx.ExecContext(ctx,
