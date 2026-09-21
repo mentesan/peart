@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
@@ -74,6 +75,55 @@ func newAssetFilterFixture(t *testing.T, app *App) assetFilterFixture {
 	}
 }
 
+// rowsSettleLimit is how long waitForRows gives the list to become what the assertion after it is
+// about. Its own limit, well under BrowserTestTimeout, so a list that never arrives is reported by
+// the assertion -- naming what was on screen -- rather than by the test's deadline naming nothing.
+//
+// A var so the proof that it gives up saying what it saw costs two seconds instead of fifteen; what
+// that proof is about is the reading left behind, which does not depend on the number.
+var rowsSettleLimit = 15 * time.Second
+
+// waitForRows waits until the rows on screen carry present and do not carry absent, and leaves the
+// last set it read in got either way.
+//
+// The wait is on the list itself, which is the thing the assertions here are about (task
+// FINDINGS-ROWS-WAIT-FOR-THEMSELVES). Waiting on the creation pane or on the asset chip, as this file
+// did, waits on neighbours that arrive from their own requests: on 19/09 that left rows empty in two
+// gate batches of five, and the assertion correctly reported reading nothing at all.
+//
+// Contains-and-excludes rather than an exact set, because that is what every assertion in this file
+// states, and because an exact set would also be asserting an order none of them claims. Returning
+// the last read instead of an error is deliberate, and is waitChipCodes' own design
+// (finding_mapping_projection_test.go): the assertion that follows already says what it wanted and
+// what it saw, which is how this defect was diagnosed with no instrumentation at all. A wait that
+// failed on its own would replace that sentence with "waiting for function failed".
+func waitForRows(present string, absent []string, got *[]string) chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		deadline := time.Now().Add(rowsSettleLimit)
+		for {
+			var shown []string
+			if err := chromedp.Evaluate(visibleDisplayIDsExpr, &shown).Do(ctx); err != nil {
+				return err
+			}
+			*got = shown
+			settled := contains(shown, present)
+			for _, id := range absent {
+				if contains(shown, id) {
+					settled = false
+				}
+			}
+			if settled || time.Now().After(deadline) {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	})
+}
+
 // visibleDisplayIDsExpr reads the display id of every finding row on screen, in either shape the
 // screen has: the overview table it opens in, and the master-detail list it becomes once something
 // is selected.
@@ -137,7 +187,7 @@ func TestFindingsListFiltersByAssetFromTheURL(t *testing.T) {
 			const name = document.querySelector(".peart-findings-asset-chip-name");
 			return !!name && name.textContent.trim() === "`+fx.assetName+`";
 		})()`, nil),
-		chromedp.Evaluate(visibleDisplayIDsExpr, &rows),
+		waitForRows(fx.onAsset, []string{fx.onOtherAsset}, &rows),
 		chromedp.Evaluate(assetChipExpr, &chip),
 		chromedp.Evaluate(`!!document.querySelector("peart-finding-create")`, &creating),
 	); err != nil {
@@ -190,7 +240,9 @@ func TestFindingsListOpensCreationAndFiltersWithBothParameters(t *testing.T) {
 		chromedp.WaitVisible("peart-finding-create", chromedp.ByQuery),
 		chromedp.Evaluate(`!!document.querySelector("peart-finding-create")`, &creating),
 		chromedp.Poll(`!!document.querySelector(".peart-findings-asset-chip")`, nil),
-		chromedp.Evaluate(visibleDisplayIDsExpr, &rows),
+		// The chip is a neighbour: it arrives from its own request and says nothing about the list.
+		// This is the read that found rows empty twice in five gate batches.
+		waitForRows(fx.onAsset, []string{fx.onOtherAsset}, &rows),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
 	}
@@ -234,10 +286,9 @@ func TestFindingsListClearsTheAssetChipAndTheParameter(t *testing.T) {
 		ClickWhenStill(".peart-findings-asset-chip-clear"),
 		chromedp.Poll(`!document.querySelector(".peart-findings-asset-chip")`, nil),
 		// The other asset's finding appearing is what says the list actually widened, rather than the
-		// chip merely having been taken off a list that stayed filtered.
-		chromedp.Poll(`Array.from(document.querySelectorAll(".peart-findings-overview-row, .peart-findings-row"))
-			.length >= 3`, nil),
-		chromedp.Evaluate(visibleDisplayIDsExpr, &rows),
+		// chip merely having been taken off a list that stayed filtered -- so that finding is what is
+		// waited for, instead of a row count that would also be reached by three rows of this asset.
+		waitForRows(fx.onOtherAsset, nil, &rows),
 		chromedp.Evaluate(`window.location.search`, &url),
 		chromedp.Evaluate(`window.history.length`, &historyAfter),
 	); err != nil {
@@ -284,12 +335,12 @@ func TestFindingsListKeepsTheAssetFilterAcrossOtherFilters(t *testing.T) {
 		LoginAs(app.BaseURL(), app.Demo.Admin),
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID+"&asset="+fx.assetID),
 		chromedp.WaitVisible(".peart-findings-asset-chip", chromedp.ByQuery),
+		// Was four hundred milliseconds of sleeping on each side: a guess at how long the list takes to
+		// re-filter, which is the same defect as waiting on a neighbour, only spelled as a delay.
 		ClickWhenStill(severityButton),
-		chromedp.Sleep(400*1000*1000),
-		chromedp.Evaluate(visibleDisplayIDsExpr, &afterOn),
+		waitForRows(fx.onAsset, []string{fx.onOtherAsset, fx.onOtherAssetSameSeverity}, &afterOn),
 		ClickWhenStill(severityButton),
-		chromedp.Sleep(400*1000*1000),
-		chromedp.Evaluate(visibleDisplayIDsExpr, &afterOff),
+		waitForRows(fx.onAsset, []string{fx.onOtherAsset, fx.onOtherAssetSameSeverity}, &afterOff),
 		chromedp.Evaluate(`!!document.querySelector(".peart-findings-asset-chip")`, &chipStillThere),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)
@@ -504,5 +555,52 @@ func TestCockpitFindingsCounterLinksToTheSameNumber(t *testing.T) {
 	if headerIsLink {
 		t.Error("the findings header's own metric is a link: on that screen it would point at itself, " +
 			"which is why href is optional")
+	}
+}
+
+// TestWaitForRowsGivesUpSayingWhatWasOnScreen is contract 2's own proof: when the list never becomes
+// what the assertion is about, the assertion still gets the last set that was on screen, so it fails
+// with its own sentence instead of the wait failing with "waiting for function failed" and naming
+// nothing.
+//
+// The row asked for is one no fixture creates, so the wait is one the page can never satisfy -- the
+// state an empty or wrongly filtered list would leave it in.
+func TestWaitForRowsGivesUpSayingWhatWasOnScreen(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	fx := newAssetFilterFixture(t, app)
+
+	previous := rowsSettleLimit
+	rowsSettleLimit = 2 * time.Second
+	t.Cleanup(func() { rowsSettleLimit = previous })
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	var rows []string
+	began := time.Now()
+	if err := chromedp.Run(ctx,
+		chromedp.EmulateViewport(1440, 900),
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+fx.engagementID),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		waitForRows("2026-999-99", nil, &rows),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v -- the wait must return what it saw, never an error of its own", err)
+	}
+	took := time.Since(began)
+
+	if len(rows) == 0 {
+		t.Fatal("the wait gave up leaving nothing behind: the assertion after it would then report an " +
+			"empty list, which is exactly the misreading this task exists to stop")
+	}
+	if !contains(rows, fx.onAsset) {
+		t.Errorf("rows left behind = %v, want the rows that really were on screen, %s among them",
+			rows, fx.onAsset)
+	}
+	if took >= BrowserTestTimeout {
+		t.Errorf("gave up after %s, want inside its own limit rather than the test's %s", took, BrowserTestTimeout)
 	}
 }
