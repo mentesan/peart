@@ -52,29 +52,34 @@ const listedTitlesExpr = `Array.from(
 	document.querySelectorAll(".peart-findings-overview-row, .peart-findings-row"),
 ).map((row) => (row.querySelector(".peart-findings-row-title") ?? row.children[1])?.textContent.trim())`
 
-// openCreateAndMakeADraft opens the creation pane and leaves a real draft finding on the server.
+// draftCreationSteps opens the creation pane and leaves a real draft finding on the server, as named
+// steps: five tests start here, and a stall inside it used to surface as one line naming none of the
+// seven waits it makes (task DRAFT-HELPER-NAMES-ITS-STEPS). Spliced into each caller's own sequence
+// with append, so a failure anywhere reads as one list.
 //
 // The gesture is typing a title and blurring, which is what _ensureDraftFinding reacts to -- blurring
 // an empty title creates nothing, deliberately, or opening the form would be enough to make a
 // finding. Callers that want the draft to be EMPTY call clearTitleExpr afterwards: a title typed and
 // then erased is how a pentester starts naming a finding, thinks better of it and leaves, and it is
 // the state the reported "Untitled finding" rows are in.
-func openCreateAndMakeADraft(baseURL, engagementID string, admin DemoUser) chromedp.Tasks {
-	return chromedp.Tasks{
-		chromedp.EmulateViewport(1440, 900),
-		LoginAs(baseURL, admin),
-		chromedp.Navigate(baseURL + "/findings.html?engagement=" + engagementID),
-		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
-		ClickWhenStill(".peart-findings-new"),
-		chromedp.WaitVisible("peart-finding-create #finding-title", chromedp.ByQuery),
-		chromedp.SendKeys("peart-finding-create #finding-title", "Rascunho", chromedp.ByQuery),
-		chromedp.Blur("peart-finding-create #finding-title", chromedp.ByQuery),
+func draftCreationSteps(baseURL, engagementID string, admin DemoUser) []Step {
+	return []Step{
+		{"size the window", chromedp.EmulateViewport(1440, 900)},
+		{"log in", LoginAs(baseURL, admin)},
+		{"open the findings screen", chromedp.Navigate(baseURL + "/findings.html?engagement=" + engagementID)},
+		{"the overview is there", chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery)},
+		{"open the creation pane", ClickWhenStill(".peart-findings-new")},
+		{"the title field is there",
+			chromedp.WaitVisible("peart-finding-create #finding-title", chromedp.ByQuery)},
+		{"type a title", chromedp.SendKeys("peart-finding-create #finding-title", "Rascunho", chromedp.ByQuery)},
+		{"leave the field, which is what creates the draft",
+			chromedp.Blur("peart-finding-create #finding-title", chromedp.ByQuery)},
 		// The draft exists once the element is holding its id. Waited on rather than slept past: the
 		// POST is what these tests need to have happened before they can watch the row disappear.
-		chromedp.Poll(`(() => {
+		{"the draft exists on the server", chromedp.Poll(`(() => {
 			const create = document.querySelector("peart-finding-create");
 			return !!create && create._draftFindingId !== "";
-		})()`, nil),
+		})()`, nil)},
 	}
 }
 
@@ -113,29 +118,25 @@ func TestClosingTheCreatePaneDeletesAnEmptyDraft(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var titles []string
-	if err := chromedp.Run(ctx,
-		openCreateAndMakeADraft(app.BaseURL(), fx.engagementID, app.Demo.Admin),
-		chromedp.Evaluate(clearTitleExpr, nil),
+	RunSteps(ctx, t, append(draftCreationSteps(app.BaseURL(), fx.engagementID, app.Demo.Admin),
+		Step{"erase the title", chromedp.Evaluate(clearTitleExpr, nil)},
 		// Two findings now: the keeper and the draft.
-		chromedp.ActionFunc(func(context.Context) error {
+		Step{"the store holds the keeper and the draft", chromedp.ActionFunc(func(context.Context) error {
 			if got := draftCountInStore(t, app, fx.engagementID); got != 2 {
 				t.Fatalf("the store holds %d findings, want the keeper plus the draft -- without a draft "+
 					"there is nothing for this test to watch being deleted", got)
 			}
 			return nil
-		}),
-		ClickWhenStill(".peart-findings-detail-close"),
-		chromedp.Poll(`!document.querySelector("peart-finding-create")`, nil),
-		chromedp.Poll(`(() => {
+		})},
+		Step{"close the creation pane", ClickWhenStill(".peart-findings-detail-close")},
+		Step{"the creation pane is gone", chromedp.Poll(
+			`!document.querySelector("peart-finding-create")`, nil)},
+		Step{"the list settles on one row", chromedp.Poll(`(() => {
 			const titles = `+listedTitlesExpr+`;
 			return titles.length === 1;
-		})()`, nil),
-		chromedp.Evaluate(listedTitlesExpr, &titles),
-	); err != nil {
-		var last []string
-		_ = chromedp.Run(ctx, chromedp.Evaluate(listedTitlesExpr, &last))
-		t.Fatalf("chromedp.Run: %v (rows on screen: %v)", err, last)
-	}
+		})()`, nil)},
+		Step{"read the rows", chromedp.Evaluate(listedTitlesExpr, &titles)},
+	)...)
 	watcher.Assert(t)
 
 	if !contains(titles, fx.keeperTitle) {
@@ -163,24 +164,26 @@ func TestClosingTheCreatePaneKeepsADraftWithContent(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var dialogsSeen int
-	if err := chromedp.Run(ctx,
-		openCreateAndMakeADraft(app.BaseURL(), fx.engagementID, app.Demo.Admin),
+	// Named steps (task DRAFT-HELPER-NAMES-ITS-STEPS): the full run on 44f49d5 failed this one with
+	// "waiting for function failed: timeout" over two Polls, naming neither.
+	RunSteps(ctx, t, append(draftCreationSteps(app.BaseURL(), fx.engagementID, app.Demo.Admin),
 		// window.confirm answers true and counts itself. If leaving ever asks, the draft would be
 		// deleted here and the count would say who asked.
-		chromedp.Evaluate(`(() => {
+		Step{"count any confirmation dialog", chromedp.Evaluate(`(() => {
 			window.__peartConfirms = 0;
 			window.confirm = () => { window.__peartConfirms++; return true; };
-		})()`, nil),
+		})()`, nil)},
 		// A content field, filled the way a pentester would.
-		chromedp.SendKeys(`peart-finding-create textarea[name="executive_summary"]`,
-			"Resumo executivo escrito antes de fechar", chromedp.ByQuery),
-		chromedp.Blur(`peart-finding-create textarea[name="executive_summary"]`, chromedp.ByQuery),
-		ClickWhenStill(".peart-findings-detail-close"),
-		chromedp.Poll(`!document.querySelector("peart-finding-create")`, nil),
-		chromedp.Evaluate(`window.__peartConfirms`, &dialogsSeen),
-	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
-	}
+		Step{"write an executive summary", chromedp.SendKeys(
+			`peart-finding-create textarea[name="executive_summary"]`,
+			"Resumo executivo escrito antes de fechar", chromedp.ByQuery)},
+		Step{"leave the field", chromedp.Blur(
+			`peart-finding-create textarea[name="executive_summary"]`, chromedp.ByQuery)},
+		Step{"close the creation pane", ClickWhenStill(".peart-findings-detail-close")},
+		Step{"the creation pane is gone", chromedp.Poll(
+			`!document.querySelector("peart-finding-create")`, nil)},
+		Step{"read how many dialogs asked", chromedp.Evaluate(`window.__peartConfirms`, &dialogsSeen)},
+	)...)
 	watcher.Assert(t)
 
 	if dialogsSeen != 0 {
@@ -210,9 +213,7 @@ func TestClosingTheCreatePaneKeepsADraftWithEvidence(t *testing.T) {
 
 	// Named steps (task READS-WAIT-FOR-THE-EFFECT): this one has two Polls, and its recorded failure
 	// -- "waiting for function failed: timeout", thirty-two seconds -- named neither.
-	RunSteps(ctx, t,
-		Step{"open the creation pane and make a draft",
-			openCreateAndMakeADraft(app.BaseURL(), fx.engagementID, app.Demo.Admin)},
+	RunSteps(ctx, t, append(draftCreationSteps(app.BaseURL(), fx.engagementID, app.Demo.Admin),
 		// Title erased too, so the screenshot is the ONLY thing keeping this draft alive: with a title
 		// left in place the test would pass without evidence ever being consulted.
 		Step{"erase the title", chromedp.Evaluate(clearTitleExpr, nil)},
@@ -225,7 +226,7 @@ func TestClosingTheCreatePaneKeepsADraftWithEvidence(t *testing.T) {
 		Step{"close the creation pane", ClickWhenStill(".peart-findings-detail-close")},
 		Step{"the creation pane is gone", chromedp.Poll(
 			`!document.querySelector("peart-finding-create")`, nil)},
-	)
+	)...)
 	watcher.Assert(t)
 
 	findings, err := app.Store.ListFindings(context.Background(), fx.engagementID, store.FindingFilter{}, "", "", 100)
@@ -265,24 +266,22 @@ func TestSwitchingFindingDeletesAnEmptyDraft(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var titles []string
-	if err := chromedp.Run(ctx,
-		openCreateAndMakeADraft(app.BaseURL(), fx.engagementID, app.Demo.Admin),
-		chromedp.Evaluate(clearTitleExpr, nil),
+	RunSteps(ctx, t, append(draftCreationSteps(app.BaseURL(), fx.engagementID, app.Demo.Admin),
+		Step{"erase the title", chromedp.Evaluate(clearTitleExpr, nil)},
 		// Selecting the real finding is one of the six exits, and it is the one a pentester takes most.
-		chromedp.Evaluate(`(() => {
+		Step{"select the real finding", chromedp.Evaluate(`(() => {
 			const row = Array.from(document.querySelectorAll(".peart-findings-overview-row, .peart-findings-row"))
 				.find((r) => r.textContent.includes(`+"`"+fx.keeperTitle+"`"+`));
 			row.click();
-		})()`, nil),
-		chromedp.Poll(`!document.querySelector("peart-finding-create")`, nil),
-		chromedp.Poll(`(() => {
+		})()`, nil)},
+		Step{"the creation pane is gone", chromedp.Poll(
+			`!document.querySelector("peart-finding-create")`, nil)},
+		Step{"the list settles on one row", chromedp.Poll(`(() => {
 			const titles = `+listedTitlesExpr+`;
 			return titles.length === 1;
-		})()`, nil),
-		chromedp.Evaluate(listedTitlesExpr, &titles),
-	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
-	}
+		})()`, nil)},
+		Step{"read the rows", chromedp.Evaluate(listedTitlesExpr, &titles)},
+	)...)
 	watcher.Assert(t)
 
 	if !contains(titles, fx.keeperTitle) {
@@ -390,9 +389,7 @@ func TestClosingTheCreatePaneKeepsADraftWhoseUploadIsStillInFlight(t *testing.T)
 			var flagSet bool
 			// Named steps (task GATE-RUN-SHOWS-ITS-TIMES): making the draft is itself a sequence of waits,
 			// and a red here said only "waiting for function failed", which fits four of them.
-			RunSteps(ctx, t,
-				Step{"open the creation pane and make a draft",
-					openCreateAndMakeADraft(app.BaseURL(), fx.engagementID, app.Demo.Admin)},
+			RunSteps(ctx, t, append(draftCreationSteps(app.BaseURL(), fx.engagementID, app.Demo.Admin),
 				Step{"erase the title again", chromedp.Evaluate(clearTitleExpr, nil)},
 				Step{"set the in-flight flag", chromedp.Evaluate(`(() => {
 					const create = document.querySelector("peart-finding-create");
@@ -401,7 +398,7 @@ func TestClosingTheCreatePaneKeepsADraftWhoseUploadIsStillInFlight(t *testing.T)
 				})()`, &flagSet)},
 				Step{"close the pane", ClickWhenStill(".peart-findings-detail-close")},
 				Step{"the pane is gone", chromedp.Poll(`!document.querySelector("peart-finding-create")`, nil)},
-			)
+			)...)
 			watcher.Assert(t)
 
 			if !flagSet {
