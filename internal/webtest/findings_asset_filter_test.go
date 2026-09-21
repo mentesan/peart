@@ -2,6 +2,7 @@ package webtest
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"testing"
@@ -75,14 +76,6 @@ func newAssetFilterFixture(t *testing.T, app *App) assetFilterFixture {
 	}
 }
 
-// rowsSettleLimit is how long waitForRows gives the list to become what the assertion after it is
-// about. Its own limit, well under BrowserTestTimeout, so a list that never arrives is reported by
-// the assertion -- naming what was on screen -- rather than by the test's deadline naming nothing.
-//
-// A var so the proof that it gives up saying what it saw costs two seconds instead of fifteen; what
-// that proof is about is the reading left behind, which does not depend on the number.
-var rowsSettleLimit = 15 * time.Second
-
 // waitForRows waits until the rows on screen carry present and do not carry absent, and leaves the
 // last set it read in got either way.
 //
@@ -99,7 +92,7 @@ var rowsSettleLimit = 15 * time.Second
 // failed on its own would replace that sentence with "waiting for function failed".
 func waitForRows(present string, absent []string, got *[]string) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(rowsSettleLimit)
+		deadline := time.Now().Add(waitHelperLimit)
 		for {
 			var shown []string
 			if err := chromedp.Evaluate(visibleDisplayIDsExpr, &shown).Do(ctx); err != nil {
@@ -310,6 +303,23 @@ func TestFindingsListClearsTheAssetChipAndTheParameter(t *testing.T) {
 	}
 }
 
+// waitForSeverityFilterPressed waits for the screen's own evidence that a severity cut is in force:
+// the button reports itself pressed, which is the state the list is filtered from.
+//
+// It exists because the assertion after it is "the number did not move", and there is no waiting
+// positively for something that does not change: the 600ms sleep that used to stand here was a guess
+// at how long the screen takes, so "did not move" meant "did not move within 600ms" rather than "did
+// not move once the filter applied" (task WEBTEST-NO-BARE-CLICK, contract 8).
+//
+// The pressed state alone, and not also the rows reflecting the cut, because measured at this point
+// the screen carries no rows at all -- this test reads the header, and the five severity badges here
+// are the header's own chips. A row check would have been satisfied by that emptiness whatever the
+// filter did, which is the shape of a wait that is green for the wrong reason.
+func waitForSeverityFilterPressed(buttonSelector string) chromedp.Action {
+	return chromedp.Poll(fmt.Sprintf(
+		`document.querySelector(%q)?.getAttribute("aria-pressed") === "true"`, buttonSelector), nil)
+}
+
 // TestFindingsListKeepsTheAssetFilterAcrossOtherFilters is the quiet regression: the scope has to
 // survive the filters chosen beside it, in both directions, and nothing on screen would say it had
 // not.
@@ -429,9 +439,10 @@ func TestFindingsHeaderRollupFollowsTheAssetAndNothingElse(t *testing.T) {
 		})()`, nil),
 		chromedp.Evaluate(headerRollupStateExpr, &scoped),
 
-		// A cut within the scope: the number must not move.
+		// A cut within the scope: the number must not move -- read once the cut is in force, so that
+		// is what it means.
 		ClickWhenStill(severityButton),
-		chromedp.Sleep(600*1000*1000),
+		waitForSeverityFilterPressed(severityButton),
 		chromedp.Evaluate(headerRollupStateExpr, &afterSeverityOn),
 
 		// And removing the scope widens it back.
@@ -570,9 +581,7 @@ func TestWaitForRowsGivesUpSayingWhatWasOnScreen(t *testing.T) {
 	app := New(t)
 	fx := newAssetFilterFixture(t, app)
 
-	previous := rowsSettleLimit
-	rowsSettleLimit = 2 * time.Second
-	t.Cleanup(func() { rowsSettleLimit = previous })
+	withShortWaitHelperLimit(t, 2*time.Second)
 
 	ctx, cancel := newBrowserContext(context.Background())
 	defer cancel()

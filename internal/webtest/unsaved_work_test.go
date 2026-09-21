@@ -77,7 +77,7 @@ func TestDrawerCloseSavesTypedTextIntoTheDraft(t *testing.T) {
 	// the value, not on the draft existing: the draft was created the moment the title lost focus and
 	// already carries this title with an empty summary, so waiting for it to appear would read the
 	// state from before the close even wrote anything.
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(waitHelperLimit)
 	var draft *store.Finding
 	for {
 		for _, finding := range storedFindings(t, app, app.Demo.EngagementID) {
@@ -151,7 +151,7 @@ func TestDrawerCloseSavesTheEditorsPendingEdit(t *testing.T) {
 		t.Fatal("no finding id on the editor: this test never opened one")
 	}
 
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(waitHelperLimit)
 	for {
 		finding, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
 		if err != nil {

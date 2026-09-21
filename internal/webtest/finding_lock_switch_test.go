@@ -78,7 +78,7 @@ func lockHeldBy(t *testing.T, app *App, findingID string) string {
 // never is -- the defect this task fixes, named, instead of a test that times out somewhere else.
 func waitLockFree(t *testing.T, app *App, findingID string) string {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(waitHelperLimit)
 	for {
 		holder := lockHeldBy(t, app, findingID)
 		if holder == "" || time.Now().After(deadline) {

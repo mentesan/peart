@@ -177,7 +177,7 @@ func sameCodes(a, b []string) bool {
 // (task MAPPINGS-CARD-WRITE-LANDS-AT-ONCE; the rule is in docs/browser-test-conventions.md).
 func waitChipCodes(want []string, got *[]string) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(waitHelperLimit)
 		for {
 			var shown []string
 			if err := chromedp.Evaluate(mappingChipCodesExpr, &shown).Do(ctx); err != nil {

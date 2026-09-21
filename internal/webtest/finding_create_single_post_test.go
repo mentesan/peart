@@ -103,7 +103,7 @@ func storedFindings(t *testing.T, app *App, engagementID string) []store.Finding
 // the number the duplicate defect moves from one to two.
 func waitForStoredTitle(t *testing.T, app *App, engagementID, title string) int {
 	t.Helper()
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(waitHelperLimit)
 	for {
 		matching := 0
 		for _, f := range storedFindings(t, app, engagementID) {
@@ -270,7 +270,7 @@ func TestCreateFindingWithNoTitleSendsExactlyOnePost(t *testing.T) {
 			"finalize the draft the paste created, not make a second finding", got)
 	}
 
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(waitHelperLimit)
 	var stored []store.Finding
 	for {
 		stored = storedFindings(t, app, engagementID)

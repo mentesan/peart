@@ -22,6 +22,18 @@ import (
 // to the test deadline, or the report goes back to naming the gesture after the one that failed. And
 // comfortably over anything a settling control legitimately takes, so this narrows the diagnosis
 // without ever deciding a test (task DRAWER-CLICKS-SETTLE-AND-WAITS-NAME-THEMSELVES).
+//
+// One value for every wait in this package, and the comment above meant it: a second number invited a
+// third within days, so 5s, 8s, 10s, 15s and 30s deadlines that had grown in six files now read this
+// one (task WEBTEST-NO-BARE-CLICK). Waits that keep their own shape keep it -- waitForRows and
+// waitChipCodes still hand the last reading back to the assertion rather than failing for themselves,
+// which is how their failures name what was on screen. What is shared is the number, because how long
+// a wait may hold a test is a rule of the package and not of each helper.
+//
+// A var rather than a const because the proofs that a helper gives up saying what it saw shorten it
+// and put it back with t.Cleanup, which costs two seconds instead of twenty. That is safe only while
+// no test in this package calls t.Parallel(): the day one does, this becomes a data race, and the
+// limit has to be threaded through instead of reached for.
 var waitHelperLimit = 20 * time.Second
 
 // clickSettleInterval is the gap between two questions about the same element, never a stand-in for

@@ -158,7 +158,7 @@ func (h *classificationHold) waitPaused() chromedp.Action {
 
 func (h *classificationHold) waitPausedN(want int) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(30 * time.Second)
+		deadline := time.Now().Add(waitHelperLimit)
 		for {
 			h.mu.Lock()
 			n := len(h.paused)
@@ -215,7 +215,7 @@ func (h *classificationHold) fail() chromedp.Action {
 // waitReleasedFinished waits until every released read has been answered.
 func (h *classificationHold) waitReleasedFinished() chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(30 * time.Second)
+		deadline := time.Now().Add(waitHelperLimit)
 		for {
 			h.mu.Lock()
 			done := len(h.released) > 0
@@ -237,7 +237,7 @@ func (h *classificationHold) waitReleasedFinished() chromedp.Action {
 // waitGetsFinished waits until count GETs whose URL ends in suffix have been answered.
 func (h *classificationHold) waitGetsFinished(suffix string, count int) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(30 * time.Second)
+		deadline := time.Now().Add(waitHelperLimit)
 		for {
 			h.mu.Lock()
 			n := 0
@@ -533,7 +533,7 @@ func TestFindingMappingsCardReloadsWhenReturningBeforeTheNextFindingAnnounced(t 
 // the last reading, so a card that stays empty is reported by what it showed rather than as a timeout.
 func pollUntilChips(got *[]string) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(waitHelperLimit)
 		for {
 			var shown []string
 			if err := chromedp.Evaluate(mappingChipCodesExpr, &shown).Do(ctx); err != nil {
@@ -745,7 +745,7 @@ func TestExcludingAMappingUpdatesComplianceWithoutAReload(t *testing.T) {
 // defect under test, and it is reported with what was on screen rather than as a timeout.
 func pollUntilControls(want []string, got *[]string) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(10 * time.Second)
+		deadline := time.Now().Add(waitHelperLimit)
 		for {
 			var shown []string
 			if err := chromedp.Evaluate(complianceControlsExpr, &shown).Do(ctx); err != nil {
