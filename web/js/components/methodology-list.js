@@ -54,6 +54,7 @@ export class PeartMethodologyList extends BaseElement {
     _items: { state: true },
     _detailStatus: { state: true },
     _detail: { state: true },
+    _techniqueTitleById: { state: true },
   };
 
   constructor() {
@@ -64,9 +65,12 @@ export class PeartMethodologyList extends BaseElement {
     this._detailStatus = "idle";
     /** @type {import("../api.js").MethodologyDetail | null} */
     this._detail = null;
-    // Not reactive on its own, the same as cockpit.js's own _techniqueTitleById: every write to it
-    // happens in _load(), alongside the _items/_status write that already triggers the re-render
-    // this map's own lookups need.
+    // Reactive, unlike cockpit.js's own _techniqueTitleById, because here the two writes are in the
+    // opposite order (task TITLES-AND-OPTIONS-RENDER-WHEN-THEY-ARRIVE). There, the map is built in
+    // the same synchronous block as the _status write that follows it, so the render that write
+    // triggers already sees it. Here it is built after an await of its own, in a later task, with no
+    // reactive write after it: a catalogue arriving second left the drawer showing external ids and
+    // nothing ever redrew it, so the titles appeared only if the drawer was closed and opened again.
     /** @type {Map<string, string>} */
     this._techniqueTitleById = new Map();
   }
@@ -91,6 +95,9 @@ export class PeartMethodologyList extends BaseElement {
       this._status = "error";
     }
     const techniques = await techniquesPromise;
+    // A new Map every time, so Lit's own identity check sees a change and renders: whatever is on
+    // screen when the catalogue lands -- the table, a drawer already open on a methodology -- picks
+    // the titles up where it stands.
     this._techniqueTitleById = new Map(techniques.map((technique) => [technique.id, technique.title]));
   }
 

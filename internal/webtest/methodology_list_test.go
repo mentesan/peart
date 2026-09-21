@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/mentesan/peart/internal/store"
@@ -137,6 +138,43 @@ func TestMethodologyListShowsCatalogueOverBrowser(t *testing.T) {
 	if want := strconv.Itoa(systemMethodology.TechniqueCount); systemTechniques != want {
 		t.Errorf("bundled methodology techniques column = %q, want %q (store's own TechniqueCount)", systemTechniques, want)
 	}
+}
+
+// bundledMethodologyWithATechnique imports the bundled execution plane and returns the system
+// methodology together with its own detail, having checked it carries a step with a technique --
+// which is what every assertion about the drawer's technique lines needs to exist at all.
+func bundledMethodologyWithATechnique(t *testing.T, app *App) (store.Methodology, store.MethodologyDetail) {
+	t.Helper()
+	ctx := context.Background()
+	if _, _, err := store.ImportBundledExecutionPlane(ctx, app.Store); err != nil {
+		t.Fatalf("ImportBundledExecutionPlane: %v", err)
+	}
+	systemMethodology := mustFindSystemMethodology(t, app)
+	detail, err := app.Store.GetMethodology(ctx, systemMethodology.ID)
+	if err != nil {
+		t.Fatalf("GetMethodology: %v", err)
+	}
+	if len(detail.Steps) == 0 || len(detail.Steps[0].Techniques) == 0 {
+		t.Fatalf("bundled methodology fixture has no step with a technique to assert against: %+v", detail)
+	}
+	return systemMethodology, detail
+}
+
+// techniqueTitleFor is the title the catalogue carries for externalID, in the interface's own default
+// locale -- the same locale the drawer resolves its titles against (document.documentElement.lang).
+func techniqueTitleFor(t *testing.T, app *App, ctx context.Context, externalID string) string {
+	t.Helper()
+	techniques, err := app.Store.ListTechniques(ctx, "en")
+	if err != nil {
+		t.Fatalf("ListTechniques: %v", err)
+	}
+	for _, tc := range techniques {
+		if tc.ExternalID == externalID {
+			return tc.Title
+		}
+	}
+	t.Fatalf("technique %s not found in the technique catalogue", externalID)
+	return ""
 }
 
 // TestMethodologyDetailDrawerOverBrowser proves the read-only detail half: opening a row's own
@@ -383,4 +421,141 @@ func mustFindSystemMethodology(t *testing.T, app *App) store.Methodology {
 	}
 	t.Fatalf("no system-origin methodology found after ImportBundledExecutionPlane: %+v", list)
 	return store.Methodology{}
+}
+
+// techniqueCataloguePattern is the technique catalogue's own read, held open by the two cases below.
+// The collection, never a single technique: the drawer resolves titles from the catalogue it loaded
+// once, and /techniques/{ref} is a different route nothing here asks for.
+func techniqueCataloguePattern() []*fetch.RequestPattern {
+	return []*fetch.RequestPattern{{URLPattern: "*://*:*/api/v1/techniques?*"}}
+}
+
+// TestMethodologyDrawerPicksUpTitlesWhenTheCatalogueArrives is task
+// TITLES-AND-OPTIONS-RENDER-WHEN-THEY-ARRIVE, for the drawer.
+//
+// The catalogue is a second request, and when it landed after the methodology list the map of titles
+// was written with nothing reactive after it: a drawer already open kept showing bare external ids
+// until it was closed and opened again. Held on the network, that race becomes a fixed state, which
+// is what makes this a proof rather than a repetition.
+//
+// Both sides are read: external id alone while the catalogue is held -- which is the fallback, and
+// it stays -- and the id with its title afterwards, in the same drawer, never reopened.
+func TestMethodologyDrawerPicksUpTitlesWhenTheCatalogueArrives(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+
+	systemMethodology, detail := bundledMethodologyWithATechnique(t, app)
+	externalID := detail.Steps[0].Techniques[0].ExternalID
+	title := techniqueTitleFor(t, app, ctx, externalID)
+
+	cctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(cctx, t)
+	hold := watchClassificationRequests(cctx)
+
+	const openDrawerSel = `peart-methodology-list dialog.peart-drawer[open]`
+	var whileHeld, afterRelease string
+	RunSteps(cctx, t,
+		Step{"log in", chromedp.Tasks{DesktopViewport(), LoginAs(app.BaseURL(), app.Demo.Admin)}},
+		Step{"hold the technique catalogue", hold.holdPatterns(techniqueCataloguePattern())},
+		Step{"open the methodologies screen", chromedp.Navigate(app.BaseURL() + "/methodologies.html")},
+		Step{"the page asked for the catalogue", hold.waitPausedN(1)},
+		Step{"the methodology table renders",
+			chromedp.WaitVisible(`peart-methodology-list table.peart-table--card`, chromedp.ByQuery)},
+		Step{"the bundled methodology is listed",
+			chromedp.Poll(methodologyTableContainsTextExpr(systemMethodology.Title), nil)},
+		Step{"open its detail drawer",
+			chromedp.Evaluate(rowButtonExpr(systemMethodology.Title, "View")+`.click()`, nil)},
+		Step{"the drawer opens", chromedp.WaitVisible(openDrawerSel, chromedp.ByQuery)},
+		Step{"the technique is listed by its external id",
+			chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes(%q)`,
+				openDrawerSel, externalID), nil)},
+		Step{"read the drawer while the catalogue is held", chromedp.Evaluate(
+			fmt.Sprintf(`document.querySelector(%q).textContent`, openDrawerSel), &whileHeld)},
+
+		Step{"let the catalogue through", hold.release()},
+		Step{"the title appears in the drawer that is already open",
+			chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes(%q)`,
+				openDrawerSel, title), nil)},
+		Step{"read the drawer again", chromedp.Evaluate(
+			fmt.Sprintf(`document.querySelector(%q).textContent`, openDrawerSel), &afterRelease)},
+	)
+	watcher.Assert(t)
+
+	if !strings.Contains(whileHeld, externalID) {
+		t.Errorf("with the catalogue held the drawer shows %q, want the technique's own external id %s: "+
+			"the fallback is what it has while it knows no title", condense(whileHeld), externalID)
+	}
+	if strings.Contains(whileHeld, title) {
+		t.Fatalf("the drawer already showed the title %q while the catalogue was held: this run never "+
+			"reached the state it is about", title)
+	}
+	if !strings.Contains(afterRelease, title) {
+		t.Errorf("after the catalogue arrived the drawer shows %q, want the title %q in it without the "+
+			"drawer being closed and opened again", condense(afterRelease), title)
+	}
+}
+
+// TestMethodologyDrawerKeepsExternalIDsWhenTheCatalogueFails is the other side of the same decision,
+// which this task does not change: a catalogue that fails leaves the screen fully usable, with every
+// technique named by its own external id and no error anywhere.
+func TestMethodologyDrawerKeepsExternalIDsWhenTheCatalogueFails(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+
+	systemMethodology, detail := bundledMethodologyWithATechnique(t, app)
+	externalID := detail.Steps[0].Techniques[0].ExternalID
+	title := techniqueTitleFor(t, app, ctx, externalID)
+
+	cctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	cctx, cancel = context.WithTimeout(cctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(cctx, t)
+	hold := watchClassificationRequests(cctx)
+
+	const openDrawerSel = `peart-methodology-list dialog.peart-drawer[open]`
+	var drawerText string
+	var errorStates int
+	RunSteps(cctx, t,
+		Step{"log in", chromedp.Tasks{DesktopViewport(), LoginAs(app.BaseURL(), app.Demo.Admin)}},
+		Step{"hold the technique catalogue", hold.holdPatterns(techniqueCataloguePattern())},
+		Step{"open the methodologies screen", chromedp.Navigate(app.BaseURL() + "/methodologies.html")},
+		Step{"the page asked for the catalogue", hold.waitPausedN(1)},
+		Step{"fail the catalogue outright", hold.fail()},
+		Step{"the methodology table renders anyway",
+			chromedp.WaitVisible(`peart-methodology-list table.peart-table--card`, chromedp.ByQuery)},
+		Step{"the bundled methodology is listed",
+			chromedp.Poll(methodologyTableContainsTextExpr(systemMethodology.Title), nil)},
+		Step{"open its detail drawer",
+			chromedp.Evaluate(rowButtonExpr(systemMethodology.Title, "View")+`.click()`, nil)},
+		Step{"the drawer opens", chromedp.WaitVisible(openDrawerSel, chromedp.ByQuery)},
+		Step{"the technique is listed by its external id",
+			chromedp.Poll(fmt.Sprintf(`document.querySelector(%q)?.textContent.includes(%q)`,
+				openDrawerSel, externalID), nil)},
+		Step{"read the drawer", chromedp.Evaluate(
+			fmt.Sprintf(`document.querySelector(%q).textContent`, openDrawerSel), &drawerText)},
+		Step{"count error states on the page", chromedp.Evaluate(
+			`document.querySelectorAll("peart-list-state[state=error]").length`, &errorStates)},
+	)
+	watcher.Assert(t)
+
+	if strings.Contains(drawerText, title) {
+		t.Errorf("the drawer shows the title %q although the catalogue failed", title)
+	}
+	if errorStates != 0 {
+		t.Errorf("%d error state(s) on screen, want none: a catalogue that failed costs the titles, "+
+			"never the screen", errorStates)
+	}
+}
+
+// condense makes a drawer's own text readable in a failure message.
+func condense(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
