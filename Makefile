@@ -338,7 +338,9 @@ dead-css: ## Fail on a class selector in web/*.css that nothing in web/js or web
 	if [ -n "$$dead" ]; then \
 		echo "CSS class selectors nothing emits (see the Makefile's 'dead-css' target):"; \
 		printf "$$dead" | sed 's/^/  /'; \
-		echo "delete the rule, or fix the name it was renamed away from."; \
+		echo "delete the rule, fix the name it was renamed away from, or -- if the class is emitted in a"; \
+		echo "way this sweep cannot read, such as a concatenated name or a constant handed to"; \
+		echo "classList.add -- teach the sweep: give the emitting code the literal prefix it looks for."; \
 		exit 1; \
 	fi
 
