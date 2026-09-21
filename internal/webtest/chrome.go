@@ -413,8 +413,10 @@ func OpenFindingEditor(rowText string) chromedp.Action {
 		}
 		return chromedp.Run(ctx,
 			chromedp.Poll(`!!(`+expr+`)`, nil),
-			chromedp.WaitVisible(`.peart-finding-edit`, chromedp.ByQuery),
-			chromedp.Click(`.peart-finding-edit`, chromedp.ByQuery),
+			// Settled, not merely visible: this is the Edit button task BROWSER-WAITS-MATCH-ASSERTIONS
+			// measured disabled at the instant of the click, and the read-only view draws it too, two
+			// hundred pixels from where the editing one puts it.
+			ClickWhenStill(`.peart-finding-edit`),
 			chromedp.WaitVisible(`peart-finding-editor input[name="title"]`, chromedp.ByQuery),
 		)
 	})
@@ -427,7 +429,7 @@ func OpenFindingEditor(rowText string) chromedp.Action {
 func CloseFindingDrawer() chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
-			chromedp.Click(`.peart-findings-detail-close`, chromedp.ByQuery),
+			ClickWhenStill(`.peart-findings-detail-close`),
 			chromedp.WaitNotPresent(`peart-finding-editor`, chromedp.ByQuery),
 		)
 	})
@@ -484,8 +486,7 @@ func PickSeverity(scope, severity string) chromedp.Action {
 	selector := strings.TrimSpace(scope + ` .peart-sevpick-btn[data-severity="` + severity + `"]`)
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		return chromedp.Run(ctx,
-			chromedp.WaitVisible(selector, chromedp.ByQuery),
-			chromedp.Click(selector, chromedp.ByQuery),
+			ClickWhenStill(selector),
 			// The hidden input is what the form submits, so waiting on it is waiting for the pick to
 			// have actually landed rather than for a class to have been painted.
 			chromedp.Poll(fmt.Sprintf(
@@ -523,10 +524,7 @@ func PickSeverity(scope, severity string) chromedp.Action {
 func SubmitFinding() chromedp.Action {
 	const selector = `.peart-drawer-foot button[type="submit"], .peart-findings-detail-actions button[type="submit"]`
 	return chromedp.ActionFunc(func(ctx context.Context) error {
-		return chromedp.Run(ctx,
-			chromedp.WaitVisible(selector, chromedp.ByQuery),
-			chromedp.Click(selector, chromedp.ByQuery),
-		)
+		return chromedp.Run(ctx, ClickWhenStill(selector))
 	})
 }
 
