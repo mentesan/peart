@@ -461,6 +461,7 @@
   "findingCreate.cancelConfirm": "Excluir este achado e qualquer evidência já anexada a ele? Isso não pode ser desfeito.",
   "findingCreate.createAssetButton": "Criar ativo",
   "findingCreate.createButton": "Criar achado",
+  "findingCreate.draftCreateFailed": "Não foi possível criar o rascunho. Verifique a conexão e tente de novo.",
   "findingCreate.heading": "Novo achado",
   "findingCreate.libraryItemLabel": "Item da biblioteca",
   "findingCreate.libraryItemLockedHint": "Disponível só antes de o achado existir; este já existe.",

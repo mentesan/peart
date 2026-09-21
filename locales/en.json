@@ -461,6 +461,7 @@
   "findingCreate.cancelConfirm": "Delete this finding and any evidence already attached to it? This cannot be undone.",
   "findingCreate.createAssetButton": "Create asset",
   "findingCreate.createButton": "Create finding",
+  "findingCreate.draftCreateFailed": "The draft could not be created. Check your connection and try again.",
   "findingCreate.heading": "New finding",
   "findingCreate.libraryItemLabel": "Library item",
   "findingCreate.libraryItemLockedHint": "Only available before the finding exists; this one already does.",

@@ -282,6 +282,10 @@ export class PeartFindingCreate extends BaseElement {
     this._mappingEntries = [];
     this._pasteUploading = false;
     this._pasteError = "";
+    /** The asset list's own load, awaited by _ensureDraftFinding so no draft is ever POSTed before
+     * the form knows which asset it belongs to. Null until _loadFormData starts.
+     * @type {Promise<void> | null} */
+    this._assetsLoaded = null;
     this._deletingDraft = false;
     this._deleteError = "";
   }
@@ -397,17 +401,34 @@ export class PeartFindingCreate extends BaseElement {
   /** @param {string} preselectAssetId @param {string} preselectTestCaseId */
   async _loadFormData(preselectAssetId, preselectTestCaseId) {
     if (!this.engagementId) return;
+    // Kept as a promise, not merely awaited: _ensureDraftFinding awaits this same one, which is how a
+    // gesture that lands before the list arrives waits for it instead of creating without an asset.
+    this._assetsLoaded = this._loadAssets(preselectAssetId);
+    await this._assetsLoaded;
+    await this._loadRemainingFormData(preselectTestCaseId);
+  }
+
+  /** The asset list and the selection that follows from it, apart from the rest of the form's data
+   * because it is the one piece a draft cannot be created without.
+   * @param {string} preselectAssetId */
+  async _loadAssets(preselectAssetId) {
     try {
       this._assets = await api.listAssets(this.engagementId);
       this._assetId = (preselectAssetId && this._assets.some((a) => a.id === preselectAssetId))
         ? preselectAssetId
         : (this._assets[0]?.id ?? "");
       // Never the bootstrap form when the asset came from a seed: that step exists for an engagement
-    // with no asset at all, and the cockpit only ever opens this with one already selected.
-    this._showAssetForm = this._assets.length === 0 && !this.seedAssetId;
+      // with no asset at all, and the cockpit only ever opens this with one already selected.
+      this._showAssetForm = this._assets.length === 0 && !this.seedAssetId;
     } catch {
       this._assets = [];
     }
+  }
+
+  /** Everything the form shows but no draft waits on: a slow library or framework read must not hold
+   * back the finding a pentester is already typing.
+   * @param {string} preselectTestCaseId */
+  async _loadRemainingFormData(preselectTestCaseId) {
     try {
       this._libraryItems = await api.collectAllPages(api.searchLibraryItems());
     } catch {
@@ -523,10 +544,11 @@ export class PeartFindingCreate extends BaseElement {
       // made; a conditional that skipped it would put the second door straight back.
       const findingId = await this._ensureDraftFinding();
       if (!findingId) {
-        // _ensureDraftFinding reports its own failure and hands back "". Distinguished from success
-        // here rather than pressed on with: a finding that was never created must not announce
-        // itself as created, and the form must keep what the pentester typed.
-        this._error = this._pasteError || this.t("common.unexpectedFailure");
+        // _ensureDraftFinding reports its own failure into _error and hands back "". Distinguished
+        // from success here rather than pressed on with: a finding that was never created must not
+        // announce itself as created, and the form must keep what the pentester typed. The fallback
+        // covers the one silent return, an engagement whose asset list came back empty.
+        this._error = this._error || this.t("common.unexpectedFailure");
         return;
       }
       // Built after the draft exists, not before: creating with an empty title substitutes the
@@ -600,14 +622,25 @@ export class PeartFindingCreate extends BaseElement {
    * blur and an immediate paste can land close enough together to overlap, since blur fires this
    * without awaiting it -- shares the same in-flight promise instead of racing a second POST, and a
    * caller after one already succeeded just gets the same id back.
-   * @returns {Promise<string>} the draft finding's own id, or "" if creation failed */
-  _ensureDraftFinding() {
+   *
+   * @param {"form"|"paste"} [reportTo] where a failure's message lands. The first gesture to ask
+   * wins: a second one joining a creation already in flight shares its promise and its reporting.
+   * @returns {Promise<string>} the draft finding's own id, or "" if nothing was created */
+  _ensureDraftFinding(reportTo = "form") {
     if (this._draftFindingId) return Promise.resolve(this._draftFindingId);
     if (this._draftCreatingPromise) return this._draftCreatingPromise;
 
     this._draftCreatingPromise = (async () => {
       this._draftCreating = true;
       try {
+        // The form is typeable from its first paint, deliberately, while listAssets is still in the
+        // air. Waiting here is what keeps a gesture inside that window from POSTing without the
+        // asset the server requires -- which used to fail with "asset_id is required" and leave the
+        // draft uncreated for good (task DRAFT-WAITS-FOR-ITS-ASSET).
+        await this._assetsLoaded;
+        // An engagement with no asset at all has nothing to attach a finding to. Its own bootstrap
+        // form is what the pentester needs next, so this says nothing and creates nothing.
+        if (!this._assetId) return "";
         const input = { ...this._buildInput(), title: this._title.trim() || this.t("findingCreate.untitledPlaceholder") };
         const written = this._snapshotOf(input);
         const finding = await this._createFinding(input);
@@ -615,8 +648,13 @@ export class PeartFindingCreate extends BaseElement {
         this._draftFindingId = finding.id;
         if (!this._title.trim()) this._title = finding.title;
         this._lastWritten = written;
-      } catch (err) {
-        this._pasteError = api.apiErrorMessage(err, this.t("common.unexpectedFailure"));
+      } catch {
+        // The catalogue's own sentence, never api.apiErrorMessage: this failure reaches a pentester
+        // who did nothing but type a title, and the API's field-level wording ("asset_id is
+        // required") named a field no one on this screen has heard of.
+        const message = this.t("findingCreate.draftCreateFailed");
+        if (reportTo === "paste") this._pasteError = message;
+        else this._error = message;
       } finally {
         this._draftCreating = false;
         this._draftCreatingPromise = null;
@@ -783,7 +821,9 @@ export class PeartFindingCreate extends BaseElement {
         const annotator = this.querySelector("peart-evidence-annotator");
         await annotator?.uploadFile(file);
       } else {
-        const findingId = await this._ensureDraftFinding();
+        // "paste": this gesture is a paste, so a failed creation belongs in the paste card's own
+        // message, beside the thumbnail that never appeared, and not in the form's general slot.
+        const findingId = await this._ensureDraftFinding("paste");
         if (!findingId) return;
         const created = await api.uploadEvidence(findingId, file);
         await this.updateComplete;
