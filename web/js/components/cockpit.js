@@ -367,11 +367,17 @@ export class PeartCockpit extends BaseElement {
       // unhandled promise rejection just because nothing else was ever going to await it.
       await Promise.allSettled([coverageAndRollupPromise, techniquesPromise]);
       if (err instanceof api.ApiError && err.status === 404) {
-        this._status = "no-methodology";
         this._bindSelection = "";
         this._bindError = "";
         try {
+          // The status moves only once there is something to offer (task
+          // TITLES-AND-OPTIONS-RENDER-WHEN-THEY-ARRIVE). Setting it first drew the bind screen around
+          // an empty <select>, which reads as "there is nothing to bind" while it is still
+          // "I do not know yet" -- the same mistake COMPLIANCE-CHECKLIST-DOES-NOT-CLAIM-COMPLETENESS
+          // corrected on the compliance card. Until then the screen stays in its own loading state,
+          // which it already has and which a reader and a test both tell from an empty list.
           this._methodologyOptions = await api.listMethodologies();
+          this._status = "no-methodology";
         } catch (optErr) {
           this._status = "error";
           this._errorMessage = api.apiErrorMessage(optErr, this.t("cockpit.loadError"));

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
@@ -1525,4 +1526,140 @@ func TestCockpitHeadShowsNoMethodologyNameWhenUnbound(t *testing.T) {
 		t.Error(".peart-cockpit-head-methodology is present while unbound, want it absent (never an empty name)")
 	}
 	watcher.Assert(t)
+}
+
+// methodologyListPattern is the collection read the bind picker offers from. The collection alone:
+// /methodologies/{ref} is the detail route, which this screen reaches by another path and which
+// holding here would not be about.
+func methodologyListPattern() []*fetch.RequestPattern {
+	return []*fetch.RequestPattern{{URLPattern: "*://*:*/api/v1/methodologies"}}
+}
+
+// cockpitBindStateExpr reads the two things that tell "there is nothing to bind" from "I do not know
+// yet": whether the picker is on screen at all, how many real options it carries, and which state the
+// screen is showing instead.
+const cockpitBindStateExpr = `(() => {
+	const select = document.querySelector(".peart-cockpit-bind-select");
+	return {
+		selectPresent: !!select,
+		options: select
+			? select.querySelectorAll("option[value]:not([value=''])").length : 0,
+		listStates: Array.from(document.querySelectorAll("peart-list-state"))
+			.map((el) => el.getAttribute("state")),
+	};
+})()`
+
+type cockpitBindState struct {
+	SelectPresent bool     `json:"selectPresent"`
+	Options       int      `json:"options"`
+	ListStates    []string `json:"listStates"`
+}
+
+// TestCockpitBindPickerWaitsForWhatItCanOffer is task
+// TITLES-AND-OPTIONS-RENDER-WHEN-THEY-ARRIVE, for the cockpit.
+//
+// The bind screen used to be drawn the moment the methodology read came back 404, before the list of
+// what could be bound had arrived, so for a moment it offered a picker with nothing in it: absence
+// presented as an answer while it was still ignorance, which is the mistake
+// COMPLIANCE-CHECKLIST-DOES-NOT-CLAIM-COMPLETENESS corrected on the compliance card. Here it also
+// made the test flaky, reading zero options twice in five gate batches.
+//
+// Held on the network, so what was a race is a fixed state.
+func TestCockpitBindPickerWaitsForWhatItCanOffer(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	setupCockpitFixture(t, app) // Imports the plane; deliberately does not bind it.
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	hold := watchClassificationRequests(ctx)
+
+	var whileHeld, afterRelease cockpitBindState
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"hold the methodology list", hold.holdPatterns(methodologyListPattern())},
+		Step{"open the cockpit on an asset with nothing bound", chromedp.Navigate(
+			app.BaseURL() + "/cockpit.html?engagement=" + app.Demo.EngagementID + "&asset=" + app.Demo.AssetID)},
+		Step{"the screen asked what it could bind", hold.waitPausedN(1)},
+		// Waited for the screen to have settled on something -- any state, or the picker -- and never
+		// for the loading state this asserts: waiting for the assertion's own subject would turn a
+		// cockpit that drew the picker too early into a mute timeout instead of the sentence below.
+		Step{"the screen settled on something", chromedp.Poll(
+			`!!document.querySelector("peart-cockpit peart-list-state, .peart-cockpit-bind-select")`, nil)},
+		Step{"read the screen while the list is held", chromedp.Evaluate(cockpitBindStateExpr, &whileHeld)},
+
+		Step{"let the list through", hold.release()},
+		Step{"the picker arrives", chromedp.WaitVisible(".peart-cockpit-bind-select", chromedp.ByQuery)},
+		Step{"it carries what can be bound", chromedp.Poll(
+			`document.querySelectorAll(".peart-cockpit-bind-select option[value]:not([value=''])").length > 0`, nil)},
+		Step{"read the screen once it knows", chromedp.Evaluate(cockpitBindStateExpr, &afterRelease)},
+	)
+	watcher.Assert(t)
+
+	if whileHeld.SelectPresent {
+		t.Errorf("the bind picker is on screen while the list of what can be bound is still in flight, "+
+			"carrying %d option(s): an empty picker reads as \"nothing to bind\", which is not what is "+
+			"known yet", whileHeld.Options)
+	}
+	if !containsString(whileHeld.ListStates, "loading") {
+		t.Errorf("states on screen while the list is held = %v, want a loading one among them: this state "+
+			"has to be one a reader and a test can tell from an empty picker", whileHeld.ListStates)
+	}
+	if !afterRelease.SelectPresent || afterRelease.Options == 0 {
+		t.Errorf("once the list arrived the picker carries %d option(s) (present=%v), want the bundled "+
+			"methodology among them", afterRelease.Options, afterRelease.SelectPresent)
+	}
+}
+
+// TestCockpitBindPickerFailsWhenTheListFails is the other branch, unchanged by this task: a list that
+// cannot be read is an error state, not an empty picker.
+func TestCockpitBindPickerFailsWhenTheListFails(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	setupCockpitFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	hold := watchClassificationRequests(ctx)
+
+	var state cockpitBindState
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"hold the methodology list", hold.holdPatterns(methodologyListPattern())},
+		Step{"open the cockpit on an asset with nothing bound", chromedp.Navigate(
+			app.BaseURL() + "/cockpit.html?engagement=" + app.Demo.EngagementID + "&asset=" + app.Demo.AssetID)},
+		Step{"the screen asked what it could bind", hold.waitPausedN(1)},
+		Step{"fail the list outright", hold.fail()},
+		Step{"the screen says so", chromedp.WaitVisible(
+			"peart-cockpit peart-list-state[state=error]", chromedp.ByQuery)},
+		Step{"read the screen", chromedp.Evaluate(cockpitBindStateExpr, &state)},
+	)
+	watcher.Assert(t)
+
+	if state.SelectPresent {
+		t.Error("the bind picker is on screen after the list of what can be bound failed, so it offers " +
+			"nothing while looking like it knows")
+	}
+	if !containsString(state.ListStates, "error") {
+		t.Errorf("states on screen = %v, want the error one: a list that cannot be read is not an empty "+
+			"list", state.ListStates)
+	}
+}
+
+// containsString is this file's own membership check for the state names read out of the page.
+func containsString(haystack []string, want string) bool {
+	for _, s := range haystack {
+		if s == want {
+			return true
+		}
+	}
+	return false
 }
