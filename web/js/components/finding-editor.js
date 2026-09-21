@@ -291,6 +291,37 @@ export class PeartFindingEditor extends BaseElement {
     // comment. _isDirty is the same state saveIfDirty reads to decide whether to write at all, so a
     // successful save stops the prompt with nothing to reset here.
     this._unregisterUnsavedGuard = registerUnsavedProvider(() => this._isDirty);
+    // Leaving the page with a lock in hand used to leave it there for the whole fifteen-minute TTL,
+    // with no colleague able to edit that finding and nothing on screen saying why (task
+    // LOCK-RELEASED-ON-LEAVE). pagehide rather than beforeunload: it fires for the closed tab, for
+    // the navigation away, and for the tab a phone discards, and it is the last point at which a
+    // request can still be sent.
+    //
+    // Nothing here waits for an answer. If the release does not arrive, the TTL is the fallback it
+    // always was, and the unsaved-work guard still decides whether the page is left at all: it runs
+    // on beforeunload, before this, so a user who chooses to stay never gets here.
+    this._onPageHide = (/** @type {PageTransitionEvent} */ event) => {
+      if (!this._lockHeld || !this._loadedFindingId) return;
+      api.releaseOwnFindingLockOnUnload(this._loadedFindingId);
+      this._lockHeld = false;
+      this._stopRenewal();
+      // Into the back/forward cache: this page can come back, and it must not come back believing it
+      // still holds what it just released.
+      this._lockReleasedOnHide = event.persisted;
+    };
+    // Coming back from that cache: the editor drops out of edit mode rather than silently editing
+    // without a lock. The draft is untouched -- it lives in the element's own state, which the cache
+    // restored with it -- so clicking Editar again reacquires, and a lock taken meanwhile surfaces as
+    // the conflict it already knows how to show. Reacquiring here instead would fire a request nobody
+    // asked for on every restore, and would have to handle the conflict with the user not looking.
+    this._onPageShow = (/** @type {PageTransitionEvent} */ event) => {
+      if (!event.persisted || !this._lockReleasedOnHide) return;
+      this._lockReleasedOnHide = false;
+      this._editing = false;
+      this._lockHeld = false;
+    };
+    window.addEventListener("pagehide", this._onPageHide);
+    window.addEventListener("pageshow", this._onPageShow);
     // Awaited, not fire-and-forget: _load's own "no id" branch calls this.t() straight away,
     // outside render(), so it needs the same catalog-ready guarantee BaseElement gives render()
     // itself -- see BaseElement.connectedCallback's own doc comment.
@@ -340,6 +371,16 @@ export class PeartFindingEditor extends BaseElement {
     super.disconnectedCallback();
     this._unregisterUnsavedGuard?.();
     this._stopRenewal();
+    if (this._onPageHide) window.removeEventListener("pagehide", this._onPageHide);
+    if (this._onPageShow) window.removeEventListener("pageshow", this._onPageShow);
+    // An editor taken off the screen is not editing anything, so it lets go of what it holds. Not
+    // awaited: disconnectedCallback cannot be async, and the TTL covers a release that does not
+    // arrive.
+    if (this._lockHeld && this._loadedFindingId) {
+      const left = this._loadedFindingId;
+      this._lockHeld = false;
+      api.releaseOwnFindingLock(left).catch(() => {});
+    }
     if (this._highlightTimer) clearTimeout(this._highlightTimer);
     if (this._onPublished) {
       document.removeEventListener("peart-published", this._onPublished);
@@ -375,7 +416,7 @@ export class PeartFindingEditor extends BaseElement {
     if (this._lockHeld) {
       const left = this._loadedFindingId;
       this._lockHeld = false;
-      api.releaseFindingLock(left).catch(() => {
+      api.releaseOwnFindingLock(left).catch(() => {
         // Nothing to do here that the TTL does not already do: the switch must not depend on it.
       });
     }
@@ -1296,7 +1337,11 @@ export class PeartFindingEditor extends BaseElement {
     // lock nothing would release (task LOCK-LEFT-BEHIND-ON-SWITCH).
     this._leaving = true;
     try {
-      await api.releaseFindingLock(this.findingId);
+      // Own-lock release, like every other one this element makes: leaving edit mode is this editor
+      // letting go of what it holds, never a decision to take a lock from someone else. Through the
+      // forcing route, an admin whose lock had expired and been picked up would release the colleague's
+      // (task LOCK-RELEASED-ON-LEAVE).
+      await api.releaseOwnFindingLock(this.findingId);
       this._lockHeld = false;
     } catch {
       // Best effort: an unreleased lock still expires on its own (findingLockTTL), which

@@ -2203,10 +2203,49 @@ export function acquireFindingLock(findingId) {
   return request("POST", `/findings/${seg(findingId)}/lock`);
 }
 
-/** An admin may force release a lock held by someone else.
+/** An admin may force release a lock held by someone else. This is the explicit gesture; every
+ * automatic release belongs in releaseOwnFindingLock below.
  * @param {string} findingId @returns {Promise<void>} */
 export function releaseFindingLock(findingId) {
   return request("DELETE", `/findings/${seg(findingId)}/lock`);
+}
+
+/** Releases the lock only if this session holds it, whatever the role (task LOCK-RELEASED-ON-LEAVE).
+ *
+ * This is what a client uses whenever nobody decided anything: switching away from a finding,
+ * unmounting an editor, leaving the page. Through the plain release above, those would force when the
+ * signed-in user is an admin, taking away a lock a colleague had picked up after this one expired.
+ * @param {string} findingId @returns {Promise<void>} */
+export function releaseOwnFindingLock(findingId) {
+  return request("DELETE", `/findings/${seg(findingId)}/lock`, { query: { only_mine: true } });
+}
+
+/** The same release, sent so it survives the page going away.
+ *
+ * keepalive rather than navigator.sendBeacon: this is a DELETE and every state-changing request in
+ * this client carries X-CSRF-Token, which sendBeacon cannot set (it only POSTs, with no headers of
+ * its own). Accepting a beacon would mean a route that takes something other than the CSRF header,
+ * which is loosening security for convenience.
+ *
+ * Best effort by construction: nothing awaits it, a rejection is swallowed, and an unreleased lock
+ * still expires on its own.
+ * @param {string} findingId */
+export function releaseOwnFindingLockOnUnload(findingId) {
+  const headers = {};
+  const token = readCookie(CSRF_COOKIE_NAME);
+  if (token) {
+    headers[CSRF_HEADER_NAME] = token;
+  }
+  try {
+    void fetch(buildURL(`/findings/${seg(findingId)}/lock`, { only_mine: true }), {
+      method: "DELETE",
+      credentials: "same-origin",
+      headers,
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // Leaving the page is not a moment to raise anything: the TTL is the fallback.
+  }
 }
 
 /**
