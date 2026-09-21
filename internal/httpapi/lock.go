@@ -166,6 +166,20 @@ func releaseFindingLockHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
+		// only_mine=true is the release that never forces, whatever the role (task
+		// LOCK-RELEASED-ON-LEAVE). Every automatic release the editor makes -- switching findings,
+		// unmounting, leaving the page -- uses it, because none of those is a person deciding to take
+		// a lock away from a colleague: an admin whose own lock had expired and been picked up by
+		// someone else would otherwise release that colleague's lock, and record a forced release
+		// nobody asked for.
+		//
+		// A parameter rather than a second route, because it is the same gesture with the force
+		// withheld; absent, the behaviour is exactly what it has always been.
+		if r.URL.Query().Get("only_mine") == "true" {
+			releaseOwnLock(w, r, st, f.EngagementID, findingID, actor.UserID)
+			return
+		}
+
 		if actor.Role == domain.UserRoleAdmin {
 			if err := st.ForceReleaseLock(r.Context(), f.EngagementID, findingID, actor.UserID); err != nil {
 				WriteProblem(w, storeErrorProblem(r.Context(), err))
@@ -175,20 +189,33 @@ func releaseFindingLockHandler(st *store.Store) http.HandlerFunc {
 			return
 		}
 
-		err = st.ReleaseLock(r.Context(), f.EngagementID, findingID, actor.UserID)
-		switch {
-		case err == nil:
+		releaseOwnLock(w, r, st, f.EngagementID, findingID, actor.UserID)
+	}
+}
+
+// releaseOwnLock releases the lock only if this actor is the one holding it, which is what every
+// non-admin release has always done and what only_mine=true now gives every role.
+//
+// A lock held by someone else is left alone. For a person who asked explicitly that is a 403, which
+// is the answer they need; for the editor's own automatic releases it never happens, because those
+// only fire while this client believes it holds the lock, and if that belief is stale the right
+// outcome is precisely to do nothing.
+func releaseOwnLock(
+	w http.ResponseWriter, r *http.Request, st *store.Store, engagementID, findingID, userID string,
+) {
+	err := st.ReleaseLock(r.Context(), engagementID, findingID, userID)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, store.ErrLockNotHeld):
+		if _, getErr := st.GetLock(r.Context(), engagementID, findingID); getErr != nil {
+			// Nothing live to release at all: releasing what is already gone is not a violation.
 			w.WriteHeader(http.StatusNoContent)
-		case errors.Is(err, store.ErrLockNotHeld):
-			if _, getErr := st.GetLock(r.Context(), f.EngagementID, findingID); getErr != nil {
-				// Nothing live to release at all: releasing what is already gone is not a violation.
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-			// A live lock exists, held by someone else, and this actor is not an admin.
-			WriteProblem(w, Forbidden("this lock is held by another user"))
-		default:
-			WriteProblem(w, storeErrorProblem(r.Context(), err))
+			return
 		}
+		// A live lock exists and it belongs to someone else.
+		WriteProblem(w, Forbidden("this lock is held by another user"))
+	default:
+		WriteProblem(w, storeErrorProblem(r.Context(), err))
 	}
 }

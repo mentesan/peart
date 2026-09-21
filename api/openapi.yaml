@@ -2390,9 +2390,25 @@ paths:
     delete:
       tags: [findings]
       summary: Release the edit lock
-      description: An admin may force release a lock held by someone else.
+      description: |
+        By default an admin may force release a lock held by someone else, and anyone else may
+        release only their own.
+
+        With only_mine=true the release never forces, whatever the caller's role: a lock held by
+        someone else is left untouched, with no forced-release audit event. Every automatic release
+        a client makes -- switching away from a finding, unmounting an editor, leaving the page --
+        should use it, because none of those is a person deciding to take a lock away from a
+        colleague.
+      parameters:
+        - name: only_mine
+          in: query
+          required: false
+          schema: { type: boolean }
+          description: |
+            true releases the lock only when this caller holds it. Absent or false keeps the
+            role-decided behaviour above.
       responses:
-        "204": { description: Released }
+        "204": { description: "Released, or nothing live to release" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
   /findings/{findingId}/publish:
