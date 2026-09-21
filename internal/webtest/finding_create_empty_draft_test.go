@@ -76,10 +76,35 @@ func draftCreationSteps(baseURL, engagementID string, admin DemoUser) []Step {
 			chromedp.Blur("peart-finding-create #finding-title", chromedp.ByQuery)},
 		// The draft exists once the element is holding its id. Waited on rather than slept past: the
 		// POST is what these tests need to have happened before they can watch the row disappear.
-		{"the draft exists on the server", chromedp.Poll(`(() => {
-			const create = document.querySelector("peart-finding-create");
-			return !!create && create._draftFindingId !== "";
-		})()`, nil)},
+		//
+		// Bounded and thrown back rather than polled to the context's deadline: this is the step that
+		// stalls (task DRAFT-HELPER-NAMES-ITS-STEPS found it here, twice in forty isolated runs), and
+		// "a function never became true" says nothing about which of the three ways it can fail
+		// happened. What comes back separates them: a title that never reached the element (the keys
+		// went somewhere else), a blur that fired on a field that was not focused so _onTitleBlur
+		// never ran, and a POST that ran and failed.
+		{"the draft exists on the server", chromedp.Evaluate(`(async () => {
+			const pane = () => document.querySelector("peart-finding-create");
+			const done = () => !!pane() && pane()._draftFindingId !== "";
+			const deadline = Date.now() + 15000;
+			while (!done() && Date.now() < deadline) {
+				await new Promise((r) => setTimeout(r, 50));
+			}
+			if (done()) return "";
+			const el = pane();
+			const input = document.querySelector("peart-finding-create #finding-title");
+			throw new Error(JSON.stringify({
+				paneMounted: !!el,
+				elementTitle: el ? el._title : null,
+				inputValue: input ? input.value : null,
+				inputIsActiveElement: input ? input === document.activeElement : null,
+				activeElement: document.activeElement ? document.activeElement.tagName : null,
+				draftCreating: el ? el._draftCreating : null,
+				draftPromisePending: el ? !!el._draftCreatingPromise : null,
+				pasteError: el ? el._pasteError : null,
+				error: el ? el._error : null,
+			}));
+		})()`, nil, awaitPromise)},
 	}
 }
 
