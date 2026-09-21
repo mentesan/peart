@@ -82,6 +82,13 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	var previewText string
 	if err := chromedp.Run(ctx,
 		ClickWhenStill(hintSel+" summary"),
+		// No wait between the two, on purpose, and measured rather than assumed (task
+		// DRAFT-HELPER-NAMES-ITS-STEPS): opening a <details> is the element's own synchronous
+		// activation behaviour, not a Lit render, so there is no window for a read to fall into.
+		// Reading both sides of the gesture in one evaluation gave {"before":{"text":"","open":false},
+		// "immediately":{"text":"This document is confidential...","open":true}} -- already true when
+		// the click returns. A wait here would only turn "the preview never opened" from an assertion
+		// that says the text was empty into a mute timeout.
 		chromedp.Text(hintSel+" details p", &previewText, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (open default preview): %v", err)
@@ -106,9 +113,15 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 	var fieldValueAfterRevert, hintAfterRevert string
 	if err := chromedp.Run(ctx,
 		ClickWhenStill(hintSel+" button.peart-narrative-revert"),
-		chromedp.Value(fieldSel, &fieldValueAfterRevert, chromedp.ByQuery),
-		// Revert goes back to the inheriting variant: wait for its own <details> to reappear.
+		// _revertNarrativeField writes one reactive property, and that same property drives both the
+		// field's own value and which hint variant renders. So the inheriting variant's <details>
+		// being back is the gesture's effect, and it lands in the same render as the emptied field
+		// the read below asks for -- which is why this wait belongs above that read, not under it.
+		// The window is real, measured across the render in one evaluation: immediately after the
+		// click the field still reads "Distribution restricted to the named recipients only.", and
+		// only after the update does it read "".
 		chromedp.WaitReady(hintSel+` details.peart-narrative-default-preview`, chromedp.ByQuery),
+		chromedp.Value(fieldSel, &fieldValueAfterRevert, chromedp.ByQuery),
 		chromedp.Text(hintSel, &hintAfterRevert, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (revert to inherit): %v", err)

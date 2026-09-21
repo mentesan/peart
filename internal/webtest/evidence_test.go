@@ -897,6 +897,12 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 		// the DOM, silently dropping one of the two steps (150% instead of 200%).
 		chromedp.Poll(`document.querySelector(".peart-evidence-zoom-level")?.textContent === "150%"`, nil),
 		ClickWhenStill(".peart-evidence-zoom-in"),
+		// The second click's own effect is the label leaving what the first click put there. Polling
+		// for "200%" instead would be polling for the very value the assertion below is meant to
+		// judge, which makes a wrong step unobservable: the wait would simply expire.
+		// The window is real, measured across the render in one evaluation: the label reads "150%"
+		// immediately after the click and "200%" only after the update.
+		chromedp.Poll(`document.querySelector(".peart-evidence-zoom-level")?.textContent !== "150%"`, nil),
 		chromedp.Text(".peart-evidence-zoom-level", &zoomLabel, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (zoom in): %v", err)

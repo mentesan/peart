@@ -136,6 +136,13 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 			&referenceText)},
 		Step{"copy it into the finding's own field",
 			ClickWhenStill(`#compose-panel-` + findingID + `-recommendation-1 .peart-compose-copy`)},
+		// _copyToPrimary does two things from one handler: it writes the field and it selects the
+		// finding's own tab back. The selection is the effect to wait for; the field's text is what
+		// the assertion compares, and waiting for that would be waiting for the answer.
+		// The window is real, measured across the render in one evaluation: the field still reads ""
+		// immediately after the click and carries the reference only after the update.
+		Step{"the finding's own tab is selected again",
+			chromedp.WaitReady(`#compose-`+findingID+`-recommendation-0[aria-selected="true"]`, chromedp.ByQuery)},
 		Step{"read the field after the copy", chromedp.Value(`peart-finding-editor textarea[name="recommendation"]`,
 			&recommendationAfterCopy, chromedp.ByQuery)},
 	)
