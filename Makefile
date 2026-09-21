@@ -63,7 +63,10 @@ check-fast: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec 
 # growth, which the longer test timeout would otherwise hide, stays a series anyone can grep.
 #
 # CHECK_LOG_CMD is what runs; it exists so the verdict itself can be proven against a small package
-# with a failure planted in it, without paying for the whole browser suite each time.
+# with a failure planted in it, without paying for the whole browser suite each time. What is written
+# in it is expanded by make before the shell ever sees it, so `$(pwd)` becomes make's own (empty)
+# variable of that name and `$$(pwd)` is what reaches the shell -- measured, and worth saying here
+# because a command that silently lost half of itself looks like a run that simply did nothing.
 #
 # A run measures one tree or it measures nothing (task CHECK-LOG-MEASURES-ONE-TREE). web/embed.go
 # embeds the whole front-end, so each `go test` invocation exercises the files that were on disk when
@@ -72,6 +75,11 @@ check-fast: fmt-check line-length vet lint js-syntax dead-css secrets vuln spec 
 # HEAD and the working tree are compared at the end against what they were at the start.
 # CHECK_LOG_ALLOW_DIRTY=1 measures the tree as it is, which is a legitimate thing to want; the verdict
 # then says so, because the reader of one line is the one who has to know what was measured.
+#
+# That case exits 3 rather than 0, and make prints "Error 3", but make's own exit status is 2 like any
+# failed recipe: the 3 is readable in what make says and is not what a caller testing $? receives.
+# MEASURED-TWO-TREES in the verdict is the signal that survives to whoever reads the line, which is
+# why it is there and why nothing downstream branches on the number.
 #
 # The gate run measures (task GATE-RUN-SHOWS-ITS-TIMES): it asks `go test` for a line per test, not
 # only per failure, because a suite whose every recent red is a clock needs the times of what passes
