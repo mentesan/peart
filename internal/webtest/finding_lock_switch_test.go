@@ -148,7 +148,7 @@ func TestEditIsRefusedWhileTheFindingIsBeingLeft(t *testing.T) {
 			return nil
 		}),
 
-		hold.holdPatterns([]*fetch.RequestPattern{{URLPattern: "*/api/v1/findings/" + left + "/lock"}}),
+		hold.holdPatterns([]*fetch.RequestPattern{{URLPattern: "*/api/v1/findings/" + left + "/lock*"}}),
 		clickFindingRow(t, app, next),
 		hold.waitPausedN(1),
 		// The click the defect came in through, now that the switch is under way and stuck.
@@ -222,7 +222,7 @@ func TestSwitchingReleasesALockStillInHand(t *testing.T) {
 		}),
 
 		// The release stopEditing is about to make fails, the way a dropped connection makes it fail.
-		hold.holdPatterns([]*fetch.RequestPattern{{URLPattern: "*/api/v1/findings/" + left + "/lock"}}),
+		hold.holdPatterns([]*fetch.RequestPattern{{URLPattern: "*/api/v1/findings/" + left + "/lock*"}}),
 		clickFindingRow(t, app, next),
 		hold.waitPausedN(1),
 		hold.fail(),
