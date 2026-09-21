@@ -1,6 +1,6 @@
 # ADR 0017: Resumo de reteste como artefato próprio
 
-Status: Aceito
+Status: Aceito; a decisão 1 foi substituída pela [ADR 0018](0018-tipo-de-documento-separado-do-formato.md)
 Data: 2026-09-18
 
 ## Contexto
