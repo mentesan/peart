@@ -3,7 +3,6 @@ package webtest
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
@@ -53,10 +52,10 @@ func TestReportActionsRaiseToastsOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`.peart-drawer[open] select[name="profile_id"]`, chromedp.ByQuery),
 		ClickWhenStill(`.peart-drawer[open] button[type="submit"]`),
 		chromedp.WaitVisible(".peart-report-list .peart-report-card", chromedp.ByQuery),
-		chromedp.Poll(
-			`document.querySelector(".peart-report-card")?.textContent.includes("Ready")`, nil,
-			chromedp.WithPollingTimeout(15*time.Second),
-		),
+		WaitFor("the report card to read Ready", `({
+			done: !!document.querySelector(".peart-report-card")?.textContent.includes("Ready"),
+			seen: document.querySelector(".peart-report-card")?.textContent?.trim()?.slice(0, 120) ?? null,
+		})`),
 		chromedp.WaitVisible(".peart-toast--success", chromedp.ByQuery),
 		chromedp.Text(".peart-toast--success .peart-toast-message", &generatedToastText, chromedp.ByQuery),
 	); err != nil {

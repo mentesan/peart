@@ -3,7 +3,6 @@ package webtest
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
@@ -100,8 +99,10 @@ func TestTextareaSizeEngagementNarrativeDoesNotShareAcrossEngagementsOverBrowser
 		// the CSSOM -- runs a microtask after the element itself is already visible to WaitVisible
 		// above, so a bare read right after it can race and observe the pre-apply default height.
 		// Polling for the real value is what waits out that gap.
-		chromedp.Poll(`getComputedStyle(document.querySelector('textarea[name="scope_text"]')).height === "233px"`, nil,
-			chromedp.WithPollingTimeout(15*time.Second)),
+		WaitFor("the remembered height to be applied to the scope textarea", `({
+			done: getComputedStyle(document.querySelector('textarea[name="scope_text"]')).height === "233px",
+			seen: getComputedStyle(document.querySelector('textarea[name="scope_text"]')).height,
+		})`),
 		chromedp.Evaluate(`getComputedStyle(document.querySelector('textarea[name="scope_text"]')).height`, &heightA),
 
 		chromedp.Navigate(app.BaseURL()+"/engagement.html?id="+engagementB.ID),

@@ -107,7 +107,6 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 			(a) => a.closest(".peart-portfolio-eng").textContent.includes(%q) && a.textContent.includes("Details")
 		)`, admin.EngagementTitle,
 	)
-	var checkedAfterSave bool
 	if err := chromedp.Run(ctx,
 		ClickWhenStill(`a[href="/"]`),
 		chromedp.WaitVisible(`.peart-portfolio-kpi-grid`, chromedp.ByQuery),
@@ -122,15 +121,16 @@ func TestImportAndLinkFrameworkOverBrowser(t *testing.T) {
 		// Saving closes the checklist; polling the server directly (through fetch(), same technique
 		// engagement_lead_test.go already established) is what proves the PUT actually persisted,
 		// not only that the button was clicked.
-		chromedp.Poll(fmt.Sprintf(`(async () => {
+		WaitFor("the engagement to be linked to the Test Catalogue framework", fmt.Sprintf(`(async () => {
 			const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());
 			const eng = page.items.find((e) => e.title === %q);
-			if (!eng) return false;
+			if (!eng) return {done: false, seen: {engagementFound: false}};
 			const frameworks = await fetch(
 				"/api/v1/engagements/" + eng.id + "/frameworks", { credentials: "same-origin" },
 			).then((r) => r.json());
-			return frameworks.some((f) => f.name === "Test Catalogue");
-		})()`, admin.EngagementTitle), &checkedAfterSave, chromedp.WithPollingTimeout(5*time.Second)),
+			return {done: frameworks.some((f) => f.name === "Test Catalogue"),
+				seen: frameworks.map((f) => f.name)};
+		})()`, admin.EngagementTitle)),
 	); err != nil {
 		t.Fatalf("chromedp.Run (link framework): %v", err)
 	}

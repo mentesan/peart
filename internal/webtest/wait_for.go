@@ -6,8 +6,16 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
+
+// awaitPromiseInWaitFor makes every evaluation await a promise the expression may return. chromedp.Poll
+// did this by itself, and several of the conditions converted to WaitFor are async -- they ask the API
+// rather than the DOM. Harmless for an expression that returns a plain value.
+func awaitPromiseInWaitFor(p *runtime.EvaluateParams) *runtime.EvaluateParams {
+	return p.WithAwaitPromise(true)
+}
 
 // waitForInterval is the gap between two questions to the page. Explicit, and not chromedp.Poll's own
 // requestAnimationFrame default: a wait that asks on every frame is asking about paint, and what these
@@ -34,7 +42,8 @@ const waitForInterval = 100 * time.Millisecond
 //
 // The limit is waitHelperLimit, the package's own, never a number of this caller's choosing: how long
 // a wait may hold a test is a rule of the package (see that variable's own comment), and fourteen
-// private deadlines had already grown around chromedp.WithPollingTimeout before this existed.
+// private deadlines had already grown around chromedp's own per-poll timeout option before this
+// existed. The guard in the Makefile is what keeps a fifteenth from appearing.
 func WaitFor(what, expr string) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {
 		deadline := time.Now().Add(waitHelperLimit)
@@ -45,7 +54,7 @@ func WaitFor(what, expr string) chromedp.Action {
 				Done bool            `json:"done"`
 				Seen json.RawMessage `json:"seen"`
 			}
-			err := chromedp.Evaluate(expr, &got).Do(ctx)
+			err := chromedp.Evaluate(expr, &got, awaitPromiseInWaitFor).Do(ctx)
 			switch {
 			case err == nil:
 				answered = true

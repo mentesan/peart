@@ -22,14 +22,19 @@ import (
 // loaded in the component's own connectedCallback) that can still be in flight even after the
 // <select> element itself is visible and WaitVisible has already resolved against it.
 func selectOptionByText(selector, optionText string) chromedp.Action {
-	return chromedp.Poll(fmt.Sprintf(`(() => {
+	return WaitFor("the option "+optionText+" to be selectable in "+selector, fmt.Sprintf(`(() => {
 		const el = document.querySelector(%q);
 		const opt = el && Array.from(el.options).find((o) => o.textContent === %q);
-		if (!opt) return false;
+		if (!opt) {
+			return {done: false, seen: {
+				controlThere: !!el,
+				options: el ? Array.from(el.options).map((o) => o.textContent) : null,
+			}};
+		}
 		el.value = opt.value;
 		el.dispatchEvent(new Event("change", { bubbles: true }));
-		return true;
-	})()`, selector, optionText), nil, chromedp.WithPollingTimeout(10*time.Second))
+		return {done: true};
+	})()`, selector, optionText))
 }
 
 // TestNavCreateClientAndEngagementOverBrowser is task 10.1's own end-to-end proof: <peart-nav>

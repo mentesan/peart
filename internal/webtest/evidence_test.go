@@ -105,16 +105,14 @@ func waitForDirtyIndicatorExpr(want string) string {
 // Proven to depend on the paste (task PASTE-OPENS-THE-CANVAS-NO-CLICK): with uploadFile no longer
 // selecting what it uploaded, every test that uses this fails here, naming it.
 func thePasteOpenedTheDrawer() chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		err := chromedp.Poll(`(() => {
-			const canvas = document.querySelector("dialog.peart-evidence-drawer[open] .peart-evidence-canvas");
-			return !!canvas && canvas.width === 100;
-		})()`, nil).Do(ctx)
-		if err != nil {
-			return fmt.Errorf("the paste never opened the markup drawer with the pasted image on its canvas: %w", err)
-		}
-		return nil
-	})
+	return WaitFor("the paste to open the markup drawer with the pasted image on its canvas", `(() => {
+		const dialog = document.querySelector("dialog.peart-evidence-drawer[open]");
+		const canvas = dialog?.querySelector(".peart-evidence-canvas");
+		return {
+			done: !!canvas && canvas.width === 100,
+			seen: {drawerOpen: !!dialog, canvasWidth: canvas ? canvas.width : null},
+		};
+	})()`)
 }
 
 // TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect is task 8.10's own required proof: pasting

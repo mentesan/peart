@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/chromedp"
 )
@@ -131,8 +130,12 @@ func TestEngagementDashboardShowsRealCountsAndOpensSettings(t *testing.T) {
 		chromedp.WaitVisible(`.peart-drawer[open] input[name="title"]`, chromedp.ByQuery),
 		setInputValue(`.peart-drawer[open] input[name="title"]`, newTitle),
 		ClickWhenStill(`.peart-drawer[open] form button[type="submit"]`),
-		chromedp.Poll(`document.querySelector(".peart-drawer[open] peart-engagement-detail h2")
-			?.textContent.trim() === "`+newTitle+`"`, nil, chromedp.WithPollingTimeout(30*time.Second)),
+		WaitFor("the drawer's heading to carry the new title", `({
+			done: document.querySelector(".peart-drawer[open] peart-engagement-detail h2")
+				?.textContent.trim() === "`+newTitle+`",
+			seen: document.querySelector(".peart-drawer[open] peart-engagement-detail h2")
+				?.textContent?.trim() ?? null,
+		})`),
 		chromedp.Text(`.peart-drawer[open] peart-engagement-detail h2`, &headingAfterSave, chromedp.ByQuery),
 	); err != nil {
 		t.Fatalf("chromedp.Run (edit through the settings drawer): %v", err)

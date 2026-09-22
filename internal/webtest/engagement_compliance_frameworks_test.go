@@ -20,6 +20,26 @@ import (
 // the input to its own label and matches on that. Scoped to .peart-compliance-framework-checklist, a
 // class distinct from the taxonomy adoption list's own .peart-framework-checklist on purpose (task
 // SELECTION-3), so the two checklists' own inputs never collide under a shared selector.
+// complianceFrameworksSettled and complianceFrameworksNow are the same query read two ways: whether
+// the engagement's saved compliance frameworks have reached a given count, and what they are. WaitFor
+// answers the first, and the read that follows answers the second, once there is a settled answer to
+// read (task WAITS-GIVE-UP-SAYING-WHAT-THEY-SAW).
+const complianceFrameworksFetch = `(async () => {
+	const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());
+	const eng = page.items.find((e) => e.title === %[1]q);
+	if (!eng) return null;
+	const result = await fetch(
+		"/api/v1/engagements/" + eng.id + "/compliance-frameworks", { credentials: "same-origin" },
+	).then((r) => r.json());
+	return result.frameworks;
+})()`
+
+// complianceFrameworksSettledFmt takes the title and the count it waits for.
+const complianceFrameworksSettledFmt = `(async () => {
+	const frameworks = await ` + complianceFrameworksFetch + `;
+	return {done: !!frameworks && frameworks.length === %[2]d, seen: frameworks};
+})()`
+
 func complianceCheckboxSelector(label string) string {
 	return fmt.Sprintf(`Array.from(document.querySelectorAll(".peart-compliance-framework-checklist input")).find(
 		(el) => el.closest("label")?.textContent.includes(%q)
@@ -220,15 +240,15 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 		chromedp.Evaluate(complianceCheckboxSelector("LGPD")+".click()", nil),
 		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--primary`),
 		waitForCompliancePUT(requests, 1),
-		chromedp.Poll(fmt.Sprintf(`(async () => {
-			const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());
-			const eng = page.items.find((e) => e.title === %q);
-			if (!eng) return null;
-			const result = await fetch(
-				"/api/v1/engagements/" + eng.id + "/compliance-frameworks", { credentials: "same-origin" },
-			).then((r) => r.json());
-			return result.frameworks.length === 2 ? result.frameworks : null;
-		})()`, admin.EngagementTitle), &savedFrameworks, chromedp.WithPollingTimeout(5*time.Second)),
+		// Waited on and then read, rather than waited on by a poll that also captured the value: WaitFor
+		// says what it saw when it gives up, and the read that follows is the same query once the answer
+		// has settled.
+		// Waited on and then read, rather than by a poll that also captured the value: WaitFor says what
+		// it saw when it gives up, and the read that follows is the same query once the answer settled.
+		WaitFor("the engagement to have two compliance frameworks saved",
+			fmt.Sprintf(complianceFrameworksSettledFmt, admin.EngagementTitle, 2)),
+		chromedp.Evaluate(fmt.Sprintf(complianceFrameworksFetch, admin.EngagementTitle), &savedFrameworks,
+			awaitPromise),
 	); err != nil {
 		t.Fatalf("chromedp.Run (check LGPD, save): %v", err)
 	}
@@ -271,15 +291,10 @@ func TestEngagementComplianceFrameworksToggleAndSave(t *testing.T) {
 		chromedp.Evaluate(complianceCheckboxSelector("LGPD")+".click()", nil),
 		ClickWhenStill(`.peart-compliance-framework-checklist ~ button.peart-button--primary`),
 		waitForCompliancePUT(requests, 2),
-		chromedp.Poll(fmt.Sprintf(`(async () => {
-			const page = await fetch("/api/v1/engagements?limit=50", { credentials: "same-origin" }).then((r) => r.json());
-			const eng = page.items.find((e) => e.title === %q);
-			if (!eng) return null;
-			const result = await fetch(
-				"/api/v1/engagements/" + eng.id + "/compliance-frameworks", { credentials: "same-origin" },
-			).then((r) => r.json());
-			return result.frameworks.length === 1 ? result.frameworks : null;
-		})()`, admin.EngagementTitle), &revertedFrameworks, chromedp.WithPollingTimeout(5*time.Second)),
+		WaitFor("the engagement to be back to one compliance framework",
+			fmt.Sprintf(complianceFrameworksSettledFmt, admin.EngagementTitle, 1)),
+		chromedp.Evaluate(fmt.Sprintf(complianceFrameworksFetch, admin.EngagementTitle), &revertedFrameworks,
+			awaitPromise),
 	); err != nil {
 		t.Fatalf("chromedp.Run (uncheck LGPD, save): %v", err)
 	}

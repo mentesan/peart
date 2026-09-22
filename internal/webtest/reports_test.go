@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
@@ -89,10 +88,10 @@ func TestReportGenerateFlowFromSubmitToReady(t *testing.T) {
 		ClickWhenStill(`.peart-drawer[open] button[type="submit"]`),
 		chromedp.WaitNotPresent(".peart-drawer[open]", chromedp.ByQuery),
 		chromedp.WaitVisible(".peart-report-list .peart-report-card", chromedp.ByQuery),
-		chromedp.Poll(
-			`document.querySelector(".peart-report-card")?.textContent.includes("Ready")`, nil,
-			chromedp.WithPollingTimeout(15*time.Second),
-		),
+		WaitFor("the report card to read Ready", `({
+			done: !!document.querySelector(".peart-report-card")?.textContent.includes("Ready"),
+			seen: document.querySelector(".peart-report-card")?.textContent?.trim()?.slice(0, 120) ?? null,
+		})`),
 		chromedp.AttributeValue(
 			`.peart-report-card a.peart-button`, "href", &downloadHref, nil, chromedp.ByQuery,
 		),
@@ -322,12 +321,13 @@ func TestGenerateRetestSummaryFromTheDrawerOverBrowser(t *testing.T) {
 
 		// Read from the API rather than from the row on screen: what this proves is that a summary
 		// asked for through this form really generates, and the document's own kind is what says so.
-		Step{"the summary reaches ready", chromedp.Poll(`(async () => {
+		Step{"the summary reaches ready", WaitFor("the retest summary to reach ready", `(async () => {
 			const list = await fetch("/api/v1/engagements/`+app.Demo.EngagementID+`/reports",
 				{ credentials: "same-origin" }).then((r) => r.json());
 			const summary = (list.items ?? list).find((r) => r.document_kind === "retest_summary");
-			return !!summary && summary.status === "ready";
-		})()`, nil, chromedp.WithPollingTimeout(20*time.Second))},
+			return {done: !!summary && summary.status === "ready",
+				seen: summary ? {status: summary.status} : {summaries: 0}};
+		})()`)},
 		Step{"read what was generated", chromedp.Evaluate(`(async () => {
 			const list = await fetch("/api/v1/engagements/`+app.Demo.EngagementID+`/reports",
 				{ credentials: "same-origin" }).then((r) => r.json());

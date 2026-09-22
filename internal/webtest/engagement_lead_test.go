@@ -92,11 +92,15 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 	// went through. Requiring the select to be gone is what proves _submitEdit actually closed the
 	// form (its own success path sets _editing = false) with that name now in the rendered summary.
 	leadSummaryShows := func(name string) string {
-		return fmt.Sprintf(
-			`!document.querySelector('peart-engagement-detail select[name="lead_user_id"]') `+
-				`&& document.querySelector("peart-engagement-detail")?.textContent.includes(%q)`,
-			name,
-		)
+		return fmt.Sprintf(`({
+			done: !document.querySelector('peart-engagement-detail select[name="lead_user_id"]')
+				&& document.querySelector("peart-engagement-detail")?.textContent.includes(%q),
+			seen: {
+				stillOnTheForm: !!document.querySelector('peart-engagement-detail select[name="lead_user_id"]'),
+				summary: document.querySelector("peart-engagement-detail")?.textContent?.trim()?.slice(0, 160)
+					?? null,
+			},
+		})`, name)
 	}
 	// The edit drawer opens straight into the form now (task ENGAGEMENT-EDIT-DRAWER-RESET), so there
 	// is no summary "Edit" button to click through first -- the select is already on screen.
@@ -105,7 +109,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
 		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, secondPersonName),
 		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
-		chromedp.Poll(leadSummaryShows(secondPersonName), nil, chromedp.WithPollingTimeout(5*time.Second)),
+		WaitFor("the summary to name "+secondPersonName+" as lead", leadSummaryShows(secondPersonName)),
 	); err != nil {
 		t.Fatalf("chromedp.Run (assign lead): %v", err)
 	}
@@ -120,7 +124,7 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
 		selectOptionByText(`peart-engagement-detail select[name="lead_user_id"]`, "Administradora"),
 		ClickWhenStill(`peart-engagement-detail form button[type="submit"]`),
-		chromedp.Poll(leadSummaryShows("Administradora"), nil, chromedp.WithPollingTimeout(5*time.Second)),
+		WaitFor("the summary to name Administradora as lead", leadSummaryShows("Administradora")),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reassign lead): %v", err)
 	}
@@ -137,7 +141,10 @@ func TestEngagementLeadAssignmentOverBrowser(t *testing.T) {
 		chromedp.Navigate(urlAfterCreate),
 		OpenEngagementEdit(),
 		chromedp.WaitVisible(`peart-engagement-detail select[name="lead_user_id"]`, chromedp.ByQuery),
-		chromedp.Poll(leadSelectSelectedExpr+` === "Administradora"`, nil, chromedp.WithPollingTimeout(5*time.Second)),
+		WaitFor("the reloaded form to have Administradora selected", `({
+			done: `+leadSelectSelectedExpr+` === "Administradora",
+			seen: `+leadSelectSelectedExpr+`,
+		})`),
 	); err != nil {
 		t.Fatalf("chromedp.Run (reload): %v", err)
 	}

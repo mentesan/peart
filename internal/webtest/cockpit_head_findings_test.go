@@ -32,10 +32,6 @@ func setFindingUpdatedAt(t *testing.T, app *App, ids []string) {
 	}
 }
 
-// drawerWait bounds the two waits in this file that a regression would otherwise turn into the whole
-// browser context's deadline: long enough for a loaded CI runner, short enough to fail by name.
-const drawerWait = 15 * time.Second
-
 // cockpitHeadRailTitlesJS reads the rail's chip titles in DOM order, which is the order the pentester
 // sees.
 const cockpitHeadRailTitlesJS = `[...document.querySelectorAll(".peart-cockpit-head-finding-title")]` +
@@ -187,11 +183,12 @@ func TestCockpitHeadFindingsChipOpensDrawerWithNoTechniqueSelected(t *testing.T)
 	if !noTechniqueSelected {
 		t.Fatal("precondition: the execution panel is not on its placeholder, so a technique is selected")
 	}
-	// Its own short poll, so the regression this test exists for fails by name rather than as the
+	// Its own bounded wait, so the regression this test exists for fails by name rather than as the
 	// whole browser context's deadline.
-	if err := chromedp.Run(ctxB, chromedp.Poll(
-		`!!document.querySelector("dialog.peart-drawer--finding[open]")`, nil, chromedp.WithPollingTimeout(drawerWait),
-	)); err != nil {
+	if err := chromedp.Run(ctxB, WaitFor("the finding drawer to open from a rail chip", `({
+		done: !!document.querySelector("dialog.peart-drawer--finding[open]"),
+		seen: {openDrawers: document.querySelectorAll("dialog.peart-drawer[open]").length},
+	})`)); err != nil {
 		t.Fatalf("clicking a rail chip with no technique selected opened no drawer "+
 			"(is the edit drawer mounted only inside the execution panel again?): %v", err)
 	}
@@ -243,11 +240,12 @@ func TestCockpitHeadFindingsChipOpensDrawerWithNoTechniqueSelected(t *testing.T)
 		t.Fatalf("chromedp.Run (close the drawer): %v", err)
 	}
 	var titlesAfterClose []string
-	if err := chromedp.Run(ctxB, chromedp.Poll(
-		`document.querySelectorAll(".peart-cockpit-head-finding-title")[0]?.textContent.trim() === `+
-			`"`+renamedTitle+`"`,
-		nil, chromedp.WithPollingTimeout(drawerWait),
-	)); err != nil {
+	if err := chromedp.Run(ctxB, WaitFor("the rail's first title to be the renamed one", `({
+		done: document.querySelectorAll(".peart-cockpit-head-finding-title")[0]?.textContent.trim()
+			=== "`+renamedTitle+`",
+		seen: Array.from(document.querySelectorAll(".peart-cockpit-head-finding-title"))
+			.map((el) => el.textContent.trim()),
+	})`)); err != nil {
 		_ = chromedp.Run(ctxB, chromedp.Evaluate(cockpitHeadRailTitlesJS, &titlesAfterClose)) // Diagnostics only.
 		t.Fatalf("closing the drawer did not refresh the rail: want %q first, rail reads %q (%v)",
 			renamedTitle, titlesAfterClose, err)
