@@ -96,6 +96,27 @@ func waitForDirtyIndicatorExpr(want string) string {
 	})()`
 }
 
+// thePasteOpenedTheDrawer waits for the effect of a paste on an editable finding: the markup drawer
+// open, with the pasted image on its canvas. The selector names the drawer as open ([open]) rather
+// than looking for the canvas alone, so the wait states the effect it is about instead of inferring
+// it from a node inside the dialog. 100 is pasteScreenshotExpr's own image width: an unset canvas
+// defaults to 300, so a width is only proof of the image once it is that one.
+//
+// Proven to depend on the paste (task PASTE-OPENS-THE-CANVAS-NO-CLICK): with uploadFile no longer
+// selecting what it uploaded, every test that uses this fails here, naming it.
+func thePasteOpenedTheDrawer() chromedp.Action {
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		err := chromedp.Poll(`(() => {
+			const canvas = document.querySelector("dialog.peart-evidence-drawer[open] .peart-evidence-canvas");
+			return !!canvas && canvas.width === 100;
+		})()`, nil).Do(ctx)
+		if err != nil {
+			return fmt.Errorf("the paste never opened the markup drawer with the pasted image on its canvas: %w", err)
+		}
+		return nil
+	})
+}
+
 // TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect is task 8.10's own required proof: pasting
 // a screenshot is the upload path, and drawing with the redaction tool produces a shape whose type is
 // "redaction", never "rect" -- the plan's own acceptance line, and CLAUDE.md's "armadilhas
@@ -124,8 +145,13 @@ func TestEvidenceAnnotatorPasteUploadsAndRedactionIsNotRect(t *testing.T) {
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
-		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
-		ClickWhenStill(".peart-evidence-annotate"),
+		// No click on Annotate here. The paste opens the markup drawer itself, by product decision
+		// (task EDITOR-ADJUST: "a paste opens the markup surface, always"), and that drawer is a modal:
+		// the Annotate button sits behind it, so a click aimed there landed on the drawer's own picker and
+		// never happened. The test passed anyway, because the steps after it only need the drawer open,
+		// which the paste had already done (task PASTE-OPENS-THE-CANVAS-NO-CLICK). What is waited on is
+		// that effect of the paste, not a button click that was never needed.
+		thePasteOpenedTheDrawer(),
 		chromedp.WaitVisible(".peart-evidence-tool-redaction", chromedp.ByQuery),
 		ClickWhenStill(".peart-evidence-tool-redaction"),
 		// 100 is the synthetic test image's own exact width (pasteScreenshotExpr): canvas.width > 0
@@ -283,8 +309,13 @@ func TestEvidenceAnnotatorUndo(t *testing.T) {
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
 			return p.WithAwaitPromise(true)
 		}),
-		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
-		ClickWhenStill(".peart-evidence-annotate"),
+		// No click on Annotate here. The paste opens the markup drawer itself, by product decision
+		// (task EDITOR-ADJUST: "a paste opens the markup surface, always"), and that drawer is a modal:
+		// the Annotate button sits behind it, so a click aimed there landed on the drawer's own picker and
+		// never happened. The test passed anyway, because the steps after it only need the drawer open,
+		// which the paste had already done (task PASTE-OPENS-THE-CANVAS-NO-CLICK). What is waited on is
+		// that effect of the paste, not a button click that was never needed.
+		thePasteOpenedTheDrawer(),
 		chromedp.Poll(`document.querySelector(".peart-evidence-canvas")?.width === 100`, nil),
 		chromedp.Evaluate(drawShapeExpr, nil),
 		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
@@ -335,48 +366,48 @@ func TestEvidenceAnnotatorReloadsSavedShapes(t *testing.T) {
 	watcher := NewWatcher(ctx, t)
 
 	var shapeCountAfterReload int
-	// One long Run rather than named steps, and this test burned its whole deadline inside it twice in
-	// nine batches while the browser kept answering: the watch says what the page looked like while it
-	// waited, so the next occurrence arrives with a reading instead of a bare deadline (task
-	// BROWSER-SUITE-HANGS-AT-THE-DEADLINE).
-	defer WatchStall(ctx, t, "annotate, save, reload and read the shapes back")()
-	if err := chromedp.Run(ctx,
-		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
-		chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery),
-		ClickWhenStill(".peart-finding-edit"),
-		chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
-		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
-		ClickWhenStill(".peart-evidence-annotate"),
+	// Named steps, not one long Run (task PASTE-OPENS-THE-CANVAS-NO-CLICK). This test clicks
+	// .peart-evidence-annotate twice, and with both clicks inside one Run a failure came out at the
+	// Run's own t.Fatalf line, unable to say which of the two it was -- which is exactly how the
+	// previous report misattributed it. RunSteps also watches each step for a stall, so the WatchStall
+	// this used to arm by hand (task BROWSER-SUITE-HANGS-AT-THE-DEADLINE) comes with it.
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the finding", chromedp.Navigate(app.BaseURL() + "/finding.html?id=" + findingID)},
+		Step{"the edit button is there", chromedp.WaitVisible(".peart-finding-edit", chromedp.ByQuery)},
+		Step{"enter edit mode", ClickWhenStill(".peart-finding-edit")},
+		Step{"the paste zone is there", chromedp.WaitVisible(".peart-evidence-paste-zone", chromedp.ByQuery)},
+		Step{"paste a screenshot", chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise)},
+		// No click on Annotate after the paste: the paste opens the markup drawer itself (task
+		// EDITOR-ADJUST), a modal with the Annotate button behind it. Named steps are how this was
+		// confirmed: the step that failed was this click, "click Annotate (after the paste)", and not
+		// the one after the reload (task PASTE-OPENS-THE-CANVAS-NO-CLICK).
+		Step{"the paste opened the markup drawer", thePasteOpenedTheDrawer()},
 		// 100 is the synthetic test image's own exact width (pasteScreenshotExpr): canvas.width > 0
 		// is not enough to wait on, since an unset <canvas> defaults to 300, already > 0, well
 		// before the image has actually loaded and _redrawCanvas has resized it for real.
-		chromedp.Poll(`document.querySelector(".peart-evidence-canvas")?.width === 100`, nil),
-		chromedp.Evaluate(drawShapeExpr, nil),
-		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
-		ClickWhenStill(".peart-evidence-save"),
-		chromedp.Evaluate(waitForDirtyIndicatorExpr("All saved"), nil,
-			func(p *runtime.EvaluateParams) *runtime.EvaluateParams { return p.WithAwaitPromise(true) }),
-
+		Step{"the pasted image is on the canvas",
+			chromedp.Poll(`document.querySelector(".peart-evidence-canvas")?.width === 100`, nil)},
+		Step{"draw a shape", chromedp.Evaluate(drawShapeExpr, nil)},
+		Step{"the shape is listed", chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery)},
+		Step{"save the annotations", ClickWhenStill(".peart-evidence-save")},
+		Step{"everything is saved", chromedp.Evaluate(waitForDirtyIndicatorExpr("All saved"), nil, awaitPromise)},
 		// A fresh navigation: the annotator has to load this from the API, not from any state kept
 		// in memory across the reload. Read-only again after the reload (a fresh mount never starts
 		// editing on its own): the item list is reachable there too, since the section's own heading,
 		// unlike the paste zone, is there outside edit mode, so it can expand and click Annotate on the
 		// already-saved item without ever re-entering edit mode -- the reload itself, not "already
 		// expanded" or "still editing," is what this test means to prove.
-		chromedp.Navigate(app.BaseURL()+"/finding.html?id="+findingID),
-		chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery),
-		ClickWhenStill(evidenceHeadingToggle),
-		chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery),
-		ClickWhenStill(".peart-evidence-annotate"),
-		chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapeCountAfterReload),
-	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
-	}
+		Step{"reload the finding", chromedp.Navigate(app.BaseURL() + "/finding.html?id=" + findingID)},
+		Step{"the evidence heading is there", chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery)},
+		Step{"open the evidence section", ClickWhenStill(evidenceHeadingToggle)},
+		Step{"the annotate button is there (after the reload)",
+			chromedp.WaitVisible(".peart-evidence-annotate", chromedp.ByQuery)},
+		Step{"click Annotate (after the reload)", ClickWhenStill(".peart-evidence-annotate")},
+		Step{"the saved shape is listed", chromedp.WaitVisible(".peart-evidence-shape-list li", chromedp.ByQuery)},
+		Step{"count the shapes", chromedp.Evaluate(
+			`document.querySelectorAll(".peart-evidence-shape-list li").length`, &shapeCountAfterReload)},
+	)
 
 	if shapeCountAfterReload != 1 {
 		t.Errorf("shapes shown after reload = %d, want 1 (the previously saved shape)", shapeCountAfterReload)
