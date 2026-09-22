@@ -2,6 +2,8 @@ package webtest
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 
@@ -166,6 +168,20 @@ func TestCreateFindingFromHTMLClipboardPasteOverBrowser(t *testing.T) {
 // confirms (window.confirm, patched to auto-accept -- the same pattern
 // TestEngagementDetailAssetCreateEditDeleteOverBrowser already uses for a destructive action with
 // no undo).
+//
+// Rewritten by task CLICK-LANDS-ON-ITS-TARGET, because for a long time it proved none of that. Three
+// pieces, each measured:
+//
+//   - The cancel click never reached its button. The paste opens the markup drawer, a modal <dialog>,
+//     by design (task EDITOR-ADJUST: "a paste opens the markup surface, always"), and the click went to
+//     the drawer's canvas: div.peart-evidence-canvas-wrap received pointerdown, mousedown and click at
+//     the button's centre. A pentester sees that drawer and closes it first; so does this test now.
+//   - The wait for the cancel to finish was a poll for the paste zone, which renderEvidenceCard draws
+//     unconditionally: present on both sides of the cancel, so satisfied the moment it ran.
+//   - The assertion compared the list's row count before and after, and the list does not reload when
+//     a draft is born, so the count was the same with or without a deletion.
+//
+// So the draft's own id is read, the cancel's own effect is waited on, and the server is asked.
 func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -177,54 +193,53 @@ func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
 
 	watcher := NewWatcher(ctx, t)
 
-	var rowCountBefore int
-	if err := chromedp.Run(ctx,
-		// Desktop width, not chromedp's own narrower default: task FINDINGS-REDESIGN's own responsive
-		// collapse (components.css) hides .peart-findings-list-pane below 900px while a pane is open
-		// (peart-findings-detail-open), and this test reads the list's own row count on both sides of
-		// the cancel below, which needs that pane visible throughout, not only the docked create form.
-		DesktopViewport(),
-		LoginAs(app.BaseURL(), app.Demo.Admin),
-		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
-		OpenFindingCreate(),
-		chromedp.WaitVisible(".peart-findings-list-pane", chromedp.ByQuery),
-		// The pane is the container, and it is on screen before the list inside it has any rows. Held
-		// at the network layer, the pane is visible with this count reading 0, and it only reads 5
-		// once the list is released -- measured, not guessed (task READS-AFTER-GESTURES-CLASSIFIED).
-		// Reading off a pane that merely exists compared a stale 0 against a settled 5 below, which is
-		// the 2-in-10 failure reported in ASSET-LIST-FAILURE-IS-SAID and reproduced 2 in 5 here.
-		//
-		// The list's own status, never the row count: waiting for a number would be waiting for half
-		// of what the assertion compares.
-		chromedp.Poll(`["ready", "empty"].includes(
-			document.querySelector("peart-findings-list")?._status)`, nil),
-		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &rowCountBefore),
-		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
-		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
-			return p.WithAwaitPromise(true)
-		}),
-		// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
-		// peart-finding-create, not a descendant of it.
-		chromedp.WaitVisible(`.peart-findings-detail-actions .peart-finding-cancel-draft`, chromedp.ByQuery),
-		chromedp.Evaluate(`window.confirm = () => true`, nil),
-		ClickWhenStill(`.peart-findings-detail-actions .peart-finding-cancel-draft`),
-		// The draft's own paste zone reappears once the delete completes and this element resets
-		// back to its pristine, no-draft state -- the same signal used to know the round trip
-		// finished, rather than a fixed sleep.
-		chromedp.Poll(`document.querySelector("peart-finding-create .peart-evidence-paste-zone") !== null`, nil),
-	); err != nil {
-		t.Fatalf("chromedp.Run: %v", err)
-	}
-
-	var rowCountAfter int
-	if err := chromedp.Run(ctx,
-		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &rowCountAfter),
-	); err != nil {
-		t.Fatalf("chromedp.Run (read row count after cancel): %v", err)
-	}
-	if rowCountAfter != rowCountBefore {
-		t.Errorf("findings list row count after cancel = %d, want %d (unchanged): the draft must not survive as a stray row", rowCountAfter, rowCountBefore)
-	}
-
+	// The Cancel button lives in the drawer's real footer (task EDITOR-ADJUST-4), a sibling of
+	// peart-finding-create, not a descendant of it.
+	const cancelDraft = `.peart-findings-detail-actions .peart-finding-cancel-draft`
+	var draftID string
+	RunSteps(ctx, t,
+		// Desktop width, not chromedp's own narrower default: the diagnosis above was measured there,
+		// and it is the width a pentester with a mouse meets this screen at.
+		Step{"size the window", DesktopViewport()},
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the findings screen",
+			chromedp.Navigate(app.BaseURL() + "/findings.html?engagement=" + app.Demo.EngagementID)},
+		Step{"open the creation pane", OpenFindingCreate()},
+		Step{"the paste zone is there",
+			chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery)},
+		Step{"paste a screenshot, which is what creates the draft",
+			chromedp.Evaluate(pasteScreenshotExpr, nil, awaitPromise)},
+		Step{"the draft exists", chromedp.Poll(
+			`document.querySelector("peart-finding-create")?._draftFindingId !== ""`, nil)},
+		Step{"read the draft's own id", chromedp.Evaluate(
+			`document.querySelector("peart-finding-create")._draftFindingId`, &draftID)},
+		Step{"the markup drawer the paste opened is up",
+			chromedp.WaitVisible(`dialog.peart-evidence-drawer[open]`, chromedp.ByQuery)},
+		Step{"close it, as the pentester would",
+			ClickWhenStill(`dialog.peart-evidence-drawer[open] .peart-drawer-close`)},
+		Step{"the markup drawer is gone",
+			chromedp.WaitNotPresent(`dialog.peart-evidence-drawer[open]`, chromedp.ByQuery)},
+		Step{"the cancel button is there", chromedp.WaitVisible(cancelDraft, chromedp.ByQuery)},
+		Step{"accept the confirmation", chromedp.Evaluate(`window.confirm = () => true`, nil)},
+		Step{"cancel and delete the draft", ClickWhenStill(cancelDraft)},
+		// The cancel's own effect: _cancelAndDeleteDraft clears the id only once the DELETE has
+		// answered, so this is the round trip having finished and not a node that was there anyway.
+		Step{"the pane let go of its draft", chromedp.Poll(
+			`document.querySelector("peart-finding-create")?._draftFindingId === ""`, nil)},
+	)
 	watcher.Assert(t)
+
+	if draftID == "" {
+		t.Fatal("no draft id was read before the cancel: this run never reached the state it is about")
+	}
+	// The server, not the page: the page letting go of an id says the client believes it deleted
+	// something, and only the store says whether it did.
+	_, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, draftID)
+	if err == nil {
+		t.Fatalf("draft %s still exists on the server after \"Cancel and delete everything\": the page "+
+			"let go of it, and nothing was deleted", draftID)
+	}
+	if !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("looking the draft up after the cancel: %v, want it not found", err)
+	}
 }
