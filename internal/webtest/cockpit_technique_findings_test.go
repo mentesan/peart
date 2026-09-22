@@ -256,3 +256,74 @@ func TestCockpitTechniqueFindingsDeleteStaysInCockpit(t *testing.T) {
 		t.Errorf("by_technique[target] = %+v after deleting its only finding, want no entry or Total 0", entry)
 	}
 }
+
+// TestCockpitBadgeFollowsAReloadOfCoverageAlone is task STATE-THAT-RENDERS-IS-DECLARED's own proof,
+// and it exists because the test above cannot give it. That one deletes through the drawer, and
+// closing the drawer sets _creatingFinding and _editingFindingId and reloads two lists, all declared
+// state: the screen catches up whether or not the four maps are reactive, so it passes with them
+// undeclared. Measured, not assumed -- see this task's report.
+//
+// So this is the caller the ticket is about: one that reloads coverage and the rollup and changes
+// nothing else. With the maps declared, reassigning them schedules the render by itself. With them
+// left out of static properties, nothing on screen moves and the badge keeps counting a finding that
+// is gone.
+func TestCockpitBadgeFollowsAReloadOfCoverageAlone(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	ctx := context.Background()
+	f := setupCockpitFixture(t, app)
+	if err := app.Store.BindEngagementMethodology(ctx, app.Demo.EngagementID, f.methodologyID); err != nil {
+		t.Fatalf("BindEngagementMethodology: %v", err)
+	}
+	target := f.techniqueIDs[0]
+	targetRow := cockpitTechniqueRowSelector(target)
+
+	findingID, err := app.Store.CreateFindingFromTechnique(
+		ctx, app.Demo.EngagementID, app.Demo.AssetID, f.stepID, target,
+		store.FindingInput{AssetID: app.Demo.AssetID, Title: "Counted by the badge", Severity: domain.SeverityHigh},
+		&app.Demo.Admin.UserID,
+	)
+	if err != nil {
+		t.Fatalf("CreateFindingFromTechnique: %v", err)
+	}
+
+	ctxB, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctxB, cancel = context.WithTimeout(ctxB, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctxB, t)
+
+	var badgeGone bool
+	RunSteps(ctxB, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the cockpit", chromedp.Navigate(
+			app.BaseURL() + "/cockpit.html?engagement=" + app.Demo.EngagementID + "&asset=" + app.Demo.AssetID)},
+		Step{"the technique is listed", chromedp.WaitVisible(targetRow, chromedp.ByQuery)},
+		Step{"its badge counts the finding",
+			chromedp.WaitVisible(targetRow+" .peart-cockpit-finding-badge", chromedp.ByQuery)},
+		// Deleted on the server, with no gesture on the page: nothing here closes a drawer, switches a
+		// technique or touches any other state, so the reload below is the only thing that can move the
+		// badge.
+		Step{"delete the finding on the server", chromedp.ActionFunc(func(context.Context) error {
+			return app.Store.DeleteFinding(context.Background(), app.Demo.EngagementID, findingID, t.TempDir())
+		})},
+		Step{"reload coverage and the rollup, and nothing else", chromedp.Evaluate(
+			`document.querySelector("peart-cockpit")._reloadCoverageAndRollup()`, nil, awaitPromise)},
+		Step{"the badge follows the reload", chromedp.Evaluate(fmt.Sprintf(`(async () => {
+			const gone = () => !document.querySelector(%q);
+			const deadline = Date.now() + 5000;
+			while (!gone() && Date.now() < deadline) {
+				await new Promise((r) => setTimeout(r, 50));
+			}
+			return gone();
+		})()`, targetRow+" .peart-cockpit-finding-badge"), &badgeGone, awaitPromise)},
+	)
+	watcher.Assert(t)
+
+	if !badgeGone {
+		t.Error("the badge still counts a finding that no longer exists, after a reload that rebuilt the " +
+			"four maps: reassigning them has to schedule the render, or a caller that changes nothing " +
+			"else leaves the screen showing the previous numbers")
+	}
+}

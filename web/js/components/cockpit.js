@@ -173,6 +173,16 @@ export class PeartCockpit extends BaseElement {
     _severityCounts: { state: true },
     _headFindings: { state: true },
     _techniqueFilter: { state: true },
+    // The four maps the navigator and the execution panel read on every render. Declared like every
+    // other field here, so reassigning one schedules the render itself (task
+    // STATE-THAT-RENDERS-IS-DECLARED). They were not, and the screen only kept up because all three
+    // callers of _reloadCoverageAndRollup happened to change something else declared, or to ask for a
+    // render by hand: a fourth caller that knew neither rule would have left the badge and the
+    // navigator's dot showing the previous numbers, with nothing to say so.
+    _coverageByKey: { state: true },
+    _findingCountByTechniqueId: { state: true },
+    _rollupByTechniqueId: { state: true },
+    _rollupByStepId: { state: true },
   };
 
   constructor() {
@@ -424,9 +434,12 @@ export class PeartCockpit extends BaseElement {
    * _findingCountByTechniqueId from the result -- shared by _load's own initial fetch and
    * _createFinding's own post-create refetch (task UI-4). A created finding's own response is the
    * Finding itself, never the updated coverage row or rollup count, unlike _commitCoverage's single-
-   * row merge, so this is a wholesale rebuild rather than a Map.set of one entry. Never calls
-   * requestUpdate() itself: _load's own "ready" status change and _createFinding's own explicit call
-   * already cover every caller.
+   * row merge, so this is a wholesale rebuild rather than a Map.set of one entry.
+   *
+   * Reassigning the four maps is what schedules the render: they are declared state (see
+   * static properties). Callers owe nothing -- this used to depend on each of them changing some
+   * other declared field or calling requestUpdate() by hand, which is a rule the next caller had no
+   * way to learn from here.
    */
   async _reloadCoverageAndRollup() {
     const [coverage, rollup] = await Promise.all([
@@ -1368,7 +1381,6 @@ export class PeartCockpit extends BaseElement {
     } catch (err) {
       this._coverageError = api.apiErrorMessage(err, this.t("cockpit.loadError"));
     }
-    this.requestUpdate();
     /** @type {import("./finding-drawer.js").PeartFindingDrawer | null} */
     const drawer = this.querySelector("peart-finding-drawer");
     drawer?.close();
@@ -1399,7 +1411,6 @@ export class PeartCockpit extends BaseElement {
     // counted from the findings list rather than from the rollup, so it needs its own refresh.
     await this._loadFindingSeverities();
     this.notify(this.t("cockpit.finding.created"));
-    this.requestUpdate();
   }
 
   /** A status that never requires a reason commits immediately, on click -- the fast path, one click
@@ -1441,7 +1452,8 @@ export class PeartCockpit extends BaseElement {
    * local guard's, in the field, never as a generic toast.
    *
    * On success, the returned row is merged into _coverageByKey in place (Map.set, not a new Map) and
-   * requestUpdate() called explicitly, since a Map's own identity does not change when mutated --
+   * requestUpdate() called explicitly, and still needed now that the map is declared state: Lit
+   * compares identity, and a Map's own identity does not change when mutated --
    * this is what makes the navigator's dot and progress bar (both derived from _coverageByKey on
    * every render) reflect the change immediately, with no refetch of the coverage list. The
    * finding-count rollup is deliberately never refetched here either: setting a status never changes
