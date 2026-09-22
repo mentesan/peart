@@ -188,6 +188,16 @@ func TestCancelDeletesDraftFindingOverBrowser(t *testing.T) {
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
 		chromedp.WaitVisible(".peart-findings-list-pane", chromedp.ByQuery),
+		// The pane is the container, and it is on screen before the list inside it has any rows. Held
+		// at the network layer, the pane is visible with this count reading 0, and it only reads 5
+		// once the list is released -- measured, not guessed (task READS-AFTER-GESTURES-CLASSIFIED).
+		// Reading off a pane that merely exists compared a stale 0 against a settled 5 below, which is
+		// the 2-in-10 failure reported in ASSET-LIST-FAILURE-IS-SAID and reproduced 2 in 5 here.
+		//
+		// The list's own status, never the row count: waiting for a number would be waiting for half
+		// of what the assertion compares.
+		chromedp.Poll(`["ready", "empty"].includes(
+			document.querySelector("peart-findings-list")?._status)`, nil),
 		chromedp.Evaluate(`document.querySelectorAll(".peart-findings-row").length`, &rowCountBefore),
 		chromedp.WaitVisible("peart-finding-create .peart-evidence-paste-zone", chromedp.ByQuery),
 		chromedp.Evaluate(pasteScreenshotExpr, nil, func(p *runtime.EvaluateParams) *runtime.EvaluateParams {
