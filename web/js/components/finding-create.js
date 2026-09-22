@@ -151,6 +151,7 @@ export class PeartFindingCreate extends BaseElement {
     _assets: { state: true },
     _libraryItems: { state: true },
     _showAssetForm: { state: true },
+    _assetsFailed: { state: true },
     _assetId: { state: true },
     _assetSwitcherOpen: { state: true },
     _assetSwitcherSearch: { state: true },
@@ -286,6 +287,11 @@ export class PeartFindingCreate extends BaseElement {
      * the form knows which asset it belongs to. Null until _loadFormData starts.
      * @type {Promise<void> | null} */
     this._assetsLoaded = null;
+    /** "The list could not be read" as its own state, never conflated with "this engagement has no
+     * asset": one is a failure to say out loud, the other is the bootstrap form's own turn. */
+    this._assetsFailed = false;
+    /** Remembered so a retry can ask for the same preselection the first load was given. */
+    this._preselectAssetId = "";
     this._deletingDraft = false;
     this._deleteError = "";
   }
@@ -403,6 +409,7 @@ export class PeartFindingCreate extends BaseElement {
     if (!this.engagementId) return;
     // Kept as a promise, not merely awaited: _ensureDraftFinding awaits this same one, which is how a
     // gesture that lands before the list arrives waits for it instead of creating without an asset.
+    this._preselectAssetId = preselectAssetId;
     this._assetsLoaded = this._loadAssets(preselectAssetId);
     await this._assetsLoaded;
     await this._loadRemainingFormData(preselectTestCaseId);
@@ -420,9 +427,29 @@ export class PeartFindingCreate extends BaseElement {
       // Never the bootstrap form when the asset came from a seed: that step exists for an engagement
       // with no asset at all, and the cockpit only ever opens this with one already selected.
       this._showAssetForm = this._assets.length === 0 && !this.seedAssetId;
+      this._assetsFailed = false;
     } catch {
+      // Said, not swallowed. A form drawn as if it had an asset, over a list nobody could read, lets
+      // a pentester type a finding that will never be created and never be explained -- which is the
+      // shape this file has now been through twice (task ASSET-LIST-FAILURE-IS-SAID).
+      //
+      // And never the bootstrap form here: offering to create a first asset when the answer is "the
+      // list could not be read" invites a duplicate of an asset that may well already exist.
       this._assets = [];
+      this._assetId = "";
+      this._showAssetForm = false;
+      this._assetsFailed = true;
+      this._error = this.t("findingCreate.assetsLoadFailed");
     }
+  }
+
+  /** Asks for the list again, in place, so a failure that was a blip does not cost the pentester the
+   * title they already typed -- which reopening the pane would. */
+  async _retryAssets() {
+    this._assetsFailed = false;
+    this._error = "";
+    this._assetsLoaded = this._loadAssets(this._preselectAssetId);
+    await this._assetsLoaded;
   }
 
   /** Everything the form shows but no draft waits on: a slow library or framework read must not hold
@@ -547,8 +574,12 @@ export class PeartFindingCreate extends BaseElement {
         // _ensureDraftFinding reports its own failure into _error and hands back "". Distinguished
         // from success here rather than pressed on with: a finding that was never created must not
         // announce itself as created, and the form must keep what the pentester typed. The fallback
-        // covers the one silent return, an engagement whose asset list came back empty.
-        this._error = this._error || this.t("common.unexpectedFailure");
+        // covers the one silent return, an engagement whose asset list came back empty -- or could
+        // not be read at all, which has its own sentence and must not be flattened into "something
+        // went wrong" by the pentester's own next click.
+        this._error = this._assetsFailed
+          ? this.t("findingCreate.assetsLoadFailed")
+          : this._error || this.t("common.unexpectedFailure");
         return;
       }
       // Built after the draft exists, not before: creating with an empty title substitutes the
@@ -978,6 +1009,16 @@ export class PeartFindingCreate extends BaseElement {
              drawer, whose own head already names it. Two headings one above the other was the first
              thing the drawer made visible about this surface. -->
         ${this.formError(this._error)}
+        ${this._assetsFailed
+          ? html`
+              <button
+                class="peart-button peart-button--secondary peart-finding-assets-retry" type="button"
+                @click=${() => this._retryAssets()}
+              >
+                ${this.t("findingCreate.assetsRetry")}
+              </button>
+            `
+          : ""}
         ${this._showAssetForm && this._assets.length === 0 ? this._renderAssetForm() : this._renderFindingForm()}
         <!-- Not nested inside _renderFindingForm's own <form>: peart-library-item-dialog.js carries
              its own <form>, and HTML forbids a <form> descendant of another <form> -- the browser's

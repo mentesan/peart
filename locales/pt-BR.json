@@ -455,6 +455,8 @@
   "findingCreate.assetKindLabel": "Tipo de ativo",
   "findingCreate.assetKindOtherLabel": "Qual tipo",
   "findingCreate.assetNameLabel": "Nome do ativo",
+  "findingCreate.assetsLoadFailed": "Não foi possível ler os ativos do engajamento, então ainda não dá para criar um achado.",
+  "findingCreate.assetsRetry": "Tentar carregar os ativos de novo",
   "findingCreate.assetSwitcherNoMatch": "Nenhum ativo corresponde a essa busca.",
   "findingCreate.assetSwitcherSearchPlaceholder": "Buscar ativos…",
   "findingCreate.cancelButton": "Cancelar e apagar tudo",

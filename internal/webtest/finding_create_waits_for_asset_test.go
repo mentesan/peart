@@ -216,11 +216,7 @@ func TestDraftCreationFailureIsNotAPasteError(t *testing.T) {
 	RunSteps(ctx, t, steps...)
 	watcher.Assert(t)
 
-	var slots struct{ Form, Paste string }
-	if err := json.Unmarshal([]byte(errorSlots), &slots); err != nil {
-		t.Fatalf("reading the two error slots back: %v (raw %q)", err, errorSlots)
-	}
-	formError, pasteError := slots.Form, slots.Paste
+	formError, pasteError := errorSlotsOf(t, errorSlots)
 	if strings.TrimSpace(formError) == "" {
 		t.Fatalf("a creation that failed said nothing in the form's own error (the paste card says %q): "+
 			"silence is how the draft went missing without anyone noticing", pasteError)
@@ -292,5 +288,247 @@ func TestTitleBlurCreatesNothingWhenTheEngagementHasNoAsset(t *testing.T) {
 	}
 	if found := storedFindings(t, app, engagementID); len(found) != 0 {
 		t.Errorf("the engagement holds %d finding(s), want none", len(found))
+	}
+}
+
+// readBothErrorSlotsExpr returns the form's general error and the evidence card's own, as JSON, so a
+// test never waits on one slot and thereby turns "the message went to the other one" into a mute
+// timeout.
+const readBothErrorSlotsExpr = `(() => JSON.stringify({
+	form: document.querySelector("peart-finding-create .peart-setup-error")?.textContent?.trim() ?? "",
+	paste: document.querySelector(
+		"peart-finding-create .peart-finding-evidence-card .peart-field-error")?.textContent?.trim() ?? "",
+}))()`
+
+// errorSlotsOf unpacks what readBothErrorSlotsExpr returned.
+func errorSlotsOf(t *testing.T, raw string) (form, paste string) {
+	t.Helper()
+	var slots struct{ Form, Paste string }
+	if err := json.Unmarshal([]byte(raw), &slots); err != nil {
+		t.Fatalf("reading the two error slots back: %v (raw %q)", err, raw)
+	}
+	return slots.Form, slots.Paste
+}
+
+// TestAssetListFailureIsSaid is task ASSET-LIST-FAILURE-IS-SAID's own proof. Task
+// DRAFT-WAITS-FOR-ITS-ASSET stopped the form from creating a finding it could not place, and left
+// the failing case mute: the list came back as an error, _loadAssets swallowed it, and the form drew
+// itself as though the engagement simply had an asset nobody had picked yet.
+//
+// Two states that look alike and are not: "this engagement has no asset" is the bootstrap form's own
+// turn, and "the list could not be read" is a sentence the pentester needs. This holds the list,
+// answers it with a network failure, and reads what the form says and offers.
+func TestAssetListFailureIsSaid(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	engagementID, _ := newCreateFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	hold := watchClassificationRequests(ctx)
+	requests := watchCreateRequests(ctx)
+
+	var slotsAfterFailure string
+	var bootstrapFormPresent, retryOffered bool
+	steps := openCreatePaneAndTypeATitle(app.BaseURL(), engagementID, app.Demo.Admin)
+	steps = append(steps, Step{"hold the asset list", hold.holdPatterns(assetsReadPattern(engagementID))})
+	steps = append(steps,
+		Step{"open the creation pane", ClickWhenStill(".peart-findings-new")},
+		Step{"the form asked for its assets", hold.waitPausedN(1)},
+		Step{"answer the asset list with a network failure", hold.fail()},
+		// Either slot, never the one this test hopes for: a wait on the general error alone would
+		// turn "the message went to the paste card" into a timeout that names nothing.
+		Step{"one of the two error slots speaks", chromedp.Evaluate(`(async () => {
+			const read = () => `+readBothErrorSlotsExpr+`;
+			const deadline = Date.now() + 10000;
+			while (Date.now() < deadline) {
+				const slots = JSON.parse(read());
+				if (slots.form !== "" || slots.paste !== "") return read();
+				await new Promise((r) => setTimeout(r, 50));
+			}
+			return read();
+		})()`, &slotsAfterFailure, awaitPromise)},
+		Step{"is the first-asset form on screen?", chromedp.Evaluate(
+			`!!document.querySelector("peart-finding-create form.peart-finding-form #asset-name")`,
+			&bootstrapFormPresent)},
+		Step{"is a retry offered?", chromedp.Evaluate(
+			`!!document.querySelector("peart-finding-create .peart-finding-assets-retry")`, &retryOffered)},
+	)
+	RunSteps(ctx, t, steps...)
+	watcher.Assert(t)
+
+	formError, pasteError := errorSlotsOf(t, slotsAfterFailure)
+	if formError == "" {
+		t.Fatalf("the form said nothing when its asset list failed (the paste card says %q): a pentester "+
+			"typing into a form that cannot create anything deserves to be told why", pasteError)
+	}
+	if pasteError != "" {
+		t.Errorf("the paste card says %q about a list that failed to load: that slot is for evidence "+
+			"the pentester pasted, not for the form's own data", pasteError)
+	}
+	if strings.Contains(formError, "asset_id") || strings.Contains(formError, "404") {
+		t.Errorf("the form's error reads %q, which is the API talking, not the catalogue", formError)
+	}
+	if bootstrapFormPresent {
+		t.Error("the first-asset form is on screen after the list failed to load: that invites the " +
+			"pentester to create an asset that may well already exist, which is why a failure and an " +
+			"empty engagement must not look alike")
+	}
+	if !retryOffered {
+		t.Error("nothing on screen offers to load the assets again, and the message does not say to " +
+			"reopen the pane either: the pentester is left with no way forward")
+	}
+	if requests.creates() != 0 {
+		t.Errorf("%d finding creation(s) went out while the asset list was unreadable, want none",
+			requests.creates())
+	}
+}
+
+// TestTitleBlurInTheFailedStateKeepsTheMessage is the second half of the same contract, and it is a
+// separate test on purpose rather than more steps on the first one. A regression that puts the
+// bootstrap form on screen takes the title field away with it, so a single test would stall on the
+// gesture and never reach the reads about the message -- the failure would be a mute timeout instead
+// of the sentence naming what went wrong.
+func TestTitleBlurInTheFailedStateKeepsTheMessage(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	engagementID, _ := newCreateFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	hold := watchClassificationRequests(ctx)
+	requests := watchCreateRequests(ctx)
+
+	var slotsBefore, slotsAfterBlur string
+	var titleReachedElement bool
+	steps := openCreatePaneAndTypeATitle(app.BaseURL(), engagementID, app.Demo.Admin)
+	steps = append(steps, Step{"hold the asset list", hold.holdPatterns(assetsReadPattern(engagementID))})
+	steps = append(steps,
+		Step{"open the creation pane", ClickWhenStill(".peart-findings-new")},
+		Step{"the form asked for its assets", hold.waitPausedN(1)},
+		Step{"answer the asset list with a network failure", hold.fail()},
+		Step{"one of the two error slots speaks", chromedp.Evaluate(`(async () => {
+			const read = () => `+readBothErrorSlotsExpr+`;
+			const deadline = Date.now() + 10000;
+			while (Date.now() < deadline) {
+				const slots = JSON.parse(read());
+				if (slots.form !== "" || slots.paste !== "") return read();
+				await new Promise((r) => setTimeout(r, 50));
+			}
+			return read();
+		})()`, &slotsBefore, awaitPromise)},
+		Step{"the title field is there",
+			chromedp.WaitVisible("peart-finding-create #finding-title", chromedp.ByQuery)},
+		Step{"type a title", chromedp.SendKeys("peart-finding-create #finding-title", "Rascunho", chromedp.ByQuery)},
+		Step{"leave the field", chromedp.Blur("peart-finding-create #finding-title", chromedp.ByQuery)},
+		// The blur really happened and the typing really landed: without this the read below could
+		// pass over a gesture the page never saw.
+		Step{"the element took the title and lost the focus", chromedp.Poll(
+			`document.querySelector("peart-finding-create")?._title === "Rascunho" &&
+			 document.activeElement !== document.querySelector("peart-finding-create #finding-title")`,
+			nil)},
+		Step{"read the element's own title back", chromedp.Evaluate(
+			`document.querySelector("peart-finding-create")._title === "Rascunho"`, &titleReachedElement)},
+		Step{"read both slots again", chromedp.Evaluate(readBothErrorSlotsExpr, &slotsAfterBlur)},
+	)
+	RunSteps(ctx, t, steps...)
+	watcher.Assert(t)
+
+	if !titleReachedElement {
+		t.Fatal("the title never reached the element, so this run never made the gesture it is about")
+	}
+	formBefore, _ := errorSlotsOf(t, slotsBefore)
+	formAfterBlur, _ := errorSlotsOf(t, slotsAfterBlur)
+	if formBefore == "" {
+		t.Fatal("the form said nothing when its asset list failed, so there was no message for the " +
+			"blur to keep or lose: this run never reached the state it is about")
+	}
+	if formAfterBlur == "" {
+		t.Errorf("the message was cleared by a title blur that itself created nothing: the form went "+
+			"back to looking fine while still being unable to create anything (it said %q before)",
+			formBefore)
+	}
+	// Already guaranteed by DRAFT-WAITS-FOR-ITS-ASSET's own wait, kept as the regression guard for it:
+	// the failing state must never become a state that POSTs without an asset.
+	if requests.creates() != 0 {
+		t.Errorf("%d finding creation(s) went out while the asset list was unreadable, want none",
+			requests.creates())
+	}
+	if found := storedFindings(t, app, engagementID); len(found) != 0 {
+		t.Errorf("the engagement holds %d finding(s), want none", len(found))
+	}
+}
+
+// TestRetryingTheAssetListRecoversTheForm is the other half of the contract: the way out. The retry
+// asks for the list again in place, so a blip does not cost the pentester the title already typed --
+// which reopening the pane would.
+func TestRetryingTheAssetListRecoversTheForm(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	engagementID, assetID := newCreateFixture(t, app)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	hold := watchClassificationRequests(ctx)
+	requests := watchCreateRequests(ctx)
+
+	var slotsAfterRetry, draftID string
+	steps := openCreatePaneAndTypeATitle(app.BaseURL(), engagementID, app.Demo.Admin)
+	steps = append(steps, Step{"hold the asset list", hold.holdPatterns(assetsReadPattern(engagementID))})
+	steps = append(steps,
+		Step{"open the creation pane", ClickWhenStill(".peart-findings-new")},
+		Step{"the form asked for its assets", hold.waitPausedN(1)},
+		// fail() disables interception on its way out, so the retry below goes to the real server.
+		Step{"answer the asset list with a network failure", hold.fail()},
+		Step{"the retry is offered",
+			chromedp.WaitVisible(".peart-finding-assets-retry", chromedp.ByQuery)},
+		Step{"ask for the list again", ClickWhenStill(".peart-finding-assets-retry")},
+		// The form's own recovery, read as the element knowing its asset again rather than as the
+		// button disappearing: the asset is what a draft cannot be created without.
+		Step{"the form knows its asset again", chromedp.Poll(
+			`document.querySelector("peart-finding-create")?._assetId !== ""`, nil)},
+		Step{"read both slots", chromedp.Evaluate(readBothErrorSlotsExpr, &slotsAfterRetry)},
+		Step{"type a title", chromedp.SendKeys("peart-finding-create #finding-title", "Rascunho", chromedp.ByQuery)},
+		Step{"leave the field, which is what creates the draft",
+			chromedp.Blur("peart-finding-create #finding-title", chromedp.ByQuery)},
+		Step{"the draft exists on the server", chromedp.Poll(
+			`document.querySelector("peart-finding-create")?._draftFindingId !== ""`, nil)},
+		Step{"read the draft's own id", chromedp.Evaluate(
+			`document.querySelector("peart-finding-create")._draftFindingId`, &draftID)},
+	)
+	RunSteps(ctx, t, steps...)
+	watcher.Assert(t)
+
+	formError, pasteError := errorSlotsOf(t, slotsAfterRetry)
+	if formError != "" || pasteError != "" {
+		t.Errorf("after a retry that worked the form still shows %q / %q, want both cleared: a message "+
+			"that outlives its own cause teaches the pentester to ignore messages", formError, pasteError)
+	}
+	if draftID == "" {
+		t.Fatal("the blur after a successful retry created nothing: recovering the list has to recover " +
+			"the form's own ability to create, not merely its looks")
+	}
+	stored := storedFindings(t, app, engagementID)
+	if len(stored) != 1 {
+		t.Fatalf("the engagement holds %d finding(s) after one title blur, want exactly 1", len(stored))
+	}
+	if stored[0].AssetID != assetID {
+		t.Errorf("the draft was created against asset %q, want the engagement's own %q",
+			stored[0].AssetID, assetID)
+	}
+	if requests.creates() != 1 {
+		t.Errorf("%d finding creation(s) in total, want exactly 1", requests.creates())
 	}
 }

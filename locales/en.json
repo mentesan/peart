@@ -455,6 +455,8 @@
   "findingCreate.assetKindLabel": "Asset kind",
   "findingCreate.assetKindOtherLabel": "Which kind",
   "findingCreate.assetNameLabel": "Asset name",
+  "findingCreate.assetsLoadFailed": "The engagement's assets could not be read, so a finding cannot be created yet.",
+  "findingCreate.assetsRetry": "Try loading the assets again",
   "findingCreate.assetSwitcherNoMatch": "No asset matches this search.",
   "findingCreate.assetSwitcherSearchPlaceholder": "Search assets…",
   "findingCreate.cancelButton": "Cancel and delete everything",
