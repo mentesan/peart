@@ -151,6 +151,8 @@ no cockpit:
 - `aria-current` lido logo depois do clique na linha da técnica. O clique escreve o estado de forma
   síncrona, mas quem pinta o atributo é o render seguinte do Lit. Lido dos dois lados do
   `updateComplete`, numa avaliação só, o atributo vale `"false"` antes e `"true"` depois.
+  Essa medição prova que a janela existe **em página**, não que a leitura do lado Go a alcança: veja
+  a subseção seguinte.
 - A linha do cabeçalho esperava o segmento da metodologia e lia o idioma, que chega por outra
   requisição (`GET /engagements/{id}`). Com essa requisição segurada, a espera antiga está satisfeita e
   o idioma não está na tela.
@@ -164,6 +166,30 @@ Isto é convenção e não guarda. O `click-guard` funciona porque a regra dele 
 `chromedp.Click` direto, sem exceção, verificável por texto). "Nenhuma leitura logo depois de um gesto
 sem espera" não é: um `chromedp.Evaluate` que aguarda por dentro satisfaz a regra, e só lendo se sabe.
 Uma guarda que exige julgamento vira lista de exceções, e esta suíte não tem lista de exceções.
+
+### Janela em página não é janela alcançável (task READS-AFTER-GESTURES-CLASSIFIED, 2026-09-22)
+
+Existem duas sondas, e elas respondem perguntas diferentes. A sonda **em página** (`el.click()` e a
+leitura no mesmo tique, dentro de um `chromedp.Evaluate`) mostra que existe um instante em que o
+estado ainda é o de antes. A sonda **com o gesto real** (`ClickWhenStill`, `SendKeys`, `KeyEvent`,
+seguido de uma leitura do lado Go) mostra se o teste consegue cair nesse instante. Só a segunda decide
+se a leitura precisa de espera.
+
+O motivo é o protocolo. A resposta do CDP a um gesto só volta depois que o evento foi tratado e a pilha
+de JS esvaziou, e esvaziar a pilha drena as microtarefas, entre elas o render do Lit agendado pelo
+gesto. Quando o Go recebe a resposta, esse render já aconteceu. A task mediu quatro sítios que a sonda
+em página classificava como "lê o estado de antes" e que, remedidos com o gesto real, não liam.
+
+A regra que sai disso: **uma leitura depois de um gesto só pode ver o estado de antes quando o efeito
+depende de trabalho que roda depois de uma tarefa nova** (requisição de rede, timer,
+`requestAnimationFrame`, navegação, ou um `await` sobre qualquer um deles). Render do Lit disparado
+direto pelo manipulador do gesto não abre janela alcançável. A prova de que um sítio precisa de espera
+continua sendo a do contrato das tasks de leitura: a requisição segurada na rede, ou a leitura com o
+gesto real vendo o estado de antes. A sonda em página sozinha não serve de prova.
+
+Esperas escritas antes desta descoberta com base na sonda em página ficam: são inofensivas, e
+continuam certas se o efeito um dia passar a depender de uma requisição. O que não pode ficar é o
+comentário dizendo que a janela é alcançável.
 
 ### Mudar a forma de uma requisição exige procurar quem a intercepta (task LOCK-RELEASED-ON-LEAVE, 2026-09-21)
 
