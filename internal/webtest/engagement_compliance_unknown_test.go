@@ -84,7 +84,7 @@ func TestComplianceChecklistDoesNotClaimCompleteness(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	code := auth.GenerateTOTP(admin.TOTPSecret, time.Now())
 	RunSteps(ctx, t,

@@ -216,7 +216,7 @@ func TestFindingMappingsShowOnlyTheOpenFindingsOwnTechniques(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	requests := watchClassificationRequests(ctx)
+	requests := newRequestHold(ctx)
 	// Each reading waits for that finding's own answer, counted across the whole run: the card is
 	// emptied on every switch, so reading as soon as edit mode opens would read the empty card the
 	// switch draws rather than the finding's classification.
@@ -286,7 +286,7 @@ func TestFindingMappingsCardIsEmptyForAFindingWithNoTechnique(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	requests := watchClassificationRequests(ctx)
+	requests := newRequestHold(ctx)
 
 	var afterTechniqueFinding []string
 	var card *mappingCardState

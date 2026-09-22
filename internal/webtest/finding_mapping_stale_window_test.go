@@ -5,13 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/chromedp/cdproto/fetch"
-	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
@@ -95,43 +92,10 @@ func lastFrames(ctx context.Context) string {
 	return raw
 }
 
-// classificationHold pauses the editor's two classification reads of one finding -- its mapping
-// union and its composed compliance controls -- at the network layer, for as long as a test needs
-// the window between asking and answering to stay open. A slow server opens the same window for a
-// few milliseconds; holding it makes the window the whole test, so an assertion inside it cannot
-// pass by arriving late.
-//
-// It also records which GETs have finished, which is the settle signal the tests use once released:
-// the answer having arrived, not the form having rendered.
-type classificationHold struct {
-	mu       sync.Mutex
-	paused   []*fetch.EventRequestPaused
-	released []network.RequestID
-	urls     map[network.RequestID]string
-	finished map[network.RequestID]bool
-}
-
-func watchClassificationRequests(ctx context.Context) *classificationHold {
-	h := &classificationHold{urls: map[network.RequestID]string{}, finished: map[network.RequestID]bool{}}
-	chromedp.ListenTarget(ctx, func(ev any) {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		switch e := ev.(type) {
-		case *fetch.EventRequestPaused:
-			h.paused = append(h.paused, e)
-		case *network.EventRequestWillBeSent:
-			if e.Request.Method == "GET" {
-				h.urls[e.RequestID] = e.Request.URL
-			}
-		case *network.EventLoadingFinished:
-			h.finished[e.RequestID] = true
-		case *network.EventLoadingFailed:
-			h.finished[e.RequestID] = true
-		}
-	})
-	return h
-}
-
+// classificationPatterns are the editor's two classification reads of one finding -- its mapping
+// union and its composed compliance controls -- the pair most tests in this file hold. The hold itself
+// is the suite's general one, requestHold (request_hold_test.go); only this pair and the two methods
+// below that name it are about classification (task HYGIENE-2).
 func classificationPatterns(findingID string) []*fetch.RequestPattern {
 	return []*fetch.RequestPattern{
 		{URLPattern: "*/api/v1/findings/" + findingID + "/mappings"},
@@ -140,122 +104,14 @@ func classificationPatterns(findingID string) []*fetch.RequestPattern {
 }
 
 // hold starts pausing findingID's two classification reads.
-func (h *classificationHold) hold(findingID string) chromedp.Action {
+func (h *requestHold) hold(findingID string) chromedp.Action {
 	return h.holdPatterns(classificationPatterns(findingID))
-}
-
-func (h *classificationHold) holdPatterns(patterns []*fetch.RequestPattern) chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		return fetch.Enable().WithPatterns(patterns).Do(ctx)
-	})
 }
 
 // waitPaused waits until both reads are actually being held. Without it a test could release before
 // the editor asked, and the window it claims to observe would never have opened.
-func (h *classificationHold) waitPaused() chromedp.Action {
+func (h *requestHold) waitPaused() chromedp.Action {
 	return h.waitPausedN(2)
-}
-
-func (h *classificationHold) waitPausedN(want int) chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(waitHelperLimit)
-		for {
-			h.mu.Lock()
-			n := len(h.paused)
-			h.mu.Unlock()
-			if n >= want {
-				return nil
-			}
-			if time.Now().After(deadline) {
-				return fmt.Errorf("the page never made the reads this test holds: %d held, want %d", n, want)
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-	})
-}
-
-// release lets every held read through and stops intercepting.
-func (h *classificationHold) release() chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		h.mu.Lock()
-		paused := h.paused
-		h.paused = nil
-		h.mu.Unlock()
-		for _, p := range paused {
-			if err := fetch.ContinueRequest(p.RequestID).Do(ctx); err != nil {
-				return fmt.Errorf("continue %s: %w", p.Request.URL, err)
-			}
-			h.mu.Lock()
-			h.released = append(h.released, p.NetworkID)
-			h.mu.Unlock()
-		}
-		return fetch.Disable().Do(ctx)
-	})
-}
-
-// fail answers every held read with a network error and stops intercepting.
-func (h *classificationHold) fail() chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		h.mu.Lock()
-		paused := h.paused
-		h.paused = nil
-		h.mu.Unlock()
-		for _, p := range paused {
-			if err := fetch.FailRequest(p.RequestID, network.ErrorReasonFailed).Do(ctx); err != nil {
-				return fmt.Errorf("fail %s: %w", p.Request.URL, err)
-			}
-			h.mu.Lock()
-			h.released = append(h.released, p.NetworkID)
-			h.mu.Unlock()
-		}
-		return fetch.Disable().Do(ctx)
-	})
-}
-
-// waitReleasedFinished waits until every released read has been answered.
-func (h *classificationHold) waitReleasedFinished() chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(waitHelperLimit)
-		for {
-			h.mu.Lock()
-			done := len(h.released) > 0
-			for _, id := range h.released {
-				done = done && h.finished[id]
-			}
-			h.mu.Unlock()
-			if done {
-				return nil
-			}
-			if time.Now().After(deadline) {
-				return fmt.Errorf("the released classification reads never finished")
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-	})
-}
-
-// waitGetsFinished waits until count GETs whose URL ends in suffix have been answered.
-func (h *classificationHold) waitGetsFinished(suffix string, count int) chromedp.Action {
-	return chromedp.ActionFunc(func(ctx context.Context) error {
-		deadline := time.Now().Add(waitHelperLimit)
-		for {
-			h.mu.Lock()
-			n := 0
-			for id, url := range h.urls {
-				if strings.HasSuffix(url, suffix) && h.finished[id] {
-					n++
-				}
-			}
-			h.mu.Unlock()
-			if n >= count {
-				return nil
-			}
-			if time.Now().After(deadline) {
-				return fmt.Errorf("%d finished GETs ending in %s, want %d", n, suffix, count)
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-	})
 }
 
 func readFrames(frames *[]mappingFrame) chromedp.Action {
@@ -287,7 +143,7 @@ func TestFindingMappingsCardNeverShowsThePreviousFindingWhileTheNextLoads(t *tes
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	var before mappingFrame
 	var frames []mappingFrame
@@ -387,7 +243,7 @@ func TestFindingMappingsCardIgnoresAnAnswerForTheFindingAlreadyLeft(t *testing.T
 	defer cancel()
 
 	watcher := NewWatcher(bctx, t)
-	hold := watchClassificationRequests(bctx)
+	hold := newRequestHold(bctx)
 
 	var frames []mappingFrame
 	if err := chromedp.Run(bctx,
@@ -439,7 +295,7 @@ func TestFindingMappingsCardIgnoresAFailureForTheFindingAlreadyLeft(t *testing.T
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	var frames []mappingFrame
 	if err := chromedp.Run(ctx,
@@ -497,7 +353,7 @@ func TestFindingMappingsCardReloadsWhenReturningBeforeTheNextFindingAnnounced(t 
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	var first, returned []string
 	if err := chromedp.Run(ctx,
@@ -566,7 +422,7 @@ func TestFindingMappingsCardStaysFilledWhileALinkChangeLoads(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	var before, after []string
 	var frames []mappingFrame

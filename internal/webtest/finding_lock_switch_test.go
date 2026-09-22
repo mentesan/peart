@@ -130,7 +130,7 @@ func TestEditIsRefusedWhileTheFindingIsBeingLeft(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 	locks := countLockRequests(ctx, left)
 
 	var disabledWhileLeaving bool
@@ -207,7 +207,7 @@ func TestSwitchingReleasesALockStillInHand(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	var heldBeforeSwitch, switchedTo string
 	if err := chromedp.Run(ctx,

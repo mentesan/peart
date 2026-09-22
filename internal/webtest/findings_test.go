@@ -920,7 +920,7 @@ func TestFindingsListPublishStopsWhenThePendingSaveFails(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 	requests := watchCreateRequests(ctx)
 
 	const edited = "Resumo que a gravação recusada não pode levar."

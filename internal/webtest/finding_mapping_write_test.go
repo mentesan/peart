@@ -149,7 +149,7 @@ func TestExcludingTwiceInARowWritesOnce(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 	writes := newRequestCounter(ctx, "/findings/"+fx.onA+"/mappings/exclusions")
 
 	var before []string
@@ -224,7 +224,7 @@ func TestAFailedExclusionLeavesTheCardAsItWas(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	var before, after []string
 	var row excludedRow

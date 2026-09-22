@@ -78,9 +78,7 @@ func TestEvidenceHeadingSurvivesTheLoad(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	// Reused rather than copied: watchClassificationRequests' own hold/release is generic, only its
-	// name says classification (see this test's own report).
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	var stashed bool
 	var itemsWhileLoading int
@@ -152,7 +150,7 @@ func TestEvidenceHeadingIsThereInEveryState(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	// One reading per state, taken the same way: the control's label, and what it says after being
 	// clicked twice. A heading that vanished in a state, or a disclosure that stopped answering there,

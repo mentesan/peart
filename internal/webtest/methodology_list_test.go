@@ -455,7 +455,7 @@ func TestMethodologyDrawerPicksUpTitlesWhenTheCatalogueArrives(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(cctx, t)
-	hold := watchClassificationRequests(cctx)
+	hold := newRequestHold(cctx)
 
 	const openDrawerSel = `peart-methodology-list dialog.peart-drawer[open]`
 	var whileHeld, afterRelease string
@@ -518,7 +518,7 @@ func TestMethodologyDrawerKeepsExternalIDsWhenTheCatalogueFails(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(cctx, t)
-	hold := watchClassificationRequests(cctx)
+	hold := newRequestHold(cctx)
 
 	const openDrawerSel = `peart-methodology-list dialog.peart-drawer[open]`
 	var drawerText string

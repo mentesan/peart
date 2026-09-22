@@ -1602,7 +1602,7 @@ func TestCockpitBindPickerWaitsForWhatItCanOffer(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	var whileHeld, afterRelease cockpitBindState
 	RunSteps(ctx, t,
@@ -1654,7 +1654,7 @@ func TestCockpitBindPickerFailsWhenTheListFails(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 
 	var state cockpitBindState
 	RunSteps(ctx, t,
@@ -1780,7 +1780,7 @@ func TestCockpitHeadLocaleWaitsForItsOwnRequest(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctxB, t)
-	hold := watchClassificationRequests(ctxB)
+	hold := newRequestHold(ctxB)
 	engagementRead := []*fetch.RequestPattern{
 		{URLPattern: "*://*:*/api/v1/engagements/" + app.Demo.EngagementID},
 	}

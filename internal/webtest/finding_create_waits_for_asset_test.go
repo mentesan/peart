@@ -88,9 +88,7 @@ func TestTitleBlurWaitsForTheAssetListBeforeCreatingTheDraft(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	// Reused rather than copied: watchClassificationRequests' own hold/release is generic, only its
-	// name says classification (the same reuse evidence_heading_survives_load_test.go documents).
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 	requests := watchCreateRequests(ctx)
 
 	var createsWhileHeld int
@@ -185,7 +183,7 @@ func TestDraftCreationFailureIsNotAPasteError(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 	requests := watchCreateRequests(ctx)
 
 	var errorSlots string
@@ -255,7 +253,7 @@ func TestTitleBlurCreatesNothingWhenTheEngagementHasNoAsset(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 	requests := watchCreateRequests(ctx)
 
 	var onScreenError string
@@ -329,7 +327,7 @@ func TestAssetListFailureIsSaid(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 	requests := watchCreateRequests(ctx)
 
 	var slotsAfterFailure string
@@ -404,7 +402,7 @@ func TestTitleBlurInTheFailedStateKeepsTheMessage(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 	requests := watchCreateRequests(ctx)
 
 	var slotsBefore, slotsAfterBlur string
@@ -488,7 +486,7 @@ func TestRetryingTheAssetListRecoversTheForm(t *testing.T) {
 	defer cancel()
 
 	watcher := NewWatcher(ctx, t)
-	hold := watchClassificationRequests(ctx)
+	hold := newRequestHold(ctx)
 	requests := watchCreateRequests(ctx)
 
 	var slotsAfterRetry, draftID string

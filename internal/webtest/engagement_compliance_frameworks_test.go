@@ -38,7 +38,7 @@ func complianceCheckboxSelector(label string) string {
 // had been read one render too early).
 //
 // What it waits for is the answer having arrived, never the text it is about to assert on -- the
-// same settle signal finding_mapping_stale_window_test.go's own classificationHold uses. Waiting for
+// same settle signal requestHold (request_hold_test.go) uses. Waiting for
 // the summary to say "LGPD" would make the assertion unable to fail: a product that stopped
 // rendering what it loaded would time out mutely instead of reporting a wrong summary.
 type complianceLoadWatcher struct {
