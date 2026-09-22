@@ -655,8 +655,13 @@ export class PeartFindingsList extends BaseElement {
   async _publish() {
     const editorEl = this._detailEditorEl();
     if (editorEl?.isEditing) {
-      const ok = await editorEl.saveIfDirty();
-      if (!ok) return; // finding-editor.js's own _saveError is already visible; nothing to publish yet.
+      try {
+        await editorEl.saveIfDirty();
+      } catch {
+        // finding-editor.js's own _saveError is already on screen, and there is nothing to publish
+        // yet: validating content the server does not have would judge the wrong draft.
+        return;
+      }
     }
     this._detailPublishEl()?.open();
   }

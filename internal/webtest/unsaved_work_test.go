@@ -416,11 +416,11 @@ func TestUnsavedGuardAnswersForTheCreationForm(t *testing.T) {
 	watcher.Assert(t)
 }
 
-// TestDrawerStaysOpenWhenTheEditorSaveOnCloseFails is the same rule through the other contract.
-// evidence-annotator.js's and finding-create.js's own saveIfDirty throw on failure; finding-editor's
-// returns false instead, because findings-list.js reads that boolean when it switches findings. A
-// close that only caught throws would sail straight past a failed editor save and take the edit with
-// it -- the exact loss this task exists to stop, arriving through the panel nobody was watching.
+// TestDrawerStaysOpenWhenTheEditorSaveOnCloseFails is the same rule through the editor. It was once a
+// second contract: finding-editor's saveIfDirty resolved false where the other two threw, and a close
+// that only caught throws would sail past a failed editor save and take the edit with it. Since task
+// HYGIENE-2 all three reject on failure, so the one catch in finding-drawer.js's _onClose covers the
+// editor as well -- and this is what says so, through the panel nobody was watching.
 func TestDrawerStaysOpenWhenTheEditorSaveOnCloseFails(t *testing.T) {
 	RequireChrome(t)
 	app := New(t)
@@ -487,8 +487,8 @@ func TestDrawerStaysOpenWhenTheEditorSaveOnCloseFails(t *testing.T) {
 	}
 
 	if !state.DrawerOpen {
-		t.Error("the drawer closed even though the editor's save failed: saveIfDirty returns false there " +
-			"instead of throwing, and a close that only catches throws loses the edit")
+		t.Error("the drawer closed even though the editor's save failed: the close has to catch the editor's " +
+			"rejection the way it catches the annotator's and the creation form's, or the edit is lost")
 	}
 	if state.Title != edited {
 		t.Errorf("the title field reads %q after a failed save on close, want the typed %q kept",

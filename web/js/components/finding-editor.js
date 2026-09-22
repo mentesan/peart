@@ -1238,12 +1238,18 @@ export class PeartFindingEditor extends BaseElement {
    * this element's own UI, whose Save button and Ctrl/Cmd+Enter both call _save() directly so a
    * pentester who wants to force a round trip on unchanged content still can. Does not stop editing
    * or release the lock either way; stopEditing() below is for that.
-   * @returns {Promise<boolean>} true if nothing was dirty or the save just succeeded, false if a
-   *   save was attempted and failed (_saveError carries why, exactly as after a direct _save()). */
+   *
+   * Resolves with nothing when there was nothing to save or the save went through, and rejects when a
+   * save was attempted and failed -- the one contract evidence-annotator.js's and finding-create.js's
+   * own saveIfDirty already had (task HYGIENE-2). _saveError carries the message exactly as after a
+   * direct _save(), and the rejection carries the same text. This used to resolve false instead, and
+   * a caller that forgot to read the boolean carried on over unsaved work in silence; a caller that
+   * forgets a rejection stops, with an unhandledrejection to say where.
+   * @returns {Promise<void>} */
   async saveIfDirty() {
-    if (!this._isDirty) return true;
+    if (!this._isDirty) return;
     await this._save();
-    return !this._saveError;
+    if (this._saveError) throw new Error(this._saveError);
   }
 
   _buildInput() {

@@ -99,15 +99,14 @@ export class PeartFindingDrawer extends BaseElement {
    * asked. Whichever panel is mounted -- the creation form or the editor -- is asked now too.
    *
    * The annotator is asked first, keeping the order that was already here. It is rarely the one with
-   * anything to flush by this point: closing the annotate canvas clears unsaved shapes outright, so
-   * an annotation almost never survives as far as the drawer closing. That discard is its own gap,
-   * measured and left alone here -- this task is about the typed text, and changing when the canvas
-   * throws shapes away would move a policy the paste path deliberately matches.
+   * anything to flush by this point: closing the annotate canvas saves the drawing before it closes
+   * (evidence-annotator.js's own _closeCanvasSaving), so unsaved shapes seldom survive as far as the
+   * drawer closing.
    *
-   * The two saveIfDirty contracts differ and both are honoured: the annotator and the creation form
-   * throw, while finding-editor.js's own returns false (findings-list.js reads that boolean). A
-   * strict false is treated as a failure here, or a failed editor save would close the drawer over
-   * the very work this exists to keep.
+   * One contract for all three, since task HYGIENE-2: every saveIfDirty resolves when there was
+   * nothing to save or the save went through, and rejects when it failed, having already put its own
+   * message on screen. So one catch covers the annotator, the creation form and the editor alike, and
+   * any failure reopens the drawer instead of closing it over the work this exists to keep.
    */
   async _onClose() {
     /** @type {import("./evidence-annotator.js").PeartEvidenceAnnotator | null} */
@@ -115,11 +114,10 @@ export class PeartFindingDrawer extends BaseElement {
     const panel = this._createEl() ?? this._editorEl();
     try {
       await annotator?.saveIfDirty();
-      if ((await panel?.saveIfDirty()) === false) {
-        await this.open();
-        return;
-      }
+      await panel?.saveIfDirty();
     } catch {
+      // The failing element has already put its own message on screen; the error itself says nothing
+      // more, and the drawer reopening over that message is the whole response to it.
       await this.open();
       return;
     }

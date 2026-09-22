@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/chromedp"
 	"github.com/mentesan/peart/internal/domain"
 	"github.com/mentesan/peart/internal/store"
@@ -897,6 +898,103 @@ func TestFindingsListPublishFlushesPendingChangesBeforeValidatingOverBrowser(t *
 	if rev.Snapshot.ExecutiveSummary != newSummary {
 		t.Errorf("published revision's own executive_summary = %q, want the unsaved edit %q -- the flush must"+
 			" land before validation, not after", rev.Snapshot.ExecutiveSummary, newSummary)
+	}
+}
+
+// TestFindingsListPublishStopsWhenThePendingSaveFails is task HYGIENE-2's own proof for the other
+// caller of the editor's saveIfDirty. _publish flushes pending edits before opening the dialog, and it
+// used to learn whether that worked by reading a boolean. The editor rejects on failure now, like the
+// annotator and the creation form, and a failed flush has to stop the publish right there: validating
+// content the server never received would judge the wrong draft. Nothing covered this before.
+//
+// The save is failed at the network layer, so the finding itself is not what refuses it, and the
+// request counter confirms that what was failed was the save and not some other read to that URL.
+func TestFindingsListPublishStopsWhenThePendingSaveFails(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+	findingID := app.Demo.FindingID["low"]
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+	hold := watchClassificationRequests(ctx)
+	requests := watchCreateRequests(ctx)
+
+	const edited = "Resumo que a gravação recusada não pode levar."
+	const summarySel = `peart-finding-editor textarea[name="executive_summary"]`
+	var state struct {
+		DialogOpen bool   `json:"dialogOpen"`
+		Error      string `json:"error"`
+		Summary    string `json:"summary"`
+	}
+	RunSteps(ctx, t,
+		Step{"log in", LoginAs(app.BaseURL(), app.Demo.Admin)},
+		Step{"open the findings screen",
+			chromedp.Navigate(app.BaseURL() + "/findings.html?engagement=" + app.Demo.EngagementID)},
+		Step{"open the low finding for editing", OpenFindingEditor("— low")},
+		Step{"the summary field is there", chromedp.WaitVisible(summarySel, chromedp.ByQuery)},
+		Step{"change the summary", chromedp.Evaluate(fmt.Sprintf(`(() => {
+			const el = document.querySelector(%q);
+			el.value = %q;
+			el.dispatchEvent(new Event("input", { bubbles: true }));
+		})()`, summarySel, edited), nil)},
+		Step{"the edit is pending", chromedp.Poll(
+			`document.querySelector(".peart-finding-dirty-indicator")?.textContent !== "All saved"`, nil)},
+		// Armed only now, with the editor loaded: from here on, the save is the only request that goes
+		// to the finding's own URL. The counter below is what proves it, rather than the timing.
+		Step{"hold the save", hold.holdPatterns([]*fetch.RequestPattern{
+			{URLPattern: "*/api/v1/findings/" + findingID}})},
+		Step{"publish", ClickWhenStill(".peart-findings-publish-trigger")},
+		Step{"the save was attempted", hold.waitPausedN(1)},
+		Step{"answer it with a network failure", hold.fail()},
+		// Either signal ends the wait, never one of them alone: waiting for the error only would read
+		// before a dialog that was going to open, and waiting for the dialog would turn the case this
+		// test is about into a mute timeout. Both settle in the same task once the failure lands --
+		// finding-publish.js's own open() only awaits updateComplete -- which the mutation that lets
+		// _publish carry on shows by failing here on the dialog.
+		Step{"read what the screen says", chromedp.Evaluate(`(async () => {
+			const read = () => ({
+				dialogOpen: !!document.querySelector(".peart-finding-publish-dialog[open]"),
+				error: document.querySelector("peart-finding-editor .peart-finding-lock-conflict")
+					?.textContent?.trim() ?? "",
+				summary: document.querySelector(`+"`"+summarySel+"`"+`)?.value ?? "",
+			});
+			const deadline = Date.now() + 10000;
+			while (Date.now() < deadline) {
+				const now = read();
+				if (now.dialogOpen || now.error !== "") return now;
+				await new Promise((r) => setTimeout(r, 30));
+			}
+			return read();
+		})()`, &state, awaitPromise)},
+	)
+	watcher.Assert(t)
+
+	if requests.patches != 1 {
+		t.Fatalf("%d PATCH(es) of the finding reached the network, want exactly 1: this test only means "+
+			"what it says if the request it failed was the save", requests.patches)
+	}
+	if state.DialogOpen {
+		t.Error("the publish dialog opened after the save of the pending edit failed: the publish went on " +
+			"to validate content the server never received")
+	}
+	if state.Error == "" {
+		t.Error("the editor showed no error after its save failed: the pentester is left with no reason " +
+			"for the publish not happening")
+	}
+	if state.Summary != edited {
+		t.Errorf("the summary reads %q after the failed save, want the typed %q kept", state.Summary, edited)
+	}
+	stored, err := app.Store.GetFinding(context.Background(), app.Demo.EngagementID, findingID)
+	if err != nil {
+		t.Fatalf("GetFinding: %v", err)
+	}
+	if stored.ExecutiveSummary == edited {
+		t.Error("the server holds the edited summary, so the save was not refused at all: this run never " +
+			"reached the state it is about")
 	}
 }
 
