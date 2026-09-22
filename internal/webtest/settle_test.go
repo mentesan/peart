@@ -313,3 +313,159 @@ func TestWaitForDocumentLangSaysWhatItSawWhenItGivesUp(t *testing.T) {
 		t.Errorf("gave up after %s, want about its own limit of %s", took, limit)
 	}
 }
+
+// coveredProbeSel and coverSel are a button and something laid exactly over it: the target is there,
+// sized, enabled and perfectly still, which is every condition waitUntilStill checks, and the click
+// still cannot reach it.
+const (
+	coveredProbeSel = "#peart-covered-probe"
+	coverSel        = "#peart-cover"
+)
+
+// installCoveredProbe is the Cancel button measured by task CLICK-LANDS-ON-ITS-TARGET, reduced to its
+// mechanism: a target that holds still under something else. The target counts its own clicks, so
+// "the click did not arrive" is answered by the page and not inferred from the helper.
+const installCoveredProbe = `(() => {
+	document.querySelector("#peart-covered-probe")?.remove();
+	document.querySelector("#peart-cover")?.remove();
+	window.__peartCoveredClicks = 0;
+	const target = document.createElement("button");
+	target.id = "peart-covered-probe";
+	target.textContent = "covered";
+	target.style.cssText = "position:fixed;top:60px;left:60px;width:140px;height:40px;z-index:99998";
+	target.addEventListener("click", () => { window.__peartCoveredClicks++; });
+	const cover = document.createElement("div");
+	cover.id = "peart-cover";
+	cover.style.cssText = "position:fixed;top:40px;left:40px;width:200px;height:90px;z-index:99999;background:#8883";
+	document.body.append(target, cover);
+	return true;
+})()`
+
+// TestClickWhenStillFailsWhenTheClickLandsOnSomethingElse is task CLICK-LANDS-ON-ITS-TARGET's own
+// proof. Every condition the helper used to check is satisfied, and the gesture still goes to the
+// cover: before this, that returned no error at all, and the test that depended on it carried on
+// green over a click that never happened.
+func TestClickWhenStillFailsWhenTheClickLandsOnSomethingElse(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	var installed bool
+	var topAtCentre string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		chromedp.Evaluate(installCoveredProbe, &installed),
+		// Read before the click, so the case is known to be the one it is about: the cover, not the
+		// target, is what sits at the point the mouse will be aimed at.
+		chromedp.Evaluate(`(() => {
+			const r = document.querySelector("#peart-covered-probe").getBoundingClientRect();
+			return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id ?? "";
+		})()`, &topAtCentre),
+	); err != nil {
+		t.Fatalf("chromedp.Run (set the target up): %v", err)
+	}
+	if !installed || topAtCentre != "peart-cover" {
+		t.Fatalf("the probe was not set up as a covered target (topmost at its centre: %q): this run never "+
+			"reached the state it is about", topAtCentre)
+	}
+
+	err := chromedp.Run(ctx, ClickWhenStill(coveredProbeSel))
+
+	var clicks int
+	if readErr := chromedp.Run(ctx, chromedp.Evaluate(`window.__peartCoveredClicks`, &clicks)); readErr != nil {
+		t.Fatalf("reading the target's own click count: %v", readErr)
+	}
+	if clicks != 0 {
+		t.Fatalf("the target counted %d click(s): the cover did not cover it, so this proves nothing", clicks)
+	}
+	if err == nil {
+		t.Fatal("ClickWhenStill returned no error, and the target never received the click: the gesture " +
+			"landed on the cover in silence, which is exactly the green-over-nothing this check exists to stop")
+	}
+	msg := err.Error()
+	for _, want := range []string{"ClickWhenStill", coveredProbeSel, "clicked and missed", "peart-cover"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error = %q, want it to contain %q: it has to name the helper, the target, and what "+
+				"received the click instead", msg, want)
+		}
+	}
+	for _, other := range []string{"no element ever matched", "never had a box", "refusing clicks",
+		"never held still"} {
+		if strings.Contains(msg, other) {
+			t.Errorf("error = %q, want it NOT to say %q: that sentence belongs to a target that was never "+
+				"clicked, and this one was", msg, other)
+		}
+	}
+}
+
+// installLabelledCheckbox is the arrival a hit test would call a miss. The checkbox's own centre is
+// covered by a sibling inside the same <label>, which is how a styled checkbox is usually built: the
+// mouse lands on the sibling, the label activates the input, and the input receives a click of its
+// own. import_findings_test.go's select-all is this shape.
+const installLabelledCheckbox = `(() => {
+	document.querySelector("#peart-label-probe")?.remove();
+	const label = document.createElement("label");
+	label.id = "peart-label-probe";
+	label.style.cssText = "position:fixed;top:60px;left:60px;width:160px;height:40px;z-index:99999;display:block";
+	const box = document.createElement("input");
+	box.type = "checkbox";
+	box.id = "peart-check-probe";
+	box.style.cssText = "position:absolute;top:10px;left:10px;width:20px;height:20px;margin:0";
+	const face = document.createElement("span");
+	face.id = "peart-check-face";
+	face.style.cssText = "position:absolute;top:0;left:0;width:40px;height:40px;z-index:1;background:#4443";
+	label.append(box, face);
+	document.body.append(label);
+	return true;
+})()`
+
+// TestClickWhenStillAcceptsAClickThatArrivesThroughItsLabel is the other side of the same contract:
+// the check is about the target receiving the click, not about the target being topmost at the point.
+// Written against the helper that would have got this wrong, a hit test on the point, it fails.
+func TestClickWhenStillAcceptsAClickThatArrivesThroughItsLabel(t *testing.T) {
+	RequireChrome(t)
+	app := New(t)
+
+	ctx, cancel := newBrowserContext(context.Background())
+	defer cancel()
+	ctx, cancel = context.WithTimeout(ctx, BrowserTestTimeout)
+	defer cancel()
+
+	watcher := NewWatcher(ctx, t)
+
+	var installed, checkedBefore, checkedAfter bool
+	var topAtCentre string
+	if err := chromedp.Run(ctx,
+		LoginAs(app.BaseURL(), app.Demo.Admin),
+		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
+		chromedp.WaitVisible(".peart-findings-overview-row", chromedp.ByQuery),
+		chromedp.Evaluate(installLabelledCheckbox, &installed),
+		chromedp.Evaluate(`(() => {
+			const r = document.querySelector("#peart-check-probe").getBoundingClientRect();
+			return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.id ?? "";
+		})()`, &topAtCentre),
+		chromedp.Evaluate(`document.querySelector("#peart-check-probe").checked`, &checkedBefore),
+		ClickWhenStill("#peart-check-probe"),
+		chromedp.Evaluate(`document.querySelector("#peart-check-probe").checked`, &checkedAfter),
+	); err != nil {
+		t.Fatalf("chromedp.Run: %v", err)
+	}
+	watcher.Assert(t)
+
+	if !installed || topAtCentre != "peart-check-face" {
+		t.Fatalf("the checkbox's centre is not covered by its sibling (topmost there: %q): this run never "+
+			"reached the state it is about", topAtCentre)
+	}
+	if checkedBefore {
+		t.Fatal("the checkbox started checked, so a change of state could not be told from none")
+	}
+	if !checkedAfter {
+		t.Error("the checkbox did not change state: the click never reached it, through its label or at all")
+	}
+}

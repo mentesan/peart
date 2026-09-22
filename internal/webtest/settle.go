@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/chromedp/chromedp"
@@ -41,13 +42,16 @@ var waitHelperLimit = 20 * time.Second
 // milliseconds apart both fall inside the network wait whose response is what moves the element.
 const clickSettleInterval = 100 * time.Millisecond
 
-// settleState is what one look at the target found. The four states are the four reasons a click
-// would be lost, and each of them fails with its own sentence: which one it was is the whole
-// diagnostic value of this helper.
+// settleState is what one look at the target found. Four states are the reasons a click is never
+// attempted and one, covered, is the reason an attempted click is lost; each fails with its own
+// sentence, because which one it was is the whole diagnostic value of this helper.
 type settleState struct {
 	State    string `json:"state"`
 	Box      string `json:"box"`
 	Previous string `json:"previous"`
+	// Instead is what received the click when it was dispatched and the target never did: the node the
+	// mouse event landed on, with up to two of its ancestors, so a covering dialog names itself.
+	Instead string `json:"instead"`
 }
 
 // ClickWhenStill clicks the element sel names, but only once it has held the same position and size
@@ -79,8 +83,105 @@ type settleState struct {
 // within waitHelperLimit. That is a narrowing of the diagnosis and never a weakened assertion: an
 // element that never settles, never appears or never enables still fails the test, only sooner and
 // by its own selector instead of by the deadline of whatever came next.
+//
+// Holding still is not landing, and task CLICK-LANDS-ON-ITS-TARGET measured the difference: a Cancel
+// button perfectly still and enabled, behind a modal <dialog> that a paste had opened, took a click
+// that arrived on the dialog's canvas instead -- and the test went on green for a long time over a
+// gesture that never happened. So the click is confirmed as well: a listener armed on the target
+// before the mouse event says whether the target received it, and a click that went to something
+// else fails naming both. See clickAndConfirm for what counts as arriving.
 func ClickWhenStill(sel string) chromedp.Tasks {
-	return chromedp.Tasks{waitUntilStill(sel), chromedp.Click(sel, chromedp.ByQuery)}
+	return chromedp.Tasks{waitUntilStill(sel), clickAndConfirm(sel)}
+}
+
+// clickAndConfirm dispatches the click and then asks the page whether the target received it.
+//
+// Arriving is the target receiving a click event, not the target being topmost at the point clicked.
+// A styled checkbox has its centre covered by a sibling inside its own <label>: the mouse lands on the
+// sibling, the label activates the input, and the input receives a click of its own. That is a real
+// arrival, and a hit test on the point would call it a miss. A listener on the target sees both it and
+// a click on any descendant, because it is armed in the capture phase.
+//
+// A click that navigates destroys the page the listener lived on. That is read as the click having
+// done something, and accepted: the record lives on window, so a document without it is a different
+// document, and a read that fails because the page is being replaced under it is the same fact caught
+// a moment earlier. A click that removes its own target is unaffected, since the listener fires during
+// dispatch, before any handler of the target gets to remove it.
+func clickAndConfirm(sel string) chromedp.Action {
+	quoted := strconv.Quote(sel)
+	arm := `(() => {
+	  const el = document.querySelector(` + quoted + `);
+	  if (!el) return "absent";
+	  const describe = (n) => {
+	    if (!n || !n.tagName) return String(n);
+	    const cls = typeof n.className === "string" && n.className.trim()
+	      ? "." + n.className.trim().split(/\s+/).join(".") : "";
+	    return n.tagName.toLowerCase() + (n.id ? "#" + n.id : "") + cls;
+	  };
+	  const record = { reached: false, instead: null };
+	  const onTarget = () => { record.reached = true; };
+	  const onDocument = (e) => {
+	    if (record.instead === null) {
+	      record.instead = e.composedPath().filter((n) => n.tagName).slice(0, 3).map(describe).join(" < ");
+	    }
+	  };
+	  el.addEventListener("click", onTarget, true);
+	  document.addEventListener("click", onDocument, true);
+	  record.disarm = () => {
+	    el.removeEventListener("click", onTarget, true);
+	    document.removeEventListener("click", onDocument, true);
+	  };
+	  window.__peartClickRecord = record;
+	  return "armed";
+	})()`
+	verify := `(() => {
+	  const record = window.__peartClickRecord;
+	  if (!record) return JSON.stringify({ state: "replaced" });
+	  record.disarm();
+	  delete window.__peartClickRecord;
+	  return JSON.stringify({ state: record.reached ? "reached" : "covered", instead: record.instead ?? "" });
+	})()`
+
+	return chromedp.ActionFunc(func(ctx context.Context) error {
+		var armed string
+		if err := chromedp.Evaluate(arm, &armed).Do(ctx); err != nil {
+			return fmt.Errorf("webtest: ClickWhenStill(%s): arming the click check: %w", quoted, err)
+		}
+		if armed != "armed" {
+			return fmt.Errorf("webtest: ClickWhenStill(%s) lost its target between settling and clicking: %s",
+				quoted, settleState{State: "absent"}.describe())
+		}
+		if err := chromedp.Click(sel, chromedp.ByQuery).Do(ctx); err != nil {
+			return err
+		}
+		var raw string
+		if err := chromedp.Evaluate(verify, &raw).Do(ctx); err != nil {
+			if pageWasReplaced(err) {
+				return nil
+			}
+			return fmt.Errorf("webtest: ClickWhenStill(%s): reading whether the click arrived: %w", quoted, err)
+		}
+		var got settleState
+		if err := json.Unmarshal([]byte(raw), &got); err != nil {
+			return fmt.Errorf("webtest: ClickWhenStill(%s): unreadable click check %q: %w", quoted, raw, err)
+		}
+		if got.State == "covered" {
+			return fmt.Errorf("webtest: ClickWhenStill(%s) clicked and missed: %s", quoted, got.describe())
+		}
+		return nil
+	})
+}
+
+// pageWasReplaced says whether an evaluation failed because the document it ran against was being
+// torn down -- the signature of a click that navigated, read a moment before the new page was up.
+func pageWasReplaced(err error) bool {
+	msg := strings.ToLower(err.Error())
+	for _, sign := range []string{"navigated", "context was destroyed", "cannot find context", "target closed"} {
+		if strings.Contains(msg, sign) {
+			return true
+		}
+	}
+	return false
 }
 
 // waitUntilStill is ClickWhenStill's own wait, split out so the click stays one line and the failure
@@ -129,7 +230,7 @@ func waitUntilStill(sel string) chromedp.Action {
 	})
 }
 
-// describe is the sentence that tells this failure from the other three. Each names the state by a
+// describe is the sentence that tells this failure from the others. Each names the state by a
 // word none of the others use, so a run's log can be grepped for one of them.
 func (s settleState) describe() string {
 	switch s.State {
@@ -143,6 +244,13 @@ func (s settleState) describe() string {
 	case "moving":
 		return fmt.Sprintf("the element never held still: last box %s, the one before it %s -- clicking would "+
 			"have dispatched at coordinates the element had already left", s.Box, s.Previous)
+	case "covered":
+		if s.Instead == "" {
+			return "the mouse event was dispatched at the element's centre and no click reached the element, " +
+				"nor anything else on the page"
+		}
+		return fmt.Sprintf("the mouse event was dispatched at the element's centre and never reached the "+
+			"element: %s received the click instead, so something is over the target at that point", s.Instead)
 	default:
 		return "the page never answered the question at all, so nothing is known about the element"
 	}
