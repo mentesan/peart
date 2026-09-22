@@ -505,6 +505,12 @@ func TestEvidenceSideBySideIsDefaultWithStackOption(t *testing.T) {
 		chromedp.WaitVisible(".peart-evidence-toggle-layout", chromedp.ByQuery),
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-list").className`, &defaultClass),
 		ClickWhenStill(".peart-evidence-toggle-layout"),
+		// No wait, on purpose, and measured rather than argued. _toggleLayout writes a reactive
+		// property, so Lit renders in a microtask -- but the reply to this click only comes back once
+		// the JS stack empties, and draining the stack drains that microtask. Reading both sides of a
+		// frame right after this very click gave the new class on both:
+		// {"immediately":"...--column","afterRender":"...--column"}. The render window is real and is
+		// not reachable from here.
 		chromedp.Evaluate(`document.querySelector(".peart-evidence-list").className`, &afterToggleClass),
 	); err != nil {
 		t.Fatalf("chromedp.Run: %v", err)

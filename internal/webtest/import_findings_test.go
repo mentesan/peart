@@ -126,11 +126,15 @@ func TestImportFindingsForRetestOverBrowser(t *testing.T) {
 	var disabledWithNoneSelected, enabledWithAllSelected bool
 	if err := chromedp.Run(ctx,
 		ClickWhenStill(`.peart-import-findings-select-all input`),
+		// No wait, on purpose. The button's disabled state is derived at render from _selectedIds, so
+		// there is a render between gesture and read -- and it has already happened when the click is
+		// answered. Measured right here as {"immediately":true,"afterRender":true,"selected":0}.
 		chromedp.Evaluate(
 			`document.querySelector(".peart-import-findings-fieldset button.peart-button--primary").disabled`,
 			&disabledWithNoneSelected,
 		),
 		ClickWhenStill(`.peart-import-findings-select-all input`),
+		// Same render, same measurement as the read above: no wait needed between the click and this.
 		chromedp.Evaluate(
 			`!document.querySelector(".peart-import-findings-fieldset button.peart-button--primary").disabled`,
 			&enabledWithAllSelected,

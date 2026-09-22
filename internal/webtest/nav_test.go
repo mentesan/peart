@@ -180,6 +180,11 @@ func TestNavSidebarStatesOverBrowser(t *testing.T) {
 		chromedp.Evaluate(`document.querySelector(".app-sidebar-mark").getAttribute("aria-pressed")`, &pressedAtRest),
 		// The mark itself is the collapse/expand toggle now.
 		ClickWhenStill(".app-sidebar-mark"),
+		// No wait, on purpose, for both reads below. setNavCollapsed (nav-state.js) writes the class on
+		// documentElement synchronously inside the handler; aria-pressed is rendered by Lit from
+		// _collapsed, so that one does sit behind a render. Both are already settled when this click is
+		// answered: measured right here as
+		// {"immediately":{"cls":true,"pressed":"true"},"afterRender":{"cls":true,"pressed":"true"}}.
 		chromedp.Evaluate(`document.documentElement.classList.contains("app--nav-collapsed")`, &collapsedAfterClick),
 		chromedp.Evaluate(`document.querySelector(".app-sidebar-mark").getAttribute("aria-pressed")`,
 			&pressedAfterClick),

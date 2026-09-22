@@ -431,6 +431,13 @@ func TestTitleBlurInTheFailedStateKeepsTheMessage(t *testing.T) {
 		Step{"leave the field", chromedp.Blur("peart-finding-create #finding-title", chromedp.ByQuery)},
 		// The blur really happened and the typing really landed: without this the read below could
 		// pass over a gesture the page never saw.
+		//
+		// And it is enough, measured rather than assumed (task READS-AFTER-GESTURES-CLASSIFIED).
+		// _onTitleBlur fires _ensureDraftFinding without awaiting it, so the worry was a false green:
+		// a regression clearing _error after that await would land after the read. Planting exactly
+		// that clear showed this test still failing on it, naming the message it lost -- because the
+		// await there is a settled promise, a microtask, and any round trip from this side outlasts
+		// it. If that path ever awaits a real request, this needs the attempt's own promise instead.
 		Step{"the element took the title and lost the focus", chromedp.Poll(
 			`document.querySelector("peart-finding-create")?._title === "Rascunho" &&
 			 document.activeElement !== document.querySelector("peart-finding-create #finding-title")`,
