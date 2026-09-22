@@ -137,6 +137,22 @@ func (h *requestHold) waitReleasedFinished() chromedp.Action {
 	})
 }
 
+// sentGets counts the GETs whose URL ends in suffix that the page has made so far, answered or not.
+// waitGetsFinished below says "at least this many arrived"; this says how many were asked for, which
+// is what a test about a component loading once per mount has to assert (task
+// STATE-THAT-RENDERS-IS-DECLARED).
+func (h *requestHold) sentGets(suffix string) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, url := range h.urls {
+		if strings.HasSuffix(url, suffix) {
+			n++
+		}
+	}
+	return n
+}
+
 // waitGetsFinished waits until count GETs whose URL ends in suffix have been answered.
 func (h *requestHold) waitGetsFinished(suffix string, count int) chromedp.Action {
 	return chromedp.ActionFunc(func(ctx context.Context) error {

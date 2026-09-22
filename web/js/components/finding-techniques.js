@@ -79,6 +79,11 @@ export class PeartFindingTechniques extends BaseElement {
     // saying otherwise would be claiming a guard this code does not need.
     /** @type {string | null} */
     this._loadedKey = null;
+    // The same shape, for the pairs: which engagement they were loaded for. Null for "never loaded",
+    // so an element mounted with no engagement still loads once it is given one (task
+    // STATE-THAT-RENDERS-IS-DECLARED).
+    /** @type {string | null} */
+    this._loadedPairsKey = null;
   }
 
   async connectedCallback() {
@@ -184,10 +189,21 @@ export class PeartFindingTechniques extends BaseElement {
    * how the picker agrees with that instead of finding out by being refused.
    */
   async _loadLinkPairs() {
+    // Keyed like _refresh above, and for the same reason. Both entrances lead here -- connectedCallback
+    // owns the first load and updated() follows a later change of engagementId -- and on a first render
+    // both fire, because the property has only just been applied from the attribute. That cost two
+    // GETs of the engagement's methodology and two of the technique list on every mount, in the editor
+    // and in the creation form alike (task STATE-THAT-RENDERS-IS-DECLARED). The key makes the load
+    // follow the engagement the pairs depend on, rather than the number of entrances.
+    //
+    // An empty engagement records no key: there is nothing to have loaded, and the element must still
+    // load when a host hands it one later.
     if (!this.engagementId) {
       this._linkPairs = [];
       return;
     }
+    if (this.engagementId === this._loadedPairsKey) return;
+    this._loadedPairsKey = this.engagementId;
     try {
       const methodology = await api.getEngagementMethodology(this.engagementId);
       // A step names its techniques by id and external id only, so the titles come from the technique
