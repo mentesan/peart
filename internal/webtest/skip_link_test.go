@@ -33,6 +33,8 @@ func TestSkipLinkIsFirstFocusableAndFocusesMainContentOverBrowser(t *testing.T) 
 		// has rendered", not a stand-in for some other element.
 		chromedp.WaitVisible("a.peart-skip-link", chromedp.ByQuery),
 		chromedp.KeyEvent(kb.Tab),
+		// No wait, on purpose: focus moves during the browser's own key dispatch. Measured across a
+		// frame as {"immediately":"peart-skip-link","afterRender":"peart-skip-link"}.
 		chromedp.Evaluate(`document.activeElement && document.activeElement.className`, &activeClassAfterTab),
 	); err != nil {
 		t.Fatalf("chromedp.Run (tab): %v", err)
@@ -44,6 +46,8 @@ func TestSkipLinkIsFirstFocusableAndFocusesMainContentOverBrowser(t *testing.T) 
 
 	if err := chromedp.Run(ctx,
 		chromedp.KeyEvent(kb.Enter),
+		// Same, for the link's own activation: measured as
+		// {"immediately":"main-content","afterRender":"main-content"}.
 		chromedp.Evaluate(`document.activeElement && document.activeElement.id`, &activeIDAfterActivate),
 	); err != nil {
 		t.Fatalf("chromedp.Run (activate): %v", err)

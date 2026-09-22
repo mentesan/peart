@@ -167,6 +167,8 @@ func TestRailThumbnailIsReachableByTabAndOpensOnEnter(t *testing.T) {
 	if err := chromedp.Run(ctx,
 		chromedp.Evaluate(`document.querySelectorAll("`+railThumbSelector+`")[0].focus()`, nil),
 		chromedp.KeyEvent(kb.Tab),
+		// No wait, on purpose: focus moves during the browser's own key dispatch, before this command
+		// is answered. Measured across a frame as {"immediately":"BUTTON","afterRender":"BUTTON"}.
 		chromedp.Evaluate(`document.activeElement.tagName`, &focusedTag),
 		chromedp.Evaluate(`String(document.activeElement === `+
 			`document.querySelectorAll("`+railThumbSelector+`")[1])`, &focusedIsSecondThumb),

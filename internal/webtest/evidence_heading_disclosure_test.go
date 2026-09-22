@@ -203,6 +203,10 @@ func TestEvidenceHeadingWorksFromTheKeyboard(t *testing.T) {
 		chromedp.WaitVisible(evidenceHeadingToggle, chromedp.ByQuery),
 		chromedp.Evaluate(focusBeforeHeadingExpr, &focusProblem),
 		chromedp.KeyEvent(kb.Tab),
+		// No wait, on purpose. Focus is moved by the browser while it dispatches the key, before the
+		// reply to this command comes back, and nothing renders in between: reading both sides of a
+		// frame right here gave {"immediately":true,"afterRender":true}. A wait would only turn "Tab
+		// never reached the heading" into a mute timeout.
 		chromedp.Evaluate(headingHasFocusExpr, &focusedByTab),
 		chromedp.KeyEvent(kb.Enter),
 		chromedp.Evaluate(headingExpandedWithin("true"), &afterEnter, awaitPromise),
@@ -363,6 +367,9 @@ func TestCreationMountsTheSectionClosedAndItsShortcutWorksBeforeADraft(t *testin
 		chromedp.Navigate(app.BaseURL()+"/findings.html?engagement="+app.Demo.EngagementID),
 		OpenFindingCreate(),
 		ClickWhenStill(create+" .peart-evidence-go-to"),
+		// No wait, on purpose. _goToEvidence (finding-create.js) calls focus() on the paste zone
+		// synchronously inside the click handler, with no await and no render between: measured here
+		// as {"immediately":true,"afterRender":true}.
 		chromedp.Evaluate(`document.activeElement === document.querySelector(
 			"`+create+` .peart-finding-evidence-card .peart-evidence-paste-zone")`, &pasteZoneFocused),
 		chromedp.Evaluate(`!!document.querySelector("`+create+` peart-evidence-annotator")`, &annotatorBeforeDraft),

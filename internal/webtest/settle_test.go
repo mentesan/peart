@@ -82,6 +82,9 @@ func TestClickWhenStillWaitsForADisabledControlToEnable(t *testing.T) {
 				})()`, probe), &stillDisabled),
 
 				ClickWhenStill(probe),
+				// No wait, on purpose: the probe's own listener increments this counter synchronously
+				// while the click is dispatched. Measured across a frame as
+				// {"immediately":1,"afterRender":1}, in both subtests.
 				chromedp.Evaluate(`window.__peartProbeClicks`, &clicks),
 			); err != nil {
 				t.Fatalf("chromedp.Run: %v", err)
