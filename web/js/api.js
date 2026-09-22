@@ -2203,18 +2203,14 @@ export function acquireFindingLock(findingId) {
   return request("POST", `/findings/${seg(findingId)}/lock`);
 }
 
-/** An admin may force release a lock held by someone else. This is the explicit gesture; every
- * automatic release belongs in releaseOwnFindingLock below.
- * @param {string} findingId @returns {Promise<void>} */
-export function releaseFindingLock(findingId) {
-  return request("DELETE", `/findings/${seg(findingId)}/lock`);
-}
-
 /** Releases the lock only if this session holds it, whatever the role (task LOCK-RELEASED-ON-LEAVE).
  *
  * This is what a client uses whenever nobody decided anything: switching away from a finding,
- * unmounting an editor, leaving the page. Through the plain release above, those would force when the
- * signed-in user is an admin, taking away a lock a colleague had picked up after this one expired.
+ * unmounting an editor, leaving the page. The same DELETE without only_mine is the API's force
+ * release, which lets an admin take away a lock a colleague holds; it stays in api/openapi.yaml for
+ * whoever means to call it, but this client has no function for it (task HYGIENE-2). An unused
+ * export that forces someone else's lock was an invitation for the next automatic caller to pick the
+ * wrong one.
  * @param {string} findingId @returns {Promise<void>} */
 export function releaseOwnFindingLock(findingId) {
   return request("DELETE", `/findings/${seg(findingId)}/lock`, { query: { only_mine: true } });
