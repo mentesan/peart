@@ -906,8 +906,12 @@ func TestEvidenceCanvasZoomStillMapsClicksCorrectlyOverBrowser(t *testing.T) {
 		// The second click's own effect is the label leaving what the first click put there. Polling
 		// for "200%" instead would be polling for the very value the assertion below is meant to
 		// judge, which makes a wrong step unobservable: the wait would simply expire.
-		// The window is real, measured across the render in one evaluation: the label reads "150%"
-		// immediately after the click and "200%" only after the update.
+		// What was measured, corrected by task CLICK-LANDS-ON-ITS-TARGET. In page the window exists: the
+		// label reads "150%" in the same tick as the click and "200%" only after the update. From here
+		// it does not: read right after this very ClickWhenStill it gave
+		// {"immediately":"200%","afterRender":"200%"}, because the reply to the click only comes back
+		// once the JS stack empties, and that drains the render. The poll stays: it is free, and still
+		// right the day the zoom waits on something slower than a render.
 		chromedp.Poll(`document.querySelector(".peart-evidence-zoom-level")?.textContent !== "150%"`, nil),
 		chromedp.Text(".peart-evidence-zoom-level", &zoomLabel, chromedp.ByQuery),
 	); err != nil {

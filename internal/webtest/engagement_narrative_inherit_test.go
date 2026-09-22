@@ -117,9 +117,13 @@ func TestEngagementDetailNarrativeInheritOverrideOverBrowser(t *testing.T) {
 		// field's own value and which hint variant renders. So the inheriting variant's <details>
 		// being back is the gesture's effect, and it lands in the same render as the emptied field
 		// the read below asks for -- which is why this wait belongs above that read, not under it.
-		// The window is real, measured across the render in one evaluation: immediately after the
-		// click the field still reads "Distribution restricted to the named recipients only.", and
-		// only after the update does it read "".
+		// What was measured, corrected by task CLICK-LANDS-ON-ITS-TARGET. In page -- the click and the
+		// read in the same tick -- the window exists: the field still reads "Distribution restricted to
+		// the named recipients only." and only reads "" after the update. From here it does not: read
+		// right after this very ClickWhenStill, it gave {"immediately":"","afterRender":""}, because the
+		// reply to the click only comes back once the JS stack empties, and that drains the render.
+		// The wait stays anyway: it costs nothing, and it is still right the day this effect waits on
+		// a request.
 		chromedp.WaitReady(hintSel+` details.peart-narrative-default-preview`, chromedp.ByQuery),
 		chromedp.Value(fieldSel, &fieldValueAfterRevert, chromedp.ByQuery),
 		chromedp.Text(hintSel, &hintAfterRevert, chromedp.ByQuery),

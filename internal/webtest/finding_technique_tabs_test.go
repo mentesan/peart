@@ -139,8 +139,12 @@ func TestFindingEditorTechniqueLinksAndComposeTabs(t *testing.T) {
 		// _copyToPrimary does two things from one handler: it writes the field and it selects the
 		// finding's own tab back. The selection is the effect to wait for; the field's text is what
 		// the assertion compares, and waiting for that would be waiting for the answer.
-		// The window is real, measured across the render in one evaluation: the field still reads ""
-		// immediately after the click and carries the reference only after the update.
+		// What was measured, corrected by task CLICK-LANDS-ON-ITS-TARGET. In page the window exists: the
+		// field still reads "" in the same tick as the click and carries the reference only after the
+		// update. From here it does not: read right after this very ClickWhenStill, the field already
+		// held the reference's full text on both sides of a frame, because the reply to the click only
+		// comes back once the JS stack empties, and that drains the render. The wait stays: it is free,
+		// and still right the day the copy waits on a request.
 		Step{"the finding's own tab is selected again",
 			chromedp.WaitReady(`#compose-`+findingID+`-recommendation-0[aria-selected="true"]`, chromedp.ByQuery)},
 		Step{"read the field after the copy", chromedp.Value(`peart-finding-editor textarea[name="recommendation"]`,
