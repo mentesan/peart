@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -437,6 +437,18 @@ click-guard: ## Fail on a bare chromedp.Click in internal/webtest; every click s
 		echo "use ClickWhenStill(selector) instead: it waits for the element to hold the same box twice"; \
 		echo "before clicking, so the gesture cannot be dispatched at coordinates the element has already"; \
 		echo "left -- which is silent, and surfaces a minute later as some other step's timeout."; \
+		exit 1; \
+	fi
+
+.PHONY: wait-guard
+wait-guard: ## Fail on a private poll deadline in internal/webtest; waits use the package's own limit
+	@hits=$$(grep -rn 'WithPollingTimeout' internal/webtest --include='*.go' || true); \
+	if [ -n "$$hits" ]; then \
+		echo "a wait with its own deadline in the browser suite (see the Makefile's 'wait-guard' target):"; \
+		printf '%s\n' "$$hits" | sed 's/^/  /'; \
+		echo "use WaitFor(what, expr) instead: it waits waitHelperLimit, the package's own limit, and on"; \
+		echo "giving up says what it was waiting for and what it last saw -- where a private deadline"; \
+		echo "reports only that a function never became true, and each new number invites the next."; \
 		exit 1; \
 	fi
 
