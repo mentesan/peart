@@ -72,6 +72,7 @@ erDiagram
     EVIDENCE ||--o| EVIDENCE_ANNOTATION : anota
     EVIDENCE ||--o| EVIDENCE_RENDITION : achata
     FINDING }o--o{ ATTACK_CHAIN : compoe
+    FINDING }o--o{ TECHNIQUE : "cobre (finding_technique)"
     LIBRARY_ITEM ||--o{ FINDING : "origem copiada"
     REPORT_PROFILE ||--o{ GENERATED_REPORT : gera
     FINDING_REVISION ||--o{ GENERATED_REPORT : "manifesto de entrega"
@@ -175,6 +176,13 @@ coluna existir.
 | `status = 'failed'` | Falhou, com `error` obrigatoriamente preenchido |
 | `released_at IS NULL` | Não existe para o cliente |
 | `released_at` preenchido | Visível no portal. Só permitido quando `status = 'ready'`, imposto por `CHECK` |
+
+**Tipo e formato são colunas diferentes** (migração 0031, ADR 0018). `format` é a codificação
+(`pdf`, `markdown`, `xlsx`, e o `kit`, exceção registrada); `document_kind` é o tipo, `full` ou
+`retest_summary`, com `CHECK` cruzado que restringe o resumo a `pdf`. `summary_of_report_id` aponta
+para o relatório completo que o resumo congela na geração, e um `CHECK` garante que só resumo o
+preenche. Retirar um `full` retira, na mesma transação, todo `retest_summary` liberado do mesmo
+engajamento, e cada retirada em cascata é um evento de auditoria que nomeia a que a causou.
 
 Liberar é reversível, e retirar não é encobrir: os dois eventos ficam na auditoria. O que já foi
 baixado está fora do nosso controle de qualquer forma, o que `docs/security.md` seção 13 declara.
@@ -350,6 +358,26 @@ comparados entre si, só citados cada um com seu próprio rótulo. `enc_scheme` 
 `CHECK`, mais restrito que o `IN ('age', 'none')` de `generated_report`: esta tabela só existe para o
 portal servir (ADR 0007), então não há linha `'age'` legítima aqui.
 
+**Técnicas que um achado cobre (`finding_technique`, migração 0021).** O vínculo entre achado e
+técnica era único e imutável (`origin_technique_id`). Virou lista mutável e ordenada: uma linha por
+`(finding, technique, methodology_step)`, com `position`, onde a posição 0 é o vínculo primário, e
+índices únicos que impedem tanto o par repetido quanto duas linhas na mesma posição.
+`origin_technique_id` continua existindo como proveniência de nascimento, separada da lista.
+Vincular e desvincular nunca alteram o conteúdo do achado.
+
+**Exclusão de mapeamento herdado (`finding_mapping_exclusion`, migração 0029).** Uma técnica
+declara o que ela investiga; o achado que nasceu dela pode não responder por tudo aquilo. A exclusão
+registra, no achado, que aquele código não se aplica ali, por `(taxonomy, code)` normalizado. Ela não
+remove nada da técnica: o catálogo continua sendo a fonte, e a decisão do pentester continua sendo
+dado do achado.
+
+**Forma canônica do CWE curado (migração 0030).** Um CWE digitado à mão era gravado como veio, então
+`602` convivia com o `CWE-602` que a técnica contribui, e a união tratava os dois como pares
+distintos: dois chips na tela, duas entradas no relatório, para uma classificação. As escritas novas
+gravam `CWE-<dígitos>`, e a migração converteu as linhas que eram só dígitos. `finding_revision` não
+foi tocada de propósito: revisão publicada congelou a classificação como estava, e reescrever
+snapshot é o que a ADR 0006 proíbe.
+
 **Notificação (`notification`, migração 0028).** Primeira das três peças da notificação mínima do
 1.0 (sem e-mail): esta tabela é só a fonte, escrita na publicação do achado e na liberação do
 relatório; o centro de leitura do portal e o webhook de saída, que a consomem, ainda não existem.
@@ -515,5 +543,7 @@ revisão do catálogo, e é migração, não ajuste.
 **Rotação de chave.** Fora da v1, declarado no README. Quando entrar, exige uma tabela de gerações
 de chave e reencriptação em lote.
 
-**Notificações.** Não há tabela porque não há funcionalidade. O escalonamento automático de reteste
-foi adiado justamente por depender disso.
+**Consumidores da notificação.** A tabela existe desde a migração 0028 (ver a nota na seção 8), e é
+escrita na mesma transação do evento que anuncia. O que não existe é quem a consome: nem entrega por
+e-mail, nem fila de reentrega. O escalonamento automático de reteste continua adiado por depender
+disso.

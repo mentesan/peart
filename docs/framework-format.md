@@ -236,14 +236,24 @@ opcionais e importados por quem quiser.
 
 ```
 catalogs/
-  peart-web-baseline-1.0-en.yaml    semente, original, CC BY-SA 4.0
-  owasp-wstg-4.2-en.yaml            derivado, CC BY-SA 4.0, com atribuição
-  owasp-asvs-5.0-en.yaml            derivado
-  LICENSE-CATALOGS                  licenças e atribuições dos derivados
+  peart-web-baseline-1.0-en.yaml         semente, original, CC BY-SA 4.0
+  owasp-wstg-4.2-en.yaml                 derivado, CC BY-SA 4.0, com atribuição
+  owasp-asvs-5.0.0-en.yaml               derivado
+  owasp-api-security-top-10-2023-en.yaml derivado
+  techniques/                            técnicas do plano de execução, por idioma
+  methodologies/                         metodologias, que ordenam técnicas em passos
+  crosswalks/                            CWE para NIST 800-53 e para o nexo LGPD/GDPR
+  LICENSE-CATALOGS                       licenças e atribuições dos derivados
+  embed.go                               go:embed de tudo acima
 tools/
-  wstg-import/                      conversor, roda offline
+  wstg-import/                           conversor, roda offline
   asvs-import/
 ```
+
+Este documento descreve o formato dos catálogos de **framework**, que é o primeiro arquivo da lista.
+Técnicas e metodologias são o plano de execução, com formato próprio e schema próprio (ver
+`docs/data-model.md`, a nota do plano de execução); os crosswalks são dado de compliance, curado e
+versionado à parte.
 
 ---
 
@@ -251,6 +261,11 @@ tools/
 
 Mapeamento entre catálogos, do tipo "este teste do WSTG corresponde a este requisito do ASVS". É
 útil e é uma funcionalidade inteira, com curadoria própria e manutenção contínua.
+
+Isso continua fora deste formato, e não se confunde com dois vizinhos que existem hoje: a técnica do
+plano de execução declara os códigos que ela investiga (`technique_mapping`, para WSTG, ASVS, APISEC
+e CWE), e os crosswalks de compliance ligam CWE a controle de framework. Os dois vivem em catálogos
+próprios, não no arquivo de framework descrito aqui.
 
 Migração de cobertura entre versões de um mesmo catálogo dentro de um engajamento.
 
