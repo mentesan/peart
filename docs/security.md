@@ -553,7 +553,7 @@ As dependências Python do sidecar são fixadas por versão e hash. A lição da
 específica: uma correção de segurança upstream que não chega à instalação é uma correção que não
 existe, então a versão mínima é verificada em tempo de execução e não apenas declarada.
 
-Como o projeto é Apache-2.0 e aberto a contribuição, toda alteração passa por revisão humana, e
+Como o projeto é aberto a contribuição, toda alteração passa por revisão humana, e
 alterações em código de autenticação, autorização, upload, cifragem ou renderização exigem revisão
 com atenção redobrada e teste que demonstre a propriedade de segurança preservada.
 

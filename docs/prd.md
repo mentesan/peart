@@ -46,7 +46,8 @@ consome um ciclo inteiro.
 
 ### 1.5 Contexto de distribuição
 
-Projeto open source sob Apache-2.0, publicado no GitHub, instalado e operado pela própria
+Projeto open source sob AGPL-3.0-only (catálogos em CC-BY-SA-4.0), publicado no GitHub, instalado
+e operado pela própria
 consultoria. Uma instalação atende uma consultoria (monotenant). Docker Compose é o caminho de
 instalação primário e documentado, com unit do systemd como alternativa suportada.
 
@@ -640,7 +641,7 @@ Cada uma tem ADR próprio em `docs/adr/`. Esta tabela é índice, não justifica
 
 | Tema | Decisão |
 |---|---|
-| Licença | Apache-2.0, com DCO por sign-off nos commits |
+| Licença | AGPL-3.0-only no código e CC-BY-SA-4.0 nos catálogos, com DCO por sign-off nos commits |
 | Distribuição | Open source, instalado pela consultoria, Compose primário |
 | Tenancy | Monotenant, frameworks globais à instalação |
 | Banco | SQLite na v1, queries concentradas em um pacote |

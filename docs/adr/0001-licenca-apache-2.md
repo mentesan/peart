@@ -1,6 +1,6 @@
 # ADR 0001: Licença Apache-2.0 com DCO
 
-Status: Aceito
+Status: Substituída por [0019](0019-licenca-agpl-3-only.md)
 Data: 2026-07-31
 
 ## Contexto

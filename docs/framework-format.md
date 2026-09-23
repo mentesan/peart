@@ -218,14 +218,13 @@ byte a byte idêntico. Conversão não determinística transforma toda atualiza�
 Ponto que muda uma decisão de produto e costuma ser descoberto tarde.
 
 O WSTG é publicado sob CC BY-SA 4.0. Um catálogo derivado dele carrega essa licença, com exigência
-de atribuição e de compartilhamento pela mesma licença, o que convive com um repositório Apache-2.0
-desde que o diretório esteja claramente marcado com licença e atribuição próprias. Não sou
-advogado, e vale confirmar antes da primeira publicação.
+de atribuição e de compartilhamento pela mesma licença. É por isso que `catalogs/` tem licença
+própria, CC-BY-SA-4.0, separada da AGPL-3.0-only do código, com a atribuição por fonte em
+`LICENSE-CATALOGS` (ADR 0019).
 
-Por isso o catálogo semente que acompanha a instalação é **original, escrito para o projeto, sob
-Apache-2.0**: `catalogs/peart-web-baseline-1.0-en.yaml`. Ele não depende de licença de terceiro,
-serve de exemplo canônico do formato, e evita que a instalação padrão carregue obrigação de
-atribuição.
+O catálogo semente que acompanha a instalação é **original, escrito para o projeto**:
+`catalogs/peart-web-baseline-1.0-en.yaml`, que declara `license: CC-BY-SA-4.0` como todo conteúdo de
+`catalogs/`. Ele não deriva de obra de terceiro, e serve de exemplo canônico do formato.
 
 Catálogos derivados de fontes externas ficam em `catalogs/`, cada um declarando `source.license` e
 `source.attribution`, com um `LICENSE` próprio no diretório quando a licença de origem exigir. São
@@ -237,7 +236,7 @@ opcionais e importados por quem quiser.
 
 ```
 catalogs/
-  peart-web-baseline-1.0-en.yaml    semente, original, Apache-2.0
+  peart-web-baseline-1.0-en.yaml    semente, original, CC BY-SA 4.0
   owasp-wstg-4.2-en.yaml            derivado, CC BY-SA 4.0, com atribuição
   owasp-asvs-5.0-en.yaml            derivado
   LICENSE-CATALOGS                  licenças e atribuições dos derivados

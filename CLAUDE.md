@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 PEART: ferramenta de execução e relatório de pentest. Go, SQLite, duas superfícies HTTP, sidecar
-Python para PDF. Open source sob Apache-2.0, instalado e operado pela própria consultoria.
+Python para PDF. Open source sob AGPL-3.0-only, com os catálogos em CC-BY-SA-4.0, instalado e operado pela
+própria consultoria.
 
 Este arquivo é o resumo operacional. Ele não substitui os documentos abaixo, aponta para eles.
 

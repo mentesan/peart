@@ -12,7 +12,7 @@ abaixo, leia o ADR correspondente.
 
 | # | Decisão | Status |
 |---|---|---|
-| [0001](0001-licenca-apache-2.md) | Licença Apache-2.0 com DCO | Aceito |
+| [0001](0001-licenca-apache-2.md) | Licença Apache-2.0 com DCO | Substituída por [0019](0019-licenca-agpl-3-only.md) |
 | [0002](0002-distribuicao-auto-hospedada.md) | Distribuição open source auto-hospedada | Aceito |
 | [0003](0003-instalacao-monotenant.md) | Instalação monotenant | Aceito |
 | [0004](0004-sqlite-unico-banco-na-v1.md) | SQLite como único banco na v1 | Aceito |
@@ -30,3 +30,4 @@ abaixo, leia o ADR correspondente.
 | [0016](0016-backup-implementado-antes-da-cifragem.md) | Mecânica de backup implementada antes da cifragem existir | Aceito |
 | [0017](0017-resumo-de-reteste-como-artefato-proprio.md) | Resumo de reteste como artefato | Decisão 1 substituída por [0018](0018-tipo-de-documento-separado-do-formato.md) |
 | [0018](0018-tipo-de-documento-separado-do-formato.md) | Tipo de documento separado do formato, e as regras do resumo de reteste | Aceito |
+| [0019](0019-licenca-agpl-3-only.md) | Licença AGPL-3.0-only com DCO, catálogos em CC-BY-SA-4.0 | Aceito |
