@@ -188,8 +188,11 @@ configurado — verificado uma vez na inicialização, não em tempo de uso.
 
 ## Protocolo de tarefa
 
-O desenvolvimento segue `docs/implementation-plan.md`, uma tarefa por vez. Estas regras valem para
-toda tarefa e por isso não são repetidas nos prompts.
+O desenvolvimento segue um ticket por vez, num ramo por ticket a partir de `main`, sem push: o merge
+é decisão do mantenedor. Cada ticket traz objetivo, contrato, escopo, critérios de aceitação
+falsificáveis e as mutações exigidas. `docs/implementation-plan.md` e `docs/prompts.md` descrevem a
+construção da v1 e estão congelados como histórico; não são mais a fila de trabalho. Estas regras
+valem para toda tarefa e por isso não são repetidas nos tickets.
 
 **Antes de escrever.** Abra apenas os arquivos que a tarefa lista. Se precisar de um invariante que
 não está lá, ele está neste arquivo ou em `docs/security.md`. Se a tarefa parecer contradizer um
@@ -220,8 +223,9 @@ passou, diga qual e por quê, em vez de marcar a tarefa como concluída.
 ## O que exige ADR antes de mudar
 
 Motor de PDF, banco, modelo de tenancy, separação das superfícies, modelo de revisões, formato de
-conteúdo, modelo de cifragem, obrigatoriedade de TOTP, ausência de antivírus, tema fixo, e o
-armazenamento derivado do estado de verificação.
+conteúdo, modelo de cifragem, obrigatoriedade de TOTP, ausência de antivírus, tema fixo, o
+armazenamento derivado do estado de verificação, a licença (AGPL-3.0-only no código e CC-BY-SA-4.0
+nos catálogos), e a separação entre tipo de documento e formato no relatório gerado.
 
 Se a mudança proposta contraria um ADR existente, escreva um ADR novo que o substitua, com o
 motivo. Não edite o antigo: o histórico de por que se pensava diferente é parte do valor.
@@ -248,13 +252,32 @@ nada, e o sinal chegou como enxurrada de email em vez de falha visível no loop.
 
 `make check-fast` é o loop rotineiro: os mesmos gates de `make check`, trocando `test` por
 `test-short` — a suíte de browser (`internal/webtest`, `internal/portaltest`) fica de fora, coberta
-pelo job `browser` isolado da CI (runner dedicado, serializado, com retry), não pelo loop local. Use
-`make check` completo antes de um marco ou quando a mudança toca código browser-facing
-(`web/findings.html`, o portal, componente em `web/js/components/`, qualquer coisa que a suíte de
-browser exercita de fato); `make check-fast` no dia a dia, confiando no job `browser` da CI como rede
-e na notificação de falha do próprio GitHub. `check-fast` não substitui `check` como gate de release:
+pelo job `browser` isolado da CI (runner dedicado, serializado, com retry), que hoje não roda: a CI
+está suspensa, e a rede é a rodada local de `make check-log` descrita adiante. Use `make check`
+completo antes de um marco ou quando a mudança toca código browser-facing (`web/findings.html`, o
+portal, componente em `web/js/components/`, qualquer coisa que a suíte de browser exercita de fato);
+`make check-fast` no dia a dia. `check-fast` não substitui `check` como gate de release:
 ele é a via rápida que abre mão da garantia de browser em troca de velocidade, nunca o critério final
 antes de um push que a CI vai revisar de qualquer forma.
+
+# Guardas do portão
+
+Além dos testes, o `make check` e o `make check-fast` rodam guardas de texto, cada uma para uma regra
+**total**, sem exceção e verificável sem julgamento. Regra que exige julgamento fica convenção escrita,
+nunca guarda, porque guarda com lista de exceções deixa de proteger.
+
+- `click-guard`: nenhum `chromedp.Click` cru em `internal/webtest`. Todo clique passa por
+  `ClickWhenStill`, que espera o elemento parar de se mexer e confirma que o clique chegou ao alvo,
+  reprovando quando outro elemento o recebeu.
+- `wait-guard`: nenhum `WithPollingTimeout` em `internal/webtest`. Espera nova usa `WaitFor(what,
+  expr)`, limitada por `waitHelperLimit`, que ao desistir diz o que esperava e o último estado visto.
+- `js-syntax`: todo módulo de `web/js` e `web/portal/js` parseia como ES module.
+- `dead-css`: seletor declarado e não usado reprova.
+- `portal-guard`: nome de campo fora da lista revisada não aparece no contrato do portal.
+- `line-length`: 120 colunas em `.go`, com dívida antiga listada em `.line-length-allow`.
+
+O raciocínio por trás das duas primeiras, e as armadilhas que elas não cobrem, estão em
+`docs/browser-test-conventions.md`.
 
 # Verificação por mutação
 
@@ -281,11 +304,11 @@ check-log` roda a suíte completa no modo do portão duas vezes ao dia, disparad
 almoço e ao fim do expediente. O disparo é manual de propósito: contenção de CPU é causa conhecida de
 vermelho falso nesta suíte, e quem dispara sabe que está deixando a máquina livre. O resultado cabe
 numa linha de veredito, com os testes reprovados pelo nome; a saída inteira e o tempo de parede da
-rodada ficam num log em `~/peart-check-runs/` (`CHECK_LOG_DIR`, que aceita qualquer diretório que o
-git não versione, dentro ou fora da árvore), e a série desses tempos é o que decide quando
-reduzir a suíte. Consequência para o que "pronto" significa: tarefa que encosta em superfície
-coberta por teste de browser não se declara pronta contra `make check-fast`; fica pronta aguardando a
-próxima janela, e fecha depois dela.
+rodada ficam num log no diretório passado em `CHECK_LOG_DIR`, que aceita qualquer diretório que o
+git não versione, dentro ou fora da árvore (hoje `Claude outputs/check-runs`, ignorado pelo git), e a
+série desses tempos é o que decide quando reduzir a suíte. Consequência para o que "pronto" significa:
+tarefa que encosta em superfície coberta por teste de browser não se declara pronta contra
+`make check-fast`; fica pronta aguardando a próxima janela, e fecha depois dela.
 
 Setup de teste que hasheia senha usa parâmetros rápidos de Argon2id (`Time: 1, MemoryKiB: 8*1024,
 Threads: 1, KeyLen: 32, SaltLen: 16`), nunca `auth.DefaultPasswordParams` (o valor de produção,

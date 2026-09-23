@@ -191,6 +191,40 @@ Esperas escritas antes desta descoberta com base na sonda em página ficam: são
 continuam certas se o efeito um dia passar a depender de uma requisição. O que não pode ficar é o
 comentário dizendo que a janela é alcançável.
 
+### O clique que não chega, e a espera que não diz o que viu (tasks CLICK-LANDS-ON-ITS-TARGET e WAITS-GIVE-UP-SAYING-WHAT-THEY-SAW, 2026-09-22)
+
+Duas guardas fecham, por texto, as duas frouxidões que sobraram nesta suíte. Guarda vale aqui porque
+as duas regras são totais: nenhum `chromedp.Click` cru, nenhum `WithPollingTimeout`. O que exige
+julgamento continua convenção, como as seções acima.
+
+**`ClickWhenStill` confere a chegada.** Esperar o elemento parar de se mexer não garante que o clique
+pousou nele. Medido: um botão Cancelar parado e habilitado, atrás de um `<dialog>` modal que a colagem
+tinha aberto, recebeu o clique no canvas da gaveta, e o teste passou verde por muito tempo sobre um
+gesto que nunca aconteceu. Agora um ouvinte em fase de captura, armado no alvo antes do evento, diz se
+o alvo recebeu o clique; quando não recebeu, a falha nomeia quem recebeu no lugar. Chegada pelo
+`<label>` de um checkbox conta como chegada, e por isso a verificação é por evento recebido, e não por
+teste de acerto no ponto clicado. A primeira rodada com essa verificação revelou quatro testes verdes
+sem gesto, todos pela mesma causa.
+
+**Espera nova usa `WaitFor(what, expr)`.** `expr` devolve `{done, seen}`, a pergunta é feita do lado
+Go a cada 100 ms, o limite é o do pacote (`waitHelperLimit`), e ao desistir a mensagem diz o que se
+esperava e o último `seen`. É o padrão que `waitUntilStill`, `WaitForDocumentLang` e
+`WaitForLocationContaining` já seguiam sem nome comum, e ele existe porque uma espera que só sabe
+dizer "a função nunca ficou verdadeira" manda o próximo leitor instrumentar a página à mão. Dê a ela o
+estado que separa as formas de falhar: o passo de criação de rascunho devolve nove campos, e foi esse
+despejo que achou um defeito de produto para o qual ninguém tinha hipótese.
+
+**O que continua fora.** `waitForRows` e `waitChipCodes` devolvem a última leitura à asserção em vez de
+reprovarem sozinhos, porque a asserção diz melhor o que queria e o que viu. Os laços limitados escritos
+em página e os `Poll` sem prazo continuam existindo, e são convertidos quando um teste dá sinal, nunca
+por varredura: trocar dezenas de esperas de uma vez altera o tempo de tudo ao mesmo tempo e destrói a
+base de comparação se algo piorar.
+
+**Efeito medido.** Dez rodadas seguidas da suíte de browser sobre `b5d8a68`, com a máquina livre: zero
+reprovações e zero travas. As duas medições anteriores, com cinco rodadas cada, tinham 4 vermelhas em
+5. Zero em dez não prova taxa zero (o limite superior a 95% fica perto de 26%), mas a ordem de grandeza
+mudou, e mudou numa suíte mais exigente do que a que produziu os números antigos.
+
 ### Mudar a forma de uma requisição exige procurar quem a intercepta (task LOCK-RELEASED-ON-LEAVE, 2026-09-21)
 
 A liberação da trava ganhou `?only_mine=true`. Dois testes que seguram essa requisição na rede
