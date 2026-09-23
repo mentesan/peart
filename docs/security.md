@@ -211,6 +211,15 @@ Campo `internal_only` não é filtrado no template; ele nunca é carregado do ba
 Papéis internos na v1: administrador e pentester. Vínculo de pentester a engajamento define
 visibilidade dentro da superfície interna.
 
+**A trava de edição de achado não é controle de autorização**, e sim de concorrência: ela impede dois
+pentesters de sobrescreverem o trabalho um do outro, e expira sozinha. O que interessa aqui é a
+liberação: um administrador pode liberar à força a trava de outra pessoa, e esse é um gesto explícito,
+registrado na auditoria. Toda liberação automática que o cliente web faz por conta própria (trocar de
+achado, sair do modo de edição, desmontar o editor, sair da página) pede explicitamente a liberação
+**apenas da própria trava**, e nunca força, mesmo quando quem está logado é administrador. Antes dessa
+separação, um administrador que apenas saísse do modo de edição podia tomar a trava de um colega e
+gravar um evento de liberação forçada que ninguém pediu.
+
 ---
 
 ## 4. Conteúdo hostil
@@ -491,9 +500,10 @@ das quatro categorias já nasce auditada, sem depender de alguém lembrar de edi
 Aplicando a regra ao sistema como ele está hoje, o mínimo é: autenticação bem sucedida e
 malsucedida; bloqueio de conta; criação, alteração e desativação de conta; reset de segundo fator e
 emissão de link de inscrição ou de redefinição de senha; troca de senha; alteração do vínculo de
-pentester com engajamento; publicação de achado; liberação e retirada de relatório no portal;
-geração e download de relatório; acesso do cliente a engajamento e a achado; expurgo; exportação de
-chave; e alteração de configuração.
+pentester com engajamento; publicação de achado; liberação e retirada de relatório no portal, com a
+retirada em cascata nomeando o documento que a causou; importação de assinatura externa; geração e
+download de relatório; liberação forçada de trava de edição; acesso do cliente a engajamento e a
+achado; expurgo; exportação de chave; e alteração de configuração.
 
 Note que criação de conta e alteração de vínculo com engajamento pertencem à primeira categoria
 tanto quanto a publicação pertence à segunda: as três mudam quem pode ver o quê.
