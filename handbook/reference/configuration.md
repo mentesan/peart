@@ -43,6 +43,21 @@ PEART writes the key into on first boot.
 | `render.work_root` | The shared work directory for staged render jobs. |
 | `render.timeout` | Per-render timeout. |
 
+## Notifications and the outbound webhook
+
+| Field | Meaning |
+|---|---|
+| `notification.severities` | Which finding severities create a notification row when published. Omitting the block falls back to `critical` and `high`; a value outside `critical, high, medium, low, info` is a boot error, so a typo fails loudly instead of never matching. |
+| `webhook.url` | Where the signed event is posted. No `url` at all means no dispatch and no boot error, which is the documented way to leave it off. |
+| `webhook.secret` | Shared HMAC-SHA256 key every request body is signed with, in the `X-Peart-Signature` header. A `url` without a `secret` refuses to boot. |
+| `webhook.timeout` | Per-request timeout; omitted falls back to 5s. |
+
+PEART never sends email. What it emits is one identifier-only event, after a finding is published at a
+severity the list names, or a report is released to the portal, and the operator routes that single
+signal to wherever it has to arrive (a chat bridge, a mailer, an internal queue). The payload carries
+identifiers and classification, never finding content, for the same reason the audit trail does not copy
+content: a webhook body is the least controlled place in the deployment.
+
 ## Environment
 
 `PEART_RENDER_TOKEN` is the one secret the internal process and the sidecar must share; when set it is

@@ -9,7 +9,7 @@ agrupados primeiro.
 | Comando | O que faz |
 |---|---|
 | `serve` | Roda a superfície interna. Lê `--config` (padrão `/etc/peart/config.yaml`). |
-| `migrate` | Aplica todas as migrações pendentes, ou nenhuma. Seguro rodar de novo. Aceita `--config` ou `--db`. |
+| `migrate` | Aplica todas as migrações pendentes, ou nenhuma, e em seguida importa as técnicas e metodologias embarcadas. Seguro rodar de novo. Aceita `--config` ou `--db`. |
 | `version` | Imprime a versão. |
 
 O processo de serviço confere a versão do schema na subida e recusa rodar contra um banco desatualizado;
@@ -37,6 +37,6 @@ migrar é o passo explícito e separado `migrate` (ver [Atualização](../instal
 | `config` | Valida e inspeciona a configuração. |
 | `seed` | Popula um engajamento de demonstração. Só desenvolvimento; não toca em contas internas nem em TOTP. |
 
-Os subcomandos restantes (`spec-diff`, `sbom-merge-frontend`, `i18n-check`, `js-syntax`) são auxiliares de
+Os subcomandos restantes (`spec-diff`, `portal-fieldcheck`, `sbom-merge-frontend`, `i18n-check`, `js-syntax`) são auxiliares de
 desenvolvimento e CI, invocados pelos alvos do `make` e não por um operador; ver
 [Segurança do ciclo de desenvolvimento](../security/sdlc.md) para o que eles guardam.

@@ -22,6 +22,25 @@ A report is generated in the engagement's report locale (for example Portuguese 
 governs the report's own wording, including the compliance line and its provenance. Choose the locale to
 match the client who reads it.
 
+## Generating a retest summary
+
+The retest summary is generated like any other document, and it is a kind of its own rather than a
+format: always PDF, and always tied to the full report it summarises, whose identifier, format, date and
+hash it prints (see [Reports](../concepts/reports.md#the-retest-summary)). Generate it after the retest
+cycles you want it to reflect, and release it the same way you release any other document.
+
+Withdrawing the full report takes the released summaries of that engagement with it, so plan the order:
+if a correction forces you to withdraw and re-release the full report, the summaries have to be released
+again afterwards.
+
+## An externally signed PDF
+
+PEART does not sign documents and does not verify legal signatures. When a released PDF is signed by an
+external authority, the signed file is imported and stored as an artifact of its own, with its own hash,
+attached to that document. From then on the portal serves the signed file to the client instead of the
+one PEART produced, because that is the copy that carries the signature. Import is an administrator's
+gesture and only applies to a document that is already released.
+
 ## Delivering to the client
 
 The client reaches released reports through the portal, over an authenticated, scoped, TLS channel,

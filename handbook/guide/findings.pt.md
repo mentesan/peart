@@ -24,6 +24,23 @@ marcador, e as sobreposições curadas congelam enquanto a linha de base derivad
 do relatório na liberação apresenta isso para uma última revisão. Nada disso pede que o pentester tagueie
 algo; pega carona nos vínculos de técnica.
 
+## Excluir um mapeamento que não se aplica
+
+A técnica declara o que ela investiga, e o achado que nasceu dela pode realizar só parte disso. Por isso um
+código herdado de uma técnica vinculada pode ser **excluído** no achado: o cartão de mapeamentos marca que
+ele não se aplica ali, o relatório para de citá-lo, e os controles de conformidade derivados dele
+acompanham. A exclusão não muda nada no catálogo, e desvincular a técnica deixa de ser a única forma de
+manter um código errado fora do relatório. O cartão mostra quantos estão excluídos, então a decisão
+continua visível.
+
+## Editar o mesmo achado que outra pessoa
+
+Entrar no modo de edição toma uma trava curta sobre o achado, renovada enquanto você trabalha e liberada
+quando você sai do editor, troca de achado ou fecha a página. Quem abrir o mesmo achado vê que ele está
+sendo editado, e por quem, em vez de sobrescrever seu trabalho em silêncio. Trava abandonada expira
+sozinha em quinze minutos, e um administrador pode liberá-la explicitamente, o que fica registrado na
+auditoria. As liberações automáticas nunca tomam a trava de outra pessoa, seja quem for que esteja logado.
+
 ## Salvar e publicar
 
 Salvar grava sua cópia de trabalho. Publicar valida os campos obrigatórios e cria uma revisão imutável

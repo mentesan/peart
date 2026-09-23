@@ -8,7 +8,7 @@ the exact flags of any one. The commands an operator uses regularly are grouped 
 | Command | What it does |
 |---|---|
 | `serve` | Run the internal surface. Reads `--config` (default `/etc/peart/config.yaml`). |
-| `migrate` | Apply every pending migration, or none. Safe to run again. Takes `--config` or `--db`. |
+| `migrate` | Apply every pending migration, or none, and then import the bundled techniques and methodologies. Safe to run again. Takes `--config` or `--db`. |
 | `version` | Print the version. |
 
 The serving process checks the schema version at startup and refuses to run against an outdated database;
@@ -36,6 +36,6 @@ migrating is the explicit, separate `migrate` step (see [Upgrading](../installat
 | `config` | Validate and inspect the configuration. |
 | `seed` | Populate a demo engagement. Development only; does not touch internal accounts or TOTP. |
 
-The remaining subcommands (`spec-diff`, `sbom-merge-frontend`, `i18n-check`, `js-syntax`) are development
+The remaining subcommands (`spec-diff`, `portal-fieldcheck`, `sbom-merge-frontend`, `i18n-check`, `js-syntax`) are development
 and CI helpers, invoked by the `make` targets rather than by an operator; see
 [Development-lifecycle security](../security/sdlc.md) for what they gate.

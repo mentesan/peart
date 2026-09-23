@@ -43,6 +43,21 @@ o PEART escreve a chave no primeiro boot.
 | `render.work_root` | O diretório de trabalho compartilhado dos jobs de render preparados. |
 | `render.timeout` | Timeout por render. |
 
+## Notificações e o webhook de saída
+
+| Campo | Significado |
+|---|---|
+| `notification.severities` | Quais severidades de achado criam uma linha de notificação ao publicar. Omitir o bloco cai em `critical` e `high`; valor fora de `critical, high, medium, low, info` é erro de boot, então um erro de digitação falha alto em vez de nunca casar. |
+| `webhook.url` | Para onde o evento assinado é postado. Nenhuma `url` significa nenhum disparo e nenhum erro de boot, que é a forma documentada de deixá-lo desligado. |
+| `webhook.secret` | Chave HMAC-SHA256 compartilhada com que o corpo de toda requisição é assinado, no cabeçalho `X-Peart-Signature`. Uma `url` sem `secret` recusa subir. |
+| `webhook.timeout` | Timeout por requisição; omitido, cai em 5s. |
+
+O PEART nunca envia e-mail. O que ele emite é um evento só de identificadores, depois de um achado ser
+publicado numa severidade que a lista nomeia, ou de um relatório ser liberado ao portal, e o operador
+encaminha esse sinal único para onde ele precisa chegar (uma ponte de chat, um mailer, uma fila interna).
+O payload leva identificadores e classificação, nunca conteúdo de achado, pela mesma razão que a trilha
+de auditoria não copia conteúdo: o corpo de um webhook é o lugar menos controlado do deploy.
+
 ## Ambiente
 
 O `PEART_RENDER_TOKEN` é o único segredo que o processo interno e o sidecar precisam compartilhar; quando

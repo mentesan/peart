@@ -26,6 +26,26 @@ delivered report keeps stating what it stated even as the live findings keep evo
 remediation due date is fixed at release the same way. Withdrawing a release and releasing again
 re-freezes from the current state.
 
+## The retest summary
+
+Not every deliverable is a full report. A **retest summary** is a document of its own kind: a short PDF
+that states where the engagement's findings stand after the retest cycles, without repeating the full
+report.
+
+Kind and format are separate things. The format is the encoding (PDF, Markdown, XLSX); the kind says
+what the document is, `full` or `retest summary`. A summary exists only as PDF, because that is the form
+that circulates and the one that can be signed.
+
+A summary names the full report it summarises. That reference is chosen and frozen when the summary is
+generated: identifier, format, generation date and the hash of the generated document. If no full report
+had been released at that moment, the summary says so in writing rather than pointing at nothing.
+
+Because of that, withdrawing a full report withdraws every released summary of the same engagement, in
+the same operation. The numbers a summary states come from the engagement's frozen revisions, so once
+the full report is withdrawn, a summary left in the client's hands would be asserting something the
+consultancy has just taken back. Releasing again is one gesture; a document with a false statement
+circulating is not recoverable.
+
 ## Reports and the portal
 
 The client reaches released reports through the portal, over an authenticated, scoped, TLS channel. A

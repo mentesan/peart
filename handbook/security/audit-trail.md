@@ -15,8 +15,15 @@ trusted as a record rather than a mutable view.
 What gets audited is defined by a generative rule, not a list someone has to remember to extend. Every
 event that changes security-relevant state is recorded, so a new action in one of those categories is
 audited by construction rather than by someone remembering to add it. Authentication and authorization
-decisions, changes to a finding's disposition, report release, and key destruction all land in the
-trail.
+decisions, changes to a finding's disposition, report release and withdrawal, and key destruction all
+land in the trail.
+
+Two of those deserve naming, because they are the ones an auditor asks about. Withdrawing a full report
+also withdraws the released retest summaries of that engagement, and each cascading withdrawal is its own
+record that names the document which caused it, so the chain is readable months later. And when an
+administrator releases another user's edit lock by hand, that forced release is recorded; the automatic
+releases the interface performs by itself never touch another user's lock, so they never produce one of
+these records.
 
 ## Identifiers, never content
 

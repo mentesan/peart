@@ -23,6 +23,22 @@ expert can add, remove or refine a control on a finding; a curated finding shows
 curated overrides freeze while the derived baseline stays live. The report checkpoint at release presents
 these for a last review. None of this asks the pentester to tag anything; it rides on the technique links.
 
+## Excluding a mapping that does not apply
+
+A technique states what it investigates, and a finding produced by it may only realise part of that. So a
+code inherited from a linked technique can be **excluded** on the finding: the Mappings card marks it as
+not applying here, the report stops citing it, and the compliance controls derived from it follow. The
+exclusion changes nothing in the catalogue, and unlinking the technique is no longer the only way to keep
+a wrong code out of a report. The card shows how many are excluded, so the decision stays visible.
+
+## Editing the same finding as someone else
+
+Entering edit mode takes a short lock on the finding, renewed while you work and released when you leave
+the editor, switch findings or close the page. Someone else opening the same finding sees that it is being
+edited and by whom, rather than silently overwriting your work. An abandoned lock expires on its own after
+fifteen minutes, and an administrator can release one explicitly, which is recorded in the audit trail.
+The automatic releases never take someone else's lock, whoever is signed in.
+
 ## Saving and publishing
 
 Save writes your working copy. Publishing validates the required fields and creates an immutable revision

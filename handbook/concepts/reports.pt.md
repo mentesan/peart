@@ -26,6 +26,25 @@ procedência, então um relatório entregue continua afirmando o que afirmou mes
 sigam evoluindo depois. O prazo de remediação é fixado na liberação da mesma forma. Retirar uma liberação
 e liberar de novo recongela a partir do estado atual.
 
+## O resumo de reteste
+
+Nem toda entrega é um relatório completo. O **resumo de reteste** é um documento de tipo próprio: um PDF
+curto que diz em que pé estão os achados do engajamento depois dos ciclos de reteste, sem repetir o
+relatório inteiro.
+
+Tipo e formato são coisas diferentes. O formato é a codificação (PDF, Markdown, XLSX); o tipo diz o que
+o documento é, `completo` ou `resumo de reteste`. O resumo existe somente em PDF, que é a forma que
+circula e a que pode ser assinada.
+
+O resumo nomeia o relatório completo que resume. Essa referência é escolhida e congelada na geração:
+identificador, formato, data de geração e o hash do documento gerado. Se nenhum relatório completo
+estava liberado naquele momento, o resumo diz isso por escrito, em vez de apontar para o nada.
+
+Por isso, retirar um relatório completo retira também todo resumo liberado do mesmo engajamento, na
+mesma operação. Os números do resumo vêm das revisões congeladas do engajamento, então, com o relatório
+completo retirado, um resumo nas mãos do cliente estaria afirmando algo que a consultoria acabou de
+tornar sem efeito. Liberar de novo é um gesto; um documento com afirmação falsa circulando não volta.
+
 ## Relatórios e o portal
 
 O cliente alcança os relatórios liberados pelo portal, sobre um canal autenticado, escopado e TLS. Um

@@ -15,8 +15,15 @@ dela. Um registro de auditoria, uma vez escrito, não é reescrito pelo mesmo si
 O que se audita é definido por uma regra generativa, não por uma lista que alguém precisa lembrar de
 estender. Todo evento que muda estado relevante para segurança é registrado, então uma ação nova em uma
 dessas categorias já nasce auditada por construção, não por alguém lembrar de adicioná-la. Decisões de
-autenticação e autorização, mudanças na disposição de um achado, liberação de relatório e destruição de
-chave, tudo cai na trilha.
+autenticação e autorização, mudanças na disposição de um achado, liberação e retirada de relatório, e
+destruição de chave, tudo cai na trilha.
+
+Dois desses merecem nome, porque são os que um auditor pergunta. Retirar um relatório completo retira
+também os resumos de reteste liberados daquele engajamento, e cada retirada em cascata é um registro
+próprio que nomeia o documento que a causou, então a cadeia continua legível meses depois. E quando um
+administrador libera à mão a trava de edição de outra pessoa, essa liberação forçada fica registrada; as
+liberações automáticas que a interface faz sozinha nunca tocam a trava de outro usuário, então nunca
+produzem um registro desses.
 
 ## Identificadores, nunca conteúdo
 
