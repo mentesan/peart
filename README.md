@@ -32,9 +32,12 @@ O cliente acessa um portal somente leitura e acompanha os achados publicados sem
 - Achados com evidências anotadas, incluindo tarja de redação aplicada de forma destrutiva
 - Publicação por revisão: editar um achado já entregue não altera o que o cliente vê até a
   republicação, e a lista de campos alterados é calculada, não digitada
-- Ciclos de reteste com estado de verificação derivado, nunca editado à mão
+- Ciclos de reteste com estado de verificação derivado, nunca editado à mão, e resumo de reteste como
+  documento próprio em PDF, que congela na geração a referência ao relatório completo que resume
 - Cobertura de teste com preenchimento em massa por categoria
 - Cadeias de ataque entre achados
+- Mapeamento de compliance derivado do CWE do achado: controles NIST 800-53 rev5 e nexo de privacidade
+  LGPD/GDPR, por crosswalk curado e versionado, com exclusão explícita do que não se aplica
 - Biblioteca de achados reutilizável entre engajamentos
 - Geração em PDF, Markdown e XLSX, mais um kit de conteúdo para montagem manual
 - Portal do cliente somente leitura
