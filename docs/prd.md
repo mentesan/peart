@@ -162,6 +162,7 @@ quem ajustou e quando.
 | Sustentação e defesa do achado | Opcional | client_facing, tom neutro |
 | Resumo de impacto potencial de aprofundamento | Opcional | client_facing |
 | Vetor e pontuação CVSS | Opcional, só para classe vulnerabilidade | client_facing |
+| Referências | Opcional | client_facing |
 | Mapeamento CWE e OWASP | Opcional | client_facing |
 | Nota de cadeia de ataque | Condicional ao achado participar de uma | client_facing |
 | Reteste(s) | Condicional a existir ao menos um | client_facing |
@@ -277,6 +278,9 @@ corrigido por acaso deixa de ser um caso ambíguo.
 Múltiplos ciclos por achado, sem limite e sem escalonamento automático na v1. Cada ciclo registra
 data, resultado, evidência, responsável e observação.
 
+O resultado consolidado dos ciclos vira, quando a consultoria quiser, um **resumo de reteste**:
+documento próprio, em PDF, descrito na seção 12.4.
+
 O painel interno exibe a contagem de ciclos e um indicador visual de prazo de correção vencido,
 quando o prazo acordado existe e o estado de verificação não é "corrigido". É sinal visual, não
 bloqueio.
@@ -330,6 +334,41 @@ por categoria.
 - Marcar uma categoria inteira como testada sem achado atualiza todos os itens não sobrescritos.
 - Sobrescrever um item individual sobrevive a uma ação em massa posterior na categoria.
 - O anexo client_facing nunca expõe o Caso de Teste de origem de um achado individual.
+
+---
+
+### 7.4 Mapeamento de compliance derivado do CWE
+
+O achado não recebe controle de compliance digitado à mão. Ele recebe **mapeamentos** (CWE, OWASP e
+outros vocabulários), que vêm por união entre o que o achado declara e o que as técnicas vinculadas a
+ele trazem, com **exclusão explícita** do que não se aplica àquele achado. A união é calculada no
+servidor, e é a mesma montagem que a publicação usa, para que a tela e o documento nunca discordem.
+
+A partir dos CWE do achado, o sistema **deriva** controles de framework de compliance por crosswalk
+curado e versionado, embutido no binário:
+
+- **NIST SP 800-53 rev. 5**, com relação (mitiga, apoia), confiança (alta, condicional) e a condição
+  quando houver.
+- **Nexo de privacidade LGPD e GDPR**, em dois artefatos separados: o crosswalk de CWE para nexo,
+  agnóstico de lei, e a tabela de nexo para artigo, uma por lei. Separados porque um muda sem o outro.
+
+Quando dois CWE do mesmo achado apontam para o mesmo controle por caminhos diferentes, vence o
+**vínculo mais forte** (confiança primeiro, depois relação). CWE sem entrada no crosswalk não
+contribui nada, e isso é cobertura em branco declarada, não erro nem palpite.
+
+Um especialista pode **corrigir a derivação** por sobreposição por achado: acrescentar, refinar ou
+remover um controle, sempre nomeando o framework. O mecanismo é genérico por desenho: um framework
+novo é dado novo, não código novo.
+
+O documento gerado congela os controles que citou, com o framework, a relação, a confiança e a
+proveniência citável de cada um, porque o crosswalk evolui e o que foi entregue ao cliente não.
+
+**Critérios de aceite**
+
+- A união de mapeamentos exibida na tela e a usada na publicação vêm da mesma montagem no servidor.
+- Exclusão explícita de um mapeamento herdado impede que ele reapareça no documento publicado.
+- Um CWE ausente do crosswalk produz ausência de controle, e não controle inventado.
+- O relatório gerado cita o controle com a proveniência da versão de crosswalk que o produziu.
 
 ---
 
@@ -421,6 +460,9 @@ disputa.
 Exportação em PDF e em Markdown a partir de um Perfil. A geração produz um registro de Relatório
 Gerado com perfil, revisões incluídas, formato, data, responsável e SHA-256 do arquivo.
 
+**Gerar não é entregar.** O documento gerado só chega ao cliente depois de liberado; até lá ele
+existe apenas na superfície interna. A seção 12.4 descreve esse ciclo.
+
 A pilha de renderização e seus requisitos de isolamento estão em ADR e em `docs/security.md`,
 seção 6.
 
@@ -436,6 +478,25 @@ Exportação dos textos e evidências organizados por Achado, e por Ativo quando
 para colar em processador de texto sem impor estrutura de documento. Herda os filtros de
 obrigatoriedade e destino do Perfil.
 
+### 12.4 Tipo de documento, liberação e assinatura
+
+**Tipo e formato são coisas separadas** (ADR 0018). `format` é a codificação (`pdf`, `markdown`,
+`xlsx`, mais o `kit`, que é exceção registrada); `document_kind` é o tipo de documento, hoje `full` e
+`retest_summary`. O resumo de reteste é um documento próprio, restrito a PDF, que congela na geração
+a referência ao relatório completo liberado que ele resume, com identificador, formato, data e hash.
+Sem relatório completo liberado, o resumo diz por escrito que não havia um.
+
+**Liberar e retirar.** Um documento gerado fica interno até ser liberado, com data, responsável e
+nota de liberação. Retirar desfaz a entrega. As duas operações são idempotentes: liberar o que já
+está liberado, ou retirar o que não está, não faz nada e não registra nada. Retirar um documento
+`full` retira, na mesma transação, todos os resumos de reteste liberados do mesmo engajamento, porque
+os números do resumo passam a afirmar o que já não vale. Liberação e retirada são eventos de
+auditoria, e cada retirada em cascata nomeia o documento que a causou.
+
+**Assinatura externa é importada, nunca produzida aqui.** O PDF assinado por autoridade externa entra
+como artefato próprio, com hash próprio, associado ao relatório gerado. O PEART guarda e entrega o
+arquivo assinado; ele não verifica a validade jurídica da assinatura.
+
 **Critérios de aceite**
 
 - Todos os formatos derivam do mesmo modelo de documento resolvido pelo Perfil, sem reimplementar a
@@ -443,6 +504,9 @@ obrigatoriedade e destino do Perfil.
 - Nenhum formato de saída expõe campo `internal_only` quando o perfil é client_facing.
 - Gerar duas vezes o mesmo perfil sobre as mesmas revisões produz conteúdo idêntico.
 - O PDF gerado não contém metadados herdados do ambiente de build ou do sistema de arquivos.
+- Liberar duas vezes o mesmo documento não muda data, responsável nem nota da primeira liberação.
+- Retirar um documento completo retira os resumos de reteste liberados do engajamento, com um evento
+  de auditoria por retirada.
 
 ---
 
@@ -453,7 +517,9 @@ Cliente e alcança apenas os engajamentos daquele Cliente.
 
 O portal exibe, por engajamento: dados de identificação, lista de achados publicados com filtro por
 severidade, classe e estado, detalhe do achado com os campos client_facing, histórico de retestes,
-cadeias de ataque quando habilitadas, e download dos relatórios gerados.
+cadeias de ataque quando habilitadas, e download dos documentos **liberados** (seção 12.4). Documento
+gerado e não liberado não é listado nem baixável pelo portal, e a verificação é feita na listagem e
+de novo no download, não só na listagem.
 
 **O que o portal exibe é governado por um Perfil de Relatório designado no Engajamento.** Isso
 reaproveita o conceito existente e dá à consultoria controle explícito sobre o que fica visível
@@ -472,6 +538,8 @@ do portal não possui a chave de cifragem, conforme `docs/security.md`, seções
   direto por identificador.
 - Nenhum campo `internal_only` chega ao portal, nem mesmo em resposta de API não renderizada.
 - Achado em rascunho nunca aparece no portal.
+- Documento gerado e não liberado não aparece no portal, e o acesso direto ao identificador dele
+  responde como inexistente.
 - O portal não consegue executar escrita no banco.
 - A rendition servida não contém o conteúdo original sob a tarja.
 - Todo acesso do cliente a engajamento e a achado é registrado na auditoria.
@@ -661,12 +729,9 @@ Cada uma tem ADR próprio em `docs/adr/`. Esta tabela é índice, não justifica
 Nenhuma delas bloqueia o início da implementação, e todas devem ser fechadas antes da funcionalidade
 correspondente entrar em desenvolvimento.
 
-**Formato de cadastro de Framework.** Documento separado, já previsto. Define a estrutura do arquivo
-de importação, o esquema de identificador estável de Caso de Teste e a política de atualização do
-framework semente sem quebrar engajamentos que o adotaram.
-
-**Fluxos de interface.** `docs/ux-flows.md` com os fluxos críticos das duas superfícies, incluindo
-o de publicação com edição em andamento, que é o mais sutil do sistema.
+**Fechadas desde a redação deste PRD:** o formato de cadastro de framework virou
+`docs/framework-format.md`, e os fluxos de interface viraram `docs/ux-flows.md`, hoje congelado como
+histórico porque as telas mudaram depois dele.
 
 **Calibração das metas de desempenho.** Os números da seção 18 são estimativas iniciais e devem ser
 revistos após o primeiro engajamento real.
