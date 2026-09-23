@@ -36,6 +36,11 @@ sobre a versão não modificada, consultoria paga e reimplementação independen
 da MITRE. Código e conteúdo têm licenças diferentes porque são obras diferentes, com comunidades e
 obrigações de atribuição diferentes.
 
+Os crosswalks de `catalogs/crosswalks/` são a exceção declarada: obra original do projeto, licenciada
+**CC-BY-4.0**, sem compartilhamento pela mesma licença. Eles mapeiam identificadores públicos (NIST) e
+citam identificadores CWE como fato referenciado, e a licença mais permissiva existe para que outra
+ferramenta possa citá-los sem herdar obrigação.
+
 **3. A procedência de contribuição continua por DCO com sign-off**, verificado no CI, como a 0001
 decidiu. Nada aqui muda esse ponto.
 

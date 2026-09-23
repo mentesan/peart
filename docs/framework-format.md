@@ -220,7 +220,8 @@ Ponto que muda uma decisão de produto e costuma ser descoberto tarde.
 O WSTG é publicado sob CC BY-SA 4.0. Um catálogo derivado dele carrega essa licença, com exigência
 de atribuição e de compartilhamento pela mesma licença. É por isso que `catalogs/` tem licença
 própria, CC-BY-SA-4.0, separada da AGPL-3.0-only do código, com a atribuição por fonte em
-`LICENSE-CATALOGS` (ADR 0019).
+`LICENSE-CATALOGS` (ADR 0019). Os crosswalks de compliance são a exceção declarada ali: obra original
+do projeto, sob CC-BY-4.0.
 
 O catálogo semente que acompanha a instalação é **original, escrito para o projeto**:
 `catalogs/peart-web-baseline-1.0-en.yaml`, que declara `license: CC-BY-SA-4.0` como todo conteúdo de

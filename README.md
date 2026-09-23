@@ -218,6 +218,7 @@ reimplementação independente.
 O **conteúdo** em `catalogs/` (frameworks, técnicas e metodologias) está sob
 **CC-BY-SA-4.0**; veja `catalogs/LICENSE-CATALOGS` e `licenses/CC-BY-SA-4.0.txt`. Parte é
 derivada do OWASP WSTG 4.2 e do OWASP ASVS 5.0 (ambos CC-BY-SA-4.0) e referencia
-identificadores CWE da MITRE.
+identificadores CWE da MITRE. Os crosswalks de `catalogs/crosswalks/` são obra original do
+projeto sob **CC-BY-4.0**, mais permissiva de propósito.
 
 "PEART" é marca dos PEART Authors; as licenças acima não concedem direitos de marca.
