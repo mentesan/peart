@@ -1,5 +1,10 @@
 # PEART — Fluxos de interface
 
+> Este documento é **histórico**, congelado em 03/08/2026. Ele descreve os fluxos de interface como
+> foram desenhados para a v1. Boa parte das garantias que ele enuncia continua valendo, mas as telas
+> mudaram desde então (gaveta de achado, cockpit de execução, resumo de reteste), e nada aqui foi
+> conferido contra o código atual. Para o comportamento vigente, veja `docs/prd.md` e o código.
+
 Este documento cobre os fluxos onde errar é caro: os que envolvem visibilidade para o cliente,
 estado derivado, operação em massa ou perda de dado. Não é uma especificação de todas as telas.
 Cadastro simples de cliente e de ativo não está aqui porque não tem nada de sutil.

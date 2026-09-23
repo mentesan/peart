@@ -5,8 +5,7 @@ consultorias de segurança, auto-hospedada e open source.
 
 > **Estado do projeto: implementação completa, ainda sem release publicado.** A arquitetura, o
 > modelo de dados, os contratos de API e a política de segurança estão definidos e versionados
-> neste repositório, e o plano de implementação em `docs/implementation-plan.md` está concluído.
-> Consulte `docs/` antes de contribuir com código.
+> neste repositório. Consulte `docs/` antes de contribuir com código.
 
 ---
 
@@ -187,7 +186,7 @@ antes da correção.
 | `docs/security.md` | Normativo. Modelo de ameaça e requisitos de segurança |
 | `docs/security-verification.md` | Rastreabilidade: cada requisito de segurança ao teste que o impõe, ou à lacuna declarada |
 | `docs/data-model.md` | Invariantes, máquinas de estado e semântica de exclusão |
-| `docs/ux-flows.md` | Fluxos críticos das duas superfícies |
+| `docs/ux-flows.md` | Histórico: fluxos críticos como foram desenhados para a v1 |
 | `docs/adr/` | Por que cada decisão de arquitetura foi tomada |
 | `api/openapi.yaml` | Contrato da API interna |
 | `api/openapi-portal.yaml` | Contrato da API do portal |

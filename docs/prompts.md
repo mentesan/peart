@@ -1,5 +1,10 @@
 # PEART — Prompts de implementação
 
+> Este documento é **histórico**, congelado em 12/08/2026. Ele guarda os prompts de implementação que
+> construíram a v1, um por tarefa de `docs/implementation-plan.md`, também histórico. As convenções
+> permanentes citadas aqui continuam vivas no `CLAUDE.md`; os prompts em si não descrevem o sistema de
+> hoje.
+
 Um prompt por tarefa de `docs/implementation-plan.md`. Copie o bloco citado, cole no Claude dentro
 do VSCode, uma tarefa por sessão.
 

@@ -1,5 +1,10 @@
 # PEART — Plano de implementação
 
+> Este documento é **histórico**, congelado em 13/08/2026. Ele descreve a sequência de tarefas que
+> construiu a v1, e não o sistema de hoje: as tarefas foram todas concluídas, e o que veio depois
+> nasceu de tickets fora deste plano. Para o estado atual, veja `docs/prd.md`, `docs/data-model.md`,
+> `docs/security.md` e `docs/adr/`.
+
 Sequência de microetapas para construir a v1. Cada tarefa é um commit, tem saída definida e
 critério de aceite verificável por comando, não por opinião.
 
