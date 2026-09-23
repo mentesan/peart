@@ -112,12 +112,30 @@ curto e narrativa técnica, e severidade resultante autorada pelo pentester.
 **Item de Biblioteca.** Modelo reutilizável de achado, com os mesmos campos de conteúdo, usado como
 ponto de partida ao criar um Achado novo.
 
+**Técnica.** Procedimento de teste do plano de execução, com identificador externo estável, título,
+a que se aplica, palavras-chave de busca, mapeamentos para vocabulários (WSTG, ASVS, APISEC, CWE) e
+referências. A espinha é igual entre idiomas; os campos narrativos variam por idioma.
+
+**Metodologia.** Sequência ordenada de Passos, cada um executando um conjunto de Técnicas em ordem
+própria. Um Engajamento adota no máximo uma Metodologia, ao contrário de Framework, onde vários
+checklists convivem.
+
+**Cobertura de Execução.** Liga Ativo, Passo de metodologia e Técnica com o mesmo vocabulário de
+status da Cobertura de Teste. É o irmão da cobertura de checklist para o plano de execução.
+
+**Vínculo de Técnica ao Achado.** Lista ordenada e mutável de Técnicas que o Achado cobre, com a
+primeira como primária. Vincular e desvincular nunca alteram o conteúdo do Achado.
+
 **Perfil de Relatório.** Configuração reutilizável do que entra no documento gerado e de como.
 
 **Relatório Gerado.** Artefato produzido, com perfil usado, revisões incluídas, formato, data,
 responsável e hash do arquivo.
 
 **Registro de Auditoria.** Trilha apenas de inserção de eventos de acesso e de operação relevante.
+
+**Notificação.** Fila apenas de inserção, escrita na mesma transação do evento que anuncia
+(publicação de achado, relatório pronto), com identificador e classificação, nunca conteúdo. Os
+consumidores (entrega por e-mail, reentrega) não existem na v1.
 
 ---
 
@@ -337,7 +355,31 @@ por categoria.
 
 ---
 
-### 7.4 Mapeamento de compliance derivado do CWE
+### 7.4 Plano de execução: metodologia e técnicas
+
+Cobertura de Framework responde "o checklist foi percorrido". Plano de execução responde "o que foi
+efetivamente executado, em que ordem e com qual procedimento". São estruturas paralelas, e coexistem
+de propósito: a primeira é o vocabulário que o cliente reconhece (WSTG, ASVS), a segunda é como o
+trabalho acontece.
+
+Uma Metodologia ordena Passos, e cada Passo executa Técnicas. O Engajamento adota uma Metodologia, e
+a Cobertura de Execução é registrada por (Ativo, Passo, Técnica), com o mesmo vocabulário de status
+da cobertura de checklist. Um Achado nasce de uma Técnica ou é vinculado a ela depois, e pode cobrir
+várias: a lista é ordenada, e a primeira é a primária.
+
+Vincular um Achado a uma Técnica acende a célula de cobertura correspondente como testada com
+achado. Desvincular reverte para testada sem achado apenas quando some o último Achado daquela
+célula, e nunca sobrescreve um "não testado" ou "não aplicável" que tenha motivo declarado.
+
+**Critérios de aceite**
+
+- Vincular e desvincular Técnica não altera nenhum campo de conteúdo do Achado.
+- A contagem de achados por Técnica conta o Achado uma vez, mesmo com mais de um vínculo.
+- Desvincular a Técnica primária promove a seguinte, sem mover conteúdo.
+
+---
+
+### 7.5 Mapeamento de compliance derivado do CWE
 
 O achado não recebe controle de compliance digitado à mão. Ele recebe **mapeamentos** (CWE, OWASP e
 outros vocabulários), que vêm por união entre o que o achado declara e o que as técnicas vinculadas a
@@ -636,7 +678,9 @@ com contrato próprio em `api/openapi-portal.yaml`.
 **Critérios de aceite**
 
 - Nenhuma rota da interface interna fora do contrato publicado.
-- A especificação é validada no CI e divergência com o código causa falha de build.
+- A especificação é validada pelo portão (`make spec`, dentro de `make check`), que também compara as
+  rotas registradas com o contrato e reprova quando divergem. A CI roda os mesmos alvos quando está
+  ativa; o portão local é a autoridade enquanto ela não estiver.
 - Toda rota declara autorização explicitamente e rota sem declaração impede a inicialização.
 
 ---
