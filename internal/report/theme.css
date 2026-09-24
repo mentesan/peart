@@ -164,11 +164,26 @@ h1, h2, h3 {
   break-after: avoid;
 }
 
-h1 { font-size: 20pt; border-bottom: 2pt solid var(--brand-accent); padding-bottom: 4pt; }
-h2 { font-size: 14pt; margin-top: 20pt; }
-h3 { font-size: 11.5pt; margin-top: 14pt; }
-h4 { font-size: 10.5pt; margin-top: 12pt; }
-h5 { font-size: 9.5pt; margin-top: 8pt; color: #334155; }
+/* Every vertical gap in this document belongs to one side. Headings declare both margins, the
+   paragraph declares margin-top: 0 and a bottom of its own, and nothing is left to the user agent's
+   own stylesheet, and no gap is produced by two margins collapsing together.
+
+   That was the defect: only margin-top was declared here, and nothing at all for p, so what stood
+   under a heading was WeasyPrint's default (h4 1.33em, h5 1.67em, p 1em). The smaller the heading,
+   the larger the gap below it -- a h5 had 8pt above and about 16pt below, so each subtitle floated
+   between two paragraphs instead of heading its own. A heading belongs to the text after it, and
+   the space above has to be visibly the larger of the two.
+
+   The values are the ones the task set out with. They are meant to be read on the PDF and moved if
+   the reading asks for it; what may not move is the rule above and the proportion. */
+h1 { font-size: 20pt; border-bottom: 2pt solid var(--brand-accent); padding-bottom: 4pt;
+     /* 0.67em is what h1 already had from the user agent, now stated rather than inherited. */
+     margin-top: 0.67em; margin-bottom: 6pt; }
+h2 { font-size: 14pt; margin-top: 20pt; margin-bottom: 7pt; }
+h3 { font-size: 11.5pt; margin-top: 14pt; margin-bottom: 5pt; }
+h4 { font-size: 10.5pt; margin-top: 14pt; margin-bottom: 4pt; }
+h5 { font-size: 9.5pt; margin-top: 12pt; margin-bottom: 3pt; color: #334155; }
+p  { margin-top: 0; margin-bottom: 5pt; }
 
 /* --------------------------------------------------------------------------------------- cover */
 
