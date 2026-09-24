@@ -493,17 +493,19 @@ group-contract-guard: ## Fail if either deployment stops declaring the group pea
 				print substr($$0, RSTART, RLENGTH); exit \
 			} \
 		' compose.yaml); \
+		user_gid=$$(sed -n 's/.*useradd .*--gid[ =]\([^ ]*\).*/\1/p' render/Dockerfile | head -1); \
 		run_gid=$$(sed -n 's/.*chown [0-9][0-9]*:\([0-9][0-9]*\) \/work.*/\1/p' Dockerfile | head -1); \
 		copy_gid=$$(sed -n 's/.*--chown=[0-9][0-9]*:\([0-9][0-9]*\).*\/work \/work.*/\1/p' Dockerfile | head -1); \
-		for pair in "compose.yaml/the peart service's group_add:$$compose_gid" \
-			"Dockerfile/the chown that creates /work:$$run_gid" \
-			"Dockerfile/the --chown on the COPY of /work:$$copy_gid"; do \
-			where=$${pair%:*}; found=$${pair##*:}; \
+		for triple in "render/Dockerfile|the useradd that makes it the renderer's primary group|$$user_gid" \
+			"compose.yaml|the peart service's group_add|$$compose_gid" \
+			"Dockerfile|the chown that creates /work|$$run_gid" \
+			"Dockerfile|the --chown on the COPY of /work|$$copy_gid"; do \
+			file=$${triple%%|*}; rest=$${triple#*|}; what=$${rest%%|*}; found=$${rest##*|}; \
 			if [ -z "$$found" ]; then \
-				echo "$${where%%/*}: $${where#*/} names no gid at all; render/Dockerfile creates peart-work with gid $$gid."; \
+				echo "$$file: $$what names no gid at all; render/Dockerfile creates peart-work with gid $$gid."; \
 				bad=1; \
 			elif [ "$$found" != "$$gid" ]; then \
-				echo "$${where%%/*}: $${where#*/} says gid $$found, but render/Dockerfile creates peart-work with gid $$gid."; \
+				echo "$$file: $$what says gid $$found, but render/Dockerfile creates peart-work with gid $$gid."; \
 				bad=1; \
 			fi; \
 		done;; \
@@ -516,8 +518,9 @@ group-contract-guard: ## Fail if either deployment stops declaring the group pea
 		echo "group or generation fails, and it fails at the first report rather than at start-up. On"; \
 		echo "systemd that group is peart-work, declared in the unit so it is audited where the rest of the"; \
 		echo "process's rights are; in the container path it is a gid, and three files have to agree on it:"; \
-		echo "render/Dockerfile creates the group and is the source this guard reads, compose.yaml joins the"; \
-		echo "distroless peart image to it through group_add, and the peart image gives it /work. Change the"; \
+		echo "render/Dockerfile creates the group, is the source this guard reads, and makes it the render"; \
+		echo "user's primary group; compose.yaml joins the distroless peart image to it through group_add,"; \
+		echo "and the peart image gives it /work. Change the"; \
 		echo "number where it is born and the other two follow; the guard holds the agreement, not the"; \
 		echo "number itself. peart-portal is excluded on purpose: it has no work mount and no business in"; \
 		echo "that group."; \
@@ -531,6 +534,14 @@ render-isolation-guard: ## Fail if the render sidecar loses its network isolatio
 		echo "deploy/systemd/peart-render.service no longer declares PrivateNetwork=yes."; \
 		bad=1; \
 	fi; \
+	if ! grep -q '^IPAddressDeny=any' deploy/systemd/peart-render.service; then \
+		echo "deploy/systemd/peart-render.service no longer declares IPAddressDeny=any."; \
+		bad=1; \
+	fi; \
+	if ! grep -q 'internal: true' compose.yaml; then \
+		echo "compose.yaml: the render network is no longer marked internal: true."; \
+		bad=1; \
+	fi; \
 	if ! grep -q '^ListenStream=' deploy/systemd/peart-render.socket 2>/dev/null; then \
 		echo "deploy/systemd/peart-render.socket is missing, or declares no ListenStream."; \
 		bad=1; \
@@ -538,7 +549,8 @@ render-isolation-guard: ## Fail if the render sidecar loses its network isolatio
 	if [ "$$bad" -ne 0 ]; then \
 		echo; \
 		echo "(see the Makefile's 'render-isolation-guard' target) The sidecar reads HTML derived from"; \
-		echo "hostile content and must not reach the network: PrivateNetwork=yes is the third defence"; \
+		echo "hostile content and must not reach the network: PrivateNetwork=yes with IPAddressDeny=any on"; \
+		echo "bare metal, and an internal network in compose, are the third defence"; \
 		echo "layer against the SSRF of CVE-2025-68616. It is reachable anyway because"; \
 		echo "peart-render.socket opens the listening socket in the host's namespace and hands it over."; \
 		echo "Removing either half breaks one of the two: without the socket the sidecar listens on a"; \
