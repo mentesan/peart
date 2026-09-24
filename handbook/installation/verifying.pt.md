@@ -63,8 +63,8 @@ O socket está ativo e ouvindo em `127.0.0.1:8090`. Essa é a metade que abre a 
 journalctl -u peart-render
 ```
 
-Depois da primeira geração de relatório — ou da checagem de saúde que a superfície interna faz ao subir,
-que é ela mesma a primeira conexão —, o log traz:
+Depois da primeira geração de relatório (ou da checagem de saúde que a superfície interna faz ao subir,
+que é ela mesma a primeira conexão), o log traz:
 
 ```
 peart-render listening on the socket systemd passed (127.0.0.1:8090)
@@ -72,18 +72,21 @@ peart-render listening on the socket systemd passed (127.0.0.1:8090)
 
 Essa frase, e nenhuma outra, é o que prova que o descritor foi herdado. Se em vez dela aparecer
 `peart-render listening on 127.0.0.1:8090`, sem menção ao socket, o serviço abriu a porta por conta
-própria dentro do namespace de rede dele, e nada de fora vai alcançá-lo.
+própria dentro do namespace de rede dele, e nada de fora vai alcançá-lo. O conserto é habilitar o socket
+e parar de habilitar o serviço: [Rodar como serviço](service.pt.md) tem os comandos, e
+[Atualização](upgrading.pt.md#o-sidecar-de-renderizacao-agora-sobe-por-um-socket) tem o `disable` de que
+uma instalação existente também precisa.
 
 Se o serviço sobe, a linha certa aparece, e ainda assim a conexão não completa, o que sobrou é o filtro de
 endereços alcançando o socket herdado. **Não remova `IPAddressDeny=any` nem `PrivateNetwork=yes`**: é o
-isolamento atrás do qual o renderizador existe. Relate o caso — é decisão de desenho a tomar, não
+isolamento atrás do qual o renderizador existe. Relate o caso: é decisão de desenho a tomar, não
 instalação a remendar.
 
 ### Um aviso de sidecar logo depois do boot
 
 Com ativação por socket o serviço sobe na primeira conexão, e o Python com o WeasyPrint leva alguns
-segundos para subir. A checagem que a superfície interna faz no arranque é melhor esforço e não é fatal —
-um sidecar ainda inalcançável não pode recusar toda outra rota que o processo serve — e é refeita,
+segundos para subir. A checagem que a superfície interna faz no arranque é melhor esforço e não é fatal
+(um sidecar ainda inalcançável não pode recusar toda outra rota que o processo serve), e é refeita,
 preguiçosamente, na primeira vez que um relatório é de fato gerado. Então um aviso de sidecar não
 verificado nos primeiros momentos depois do boot se resolve sozinho, e não pede ação.
 
@@ -91,4 +94,6 @@ verificado nos primeiros momentos depois do boot se resolve sozinho, e não pede
 
 A superfície interna responde na porta dela atrás do proxy, o primeiro acesso pede para criar o
 administrador e inscrever o TOTP, e um relatório gerado renderiza pelo sidecar. Se a geração de relatório
-falhar, confira que o sidecar de renderização está de pé e que o token dele bate dos dois lados.
+falhar numa instalação bare metal, a primeira coisa a conferir é [se o sidecar recebeu o
+socket](#o-sidecar-de-renderizacao-recebeu-o-socket-bare-metal); depois disso, que o sidecar está de pé e
+que o token dele bate dos dois lados.

@@ -72,7 +72,10 @@ peart-render listening on the socket systemd passed (127.0.0.1:8090)
 
 That sentence, and no other, is what proves the descriptor was inherited. If you instead see
 `peart-render listening on 127.0.0.1:8090`, with no mention of the socket, the service opened the port
-by itself inside its own network namespace, and nothing outside will ever reach it.
+by itself inside its own network namespace, and nothing outside will ever reach it. The fix is to enable
+the socket and stop enabling the service: [Running as a service](service.md) has the commands, and
+[Upgrading](upgrading.md#the-render-sidecar-now-starts-through-a-socket) has the `disable` an existing
+install also needs.
 
 If the service does start, the right line appears, and the connection still does not complete, what is
 left is the address filter reaching the inherited socket. **Do not remove `IPAddressDeny=any` or
@@ -91,4 +94,6 @@ moments after boot resolves itself, and needs no action.
 
 The internal surface answers on its port behind the proxy, first access prompts you to create the
 administrator and enrol TOTP, and a generated report renders through the sidecar. If report generation
-fails, check that the rendering sidecar is up and that its token matches on both sides.
+fails on a bare-metal install, the first thing to check is [whether the sidecar got the
+socket](#the-render-sidecar-got-the-socket-bare-metal); after that, that the sidecar is up and that its
+token matches on both sides.

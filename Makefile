@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -437,6 +437,22 @@ click-guard: ## Fail on a bare chromedp.Click in internal/webtest; every click s
 		echo "use ClickWhenStill(selector) instead: it waits for the element to hold the same box twice"; \
 		echo "before clicking, so the gesture cannot be dispatched at coordinates the element has already"; \
 		echo "left -- which is silent, and surfaces a minute later as some other step's timeout."; \
+		exit 1; \
+	fi
+
+.PHONY: emdash-guard
+emdash-guard: ## Fail on an em-dash in the handbook's Portuguese prose
+	@hits=$$(grep -rn '\xe2\x80\x94' handbook --include='*.pt.md' || true); \
+	if [ -n "$$hits" ]; then \
+		echo "an em-dash in the handbook's Portuguese prose (see the Makefile's 'emdash-guard' target):"; \
+		printf '%s\n' "$$hits" | sed 's/^/  /'; \
+		echo "the Portuguese pages punctuate with a comma, a semicolon, parentheses or a colon, and every"; \
+		echo "one of them says something the dash leaves to the reader: an aside in parentheses is an aside,"; \
+		echo "a colon announces the reason that follows. A page that reaches for the dash reads as a"; \
+		echo "translation, which is what the rest of this handbook does not."; \
+		echo; \
+		echo "English pages are not checked: they use both forms today, and settling that is its own"; \
+		echo "discussion."; \
 		exit 1; \
 	fi
 
