@@ -3,6 +3,14 @@ Description=PEART PDF rendering sidecar
 Documentation=https://github.com/mentesan/peart/blob/main/docs/security.md
 After=network.target
 
+# Started by peart-render.socket, which opens the listening socket in the host's namespace and hands
+# it over. That is what lets PrivateNetwork=yes below stay: this process never binds, so its own
+# loopback being separate stops mattering. Enable the socket, never this unit -- it has no [Install]
+# section for exactly that reason, so enabling it fails loudly instead of producing a renderer that
+# listens where nobody calls.
+Requires=peart-render.socket
+After=peart-render.socket
+
 # The shared job directory may be its own volume. Without this, the sidecar can start before it
 # mounts and write jobs into the empty mount point, where the later mount hides them -- and the
 # service that reads them back finds nothing. RequiresMountsFor is Requires plus After, so a mount
@@ -54,5 +62,3 @@ TasksMax=256
 Restart=on-failure
 RestartSec=5s
 
-[Install]
-WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=PEART PDF rendering sidecar socket
+Documentation=https://github.com/mentesan/peart/blob/main/docs/adr/0005-weasyprint-em-sidecar-isolado.md
+
+# This socket exists so the sidecar can be reached without being given a network. peart-render.service
+# runs with PrivateNetwork=yes, which gives it a loopback of its own: a server binding 127.0.0.1 in
+# there is not the 127.0.0.1 the internal surface dials, and on a bare-metal install every report
+# generation failed on a connection that never arrived. The socket is opened here, in the host's
+# namespace, and handed to the service already listening, so the isolation costs nothing in reach.
+
+[Socket]
+# Loopback only, and the same address internal/config's own render.base_url defaults to. Never
+# 0.0.0.0: nothing outside this host has any business reaching the renderer.
+ListenStream=127.0.0.1:8090
+
+[Install]
+WantedBy=sockets.target

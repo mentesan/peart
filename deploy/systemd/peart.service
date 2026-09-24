@@ -2,7 +2,14 @@
 Description=PEART internal surface
 Documentation=https://github.com/mentesan/peart/blob/main/docs/security.md
 After=network.target
-Wants=peart-render.service
+
+# The socket, not the service: what this surface needs is something listening on
+# render.base_url, and peart-render.socket is what listens. The service behind it starts on the
+# first connection, which is this process's own /healthz probe at start-up. Wants rather than
+# Requires, as before: a renderer that will not come up must not keep the internal surface down --
+# the probe reports it, and everything that is not report generation still works.
+Wants=peart-render.socket
+After=peart-render.socket
 
 # The data directory may be its own volume. Without this, the service can start before that volume
 # mounts, write into the empty mount point on the root filesystem, and then have the mount hide what
