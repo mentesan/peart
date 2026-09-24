@@ -27,6 +27,7 @@ import json
 import mimetypes
 import os
 import re
+import socket
 import socketserver
 import sys
 import threading
@@ -188,16 +189,73 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._reply(200, {"job_id": job_id, "size_bytes": output.stat().st_size})
 
 
+# systemd hands the first passed descriptor in at 3, after stdin, stdout and stderr.
+SD_LISTEN_FDS_START = 3
+
+
+def inherited_socket():
+    """Return the listening socket systemd passed in, or None when it passed none.
+
+    Socket activation is what lets this process keep PrivateNetwork=yes and still be reachable. The
+    socket is opened in the host's network namespace by peart-render.socket and handed over already
+    listening; this process never binds, so its own namespace having a separate loopback stops
+    mattering. Without it, the sidecar listens on its private loopback and the caller's connection to
+    127.0.0.1 never arrives -- report generation fails on every bare-metal install.
+
+    LISTEN_PID is checked because the variables are inherited by children too: a descriptor meant for
+    this pid says nothing about a process it was not addressed to. Absent, the caller is not systemd
+    (a test's own harness, say) and the descriptor is taken at its word.
+
+    The family is stated rather than detected: auto-detection from a descriptor needs SO_DOMAIN,
+    which Linux has and macOS does not, and the tests run here. peart-render.socket's own
+    ListenStream is an IPv4 address, so this is what it passes.
+    """
+    listen_pid = os.environ.get("LISTEN_PID")
+    if listen_pid is not None and listen_pid != str(os.getpid()):
+        return None
+    try:
+        passed = int(os.environ.get("LISTEN_FDS", "0"))
+    except ValueError:
+        return None
+    if passed < 1:
+        return None
+    return socket.socket(
+        family=socket.AF_INET, type=socket.SOCK_STREAM, fileno=SD_LISTEN_FDS_START
+    )
+
+
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
+
+    def __init__(self, address, handler, inherited=None):
+        if inherited is None:
+            super().__init__(address, handler)
+            return
+        # bind_and_activate=False so the base class neither binds nor listens: the descriptor handed
+        # over is already doing both. The socket it creates anyway is closed and replaced.
+        super().__init__(address, handler, bind_and_activate=False)
+        self.socket.close()
+        self.socket = inherited
+        host, port = self.socket.getsockname()[:2]
+        # server_bind would have set these, and BaseHTTPRequestHandler reads them for its own
+        # headers, so they are set here from what the inherited socket actually holds.
+        self.server_address = (host, port)
+        self.server_name = socket.getfqdn(host)
+        self.server_port = port
 
 
 def main() -> None:
     check_version()
     WORK_ROOT.mkdir(parents=True, exist_ok=True)
-    server = Server((LISTEN_HOST, LISTEN_PORT), Handler)
+    inherited = inherited_socket()
+    server = Server((LISTEN_HOST, LISTEN_PORT), Handler, inherited=inherited)
+    where = (
+        f"the socket systemd passed ({server.server_address[0]}:{server.server_port})"
+        if inherited is not None
+        else f"{LISTEN_HOST}:{LISTEN_PORT}"
+    )
     sys.stderr.write(
-        f"peart-render listening on {LISTEN_HOST}:{LISTEN_PORT} "
+        f"peart-render listening on {where} "
         f"weasyprint={weasyprint.__version__} work={WORK_ROOT}\n"
     )
     server.serve_forever()
