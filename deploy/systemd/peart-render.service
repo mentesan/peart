@@ -3,6 +3,12 @@ Description=PEART PDF rendering sidecar
 Documentation=https://github.com/mentesan/peart/blob/main/docs/security.md
 After=network.target
 
+# The shared job directory may be its own volume. Without this, the sidecar can start before it
+# mounts and write jobs into the empty mount point, where the later mount hides them -- and the
+# service that reads them back finds nothing. RequiresMountsFor is Requires plus After, so a mount
+# that fails keeps this unit down on purpose.
+RequiresMountsFor=/var/lib/peart/work
+
 [Service]
 Type=simple
 User=peart-render

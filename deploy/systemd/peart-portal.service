@@ -3,6 +3,19 @@ Description=PEART client portal
 Documentation=https://github.com/mentesan/peart/blob/main/docs/adr/0007-separacao-das-superficies-http.md
 After=network.target
 
+# The paths this unit actually reads or writes, each possibly its own volume. Without this, the
+# service can start before they mount and work against empty mount points -- writing the WAL
+# companions into the root filesystem, where the later mount hides them, and serving nothing for
+# renditions and reports that exist on the volume that never came up.
+#
+# Not /var/lib/peart/evidence, which this unit names only to forbid itself: waiting for a volume it
+# must never read would tie the client-facing surface's availability to a disk it has no business
+# touching. RequiresMountsFor is Requires plus After, so a mount that fails keeps this unit down on
+# purpose.
+RequiresMountsFor=/var/lib/peart/db
+RequiresMountsFor=/var/lib/peart/renditions
+RequiresMountsFor=/var/lib/peart/reports
+
 [Service]
 Type=simple
 # Distinct system user from peart. Filesystem permissions are a second line behind the read-only
