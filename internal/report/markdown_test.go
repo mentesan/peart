@@ -95,8 +95,13 @@ func TestGenerateMarkdownRendersNISTControlsLine(t *testing.T) {
 	if !strings.Contains(out, "*Related NIST 800-53 controls: SC-8.*") {
 		t.Errorf("output missing the NIST controls line: %s", out)
 	}
-	if !strings.Contains(out, "*NIST 800-53 rev5, PEART crosswalk v1.0*") {
-		t.Errorf("output missing the provenance line: %s", out)
+	// The provenance left the finding block and states itself once for the document, under its own
+	// heading before the findings (task FINDING-BLOCK-READS-AS-ONE).
+	if !strings.Contains(out, "## Provenance of the compliance mappings\n\nNIST 800-53 rev5, PEART crosswalk v1.0\n") {
+		t.Errorf("output missing the provenance section: %s", out)
+	}
+	if strings.Contains(out, "*NIST 800-53 rev5, PEART crosswalk v1.0*") {
+		t.Errorf("the provenance is still italicised inside the finding block: %s", out)
 	}
 
 	without, err := GenerateMarkdown(markdownTestDocument())

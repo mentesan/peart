@@ -176,6 +176,12 @@ type Labels struct {
 	// heading itself follows Locale, since the caveat text's own legal wording was homologated as-is.
 	SectionPrivacyNotice string
 
+	// SectionComplianceProvenance titles the once-per-document section naming which crosswalk release
+	// produced the control mappings printed under the findings (task FINDING-BLOCK-READS-AS-ONE). The
+	// line itself is NISTProvenanceFormat's or PrivacyProvenanceFormat's own output, unchanged; this
+	// is only the heading it now sits under, since it stopped being repeated inside every finding.
+	SectionComplianceProvenance string
+
 	Class map[domain.FindingClass]string
 	// ClassAbbr is the findings-matrix table's own Class column caption -- OBS/Vuln/BUG, reported
 	// directly: the table's column is tight enough that the full word (Class, below) crowded the
@@ -293,7 +299,8 @@ var enLabels = Labels{
 	PrivacyArticlesConditional: "Conditional nexus with %[2]s under %[1]s (%[3]s).",
 	PrivacyProvenanceFormat:    "%[1]s, PEART crosswalk v%[2]s, CWE %[3]s",
 	PrivacyLawLGPD:             "LGPD", PrivacyLawGDPR: "GDPR",
-	SectionPrivacyNotice: "Privacy compliance notice",
+	SectionPrivacyNotice:        "Privacy compliance notice",
+	SectionComplianceProvenance: "Provenance of the compliance mappings",
 
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerability",
@@ -402,7 +409,8 @@ var ptBRLabels = Labels{
 	PrivacyArticlesConditional: "Nexo condicional com %[2]s %[1]s (%[3]s).",
 	PrivacyProvenanceFormat:    "%[1]s, crosswalk PEART v%[2]s, CWE %[3]s",
 	PrivacyLawLGPD:             "da LGPD", PrivacyLawGDPR: "do GDPR",
-	SectionPrivacyNotice: "Aviso de conformidade de privacidade",
+	SectionPrivacyNotice:        "Aviso de conformidade de privacidade",
+	SectionComplianceProvenance: "Procedência dos mapeamentos de conformidade",
 
 	Class: map[domain.FindingClass]string{
 		domain.FindingClassVulnerability: "Vulnerabilidade",

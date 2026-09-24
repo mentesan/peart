@@ -231,8 +231,16 @@ func TestGenerateHTMLRendersNISTControlsLine(t *testing.T) {
 	if !strings.Contains(out, `<p class="nist-controls">Related NIST 800-53 controls: SC-8.`) {
 		t.Errorf("output missing the .nist-controls line: %s", out)
 	}
-	if !strings.Contains(out, `<span class="nist-provenance">NIST 800-53 rev5, PEART crosswalk v1.0</span>`) {
-		t.Errorf("output missing the provenance span: %s", out)
+	// The provenance left the finding block and states itself once for the document, in its own
+	// section before the findings (task FINDING-BLOCK-READS-AS-ONE).
+	if !strings.Contains(out, `<section id="compliance-provenance">`) {
+		t.Errorf("output missing the provenance section: %s", out)
+	}
+	if !strings.Contains(out, `<p class="nist-provenance">NIST 800-53 rev5, PEART crosswalk v1.0</p>`) {
+		t.Errorf("output missing the provenance line: %s", out)
+	}
+	if strings.Contains(out, `<span class="nist-provenance">`) {
+		t.Errorf("the provenance is still inside the finding block: %s", out)
 	}
 
 	without := Document{

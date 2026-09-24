@@ -39,6 +39,9 @@ func GenerateMarkdown(doc Document) (string, error) {
 	if sectionActive(doc.Sections, SectionFindingsMatrix) {
 		writeMarkdownFindingsMatrix(&b, doc, labels)
 	}
+	if lines := complianceProvenanceLines(doc); len(lines) > 0 {
+		writeMarkdownComplianceProvenance(&b, lines, labels)
+	}
 	if sectionActive(doc.Sections, SectionFindingsDetail) {
 		writeMarkdownFindingsDetail(&b, doc, labels)
 	}
@@ -199,6 +202,16 @@ func writeMarkdownFindingsDetail(b *strings.Builder, doc Document, labels Labels
 	}
 }
 
+// writeMarkdownComplianceProvenance prints the crosswalk provenance once for the whole document, just
+// before the findings it qualifies. Called only with a non-empty list (GenerateMarkdown's own caller),
+// so this never emits a heading over nothing.
+func writeMarkdownComplianceProvenance(b *strings.Builder, lines []string, labels Labels) {
+	fmt.Fprintf(b, "## %s\n\n", labels.SectionComplianceProvenance)
+	for _, line := range lines {
+		fmt.Fprintf(b, "%s\n\n", line)
+	}
+}
+
 // writeMarkdownPrivacyNotice mirrors html.go's own privacy-notice section (task PRIVACY-CROSSWALK):
 // doc.PrivacyCaveatText and doc.PrivacyLimitationsText, already-fixed DPO-approved prose, printed
 // verbatim exactly once, under this section's own translated heading -- never once per finding, never
@@ -217,8 +230,11 @@ func writeMarkdownFindingDetail(b *strings.Builder, d FindingDetail, labels Labe
 	}
 	fmt.Fprintf(b, "%s · %s · %s\n\n", labels.ClassLabel(d.Class), severity, labels.VerificationLabel(d.VerificationStatus))
 
+	// The controls are this finding's own data and stay; the provenance of the crosswalk that produced
+	// them is a fact about the framework, printed once for the document by
+	// writeMarkdownComplianceProvenance above.
 	for _, block := range d.ComplianceBlocks {
-		fmt.Fprintf(b, "*%s*\n*%s*\n\n", block.ControlsText, block.Provenance)
+		fmt.Fprintf(b, "*%s*\n\n", block.ControlsText)
 	}
 
 	fmt.Fprintf(b, "##### %s\n\n%s\n\n", labels.HeadingExecutiveSummary, d.ExecutiveSummary)

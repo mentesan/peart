@@ -1087,12 +1087,16 @@ func TestNISTProvenanceReachesBothWriters(t *testing.T) {
 				t.Fatalf("GenerateMarkdown: %v", err)
 			}
 
+			// A missing axis composes an empty provenance line, and an empty line is no line: the
+			// section does not appear at all, in either writer. It used to render as an empty span
+			// and an empty pair of asterisks inside the finding, which is a heading over nothing
+			// once the provenance became a section of its own (task FINDING-BLOCK-READS-AS-ONE).
 			if len(tt.wantAxes) == 0 {
-				if !strings.Contains(htmlOut, `<span class="nist-provenance"></span>`) {
-					t.Errorf("HTML output does not have an empty provenance span with a missing axis:\n%s", htmlOut)
+				if strings.Contains(htmlOut, `id="compliance-provenance"`) {
+					t.Errorf("HTML output has a provenance section with a missing axis:\n%s", htmlOut)
 				}
-				if !strings.Contains(mdOut, "*Related NIST 800-53 controls: SC-8.*\n**\n") {
-					t.Errorf("Markdown output does not have an empty provenance line with a missing axis:\n%s", mdOut)
+				if strings.Contains(mdOut, "## Provenance of the compliance mappings") {
+					t.Errorf("Markdown output has a provenance section with a missing axis:\n%s", mdOut)
 				}
 				return
 			}

@@ -74,10 +74,15 @@ type pageView struct {
 	ProfileName, Locale, WatermarkText, ConfidentialityLabel string
 	// MitreNotice is the attribution for the CWE titles this document reproduces, already composed by
 	// mitreNotice -- the same string markdown.go prints, empty when there is nothing to attribute.
-	MitreNotice    string
-	ActiveSections map[string]bool
-	Labels         Labels
-	CSS            template.CSS
+	MitreNotice string
+	// ComplianceProvenance is the crosswalk provenance stated once for the document, one line per
+	// framework it mapped something to, already composed by complianceProvenanceLines -- the same
+	// slice markdown.go prints, nil when there is nothing mapped. The template prints no heading for
+	// an empty one.
+	ComplianceProvenance []string
+	ActiveSections       map[string]bool
+	Labels               Labels
+	CSS                  template.CSS
 
 	Cover coverView
 
@@ -323,14 +328,15 @@ func buildPageView(doc Document, renderer *content.Renderer, evidence EvidencePa
 		ProfileName: doc.ProfileName, Locale: doc.Locale,
 		WatermarkText: doc.WatermarkText, ConfidentialityLabel: doc.ConfidentialityLabel,
 		ActiveSections: active, Labels: ResolveLabels(doc.Locale), CSS: themeCSS,
-		MitreNotice:         mitreNotice(doc, ResolveLabels(doc.Locale)),
-		Cover:               buildCoverView(doc.Cover),
-		ReleaseIdentifier:   doc.ReleaseIdentifier,
-		CoverImageSrc:       coverImageSrc,
-		HeaderImageSrc:      headerImageSrc,
-		HeaderImagePosition: doc.HeaderImagePosition,
-		RestPageClass:       restPageClass(headerImageSrc, doc.HeaderImagePosition),
-		ScopeText:           scopeHTML, MethodologyText: methodologyHTML,
+		MitreNotice:          mitreNotice(doc, ResolveLabels(doc.Locale)),
+		ComplianceProvenance: complianceProvenanceLines(doc),
+		Cover:                buildCoverView(doc.Cover),
+		ReleaseIdentifier:    doc.ReleaseIdentifier,
+		CoverImageSrc:        coverImageSrc,
+		HeaderImageSrc:       headerImageSrc,
+		HeaderImagePosition:  doc.HeaderImagePosition,
+		RestPageClass:        restPageClass(headerImageSrc, doc.HeaderImagePosition),
+		ScopeText:            scopeHTML, MethodologyText: methodologyHTML,
 		ReportOpeningTitle: doc.ReportOpeningTitle, ReportOpeningText: reportOpeningHTML,
 		ConfidentialityText: confidentialityHTML, ScopeLimitationsText: scopeLimitationsHTML,
 		TestTypeNotes: testTypeNotesHTML, ObjectiveText: objectiveHTML,
@@ -774,6 +780,13 @@ const pageTemplateSource = `<!DOCTYPE html>
 </section>
 {{end}}
 
+{{with .ComplianceProvenance}}
+<section id="compliance-provenance">
+<h2>{{$.Labels.SectionComplianceProvenance}}</h2>
+{{range .}}<p class="nist-provenance">{{.}}</p>
+{{end}}</section>
+{{end}}
+
 {{if .Active "findings_detail"}}
 <section id="findings-detail">
 <h2>{{.Labels.SectionFindingsDetail}}</h2>
@@ -783,8 +796,7 @@ const pageTemplateSource = `<!DOCTYPE html>
 <article id="finding-{{.DisplayID}}" class="finding">
 <h4 class="sev-{{if .SeverityAdjusted}}{{.SeverityAdjusted}}{{else}}{{.Severity}}{{end}}">{{.DisplayID}} — {{.Title}}</h4>
 <p>{{$.Labels.ClassLabel .Class}} · {{$.Labels.SeverityLabel .Severity}}{{if .SeverityAdjusted}} → {{$.Labels.SeverityLabel .SeverityAdjusted}}{{end}} · {{$.Labels.VerificationLabel .VerificationStatus}}</p>
-{{range .ComplianceBlocks}}<p class="nist-controls">{{.ControlsText}}<br>
-<span class="nist-provenance">{{.Provenance}}</span></p>{{end}}
+{{range .ComplianceBlocks}}<p class="nist-controls">{{.ControlsText}}</p>{{end}}
 <h5>{{$.Labels.HeadingExecutiveSummary}}</h5>
 {{.ExecutiveSummary}}
 <h5>{{$.Labels.HeadingTechnicalDescription}}</h5>
