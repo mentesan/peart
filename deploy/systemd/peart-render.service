@@ -23,6 +23,10 @@ User=peart-render
 Group=peart-render
 WorkingDirectory=/opt/peart/render
 Environment=PEART_RENDER_WORK=/var/lib/peart/work
+# Inert under socket activation: peart-render.socket's own ListenStream is what decides the address,
+# and app.py discards these once it is handed a descriptor. They stay because app.py's own default
+# without them is 0.0.0.0, which is what the container path uses -- changing the port here would move
+# nothing on a systemd install.
 Environment=PEART_RENDER_HOST=127.0.0.1
 Environment=PEART_RENDER_PORT=8090
 EnvironmentFile=/etc/peart/render.env

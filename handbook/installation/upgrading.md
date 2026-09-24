@@ -42,6 +42,27 @@ instead of migrating on its own. This is deliberate: an automatic migration at b
 that silently changes data on a restart nobody meant as an upgrade. Making the migration an explicit,
 separately-run command keeps the restart predictable and lets the backup happen first.
 
+## The render sidecar now starts through a socket
+
+Bare-metal installs only; the container path is unaffected. The sidecar is started by
+`peart-render.socket`, which opens `127.0.0.1:8090` on the host and hands the listening socket to a
+service that still has no network of its own. Enable the socket and stop enabling the service:
+
+```
+sudo cp deploy/systemd/*.service deploy/systemd/*.socket /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl disable peart-render.service
+sudo systemctl enable --now peart-render.socket
+```
+
+The `disable` matters as much as the rest: a service still enabled on its own starts without the socket,
+binds its private loopback, and is unreachable again.
+
+If you worked around the unreachable sidecar with a drop-in that set `PrivateNetwork=no` and
+`IPAddressAllow=localhost`, remove it in the same pass with `sudo systemctl revert
+peart-render.service`. Until you do, the process that parses HTML derived from hostile content can still
+reach every service on the host's loopback, the internal PEART API included.
+
 ## After upgrading
 
 Confirm the services are healthy (for the container path, `docker compose ps` should show

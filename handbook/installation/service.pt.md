@@ -1,23 +1,30 @@
 # Rodar como serviço (systemd)
 
 Uma instalação bare-metal roda os três processos como serviços systemd. As units estão em
-`deploy/systemd/`: `peart.service`, `peart-portal.service` e `peart-render.service`. Instale-as, depois
-defina os arquivos de ambiente por serviço sob `/etc/peart` (`peart.env`, `portal.env`, `render.env`).
+`deploy/systemd/`: `peart.service`, `peart-portal.service` e `peart-render.service`, mais o
+`peart-render.socket`. Instale-as, depois defina os arquivos de ambiente por serviço sob `/etc/peart`
+(`peart.env`, `portal.env`, `render.env`).
 
 O `peart-render.service` roda `/opt/peart/render/.venv/bin/python /opt/peart/render/app.py`, então o
 sidecar precisa estar no lugar antes de você habilitá-lo. Os passos estão em
 [Instalação direta](direct.md#instalar-o-sidecar-de-renderizacao-bare-metal).
 
 ```
-sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo cp deploy/systemd/*.service deploy/systemd/*.socket /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now peart-render.service
+sudo systemctl enable --now peart-render.socket
 sudo systemctl enable --now peart.service
 sudo systemctl enable --now peart-portal.service
 ```
 
-O `peart.service` declara `Wants=peart-render.service`, então o renderizador sobe junto com a superfície
-interna. Cada unit roda como seu próprio usuário (`peart`, `peart-portal`, `peart-render`) e carrega o
+Habilite o **socket**, e não o `peart-render.service`. O serviço não tem rede própria
+(`PrivateNetwork=yes`, abaixo): o socket abre o `127.0.0.1:8090` fora desse isolamento e entrega o
+descritor já ouvindo, que é o que torna o sidecar alcançável sem lhe dar rede. O serviço sobe na
+primeira conexão e não tem seção `[Install]`, então habilitá-lo direto falha, em vez de produzir em
+silêncio um renderizador ouvindo onde ninguém chama.
+
+O `peart.service` declara `Wants=peart-render.socket`, então o socket está ouvindo antes de a superfície
+interna subir. Cada unit roda como seu próprio usuário (`peart`, `peart-portal`, `peart-render`) e carrega o
 endurecimento padrão do systemd (`NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, um filtro de
 chamadas de sistema `@system-service`, e por aí).
 
@@ -64,6 +71,15 @@ O renderizador processa HTML derivado de conteúdo hostil, e não pode ser capaz
 o endpoint de metadados da nuvem. Remover qualquer uma das diretivas reabre em silêncio uma superfície de
 server-side request forgery. Essa é a terceira camada de defesa do pipeline de renderização, e é um
 requisito, não um botão de ajuste. O renderizador também roda com `MemoryDenyWriteExecute=yes`.
+
+O isolamento é também a razão de o sidecar subir pelo `peart-render.socket`. Um serviço com namespace de
+rede próprio tem loopback próprio, então um servidor que faz bind em `127.0.0.1` lá dentro não é o
+`127.0.0.1` que a superfície interna disca. O socket abre a porta fora do namespace e entrega o descritor
+ouvindo ao serviço, que nunca faz bind.
+
+Se você rodou uma instalação anterior com o contorno que trocava `PrivateNetwork=yes` por
+`IPAddressAllow=localhost` num drop-in, remova-o ao atualizar: veja
+[Atualização](upgrading.pt.md#o-sidecar-de-renderizacao-agora-sobe-por-um-socket).
 
 ## O que cada unit pode tocar
 
