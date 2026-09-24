@@ -4,7 +4,7 @@ Both `peart` and `peart-portal` read the same configuration file, `/etc/peart/co
 from the shipped example and edit it; the example does not run as-is.
 
 ```
-sudo install -d -m 0755 /etc/peart
+sudo install -d -o peart -g peart-portal -m 0710 /etc/peart
 sudo install -o peart -g peart-portal -m 0640 config.example.yaml /etc/peart/config.yaml
 sudo install -o root -g root -m 0600 /dev/null /etc/peart/peart.env
 sudo install -o root -g root -m 0600 /dev/null /etc/peart/portal.env
@@ -22,6 +22,17 @@ with `EnvironmentFile=` and no leading dash, so a missing file fails the unit ra
 skipped.
 
 ## What lives in /etc/peart
+
+The directory itself is not root's either, and its three permission digits are three different jobs.
+**The owner is `peart` because something is created in here**: the master key is written on first boot
+by that process, so it needs `w` on the directory and not only the right to walk through it. **The group
+is `peart-portal` because the portal walks through**, and nothing more -- it opens `config.yaml` by its
+full path and never lists what else is here. **Others get nothing at all**, so the existence of a
+`master.key` in this directory is not discoverable by a local account that has no business knowing.
+
+This is not the traverse-only idiom the `0711` on `/var/lib/peart` uses further down. There, nobody
+writes through the root and `0711` says exactly that; here the owner does write, and calling the two the
+same would be false.
 
 The configuration file is not root's. `peart` and `peart-portal` run as different users with different
 primary groups and both read it, so it belongs to the one that writes and carries the group of the one
@@ -46,8 +57,9 @@ permission block further down.
 
 ## Paths
 
-Every path below must already exist and be writable by the `peart` user, except the parent directory of
-`master_key_path`, which PEART creates the key in on first boot if it is not there.
+Every data path below must already exist and be writable by the `peart` user. So must the directory
+`master_key_path` names, because that is where the key is created; the key file itself is the one thing
+that does not have to exist, since PEART writes it on first boot if it is not there.
 
 ```yaml
 db_path: /var/lib/peart/db/peart.db

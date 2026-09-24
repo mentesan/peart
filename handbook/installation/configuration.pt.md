@@ -4,7 +4,7 @@ Tanto o `peart` quanto o `peart-portal` leem o mesmo arquivo de configuração,
 `/etc/peart/config.yaml`. Copie do exemplo distribuído e edite; o exemplo não roda como está.
 
 ```
-sudo install -d -m 0755 /etc/peart
+sudo install -d -o peart -g peart-portal -m 0710 /etc/peart
 sudo install -o peart -g peart-portal -m 0640 config.example.yaml /etc/peart/config.yaml
 sudo install -o root -g root -m 0600 /dev/null /etc/peart/peart.env
 sudo install -o root -g root -m 0600 /dev/null /etc/peart/portal.env
@@ -22,6 +22,18 @@ precisam existir antes de as units subirem, porque cada unit nomeia um com `Envi
 na frente, então arquivo ausente reprova a unit em vez de ser ignorado.
 
 ## O que vive em /etc/peart
+
+O diretório em si também não é do root, e os três dígitos de permissão dele são três funções diferentes.
+**O dono é o `peart` porque alguma coisa nasce aqui dentro**: a chave mestra é escrita no primeiro boot
+por aquele processo, então ele precisa do bit `w` no diretório, e não só do direito de atravessá-lo. **O
+grupo é o `peart-portal` porque o portal atravessa**, e nada além disso: ele abre o `config.yaml` pelo
+caminho inteiro e nunca lista o que mais existe aqui. **Outros não recebem nada**, então a existência de
+um `master.key` neste diretório não é descobrível por uma conta local que não tem o que fazer com essa
+informação.
+
+Este não é o idioma de travessia-somente que o `0711` do `/var/lib/peart` usa mais adiante. Lá ninguém
+escreve na raiz, e o `0711` diz exatamente isso; aqui o dono escreve, e chamar os dois de a mesma coisa
+seria falso.
 
 O arquivo de configuração não é do root. O `peart` e o `peart-portal` rodam como usuários diferentes, com
 grupos primários diferentes, e os dois o leem, então ele pertence a quem escreve e carrega o grupo de quem
@@ -46,8 +58,9 @@ abaixo do bloco de permissões, mais adiante.
 
 ## Caminhos
 
-Todo caminho abaixo já precisa existir e ser gravável pelo usuário `peart`, exceto o diretório pai de
-`master_key_path`, onde o PEART cria a chave no primeiro boot se ela não estiver lá.
+Todo caminho de dado abaixo já precisa existir e ser gravável pelo usuário `peart`. O diretório que o
+`master_key_path` nomeia também, porque é ali que a chave nasce; o arquivo da chave é a única coisa que
+não precisa existir, já que o PEART o escreve no primeiro boot se não estiver lá.
 
 ```yaml
 db_path: /var/lib/peart/db/peart.db
