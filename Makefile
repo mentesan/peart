@@ -228,6 +228,12 @@ vet: ## go vet
 # because nothing ever compared the two. Comparing against CI_GOLANGCI_LINT_VERSION (read from
 # ci.yml, not duplicated here) closes that the same way the toolchain pin closes the Go version one.
 toolchain-check: ## Preflight for lint/vuln: pinned toolchain resolvable, golangci-lint pinned version, govulncheck on PATH
+	@command -v $(GO) >/dev/null 2>&1 || { \
+		echo "$(GO) is not in PATH. The pinned toolchain is read out of go.mod with '$(GO) mod edit',"; \
+		echo "so without the binary there is nothing to read it with -- this is a missing tool, not a"; \
+		echo "missing line in go.mod."; \
+		exit 1; \
+	}
 	@if [ -z "$(GO_TOOLCHAIN_PIN)" ]; then \
 		echo "go.mod has no 'toolchain' line; lint/vuln have no pinned Go version to run under"; \
 		exit 1; \
@@ -329,6 +335,13 @@ export STRIP_CSS_COMMENTS
 # grow. One rule, no exceptions: a CSS rule that matches nothing does not go in.
 dead-css: ## Fail on a class selector in web/*.css that nothing in web/js or web/*.html emits
 	@sources=$$(find web/js web/portal -name '*.js' 2>/dev/null; ls web/*.html web/portal/*.html 2>/dev/null); \
+	if [ -z "$$sources" ]; then \
+		echo "dead-css found no source to read: no .js under web/js or web/portal, and no .html beside"; \
+		echo "them. With nothing emitting class names, every selector in the stylesheets would look"; \
+		echo "dead, so this is a broken sweep and not a clean tree -- and an empty list would otherwise"; \
+		echo "leave 'cat' with no argument, reading stdin and hanging the gate instead of failing it."; \
+		exit 1; \
+	fi; \
 	emitted=$$(cat $$sources | grep -o 'peart-[A-Za-z0-9_-]*' | sort -u); \
 	prefixes=$$(cat $$sources | grep -o 'peart-[A-Za-z0-9_-]*\$${' | sed 's/\$${$$//' | sort -u); \
 	declared=$$(awk "$$STRIP_CSS_COMMENTS" web/*.css web/portal/*.css 2>/dev/null \
