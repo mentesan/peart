@@ -1,7 +1,8 @@
-# PEART configuration. Copy to /etc/peart/config.yaml (mode 0600, owned by the peart user) and
-# edit every value below -- this file, loaded verbatim, is deliberately refused by
-# internal/config.Config.Validate: render.token is still the placeholder no real deployment should
-# run with, and there is no default it could fall back to instead. See docs/security.md section 11.
+# PEART configuration. Copy to /etc/peart/config.yaml owned peart:peart-portal, mode 0640 -- both
+# surfaces open this file, so it carries the reading one's group -- and edit every value below. This
+# file, loaded verbatim, is deliberately refused by internal/config.Config.Validate: render.token is
+# still the placeholder no real deployment should run with, and there is no default it could fall
+# back to instead. See docs/security.md section 11.
 #
 # Both cmd/peart and cmd/peart-portal read this same file (--config), matching
 # deploy/systemd/peart.service and peart-portal.service.
