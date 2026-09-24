@@ -695,6 +695,115 @@ vendor-guard: ## Byte-integrity check for web/vendor and web/portal/vendor again
 		exit 1; \
 	fi
 
+.PHONY: guards-selftest
+guards-selftest: ## Prove every textual guard can fail: mutate, expect red, restore, expect green (mutates the tree, run by hand)
+	@set -u; \
+	if [ -n "$$(git status --porcelain)" ]; then \
+		echo "guards-selftest refuses a dirty tree: it mutates versioned files and puts them back from"; \
+		echo "copies, and it will not gamble with work that is not committed. Commit or stash first."; \
+		exit 1; \
+	fi; \
+	vault=$$(mktemp -d); \
+	created=''; saved=''; cases=0; fails=0; red_ok=no; red_why=''; green_ok=no; \
+	stash() { printf '%s' "$$1" | tr / _; }; \
+	cleanup() { \
+		for f in $$created; do rm -f "$$f"; done; \
+		for f in $$saved; do cp "$$vault/$$(stash "$$f")" "$$f" 2>/dev/null || true; done; \
+		rm -rf "$$vault"; \
+	}; \
+	trap 'cleanup; exit 130' HUP INT TERM; \
+	trap cleanup EXIT; \
+	save() { cp "$$1" "$$vault/$$(stash "$$1")"; saved="$$saved $$1"; }; \
+	track() { created="$$created $$1"; }; \
+	restore() { \
+		cp "$$vault/$$(stash "$$1")" "$$1"; \
+		cmp -s "$$vault/$$(stash "$$1")" "$$1" || { echo "guards-selftest: could not put $$1 back; stopping."; exit 1; }; \
+	}; \
+	mutate() { sed "$$2" "$$1" > "$$vault/mutated" && cp "$$vault/mutated" "$$1"; }; \
+	red() { \
+		out=$$($(MAKE) --no-print-directory -s $$1 2>&1); \
+		if [ $$? -eq 0 ]; then red_ok=no; red_why='the mutation did not fail it'; \
+		elif ! printf '%s' "$$out" | grep -qF "$$2"; then red_ok=no; red_why="it failed without saying \"$$2\""; \
+		else red_ok=yes; red_why=''; fi; \
+	}; \
+	green() { \
+		if $(MAKE) --no-print-directory -s $$1 >/dev/null 2>&1; then green_ok=yes; else green_ok=no; fi; \
+	}; \
+	verdict() { \
+		cases=$$((cases+1)); \
+		if [ "$$red_ok" = yes ] && [ "$$green_ok" = yes ]; then \
+			printf '  %-24s %-46s red under mutation, green after restore\n' "$$1" "$$2"; \
+		else \
+			fails=$$((fails+1)); \
+			if [ "$$red_ok" != yes ]; then printf '  %-24s %-46s BROKEN: %s\n' "$$1" "$$2" "$$red_why"; \
+			else printf '  %-24s %-46s BROKEN: still red after restore\n' "$$1" "$$2"; fi; \
+		fi; \
+	}; \
+	echo "guards-selftest: every textual guard in 'check', each planted with the defect it exists to catch."; \
+	echo; \
+	f=internal/report/zz_guards_selftest_fmt.go; track $$f; \
+	printf 'package report\n\nfunc  zzGuardsSelftestFmt()  {}\n' > $$f; \
+	red fmt-check "not gofmt'd"; rm -f $$f; green fmt-check; \
+	verdict fmt-check "a .go file that is not gofmt'd"; \
+	f=internal/report/zz_guards_selftest_long.go; track $$f; \
+	awk 'BEGIN { while (length(s) < 130) s = s "x"; printf "package report\n\n// %s\n", s }' > $$f; \
+	red line-length "lines above 120 columns"; rm -f $$f; green line-length; \
+	verdict line-length "a .go line of 130 columns"; \
+	f=web/shell.css; save $$f; \
+	printf '.peart-zz-guards-selftest { color: red; }\n' >> $$f; \
+	red dead-css "CSS class selectors nothing emits"; restore $$f; green dead-css; \
+	verdict dead-css "a CSS class no page or component emits"; \
+	f=internal/webtest/zz_guards_selftest_click.go; track $$f; \
+	printf 'package webtest\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click("#zz-guards-selftest")\n' > $$f; \
+	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
+	verdict click-guard "a bare chromedp.Click in the suite"; \
+	f=internal/webtest/zz_guards_selftest_wait.go; track $$f; \
+	printf 'package webtest\n\nimport (\n\t"time"\n\n\t"github.com/chromedp/chromedp"\n)\n\nvar _ = chromedp.WithPollingTimeout(time.Second)\n' > $$f; \
+	red wait-guard "a wait with its own deadline"; rm -f $$f; green wait-guard; \
+	verdict wait-guard "a wait carrying its own deadline"; \
+	f=deploy/systemd/peart-portal.service; save $$f; \
+	printf 'ReadWritePaths=/var/lib/peart/zz-guards-selftest\n' >> $$f; \
+	red mount-guard "zz-guards-selftest"; restore $$f; green mount-guard; \
+	verdict mount-guard "a unit path no RequiresMountsFor covers"; \
+	f=deploy/systemd/peart-render.service; save $$f; \
+	mutate $$f 's/^PrivateNetwork=yes$$/PrivateNetwork=no/'; \
+	red render-isolation-guard "no longer declares PrivateNetwork=yes"; restore $$f; green render-isolation-guard; \
+	verdict render-isolation-guard "the renderer gets a network back"; \
+	f=deploy/systemd/peart.service; save $$f; \
+	mutate $$f '/^SupplementaryGroups=peart-work$$/d'; \
+	red group-contract-guard "no longer declares SupplementaryGroups=peart-work"; restore $$f; green group-contract-guard; \
+	verdict group-contract-guard "a unit drops the shared group"; \
+	f=render/Dockerfile; save $$f; \
+	mutate $$f 's/\(--uid [0-9][0-9]*\) --gid [0-9][0-9]*/\1 --gid 65533/'; \
+	red group-contract-guard "creates peart-work with gid"; restore $$f; green group-contract-guard; \
+	verdict group-contract-guard "one of the four gid declarations moves alone"; \
+	f=handbook/installation/index.pt.md; save $$f; \
+	printf 'Uma frase de teste — com travessao.\n' >> $$f; \
+	red emdash-guard "an em-dash in the handbook's Portuguese prose"; restore $$f; green emdash-guard; \
+	verdict emdash-guard "an em-dash in a Portuguese page"; \
+	f=api/openapi-portal.yaml; save $$f; \
+	printf '  /zz-guards-selftest:\n    put:\n      summary: selftest\n' >> $$f; \
+	red portal-guard "write on non-auth portal path"; restore $$f; green portal-guard; \
+	verdict portal-guard "a write on a portal path outside /auth"; \
+	f=web/vendor/zz-guards-selftest.js; track $$f; \
+	printf 'export const zz = 1;\n' > $$f; \
+	red vendor-guard "not covered by web/vendor/SHA256SUMS"; rm -f $$f; green vendor-guard; \
+	verdict vendor-guard "a vendored file no checksum covers"; \
+	echo; \
+	dirty=$$(git status --porcelain); \
+	if [ -n "$$dirty" ]; then \
+		fails=$$((fails+1)); \
+		echo "guards-selftest: the tree did not come back clean:"; \
+		printf '%s\n' "$$dirty"; \
+	else \
+		echo "guards-selftest: the tree came back clean."; \
+	fi; \
+	if [ "$$fails" -ne 0 ]; then \
+		echo "guards-selftest: $$fails of $$cases case(s) did not behave. A guard that cannot fail is not a guard."; \
+		exit 1; \
+	fi; \
+	echo "guards-selftest: $$cases cases, every one red under its own mutation and green after restore."
+
 .PHONY: vendor-guard-baseline
 vendor-guard-baseline: ## Regenerate web/vendor/SHA256SUMS from the current tree (after a vendor version bump)
 	find web/vendor web/portal/vendor -type f ! -name MANIFEST.md ! -name SHA256SUMS | sort | xargs sha256sum > web/vendor/SHA256SUMS
