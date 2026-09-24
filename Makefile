@@ -442,7 +442,7 @@ click-guard: ## Fail on a bare chromedp.Click in internal/webtest; every click s
 
 .PHONY: emdash-guard
 emdash-guard: ## Fail on an em-dash in the handbook's Portuguese prose
-	@hits=$$(grep -rn '\xe2\x80\x94' handbook --include='*.pt.md' || true); \
+	@hits=$$(grep -rn '—' handbook --include='*.pt.md' || true); \
 	if [ -n "$$hits" ]; then \
 		echo "an em-dash in the handbook's Portuguese prose (see the Makefile's 'emdash-guard' target):"; \
 		printf '%s\n' "$$hits" | sed 's/^/  /'; \
