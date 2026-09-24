@@ -66,6 +66,38 @@ make build          # produz bin/peart e bin/peart-portal
 A compilação é cross-compilação pura sem CGO (ADR 0004), então compilar para outra arquitetura Linux
 exige apenas `GOOS`/`GOARCH`, não uma segunda máquina nem emulação.
 
+## Os usuários e grupos (bare metal)
+
+Nada daqui para baixo funciona antes que eles existam. Três contas de serviço rodam os três processos, e
+todo `install -d`, `chown` e `sudo -u` desta página e da próxima chama uma delas pelo nome. Crie as
+contas uma vez, aqui, antes de qualquer coisa usá-las:
+
+```
+sudo groupadd --system peart
+sudo groupadd --system peart-portal
+sudo groupadd --system peart-render
+sudo groupadd --system peart-work
+
+sudo useradd --system --gid peart        --no-create-home --shell /usr/sbin/nologin peart
+sudo useradd --system --gid peart-portal --no-create-home --shell /usr/sbin/nologin peart-portal
+sudo useradd --system --gid peart-render --home-dir /opt/peart/render --shell /usr/sbin/nologin peart-render
+```
+
+Cada conta ganha um grupo de mesmo nome, e o `--gid` diz isso em vez de confiar na distribuição para
+criá-lo: se o `useradd` faz isso sozinho depende do `USERGROUPS_ENAB`, e o bloco de permissões da página
+seguinte trata `peart` e `peart-portal` como grupos, não só como usuários. Nenhuma das três tem shell de
+login nem home que não precise; o home do `peart-render` é o diretório do virtualenv de onde o sidecar
+roda, criado poucas linhas abaixo.
+
+O `peart-work` é o quarto grupo e o diferente dos outros: ele não pertence a conta nenhuma. É o grupo que
+o `peart` e o `peart-render` compartilham sobre o diretório de job, onde um prepara o relatório e o outro
+renderiza, e as units entregues põem os dois processos nele com `SupplementaryGroups=peart-work`, então
+não há `usermod` para lembrar aqui. A página [Primeira execução e configuração](configuration.md) é a
+dona do diretório em si.
+
+Se você já tem uma instalação do PEART, essas contas existem e esta seção não é para você. Deixe-as
+exatamente como estão, com as opções que tiverem.
+
 ## Instalar o sidecar de renderização (bare metal)
 
 Os três métodos acima instalam os binários Go e nada mais. A geração de PDF passa por um sidecar em
@@ -77,12 +109,9 @@ O caminho por container não precisa de nada disso: a imagem já traz o sidecar 
 
 O diretório de job de onde o sidecar trabalha não é criado aqui. Ele é compartilhado com o processo
 `peart` e faz parte da árvore de dados, que a página [Primeira execução e
-configuração](configuration.md) governa num lugar só, grupo e modos incluídos. É nela também que o
-`peart-render` entra no grupo `peart-work`; sem essa participação o sidecar sobe, responde à checagem de
-saúde, e reprova toda renderização.
+configuração](configuration.md) governa num lugar só, grupo e modos incluídos.
 
 ```
-sudo useradd --system --home-dir /opt/peart/render --shell /usr/sbin/nologin peart-render
 sudo install -d -o peart-render -g peart-render /opt/peart/render
 sudo cp render/app.py render/requirements.txt /opt/peart/render/
 

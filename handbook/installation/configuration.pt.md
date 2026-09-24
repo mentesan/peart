@@ -38,17 +38,12 @@ protege.
 As units de systemd já negam ao portal o diretório de evidências e a chave mestra
 (`InaccessiblePaths=`), mas isso é uma camada, e vale só enquanto o processo roda sob aquelas units. O
 sistema de arquivos precisa dizer a mesma coisa por conta própria. Numa instalação bare metal os três
-usuários são `peart`, `peart-portal` e `peart-render`, e o processo do portal lê exatamente três coisas:
-o banco (em leitura e escrita, porque sessões e os registros de auditoria dele passam por uma segunda
-conexão), as renditions e os relatórios gerados. Ele nunca lê o diretório de evidências nem a chave.
-
-Um grupo precisa existir antes de tudo isso, e ele não é um dos grupos por usuário: o `peart-work` é o
-grupo que o `peart` e o `peart-render` compartilham sobre o diretório de job, e é o único lugar onde
-esses dois processos se encontram.
-
-```
-sudo groupadd --system peart-work
-```
+usuários são `peart`, `peart-portal` e `peart-render`, criados junto com seus grupos e com o
+`peart-work` na página [Instalação direta](direct.pt.md#os-usuarios-e-grupos-bare-metal); todo comando
+abaixo chama essas identidades pelo nome e nenhum deles cria alguma. O processo do portal lê exatamente
+três coisas: o banco (em leitura e escrita, porque sessões e os registros de auditoria dele passam por
+uma segunda conexão), as renditions e os relatórios gerados. Ele nunca lê o diretório de evidências nem
+a chave.
 
 ```
 sudo install -d -o peart -g peart        -m 0711 /var/lib/peart
@@ -60,8 +55,14 @@ sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/logos
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/avatars
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/installation
 sudo install -d -o peart -g peart-work   -m 2770 /var/lib/peart/work
-sudo chown peart:peart /etc/peart/master.key && sudo chmod 0600 /etc/peart/master.key
 ```
+
+A chave mestra não está nessa lista, e não precisa de nada de você numa instalação nova. O PEART a cria
+no primeiro boot com criação exclusiva em modo `0600` e logo depois afirma esse modo de novo, para a
+umask não poder tirar bit nenhum; o processo roda como `peart`, então o dono já sai certo pelo mesmo
+motivo. Existe um caso em que você mesmo coloca o arquivo, e é o de restaurar uma chave que você já
+tinha -- a página [Migração de host](../operations/host-migration.pt.md#a-ordem-que-importa) trata dele,
+na ordem em que precisa acontecer.
 
 Quatro escolhas aí merecem ser entendidas, e não copiadas.
 

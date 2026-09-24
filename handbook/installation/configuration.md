@@ -37,17 +37,11 @@ that puts it there, because the key must never end up in the same backup as the 
 The systemd units already deny the portal the evidence directory and the master key
 (`InaccessiblePaths=`), but that is one layer, and it only applies while the process runs under those
 units. The filesystem has to say the same thing on its own. On a bare-metal install the three users are
-`peart`, `peart-portal` and `peart-render`, and the portal process reads exactly three things: the
-database (read-write, because sessions and its own audit rows are written through a second connection),
-the renditions and the generated reports. It never reads the evidence directory or the key.
-
-One group has to exist before any of this, and it is not one of the per-user groups: `peart-work` is
-the group `peart` and `peart-render` share over the job directory, and it is the only place those two
-processes meet.
-
-```
-sudo groupadd --system peart-work
-```
+`peart`, `peart-portal` and `peart-render`, created along with their groups and with `peart-work` in
+[Direct install](direct.md#the-users-and-groups-bare-metal); every command below addresses them and
+none of them creates one. The portal process reads exactly three things: the database (read-write,
+because sessions and its own audit rows are written through a second connection), the renditions and
+the generated reports. It never reads the evidence directory or the key.
 
 ```
 sudo install -d -o peart -g peart        -m 0711 /var/lib/peart
@@ -59,8 +53,14 @@ sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/logos
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/avatars
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/installation
 sudo install -d -o peart -g peart-work   -m 2770 /var/lib/peart/work
-sudo chown peart:peart /etc/peart/master.key && sudo chmod 0600 /etc/peart/master.key
 ```
+
+The master key is not in that list, and needs nothing from you on a new install. PEART creates it on
+first boot with exclusive creation at mode `0600` and then states that mode again, so the umask cannot
+widen it; the process runs as `peart`, so the owner is right for the same reason. There is one case
+where you do place the file yourself, and it is restoring a key you already had -- [Host
+migration](../operations/host-migration.md#the-order-that-matters) has that, in the order it has to
+happen.
 
 Four choices in there are worth understanding rather than copying.
 
