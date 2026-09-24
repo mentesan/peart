@@ -685,3 +685,34 @@ func TestCheckDirShare(t *testing.T) {
 		})
 	}
 }
+
+// TestNormalizeMetadataWithoutAWritableHome reproduces the hardened bare-metal install without
+// needing systemd: a system user with no home directory and ProtectHome=yes. pdfcpu's own
+// NewDefaultConfiguration asks os.UserConfigDir and creates a directory under it, which is $HOME
+// (or $XDG_CONFIG_HOME on Linux), and the MkdirAll there answers EPERM -- at which point the library
+// panics through fault.Fail and takes the whole process with it.
+//
+// Both variables are set because the two platforms this builds for read different ones: darwin
+// derives the config dir from HOME, linux prefers XDG_CONFIG_HOME when it is set.
+func TestNormalizeMetadataWithoutAWritableHome(t *testing.T) {
+	// The parent is made unwritable, not merely absent: a path that does not exist yet but sits under
+	// a writable directory is one MkdirAll away from existing, and the first version of this test
+	// passed with the fix removed for exactly that reason. What the hardened install has is a home
+	// the process cannot create, which is what this builds.
+	locked := filepath.Join(t.TempDir(), "locked")
+	if err := os.Mkdir(locked, 0o500); err != nil {
+		t.Fatalf("creating the unwritable parent: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	nowhere := filepath.Join(locked, "peart")
+	t.Setenv("HOME", nowhere)
+	t.Setenv("XDG_CONFIG_HOME", nowhere)
+
+	out, err := normalizeMetadata(minimalPDF(), "Relatório")
+	if err != nil {
+		t.Fatalf("normalizeMetadata under an unusable HOME: %v", err)
+	}
+	if info := pdfInfo(t, out); info["Creator"] != "PEART" {
+		t.Errorf("Creator = %q, want %q", info["Creator"], "PEART")
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -496,7 +497,29 @@ func (c *Client) callSidecar(ctx context.Context, jobID string) error {
 // pdfcpu's own write would reintroduce the hand-rolled binary parsing this dependency exists to
 // avoid, for a residual leak that names an unrelated open-source library, not this installation's
 // rendering pipeline; see the task's own PR discussion for the fuller tradeoff.
+// disableConfigDir runs api.DisableConfigDir exactly once, before anything asks pdfcpu for a
+// configuration.
+//
+// model.NewDefaultConfiguration otherwise calls os.UserConfigDir and creates a configuration
+// directory under it, and on a hardened systemd install that is $HOME for a system user with no home
+// and ProtectHome=yes: the MkdirAll gets EPERM and the library answers with fault.Fail, which panics.
+// Every PDF generation then took the whole internal surface down with it. The container path never
+// showed it, because there the user has a writable HOME.
+//
+// Disabling means pdfcpu uses its own built-in defaults instead of anything persisted on disk, which
+// is what a service process should do: there is no pdfcpu configuration this codebase wants to carry
+// between runs, and depending on state in $HOME is the defect, not a feature to restore. Do not
+// "fix" this back.
+//
+// Through sync.Once rather than an init(), so importing this package has no side effect on a
+// dependency's globals, and through the api wrapper rather than assigning model.ConfigPath, because
+// that wrapper takes the library's own mutex -- the report queue runs several workers, and the
+// library's documentation names exactly this case. Once.Do also gives the write a happens-before
+// edge to every reader that goes through it, which assigning the variable directly would not.
+var disableConfigDir sync.Once
+
 func normalizeMetadata(raw []byte, title string) ([]byte, error) {
+	disableConfigDir.Do(api.DisableConfigDir)
 	conf := model.NewDefaultConfiguration()
 	conf.ValidationMode = model.ValidationRelaxed
 	conf.Cmd = model.ADDPROPERTIES
