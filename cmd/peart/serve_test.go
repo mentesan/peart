@@ -381,6 +381,70 @@ func TestLoadServeConfigWithoutEnvVarKeepsConfigFileToken(t *testing.T) {
 	}
 }
 
+// TestLoadServeConfigPEARTWebhookSecretEnvVarSuppliesTheMissingSecret is the webhook's half of what
+// the render token already had, and it exists because config.yaml is now group-readable by the
+// portal: a secret written there is a secret the internet-facing surface can read. A config naming
+// a webhook URL with no secret beside it is refused by validation, so this passing at all is what
+// proves the environment value arrives before Validate runs and not after.
+func TestLoadServeConfigPEARTWebhookSecretEnvVarSuppliesTheMissingSecret(t *testing.T) {
+	dbPath := mustCreateTestDB(t)
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	cfg := testConfig(t, dbPath)
+	cfg.Webhook = config.WebhookConfig{URL: "https://hooks.example.com/services/T0/B0/XXX"}
+	writeConfigFile(t, configPath, cfg)
+
+	t.Setenv("PEART_WEBHOOK_SECRET", "secret-from-the-environment")
+
+	got, err := loadServeConfig(configPath)
+	if err != nil {
+		t.Fatalf("loadServeConfig: %v", err)
+	}
+	if got.Webhook.Secret != "secret-from-the-environment" {
+		t.Errorf("Webhook.Secret = %q, want the environment variable's value", got.Webhook.Secret)
+	}
+}
+
+// TestLoadServeConfigWithoutWebhookSecretEnvVarIsRefused is the other side of the same behaviour:
+// nothing became optional. A webhook URL with no secret anywhere is still a refusal, and it names
+// the field, so an operator who moved the URL and forgot the secret is told which one is missing.
+func TestLoadServeConfigWithoutWebhookSecretEnvVarIsRefused(t *testing.T) {
+	dbPath := mustCreateTestDB(t)
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	cfg := testConfig(t, dbPath)
+	cfg.Webhook = config.WebhookConfig{URL: "https://hooks.example.com/services/T0/B0/XXX"}
+	writeConfigFile(t, configPath, cfg)
+
+	_, err := loadServeConfig(configPath)
+	if err == nil {
+		t.Fatal("want a refusal for a webhook url with no secret, got none")
+	}
+	if !strings.Contains(err.Error(), "webhook.secret") {
+		t.Errorf("the refusal does not name webhook.secret: %v", err)
+	}
+}
+
+// TestLoadServeConfigWithoutEnvVarKeepsConfigFileWebhookSecret is the path of an installation that
+// keeps everything in the file. It must be untouched by this: an empty environment overrides
+// nothing.
+func TestLoadServeConfigWithoutEnvVarKeepsConfigFileWebhookSecret(t *testing.T) {
+	dbPath := mustCreateTestDB(t)
+	configPath := filepath.Join(t.TempDir(), "config.yaml")
+	cfg := testConfig(t, dbPath)
+	cfg.Webhook = config.WebhookConfig{
+		URL:    "https://hooks.example.com/services/T0/B0/XXX",
+		Secret: "secret-from-the-file",
+	}
+	writeConfigFile(t, configPath, cfg)
+
+	got, err := loadServeConfig(configPath)
+	if err != nil {
+		t.Fatalf("loadServeConfig: %v", err)
+	}
+	if got.Webhook.Secret != "secret-from-the-file" {
+		t.Errorf("Webhook.Secret = %q, want %q (unchanged from the file)", got.Webhook.Secret, "secret-from-the-file")
+	}
+}
+
 // writeConfigFile marshals cfg as YAML and writes it to path, the same shape a real config.yaml
 // has on disk -- loadServeConfig only ever reads a config through config.Load, never a Config
 // value directly, so a test exercising it needs a real file.

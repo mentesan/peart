@@ -109,6 +109,17 @@ func loadServeConfig(configPath string) (config.Config, error) {
 	if token := os.Getenv("PEART_RENDER_TOKEN"); token != "" {
 		cfg.Render.Token = token
 	}
+	// The webhook's HMAC key, read the same way and for a sharper reason: config.yaml is the file
+	// both surfaces open, and the installation gives it the portal's group so the portal can read
+	// it at all. A secret left there is a secret handed to the internet-facing process, which has
+	// no use for it. The environment file the systemd unit names is read by PID 1 before it drops
+	// to User=, so the portal never sees it. Empty leaves the file's own value alone, so an
+	// installation that keeps everything in config.yaml keeps working; and this, like the token
+	// above, runs before Validate, so a file with the placeholder is accepted when the environment
+	// supplies the real value and still refused when it does not.
+	if secret := os.Getenv("PEART_WEBHOOK_SECRET"); secret != "" {
+		cfg.Webhook.Secret = secret
+	}
 	if err := cfg.Validate(); err != nil {
 		return config.Config{}, err
 	}
