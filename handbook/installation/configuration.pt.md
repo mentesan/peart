@@ -53,6 +53,20 @@ eles são lidos pelo PID 1 antes de ele baixar para o `User=` da unit, e o usuá
 enxergá-los. Arquivo que processo nenhum lê não tem o que fazer neste diretório, e é por isso que toda
 linha da tabela tem um leitor.
 
+**O `config.yaml` não guarda segredo**, e a razão está na linha acima dele: o portal lê aquele arquivo.
+Dois dos campos seriam, sem isso, segredos que a superfície mais exposta consegue ler sem ter uso para
+eles -- o `render.token`, que o renderizador confere em toda requisição, e o `webhook.secret`, a chave
+HMAC com que a notificação de saída é assinada. Deixe os dois com o placeholder que o exemplo traz e
+defina `PEART_RENDER_TOKEN` e `PEART_WEBHOOK_SECRET` no `/etc/peart/peart.env`; a página [Rodar como
+serviço](service.pt.md#o-que-vai-em-cada-arquivo-de-ambiente) diz o que vai em cada arquivo. Os dois
+sobrescrevem o que o arquivo disser, e variável não definida não sobrescreve nada, então quem guarda os
+valores no `config.yaml` continua funcionando; só entrega os dois a um processo que não tem uso para
+eles.
+
+A regra não é imposta pelo portão, e de propósito: decidir qual campo é segredo exige julgamento, e
+checagem que exige julgamento deixa de proteger. Ela fica escrita aqui e nos comentários do
+`config.example.yaml`, que é onde quem acrescentar um campo vai olhar.
+
 A linha do `master.key` é o modo que o próprio processo produz, não um que você ajusta: veja a nota
 abaixo do bloco de permissões, mais adiante.
 

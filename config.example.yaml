@@ -60,6 +60,12 @@ accept_insecure_http: false
 # `openssl rand -hex 32`) and set the same value in both places -- or, for a compose deployment, set
 # it once in .env, per compose.yaml's own comment. CHANGE_ME below is a placeholder Validate refuses
 # outright, not a default this system will silently run with.
+#
+# Better still, leave the placeholder here and set PEART_RENDER_TOKEN in the internal service's
+# environment file: this file is read by both surfaces and the installation gives it the portal's
+# group, so a secret written here is a secret the internet-facing process can read. No secret belongs
+# in this file. Whoever adds a field that holds one: give it an environment variable, the way these
+# two have.
 render:
   base_url: "http://peart-render:8090"
   token: "CHANGE_ME"
@@ -93,7 +99,10 @@ notification:
 # no secret refuses to boot, the same "no default credential" refusal render.token's own placeholder
 # gets above. secret is the shared HMAC-SHA256 key internal/webhook.HTTPDispatcher signs every
 # request's body with, in the X-Peart-Signature header; generate a real one (e.g.
-# `openssl rand -hex 32`) and configure the same value on whatever relays this webhook onward.
+# `openssl rand -hex 32`) and configure the same value on whatever relays this webhook onward. As
+# with render.token, the secret is better left as the placeholder here and set as
+# PEART_WEBHOOK_SECRET in the internal service's environment file, for the reason above: this file is
+# not private to the internal surface. url stays here, because a destination is not a secret.
 # timeout may be omitted -- internal/config.Config.WebhookTimeout then falls back to 5s.
 # webhook:
 #   url: "https://hooks.example.com/services/T00/B00/XXXXXXXX"

@@ -97,6 +97,27 @@ foi populado da primeira vez, então uma instalação criada antes desta versão
 do build da imagem antiga deixou lá -- `0755` -- e o `0700` da imagem nova não chega até ele. Rode o
 `chmod` que a recusa imprime, contra o volume, e suba de novo.
 
+## Os segredos saem do config.yaml
+
+Vale para toda instalação, e é consequência do conserto de permissão acima: o `config.yaml` passou a ser
+legível pelo grupo `peart-portal`, porque as duas superfícies o abrem e até agora nenhuma conseguia. Isso
+está certo, e quer dizer que um `config.yaml` que ainda carregue o `render.token` e o `webhook.secret`
+entrega os dois ao processo exposto à internet. Mova-os:
+
+```
+# ponha os valores em /etc/peart/peart.env, root:root 0600
+PEART_RENDER_TOKEN=<o valor que estava em render.token>
+PEART_WEBHOOK_SECRET=<o valor que estava em webhook.secret, se você usa o webhook>
+```
+
+Depois devolva os placeholders ao `config.yaml`, deixe o `webhook.url` onde está (destino não é segredo)
+e rode `systemctl restart peart.service`. O `/etc/peart/render.env` do renderizador já carrega o mesmo
+token e não muda. A página [Rodar como
+serviço](service.pt.md#o-que-vai-em-cada-arquivo-de-ambiente) traz o conteúdo completo de cada arquivo.
+
+Não mover é uma escolha, não um esquecimento, e este é o custo: o portal fica com leitura do token em que
+o renderizador confia e da chave com que a notificação de saída é assinada. Nada quebra e nada avisa.
+
 ## Depois de atualizar
 
 Confirme que os serviços estão saudáveis (no caminho por container, `docker compose ps` deve mostrar

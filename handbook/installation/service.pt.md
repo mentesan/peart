@@ -7,7 +7,7 @@ Uma instalação bare-metal roda os três processos como serviços systemd. As u
 
 O `peart-render.service` roda `/opt/peart/render/.venv/bin/python /opt/peart/render/app.py`, então o
 sidecar precisa estar no lugar antes de você habilitá-lo. Os passos estão em
-[Instalação direta](direct.md#instalar-o-sidecar-de-renderizacao-bare-metal).
+[Instalação direta](direct.pt.md#instalar-o-sidecar-de-renderizacao-bare-metal).
 
 ```
 sudo cp deploy/systemd/*.service deploy/systemd/*.socket /etc/systemd/system/
@@ -30,8 +30,37 @@ chamadas de sistema `@system-service`, e por aí).
 
 Os `ReadOnlyPaths=` e `InaccessiblePaths=` das units são uma camada, e valem só enquanto o processo roda
 sob elas. O sistema de arquivos precisa afirmar a mesma fronteira sozinho, que é o que a
-[Primeira execução e configuração](configuration.md#dono-e-modos-para-o-portal-ler-o-que-deve-e-nada-alem)
+[Primeira execução e configuração](configuration.pt.md#dono-e-modos-para-o-portal-ler-o-que-deve-e-nada-alem)
 prepara.
+
+## O que vai em cada arquivo de ambiente
+
+O `/etc/peart` guarda um arquivo por unit, `root:root 0600`, criado vazio pela página [Primeira execução
+e configuração](configuration.pt.md#o-que-vive-em-etcpeart). O systemd os lê como PID 1 ao preparar a
+unit, antes de baixar para o `User=`, então o usuário do serviço nunca os abre -- e é isso que faz deles
+o lugar certo para um segredo, e do `config.yaml`, lido pelas duas superfícies, o lugar errado.
+
+```
+# /etc/peart/peart.env
+PEART_RENDER_TOKEN=...      # o mesmo valor que o arquivo do renderizador carrega
+PEART_WEBHOOK_SECRET=...    # só se o webhook.url estiver definido no config.yaml
+
+# /etc/peart/render.env
+PEART_RENDER_TOKEN=...      # byte a byte igual ao de cima
+
+# /etc/peart/portal.env
+# nada ainda; o arquivo existe porque a unit o nomeia
+```
+
+O `PEART_RENDER_TOKEN` é um segredo só, em dois arquivos, e os dois precisam bater exatamente: o sidecar
+o confere em toda requisição. Gere uma vez, com `openssl rand -hex 32`, e cole a mesma string nos dois.
+O `PEART_WEBHOOK_SECRET` é da superfície interna sozinha, e só importa quando o bloco de webhook do
+`config.yaml` nomeia uma URL. Os dois sobrescrevem o que o `config.yaml` disser, e variável não definida
+não muda nada, então quem guarda os valores no arquivo continua funcionando como antes.
+
+O `portal.env` fica vazio de propósito. O portal não tem segredo próprio, e arquivo sem nada dentro é a
+forma honesta de dizer isso -- a unit o nomeia com `EnvironmentFile=` sem traço na frente, então ele
+precisa existir.
 
 ## Se o diretório de dados está num volume separado
 

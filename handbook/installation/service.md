@@ -33,6 +33,35 @@ runs under them. The filesystem has to state the same boundary on its own, which
 [First run and configuration](configuration.md#ownership-and-modes-so-the-portal-reads-what-it-should-and-nothing-else)
 sets up.
 
+## What goes in each environment file
+
+`/etc/peart` holds one file per unit, `root:root 0600`, created empty by [First run and
+configuration](configuration.md#what-lives-in-etcpeart). systemd reads them as PID 1 while preparing
+the unit, before dropping to `User=`, so the service user never opens them -- which is what makes them
+the right place for a secret, and `config.yaml`, read by both surfaces, the wrong one.
+
+```
+# /etc/peart/peart.env
+PEART_RENDER_TOKEN=...      # the same value the renderer's own file carries
+PEART_WEBHOOK_SECRET=...    # only if webhook.url is set in config.yaml
+
+# /etc/peart/render.env
+PEART_RENDER_TOKEN=...      # byte for byte the same as above
+
+# /etc/peart/portal.env
+# nothing yet; the file exists because the unit names it
+```
+
+`PEART_RENDER_TOKEN` is one shared secret in two files, and the two have to match exactly: the sidecar
+checks it on every request. Generate it once, with `openssl rand -hex 32`, and paste the same string in
+both. `PEART_WEBHOOK_SECRET` belongs to the internal surface alone, and only matters when the webhook
+block in `config.yaml` names a URL. Both override whatever `config.yaml` says, and an unset variable
+changes nothing, so an installation that keeps its values in the file keeps working.
+
+`portal.env` stays empty on purpose. The portal takes no secret of its own, and a file with nothing in
+it is the honest shape of that -- the unit names it with `EnvironmentFile=` and no leading dash, so it
+has to exist.
+
 ## If the data directory is on a separate volume
 
 `After=network.target` is all the units declare about ordering, which is enough while `/var/lib/peart`

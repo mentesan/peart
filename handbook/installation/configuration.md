@@ -52,6 +52,19 @@ read by PID 1 before it drops to the unit's `User=`, and the service user never 
 file no process reads has no business in this directory, which is why the table has a reader on every
 line.
 
+**`config.yaml` holds no secret**, and the reason is the row above it: the portal reads that file. Two
+of its fields would otherwise be secrets the internet-facing surface can read for no purpose --
+`render.token`, which the renderer checks on every request, and `webhook.secret`, the HMAC key the
+outbound notification is signed with. Leave both as the placeholder the example ships and set
+`PEART_RENDER_TOKEN` and `PEART_WEBHOOK_SECRET` in `/etc/peart/peart.env` instead; [Running as a
+service](service.md#what-goes-in-each-environment-file) has what goes in each file. Both override
+whatever the file says, and an unset variable overrides nothing, so an installation that keeps its
+values in `config.yaml` still works -- it just hands them to a process that has no use for them.
+
+The rule is not enforced by the gate, and deliberately: deciding which field is a secret takes
+judgement, and a check that takes judgement stops protecting. It is written here and in the comments of
+`config.example.yaml`, which is where someone adding a field would look.
+
 The `master.key` row is the mode the process itself produces, not one you set: see the note below the
 permission block further down.
 

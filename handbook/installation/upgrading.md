@@ -98,6 +98,28 @@ first populated with, so a deployment created before this release still carries 
 build umask left there -- `0755` -- and the new image's own `0700` does not reach it. Run the `chmod` the
 refusal prints, against the volume, and start again.
 
+## The secrets move out of config.yaml
+
+Every install, and it follows from the permission fix above: `config.yaml` is now group-readable by
+`peart-portal`, because both surfaces open it and until now neither could. That is correct, and it means
+a `config.yaml` still carrying `render.token` and `webhook.secret` hands both to the process exposed to
+the internet. Move them:
+
+```
+# put the values in /etc/peart/peart.env, root:root 0600
+PEART_RENDER_TOKEN=<the value that was in render.token>
+PEART_WEBHOOK_SECRET=<the value that was in webhook.secret, if you use the webhook>
+```
+
+Then put the placeholders back in `config.yaml`, leave `webhook.url` where it is (a destination is not a
+secret), and `systemctl restart peart.service`. The renderer's own `/etc/peart/render.env` already
+carries the same token and does not change. [Running as a
+service](service.md#what-goes-in-each-environment-file) has the full contents of each file.
+
+Not moving them is a choice, not an oversight, and this is what it costs: the portal keeps read access
+to the token the renderer trusts and to the key the outbound notification is signed with. Nothing breaks
+and nothing warns you.
+
 ## After upgrading
 
 Confirm the services are healthy (for the container path, `docker compose ps` should show
