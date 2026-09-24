@@ -21,6 +21,11 @@ interna. Cada unit roda como seu próprio usuário (`peart`, `peart-portal`, `pe
 endurecimento padrão do systemd (`NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, um filtro de
 chamadas de sistema `@system-service`, e por aí).
 
+Os `ReadOnlyPaths=` e `InaccessiblePaths=` das units são uma camada, e valem só enquanto o processo roda
+sob elas. O sistema de arquivos precisa afirmar a mesma fronteira sozinho, que é o que a
+[Primeira execução e configuração](configuration.md#dono-e-modos-para-o-portal-ler-o-que-deve-e-nada-alem)
+prepara.
+
 ## Se o diretório de dados está num volume separado
 
 O `After=network.target` é tudo o que as units declaram sobre ordem, o que basta enquanto

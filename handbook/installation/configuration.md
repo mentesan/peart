@@ -32,6 +32,62 @@ installation_root: /var/lib/peart/installation
 `master_key_path` must never equal, or sit inside, any of the data roots. Boot refuses a configuration
 that puts it there, because the key must never end up in the same backup as the data it protects.
 
+## Ownership and modes, so the portal reads what it should and nothing else
+
+The systemd units already deny the portal the evidence directory and the master key
+(`InaccessiblePaths=`), but that is one layer, and it only applies while the process runs under those
+units. The filesystem has to say the same thing on its own. On a bare-metal install the three users are
+`peart`, `peart-portal` and `peart-render`, and the portal process reads exactly three things: the
+database (read-write, because sessions and its own audit rows are written through a second connection),
+the renditions and the generated reports. It never reads the evidence directory or the key.
+
+```
+sudo install -d -o peart -g peart        -m 0711 /var/lib/peart
+sudo install -d -o peart -g peart-portal -m 2770 /var/lib/peart/db
+sudo install -d -o peart -g peart-portal -m 2750 /var/lib/peart/renditions
+sudo install -d -o peart -g peart-portal -m 2750 /var/lib/peart/reports
+sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/evidence
+sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/logos
+sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/avatars
+sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/installation
+sudo install -d -o peart -g peart-render -m 2770 /var/lib/peart/work
+sudo chown peart:peart /etc/peart/master.key && sudo chmod 0600 /etc/peart/master.key
+```
+
+Three choices in there are worth understanding rather than copying.
+
+**`0711` on the data root** lets the portal traverse into the subdirectories it is allowed into, without
+being able to list the root itself. It is the traverse-only idiom, and it is why the portal never needs
+to be a member of the `peart` group.
+
+**The setgid bit (`2xxx`) on the three shared directories** makes files created there inherit the
+directory's group, so a rendition written by `peart` lands in the `peart-portal` group and stays
+readable without anyone running `chgrp` by hand afterwards.
+
+**`0700` on evidence** is the line that matters most. The portal is not in the `peart` group and the
+directory gives nothing to others, so the boundary holds even if the process is started by hand, outside
+systemd, by an operator debugging something at two in the morning.
+
+### The database file itself
+
+`peart migrate` creates `peart.db`, and it creates it with the process umask, which under the shipped
+units means a file the portal can read and not write. The portal needs to write it: sessions and its own
+audit rows go through a read-write connection. So after the first migration, set the file explicitly:
+
+```
+sudo chown peart:peart-portal /var/lib/peart/db/peart.db
+sudo chmod 0660 /var/lib/peart/db/peart.db
+```
+
+Then start the portal once and check what SQLite created beside it:
+
+```
+ls -l /var/lib/peart/db/
+```
+
+`peart.db-wal` and `peart.db-shm` have to be group-writable too. If they are not, the portal will fail on
+the first login rather than silently degrade, and the fix is the same `chmod 0660` on the companions.
+
 ## Listen addresses
 
 ```yaml

@@ -21,6 +21,11 @@ surface. Each unit runs as its own user (`peart`, `peart-portal`, `peart-render`
 standard systemd hardening (`NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, a
 `@system-service` syscall filter, and so on).
 
+The units' `ReadOnlyPaths=` and `InaccessiblePaths=` are one layer, and they hold only while the process
+runs under them. The filesystem has to state the same boundary on its own, which is what
+[First run and configuration](configuration.md#ownership-and-modes-so-the-portal-reads-what-it-should-and-nothing-else)
+sets up.
+
 ## If the data directory is on a separate volume
 
 `After=network.target` is all the units declare about ordering, which is enough while `/var/lib/peart`
