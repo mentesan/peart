@@ -5,13 +5,44 @@ from the shipped example and edit it; the example does not run as-is.
 
 ```
 sudo install -d -m 0755 /etc/peart
-sudo cp config.example.yaml /etc/peart/config.yaml
-sudo chmod 0600 /etc/peart/config.yaml
+sudo install -o peart -g peart-portal -m 0640 config.example.yaml /etc/peart/config.yaml
+sudo install -o root -g root -m 0600 /dev/null /etc/peart/peart.env
+sudo install -o root -g root -m 0600 /dev/null /etc/peart/portal.env
+sudo install -o root -g root -m 0600 /dev/null /etc/peart/render.env
 ```
 
 The example is deliberately refused by the configuration validator: the rendering token is a
 `CHANGE_ME` placeholder, and there is no default it could silently fall back to. You have to set a real
 value.
+
+The three environment files are created empty here and filled in later: [Running as a
+service](service.md) says what goes in each, and [Direct install](direct.md#installing-the-rendering-sidecar-bare-metal)
+covers the renderer's token. They have to exist before the units start, because each unit names one
+with `EnvironmentFile=` and no leading dash, so a missing file fails the unit rather than being
+skipped.
+
+## What lives in /etc/peart
+
+The configuration file is not root's. `peart` and `peart-portal` run as different users with different
+primary groups and both read it, so it belongs to the one that writes and carries the group of the one
+that reads -- the same idiom, for the same reason, as the `peart.db` further down this page. Nothing for
+others, because the file carries secrets.
+
+| Path | Owner | Group | Mode | Who reads it |
+|---|---|---|---|---|
+| `config.yaml` | `peart` | `peart-portal` | `0640` | Both surfaces, each opening it itself: `peart serve` as the `peart` user through the owner bits, `peart-portal serve` as the `peart-portal` user through the group bits. |
+| `master.key` | `peart` | `peart` | `0600` | The internal surface only, as the `peart` user. The portal never opens it, and its unit adds `InaccessiblePaths=/etc/peart/master.key` on top. |
+| `peart.env` | `root` | `root` | `0600` | systemd, as root, reading `EnvironmentFile=` while preparing the unit; the values reach `peart serve` as environment, so that process never opens the file. |
+| `portal.env` | `root` | `root` | `0600` | systemd, the same way, for `peart-portal.service`. |
+| `render.env` | `root` | `root` | `0600` | systemd, the same way, for `peart-render.service`; it carries the token the sidecar checks on every request. |
+
+That is what lets the three environment files stay `root:root 0600` while `config.yaml` cannot: they are
+read by PID 1 before it drops to the unit's `User=`, and the service user never needs to see them. A
+file no process reads has no business in this directory, which is why the table has a reader on every
+line.
+
+The `master.key` row is the mode the process itself produces, not one you set: see the note below the
+permission block further down.
 
 ## Paths
 

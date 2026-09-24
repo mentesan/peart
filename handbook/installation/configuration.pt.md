@@ -5,13 +5,44 @@ Tanto o `peart` quanto o `peart-portal` leem o mesmo arquivo de configuração,
 
 ```
 sudo install -d -m 0755 /etc/peart
-sudo cp config.example.yaml /etc/peart/config.yaml
-sudo chmod 0600 /etc/peart/config.yaml
+sudo install -o peart -g peart-portal -m 0640 config.example.yaml /etc/peart/config.yaml
+sudo install -o root -g root -m 0600 /dev/null /etc/peart/peart.env
+sudo install -o root -g root -m 0600 /dev/null /etc/peart/portal.env
+sudo install -o root -g root -m 0600 /dev/null /etc/peart/render.env
 ```
 
 O exemplo é deliberadamente recusado pelo validador de configuração: o token de renderização é um
 placeholder `CHANGE_ME`, e não há default para o qual ele possa cair em silêncio. Você tem que definir um
 valor real.
+
+Os três arquivos de ambiente nascem vazios aqui e são preenchidos depois: a página [Rodar como
+serviço](service.pt.md) diz o que vai em cada um, e a [Instalação
+direta](direct.pt.md#instalar-o-sidecar-de-renderizacao-bare-metal) trata do token do renderizador. Eles
+precisam existir antes de as units subirem, porque cada unit nomeia um com `EnvironmentFile=` sem traço
+na frente, então arquivo ausente reprova a unit em vez de ser ignorado.
+
+## O que vive em /etc/peart
+
+O arquivo de configuração não é do root. O `peart` e o `peart-portal` rodam como usuários diferentes, com
+grupos primários diferentes, e os dois o leem, então ele pertence a quem escreve e carrega o grupo de quem
+lê -- o mesmo idioma, pela mesma razão, do `peart.db` mais adiante nesta página. Nada para outros, porque
+o arquivo carrega segredo.
+
+| Caminho | Dono | Grupo | Modo | Quem lê |
+|---|---|---|---|---|
+| `config.yaml` | `peart` | `peart-portal` | `0640` | As duas superfícies, cada uma abrindo o arquivo por conta própria: o `peart serve` como usuário `peart`, pelos bits de dono, e o `peart-portal serve` como usuário `peart-portal`, pelos bits de grupo. |
+| `master.key` | `peart` | `peart` | `0600` | Só a superfície interna, como usuário `peart`. O portal nunca o abre, e a unit dele ainda acrescenta `InaccessiblePaths=/etc/peart/master.key` por cima. |
+| `peart.env` | `root` | `root` | `0600` | O systemd, como root, lendo o `EnvironmentFile=` ao preparar a unit; os valores chegam ao `peart serve` como ambiente, então aquele processo nunca abre o arquivo. |
+| `portal.env` | `root` | `root` | `0600` | O systemd, do mesmo jeito, para o `peart-portal.service`. |
+| `render.env` | `root` | `root` | `0600` | O systemd, do mesmo jeito, para o `peart-render.service`; é ele que carrega o token que o sidecar confere em toda requisição. |
+
+É isso que deixa os três arquivos de ambiente ficarem `root:root 0600` enquanto o `config.yaml` não pode:
+eles são lidos pelo PID 1 antes de ele baixar para o `User=` da unit, e o usuário do serviço nunca precisa
+enxergá-los. Arquivo que processo nenhum lê não tem o que fazer neste diretório, e é por isso que toda
+linha da tabela tem um leitor.
+
+A linha do `master.key` é o modo que o próprio processo produz, não um que você ajusta: veja a nota
+abaixo do bloco de permissões, mais adiante.
 
 ## Caminhos
 
