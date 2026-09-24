@@ -107,6 +107,9 @@ func runSeed(ctx context.Context, cfg seedConfig, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("ensure master identity: %w", err)
 	}
+	if err := checkEvidenceRoot(cfg.evidenceRoot); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(cfg.evidenceRoot, 0o700); err != nil {
 		return fmt.Errorf("create evidence root: %w", err)
 	}

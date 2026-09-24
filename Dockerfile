@@ -37,6 +37,7 @@ RUN go build -trimpath -ldflags "-X main.version=${VERSION}" -o /out/peart-porta
 RUN mkdir -p /var/lib/peart/evidence /var/lib/peart/renditions /var/lib/peart/reports /var/lib/peart/logos \
     /var/lib/peart/avatars /var/lib/peart/installation /work \
     && chown -R 65532:65532 /var/lib/peart \
+    && chmod 0700 /var/lib/peart/evidence \
     && chown 65532:10001 /work \
     && chmod 2770 /work
 
@@ -44,6 +45,9 @@ FROM gcr.io/distroless/static-debian12:nonroot@sha256:f5b485ea962d9bd1186b2f6b3a
 
 COPY --from=build /out/peart /usr/local/bin/peart
 COPY --from=build /out/peart-portal /usr/local/bin/peart-portal
+# evidence is 0700 in the build stage and the mode rides along on this copy. If it ever did not, the
+# process would refuse to start rather than serve the originals to the group: cmd/peart's own
+# checkEvidenceRoot states the mode it requires instead of trusting the image to have produced it.
 COPY --from=build --chown=65532:65532 /var/lib/peart /var/lib/peart
 # /work is the one directory two containers write to: this process prepares the job, and
 # peart-render opens it as a member of gid 10001, the peart-work group render/Dockerfile creates.

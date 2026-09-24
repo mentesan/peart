@@ -85,6 +85,18 @@ reiniciado reiniciando o socket dele; ele sobe na conexão seguinte.
 O caminho por container não precisa de nada aqui: os dois serviços recebem o gid compartilhado da imagem
 e do `compose.yaml`. Puxe as imagens novas e recrie.
 
+## O diretório de evidências é conferido no arranque
+
+Vale nas duas topologias. O diretório de evidências guarda os originais, e o `0700` é o modo que a
+[configuração](configuration.pt.md#dono-e-modos-para-o-portal-ler-o-que-deve-e-nada-alem) sempre pediu.
+A partir desta versão o processo confere em vez de supor: se o diretório já existir aberto para o grupo
+ou para outros, o `peart serve` recusa subir e imprime o modo que encontrou e o `chmod` que resolve.
+
+Isso morde o caminho por container em especial. Um volume nomeado mantém o dono e as permissões com que
+foi populado da primeira vez, então uma instalação criada antes desta versão ainda carrega o que a umask
+do build da imagem antiga deixou lá -- `0755` -- e o `0700` da imagem nova não chega até ele. Rode o
+`chmod` que a recusa imprime, contra o volume, e suba de novo.
+
 ## Depois de atualizar
 
 Confirme que os serviços estão saudáveis (no caminho por container, `docker compose ps` deve mostrar

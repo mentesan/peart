@@ -124,6 +124,10 @@ func loadServeConfig(configPath string) (config.Config, error) {
 // already-cancelled context and observe the open/close/error handling without waiting on a real OS
 // signal.
 func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errOut io.Writer) int {
+	if err := checkEvidenceRoot(cfg.EvidenceRoot); err != nil {
+		writef(errOut, "serve: %v\n", err)
+		return 1
+	}
 	db, err := store.Open(cfg.DBPath)
 	if err != nil {
 		writef(errOut, "serve: %v\n", err)

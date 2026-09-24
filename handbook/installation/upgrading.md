@@ -85,6 +85,19 @@ on the next connection.
 The container path needs nothing here: both services get the shared gid from the image and
 `compose.yaml`. Pull the new images and recreate.
 
+## The evidence directory is checked at start-up
+
+Both deployments. The evidence directory holds the originals, and `0700` is the mode
+[configuration](configuration.md#ownership-and-modes-so-the-portal-reads-what-it-should-and-nothing-else)
+has always asked for. From this release the process checks it instead of assuming it: if the directory
+already exists open to the group or to others, `peart serve` refuses to start and prints the mode it
+found and the `chmod` that fixes it.
+
+This bites the container path in particular. A named volume keeps the ownership and permissions it was
+first populated with, so a deployment created before this release still carries whatever the old image's
+build umask left there -- `0755` -- and the new image's own `0700` does not reach it. Run the `chmod` the
+refusal prints, against the volume, and start again.
+
 ## After upgrading
 
 Confirm the services are healthy (for the container path, `docker compose ps` should show

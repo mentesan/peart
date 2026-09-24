@@ -78,9 +78,15 @@ func fakeRenderSidecar(t *testing.T) string {
 
 func testConfig(t *testing.T, dbPath string) config.Config {
 	t.Helper()
+	// t.TempDir's numbered subdirectories are created 0777 through the umask, so 0755, and runServe
+	// refuses an evidence root open to the group or to others. This is the mode a real install has.
+	evidenceRoot := t.TempDir()
+	if err := os.Chmod(evidenceRoot, 0o700); err != nil {
+		t.Fatalf("setting the evidence root mode: %v", err)
+	}
 	return config.Config{
 		DBPath: dbPath, MasterKeyPath: filepath.Join(t.TempDir(), "master.key"),
-		EvidenceRoot: t.TempDir(), RenditionRoot: t.TempDir(), ReportRoot: t.TempDir(), LogoRoot: t.TempDir(),
+		EvidenceRoot: evidenceRoot, RenditionRoot: t.TempDir(), ReportRoot: t.TempDir(), LogoRoot: t.TempDir(),
 		AvatarRoot: t.TempDir(), InstallationRoot: t.TempDir(),
 		Internal: config.SurfaceConfig{ListenAddr: "127.0.0.1:0"}, Portal: config.SurfaceConfig{ListenAddr: "127.0.0.1:0"},
 		TLS: false, AcceptInsecureHTTP: true,
