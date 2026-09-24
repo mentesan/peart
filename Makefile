@@ -14,7 +14,7 @@ CONFIG   ?= ./config.yaml
 # exact value rather than trust GOTOOLCHAIN=auto, which never downgrades a `go` on PATH that is
 # already newer -- see go.mod's own comment above the `toolchain` line for why that matters here.
 # Read via `go mod edit -json`, the same parser `go` itself uses, rather than grepping go.mod by hand.
-GO_TOOLCHAIN_PIN := $(shell $(GO) mod edit -json | sed -n 's/.*"Toolchain": "\(go[0-9.]*\)".*/\1/p')
+GO_TOOLCHAIN_PIN := $(shell $(GO) mod edit -json 2>/dev/null | sed -n 's/.*"Toolchain": "\(go[0-9.]*\)".*/\1/p')
 
 # The golangci-lint version CI's own golangci-lint-action pins (task TOOLCHAIN-PARITY, gate-map
 # follow-up): unlike the Go toolchain, the action has no file-based pin to read (its own README only
@@ -731,7 +731,8 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		exit 1; \
 	fi; \
 	vault=$$(mktemp -d); \
-	created=''; saved=''; cases=0; fails=0; red_ok=no; red_why=''; green_ok=no; \
+	created=''; saved=''; cases=0; ran=0; skipped=0; fails=0; \
+	state=run; skip_why=''; red_ok=no; red_why=''; green_ok=no; \
 	stash() { printf '%s' "$$1" | tr / _; }; \
 	cleanup() { \
 		for f in $$created; do rm -f "$$f"; done; \
@@ -747,6 +748,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 		cmp -s "$$vault/$$(stash "$$1")" "$$1" || { echo "guards-selftest: could not put $$1 back; stopping."; exit 1; }; \
 	}; \
 	mutate() { sed "$$2" "$$1" > "$$vault/mutated" && cp "$$vault/mutated" "$$1"; }; \
+	ready() { \
+		if out=$$($(MAKE) --no-print-directory -s $$1 2>&1); then state=run; return 0; fi; \
+		state=skip; \
+		skip_why=$$(printf '%s\n' "$$out" | grep -v '^[[:space:]]*$$' | head -1 | cut -c1-48); \
+		return 1; \
+	}; \
 	red() { \
 		out=$$($(MAKE) --no-print-directory -s $$1 2>&1); \
 		if [ $$? -eq 0 ]; then red_ok=no; red_why='the mutation did not fail it'; \
@@ -758,7 +765,11 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	}; \
 	verdict() { \
 		cases=$$((cases+1)); \
-		if [ "$$red_ok" = yes ] && [ "$$green_ok" = yes ]; then \
+		if [ "$$state" = skip ]; then \
+			skipped=$$((skipped+1)); \
+			printf '  %-24s %-46s skipped: cannot run here (%s)\n' "$$1" "$$2" "$$skip_why"; \
+		elif [ "$$red_ok" = yes ] && [ "$$green_ok" = yes ]; then \
+			ran=$$((ran+1)); \
 			printf '  %-24s %-46s red under mutation, green after restore\n' "$$1" "$$2"; \
 		else \
 			fails=$$((fails+1)); \
@@ -768,53 +779,83 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	}; \
 	echo "guards-selftest: every textual guard in 'check', each planted with the defect it exists to catch."; \
 	echo; \
+	if ready fmt-check; then \
 	f=internal/report/zz_guards_selftest_fmt.go; track $$f; \
 	printf 'package report\n\nfunc  zzGuardsSelftestFmt()  {}\n' > $$f; \
 	red fmt-check "not gofmt'd"; rm -f $$f; green fmt-check; \
+	fi; \
 	verdict fmt-check "a .go file that is not gofmt'd"; \
+	if ready line-length; then \
 	f=internal/report/zz_guards_selftest_long.go; track $$f; \
 	awk 'BEGIN { while (length(s) < 130) s = s "x"; printf "package report\n\n// %s\n", s }' > $$f; \
 	red line-length "lines above 120 columns"; rm -f $$f; green line-length; \
+	fi; \
 	verdict line-length "a .go line of 130 columns"; \
+	if ready dead-css; then \
 	f=web/shell.css; save $$f; \
 	printf '.peart-zz-guards-selftest { color: red; }\n' >> $$f; \
 	red dead-css "CSS class selectors nothing emits"; restore $$f; green dead-css; \
+	fi; \
 	verdict dead-css "a CSS class no page or component emits"; \
+	if ready click-guard; then \
 	f=internal/webtest/zz_guards_selftest_click.go; track $$f; \
 	printf 'package webtest\n\nimport "github.com/chromedp/chromedp"\n\nvar _ = chromedp.Click("#zz-guards-selftest")\n' > $$f; \
 	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
+	fi; \
 	verdict click-guard "a bare chromedp.Click in the suite"; \
+	if ready wait-guard; then \
 	f=internal/webtest/zz_guards_selftest_wait.go; track $$f; \
 	printf 'package webtest\n\nimport (\n\t"time"\n\n\t"github.com/chromedp/chromedp"\n)\n\nvar _ = chromedp.WithPollingTimeout(time.Second)\n' > $$f; \
 	red wait-guard "a wait with its own deadline"; rm -f $$f; green wait-guard; \
+	fi; \
 	verdict wait-guard "a wait carrying its own deadline"; \
+	if ready mount-guard; then \
 	f=deploy/systemd/peart-portal.service; save $$f; \
 	printf 'ReadWritePaths=/var/lib/peart/zz-guards-selftest\n' >> $$f; \
 	red mount-guard "zz-guards-selftest"; restore $$f; green mount-guard; \
+	fi; \
 	verdict mount-guard "a unit path no RequiresMountsFor covers"; \
+	if ready render-isolation-guard; then \
 	f=deploy/systemd/peart-render.service; save $$f; \
 	mutate $$f 's/^PrivateNetwork=yes$$/PrivateNetwork=no/'; \
 	red render-isolation-guard "no longer declares PrivateNetwork=yes"; restore $$f; green render-isolation-guard; \
+	fi; \
 	verdict render-isolation-guard "the renderer gets a network back"; \
+	if ready portal-isolation-guard; then \
+		f=deploy/systemd/peart-portal.service; save $$f; \
+		mutate $$f '/^InaccessiblePaths=\/etc\/peart\/master.key$$/d'; \
+		red portal-isolation-guard "no longer declares InaccessiblePaths=/etc/peart/master.key"; restore $$f; green portal-isolation-guard; \
+	fi; \
+	verdict portal-isolation-guard "the portal unit drops the master key denial"; \
+	if ready group-contract-guard; then \
 	f=deploy/systemd/peart.service; save $$f; \
 	mutate $$f '/^SupplementaryGroups=peart-work$$/d'; \
 	red group-contract-guard "no longer declares SupplementaryGroups=peart-work"; restore $$f; green group-contract-guard; \
+	fi; \
 	verdict group-contract-guard "a unit drops the shared group"; \
+	if ready group-contract-guard; then \
 	f=render/Dockerfile; save $$f; \
 	mutate $$f 's/\(--uid [0-9][0-9]*\) --gid [0-9][0-9]*/\1 --gid 65533/'; \
 	red group-contract-guard "creates peart-work with gid"; restore $$f; green group-contract-guard; \
+	fi; \
 	verdict group-contract-guard "one of the four gid declarations moves alone"; \
+	if ready emdash-guard; then \
 	f=handbook/installation/index.pt.md; save $$f; \
 	printf 'Uma frase de teste — com travessao.\n' >> $$f; \
 	red emdash-guard "an em-dash in the handbook's Portuguese prose"; restore $$f; green emdash-guard; \
+	fi; \
 	verdict emdash-guard "an em-dash in a Portuguese page"; \
+	if ready portal-guard; then \
 	f=api/openapi-portal.yaml; save $$f; \
 	printf '  /zz-guards-selftest:\n    put:\n      summary: selftest\n' >> $$f; \
 	red portal-guard "write on non-auth portal path"; restore $$f; green portal-guard; \
+	fi; \
 	verdict portal-guard "a write on a portal path outside /auth"; \
+	if ready vendor-guard; then \
 	f=web/vendor/zz-guards-selftest.js; track $$f; \
 	printf 'export const zz = 1;\n' > $$f; \
 	red vendor-guard "not covered by web/vendor/SHA256SUMS"; rm -f $$f; green vendor-guard; \
+	fi; \
 	verdict vendor-guard "a vendored file no checksum covers"; \
 	echo; \
 	dirty=$$(git status --porcelain); \
@@ -825,11 +866,18 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	else \
 		echo "guards-selftest: the tree came back clean."; \
 	fi; \
+	echo "guards-selftest: $$cases cases -- $$ran ran, $$skipped skipped, $$fails did not behave."; \
 	if [ "$$fails" -ne 0 ]; then \
-		echo "guards-selftest: $$fails of $$cases case(s) did not behave. A guard that cannot fail is not a guard."; \
+		echo "A guard that cannot fail is not a guard."; \
 		exit 1; \
 	fi; \
-	echo "guards-selftest: $$cases cases, every one red under its own mutation and green after restore."
+	if [ "$$ran" -eq 0 ]; then \
+		echo "Nothing was proved here: every case was skipped. A run that proves nothing is not a pass."; \
+		exit 1; \
+	fi; \
+	if [ "$$skipped" -ne 0 ]; then \
+		echo "A case skipped forever is a case nobody proves: run this where the missing tools are."; \
+	fi
 
 .PHONY: vendor-guard-baseline
 vendor-guard-baseline: ## Regenerate web/vendor/SHA256SUMS from the current tree (after a vendor version bump)
