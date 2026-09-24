@@ -271,6 +271,25 @@ nunca guarda, porque guarda com lista de exceções deixa de proteger.
   reprovando quando outro elemento o recebeu.
 - `wait-guard`: nenhum `WithPollingTimeout` em `internal/webtest`. Espera nova usa `WaitFor(what,
   expr)`, limitada por `waitHelperLimit`, que ao desistir diz o que esperava e o último estado visto.
+- `mount-guard`: todo caminho sob `/var/lib/peart` que uma unit nomeia tem um `RequiresMountsFor` que
+  nomeia **aquele caminho**, não um diretório acima dele. As montagens necessárias para alcançar o
+  ancestral não incluem um volume montado abaixo dele, então declarar o ancestral nunca cobriu o
+  descendente. Sem isso a unit sobe antes do volume, escreve no ponto de montagem vazio, e a montagem
+  esconde o que foi escrito.
+- `render-isolation-guard`: o renderizador não perde o isolamento de rede que é a terceira camada de
+  defesa contra a SSRF da CVE-2025-68616, e a unit de socket continua declarando o `ListenStream=`
+  que o torna alcançável apesar dele. Perder qualquer das metades quebra uma das duas: sem o socket o
+  sidecar ouve num loopback que ninguém disca, e sem o isolamento ele alcança todo serviço do host.
+- `group-contract-guard`: as duas units declaram `SupplementaryGroups=peart-work`, e no caminho por
+  container o gid compartilhado concorda entre os arquivos que o declaram, derivado de onde o grupo
+  nasce e nunca escrito na guarda. O `peart-portal` não entra no grupo: ele não monta o diretório de
+  trabalho, e a ausência faz parte do contrato.
+- `emdash-guard`: nenhum travessão na prosa portuguesa do handbook. As páginas em português pontuam
+  com vírgula, ponto e vírgula, parênteses ou dois-pontos, cada um dizendo algo que o travessão deixa
+  para o leitor. As páginas em inglês não são conferidas.
+- `vendor-guard`: todo arquivo de `web/vendor` e `web/portal/vendor` bate byte a byte com
+  `SHA256SUMS`, e nenhum arquivo vive ali sem constar da lista. Dependência de front-end versionada no
+  repositório só vale como controle se alguém conferir que ela não mudou.
 - `js-syntax`: todo módulo de `web/js` e `web/portal/js` parseia como ES module.
 - `dead-css`: seletor declarado e não usado reprova.
 - `portal-guard`: nome de campo fora da lista revisada não aparece no contrato do portal.

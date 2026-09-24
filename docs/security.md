@@ -361,8 +361,15 @@ de que ela já falhou de forma silenciosa uma vez.
 **Camada 3: o processo de renderização não tem saída de rede.** Em Docker Compose, o serviço
 `peart-render` fica em rede marcada como `internal: true`, alcançável pela aplicação e sem rota
 para a internet nem para o endereço de metadados. Em instalação bare-metal, é uma unit do systemd
-com `PrivateNetwork=yes` e `IPAddressDeny=any`. Os dois artefatos vêm prontos no repositório; não
-são instrução de documentação a ser seguida manualmente.
+com `PrivateNetwork=yes` e `IPAddressDeny=any`.
+
+Em bare metal o sidecar continua alcançável apesar disso porque ele nunca faz `bind`: a unit
+`peart-render.socket` abre o socket no namespace de rede do host e entrega o descritor já ouvindo,
+e o serviço sobe na primeira conexão. É essa entrega que permite manter o `PrivateNetwork=yes` em
+vez de afrouxá-lo para o chamador chegar. Ver [ADR 0020](adr/0020-sidecar-de-render-por-ativacao-de-socket.md).
+
+Os três artefatos vêm prontos no repositório; não são instrução de documentação a ser seguida
+manualmente.
 
 ### 6.3 Demais requisitos do renderizador
 
