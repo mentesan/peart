@@ -254,7 +254,7 @@ func (c *Client) render(
 
 	jobID := c.ids.NewULID(time.Now().UTC())
 	jobDir := filepath.Join(c.workRoot, jobID)
-	if mkErr := os.MkdirAll(jobDir, 0o700); mkErr != nil {
+	if mkErr := mkdirShared(jobDir); mkErr != nil {
 		return nil, fmt.Errorf("report: create job directory: %w", mkErr)
 	}
 	defer func() {
@@ -272,7 +272,7 @@ func (c *Client) render(
 	if err != nil {
 		return nil, err
 	}
-	if err = os.WriteFile(filepath.Join(jobDir, "index.html"), []byte(html), 0o600); err != nil {
+	if err = writeShared(filepath.Join(jobDir, "index.html"), []byte(html)); err != nil {
 		return nil, fmt.Errorf("report: write job html: %w", err)
 	}
 
@@ -295,6 +295,40 @@ func (c *Client) render(
 	return normalized, nil
 }
 
+// The job directory is the one place two users meet. peart prepares the HTML and the assets there and
+// peart-render, a different user, opens them and writes out.pdf back into the same directory; the shared
+// group peart-work is what lets both. So the modes carry group access, and they are forced with Chmod
+// after creating rather than passed to MkdirAll and WriteFile: those go through the process umask, and
+// systemd's own default of 0022 turns a requested 0770 into 0750, removing exactly the group write the
+// renderer needs. Development is the only place the old 0700 worked, because there both processes are
+// the same user.
+// The setgid bit is part of the directory's mode and not decoration: it is what gives out.pdf, created
+// by the renderer inside this directory, the shared group instead of the renderer's own primary group,
+// which the caller is not a member of. The kernel already propagates it from the work root into every
+// directory created under it, so stating the permission bits alone would clear on the way in what the
+// installation set up -- Chmod replaces the whole mode, it does not merge.
+const (
+	jobDirMode  = os.ModeSetgid | 0o770
+	jobFileMode = 0o660
+)
+
+// mkdirShared creates dir and then states its mode, so the umask cannot narrow the group access the
+// renderer depends on.
+func mkdirShared(dir string) error {
+	if err := os.MkdirAll(dir, jobDirMode.Perm()); err != nil {
+		return err
+	}
+	return os.Chmod(dir, jobDirMode)
+}
+
+// writeShared writes path and then states its mode, for the same reason as mkdirShared.
+func writeShared(path string, data []byte) error {
+	if err := os.WriteFile(path, data, jobFileMode); err != nil {
+		return err
+	}
+	return os.Chmod(path, jobFileMode)
+}
+
 // stageAssets writes every asset into jobDir/assets and returns the EvidencePaths map GenerateHTML
 // needs to resolve each "evidence:<id>" reference to the file it just wrote. Filenames are the
 // asset's position in assets, not anything derived from ID, matching CLAUDE.md's "nenhum caminho de
@@ -307,7 +341,7 @@ func stageAssets(jobDir string, assets []Asset) (EvidencePaths, error) {
 	}
 
 	assetsDir := filepath.Join(jobDir, "assets")
-	if err := os.Mkdir(assetsDir, 0o700); err != nil {
+	if err := mkdirShared(assetsDir); err != nil {
 		return nil, fmt.Errorf("create assets directory: %w", err)
 	}
 
@@ -318,7 +352,7 @@ func stageAssets(jobDir string, assets []Asset) (EvidencePaths, error) {
 			return nil, fmt.Errorf("asset %q: %w", a.ID, err)
 		}
 		name := fmt.Sprintf("%04d%s", i, ext)
-		if err := os.WriteFile(filepath.Join(assetsDir, name), a.Data, 0o600); err != nil {
+		if err := writeShared(filepath.Join(assetsDir, name), a.Data); err != nil {
 			return nil, fmt.Errorf("asset %q: write: %w", a.ID, err)
 		}
 		paths[a.ID] = "assets/" + name

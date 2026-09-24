@@ -1,13 +1,16 @@
 package report_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -54,11 +57,31 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// startSidecar runs render/app.py and stops it when the test ends. listener, when not nil, is handed
-// over as the descriptor systemd would pass: LISTEN_PID has to name the process that ends up running
-// Python, which is why this goes through a shell that sets it to its own pid and then execs -- the
-// pid survives the exec, and nothing else can know it beforehand.
-func startSidecar(t *testing.T, python string, listener *os.File, env []string) {
+// sidecarLog collects what the sidecar wrote to stderr while still letting it through to the test's
+// own output. Guarded because the process writes from its own goroutine-equivalent and the test reads
+// while it runs.
+type sidecarLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *sidecarLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *sidecarLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+// startSidecar runs render/app.py and stops it when the test ends, handing back what it writes to
+// stderr. listener, when not nil, is handed over as the descriptor systemd would pass: LISTEN_PID has
+// to name the process that ends up running Python, which is why this goes through a shell that sets it
+// to its own pid and then execs -- the pid survives the exec, and nothing else can know it beforehand.
+func startSidecar(t *testing.T, python string, listener *os.File, env []string) *sidecarLog {
 	t.Helper()
 	root := repoRoot(t)
 	app := filepath.Join(root, "render", "app.py")
@@ -73,8 +96,9 @@ func startSidecar(t *testing.T, python string, listener *os.File, env []string) 
 		cmd = exec.Command("/bin/sh", "-c", `LISTEN_PID=$$ exec "$0" "$1"`, python, app)
 		cmd.ExtraFiles = []*os.File{listener}
 	}
+	log := &sidecarLog{}
 	cmd.Env = append(os.Environ(), env...)
-	cmd.Stderr = os.Stderr
+	cmd.Stderr = io.MultiWriter(os.Stderr, log)
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("starting the sidecar: %v", err)
 	}
@@ -82,6 +106,7 @@ func startSidecar(t *testing.T, python string, listener *os.File, env []string) 
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 	})
+	return log
 }
 
 // healthzWithin asks until the sidecar answers or the deadline passes, and returns the status. The
@@ -149,7 +174,7 @@ func TestSidecarServesOnTheSocketItWasHanded(t *testing.T) {
 	// failure to close this side would say nothing about what the child answered.
 	defer func() { _ = handover.Close() }()
 
-	startSidecar(t, python, handover, []string{
+	_ = startSidecar(t, python, handover, []string{
 		"LISTEN_FDS=1",
 		"PEART_RENDER_WORK=" + t.TempDir(),
 		// Deliberately not the handed-over port: if the process ignored the descriptor and bound this
@@ -182,7 +207,7 @@ func TestSidecarStillBindsItsOwnPortWithoutActivation(t *testing.T) {
 		t.Fatalf("releasing the probe port: %v", err)
 	}
 
-	startSidecar(t, python, nil, []string{
+	_ = startSidecar(t, python, nil, []string{
 		"PEART_RENDER_WORK=" + t.TempDir(),
 		"PEART_RENDER_HOST=127.0.0.1",
 		fmt.Sprintf("PEART_RENDER_PORT=%s", port),

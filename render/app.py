@@ -125,7 +125,24 @@ def render(job_id: str) -> Path:
         url_fetcher=make_url_fetcher(job_root),
     )
     document.write_pdf(target=str(output))
+    # The caller reads this back as a member of the shared group, not as its owner: the job directory
+    # is where peart and peart-render meet, and write_pdf creates through the umask, which on a systemd
+    # install leaves the group unable to read what it is waiting for.
+    os.chmod(output, 0o660)
     return output
+
+
+def log_render_failure(job_id: str, exc: BaseException) -> None:
+    """Write the one line an operator needs when a render fails.
+
+    Not through log_error, which this handler routes into a content-free line on purpose (see
+    log_message). What goes out here is this process's own words: a job id already validated against
+    JOB_ID, the exception's class, and its message. For the failure most likely on a fresh install,
+    a PermissionError inside the shared job directory, that message carries the path -- which is the
+    point, and is the sidecar's own state rather than anything the caller sent.
+    """
+    sys.stderr.write(f"render failed for job {job_id}: {type(exc).__name__}: {exc}\n")
+    sys.stderr.flush()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -135,7 +152,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
     sys_version = ""
 
     def log_message(self, fmt, *args):
-        """Log to stderr without echoing request content."""
+        """Log to stderr without echoing request content.
+
+        Deliberately drops the format and its arguments: BaseHTTPRequestHandler calls log_error with
+        the offending request line for a malformed request, and that is caller-controlled text this
+        process has no reason to write anywhere. A render failure says what happened through
+        log_render_failure below, which composes its own line instead of passing content through.
+        """
         sys.stderr.write("render %s %s\n" % (self.command, self.path))
 
     def _reply(self, status: int, payload: dict) -> None:
@@ -179,10 +202,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError as exc:
                 self._reply(400, {"error": str(exc)})
                 return
-            except Exception:
-                # The detail stays in the container log. The caller gets a generic failure so that
-                # nothing about the filesystem or the toolchain leaks upward.
-                self.log_error("render failed for job %s", job_id)
+            except Exception as exc:
+                # The caller still gets a generic failure: nothing about the filesystem or the
+                # toolchain leaks upward. What changed is the local record, which named neither the
+                # failure nor where it happened -- a PermissionError on the shared job directory, the
+                # one an operator most needs to see, was indistinguishable from any other fault.
+                log_render_failure(job_id, exc)
                 self._reply(500, {"error": "render failed"})
                 return
 
