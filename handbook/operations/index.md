@@ -8,4 +8,5 @@ done and the services are up.
 
 - [Host hardening](hardening.md)
 - [Backup and restore](backup-restore.md)
+- [Moving to another host](host-migration.md)
 - [Logs and observability](observability.md)

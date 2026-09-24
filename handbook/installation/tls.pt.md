@@ -15,6 +15,26 @@ O proxy reverso fica na frente de duas superfícies independentes, idealmente em
 Mantê-las em hostnames separados (e exposições separadas) espelha a fronteira de confiança sobre a qual a
 arquitetura é construída: a superfície interna não deve ser alcançável de onde o cliente alcança o portal.
 
+## O `tls` é uma chave só, para as duas superfícies
+
+O `tls` é uma configuração única do deploy, não uma por superfície. Ligá-lo diz "este deploy está atrás
+de algo que termina TLS", e vale igualmente para a superfície interna e para o portal: as duas enviam
+Strict-Transport-Security, e cada `public_url` que você definir precisa ser `https`. Não há como pôr o
+portal atrás de TLS e deixar a interna em HTTP puro, e isso é deliberado: a interna carrega os achados
+ainda não publicados, que são a metade mais sensível do sistema.
+
+## Um túnel é um front válido, para o portal
+
+O proxy não precisa ser um host seu. Um túnel que termina TLS num provedor de borda e alcança a porta de
+loopback por dentro (um túnel da Cloudflare, por exemplo) é front legítimo para o **portal**: o cliente
+chega à borda por HTTPS, e o host não precisa de nenhuma porta aberta para entrada. Ponha `tls: true` e o
+`public_url` do portal no nome público, exatamente como faria com um proxy local.
+
+Não tunele a superfície interna do mesmo jeito. Publicá-la na internet, por túnel ou por porta aberta,
+leva a superfície do pentester para onde o navegador do cliente alcança o portal, que é justamente a
+fronteira que a arquitetura de dois processos existe para manter. Alcance a interna pela VPN ou pela rede
+restrita da consultoria.
+
 ## Exemplo: um proxy reverso
 
 Um proxy reverso mínimo termina TLS e encaminha para a porta de loopback, passando o protocolo do cliente

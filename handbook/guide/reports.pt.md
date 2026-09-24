@@ -27,7 +27,7 @@ locale para casar com o cliente que o lê.
 
 O resumo de reteste é gerado como qualquer outro documento, e é um tipo próprio, não um formato: sempre
 PDF, e sempre amarrado ao relatório completo que resume, de quem imprime identificador, formato, data e
-hash (veja [Relatórios](../concepts/reports.pt.md#o-resumo-de-reteste)). Gere-o depois dos ciclos de
+hash (veja [Relatórios](../concepts/reports.md#o-resumo-de-reteste)). Gere-o depois dos ciclos de
 reteste que ele deve refletir, e libere-o como libera qualquer outro documento.
 
 Retirar o relatório completo leva junto os resumos liberados daquele engajamento, então planeje a ordem:

@@ -31,6 +31,9 @@ Exporte uma cópia legível logo após o primeiro boot (`peart export-key -key /
 -confirm`) e guarde em local separado do backup dos dados. O ponto inteiro de a chave morar fora dos dados
 é que o backup dos dados nunca a carrega, então a segurança dela é uma tarefa à parte que você possui.
 
+Mudar a instalação para outro host é o caso em que isso morde mais forte, porque a ordem dos passos
+decide se o restore funciona; [Mudar de host](host-migration.md) é esse procedimento.
+
 ## Retenção e destruição criptográfica
 
 Cada engajamento tem sua própria chave. Destruir a chave de um engajamento torna o material dele ilegível

@@ -8,4 +8,5 @@ serviços estão de pé.
 
 - [Endurecimento do host](hardening.md)
 - [Backup e restore](backup-restore.md)
+- [Mudar de host](host-migration.md)
 - [Logs e observabilidade](observability.md)

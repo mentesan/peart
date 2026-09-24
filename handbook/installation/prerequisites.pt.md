@@ -25,10 +25,21 @@ a contenha. A [página de configuração](configuration.md) lista cada caminho.
 
 ## O sidecar de renderização
 
-O sidecar roda o WeasyPrint sob Python. Ele precisa de Python 3 e da dependência nativa do próprio
-WeasyPrint, o Pango (no Debian e no Ubuntu os pacotes são algo como `libpango-1.0-0` e
-`libpangocairo-1.0-0`; confirme os nomes exatos para a sua distribuição). A imagem de container empacota
-tudo isso, então o caminho por container não precisa de nada disso no host.
+O sidecar roda o WeasyPrint sob Python, então precisa de Python 3 e das dependências nativas do próprio
+WeasyPrint. No Debian e no Ubuntu, estes são os pacotes que a imagem de container do PEART instala, o que
+os torna o conjunto testado, e não um palpite:
+
+```
+sudo apt-get install --no-install-recommends \
+    python3 python3-venv \
+    libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-dejavu-core
+```
+
+O `fonts-dejavu-core` não é opcional na prática: um PDF renderizado num host sem nenhuma fonte sai em
+branco onde deveria haver texto. Em outra distribuição os nomes mudam (o Pango, o HarfBuzz e um pacote de
+fonte base); o conjunto é o mesmo.
+
+O caminho por container não precisa de nada disso no host, porque a imagem já carrega.
 
 ## Um proxy reverso para TLS
 

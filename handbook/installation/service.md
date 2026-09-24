@@ -21,6 +21,31 @@ surface. Each unit runs as its own user (`peart`, `peart-portal`, `peart-render`
 standard systemd hardening (`NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, a
 `@system-service` syscall filter, and so on).
 
+## If the data directory is on a separate volume
+
+`After=network.target` is all the units declare about ordering, which is enough while `/var/lib/peart`
+lives on the root filesystem. Put it on its own volume, encrypted or not, and a unit can start before
+that volume is mounted: the service then writes into the empty mount point on the root filesystem, and
+the data you expected to find later is on a disk nobody wrote to. Unmounting afterwards hides the files
+rather than losing them, which is worse, because the installation looks empty and a restore looks
+necessary.
+
+Declare the dependency on each unit that touches the directory, with a drop-in rather than by editing
+the shipped file:
+
+```
+sudo systemctl edit peart.service
+```
+
+```
+[Unit]
+RequiresMountsFor=/var/lib/peart
+```
+
+Repeat for `peart-portal.service` (its database directory) and `peart-render.service` (its work
+directory) if those live on the same volume. The directive is harmless when the path is on the root
+filesystem, so there is no reason to leave it out once the volume is a possibility.
+
 ## The renderer's network isolation is not optional
 
 `peart-render.service` carries two directives that are the bare-metal equivalent of the `internal: true`

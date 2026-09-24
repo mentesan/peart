@@ -31,6 +31,9 @@ recovery. Export a readable copy right after first boot (`peart export-key -key 
 -confirm`) and store it somewhere separate from the data backup. The whole point of the key living outside
 the data is that the data backup never carries it, so its safety is a separate task you own.
 
+Moving an installation to another host is the case where this bites hardest, because the order of steps
+decides whether the restore works at all; [Moving to another host](host-migration.md) is that procedure.
+
 ## Retention and cryptographic erasure
 
 Each engagement has its own key. Destroying an engagement's key renders its material illegible even in old

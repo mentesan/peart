@@ -6,7 +6,7 @@ defina os arquivos de ambiente por serviço sob `/etc/peart` (`peart.env`, `port
 
 O `peart-render.service` roda `/opt/peart/render/.venv/bin/python /opt/peart/render/app.py`, então o
 sidecar precisa estar no lugar antes de você habilitá-lo. Os passos estão em
-[Instalação direta](direct.pt.md#instalar-o-sidecar-de-renderizacao-bare-metal).
+[Instalação direta](direct.md#instalar-o-sidecar-de-renderizacao-bare-metal).
 
 ```
 sudo cp deploy/systemd/*.service /etc/systemd/system/
@@ -20,6 +20,30 @@ O `peart.service` declara `Wants=peart-render.service`, então o renderizador so
 interna. Cada unit roda como seu próprio usuário (`peart`, `peart-portal`, `peart-render`) e carrega o
 endurecimento padrão do systemd (`NoNewPrivileges`, `ProtectSystem=strict`, `PrivateTmp`, um filtro de
 chamadas de sistema `@system-service`, e por aí).
+
+## Se o diretório de dados está num volume separado
+
+O `After=network.target` é tudo o que as units declaram sobre ordem, o que basta enquanto
+`/var/lib/peart` vive no sistema de arquivos raiz. Ponha esse diretório num volume próprio, cifrado ou
+não, e uma unit pode subir antes de o volume montar: o serviço então escreve no ponto de montagem vazio,
+na raiz, e o dado que você esperava encontrar depois está num disco onde ninguém escreveu. Montar em
+cima depois esconde esses arquivos em vez de perdê-los, o que é pior, porque a instalação parece vazia e
+um restore parece necessário.
+
+Declare a dependência em cada unit que toca o diretório, por drop-in, e não editando o arquivo entregue:
+
+```
+sudo systemctl edit peart.service
+```
+
+```
+[Unit]
+RequiresMountsFor=/var/lib/peart
+```
+
+Repita para o `peart-portal.service` (o diretório do banco) e para o `peart-render.service` (o diretório
+de trabalho), se eles estiverem no mesmo volume. A diretiva é inofensiva quando o caminho está na raiz,
+então não há razão para deixá-la de fora depois que o volume vira possibilidade.
 
 ## O isolamento de rede do renderizador não é opcional
 

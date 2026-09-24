@@ -25,10 +25,21 @@ contain it. The [configuration page](configuration.md) lists every path.
 
 ## The rendering sidecar
 
-The sidecar runs WeasyPrint under Python. It needs Python 3 and WeasyPrint's own native dependency,
-Pango (on Debian and Ubuntu the packages are along the lines of `libpango-1.0-0` and
-`libpangocairo-1.0-0`; confirm the exact names for your distribution). The container image bundles all
-of this, so the container path needs none of it on the host.
+The sidecar runs WeasyPrint under Python, so it needs Python 3 and WeasyPrint's own native
+dependencies. On Debian and Ubuntu, these are the packages PEART's own container image installs, which
+makes them the tested set rather than a guess:
+
+```
+sudo apt-get install --no-install-recommends \
+    python3 python3-venv \
+    libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b fonts-dejavu-core
+```
+
+`fonts-dejavu-core` is not optional in practice: a PDF rendered on a host with no font at all comes out
+blank where the text should be. On another distribution the names differ (the Pango, HarfBuzz and a base
+font package); the set is the same.
+
+The container path needs none of this on the host, because the image carries it.
 
 ## A reverse proxy for TLS
 

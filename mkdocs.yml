@@ -101,6 +101,7 @@ plugins:
             Operations: Operação
             Host hardening: Endurecimento do host
             Backup and restore: Backup e restore
+            Moving to another host: Mudar de host
             Logs and observability: Logs e observabilidade
             Contributing: Contribuição
             Development setup and make check: Setup de desenvolvimento e make check
@@ -180,6 +181,7 @@ nav:
       - operations/index.md
       - Host hardening: operations/hardening.md
       - Backup and restore: operations/backup-restore.md
+      - Moving to another host: operations/host-migration.md
       - Logs and observability: operations/observability.md
   - Contributing:
       - contributing/index.md

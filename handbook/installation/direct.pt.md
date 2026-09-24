@@ -88,7 +88,7 @@ sudo -u peart-render /opt/peart/render/.venv/bin/pip install \
 O `--require-hashes` não é enfeite. Toda distribuição em `requirements.txt` está fixada por versão e
 travada por hash, então um índice comprometido ou uma wheel trocada em silêncio é recusada em vez de
 instalada (`docs/security.md`, cadeia de suprimentos). O Pango, dependência nativa do WeasyPrint, vem
-dos pacotes da sua distribuição, listados em [Pré-requisitos](prerequisites.pt.md).
+dos pacotes da sua distribuição, listados em [Pré-requisitos](prerequisites.md).
 
 O sidecar lê seu token de `/etc/peart/render.env`, como `PEART_RENDER_TOKEN`, e esse valor precisa ser
 igual ao `render.token` do `config.yaml`; a unit fornece o diretório de trabalho, host e porta
