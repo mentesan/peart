@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -262,6 +263,9 @@ func (c *Client) render(
 			pdf, err = nil, fmt.Errorf("report: destroy job directory: %w", rmErr)
 		}
 	}()
+	if shareErr := checkJobDirShared(c.workRoot, jobDir); shareErr != nil {
+		return nil, shareErr
+	}
 
 	evidencePaths, err := stageAssets(jobDir, assets)
 	if err != nil {
@@ -319,6 +323,65 @@ func mkdirShared(dir string) error {
 		return err
 	}
 	return os.Chmod(dir, jobDirMode)
+}
+
+// dirShare is what a stat says about a directory's half of the sharing arrangement: the group that owns
+// it, and whether an entry created inside it inherits that group.
+type dirShare struct {
+	gid    uint32
+	setgid bool
+}
+
+// checkDirShare says why jobDir cannot be the meeting point between peart and peart-render, or nil when
+// it can. Two misconfigurations produce the same symptom and neither announces itself: a work root
+// created without the setgid bit leaves the job directory in this process's own primary group, which the
+// renderer is not in; and a peart that is not a member of peart-work loses the bit silently, because the
+// kernel drops S_ISGID on a chmod by a caller outside the file's group and without CAP_FSETID, after
+// which out.pdf comes back in the renderer's group instead. Either way the failure lands later, in the
+// sidecar or in the read back, far from the cause.
+//
+// It compares stat results rather than reading the filesystem so that it can be tested without a second
+// group existing on the machine running the tests, which no test host is entitled to assume.
+func checkDirShare(workRoot, jobDir string, root, job dirShare) error {
+	if job.setgid && job.gid == root.gid {
+		return nil
+	}
+	return fmt.Errorf(
+		"report: job directory %s is group %d with setgid=%t, want group %d, the group of %s, with "+
+			"setgid set: either that work root was created without the setgid bit, or this process is "+
+			"not a member of its group and the kernel dropped the bit",
+		jobDir, job.gid, job.setgid, root.gid, workRoot,
+	)
+}
+
+// statDirShare reads the two facts checkDirShare compares.
+func statDirShare(path string) (dirShare, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return dirShare{}, err
+	}
+	sys, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return dirShare{}, fmt.Errorf("%s: no unix ownership available", path)
+	}
+	return dirShare{gid: sys.Gid, setgid: info.Mode()&os.ModeSetgid != 0}, nil
+}
+
+// checkJobDirShared states the group contract against what the filesystem actually did, right after the
+// directory is created and while this process still holds every fact needed to name the cause. Failing
+// here fails one report generation; it deliberately does not run at start-up, for the reason
+// CheckVersion already gives -- the renderer's problems must not take down the routes that do not need
+// it.
+func checkJobDirShared(workRoot, jobDir string) error {
+	root, err := statDirShare(workRoot)
+	if err != nil {
+		return fmt.Errorf("report: stat work root: %w", err)
+	}
+	job, err := statDirShare(jobDir)
+	if err != nil {
+		return fmt.Errorf("report: stat job directory: %w", err)
+	}
+	return checkDirShare(workRoot, jobDir, root, job)
 }
 
 // writeShared writes path and then states its mode, for the same reason as mkdirShared.

@@ -631,3 +631,57 @@ func TestClient_Render_TimeoutDestroysJobDir(t *testing.T) {
 		t.Fatalf("expected the job directory to be destroyed after a client-side timeout, found %d entries", len(entries))
 	}
 }
+
+// TestCheckDirShare covers the comparison on its own, over constructed stat results rather than real
+// directories: proving the rejection for real would need a second group this process belongs to, which
+// no test host owes us.
+func TestCheckDirShare(t *testing.T) {
+	tests := []struct {
+		name      string
+		root, job dirShare
+		wantErr   bool
+	}{
+		{
+			name: "same group and setgid is the contract",
+			root: dirShare{gid: 4242, setgid: true},
+			job:  dirShare{gid: 4242, setgid: true},
+		},
+		{
+			name:    "a different group means the work root never carried peart-work",
+			root:    dirShare{gid: 4242, setgid: true},
+			job:     dirShare{gid: 1000, setgid: true},
+			wantErr: true,
+		},
+		{
+			name:    "no setgid means out.pdf would be born in the renderer's own group",
+			root:    dirShare{gid: 4242, setgid: true},
+			job:     dirShare{gid: 4242, setgid: false},
+			wantErr: true,
+		},
+		{
+			name:    "both wrong is still one failure",
+			root:    dirShare{gid: 4242, setgid: true},
+			job:     dirShare{gid: 1000, setgid: false},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkDirShare("/var/lib/peart/work", "/var/lib/peart/work/01JOB", tt.root, tt.job)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("want an error naming the group mismatch, got nil")
+				}
+				for _, want := range []string{"/var/lib/peart/work/01JOB", "/var/lib/peart/work", "setgid"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("the error does not name %q: %v", want, err)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("want the correct arrangement accepted, got %v", err)
+			}
+		})
+	}
+}
