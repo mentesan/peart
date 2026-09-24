@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -437,6 +437,30 @@ click-guard: ## Fail on a bare chromedp.Click in internal/webtest; every click s
 		echo "use ClickWhenStill(selector) instead: it waits for the element to hold the same box twice"; \
 		echo "before clicking, so the gesture cannot be dispatched at coordinates the element has already"; \
 		echo "left -- which is silent, and surfaces a minute later as some other step's timeout."; \
+		exit 1; \
+	fi
+
+.PHONY: mount-guard
+mount-guard: ## Fail on a systemd unit that uses /var/lib/peart without waiting for that mount
+	@bad=0; \
+	for unit in deploy/systemd/*.service; do \
+		uses=$$(grep -nE '^(WorkingDirectory|ReadWritePaths|ReadOnlyPaths|InaccessiblePaths)=/var/lib/peart' \
+			"$$unit" || true); \
+		if [ -z "$$uses" ]; then continue; fi; \
+		if grep -qE '^RequiresMountsFor=/var/lib/peart' "$$unit"; then continue; fi; \
+		if [ "$$bad" -eq 0 ]; then \
+			echo "a systemd unit uses /var/lib/peart and never waits for it (see the Makefile's 'mount-guard'"; \
+			echo "target):"; \
+		fi; \
+		bad=1; \
+		echo "  $$unit"; \
+		printf '%s\n' "$$uses" | sed 's/^/    /'; \
+	done; \
+	if [ "$$bad" -ne 0 ]; then \
+		echo "add RequiresMountsFor=<path> to that unit's [Unit] block, for the data paths it names. Without"; \
+		echo "it the service may start before the volume mounts, write into the empty mount point on the root"; \
+		echo "filesystem, and have the later mount hide what it wrote: the installation looks empty while the"; \
+		echo "data is still there, unreachable, and the operator reaches for a restore."; \
 		exit 1; \
 	fi
 
