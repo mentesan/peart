@@ -479,26 +479,51 @@ render-isolation-guard: ## Fail if the render sidecar loses its network isolatio
 	fi
 
 .PHONY: mount-guard
-mount-guard: ## Fail on a systemd unit that uses /var/lib/peart without waiting for that mount
-	@bad=0; \
-	for unit in deploy/systemd/*.service; do \
-		uses=$$(grep -nE '^(WorkingDirectory|ReadWritePaths|ReadOnlyPaths|InaccessiblePaths)=/var/lib/peart' \
-			"$$unit" || true); \
-		if [ -z "$$uses" ]; then continue; fi; \
-		if grep -qE '^RequiresMountsFor=/var/lib/peart' "$$unit"; then continue; fi; \
-		if [ "$$bad" -eq 0 ]; then \
-			echo "a systemd unit uses /var/lib/peart and never waits for it (see the Makefile's 'mount-guard'"; \
-			echo "target):"; \
-		fi; \
-		bad=1; \
-		echo "  $$unit"; \
-		printf '%s\n' "$$uses" | sed 's/^/    /'; \
-	done; \
-	if [ "$$bad" -ne 0 ]; then \
-		echo "add RequiresMountsFor=<path> to that unit's [Unit] block, for the data paths it names. Without"; \
-		echo "it the service may start before the volume mounts, write into the empty mount point on the root"; \
-		echo "filesystem, and have the later mount hide what it wrote: the installation looks empty while the"; \
-		echo "data is still there, unreachable, and the operator reaches for a restore."; \
+mount-guard: ## Fail on a systemd unit path under /var/lib/peart that no RequiresMountsFor covers
+	@uncovered=$$(for unit in deploy/systemd/*.service; do \
+		awk -v unit="$$unit" ' \
+			function under(p) { return p == "/var/lib/peart" || index(p, "/var/lib/peart/") == 1 } \
+			function covered(p,   i) { \
+				for (i = 1; i <= nreq; i++) \
+					if (p == req[i] || index(p, req[i] "/") == 1 || index(req[i], p "/") == 1) return 1; \
+				return 0 \
+			} \
+			function values(line,   rest, n, i, v) { \
+				rest = substr(line, index(line, "=") + 1); \
+				n = split(rest, parts, /[ \t]+/); \
+				for (i = 1; i <= n; i++) { v = parts[i]; sub(/^[-+]+/, "", v); if (v != "") out[++nout] = v } \
+				return nout \
+			} \
+			/^RequiresMountsFor=/ { \
+				nout = 0; delete out; values($$0); \
+				for (i = 1; i <= nout; i++) req[++nreq] = out[i]; \
+				next \
+			} \
+			/^(WorkingDirectory|ReadWritePaths|ReadOnlyPaths)=/ { \
+				key = substr($$0, 1, index($$0, "=") - 1); \
+				nout = 0; delete out; values($$0); \
+				for (i = 1; i <= nout; i++) if (under(out[i])) { \
+					nused++; used[nused] = out[i]; uline[nused] = FNR; ukey[nused] = key \
+				} \
+			} \
+			END { \
+				for (i = 1; i <= nused; i++) if (!covered(used[i])) \
+					printf "  %s:%d: %s=%s\n", unit, uline[i], ukey[i], used[i] \
+			} \
+		' "$$unit"; \
+	done); \
+	if [ -n "$$uncovered" ]; then \
+		echo "a systemd unit names a path under /var/lib/peart that no RequiresMountsFor covers (see the"; \
+		echo "Makefile's 'mount-guard' target):"; \
+		printf '%s\n' "$$uncovered"; \
+		echo "add RequiresMountsFor=<path> to that unit's [Unit] block, naming that path or a directory it"; \
+		echo "lives under. Without it the service may start before the volume mounts, write into the empty"; \
+		echo "mount point on the root filesystem, and have the later mount hide what it wrote: the"; \
+		echo "installation looks empty while the data is still there, unreachable, and the operator reaches"; \
+		echo "for a restore."; \
+		echo; \
+		echo "InaccessiblePaths= is not checked: a path a unit forbids itself needs no mount, and requiring"; \
+		echo "one would tie a surface's availability to a disk it must never read."; \
 		exit 1; \
 	fi
 
