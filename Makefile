@@ -515,9 +515,11 @@ mount-guard: ## Fail on a systemd unit path under /var/lib/peart that no Require
 		echo "a systemd unit names a path under /var/lib/peart that no RequiresMountsFor covers (see the"; \
 		echo "Makefile's 'mount-guard' target):"; \
 		printf '%s\n' "$$uncovered"; \
-		echo "add RequiresMountsFor=<path> to that unit's [Unit] block, naming that path or a directory it"; \
-		echo "lives under. Without it the service may start before the volume mounts, write into the empty"; \
-		echo "mount point on the root filesystem, and have the later mount hide what it wrote: the"; \
+		echo "add RequiresMountsFor= to that unit's [Unit] block, naming exactly the path above. A directory"; \
+		echo "above it does not do: the mounts needed to reach an ancestor do not include a volume mounted"; \
+		echo "below it, so an ancestor never covered a descendant's own mount -- it only looked as though"; \
+		echo "it did. Without the right one, the service may start before the volume mounts, write into the"; \
+		echo "empty mount point on the root filesystem, and have the later mount hide what it wrote: the"; \
 		echo "installation looks empty while the data is still there, unreachable, and the operator reaches"; \
 		echo "for a restore."; \
 		echo; \
