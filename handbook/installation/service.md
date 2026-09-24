@@ -4,6 +4,10 @@ A bare-metal install runs the three processes as systemd services. The units are
 `peart.service`, `peart-portal.service` and `peart-render.service`. Install them, then set the
 per-service environment files under `/etc/peart` (`peart.env`, `portal.env`, `render.env`).
 
+`peart-render.service` runs `/opt/peart/render/.venv/bin/python /opt/peart/render/app.py`, so the
+sidecar has to be in place before you enable it. The steps are in
+[Direct install](direct.md#installing-the-rendering-sidecar-bare-metal).
+
 ```
 sudo cp deploy/systemd/*.service /etc/systemd/system/
 sudo systemctl daemon-reload

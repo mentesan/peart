@@ -66,6 +66,39 @@ make build          # produz bin/peart e bin/peart-portal
 A compilação é cross-compilação pura sem CGO (ADR 0004), então compilar para outra arquitetura Linux
 exige apenas `GOOS`/`GOARCH`, não uma segunda máquina nem emulação.
 
+## Instalar o sidecar de renderização (bare metal)
+
+Os três métodos acima instalam os binários Go e nada mais. A geração de PDF passa por um sidecar em
+Python, e numa instalação bare metal ele é por sua conta: o `peart-render.service` espera encontrá-lo em
+`/opt/peart/render`, rodando de um virtualenv ali. Sem ele a aplicação sobe e funciona, e toda geração de
+relatório falha.
+
+O caminho por container não precisa de nada disso: a imagem já traz o sidecar e suas dependências.
+
+```
+sudo useradd --system --home-dir /opt/peart/render --shell /usr/sbin/nologin peart-render
+sudo install -d -o peart-render -g peart-render /opt/peart/render /var/lib/peart/work
+sudo cp render/app.py render/requirements.txt /opt/peart/render/
+
+sudo -u peart-render python3 -m venv /opt/peart/render/.venv
+sudo -u peart-render /opt/peart/render/.venv/bin/pip install \
+    --require-hashes -r /opt/peart/render/requirements.txt
+```
+
+O `--require-hashes` não é enfeite. Toda distribuição em `requirements.txt` está fixada por versão e
+travada por hash, então um índice comprometido ou uma wheel trocada em silêncio é recusada em vez de
+instalada (`docs/security.md`, cadeia de suprimentos). O Pango, dependência nativa do WeasyPrint, vem
+dos pacotes da sua distribuição, listados em [Pré-requisitos](prerequisites.pt.md).
+
+O sidecar lê seu token de `/etc/peart/render.env`, como `PEART_RENDER_TOKEN`, e esse valor precisa ser
+igual ao `render.token` do `config.yaml`; a unit fornece o diretório de trabalho, host e porta
+(`/var/lib/peart/work`, `127.0.0.1:8090`). A ADR 0005 exige WeasyPrint 68.0 ou mais novo por causa da
+CVE-2025-68616, e o `app.py` confere a versão em tempo de execução, então rebaixar só o arquivo de
+requisitos não basta para rodar uma versão velha: o sidecar recusa subir.
+
+Ao atualizar o PEART, refaça este diretório a partir da mesma tag e reinstale os requisitos, para o
+sidecar não descolar dos binários que o chamam.
+
 ## Próximos passos
 
 1. [Primeira execução e configuração](configuration.md), o arquivo de config, os caminhos que o PEART
