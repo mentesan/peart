@@ -52,6 +52,9 @@ brand-kit/
 site/
 .venv-docs/
 
+# Wrangler's local cache and temp dirs, written wherever the Pages deploy runs from.
+.wrangler/
+
 # Agent scratch: Cowork/Claude output folder and asset transfer bundles.
 Claude outputs/
 .transfer/
