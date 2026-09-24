@@ -22,6 +22,12 @@ RequiresMountsFor=/var/lib/peart
 Type=simple
 User=peart
 Group=peart
+# The job directory under /var/lib/peart/work is shared with peart-render, which runs as another
+# user. peart-work is the group both are members of, and the directory carries it through setgid, so
+# each side can read what the other wrote. Declared here rather than left to a usermod on the
+# installed host: a membership nobody can see in the unit is a membership nobody audits, and losing
+# it breaks report generation only, silently, at the first attempt.
+SupplementaryGroups=peart-work
 WorkingDirectory=/var/lib/peart
 EnvironmentFile=/etc/peart/peart.env
 ExecStart=/usr/local/bin/peart serve --config /etc/peart/config.yaml

@@ -37,8 +37,17 @@ COPY app.py .
 
 # Unprivileged. The container also runs with a read-only root filesystem and no network route;
 # see compose.yaml.
-RUN useradd --system --uid 10001 --no-create-home render
-USER 10001
+#
+# peart-work, gid 10001, is the shared group over the `work` volume, and it is this user's primary
+# group rather than a supplementary one. Two reasons: everything this process creates in the job
+# directory is then group-owned by the group the caller reads as, without depending on out.pdf
+# inheriting it; and a numeric USER makes Docker skip the /etc/group lookup that would be the only
+# way a supplementary group here took effect. The peart service joins the same gid through
+# `group_add` in compose.yaml, since its image is distroless and has no shell to create a group with.
+# The gid, not the name, is the contract: nothing resolves names across the two images.
+RUN groupadd --system --gid 10001 peart-work \
+    && useradd --system --uid 10001 --gid 10001 --no-create-home render
+USER 10001:10001
 
 ENV PEART_RENDER_WORK=/work \
     PEART_RENDER_PORT=8090

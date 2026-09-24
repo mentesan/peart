@@ -36,14 +36,25 @@ RUN go build -trimpath -ldflags "-X main.version=${VERSION}" -o /out/peart-porta
 # roots) fails "permission denied" on a completely fresh install, Docker or Kubernetes alike.
 RUN mkdir -p /var/lib/peart/evidence /var/lib/peart/renditions /var/lib/peart/reports /var/lib/peart/logos \
     /var/lib/peart/avatars /var/lib/peart/installation /work \
-    && chown -R 65532:65532 /var/lib/peart /work
+    && chown -R 65532:65532 /var/lib/peart \
+    && chown 65532:10001 /work \
+    && chmod 2770 /work
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:f5b485ea962d9bd1186b2f6b3a061191539b905b82ec395de78cbfae51f20e35
 
 COPY --from=build /out/peart /usr/local/bin/peart
 COPY --from=build /out/peart-portal /usr/local/bin/peart-portal
 COPY --from=build --chown=65532:65532 /var/lib/peart /var/lib/peart
-COPY --from=build --chown=65532:65532 /work /work
+# /work is the one directory two containers write to: this process prepares the job, and
+# peart-render opens it as a member of gid 10001, the peart-work group render/Dockerfile creates.
+# Hence 2770, and hence the group being someone else's. The setgid bit is what hands that group to
+# every file and directory created inside, which is how out.pdf comes back readable here.
+#
+# --chmod states the mode on the copy rather than trusting it across the stage boundary: a setgid
+# bit that quietly failed to survive would leave the job directory group-owned by 65532, the render
+# container unable to open index.html, and report generation broken with nothing in the image
+# saying why. Stated here, a builder that cannot honour it fails the build instead.
+COPY --from=build --chown=65532:10001 --chmod=2770 /work /work
 
 # Already running as the image's own built in nonroot user (uid 65532); no USER directive needed.
 # The internal surface is the default entrypoint, the more commonly run of the two in a plain

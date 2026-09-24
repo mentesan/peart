@@ -54,6 +54,15 @@ services:
       # so the shared value lives in one place instead of being copied into config.yaml by hand and
       # kept in sync forever after.
       PEART_RENDER_TOKEN: ${PEART_RENDER_TOKEN:?set PEART_RENDER_TOKEN in .env}
+    # The job directory under /work is shared with peart-render, which runs as a different uid, so it
+    # cannot be this container's alone. gid 10001 is peart-work, created in render/Dockerfile, and it
+    # is that image's own primary group; this image is distroless and has no shell to create a group
+    # with, so the membership is granted here instead. The volume carries the group with 2770 plus
+    # setgid (see Dockerfile), which is what lets each side read what the other wrote: index.html and
+    # the staged assets on the way in, out.pdf on the way back. Removing this line does not fail at
+    # start-up, it fails at the first report.
+    group_add:
+      - "10001"
     security_opt:
       - no-new-privileges:true
     # condition: service_healthy, not the plain "container started" depends_on gives by default:
@@ -106,6 +115,9 @@ services:
       - render
     volumes:
       # The only thing this process ever sees: prepared job directories with HTML and local assets.
+      # No group_add here on purpose: gid 10001 is already this image's primary group, so it holds
+      # the shared group without a second declaration. The peart service is the one that needs it
+      # granted.
       - work:/work
     environment:
       PEART_RENDER_TOKEN: ${PEART_RENDER_TOKEN:?set PEART_RENDER_TOKEN in .env}

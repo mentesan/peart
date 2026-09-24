@@ -21,6 +21,11 @@ RequiresMountsFor=/var/lib/peart/work
 Type=simple
 User=peart-render
 Group=peart-render
+# The other half of the shared job directory, see peart.service. This process opens the index.html
+# and the assets peart staged there and writes out.pdf back into the same directory; peart-work is
+# what makes both directions possible. Nothing else is shared: the database, the evidence and the
+# key stay out of reach, and ReadWritePaths below still names only the work directory.
+SupplementaryGroups=peart-work
 WorkingDirectory=/opt/peart/render
 Environment=PEART_RENDER_WORK=/var/lib/peart/work
 # Inert under socket activation: peart-render.socket's own ListenStream is what decides the address,
