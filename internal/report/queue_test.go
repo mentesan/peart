@@ -10,11 +10,13 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -657,4 +659,122 @@ func TestFailInterruptedReportsAuditsEveryReconciledReport(t *testing.T) {
 			t.Errorf("entry for %s carries reason %q, want %q", ev.SubjectID, got, reasonInterrupted)
 		}
 	}
+}
+
+// panickingSidecar is a Client whose http client has been taken away, so the first call into the
+// render path dereferences nil and panics deep inside run. The panic is synthetic; where it happens
+// is not, and it is the same place pdfcpu's own panic came from on a hardened install.
+func panickingSidecar(t *testing.T) *Client {
+	t.Helper()
+	c := fakeSidecar(t)
+	c.httpClient = nil
+	c.verified.Store(false)
+	return c
+}
+
+// TestQueuePanicFailsOnlyItsOwnJob is why runGuarded exists. A panic inside a job used to climb out
+// of the worker goroutine and end the process, so one report took down every route the internal
+// surface serves. The report has to end up failed, the queue has to keep working, and this test
+// process has to still be running to assert any of it.
+func TestQueuePanicFailsOnlyItsOwnJob(t *testing.T) {
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	q := NewQueue(st, panickingSidecar(t), fx.renditionRoot, t.TempDir(), t.TempDir(), 1, 4)
+
+	first, err := q.Submit(
+		context.Background(), fx.engagementID, fx.profileID,
+		domain.ReportFormatPDF, domain.ReportDocumentKindFull, "pt-BR", nil)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	// The second job is the assertion that the worker survived the first: a dead goroutine never
+	// drains the channel, and this would stay pending forever.
+	second, err := q.Submit(
+		context.Background(), fx.engagementID, fx.profileID,
+		domain.ReportFormatPDF, domain.ReportDocumentKindFull, "pt-BR", nil)
+	if err != nil {
+		t.Fatalf("Submit the second job: %v", err)
+	}
+
+	q.Close()
+
+	for _, r := range []struct {
+		name string
+		id   string
+	}{{"the job that panicked", first.ID}, {"the job behind it", second.ID}} {
+		got, gerr := st.GetGeneratedReport(context.Background(), fx.engagementID, r.id)
+		if gerr != nil {
+			t.Fatalf("GetGeneratedReport(%s): %v", r.name, gerr)
+		}
+		if got.Status != domain.ReportStatusFailed {
+			t.Errorf("%s: status = %q, want %q", r.name, got.Status, domain.ReportStatusFailed)
+		}
+	}
+}
+
+// TestQueuePanicReasonSaysNothingAboutTheSystem is criterion 3's own half: the panic's value and
+// stack name a library, a file and a line, and none of that may reach the report list a pentester
+// reads. What is stored is the same generic sentence every other failure in this file uses.
+func TestQueuePanicReasonSaysNothingAboutTheSystem(t *testing.T) {
+	logged := captureSlog(t)
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	q := NewQueue(st, panickingSidecar(t), fx.renditionRoot, t.TempDir(), t.TempDir(), 1, 1)
+
+	report, err := q.Submit(
+		context.Background(), fx.engagementID, fx.profileID,
+		domain.ReportFormatPDF, domain.ReportDocumentKindFull, "pt-BR", nil)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	q.Close()
+
+	got, err := st.GetGeneratedReport(context.Background(), fx.engagementID, report.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport: %v", err)
+	}
+	if got.Error != reasonGenerationFailed {
+		t.Errorf("stored reason = %q, want the generic %q", got.Error, reasonGenerationFailed)
+	}
+	for _, leak := range []string{"runtime", "goroutine", "nil pointer", "/", ".go:", "pdfcpu", "http"} {
+		if strings.Contains(got.Error, leak) {
+			t.Errorf("the reason a pentester reads contains %q: %q", leak, got.Error)
+		}
+	}
+
+	// The other side of the split: what the operator gets has to name the panic and where it came
+	// from, or the generic sentence above would be the only record and the defect would be invisible.
+	out := logged()
+	for _, want := range []string{"report generation panicked", "nil pointer", "stack"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the local log does not carry %q:\n%s", want, out)
+		}
+	}
+}
+
+// captureSlog redirects the default logger into a buffer for one test and returns a reader for it.
+// The buffer is guarded because the workers log from their own goroutines.
+func captureSlog(t *testing.T) func() string {
+	t.Helper()
+	var mu sync.Mutex
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&lockedWriter{mu: &mu, w: &buf}, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return buf.String()
+	}
+}
+
+type lockedWriter struct {
+	mu *sync.Mutex
+	w  *bytes.Buffer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }

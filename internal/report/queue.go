@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 
 	"github.com/mentesan/peart/internal/domain"
@@ -103,9 +104,49 @@ func FailInterruptedReports(ctx context.Context, st *store.Store) (int, error) {
 func (q *Queue) worker() {
 	defer q.wg.Done()
 	for j := range q.jobs {
-		q.run(context.Background(), j)
+		q.runGuarded(context.Background(), j)
 	}
 }
+
+// runGuarded is run with a panic of its own contained to the one job that caused it.
+//
+// A panic inside run climbs out of this goroutine and ends the process, taking the internal surface
+// down with it -- every route, for every engagement, because of one report. That is what a hardened
+// install met: pdfcpu panicked on a home directory it could not create, and the surface restarted on
+// every attempt (task PDF-FAILURE-DOES-NOT-TAKE-THE-PROCESS). The commit before this one removed that
+// particular panic; this exists because it will not be the last. A corrupt piece of evidence or an
+// HTML shape nobody anticipated would reach the same end through the same path.
+//
+// It recovers, records the panic with its stack in the local log, marks that report failed, and
+// returns so the worker takes the next job. It does not retry and it does not continue the job: a
+// recover that carries on runs the rest of a function whose invariants were just violated, which is
+// how a crash becomes silent corruption.
+//
+// The reason the client is given is the same generic one every other failure uses. The panic value
+// and the stack name the library, the file and the line, and none of that belongs in a message a
+// pentester reads -- docs/ux-flows.md section 8, and the same split the render sidecar already makes
+// between what it answers and what it logs.
+func (q *Queue) runGuarded(ctx context.Context, j job) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		slog.ErrorContext(ctx, "report generation panicked",
+			"report_id", j.ReportID, "engagement_id", j.EngagementID,
+			"panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+		if markErr := q.store.MarkReportFailed(ctx, j.EngagementID, j.ReportID, reasonGenerationFailed); markErr != nil {
+			slog.ErrorContext(ctx, "mark report failed after panic",
+				"report_id", j.ReportID, "engagement_id", j.EngagementID, "error", markErr)
+		}
+	}()
+	q.run(ctx, j)
+}
+
+// reasonGenerationFailed is what a pentester reads when a report generation ended in a panic. It says
+// no more than the other reasons in this file do, on purpose: a panic's value and stack name a
+// library, a path and a line, and the report list is not where those belong.
+const reasonGenerationFailed = "falha ao gerar o relatório"
 
 // Close stops accepting new jobs and waits for every already-admitted one to finish running. It
 // does not cancel a render already in progress.
