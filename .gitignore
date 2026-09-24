@@ -40,9 +40,6 @@ render/.venv/
 .claude/
 *.swp
 *~
-# Agents
-AGENTS.md
-CLAUDE.md
 
 # Brand source kit (raster masters ~25MB, not for public history).
 # Production-ready assets live in brand/web/ and ARE tracked.
