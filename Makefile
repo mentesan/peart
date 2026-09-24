@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -157,7 +157,14 @@ fmt: ## Format the code
 	goimports -w .
 
 .PHONY: fmt-check
-fmt-check: ## Fail if the code is not formatted
+fmt-check: ## Fail if the code is not formatted, or if gofmt is not there to say
+	@command -v gofmt >/dev/null 2>&1 || { \
+		echo "gofmt is not in PATH, so the formatting was not checked -- which is not the same thing"; \
+		echo "as being formatted. This target used to pass here: the command substitution came back"; \
+		echo "empty, the emptiness read as 'nothing unformatted', and a machine without Go ran the"; \
+		echo "whole gate green with nobody checking. A missing tool is a red, never a pass."; \
+		exit 1; \
+	}
 	@out=$$(gofmt -l .); \
 	if [ -n "$$out" ]; then echo "not gofmt'd:"; echo "$$out"; exit 1; fi
 
@@ -524,6 +531,26 @@ group-contract-guard: ## Fail if either deployment stops declaring the group pea
 		echo "number where it is born and the other two follow; the guard holds the agreement, not the"; \
 		echo "number itself. peart-portal is excluded on purpose: it has no work mount and no business in"; \
 		echo "that group."; \
+		exit 1; \
+	fi
+
+.PHONY: portal-isolation-guard
+portal-isolation-guard: ## Fail if the portal unit stops denying itself the evidence directory or the master key
+	@bad=0; \
+	for path in /var/lib/peart/evidence /etc/peart/master.key; do \
+		if ! grep -q "^InaccessiblePaths=$$path$$" deploy/systemd/peart-portal.service; then \
+			echo "deploy/systemd/peart-portal.service no longer declares InaccessiblePaths=$$path."; \
+			bad=1; \
+		fi; \
+	done; \
+	if [ "$$bad" -ne 0 ]; then \
+		echo; \
+		echo "(see the Makefile's 'portal-isolation-guard' target) The portal is the process exposed to"; \
+		echo "the internet, and it is the one that must never reach the original evidence or the key that"; \
+		echo "decrypts it. The filesystem says so through ownership and modes, and the unit says it again"; \
+		echo "here: two statements of one boundary, so that losing either one still leaves the other."; \
+		echo "This rule used to live only in .github/workflows/deploy-artifacts.yml, where a developer"; \
+		echo "never ran it."; \
 		exit 1; \
 	fi
 

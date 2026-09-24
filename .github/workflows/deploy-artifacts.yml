@@ -28,8 +28,6 @@ jobs:
         # green on a developer's machine mean the same thing.
         run: make render-isolation-guard
       - name: Portal cannot reach evidence or the key
-        run: |
-          grep -q 'InaccessiblePaths=/var/lib/peart/evidence' deploy/systemd/peart-portal.service \
-            || { echo 'peart-portal.service: evidence must be inaccessible'; exit 1; }
-          grep -q 'InaccessiblePaths=/etc/peart/master.key' deploy/systemd/peart-portal.service \
-            || { echo 'peart-portal.service: master key must be inaccessible'; exit 1; }
+        # Same reasoning as the step above: the rule is a Makefile target, invoked here rather than
+        # written twice. It is in make check, so a developer runs it before this workflow ever does.
+        run: make portal-isolation-guard
