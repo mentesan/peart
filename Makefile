@@ -346,6 +346,14 @@ dead-css: ## Fail on a class selector in web/*.css that nothing in web/js or web
 	prefixes=$$(cat $$sources | grep -o 'peart-[A-Za-z0-9_-]*\$${' | sed 's/\$${$$//' | sort -u); \
 	declared=$$(awk "$$STRIP_CSS_COMMENTS" web/*.css web/portal/*.css 2>/dev/null \
 		| grep -o '\.peart-[A-Za-z0-9_-]*' | sed 's/^\.//' | sort -u); \
+	if [ -z "$$declared" ]; then \
+		echo "dead-css found no declared selector to judge: nothing matching .peart-* in web/*.css or"; \
+		echo "web/portal/*.css. This is the same broken sweep the source list refuses above, from the"; \
+		echo "other side -- a glob that matches nothing is passed through literally, the 2>/dev/null"; \
+		echo "swallows awk's complaint about the file that is not there, and an empty list would walk"; \
+		echo "a loop with no iterations and approve. Nothing to judge is not the same as nothing dead."; \
+		exit 1; \
+	fi; \
 	dead=""; \
 	for name in $$declared; do \
 		printf '%s\n' "$$emitted" | grep -qx "$$name" && continue; \
