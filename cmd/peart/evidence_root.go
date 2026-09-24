@@ -31,9 +31,9 @@ func checkEvidenceRoot(path string) error {
 	}
 	if perm := info.Mode().Perm(); perm&^evidenceRootMode != 0 {
 		return fmt.Errorf(
-			"evidence root %s is mode %04o, want %04o: it holds the original evidence, and neither the "+
-				"group nor others may reach it. Fix it with chmod %04o %s",
-			path, perm, evidenceRootMode, evidenceRootMode, path,
+			"evidence root %s is mode %04o, which grants something outside the owner: it holds the "+
+				"original evidence, and neither the group nor others may reach it. Fix it with chmod %04o %s",
+			path, perm, evidenceRootMode, path,
 		)
 	}
 	return nil

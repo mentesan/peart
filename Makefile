@@ -465,21 +465,49 @@ group-contract-guard: ## Fail if either deployment stops declaring the group pea
 			bad=1; \
 		fi; \
 	done; \
-	compose=$$(awk ' \
+	portal=$$(awk ' \
 		/^services:[[:space:]]*$$/ { inserv = 1; next } \
 		/^[^[:space:]#]/ { inserv = 0; svc = ""; key = "" } \
 		inserv && /^  [^[:space:]#]/ { svc = $$1; sub(/:.*/, "", svc); key = "" } \
 		inserv && /^    [a-z_]+:/ { key = $$1; sub(/:.*/, "", key); if (key == "group_add") declared[svc] = 1 } \
-		inserv && key == "group_add" && /^      - *"?10001"?[[:space:]]*$$/ { shared[svc] = 1 } \
-		END { \
-			if (!shared["peart"]) print "peart-missing"; \
-			if (declared["peart-portal"]) print "portal-has-it"; \
-		} \
+		END { print (declared["peart-portal"] ? "declared" : "absent") } \
 	' compose.yaml); \
-	case "$$compose" in *peart-missing*) \
-		echo "compose.yaml: the peart service does not put gid 10001 in group_add."; bad=1;; esac; \
-	case "$$compose" in *portal-has-it*) \
-		echo "compose.yaml: the peart-portal service declares group_add, and must not."; bad=1;; esac; \
+	if [ "$$portal" = declared ]; then \
+		echo "compose.yaml: the peart-portal service declares group_add, and must not."; \
+		bad=1; \
+	fi; \
+	gid=$$(sed -n 's/.*groupadd .*--gid[ =]\([^ ]*\)[ ]*peart-work.*/\1/p' render/Dockerfile | head -1); \
+	case "$$gid" in \
+		'') echo "render/Dockerfile declares no 'groupadd --system --gid <n> peart-work': the guard has"; \
+		    echo "no source for the shared gid, and a guard that cannot find its own source must not pass."; \
+		    bad=1;; \
+		*[!0-9]*) echo "render/Dockerfile: the gid on its groupadd line is '$$gid', which is not a number."; \
+		    bad=1;; \
+		*) \
+		compose_gid=$$(awk ' \
+			/^services:[[:space:]]*$$/ { inserv = 1; next } \
+			/^[^[:space:]#]/ { inserv = 0; svc = ""; key = "" } \
+			inserv && /^  [^[:space:]#]/ { svc = $$1; sub(/:.*/, "", svc); key = "" } \
+			inserv && /^    [a-z_]+:/ { key = $$1; sub(/:.*/, "", key) } \
+			inserv && svc == "peart" && key == "group_add" && match($$0, /[0-9]+/) { \
+				print substr($$0, RSTART, RLENGTH); exit \
+			} \
+		' compose.yaml); \
+		run_gid=$$(sed -n 's/.*chown [0-9][0-9]*:\([0-9][0-9]*\) \/work.*/\1/p' Dockerfile | head -1); \
+		copy_gid=$$(sed -n 's/.*--chown=[0-9][0-9]*:\([0-9][0-9]*\).*\/work \/work.*/\1/p' Dockerfile | head -1); \
+		for pair in "compose.yaml/the peart service's group_add:$$compose_gid" \
+			"Dockerfile/the chown that creates /work:$$run_gid" \
+			"Dockerfile/the --chown on the COPY of /work:$$copy_gid"; do \
+			where=$${pair%:*}; found=$${pair##*:}; \
+			if [ -z "$$found" ]; then \
+				echo "$${where%%/*}: $${where#*/} names no gid at all; render/Dockerfile creates peart-work with gid $$gid."; \
+				bad=1; \
+			elif [ "$$found" != "$$gid" ]; then \
+				echo "$${where%%/*}: $${where#*/} says gid $$found, but render/Dockerfile creates peart-work with gid $$gid."; \
+				bad=1; \
+			fi; \
+		done;; \
+	esac; \
 	if [ "$$bad" -ne 0 ]; then \
 		echo; \
 		echo "(see the Makefile's 'group-contract-guard' target) The job directory under the work root is"; \
@@ -487,9 +515,12 @@ group-contract-guard: ## Fail if either deployment stops declaring the group pea
 		echo "copies, peart-render reads them and writes out.pdf back. Both halves have to hold the shared"; \
 		echo "group or generation fails, and it fails at the first report rather than at start-up. On"; \
 		echo "systemd that group is peart-work, declared in the unit so it is audited where the rest of the"; \
-		echo "process's rights are; in compose it is gid 10001, which render/Dockerfile makes the sidecar's"; \
-		echo "primary group and which the distroless peart image can only join through group_add."; \
-		echo "peart-portal is excluded on purpose: it has no work mount and no business in that group."; \
+		echo "process's rights are; in the container path it is a gid, and three files have to agree on it:"; \
+		echo "render/Dockerfile creates the group and is the source this guard reads, compose.yaml joins the"; \
+		echo "distroless peart image to it through group_add, and the peart image gives it /work. Change the"; \
+		echo "number where it is born and the other two follow; the guard holds the agreement, not the"; \
+		echo "number itself. peart-portal is excluded on purpose: it has no work mount and no business in"; \
+		echo "that group."; \
 		exit 1; \
 	fi
 
