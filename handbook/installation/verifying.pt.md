@@ -90,10 +90,47 @@ segundos para subir. A checagem que a superfície interna faz no arranque é mel
 preguiçosamente, na primeira vez que um relatório é de fato gerado. Então um aviso de sidecar não
 verificado nos primeiros momentos depois do boot se resolve sozinho, e não pede ação.
 
+## A primeira geração de relatório (bare metal)
+
+Gerar um relatório é a única checagem que exercita o caminho de renderização inteiro, e é a que pega um
+diretório de trabalho com grupo ou modos errados. O diretório de job é onde dois usuários se encontram: o
+`peart` escreve o HTML e as cópias das evidências, o `peart-render` lê esses arquivos e escreve o
+`out.pdf` de volta. Se qualquer um dos lados não conseguir, a geração falha e a interface diz apenas que
+falhou.
+
+```
+journalctl -u peart-render -n 20
+```
+
+O sidecar nomeia a falha e onde ela aconteceu, por exemplo:
+
+```
+render failed for job 01J8Z...: PermissionError: [Errno 13] Permission denied: '/var/lib/peart/work/01J8Z.../index.html'
+```
+
+Um `PermissionError` ali quer dizer que o contrato de grupo não está de pé. Confira o diretório de
+trabalho e as duas participações:
+
+```
+ls -ld /var/lib/peart/work
+id peart
+id peart-render
+```
+
+O diretório precisa ser `peart:peart-work` com `2770` -- `drwxrws---`, sendo o `s` o bit setgid que põe
+cada arquivo novo no grupo compartilhado -- e os dois usuários precisam listar `peart-work`. A página
+[Primeira execução e
+configuração](configuration.pt.md#dono-e-modos-para-o-portal-ler-o-que-deve-e-nada-alem) tem os comandos.
+
+Procure no journal, e não no diretório de trabalho: o diretório de job é destruído ao fim de cada
+tentativa, com ou sem sucesso, então quando você for olhar não sobrou nada para inspecionar. A linha de
+log é a evidência que fica.
+
 ## A instalação está funcionando quando
 
 A superfície interna responde na porta dela atrás do proxy, o primeiro acesso pede para criar o
 administrador e inscrever o TOTP, e um relatório gerado renderiza pelo sidecar. Se a geração de relatório
 falhar numa instalação bare metal, a primeira coisa a conferir é [se o sidecar recebeu o
-socket](#o-sidecar-de-renderizacao-recebeu-o-socket-bare-metal); depois disso, que o sidecar está de pé e
-que o token dele bate dos dois lados.
+socket](#o-sidecar-de-renderizacao-recebeu-o-socket-bare-metal); depois disso, [o que o journal diz sobre
+a primeira geração](#a-primeira-geracao-de-relatorio-bare-metal), e que o sidecar está de pé e que o
+token dele bate dos dois lados.

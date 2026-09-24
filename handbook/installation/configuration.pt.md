@@ -42,6 +42,14 @@ usuários são `peart`, `peart-portal` e `peart-render`, e o processo do portal 
 o banco (em leitura e escrita, porque sessões e os registros de auditoria dele passam por uma segunda
 conexão), as renditions e os relatórios gerados. Ele nunca lê o diretório de evidências nem a chave.
 
+Um grupo precisa existir antes de tudo isso, e ele não é um dos grupos por usuário: o `peart-work` é o
+grupo que o `peart` e o `peart-render` compartilham sobre o diretório de job, e é o único lugar onde
+esses dois processos se encontram.
+
+```
+sudo groupadd --system peart-work
+```
+
 ```
 sudo install -d -o peart -g peart        -m 0711 /var/lib/peart
 sudo install -d -o peart -g peart-portal -m 2770 /var/lib/peart/db
@@ -51,11 +59,11 @@ sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/evidence
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/logos
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/avatars
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/installation
-sudo install -d -o peart -g peart-render -m 2770 /var/lib/peart/work
+sudo install -d -o peart -g peart-work   -m 2770 /var/lib/peart/work
 sudo chown peart:peart /etc/peart/master.key && sudo chmod 0600 /etc/peart/master.key
 ```
 
-Três escolhas aí merecem ser entendidas, e não copiadas.
+Quatro escolhas aí merecem ser entendidas, e não copiadas.
 
 **O `0711` na raiz de dados** deixa o portal atravessar para os subdiretórios em que ele pode entrar, sem
 conseguir listar a raiz. É o idioma de travessia sem leitura, e é por causa dele que o portal nunca
@@ -68,6 +76,20 @@ sem ninguém rodar `chgrp` depois.
 **O `0700` nas evidências** é a linha que mais importa. O portal não está no grupo `peart` e o diretório
 não dá nada a outros, então a fronteira se mantém mesmo que o processo seja iniciado à mão, fora do
 systemd, por um operador depurando alguma coisa às duas da manhã.
+
+**O `peart-work` no diretório de job** é o único lugar em que dois processos escrevem nos mesmos
+arquivos, em vez de um escrever e o outro ler. O `peart` prepara ali um diretório de job com o HTML do
+relatório e uma cópia de cada evidência que ele referencia; o `peart-render` abre esses arquivos,
+renderiza, e escreve o `out.pdf` de volta no mesmo diretório para o `peart` recolher. É por isso que o
+diretório é `2770` e não `2750`, e que os arquivos dentro dele são graváveis pelo grupo: as duas direções
+precisam funcionar, e o bit setgid é o que coloca cada arquivo novo no grupo compartilhado, em vez do
+grupo de quem o criou.
+
+As units entregues declaram essa participação por conta própria, com `SupplementaryGroups=peart-work` no
+`peart.service` e no `peart-render.service`, para que ela fique visível junto com o resto dos direitos do
+processo e não dependa de um `usermod` que ninguém audita depois. Nada além disso é compartilhado: o
+banco, as evidências e a chave continuam fora do alcance do renderizador, e a unit dele segue listando só
+o diretório de trabalho como gravável.
 
 ### O arquivo do banco
 

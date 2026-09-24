@@ -62,8 +62,33 @@ Se você contornou o sidecar inalcançável com um drop-in que punha `PrivateNet
 Enquanto não remover, o processo que interpreta HTML derivado de conteúdo hostil continua alcançando todo
 serviço no loopback do host, incluindo a API interna do PEART.
 
+## O diretório de job agora é um contrato de grupo
+
+Só instalações bare metal, e vale para toda instalação feita antes desta versão: a geração de relatório
+falha enquanto o grupo não existir. O `peart` e o `peart-render` escrevem no mesmo diretório de job, e o
+grupo que eles compartilham é o `peart-work`. Crie o grupo, passe o diretório de trabalho para ele, e
+reinicie as duas units:
+
+```
+sudo groupadd --system peart-work
+sudo chgrp peart-work /var/lib/peart/work
+sudo chmod 2770 /var/lib/peart/work
+sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart peart.service peart-render.socket
+```
+
+As units são copiadas porque a participação no grupo é declarada nelas, com
+`SupplementaryGroups=peart-work`, em vez de ficar num `usermod` no host. O `peart-render.service` é
+reiniciado reiniciando o socket dele; ele sobe na conexão seguinte.
+
+O caminho por container não precisa de nada aqui: os dois serviços recebem o gid compartilhado da imagem
+e do `compose.yaml`. Puxe as imagens novas e recrie.
+
 ## Depois de atualizar
 
 Confirme que os serviços estão saudáveis (no caminho por container, `docker compose ps` deve mostrar
 `peart-render` como `Up (healthy)` antes de a geração de relatório funcionar), e que um relatório ainda
-renderiza pelo sidecar.
+renderiza pelo sidecar. Esta última é a checagem que prova que as duas mudanças acima chegaram; a página
+[Verificar a instalação](verifying.pt.md#a-primeira-geracao-de-relatorio-bare-metal) diz o que o journal
+mostra quando não chegaram.

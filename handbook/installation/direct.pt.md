@@ -75,9 +75,15 @@ relatório falha.
 
 O caminho por container não precisa de nada disso: a imagem já traz o sidecar e suas dependências.
 
+O diretório de job de onde o sidecar trabalha não é criado aqui. Ele é compartilhado com o processo
+`peart` e faz parte da árvore de dados, que a página [Primeira execução e
+configuração](configuration.md) governa num lugar só, grupo e modos incluídos. É nela também que o
+`peart-render` entra no grupo `peart-work`; sem essa participação o sidecar sobe, responde à checagem de
+saúde, e reprova toda renderização.
+
 ```
 sudo useradd --system --home-dir /opt/peart/render --shell /usr/sbin/nologin peart-render
-sudo install -d -o peart-render -g peart-render /opt/peart/render /var/lib/peart/work
+sudo install -d -o peart-render -g peart-render /opt/peart/render
 sudo cp render/app.py render/requirements.txt /opt/peart/render/
 
 sudo -u peart-render python3 -m venv /opt/peart/render/.venv

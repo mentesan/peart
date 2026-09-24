@@ -35,6 +35,9 @@ leva a superfície do pentester para onde o navegador do cliente alcança o port
 fronteira que a arquitetura de dois processos existe para manter. Alcance a interna pela VPN ou pela rede
 restrita da consultoria.
 
+Com `tls: true` as duas superfícies ficam atrás de um terminador, e o da interna é local -- nginx ou
+Caddy no próprio host, alcançável apenas pela rede restrita.
+
 ## Exemplo: um proxy reverso
 
 Um proxy reverso mínimo termina TLS e encaminha para a porta de loopback, passando o protocolo do cliente

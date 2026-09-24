@@ -41,6 +41,14 @@ units. The filesystem has to say the same thing on its own. On a bare-metal inst
 database (read-write, because sessions and its own audit rows are written through a second connection),
 the renditions and the generated reports. It never reads the evidence directory or the key.
 
+One group has to exist before any of this, and it is not one of the per-user groups: `peart-work` is
+the group `peart` and `peart-render` share over the job directory, and it is the only place those two
+processes meet.
+
+```
+sudo groupadd --system peart-work
+```
+
 ```
 sudo install -d -o peart -g peart        -m 0711 /var/lib/peart
 sudo install -d -o peart -g peart-portal -m 2770 /var/lib/peart/db
@@ -50,11 +58,11 @@ sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/evidence
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/logos
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/avatars
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/installation
-sudo install -d -o peart -g peart-render -m 2770 /var/lib/peart/work
+sudo install -d -o peart -g peart-work   -m 2770 /var/lib/peart/work
 sudo chown peart:peart /etc/peart/master.key && sudo chmod 0600 /etc/peart/master.key
 ```
 
-Three choices in there are worth understanding rather than copying.
+Four choices in there are worth understanding rather than copying.
 
 **`0711` on the data root** lets the portal traverse into the subdirectories it is allowed into, without
 being able to list the root itself. It is the traverse-only idiom, and it is why the portal never needs
@@ -67,6 +75,19 @@ readable without anyone running `chgrp` by hand afterwards.
 **`0700` on evidence** is the line that matters most. The portal is not in the `peart` group and the
 directory gives nothing to others, so the boundary holds even if the process is started by hand, outside
 systemd, by an operator debugging something at two in the morning.
+
+**`peart-work` on the job directory** is the one place two processes write to the same files rather than
+one writing and another reading. `peart` prepares a job directory there with the report's HTML and a
+copy of each piece of evidence it references; `peart-render` opens those, renders, and writes `out.pdf`
+back into the same directory for `peart` to collect. That is why the directory is `2770` and not `2750`,
+and why the files inside it are group-writable: both directions have to work, and the setgid bit is what
+puts every new file in the shared group instead of its author's own.
+
+The shipped units declare that membership themselves, `SupplementaryGroups=peart-work` in both
+`peart.service` and `peart-render.service`, so it is visible where the rest of the process's rights are
+and does not depend on a `usermod` nobody audits later. Nothing else is shared: the database, the
+evidence and the key stay out of the renderer's reach, and its unit still lists only the work directory
+as writable.
 
 ### The database file itself
 

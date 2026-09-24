@@ -376,6 +376,11 @@ O sidecar roda como usuário sem privilégio, com sistema de arquivos raiz somen
 de trabalho em `tmpfs`, limite de memória, limite de CPU e timeout por job. Ele é sem estado: cada
 job recebe um diretório próprio, que é destruído ao fim.
 
+O diretório de job é fronteira compartilhada por grupo entre a aplicação e o renderizador, e é a
+única: os dois processos são membros de `peart-work` (gid próprio no caminho de container), o
+diretório carrega esse grupo por setgid com modo `2770`, e os arquivos dentro dele nascem `0660`.
+Banco, evidências originais e chave mestra continuam fora do alcance do renderizador.
+
 CSS fornecido pelo usuário não é aceito em nenhuma hipótese. O tema é único e fixo, com apenas
 logotipo, cores de marca e texto de rodapé parametrizáveis, validados como cor e como imagem antes
 do uso. Tema livre significaria aceitar código no pipeline de renderização de instalações que o

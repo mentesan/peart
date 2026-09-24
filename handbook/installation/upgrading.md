@@ -63,8 +63,32 @@ If you worked around the unreachable sidecar with a drop-in that set `PrivateNet
 peart-render.service`. Until you do, the process that parses HTML derived from hostile content can still
 reach every service on the host's loopback, the internal PEART API included.
 
+## The job directory is now a group contract
+
+Bare-metal installs only, and it applies to every install made before this release: report generation
+fails until the group exists. `peart` and `peart-render` write to the same job directory, and the group
+they share is `peart-work`. Create it, hand the work directory over to it, and restart both units:
+
+```
+sudo groupadd --system peart-work
+sudo chgrp peart-work /var/lib/peart/work
+sudo chmod 2770 /var/lib/peart/work
+sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart peart.service peart-render.socket
+```
+
+The units are copied because the membership is declared in them, `SupplementaryGroups=peart-work`, not
+left to a `usermod` on the host. `peart-render.service` is restarted by restarting its socket; it starts
+on the next connection.
+
+The container path needs nothing here: both services get the shared gid from the image and
+`compose.yaml`. Pull the new images and recreate.
+
 ## After upgrading
 
 Confirm the services are healthy (for the container path, `docker compose ps` should show
 `peart-render` as `Up (healthy)` before report generation works), and that a report still renders through
-the sidecar.
+the sidecar. That last one is the check that proves both changes above landed; [Verifying the
+install](verifying.md#the-first-report-generation-bare-metal) says what the journal shows when it does
+not.

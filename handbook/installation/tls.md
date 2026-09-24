@@ -35,6 +35,9 @@ port, moves the pentester's surface to where the client's browser reaches the po
 boundary the two-process architecture exists to keep. Reach the internal surface over the consultancy's
 VPN or restricted network instead.
 
+With `tls: true` both surfaces sit behind a terminator, and the internal one's is local -- nginx or Caddy
+on the host itself, reachable only from the restricted network.
+
 ## Example: a reverse proxy
 
 A minimal reverse proxy terminates TLS and forwards to the loopback port, passing the client's protocol

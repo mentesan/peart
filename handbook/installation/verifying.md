@@ -90,10 +90,46 @@ sidecar not yet reachable must not refuse every other route the process serves -
 lazily, the first time a report is really generated. So a "sidecar not verified" warning in the first
 moments after boot resolves itself, and needs no action.
 
+## The first report generation (bare metal)
+
+Generating one report is the only check that exercises the whole rendering path, and it is the one that
+catches a work directory whose group or modes are wrong. The job directory is where two users meet:
+`peart` writes the HTML and the evidence copies, `peart-render` reads them and writes `out.pdf` back. If
+either side cannot, generation fails and the interface says only that it failed.
+
+```
+journalctl -u peart-render -n 20
+```
+
+The sidecar names the failure and where it happened, for example:
+
+```
+render failed for job 01J8Z...: PermissionError: [Errno 13] Permission denied: '/var/lib/peart/work/01J8Z.../index.html'
+```
+
+A `PermissionError` there means the group contract is not in place. Check the work directory and the two
+memberships:
+
+```
+ls -ld /var/lib/peart/work
+id peart
+id peart-render
+```
+
+The directory must be `peart:peart-work` with `2770` -- `drwxrws---`, the `s` being the setgid bit that
+puts each new file in the shared group -- and both users must list `peart-work`. [First run and
+configuration](configuration.md#ownership-and-modes-so-the-portal-reads-what-it-should-and-nothing-else)
+has the commands.
+
+Look in the journal rather than in the work directory: the job directory is destroyed at the end of every
+attempt, successful or not, so by the time you go looking there is nothing left to inspect. The log line
+is the evidence that survives.
+
 ## The install is working when
 
 The internal surface answers on its port behind the proxy, first access prompts you to create the
 administrator and enrol TOTP, and a generated report renders through the sidecar. If report generation
 fails on a bare-metal install, the first thing to check is [whether the sidecar got the
-socket](#the-render-sidecar-got-the-socket-bare-metal); after that, that the sidecar is up and that its
+socket](#the-render-sidecar-got-the-socket-bare-metal); after that, [what the journal says about the
+first generation](#the-first-report-generation-bare-metal), and that the sidecar is up and that its
 token matches on both sides.

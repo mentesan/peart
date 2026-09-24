@@ -75,9 +75,14 @@ every report generation fails.
 
 The container path needs none of this: the image bundles the sidecar and its dependencies.
 
+The job directory the sidecar works out of is not created here. It is shared with the `peart` process
+and belongs to the data tree, which [First run and configuration](configuration.md) owns in one place,
+group and modes included. The same page is where `peart-render` joins the `peart-work` group; without
+that membership the sidecar starts, answers its health check, and fails every render.
+
 ```
 sudo useradd --system --home-dir /opt/peart/render --shell /usr/sbin/nologin peart-render
-sudo install -d -o peart-render -g peart-render /opt/peart/render /var/lib/peart/work
+sudo install -d -o peart-render -g peart-render /opt/peart/render
 sudo cp render/app.py render/requirements.txt /opt/peart/render/
 
 sudo -u peart-render python3 -m venv /opt/peart/render/.venv
