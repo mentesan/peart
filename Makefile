@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -453,6 +453,43 @@ emdash-guard: ## Fail on an em-dash in the handbook's Portuguese prose
 		echo; \
 		echo "English pages are not checked: they use both forms today, and settling that is its own"; \
 		echo "discussion."; \
+		exit 1; \
+	fi
+
+.PHONY: group-contract-guard
+group-contract-guard: ## Fail if either deployment stops declaring the group peart and peart-render share
+	@bad=0; \
+	for unit in peart peart-render; do \
+		if ! grep -q '^SupplementaryGroups=peart-work$$' deploy/systemd/$$unit.service; then \
+			echo "deploy/systemd/$$unit.service no longer declares SupplementaryGroups=peart-work."; \
+			bad=1; \
+		fi; \
+	done; \
+	compose=$$(awk ' \
+		/^services:[[:space:]]*$$/ { inserv = 1; next } \
+		/^[^[:space:]#]/ { inserv = 0; svc = ""; key = "" } \
+		inserv && /^  [^[:space:]#]/ { svc = $$1; sub(/:.*/, "", svc); key = "" } \
+		inserv && /^    [a-z_]+:/ { key = $$1; sub(/:.*/, "", key); if (key == "group_add") declared[svc] = 1 } \
+		inserv && key == "group_add" && /^      - *"?10001"?[[:space:]]*$$/ { shared[svc] = 1 } \
+		END { \
+			if (!shared["peart"]) print "peart-missing"; \
+			if (declared["peart-portal"]) print "portal-has-it"; \
+		} \
+	' compose.yaml); \
+	case "$$compose" in *peart-missing*) \
+		echo "compose.yaml: the peart service does not put gid 10001 in group_add."; bad=1;; esac; \
+	case "$$compose" in *portal-has-it*) \
+		echo "compose.yaml: the peart-portal service declares group_add, and must not."; bad=1;; esac; \
+	if [ "$$bad" -ne 0 ]; then \
+		echo; \
+		echo "(see the Makefile's 'group-contract-guard' target) The job directory under the work root is"; \
+		echo "the one place two processes write to the same files: peart stages the HTML and the evidence"; \
+		echo "copies, peart-render reads them and writes out.pdf back. Both halves have to hold the shared"; \
+		echo "group or generation fails, and it fails at the first report rather than at start-up. On"; \
+		echo "systemd that group is peart-work, declared in the unit so it is audited where the rest of the"; \
+		echo "process's rights are; in compose it is gid 10001, which render/Dockerfile makes the sidecar's"; \
+		echo "primary group and which the distroless peart image can only join through group_add."; \
+		echo "peart-portal is excluded on purpose: it has no work mount and no business in that group."; \
 		exit 1; \
 	fi
 
