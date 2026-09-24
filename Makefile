@@ -484,8 +484,7 @@ mount-guard: ## Fail on a systemd unit path under /var/lib/peart that no Require
 		awk -v unit="$$unit" ' \
 			function under(p) { return p == "/var/lib/peart" || index(p, "/var/lib/peart/") == 1 } \
 			function covered(p,   i) { \
-				for (i = 1; i <= nreq; i++) \
-					if (p == req[i] || index(p, req[i] "/") == 1 || index(req[i], p "/") == 1) return 1; \
+				for (i = 1; i <= nreq; i++) if (p == req[i]) return 1; \
 				return 0 \
 			} \
 			function values(line,   rest, n, i, v) { \

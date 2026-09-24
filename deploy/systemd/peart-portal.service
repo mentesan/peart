@@ -12,6 +12,8 @@ After=network.target
 # must never read would tie the client-facing surface's availability to a disk it has no business
 # touching. RequiresMountsFor is Requires plus After, so a mount that fails keeps this unit down on
 # purpose.
+# The working directory, and the paths below are under it.
+RequiresMountsFor=/var/lib/peart
 RequiresMountsFor=/var/lib/peart/db
 RequiresMountsFor=/var/lib/peart/renditions
 RequiresMountsFor=/var/lib/peart/reports
