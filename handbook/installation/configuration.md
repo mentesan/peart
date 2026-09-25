@@ -108,7 +108,7 @@ sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/evidence
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/logos
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/avatars
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/installation
-sudo install -d -o peart -g peart-work   -m 2770 /var/lib/peart/work
+sudo install -d -o peart -g peart-work   -m 2750 /var/lib/peart/work
 ```
 
 The master key is not in that list, and needs nothing from you on a new install. PEART creates it on
@@ -132,12 +132,12 @@ readable without anyone running `chgrp` by hand afterwards.
 directory gives nothing to others, so the boundary holds even if the process is started by hand, outside
 systemd, by an operator debugging something at two in the morning.
 
-**`peart-work` on the job directory** is the one place two processes write to the same files rather than
-one writing and another reading. `peart` prepares a job directory there with the report's HTML and a
-copy of each piece of evidence it references; `peart-render` opens those, renders, and writes `out.pdf`
-back into the same directory for `peart` to collect. That is why the directory is `2770` and not `2750`,
-and why the files inside it are group-writable: both directions have to work, and the setgid bit is what
-puts every new file in the shared group instead of its author's own.
+**`peart-work` on the job directory** is the one place two processes meet, and only one of them writes.
+`peart` prepares a job directory there with the report's HTML and a copy of each piece of evidence it
+references; `peart-render` reads those, renders, and answers with the PDF over the same connection that
+asked for it. That is why the directory is `2750` and not `2770`: the group needs to read and traverse
+it, never to write in it, and the renderer's own unit declares this path read-only. The setgid bit is
+what hands the shared group down to each job directory created here, which is what the group reads as.
 
 The shipped units declare that membership themselves, `SupplementaryGroups=peart-work` in both
 `peart.service` and `peart-render.service`, so it is visible where the rest of the process's rights are

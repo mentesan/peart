@@ -126,6 +126,28 @@ Not moving them is a choice, not an oversight, and this is what it costs: the po
 to the token the renderer trusts and to the key the outbound notification is signed with. Nothing breaks
 and nothing warns you.
 
+## The renderer stops writing, and the work directory tightens
+
+Bare-metal installs. The PDF now comes back over the connection that asked for it instead of through a
+file in the job directory, so `peart-render` reads that directory and writes nowhere under the data
+tree. Its unit says so, and the directory can lose the group write it only ever had so the renderer
+could create `out.pdf` in it:
+
+```
+sudo chmod 2750 /var/lib/peart/work
+sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart peart.service peart-render.socket
+```
+
+If you have a drop-in setting `RestrictSUIDSGID=no` on any unit, remove it now with `sudo systemctl
+revert peart.service` (and the same for the others that carry one) and reload. That drop-in was the
+workaround for this defect: generation needed a chmod carrying the setgid bit, which the hardened unit
+denies. Nothing asks the kernel for that bit any more, so the hardening goes back on.
+
+Leaving the directory at `2770` breaks nothing. It is a write nobody uses any more, and a mode wider
+than the thing it protects is how the next install finding starts.
+
 ## After upgrading
 
 Confirm the services are healthy (for the container path, `docker compose ps` should show

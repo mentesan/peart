@@ -124,6 +124,28 @@ serviço](service.pt.md#o-que-vai-em-cada-arquivo-de-ambiente) traz o conteúdo 
 Não mover é uma escolha, não um esquecimento, e este é o custo: o portal fica com leitura do token em que
 o renderizador confia e da chave com que a notificação de saída é assinada. Nada quebra e nada avisa.
 
+## O renderizador para de escrever, e o diretório de trabalho aperta
+
+Instalações bare metal. O PDF agora volta pela conexão que pediu a renderização, em vez de por um
+arquivo no diretório de job, então o `peart-render` lê aquele diretório e não escreve em lugar nenhum da
+árvore de dados. A unit dele diz isso, e o diretório pode perder a escrita de grupo que existia só para
+o renderizador criar o `out.pdf` ali:
+
+```
+sudo chmod 2750 /var/lib/peart/work
+sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart peart.service peart-render.socket
+```
+
+Se você tem um drop-in com `RestrictSUIDSGID=no` em alguma unit, remova agora com `sudo systemctl revert
+peart.service` (e o mesmo nas outras que tiverem um) e recarregue. Aquele drop-in era o contorno deste
+defeito: a geração precisava de um `chmod` carregando o bit setgid, que a unit endurecida nega. Nada mais
+pede esse bit ao kernel, então o endurecimento volta.
+
+Deixar o diretório em `2770` não quebra nada. É uma escrita que ninguém usa mais, e modo mais largo que a
+coisa que ele protege é como começa o próximo achado de instalação.
+
 ## Depois de atualizar
 
 Confirme que os serviços estão saudáveis (no caminho por container, `docker compose ps` deve mostrar

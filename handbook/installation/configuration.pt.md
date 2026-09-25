@@ -112,7 +112,7 @@ sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/evidence
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/logos
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/avatars
 sudo install -d -o peart -g peart        -m 0700 /var/lib/peart/installation
-sudo install -d -o peart -g peart-work   -m 2770 /var/lib/peart/work
+sudo install -d -o peart -g peart-work   -m 2750 /var/lib/peart/work
 ```
 
 A chave mestra não está nessa lista, e não precisa de nada de você numa instalação nova. O PEART a cria
@@ -136,13 +136,13 @@ sem ninguém rodar `chgrp` depois.
 não dá nada a outros, então a fronteira se mantém mesmo que o processo seja iniciado à mão, fora do
 systemd, por um operador depurando alguma coisa às duas da manhã.
 
-**O `peart-work` no diretório de job** é o único lugar em que dois processos escrevem nos mesmos
-arquivos, em vez de um escrever e o outro ler. O `peart` prepara ali um diretório de job com o HTML do
-relatório e uma cópia de cada evidência que ele referencia; o `peart-render` abre esses arquivos,
-renderiza, e escreve o `out.pdf` de volta no mesmo diretório para o `peart` recolher. É por isso que o
-diretório é `2770` e não `2750`, e que os arquivos dentro dele são graváveis pelo grupo: as duas direções
-precisam funcionar, e o bit setgid é o que coloca cada arquivo novo no grupo compartilhado, em vez do
-grupo de quem o criou.
+**O `peart-work` no diretório de job** é o único lugar em que os dois processos se encontram, e só um
+deles escreve. O `peart` prepara ali um diretório de job com o HTML do relatório e uma cópia de cada
+evidência que ele referencia; o `peart-render` lê esses arquivos, renderiza, e devolve o PDF pela mesma
+conexão que pediu a renderização. É por isso que o diretório é `2750` e não `2770`: o grupo precisa ler e
+atravessar, nunca escrever, e a unit do renderizador declara este caminho como somente leitura. O bit
+setgid é o que entrega o grupo compartilhado a cada diretório de job criado aqui, que é o grupo pelo qual
+ele lê.
 
 As units entregues declaram essa participação por conta própria, com `SupplementaryGroups=peart-work` no
 `peart.service` e no `peart-render.service`, para que ela fique visível junto com o resto dos direitos do
