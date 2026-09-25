@@ -198,48 +198,70 @@ func TestJobPreparationCarriesTheSharedModes(t *testing.T) {
 		t.Fatal("the proxy never saw a render, so nothing was measured")
 	}
 
-	if dirMode.Perm() != 0o770 {
-		t.Errorf("job directory mode = %o, want 770: the renderer runs as another user and needs the "+
-			"group to write", dirMode.Perm())
+	// Group read, and no more. Nothing here is chmodded any more, so what is asserted is what
+	// MkdirAll and WriteFile produce through the umask this process happens to run under -- 0750 and
+	// 0640 under systemd's 0022, wider under a permissive one. What must hold on any umask is that the
+	// group can read, because that is the whole of what the renderer needs now that it writes nothing.
+	if dirMode.Perm()&0o050 != 0o050 {
+		t.Errorf("job directory mode = %o, want the group to read and traverse it", dirMode.Perm())
 	}
-	if dirMode&fs.ModeSetgid == 0 {
-		t.Errorf("job directory mode = %v, want the setgid bit: out.pdf is created inside it by the "+
-			"renderer, and only setgid gives that file the shared group instead of the renderer's own",
-			dirMode)
+	if dirMode.Perm()&0o007 != 0 {
+		t.Errorf("job directory mode = %o, want nothing for others", dirMode.Perm())
 	}
-	if htmlMode.Perm() != 0o660 {
-		t.Errorf("index.html mode = %o, want 660: the renderer reads it as a group member", htmlMode.Perm())
+	if htmlMode.Perm()&0o040 == 0 {
+		t.Errorf("index.html mode = %o, want the group to read it", htmlMode.Perm())
 	}
-	if assetMode.Perm() != 0o660 {
-		t.Errorf("staged asset mode = %o, want 660, for the same reason as index.html", assetMode.Perm())
+	if assetMode.Perm()&0o040 == 0 {
+		t.Errorf("staged asset mode = %o, want the group to read it, as index.html", assetMode.Perm())
+	}
+	for _, m := range []struct {
+		what string
+		mode fs.FileMode
+	}{{"the job directory", dirMode}, {"index.html", htmlMode}, {"the staged asset", assetMode}} {
+		if m.mode&fs.ModeSetgid != 0 {
+			t.Errorf("%s carries the setgid bit in its own mode, which nothing asks the kernel for any "+
+				"more: %v", m.what, m.mode)
+		}
 	}
 }
 
-// TestRenderedPdfComesBackGroupReadable is the return leg. write_pdf creates through the umask, so
-// without the sidecar stating the mode the caller -- a different user, in the group -- cannot read what
-// it asked for. The job directory is built here rather than by the client, because the client destroys
-// it the moment a render returns and there would be nothing left to stat.
-func TestRenderedPdfComesBackGroupReadable(t *testing.T) {
+// TestRendererWritesNothingInTheJobDirectory is the return leg, and the whole point of the change: the
+// PDF comes back in the response body, so the one directory the two processes share stops being a place
+// the renderer writes to. The job directory is built here rather than by the client, because the client
+// destroys it the moment a render returns and there would be nothing left to list.
+func TestRendererWritesNothingInTheJobDirectory(t *testing.T) {
 	work := t.TempDir()
 	addr, _ := startRealSidecar(t, work)
 
 	jobID := "01JOBDIRMODETEST0000000000"
 	jobDir := filepath.Join(work, jobID)
-	if err := os.MkdirAll(jobDir, 0o770); err != nil {
+	if err := os.MkdirAll(jobDir, 0o750); err != nil {
 		t.Fatalf("create the job directory: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(jobDir, "index.html"),
-		[]byte("<html><body><p>ok</p></body></html>"), 0o660); err != nil {
+		[]byte("<html><body><p>ok</p></body></html>"), 0o640); err != nil {
 		t.Fatalf("write the job html: %v", err)
 	}
 
-	status, _ := postRender(t, addr, jobID)
+	status, body := postRender(t, addr, jobID)
 	if status != http.StatusOK {
 		t.Fatalf("POST /render = %d, want 200", status)
 	}
-	if mode := statMode(t, filepath.Join(jobDir, "out.pdf")).Perm(); mode != 0o660 {
-		t.Errorf("out.pdf mode = %o, want 660: the caller reads it as a group member, not as its owner",
-			mode)
+	if !strings.HasPrefix(body, "%PDF") {
+		t.Errorf("the answer does not start with %%PDF, so the document did not come back in the body: %.40q", body)
+	}
+
+	entries, err := os.ReadDir(jobDir)
+	if err != nil {
+		t.Fatalf("list the job directory: %v", err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if len(names) != 1 || names[0] != "index.html" {
+		t.Errorf("the job directory holds %v, want only what the caller staged: the renderer must write "+
+			"nothing here", names)
 	}
 }
 

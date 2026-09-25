@@ -294,11 +294,8 @@ func TestPDFRenderInputIsDeterministic(t *testing.T) {
 		}
 		captured = append(captured, string(html))
 
-		if err := os.WriteFile(filepath.Join(workRoot, req.JobID, "out.pdf"), minimalPDF(), 0o600); err != nil {
-			t.Fatalf("write fake rendered pdf: %v", err)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"job_id": req.JobID, "size_bytes": len(minimalPDF())})
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(minimalPDF())
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()

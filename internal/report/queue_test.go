@@ -167,11 +167,8 @@ func fakeSidecar(t *testing.T) *Client {
 		if err := os.MkdirAll(jobDir, 0o700); err != nil {
 			t.Fatalf("create fake job dir: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(jobDir, "out.pdf"), minimalPDF(), 0o600); err != nil {
-			t.Fatalf("write fake rendered pdf: %v", err)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"job_id": req.JobID, "size_bytes": len(minimalPDF())})
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(minimalPDF())
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

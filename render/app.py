@@ -23,6 +23,7 @@ PDF is received, so that there is a single tested place responsible for it.
 """
 
 import http.server
+import io
 import json
 import mimetypes
 import os
@@ -105,8 +106,23 @@ def make_url_fetcher(job_root: Path):
     return fetcher
 
 
-def render(job_id: str) -> Path:
-    """Render <work>/<job_id>/index.html into <work>/<job_id>/out.pdf and return the output path."""
+def render(job_id: str) -> bytes:
+    """Render <work>/<job_id>/index.html and return the PDF bytes.
+
+    Nothing is written into the job directory. The caller prepared it and reads nothing back out of
+    it, so this process needs no write permission anywhere under the data tree -- the deployment can
+    mount the work root read-only, and the one process that interprets HTML derived from hostile
+    content ends up with its own PrivateTmp as the only thing it can write to.
+
+    That is also what removes the setgid the job directory used to need: a directory only this
+    process reads needs group read, which the caller's own umask already produces, and no chmod
+    asking the kernel for a bit RestrictSUIDSGID=yes denies.
+
+    write_pdf is given a file object rather than a path so WeasyPrint streams into memory instead of
+    a temporary file nobody would read twice. A report is a document, not an archive: the caller
+    already held the whole thing in memory to normalise its metadata, so the ceiling here is the one
+    that already existed, now paid on this side of the connection as well.
+    """
     if not JOB_ID.match(job_id):
         raise ValueError("invalid job id")
 
@@ -118,18 +134,14 @@ def render(job_id: str) -> Path:
     if not source.is_file():
         raise ValueError("job has no index.html")
 
-    output = job_root / "out.pdf"
     document = weasyprint.HTML(
         filename=str(source),
         base_url=job_root.as_uri() + "/",
         url_fetcher=make_url_fetcher(job_root),
     )
-    document.write_pdf(target=str(output))
-    # The caller reads this back as a member of the shared group, not as its owner: the job directory
-    # is where peart and peart-render meet, and write_pdf creates through the umask, which on a systemd
-    # install leaves the group unable to read what it is waiting for.
-    os.chmod(output, 0o660)
-    return output
+    buf = io.BytesIO()
+    document.write_pdf(target=buf)
+    return buf.getvalue()
 
 
 def log_render_failure(job_id: str, exc: BaseException) -> None:
@@ -160,6 +172,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         log_render_failure below, which composes its own line instead of passing content through.
         """
         sys.stderr.write("render %s %s\n" % (self.command, self.path))
+
+    def _reply_pdf(self, pdf: bytes) -> None:
+        """Answer with the rendered document itself, which is what the caller asked for."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header("Content-Length", str(len(pdf)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(pdf)
 
     def _reply(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode()
@@ -198,7 +219,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         with _slots:
             try:
-                output = render(job_id)
+                pdf = render(job_id)
             except ValueError as exc:
                 self._reply(400, {"error": str(exc)})
                 return
@@ -211,7 +232,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._reply(500, {"error": "render failed"})
                 return
 
-        self._reply(200, {"job_id": job_id, "size_bytes": output.stat().st_size})
+        self._reply_pdf(pdf)
 
 
 # systemd hands the first passed descriptor in at 3, after stdin, stdout and stderr.

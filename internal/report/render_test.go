@@ -458,12 +458,8 @@ func TestClient_Render_RecoversFromNeverVerified(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Fatalf("decode render request: %v", err)
 		}
-		jobDir := filepath.Join(workRoot, req.JobID)
-		if err := os.WriteFile(filepath.Join(jobDir, "out.pdf"), minimalPDF(), 0o600); err != nil {
-			t.Fatalf("write fake rendered pdf: %v", err)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"job_id": req.JobID, "size_bytes": len(minimalPDF())})
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(minimalPDF())
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -504,13 +500,10 @@ func TestClient_Render_Success(t *testing.T) {
 			t.Errorf("staged asset missing from job directory: %v", err)
 		}
 
-		if err := os.WriteFile(filepath.Join(jobDir, "out.pdf"), minimalPDF(), 0o600); err != nil {
-			t.Fatalf("write fake rendered pdf: %v", err)
-		}
 		renderCalled = true
 
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"job_id": req.JobID, "size_bytes": len(minimalPDF())})
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(minimalPDF())
 	})
 
 	srv := httptest.NewServer(mux)
@@ -642,26 +635,14 @@ func TestCheckDirShare(t *testing.T) {
 		wantErr   bool
 	}{
 		{
-			name: "same group and setgid is the contract",
-			root: dirShare{gid: 4242, setgid: true},
-			job:  dirShare{gid: 4242, setgid: true},
+			name: "the same group is the contract",
+			root: dirShare{gid: 4242},
+			job:  dirShare{gid: 4242},
 		},
 		{
-			name:    "a different group means the work root never carried peart-work",
-			root:    dirShare{gid: 4242, setgid: true},
-			job:     dirShare{gid: 1000, setgid: true},
-			wantErr: true,
-		},
-		{
-			name:    "no setgid means out.pdf would be born in the renderer's own group",
-			root:    dirShare{gid: 4242, setgid: true},
-			job:     dirShare{gid: 4242, setgid: false},
-			wantErr: true,
-		},
-		{
-			name:    "both wrong is still one failure",
-			root:    dirShare{gid: 4242, setgid: true},
-			job:     dirShare{gid: 1000, setgid: false},
+			name:    "a different group means the work root never handed peart-work down",
+			root:    dirShare{gid: 4242},
+			job:     dirShare{gid: 1000},
 			wantErr: true,
 		},
 	}

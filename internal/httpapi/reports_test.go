@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -87,15 +85,11 @@ func fakeRenderSidecar(t *testing.T) *report.Client {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Fatalf("decode render request: %v", err)
 		}
-		jobDir := filepath.Join(workRoot, req.JobID)
-		if err := os.MkdirAll(jobDir, 0o700); err != nil {
-			t.Fatalf("create fake job dir: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(jobDir, "out.pdf"), minimalTestPDF(), 0o600); err != nil {
-			t.Fatalf("write fake rendered pdf: %v", err)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"job_id": req.JobID, "size_bytes": len(minimalTestPDF())})
+		// The document comes back in the body and nothing is written into the job directory: that is
+		// what the real sidecar does now, and a double that still wrote a file there would let a
+		// regression pass (task RENDERER-NEVER-WRITES-WHERE-THE-CALLER-READS).
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(minimalTestPDF())
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

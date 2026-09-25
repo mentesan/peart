@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -256,7 +257,7 @@ func (c *Client) render(
 
 	jobID := c.ids.NewULID(time.Now().UTC())
 	jobDir := filepath.Join(c.workRoot, jobID)
-	if mkErr := mkdirShared(jobDir); mkErr != nil {
+	if mkErr := mkdirJob(jobDir); mkErr != nil {
 		return nil, fmt.Errorf("report: create job directory: %w", mkErr)
 	}
 	defer func() {
@@ -277,19 +278,13 @@ func (c *Client) render(
 	if err != nil {
 		return nil, err
 	}
-	if err = writeShared(filepath.Join(jobDir, "index.html"), []byte(html)); err != nil {
+	if err = writeJob(filepath.Join(jobDir, "index.html"), []byte(html)); err != nil {
 		return nil, fmt.Errorf("report: write job html: %w", err)
 	}
 
-	if err = c.callSidecar(ctx, jobID); err != nil {
-		return nil, err
-	}
-
-	// G304 false positive: jobDir is filepath.Join(c.workRoot, jobID) above -- workRoot fixed at
-	// report.NewClient construction from config, jobID a server-generated ULID, "out.pdf" a literal.
-	raw, err := os.ReadFile(filepath.Join(jobDir, "out.pdf")) //nolint:gosec
+	raw, err := c.callSidecar(ctx, jobID)
 	if err != nil {
-		return nil, fmt.Errorf("report: read rendered pdf: %w", err)
+		return nil, err
 	}
 
 	normalized, err := normalizeMetadata(raw, doc.Cover.EngagementTitle)
@@ -300,37 +295,35 @@ func (c *Client) render(
 	return normalized, nil
 }
 
-// The job directory is the one place two users meet. peart prepares the HTML and the assets there and
-// peart-render, a different user, opens them and writes out.pdf back into the same directory; the shared
-// group peart-work is what lets both. So the modes carry group access, and they are forced with Chmod
-// after creating rather than passed to MkdirAll and WriteFile: those go through the process umask, and
-// systemd's own default of 0022 turns a requested 0770 into 0750, removing exactly the group write the
-// renderer needs. Development is the only place the old 0700 worked, because there both processes are
-// the same user.
-// The setgid bit is part of the directory's mode and not decoration: it is what gives out.pdf, created
-// by the renderer inside this directory, the shared group instead of the renderer's own primary group,
-// which the caller is not a member of. The kernel already propagates it from the work root into every
-// directory created under it, so stating the permission bits alone would clear on the way in what the
-// installation set up -- Chmod replaces the whole mode, it does not merge.
+// The job directory is where peart hands the renderer something to read, and nothing more. peart writes
+// the HTML and the assets; peart-render opens them and answers with the PDF over the same connection
+// that asked for it, so it writes nowhere under the data tree at all.
+//
+// That is why nothing here chmods. The modes are what MkdirAll and WriteFile produce through the
+// process umask -- 0750 and 0640 under systemd's own 0022 -- and group read is all the renderer needs.
+// The directory used to be forced to 0770 with the setgid bit so the renderer could create out.pdf in
+// it, and that chmod is exactly what RestrictSUIDSGID=yes denies by seccomp: asking the kernel for the
+// setgid bit is a syscall the hardened unit refuses, which failed every generation on a real install.
+// Removing the reason to ask is what fixes it; widening the process umask would have worked too and
+// would have widened the database, the renditions and the reports along with it.
+//
+// The group still arrives, because the work root carries setgid and the kernel propagates the group to
+// everything created under it. checkJobDirShared is what says so afterwards.
 const (
-	jobDirMode  = os.ModeSetgid | 0o770
+	jobDirMode  = 0o770
 	jobFileMode = 0o660
 )
 
-// mkdirShared creates dir and then states its mode, so the umask cannot narrow the group access the
-// renderer depends on.
-func mkdirShared(dir string) error {
-	if err := os.MkdirAll(dir, jobDirMode.Perm()); err != nil {
-		return err
-	}
-	return os.Chmod(dir, jobDirMode)
+// mkdirJob creates the job directory, and nothing else: see the comment above for why there is no
+// chmod here any more.
+func mkdirJob(dir string) error {
+	return os.MkdirAll(dir, jobDirMode)
 }
 
 // dirShare is what a stat says about a directory's half of the sharing arrangement: the group that owns
-// it, and whether an entry created inside it inherits that group.
+// it.
 type dirShare struct {
-	gid    uint32
-	setgid bool
+	gid uint32
 }
 
 // checkDirShare says why jobDir cannot be the meeting point between peart and peart-render, or nil when
@@ -344,14 +337,14 @@ type dirShare struct {
 // It compares stat results rather than reading the filesystem so that it can be tested without a second
 // group existing on the machine running the tests, which no test host is entitled to assume.
 func checkDirShare(workRoot, jobDir string, root, job dirShare) error {
-	if job.setgid && job.gid == root.gid {
+	if job.gid == root.gid {
 		return nil
 	}
 	return fmt.Errorf(
-		"report: job directory %s is group %d with setgid=%t, want group %d, the group of %s, with "+
-			"setgid set: either that work root was created without the setgid bit, or this process is "+
-			"not a member of its group and the kernel dropped the bit",
-		jobDir, job.gid, job.setgid, root.gid, workRoot,
+		"report: job directory %s is group %d, want group %d, the group of %s: the work root was "+
+			"created without the setgid bit, so the group the renderer reads as is not being handed "+
+			"down to the directories created under it",
+		jobDir, job.gid, root.gid, workRoot,
 	)
 }
 
@@ -365,7 +358,7 @@ func statDirShare(path string) (dirShare, error) {
 	if !ok {
 		return dirShare{}, fmt.Errorf("%s: no unix ownership available", path)
 	}
-	return dirShare{gid: sys.Gid, setgid: info.Mode()&os.ModeSetgid != 0}, nil
+	return dirShare{gid: sys.Gid}, nil
 }
 
 // checkJobDirShared states the group contract against what the filesystem actually did, right after the
@@ -385,12 +378,10 @@ func checkJobDirShared(workRoot, jobDir string) error {
 	return checkDirShare(workRoot, jobDir, root, job)
 }
 
-// writeShared writes path and then states its mode, for the same reason as mkdirShared.
-func writeShared(path string, data []byte) error {
-	if err := os.WriteFile(path, data, jobFileMode); err != nil {
-		return err
-	}
-	return os.Chmod(path, jobFileMode)
+// writeJob writes one of the files the renderer reads, for the same reason as mkdirJob: group read is
+// the whole contract, and the umask narrowing 0660 to 0640 takes away only a write nobody needs.
+func writeJob(path string, data []byte) error {
+	return os.WriteFile(path, data, jobFileMode)
 }
 
 // stageAssets writes every asset into jobDir/assets and returns the EvidencePaths map GenerateHTML
@@ -405,7 +396,7 @@ func stageAssets(jobDir string, assets []Asset) (EvidencePaths, error) {
 	}
 
 	assetsDir := filepath.Join(jobDir, "assets")
-	if err := mkdirShared(assetsDir); err != nil {
+	if err := mkdirJob(assetsDir); err != nil {
 		return nil, fmt.Errorf("create assets directory: %w", err)
 	}
 
@@ -416,7 +407,7 @@ func stageAssets(jobDir string, assets []Asset) (EvidencePaths, error) {
 			return nil, fmt.Errorf("asset %q: %w", a.ID, err)
 		}
 		name := fmt.Sprintf("%04d%s", i, ext)
-		if err := writeShared(filepath.Join(assetsDir, name), a.Data); err != nil {
+		if err := writeJob(filepath.Join(assetsDir, name), a.Data); err != nil {
 			return nil, fmt.Errorf("asset %q: write: %w", a.ID, err)
 		}
 		paths[a.ID] = "assets/" + name
@@ -447,18 +438,28 @@ type renderRequest struct {
 // context deadline is the Client's own timeout applied fresh for this call -- "timeout aplicado do
 // lado do cliente" -- not whatever remained on ctx when Render was called, so one slow render
 // cannot silently borrow time budget meant for another.
-func (c *Client) callSidecar(ctx context.Context, jobID string) error {
+// callSidecar asks the sidecar to render jobID and returns the PDF it answers with.
+//
+// The document comes back in the response body rather than through a file in the job directory. That
+// is what lets the renderer hold no write permission anywhere under the data tree: the only reason it
+// ever wrote there was to hand this back, and the process that interprets HTML derived from hostile
+// content now writes nowhere the caller reads.
+//
+// Read whole rather than streamed, because the next thing that happens to these bytes is
+// normalizeMetadata, which rewrites the document in memory. Streaming here would buy nothing and cost
+// a second copy.
+func (c *Client) callSidecar(ctx context.Context, jobID string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
 	body, err := json.Marshal(renderRequest{JobID: jobID})
 	if err != nil {
-		return fmt.Errorf("report: encode render request: %w", err)
+		return nil, fmt.Errorf("report: encode render request: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/render", bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("report: build render request: %w", err)
+		return nil, fmt.Errorf("report: build render request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Peart-Token", c.token)
@@ -466,16 +467,21 @@ func (c *Client) callSidecar(ctx context.Context, jobID string) error {
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return fmt.Errorf("report: sidecar render timed out: %w", ctx.Err())
+			return nil, fmt.Errorf("report: sidecar render timed out: %w", ctx.Err())
 		}
-		return fmt.Errorf("report: call sidecar: %w", err)
+		return nil, fmt.Errorf("report: call sidecar: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("report: sidecar render failed with status %d", resp.StatusCode)
+		return nil, fmt.Errorf("report: sidecar render failed with status %d", resp.StatusCode)
 	}
-	return nil
+
+	pdf, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("report: read rendered pdf from the sidecar: %w", err)
+	}
+	return pdf, nil
 }
 
 // normalizeMetadata rewrites raw's PDF metadata to a fixed, PEART-controlled shape before the
