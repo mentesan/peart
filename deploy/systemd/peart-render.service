@@ -24,7 +24,8 @@ Group=peart-render
 # The other half of the shared job directory, see peart.service. This process opens the index.html
 # and the assets peart staged there and writes out.pdf back into the same directory; peart-work is
 # what makes both directions possible. Nothing else is shared: the database, the evidence and the
-# key stay out of reach, and ReadWritePaths below still names only the work directory.
+# key stay out of reach, and ReadOnlyPaths below is all this process gets: it reads the job directory
+# and writes nowhere under the data tree.
 SupplementaryGroups=peart-work
 WorkingDirectory=/opt/peart/render
 Environment=PEART_RENDER_WORK=/var/lib/peart/work
@@ -63,8 +64,12 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @obsolete
 
-# Only the shared job directory is writable. No database, no evidence, no key.
-ReadWritePaths=/var/lib/peart/work
+# This process writes nowhere under the data tree. It reads the job directory the internal surface
+# prepared and answers with the PDF over the same connection that asked for it, so the one path it
+# needs is read-only -- ProtectSystem=strict above already makes everything else so, and the only
+# thing left that it can write to is its own PrivateTmp. It used to have this path read-write, for
+# one reason: out.pdf was handed back through a file. It is handed back in the response now.
+ReadOnlyPaths=/var/lib/peart/work
 
 MemoryMax=1G
 TasksMax=256
