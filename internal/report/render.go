@@ -320,10 +320,18 @@ func mkdirJob(dir string) error {
 	return os.MkdirAll(dir, jobDirMode)
 }
 
+// jobDirGroupBits and jobFileGroupBits are what the renderer needs from the group on each side of the
+// handover: r-x to list the job directory and walk into it, r-- to open what was staged there.
+const (
+	jobDirGroupBits  = 0o050
+	jobFileGroupBits = 0o040
+)
+
 // dirShare is what a stat says about a directory's half of the sharing arrangement: the group that owns
-// it.
+// it, and what that group is allowed to do.
 type dirShare struct {
-	gid uint32
+	gid  uint32
+	perm os.FileMode
 }
 
 // checkDirShare says why jobDir cannot be the meeting point between peart and peart-render, or nil when
@@ -337,15 +345,45 @@ type dirShare struct {
 // It compares stat results rather than reading the filesystem so that it can be tested without a second
 // group existing on the machine running the tests, which no test host is entitled to assume.
 func checkDirShare(workRoot, jobDir string, root, job dirShare) error {
-	if job.gid == root.gid {
-		return nil
+	if job.gid != root.gid {
+		return fmt.Errorf(
+			"report: job directory %s is group %d, want group %d, the group of %s: the work root was "+
+				"created without the setgid bit, so the group the renderer reads as is not being handed "+
+				"down to the directories created under it",
+			jobDir, job.gid, root.gid, workRoot,
+		)
 	}
-	return fmt.Errorf(
-		"report: job directory %s is group %d, want group %d, the group of %s: the work root was "+
-			"created without the setgid bit, so the group the renderer reads as is not being handed "+
-			"down to the directories created under it",
-		jobDir, job.gid, root.gid, workRoot,
-	)
+	if job.perm&jobDirGroupBits != jobDirGroupBits {
+		return fmt.Errorf(
+			"report: job directory %s is mode %04o, and the group needs at least %04o to list it and "+
+				"walk into it: nothing here chmods, so this is the umask this process runs under -- a "+
+				"UMask= on the unit tighter than 0027 takes exactly these bits away",
+			jobDir, job.perm, jobDirGroupBits,
+		)
+	}
+	return nil
+}
+
+// checkJobFileShared says whether the group can read a file just staged for the renderer.
+//
+// It sits beside the directory's own check for the same reason: the mode comes from the umask and
+// nothing here chmods, so a unit that tightened UMask= would produce files the renderer cannot open
+// while the group and the directory both look right. Without this the failure lands as a permission
+// error inside the sidecar, on a path this process chose, instead of being named where it was caused.
+func checkJobFileShared(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("report: stat staged file: %w", err)
+	}
+	if info.Mode().Perm()&jobFileGroupBits == 0 {
+		return fmt.Errorf(
+			"report: staged file %s is mode %04o, and the group needs at least %04o to read it: nothing "+
+				"here chmods, so this is the umask this process runs under -- a UMask= on the unit "+
+				"tighter than 0027 takes exactly these bits away",
+			path, info.Mode().Perm(), jobFileGroupBits,
+		)
+	}
+	return nil
 }
 
 // statDirShare reads the two facts checkDirShare compares.
@@ -358,7 +396,7 @@ func statDirShare(path string) (dirShare, error) {
 	if !ok {
 		return dirShare{}, fmt.Errorf("%s: no unix ownership available", path)
 	}
-	return dirShare{gid: sys.Gid}, nil
+	return dirShare{gid: sys.Gid, perm: info.Mode().Perm()}, nil
 }
 
 // checkJobDirShared states the group contract against what the filesystem actually did, right after the
@@ -381,7 +419,10 @@ func checkJobDirShared(workRoot, jobDir string) error {
 // writeJob writes one of the files the renderer reads, for the same reason as mkdirJob: group read is
 // the whole contract, and the umask narrowing 0660 to 0640 takes away only a write nobody needs.
 func writeJob(path string, data []byte) error {
-	return os.WriteFile(path, data, jobFileMode)
+	if err := os.WriteFile(path, data, jobFileMode); err != nil {
+		return err
+	}
+	return checkJobFileShared(path)
 }
 
 // stageAssets writes every asset into jobDir/assets and returns the EvidencePaths map GenerateHTML

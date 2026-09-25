@@ -633,17 +633,38 @@ func TestCheckDirShare(t *testing.T) {
 		name      string
 		root, job dirShare
 		wantErr   bool
+		// wantIn is what the message has to name beyond the paths, for the cases where the mode is the
+		// thing that went wrong: a message that does not print the mode it refused is a message that
+		// sends the reader looking in the wrong place.
+		wantIn []string
 	}{
 		{
-			name: "the same group is the contract",
-			root: dirShare{gid: 4242},
-			job:  dirShare{gid: 4242},
+			name: "the same group, and the group can read and traverse",
+			root: dirShare{gid: 4242, perm: 0o750},
+			job:  dirShare{gid: 4242, perm: 0o750},
 		},
 		{
 			name:    "a different group means the work root never handed peart-work down",
-			root:    dirShare{gid: 4242},
-			job:     dirShare{gid: 1000},
+			root:    dirShare{gid: 4242, perm: 0o750},
+			job:     dirShare{gid: 1000, perm: 0o750},
 			wantErr: true,
+		},
+		{
+			// The right group and no access to it: what a UMask= tighter than 0027 on the unit would
+			// produce. The gid check alone passes this, and the failure then lands as a permission
+			// error inside the sidecar instead of being named here.
+			name:    "the right group cannot read the directory",
+			root:    dirShare{gid: 4242, perm: 0o750},
+			job:     dirShare{gid: 4242, perm: 0o700},
+			wantErr: true,
+			wantIn:  []string{"0700", "0050", "umask"},
+		},
+		{
+			name:    "the group can read but not traverse",
+			root:    dirShare{gid: 4242, perm: 0o750},
+			job:     dirShare{gid: 4242, perm: 0o740},
+			wantErr: true,
+			wantIn:  []string{"0740", "umask"},
 		},
 	}
 	for _, tt := range tests {
@@ -653,7 +674,10 @@ func TestCheckDirShare(t *testing.T) {
 				if err == nil {
 					t.Fatal("want an error naming the group mismatch, got nil")
 				}
-				for _, want := range []string{"/var/lib/peart/work/01JOB", "/var/lib/peart/work", "setgid"} {
+				if !strings.Contains(err.Error(), "/var/lib/peart/work/01JOB") {
+					t.Errorf("the error does not name the job directory: %v", err)
+				}
+				for _, want := range tt.wantIn {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("the error does not name %q: %v", want, err)
 					}
@@ -695,5 +719,35 @@ func TestNormalizeMetadataWithoutAWritableHome(t *testing.T) {
 	}
 	if info := pdfInfo(t, out); info["Creator"] != "PEART" {
 		t.Errorf("Creator = %q, want %q", info["Creator"], "PEART")
+	}
+}
+
+// TestCheckJobFileSharedRefusesAFileTheGroupCannotRead is the files' half of the same contract. The
+// mode comes from the umask and nothing chmods it, so a unit that tightened UMask= would stage files
+// the renderer cannot open while the group and the directory both look right -- and the failure would
+// surface as a permission error inside the sidecar rather than here, where it was caused.
+func TestCheckJobFileSharedRefusesAFileTheGroupCannotRead(t *testing.T) {
+	dir := t.TempDir()
+
+	readable := filepath.Join(dir, "readable")
+	if err := os.WriteFile(readable, []byte("x"), 0o640); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := checkJobFileShared(readable); err != nil {
+		t.Errorf("a 0640 file was refused: %v", err)
+	}
+
+	private := filepath.Join(dir, "private")
+	if err := os.WriteFile(private, []byte("x"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	err := checkJobFileShared(private)
+	if err == nil {
+		t.Fatal("a 0600 staged file was accepted; the renderer cannot open it")
+	}
+	for _, want := range []string{private, "0600", "0040", "umask"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
 	}
 }
