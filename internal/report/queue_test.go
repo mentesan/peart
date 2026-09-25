@@ -452,3 +452,160 @@ func insertRawUserForQueue(t *testing.T, db *sql.DB, id string) {
 		t.Fatalf("insert user_account: %v", err)
 	}
 }
+
+// mustInsertReportRow puts a generated_report row straight into the database in the state a test
+// needs, which is the only way to have a pending row with no job behind it -- exactly what a process
+// that died mid-generation leaves.
+//
+// The artefact columns are filled for every row, pending ones included: the schema requires them only
+// for 'ready' (migration 0004's own CHECK), and filling them always keeps this helper to one shape.
+func mustInsertReportRow(t *testing.T, db *sql.DB, id, engagementID, profileID, status, errText string) {
+	t.Helper()
+	_, err := db.Exec(
+		`INSERT INTO generated_report (id, engagement_id, profile_id, profile_name, format, document_kind,
+		 locale, status, error, storage_path, size_bytes, sha256, enc_scheme, generated_at)
+		 VALUES (?, ?, ?, 'perfil de teste', 'pdf', 'full', 'pt-BR', ?, ?,
+		 'r/x.pdf', 1, '0000000000000000000000000000000000000000000000000000000000000000',
+		 'none', '2026-09-24T12:00:00Z')`,
+		id, engagementID, profileID, status, errText)
+	if err != nil {
+		t.Fatalf("insert generated_report %s: %v", id, err)
+	}
+}
+
+func mustReadReportStatus(t *testing.T, db *sql.DB, id string) (string, string) {
+	t.Helper()
+	var status, errText string
+	if err := db.QueryRow(
+		`SELECT status, COALESCE(error, '') FROM generated_report WHERE id = ?`, id,
+	).Scan(&status, &errText); err != nil {
+		t.Fatalf("read generated_report %s: %v", id, err)
+	}
+	return status, errText
+}
+
+// blockingSidecar is fakeSidecar with the render held open until release is closed, so a submitted
+// report can be observed while it is genuinely still pending rather than in a race with a fast fake.
+func blockingSidecar(t *testing.T, release <-chan struct{}) *Client {
+	t.Helper()
+	workRoot := t.TempDir()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", healthResponder("68.0"))
+	mux.HandleFunc("/render", func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		var req renderRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode render request: %v", err)
+			return
+		}
+		jobDir := filepath.Join(workRoot, req.JobID)
+		if err := os.MkdirAll(jobDir, 0o700); err != nil {
+			t.Errorf("create fake job dir: %v", err)
+			return
+		}
+		if err := os.WriteFile(filepath.Join(jobDir, "out.pdf"), minimalPDF(), 0o600); err != nil {
+			t.Errorf("write fake rendered pdf: %v", err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"job_id": req.JobID, "size_bytes": len(minimalPDF())})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "test-token", workRoot, 30*time.Second, domain.NewIDGenerator())
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if err := c.CheckVersion(context.Background()); err != nil {
+		t.Fatalf("CheckVersion: %v", err)
+	}
+	return c
+}
+
+// TestFailInterruptedReportsReconcilesTheOrphan is the defect: a report left pending by a process that
+// died stays pending forever, and the interface shows that as generating. There is no job behind it,
+// because the queue that owned it went with the process.
+func TestFailInterruptedReportsReconcilesTheOrphan(t *testing.T) {
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	mustInsertReportRow(t, db, "orphan-1", fx.engagementID, fx.profileID, string(domain.ReportStatusPending), "")
+
+	moved, err := FailInterruptedReports(context.Background(), st)
+	if err != nil {
+		t.Fatalf("FailInterruptedReports: %v", err)
+	}
+	if moved != 1 {
+		t.Errorf("moved = %d, want 1", moved)
+	}
+
+	status, reason := mustReadReportStatus(t, db, "orphan-1")
+	if status != string(domain.ReportStatusFailed) {
+		t.Errorf("status = %q, want %q", status, domain.ReportStatusFailed)
+	}
+	if reason != reasonInterrupted {
+		t.Errorf("reason = %q, want %q", reason, reasonInterrupted)
+	}
+}
+
+// TestFailInterruptedReportsLeavesFinishedOnesAlone is criterion 3: reconciling is not sweeping. A
+// report that already ended, either way, carries a result somebody may have read, and rewriting it
+// would be this routine inventing history.
+func TestFailInterruptedReportsLeavesFinishedOnesAlone(t *testing.T) {
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	mustInsertReportRow(t, db, "done-1", fx.engagementID, fx.profileID, string(domain.ReportStatusReady), "")
+	mustInsertReportRow(t, db, "done-2", fx.engagementID, fx.profileID,
+		string(domain.ReportStatusFailed), "falha anterior")
+
+	if _, err := FailInterruptedReports(context.Background(), st); err != nil {
+		t.Fatalf("FailInterruptedReports: %v", err)
+	}
+
+	status, reason := mustReadReportStatus(t, db, "done-1")
+	if status != string(domain.ReportStatusReady) || reason != "" {
+		t.Errorf("the ready report became (%q, %q), want it untouched", status, reason)
+	}
+	if status, reason := mustReadReportStatus(t, db, "done-2"); status != string(domain.ReportStatusFailed) ||
+		reason != "falha anterior" {
+		t.Errorf("the already-failed report became (%q, %q), want its own reason kept", status, reason)
+	}
+}
+
+// TestFailInterruptedReportsDoesNotReachALiveJob is criterion 2, and it is what separates reconciling
+// from sweeping every pending row: a report submitted after start-up is a legitimate pending one, and
+// what keeps it safe is the ordering -- the reconciliation runs before the queue exists.
+func TestFailInterruptedReportsDoesNotReachALiveJob(t *testing.T) {
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	mustInsertReportRow(t, db, "orphan-2", fx.engagementID, fx.profileID, string(domain.ReportStatusPending), "")
+
+	// Start-up order: reconcile, then build the queue, then accept work.
+	if _, err := FailInterruptedReports(context.Background(), st); err != nil {
+		t.Fatalf("FailInterruptedReports: %v", err)
+	}
+	release := make(chan struct{})
+	q := NewQueue(st, blockingSidecar(t, release), fx.renditionRoot, t.TempDir(), t.TempDir(), 1, 2)
+
+	live, err := q.Submit(
+		context.Background(), fx.engagementID, fx.profileID,
+		domain.ReportFormatPDF, domain.ReportDocumentKindFull, "pt-BR", nil)
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	if status, _ := mustReadReportStatus(t, db, live.ID); status != string(domain.ReportStatusPending) {
+		t.Fatalf("the freshly submitted report is %q, want it still pending", status)
+	}
+
+	// A second reconciliation, standing in for a routine that ran too late, must not reach it.
+	if _, err := FailInterruptedReports(context.Background(), st); err != nil {
+		t.Fatalf("second FailInterruptedReports: %v", err)
+	}
+	close(release)
+	q.Close()
+
+	if status, _ := mustReadReportStatus(t, db, "orphan-2"); status != string(domain.ReportStatusFailed) {
+		t.Errorf("the orphan is %q, want it failed", status)
+	}
+}

@@ -224,6 +224,17 @@ func runServe(ctx context.Context, cfg config.Config, ln net.Listener, out, errO
 		slog.WarnContext(ctx, "render sidecar version check failed at startup, report generation will fail until it succeeds",
 			"error", err)
 	}
+	// Before the queue exists, so nothing submitted afterwards can be caught by it: the queue is in
+	// memory, so every report the database still calls pending belongs to a run that died with the
+	// previous process. Best effort and not fatal, for the same reason the version check above is --
+	// a database that will not answer this has bigger problems than a stale report row, and refusing
+	// to serve every other route over it is the worse trade.
+	if moved, err := report.FailInterruptedReports(ctx, st); err != nil {
+		slog.WarnContext(ctx, "could not reconcile reports interrupted by a previous run", "error", err)
+	} else if moved > 0 {
+		slog.InfoContext(ctx, "reports interrupted by a previous run marked failed", "count", moved)
+	}
+
 	reportQueue := report.NewQueue(
 		st, renderClient, cfg.RenditionRoot, cfg.ReportRoot, cfg.InstallationRoot, reportQueueWorkers, reportQueueDepth,
 	)

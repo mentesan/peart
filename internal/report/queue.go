@@ -71,6 +71,35 @@ func NewQueue(st *store.Store, render *Client, renditionRoot, reportRoot, instal
 	return q
 }
 
+// reasonInterrupted is what a report left mid-generation by a process that died says afterwards. It
+// names what happened and what to do, and nothing else: the process coming up has no idea whether the
+// previous one ended in a panic, a systemctl restart or a power cut, and guessing would put a cause in
+// front of a pentester that nobody established.
+const reasonInterrupted = "a geração foi interrompida antes de terminar; gere o relatório novamente"
+
+// FailInterruptedReports marks every report still pending as failed, and returns how many it moved.
+//
+// The queue lives in memory, so at the instant a process starts there is no job running anywhere by
+// construction: every pending row in the database belongs to an execution that no longer exists.
+// Without this they stay pending forever, which the interface shows as "generating" -- observed in
+// production, where a report interrupted by a crash went on generating for good while new ones
+// completed beside it.
+//
+// It has to run before the queue accepts work. A report submitted afterwards is a legitimate pending
+// one and must never be reached by this; the caller ordering, not a timestamp, is what keeps that
+// true, which is why this is its own call and not something NewQueue does on the way up.
+//
+// Interrupted is not resumed, only reported. Resuming would need the job to be rebuildable from the
+// database, which is a different decision.
+//
+// Not audited, because the transition it makes is not: FinalizeGeneratedReport records
+// generated_report.ready, and MarkReportFailed records nothing at all. Auditing this one failure while
+// every ordinary generation failure goes unrecorded would make the trail say something untrue about
+// which failures it knows.
+func FailInterruptedReports(ctx context.Context, st *store.Store) (int, error) {
+	return st.FailPendingReports(ctx, reasonInterrupted)
+}
+
 func (q *Queue) worker() {
 	defer q.wg.Done()
 	for j := range q.jobs {

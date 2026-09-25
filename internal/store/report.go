@@ -797,3 +797,37 @@ func (s *Store) WithdrawGeneratedReport(
 	}
 	return result, nil
 }
+
+// FailPendingReports marks every generated report still sitting at pending as failed, with reason,
+// and returns how many it moved.
+//
+// Deliberately unscoped, which is the one place in this file that is: every other read and write here
+// takes an engagement id because the caller's scope comes from a session (CLAUDE.md, invariant 1).
+// This one has no session and no caller scope to take -- it runs at start-up, on behalf of the process
+// itself, and covering only one engagement would be the bug rather than the safeguard. The scope is
+// the database this process owns.
+//
+// Its correctness rests on there being one internal surface per database. That is true today and the
+// in-memory queue already assumes it; two instances over one database would have this routine fail
+// whatever the other one is generating right now. The premise is invisible from here, so it is
+// written down.
+func (s *Store) FailPendingReports(ctx context.Context, reason string) (int, error) {
+	var moved int
+	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			`UPDATE generated_report SET status = 'failed', error = ? WHERE status = 'pending'`, reason)
+		if err != nil {
+			return fmt.Errorf("fail pending generated_report rows: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("count failed generated_report rows: %w", err)
+		}
+		moved = int(n)
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: fail pending reports: %w", err)
+	}
+	return moved, nil
+}
