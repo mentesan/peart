@@ -1424,3 +1424,104 @@ func frozenControlIDs(rows []GeneratedReportComplianceControl) []string {
 	sort.Strings(out)
 	return out
 }
+
+// TestMarkReportFailedAuditsTheFailure is the other half of the report lifecycle in the trail. Only
+// the success used to be recorded, so a reader of the audit saw documents become ready and never saw
+// one fail -- an account of a system where report generation does not go wrong.
+//
+// The symmetry is the point, so it is asserted against the ready event rather than against literals:
+// same surface, same actor kind, same actor label, same subject type. A failure recorded by a
+// different actor would read as a different kind of thing having happened.
+func TestMarkReportFailedAuditsTheFailure(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+
+	ready, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	if _, err := s.FinalizeGeneratedReport(ctx, e.ID, ready.ID, []byte("%PDF-1.4 ok"), nil, t.TempDir()); err != nil {
+		t.Fatalf("FinalizeGeneratedReport: %v", err)
+	}
+
+	failed, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	const reason = "falha ao gerar o PDF"
+	if err := s.MarkReportFailed(ctx, e.ID, failed.ID, reason); err != nil {
+		t.Fatalf("MarkReportFailed: %v", err)
+	}
+
+	readyEvent := oneAuditEvent(t, s, "generated_report.ready")
+	failedEvent := oneAuditEvent(t, s, "generated_report.failed")
+
+	if failedEvent.SubjectID != failed.ID {
+		t.Errorf("subject = %s, want the report that failed (%s)", failedEvent.SubjectID, failed.ID)
+	}
+	if failedEvent.SubjectType != readyEvent.SubjectType {
+		t.Errorf("subject type = %q, want %q, the same as the ready event",
+			failedEvent.SubjectType, readyEvent.SubjectType)
+	}
+	if failedEvent.ActorKind != readyEvent.ActorKind {
+		t.Errorf("actor kind = %q, want %q, the same as the ready event",
+			failedEvent.ActorKind, readyEvent.ActorKind)
+	}
+	if failedEvent.ActorLabel != readyEvent.ActorLabel {
+		t.Errorf("actor label = %q, want %q, the same as the ready event",
+			failedEvent.ActorLabel, readyEvent.ActorLabel)
+	}
+	if failedEvent.Surface != readyEvent.Surface {
+		t.Errorf("surface = %q, want %q, the same as the ready event", failedEvent.Surface, readyEvent.Surface)
+	}
+}
+
+// TestMarkReportFailedAuditReasonMatchesTheRow is the trail and the record telling one story: what the
+// audit says the reason was is the reason the report itself carries. A detail the column does not have
+// would be the audit knowing something the record denies.
+func TestMarkReportFailedAuditReasonMatchesTheRow(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStoreWithSchema(t)
+	c := mustCreateClient(t, s)
+	e := mustCreateEngagement(t, s, c.ID)
+	r, err := s.CreateGeneratedReport(
+		ctx, e.ID, nil, "x", domain.ReportFormatPDF, domain.ReportDocumentKindFull, "en", nil)
+	if err != nil {
+		t.Fatalf("CreateGeneratedReport: %v", err)
+	}
+	const reason = "não foi possível carregar os dados do engajamento"
+	if err := s.MarkReportFailed(ctx, e.ID, r.ID, reason); err != nil {
+		t.Fatalf("MarkReportFailed: %v", err)
+	}
+
+	got, err := s.GetGeneratedReport(ctx, e.ID, r.ID)
+	if err != nil {
+		t.Fatalf("GetGeneratedReport: %v", err)
+	}
+	ev := oneAuditEvent(t, s, "generated_report.failed")
+	detail, _ := ev.Detail["reason"].(string)
+	if detail != got.Error {
+		t.Errorf("audit reason = %q, report row error = %q, want them identical", detail, got.Error)
+	}
+	if detail != reason {
+		t.Errorf("audit reason = %q, want %q", detail, reason)
+	}
+}
+
+// oneAuditEvent returns the single event with this action, failing the test when there is any other
+// number of them -- a second entry for one transition is as wrong as none.
+func oneAuditEvent(t *testing.T, s *Store, action string) AuditEvent {
+	t.Helper()
+	events, err := s.ListAuditEvents(context.Background(), AuditEventFilter{Action: action}, "", 1000)
+	if err != nil {
+		t.Fatalf("ListAuditEvents(%s): %v", action, err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("%s audit events = %d, want 1", action, len(events))
+	}
+	return events[0]
+}

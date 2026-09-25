@@ -513,8 +513,9 @@ Aplicando a regra ao sistema como ele está hoje, o mínimo é: autenticação b
 malsucedida; bloqueio de conta; criação, alteração e desativação de conta; reset de segundo fator e
 emissão de link de inscrição ou de redefinição de senha; troca de senha; alteração do vínculo de
 pentester com engajamento; publicação de achado; liberação e retirada de relatório no portal, com a
-retirada em cascata nomeando o documento que a causou; importação de assinatura externa; geração e
-download de relatório; liberação forçada de trava de edição; acesso do cliente a engajamento e a
+retirada em cascata nomeando o documento que a causou; importação de assinatura externa; geração de
+relatório bem ou malsucedida, a falha com a mesma razão que fica no registro do relatório; download de
+relatório; liberação forçada de trava de edição; acesso do cliente a engajamento e a
 achado; expurgo; exportação de chave; e alteração de configuração.
 
 Note que criação de conta e alteração de vínculo com engajamento pertencem à primeira categoria

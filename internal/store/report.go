@@ -476,6 +476,22 @@ func (s *Store) MarkReportFailed(ctx context.Context, engagementID, reportID, re
 		); err != nil {
 			return fmt.Errorf("mark generated_report %s failed: %w", reportID, err)
 		}
+		// The other half of what FinalizeGeneratedReport records. Only the success was audited, so the
+		// trail described a system where report generation never goes wrong: a reader saw documents
+		// become ready and never saw one fail. Same actor and label as the ready event, because it is
+		// the same queue worker acting with nobody at the keyboard, and the same transaction, so a
+		// report cannot end up failed with no entry or carry an entry it never earned.
+		//
+		// The detail is the reason that just went into the row and nothing more. The trail and the
+		// report tell one story; a reason here that the column does not have would be the audit
+		// knowing something the record denies.
+		if _, err := recordAuditEvent(ctx, tx, s, AuditEventInput{
+			Surface: AuditSurfaceInternal, ActorKind: AuditActorSystem, ActorLabel: "report_queue",
+			Action: auditActionReportFailed, SubjectType: "generated_report", SubjectID: reportID,
+			EngagementID: &engagementID, Detail: map[string]any{"reason": reason},
+		}); err != nil {
+			return err
+		}
 		return nil
 	})
 	if err != nil {
@@ -656,6 +672,7 @@ func cascadeWithdrawSummaries(
 const (
 	auditActionReportReleased  = "generated_report.released"
 	auditActionReportWithdrawn = "generated_report.withdrawn"
+	auditActionReportFailed    = "generated_report.failed"
 )
 
 // reportReleaseEvent is one lifecycle event's own inputs. causedBy names the report whose withdrawal
