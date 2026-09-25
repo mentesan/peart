@@ -63,6 +63,12 @@ If you worked around the unreachable sidecar with a drop-in that set `PrivateNet
 peart-render.service`. Until you do, the process that parses HTML derived from hostile content can still
 reach every service on the host's loopback, the internal PEART API included.
 
+A different workaround can go in the same pass: if you gave the internal service a writable home with a
+drop-in (`CacheDirectory` plus `Environment=HOME`) because every PDF generation ended in `panic: config
+problem: mkdir /home/peart: permission denied`, remove it with `sudo systemctl revert peart.service`.
+The PDF normalisation no longer uses a configuration directory under `$HOME` at all, so a service
+account with no home is what it now expects.
+
 ## The job directory is now a group contract
 
 Bare-metal installs only, and it applies to every install made before this release: report generation

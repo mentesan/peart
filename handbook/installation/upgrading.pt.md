@@ -62,6 +62,12 @@ Se você contornou o sidecar inalcançável com um drop-in que punha `PrivateNet
 Enquanto não remover, o processo que interpreta HTML derivado de conteúdo hostil continua alcançando todo
 serviço no loopback do host, incluindo a API interna do PEART.
 
+Outro contorno pode sair na mesma passada: se você deu um home gravável ao serviço interno com um
+drop-in (`CacheDirectory` mais `Environment=HOME`) porque toda geração de PDF terminava em `panic:
+config problem: mkdir /home/peart: permission denied`, remova-o com `sudo systemctl revert
+peart.service`. A normalização do PDF não usa mais nenhum diretório de configuração sob o `$HOME`, então
+uma conta de serviço sem home é o que ela agora espera.
+
 ## O diretório de job agora é um contrato de grupo
 
 Só instalações bare metal, e vale para toda instalação feita antes desta versão: a geração de relatório
