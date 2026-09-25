@@ -811,23 +811,41 @@ func (s *Store) WithdrawGeneratedReport(
 // in-memory queue already assumes it; two instances over one database would have this routine fail
 // whatever the other one is generating right now. The premise is invisible from here, so it is
 // written down.
+//
+// It reads the pending rows and then walks them through MarkReportFailed one at a time, rather than
+// doing the whole thing in one UPDATE. That is what gives the reconciliation its audit trail without
+// any code of its own: a batch UPDATE left the rows failed and the trail silent, so the one moment a
+// process admits it lost work was the one moment nothing recorded it. N transactions instead of one is
+// the price, and it is small where it is paid -- once per boot, over the handful of reports a single
+// process had in flight when it died.
 func (s *Store) FailPendingReports(ctx context.Context, reason string) (int, error) {
-	var moved int
+	type pending struct{ reportID, engagementID string }
+
+	var orphans []pending
 	err := s.WithTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx,
-			`UPDATE generated_report SET status = 'failed', error = ? WHERE status = 'pending'`, reason)
+		rows, err := tx.QueryContext(ctx,
+			`SELECT id, engagement_id FROM generated_report WHERE status = 'pending' ORDER BY id`)
 		if err != nil {
-			return fmt.Errorf("fail pending generated_report rows: %w", err)
+			return fmt.Errorf("list pending generated_report rows: %w", err)
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return fmt.Errorf("count failed generated_report rows: %w", err)
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var p pending
+			if err := rows.Scan(&p.reportID, &p.engagementID); err != nil {
+				return fmt.Errorf("scan pending generated_report row: %w", err)
+			}
+			orphans = append(orphans, p)
 		}
-		moved = int(n)
-		return nil
+		return rows.Err()
 	})
 	if err != nil {
-		return 0, fmt.Errorf("store: fail pending reports: %w", err)
+		return 0, fmt.Errorf("store: list pending reports: %w", err)
 	}
-	return moved, nil
+
+	for _, p := range orphans {
+		if err := s.MarkReportFailed(ctx, p.engagementID, p.reportID, reason); err != nil {
+			return 0, fmt.Errorf("store: fail pending reports: %w", err)
+		}
+	}
+	return len(orphans), nil
 }

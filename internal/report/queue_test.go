@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -607,5 +608,53 @@ func TestFailInterruptedReportsDoesNotReachALiveJob(t *testing.T) {
 
 	if status, _ := mustReadReportStatus(t, db, "orphan-2"); status != string(domain.ReportStatusFailed) {
 		t.Errorf("the orphan is %q, want it failed", status)
+	}
+}
+
+// TestFailInterruptedReportsAuditsEveryReconciledReport is why the reconciliation walks the pending
+// rows through MarkReportFailed instead of doing one UPDATE over all of them. The batch left the rows
+// failed and the trail silent, so the one moment a process admits it lost work was the one moment
+// nothing recorded it.
+//
+// More than one orphan on purpose: with a single row, a reconciliation that audited once regardless of
+// how many it touched would look identical to one that audits each.
+func TestFailInterruptedReportsAuditsEveryReconciledReport(t *testing.T) {
+	st, db := newQueueTestStore(t)
+	fx := newQueueTestFixture(t, st, db)
+	const orphans = 3
+	for i := 0; i < orphans; i++ {
+		mustInsertReportRow(t, db, fmt.Sprintf("orphan-audit-%d", i), fx.engagementID, fx.profileID,
+			string(domain.ReportStatusPending), "")
+	}
+
+	moved, err := FailInterruptedReports(context.Background(), st)
+	if err != nil {
+		t.Fatalf("FailInterruptedReports: %v", err)
+	}
+	if moved != orphans {
+		t.Fatalf("moved = %d, want %d", moved, orphans)
+	}
+
+	events, err := st.ListAuditEvents(context.Background(),
+		store.AuditEventFilter{Action: "generated_report.failed"}, "", 1000)
+	if err != nil {
+		t.Fatalf("ListAuditEvents: %v", err)
+	}
+	if len(events) != moved {
+		t.Fatalf("generated_report.failed audit entries = %d, want %d, one per reconciled report",
+			len(events), moved)
+	}
+
+	// One entry per report, not several for one of them: a loop that audited the same row repeatedly
+	// would also produce the right count.
+	seen := map[string]bool{}
+	for _, ev := range events {
+		if seen[ev.SubjectID] {
+			t.Errorf("report %s has more than one entry", ev.SubjectID)
+		}
+		seen[ev.SubjectID] = true
+		if got, _ := ev.Detail["reason"].(string); got != reasonInterrupted {
+			t.Errorf("entry for %s carries reason %q, want %q", ev.SubjectID, got, reasonInterrupted)
+		}
 	}
 }
