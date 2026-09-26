@@ -148,6 +148,29 @@ denies. Nothing asks the kernel for that bit any more, so the hardening goes bac
 Leaving the directory at `2770` breaks nothing. It is a write nobody uses any more, and a mode wider
 than the thing it protects is how the next install finding starts.
 
+## The internal surface joins the portal's group
+
+Bare-metal installs, every one made before this release. Both surfaces open the same database in WAL
+mode, and the companions `peart.db-wal` and `peart.db-shm` are created by whichever process opens it
+first, landing in the `peart-portal` group through the directory's setgid bit. The internal surface was
+not a member of that group, so a boot in which the portal opened first left it unable to open the
+database at all, restarting on a loop, with `unable to open database file (14)` in its journal. Nothing
+on the filesystem changes here, no owner and no mode, only the unit:
+
+```
+sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart peart.service peart-portal.service
+```
+
+An install that has never rebooted may never have seen this, because the order is decided at boot and
+the working order is exactly as likely as the failing one. Never having seen it is not evidence of not
+having it. [Verifying the
+install](verifying.md#both-surfaces-come-up-whichever-opens-the-database-first-bare-metal) has the step
+that forces the failing order on purpose.
+
+The container path needs nothing: both processes there run as the same user, so neither ever met this.
+
 ## After upgrading
 
 Confirm the services are healthy (for the container path, `docker compose ps` should show

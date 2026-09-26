@@ -165,6 +165,16 @@ ls -l /var/lib/peart/db/
 `peart.db-wal` and `peart.db-shm` have to be group-writable too. If they are not, the portal will fail on
 the first login rather than silently degrade, and the fix is the same `chmod 0660` on the companions.
 
+The internal surface is a member of `peart-portal` for this directory's sake, declared in its own unit as
+`SupplementaryGroups=peart-portal`. Both surfaces open `peart.db` in WAL mode, and SQLite creates the two
+companions when the first process opens the database and removes them when the last one closes cleanly,
+so they are created afresh on every boot by whichever process got there first. The setgid bit on this
+directory puts them in `peart-portal` either way. Without that membership, a boot in which the portal
+opens first leaves companions the internal surface is neither owner nor group of, and it cannot open the
+database at all: `unable to open database file (14)`, restarting on a loop. Nothing orders the two units,
+so which one opens first is decided at boot. The membership grants nothing new, since `peart` already
+owns everything in that group; it only lets the process see what it already owns.
+
 ## Listen addresses
 
 ```yaml

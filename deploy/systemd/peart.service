@@ -28,6 +28,26 @@ Group=peart
 # installed host: a membership nobody can see in the unit is a membership nobody audits, and losing
 # it breaks report generation only, silently, at the first attempt.
 SupplementaryGroups=peart-work
+# The database companions are shared the other way round. Both surfaces open peart.db in WAL mode,
+# so whichever process opens it first creates peart.db-wal and peart.db-shm, and the setgid bit on
+# /var/lib/peart/db puts them in peart-portal. When the portal gets there first they are
+# peart-portal:peart-portal, and without this line peart is neither owner nor group: it falls to the
+# other bits, cannot open its own database, and restarts in a loop -- on a boot where the order
+# happened to come out that way, which nothing orders. Before=/After= would narrow that window, not
+# close it: a portal restarted alone recreates the companions with the wrong owner.
+#
+# This grants nothing peart did not already own: db, renditions, reports, /etc/peart and config.yaml
+# are all its own, and the membership only lets it see what it already owns. What it does add is
+# reach over anything the portal creates in its own primary group, which today is exactly
+# /var/lib/peart/db, the portal's only writable path. A new writable path for the portal changes
+# that arithmetic, and this comment is the warning.
+#
+# Deliberate debt: this borrows a user's primary group as the sharing boundary, where the product
+# already decided, for the work directory, that a shared boundary deserves a group of its own. A
+# dedicated peart-db group is the coherent answer and is not this change, because it would mean a
+# chgrp over three directories and their contents on every existing install, and a chgrp applied
+# halfway produces the same class of outage this line fixes.
+SupplementaryGroups=peart-portal
 WorkingDirectory=/var/lib/peart
 EnvironmentFile=/etc/peart/peart.env
 ExecStart=/usr/local/bin/peart serve --config /etc/peart/config.yaml

@@ -493,6 +493,10 @@ group-contract-guard: ## Fail if either deployment stops declaring the group pea
 			bad=1; \
 		fi; \
 	done; \
+	if ! grep -q '^SupplementaryGroups=peart-portal$$' deploy/systemd/peart.service; then \
+		echo "deploy/systemd/peart.service no longer declares SupplementaryGroups=peart-portal."; \
+		bad=1; \
+	fi; \
 	portal=$$(awk ' \
 		/^services:[[:space:]]*$$/ { inserv = 1; next } \
 		/^[^[:space:]#]/ { inserv = 0; svc = ""; key = "" } \
@@ -552,6 +556,14 @@ group-contract-guard: ## Fail if either deployment stops declaring the group pea
 		echo "number where it is born and the other two follow; the guard holds the agreement, not the"; \
 		echo "number itself. peart-portal is excluded on purpose: it has no work mount and no business in"; \
 		echo "that group."; \
+		echo; \
+		echo "SupplementaryGroups=peart-portal on peart.service is the other direction, and it is about"; \
+		echo "the database rather than the job directory. Both surfaces open peart.db in WAL mode, the"; \
+		echo "companions peart.db-wal and peart.db-shm are created by whichever process opens it first,"; \
+		echo "and the setgid bit on /var/lib/peart/db puts them in peart-portal whoever created them."; \
+		echo "Without that membership, a boot where the portal opens first leaves the internal surface"; \
+		echo "neither owner nor group of them, and it cannot open the database at all: a restart loop on"; \
+		echo "some boots and not others, since nothing orders the two units."; \
 		exit 1; \
 	fi
 
@@ -922,6 +934,13 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red group-contract-guard "no longer declares SupplementaryGroups=peart-work"; restore $$f; green group-contract-guard; \
 	fi; \
 	verdict group-contract-guard "a unit drops the shared group"; \
+	if ready group-contract-guard; then \
+	f=deploy/systemd/peart.service; save $$f; \
+	mutate $$f '/^SupplementaryGroups=peart-portal$$/d'; \
+	red group-contract-guard "no longer declares SupplementaryGroups=peart-portal"; restore $$f; \
+	green group-contract-guard; \
+	fi; \
+	verdict group-contract-guard "the internal surface drops the database group"; \
 	if ready group-contract-guard; then \
 	f=render/Dockerfile; save $$f; \
 	mutate $$f 's/\(--uid [0-9][0-9]*\) --gid [0-9][0-9]*/\1 --gid 65533/'; \

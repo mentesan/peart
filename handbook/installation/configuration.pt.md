@@ -172,6 +172,16 @@ O `peart.db-wal` e o `peart.db-shm` também precisam ser graváveis pelo grupo. 
 falha no primeiro login em vez de degradar em silêncio, e o conserto é o mesmo `chmod 0660` nos
 companheiros.
 
+A superfície interna é membro de `peart-portal` por causa deste diretório, declarado na unit dela como
+`SupplementaryGroups=peart-portal`. As duas superfícies abrem o `peart.db` em modo WAL, e o SQLite cria
+os dois companheiros quando o primeiro processo abre o banco, removendo ambos quando o último fecha de
+forma limpa; eles são, portanto, criados de novo a cada boot, por quem tiver chegado primeiro. O setgid
+deste diretório os põe no grupo `peart-portal` em qualquer um dos casos. Sem essa filiação, um boot em
+que o portal abre primeiro deixa companheiros dos quais a superfície interna não é dona nem grupo, e ela
+não consegue abrir o banco: `unable to open database file (14)`, reiniciando em laço. Nada ordena as
+duas units, então qual delas abre primeiro é decidido no boot. A filiação não concede nada novo, já que
+o `peart` é dono de tudo que está nesse grupo; ela só deixa o processo enxergar o que já possuía.
+
 ## Endereços de escuta
 
 ```yaml

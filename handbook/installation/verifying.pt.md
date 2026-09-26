@@ -126,6 +126,36 @@ Procure no journal, e não no diretório de trabalho: o diretório de job é des
 tentativa, com ou sem sucesso, então quando você for olhar não sobrou nada para inspecionar. A linha de
 log é a evidência que fica.
 
+## As duas superfícies sobem em qualquer ordem de abertura do banco (bare metal)
+
+As duas superfícies abrem o mesmo `peart.db` em modo WAL, e o SQLite cria o `peart.db-wal` e o
+`peart.db-shm` quando o primeiro processo o abre, removendo os dois quando o último fecha de forma
+limpa. Os companheiros são, portanto, criados de novo a cada boot, por quem tiver subido primeiro, e
+nada ordena as duas units. A ordem é sorteada, e é por isso que uma instalação passa em todas as
+conferências no dia em que foi feita e falha no primeiro reboot.
+
+Reinicie o host e confirme que as duas superfícies respondem. Depois force a ordem que não é a de
+sorte:
+
+```
+sudo systemctl stop peart peart-portal
+sudo systemctl start peart-portal
+sudo systemctl start peart
+systemctl is-active peart peart-portal
+```
+
+As duas têm de responder `active`. Quando a filiação falta, a superfície interna não sobe, e o
+`journalctl -u peart -n 20` mostra ela recusando o banco de que é dona:
+
+```
+unable to open database file (14)
+```
+
+com a unit reiniciando em laço atrás disso. O conserto é a filiação de grupo, não os modos dos
+arquivos: o `peart.service` declara `SupplementaryGroups=peart-portal`, e a [Primeira execução e
+configuração](configuration.pt.md#o-arquivo-do-banco) diz por quê. Confira com `id peart`, que tem de
+listar `peart-portal` ao lado de `peart-work`.
+
 ## A instalação está funcionando quando
 
 A superfície interna responde na porta dela atrás do proxy, o primeiro acesso pede para criar o
