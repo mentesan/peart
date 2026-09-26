@@ -117,8 +117,10 @@ id peart
 id peart-render
 ```
 
-O diretório precisa ser `peart:peart-work` com `2770` -- `drwxrws---`, sendo o `s` o bit setgid que põe
-cada arquivo novo no grupo compartilhado -- e os dois usuários precisam listar `peart-work`. A página
+O diretório precisa ser `peart:peart-work` com `2750` -- `drwxr-s---`, sendo o `s` o bit setgid que põe
+cada arquivo novo no grupo compartilhado -- e os dois usuários precisam listar `peart-work`. O grupo lê e
+atravessa, e não escreve: o renderizador só lê o que foi preparado para ele e devolve o PDF pela conexão,
+então a escrita de grupo saiu e o setgid que entrega o grupo ficou. A página
 [Primeira execução e
 configuração](configuration.pt.md#dono-e-modos-para-o-portal-ler-o-que-deve-e-nada-alem) tem os comandos.
 

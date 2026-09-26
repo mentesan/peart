@@ -116,8 +116,10 @@ id peart
 id peart-render
 ```
 
-The directory must be `peart:peart-work` with `2770` -- `drwxrws---`, the `s` being the setgid bit that
-puts each new file in the shared group -- and both users must list `peart-work`. [First run and
+The directory must be `peart:peart-work` with `2750` -- `drwxr-s---`, the `s` being the setgid bit that
+puts each new file in the shared group -- and both users must list `peart-work`. The group reads and
+traverses and does not write: the renderer only reads what was staged for it and answers with the PDF
+over the connection, so group write was removed and the setgid that hands the group down stayed. [First run and
 configuration](configuration.md#ownership-and-modes-so-the-portal-reads-what-it-should-and-nothing-else)
 has the commands.
 
