@@ -106,22 +106,25 @@ func TestHeadingSharesItsPageWithTheFirstFinding(t *testing.T) {
 	}
 }
 
-// TestEachAssetHeadingSharesItsPageToo is criterion 2. Grouped, the collision happens once per group,
-// because every asset's h3 is immediately followed by that group's own first finding -- so the report
-// loses one page per group, not one page in total.
+// TestEachAssetOpensItsOwnPage is criterion 2, and the count it asserts is one page per finding --
+// the same invariant as the ungrouped case, which is the point. Grouping no longer changes the
+// arithmetic: every asset h3 but the first forces a page and takes that group's first finding with
+// it, so the forced breaks are one per group beyond the first plus every finding that does not open
+// a group, which is findings-1, which is one page per finding.
 //
-// The count that follows is findings-groups+1. Each group's first finding shares its heading's page,
-// which is one page saved per group; the +1 is the section h2, which never had a page to itself here
-// because the first group's h3 already shared it. Two shapes rather than one, so the formula is
-// measured and not fitted to a single number.
-func TestEachAssetHeadingSharesItsPageToo(t *testing.T) {
+// It replaces the findings-groups+1 that held before the h3 gained its break. That formula was the
+// symptom of the defect this test now guards against: three pages for four findings meant one page
+// carried two, and the one it carried was the first finding of the second asset, with the boundary
+// between assets falling invisibly mid-page.
+//
+// Two shapes rather than one, so the rule is measured and not fitted to a single number.
+func TestEachAssetOpensItsOwnPage(t *testing.T) {
 	for _, tc := range []struct{ findings, groups int }{{4, 2}, {6, 3}} {
 		pages := renderedPageCount(t, paginationDocument(tc.findings, tc.groups))
-		want := tc.findings - tc.groups + 1
 		t.Logf("grouped, %d findings in %d groups: %d pages", tc.findings, tc.groups, pages)
-		if pages != want {
-			t.Errorf("%d findings in %d groups gave %d pages, want %d (findings-groups+1): each group's "+
-				"first finding shares its own heading's page", tc.findings, tc.groups, pages, want)
+		if pages != tc.findings {
+			t.Errorf("%d findings in %d groups gave %d pages, want %d: one page per finding, grouped or "+
+				"not, with each asset opening its own page", tc.findings, tc.groups, pages, tc.findings)
 		}
 	}
 }
