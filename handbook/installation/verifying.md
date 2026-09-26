@@ -125,6 +125,35 @@ Look in the journal rather than in the work directory: the job directory is dest
 attempt, successful or not, so by the time you go looking there is nothing left to inspect. The log line
 is the evidence that survives.
 
+## Both surfaces come up whichever opens the database first (bare metal)
+
+Both surfaces open the same `peart.db` in WAL mode, and SQLite creates `peart.db-wal` and `peart.db-shm`
+when the first process opens it, removing them when the last one closes cleanly. The companions are
+therefore created afresh on every boot, by whichever unit happened to start first, and nothing orders
+the two. That makes the order a coin toss, which is why an install can pass every check on the day it is
+built and fail on its first reboot.
+
+Reboot the host and confirm both surfaces answer. Then force the order that is not the lucky one:
+
+```
+sudo systemctl stop peart peart-portal
+sudo systemctl start peart-portal
+sudo systemctl start peart
+systemctl is-active peart peart-portal
+```
+
+Both must report `active`. When the membership is missing, the internal surface does not start, and
+`journalctl -u peart -n 20` shows it refusing the database it owns:
+
+```
+unable to open database file (14)
+```
+
+with the unit restarting on a loop behind it. The fix is the group membership, not the file modes:
+`peart.service` declares `SupplementaryGroups=peart-portal`, and [First run and
+configuration](configuration.md#the-database-file-itself) says why. Check it with `id peart`, which must
+list `peart-portal` alongside `peart-work`.
+
 ## The install is working when
 
 The internal surface answers on its port behind the proxy, first access prompts you to create the

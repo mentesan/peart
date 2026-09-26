@@ -146,6 +146,30 @@ pede esse bit ao kernel, então o endurecimento volta.
 Deixar o diretório em `2770` não quebra nada. É uma escrita que ninguém usa mais, e modo mais largo que a
 coisa que ele protege é como começa o próximo achado de instalação.
 
+## A superfície interna entra no grupo do portal
+
+Instalações bare metal, todas as feitas antes desta versão. As duas superfícies abrem o mesmo banco em
+modo WAL, e os companheiros `peart.db-wal` e `peart.db-shm` são criados por quem abrir primeiro, caindo
+no grupo `peart-portal` por causa do setgid do diretório. A superfície interna não era membro desse
+grupo, então um boot em que o portal abriu primeiro a deixava sem conseguir abrir o banco, reiniciando
+em laço, com `unable to open database file (14)` no journal dela. Nada muda no sistema de arquivos
+aqui, nem dono nem modo, só a unit:
+
+```
+sudo cp deploy/systemd/*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart peart.service peart-portal.service
+```
+
+Uma instalação que nunca reiniciou pode nunca ter visto isso, porque a ordem é decidida no boot e a
+ordem que funciona é exatamente tão provável quanto a que falha. Nunca ter visto não é evidência de não
+ter. A página [Verificar a
+instalação](verifying.pt.md#as-duas-superficies-sobem-em-qualquer-ordem-de-abertura-do-banco-bare-metal)
+traz o passo que força a ordem ruim de propósito.
+
+O caminho por container não precisa de nada: lá os dois processos rodam sob o mesmo usuário, então
+nenhum dos dois encontrou isto.
+
 ## Depois de atualizar
 
 Confirme que os serviços estão saudáveis (no caminho por container, `docker compose ps` deve mostrar
