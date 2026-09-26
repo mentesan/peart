@@ -28,9 +28,13 @@ coverage.out
 coverage.browser.out
 sbom.json
 
-# Python sidecar
+# Python: the render sidecar, the docs venv is below, and bytecode from any of them. The
+# directory is named on its own, not just *.pyc: a tools/__pycache__ holding only ignored files is
+# invisible to git status by accident, and stops being invisible the first time anything else lands
+# in it.
 render/__pycache__/
 render/.venv/
+__pycache__/
 *.pyc
 
 # Editor and OS noise
