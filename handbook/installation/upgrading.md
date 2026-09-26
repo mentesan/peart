@@ -171,6 +171,26 @@ that forces the failing order on purpose.
 
 The container path needs nothing: both processes there run as the same user, so neither ever met this.
 
+## If you ever chmodded the WAL companions
+
+Only if you followed the old wording in [First run and
+configuration](configuration.md#the-database-file-itself), which said to run `chmod 0660` on
+`peart.db-wal` and `peart.db-shm` when they came out wrong. That advice treated the symptom. SQLite
+takes the companions' mode from `peart.db`, so a companion that came out wrong meant the database was
+wrong, and the chmod held only until the last connection closed cleanly: SQLite deletes both companions
+then and creates them again, from the database, on the next open. The install works, nothing changes,
+and it fails at a login some time later.
+
+Check the database itself and fix it there:
+
+```
+ls -l /var/lib/peart/db/peart.db
+sudo chown peart:peart-portal /var/lib/peart/db/peart.db
+sudo chmod 0660 /var/lib/peart/db/peart.db
+```
+
+Nothing to restart: the next open picks it up.
+
 ## After upgrading
 
 Confirm the services are healthy (for the container path, `docker compose ps` should show

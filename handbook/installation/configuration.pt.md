@@ -168,9 +168,16 @@ Depois suba o portal uma vez e veja o que o SQLite criou ao lado:
 ls -l /var/lib/peart/db/
 ```
 
-O `peart.db-wal` e o `peart.db-shm` também precisam ser graváveis pelo grupo. Se não forem, o portal
-falha no primeiro login em vez de degradar em silêncio, e o conserto é o mesmo `chmod 0660` nos
-companheiros.
+O `peart.db-wal` e o `peart.db-shm` também precisam ser graváveis pelo grupo, e vão ser: o SQLite dá aos
+companheiros o modo do próprio arquivo de banco, ajustando-o de forma explícita para que a umask do
+processo não possa estreitá-lo. O `chmod 0660` acima é, portanto, o passo inteiro, e companheiro com
+modo errado não é coisa que se conserte no lugar; quer dizer que o banco está com o modo errado, e é lá
+que se corrige. Chmodar o companheiro parece ter funcionado e depois se desfaz, porque o SQLite apaga os
+dois companheiros quando a última conexão fecha de forma limpa e os cria de novo, a partir do banco, na
+abertura seguinte.
+
+O `internal/store/db_companion_mode_test.go` mede isso em vez de supor, com dois modos de banco
+diferentes, porque o parágrafo que você está lendo depende dessa medição.
 
 A superfície interna é membro de `peart-portal` por causa deste diretório, declarado na unit dela como
 `SupplementaryGroups=peart-portal`. As duas superfícies abrem o `peart.db` em modo WAL, e o SQLite cria
