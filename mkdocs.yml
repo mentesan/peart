@@ -100,6 +100,7 @@ plugins:
             Reporting a vulnerability: Reportar uma vulnerabilidade
             Operations: Operação
             Host hardening: Endurecimento do host
+            When a hardening directive is the cause: Quando a causa é uma diretiva de endurecimento
             Backup and restore: Backup e restore
             Moving to another host: Mudar de host
             Logs and observability: Logs e observabilidade
@@ -180,6 +181,7 @@ nav:
   - Operations:
       - operations/index.md
       - Host hardening: operations/hardening.md
+      - When a hardening directive is the cause: operations/sandbox-symptoms.md
       - Backup and restore: operations/backup-restore.md
       - Moving to another host: operations/host-migration.md
       - Logs and observability: operations/observability.md

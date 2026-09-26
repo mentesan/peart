@@ -7,7 +7,9 @@ These are the ones the operator owns.
 
 The three shipped units run under systemd's sandboxing, and PEART is supported with all of it on. You do
 not have to relax a directive to make the product work. If you find that you do, that is a defect worth
-reporting rather than a drop-in worth writing.
+reporting rather than a drop-in worth writing. What each of the four that were found this way
+printed, and what holds each correction in place, is in [When a hardening directive is the
+cause](sandbox-symptoms.md).
 
 All three units carry `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`,
 `PrivateDevices=yes`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`,

@@ -7,7 +7,9 @@ aplicação. Esses são os que o operador possui.
 
 As três units distribuídas rodam sob o sandbox do systemd, e o PEART é suportado com tudo ligado. Você não
 precisa afrouxar diretiva nenhuma para o produto funcionar. Se descobrir que precisa, isso é defeito a
-relatar, não drop-in a escrever.
+relatar, não drop-in a escrever. O que cada um dos quatro encontrados assim imprimia, e o que
+segura cada correção, está em [Quando a causa é uma diretiva de
+endurecimento](sandbox-symptoms.md).
 
 As três units carregam `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`,
 `PrivateDevices=yes`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`,
