@@ -158,6 +158,33 @@ arquivos: o `peart.service` declara `SupplementaryGroups=peart-portal`, e a [Pri
 configuração](configuration.pt.md#o-arquivo-do-banco) diz por quê. Confira com `id peart`, que tem de
 listar `peart-portal` ao lado de `peart-work`.
 
+## O que cada conferência de ponta a ponta prova (bare metal)
+
+As conferências acima testam um mecanismo cada. Estas quatro exercitam o conjunto, e a razão de fazer as
+quatro é que cada uma falha por um motivo diferente, então passar numa não diz nada sobre as outras.
+
+**Gere um relatório.** Ele prova três coisas de uma vez, e são exatamente as que quebram numa unit
+endurecida: o sidecar recebeu o socket dele e respondeu sem rede própria, o passo de metadados do PDF
+rodou sem diretório pessoal gravável, e o diretório de job carregou o grupo compartilhado para o
+renderizador ler o que foi preparado. Falha aqui é a de mais causas possíveis, e é por isso que [Quando a
+causa é uma diretiva de endurecimento](../operations/sandbox-symptoms.md) é indexada pela linha de log.
+
+**Abra uma evidência.** Numa instalação migrada é a conferência que mais importa, porque é a única que
+prova que a chave mestra que está no lugar é aquela para a qual a evidência foi cifrada. Uma chave que
+não bate falha aqui e em lugar nenhum mais, e num volume cifrado ela também prova que o volume decifrou,
+o que nenhum "o serviço subiu" informa.
+
+**Entre no portal.** Isso prova que o banco e os arquivos `-wal` e `-shm` ao lado dele são graváveis pelo
+portal, porque uma sessão é uma escrita. É pergunta diferente de saber se a superfície interna consegue
+abrir o banco, que tem [conferência
+própria](#as-duas-superficies-sobem-em-qualquer-ordem-de-abertura-do-banco-bare-metal): os dois processos
+chegam àquele arquivo por caminhos diferentes, e cada caminho quebra sozinho.
+
+**Num volume cifrado, reinicie.** Isso prova que o volume desbloqueia sem ninguém no console e que os
+serviços esperaram a montagem em vez de escrever num ponto de montagem vazio. [Endurecimento do
+host](../operations/hardening.md) traz o lado negativo desse teste, tirar o servidor de chave do ar, que
+é a metade que prova que a cifra está mesmo valendo.
+
 ## A instalação está funcionando quando
 
 A superfície interna responde na porta dela atrás do proxy, o primeiro acesso pede para criar o

@@ -156,6 +156,33 @@ with the unit restarting on a loop behind it. The fix is the group membership, n
 configuration](configuration.md#the-database-file-itself) says why. Check it with `id peart`, which must
 list `peart-portal` alongside `peart-work`.
 
+## What each end-to-end check proves (bare metal)
+
+The checks above each test one mechanism. These four exercise the whole thing, and the reason to run all
+four is that each one fails for a different reason, so passing one says nothing about the others.
+
+**Generate a report.** It proves three things at once that a hardened unit is exactly where they break:
+the sidecar was handed its socket and answered without a network of its own, the PDF metadata step ran
+without a writable home directory, and the job directory carried the shared group so the renderer could
+read what was staged for it. A failure here is the one with the most possible causes, which is why
+[When a hardening directive is the cause](../operations/sandbox-symptoms.md) is indexed by the log line.
+
+**Open a piece of evidence.** On a migrated install this is the check that matters most, because it is
+the only one that proves the master key now in place is the one the evidence was encrypted to. A key that
+does not match fails here and nowhere else, and on an encrypted volume it also proves the volume itself
+decrypted, which no amount of "the service started" tells you.
+
+**Sign in to the portal.** It proves the database and the `-wal` and `-shm` files beside it are writable
+by the portal, because a session is a write. That is a different question from whether the internal
+surface can open the database, which is [its own
+check](#both-surfaces-come-up-whichever-opens-the-database-first-bare-metal): the two processes reach
+that file by different routes, and each route can be broken alone.
+
+**On an encrypted volume, reboot.** It proves the volume unlocks without anyone at the console and that
+the services waited for the mount instead of writing to an empty mount point. [Host
+hardening](../operations/hardening.md) has the negative side of this test, taking the key server away,
+which is the half that proves the encryption is actually in force.
+
 ## The install is working when
 
 The internal surface answers on its port behind the proxy, first access prompts you to create the
