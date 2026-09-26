@@ -54,6 +54,7 @@ plugins:
             Architecture at a glance: Arquitetura de relance
             Installation: Instalação
             Prerequisites and platforms: Pré-requisitos e plataformas
+            A hardened install, end to end: Uma instalação endurecida, de ponta a ponta
             Direct install (binary, go install, from source): Instalação direta
             First run and configuration: Primeira execução e configuração
             Running as a service (systemd): Rodar como serviço (systemd)
@@ -129,6 +130,7 @@ nav:
   - Installation:
       - installation/index.md
       - Prerequisites and platforms: installation/prerequisites.md
+      - A hardened install, end to end: installation/hardened-walkthrough.md
       - Direct install (binary, go install, from source): installation/direct.md
       - First run and configuration: installation/configuration.md
       - Running as a service (systemd): installation/service.md

@@ -17,6 +17,12 @@ container vem em seguida, e é plenamente suportado.
   banco, à chave ou às evidências. O isolamento de rede dele é um controle de segurança, não uma
   conveniência.
 
+## Fazer uma vez, na ordem
+
+A lista abaixo é por assunto, para consulta. [Uma instalação endurecida, de ponta a
+ponta](hardened-walkthrough.md) é o mesmo material como sequência, para um host com systemd e sem
+container: a ordem, e os lugares em que o passo certo na hora errada equivale a não dar o passo.
+
 ## O caminho por esta seção
 
 1. [Pré-requisitos e plataformas](prerequisites.md)

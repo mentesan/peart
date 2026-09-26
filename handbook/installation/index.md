@@ -16,6 +16,12 @@ container path follows, and it is fully supported.
 - **The rendering sidecar** turns report HTML into PDF, and runs with no network and no access to the
   database, the key or the evidence. Its network isolation is a security control, not a convenience.
 
+## Doing it once, in order
+
+The list below is by topic, for looking things up. [A hardened install, end to
+end](hardened-walkthrough.md) is the same material as a sequence, for a systemd host with no container:
+the order, and the places where the right step at the wrong moment is the same as not taking it.
+
 ## The path through this section
 
 1. [Prerequisites and platforms](prerequisites.md)
