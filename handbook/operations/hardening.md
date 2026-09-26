@@ -3,6 +3,35 @@
 PEART defends its own surfaces, but some controls are the host's and cannot be imposed by the application.
 These are the ones the operator owns.
 
+## The sandbox posture PEART is supported under
+
+The three shipped units run under systemd's sandboxing, and PEART is supported with all of it on. You do
+not have to relax a directive to make the product work. If you find that you do, that is a defect worth
+reporting rather than a drop-in worth writing.
+
+All three units carry `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`,
+`PrivateDevices=yes`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`,
+`RestrictNamespaces=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`,
+`SystemCallArchitectures=native` and `SystemCallFilter=@system-service`.
+
+The renderer carries more, because it is the one that parses content an attacker wrote:
+`PrivateNetwork=yes`, `IPAddressDeny=any`, `MemoryDenyWriteExecute=yes`, a second `SystemCallFilter`
+subtracting `@privileged`, `@resources` and `@obsolete`, and the `MemoryMax=1G` and `TasksMax=256` that
+bound a runaway render.
+
+What each service may write differs, and the difference is the design. `peart` writes anywhere under
+`/var/lib/peart`. `peart-portal` writes only `db`, reads `renditions` and `reports`, and cannot see
+`evidence` or the master key at all. `peart-render` writes nowhere in the data tree: `/var/lib/peart/work`
+is mounted read-only to it, so the process that interprets hostile HTML has only its own `PrivateTmp` to
+write to.
+
+Two parts of this posture are the host's rather than the unit's, and are supported the same way: the three
+service accounts are system users with no home directory created, and the data volume may be mounted
+`nosuid`.
+
+Read the list as a promise. A change that needs one of these relaxed is a break of it, and it should reach
+you as a decision with a reason, not as a drop-in you write on your own host.
+
 ## Full-disk encryption for the database
 
 The database is cleartext by design (see [Encryption](../security/encryption.md)). Full-disk encryption on

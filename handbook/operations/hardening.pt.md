@@ -3,6 +3,35 @@
 O PEART defende suas próprias superfícies, mas alguns controles são do host e não podem ser impostos pela
 aplicação. Esses são os que o operador possui.
 
+## A postura de sandbox em que o PEART é suportado
+
+As três units distribuídas rodam sob o sandbox do systemd, e o PEART é suportado com tudo ligado. Você não
+precisa afrouxar diretiva nenhuma para o produto funcionar. Se descobrir que precisa, isso é defeito a
+relatar, não drop-in a escrever.
+
+As três units carregam `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`,
+`PrivateDevices=yes`, `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`, `ProtectControlGroups=yes`,
+`RestrictNamespaces=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`,
+`SystemCallArchitectures=native` e `SystemCallFilter=@system-service`.
+
+O renderizador carrega mais, porque é ele que interpreta conteúdo escrito por um atacante:
+`PrivateNetwork=yes`, `IPAddressDeny=any`, `MemoryDenyWriteExecute=yes`, um segundo `SystemCallFilter`
+subtraindo `@privileged`, `@resources` e `@obsolete`, e o `MemoryMax=1G` com `TasksMax=256` que limitam
+uma renderização descontrolada.
+
+O que cada serviço pode escrever é diferente, e a diferença é o desenho. O `peart` escreve em qualquer
+lugar sob `/var/lib/peart`. O `peart-portal` escreve só em `db`, lê `renditions` e `reports`, e não
+enxerga `evidence` nem a chave mestra. O `peart-render` não escreve em lugar nenhum da árvore de dados:
+`/var/lib/peart/work` é montado só para leitura para ele, então o processo que interpreta HTML hostil tem
+apenas o próprio `PrivateTmp` para escrever.
+
+Duas partes desta postura são do host e não da unit, e são suportadas do mesmo jeito: as três contas de
+serviço são usuários de sistema sem diretório pessoal criado, e o volume de dados pode ser montado
+`nosuid`.
+
+Leia a lista como promessa. Mudança que precise afrouxar uma destas é quebra dela, e deve chegar até você
+como decisão com razão, não como drop-in que você escreve no seu host.
+
 ## Cifragem de disco para o banco
 
 O banco é texto claro por desenho (ver [Cifragem](../security/encryption.md)). A cifragem de disco no host,
