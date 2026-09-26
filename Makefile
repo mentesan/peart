@@ -928,10 +928,14 @@ $(DOCS_STAMP): requirements-docs.txt
 	@$(DOCS_VENV)/bin/pip install --quiet --disable-pip-version-check -r requirements-docs.txt
 	@touch $@
 
+# Two steps, and the split is where the work belongs rather than where it started. The build is
+# what checks links and anchors: mkdocs.yml raises validation.links and --strict turns each into a
+# failure, so the slug is judged by whoever generates it. handbook_check.py is left with the two
+# things mkdocs has no opinion about, both languages of every page and the same sections in each.
 .PHONY: docs
-docs: $(DOCS_STAMP) ## Build the handbook with --strict and check its anchors, pairing and parity
+docs: $(DOCS_STAMP) ## Build the handbook (--strict: links and anchors) and check its two languages
 	@$(DOCS_VENV)/bin/mkdocs build --strict
-	@$(DOCS_VENV)/bin/python tools/handbook_check.py site handbook
+	@$(DOCS_VENV)/bin/python tools/handbook_check.py handbook
 
 .PHONY: docs-serve
 docs-serve: $(DOCS_STAMP) ## Live preview of the handbook at http://127.0.0.1:8000
