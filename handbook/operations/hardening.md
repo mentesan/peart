@@ -41,6 +41,35 @@ the host, LUKS, is the recommended and documented control for the database at re
 responsibility, because it is a host-level control, and it is the compensating control the whole
 cleartext-database decision rests on. If you take one hardening step, take this one.
 
+
+### Unlocking without someone at the console
+
+On a headless production VM, plain LUKS means typing a passphrase at the console on every boot, which does
+not scale and in practice quietly stops happening. The pattern that makes encryption at rest survivable is
+network-bound unlocking: the host opens the volume by itself when, and only when, it can reach a key server
+on the trusted network. Your distribution documents the mechanism and its commands, and this page
+deliberately does not repeat them, because a handbook that transcribes another project's command line
+inherits that project's changes with no way to notice them.
+
+Three things about it are PEART's, and they are the ones nobody else will write down for you.
+
+**The service inherits the key server's boot latency.** A volume that unlocks over the network cannot mount
+until the network is up and the key server answers, and `/var/lib/peart` is that volume. This is why the
+`RequiresMountsFor=/var/lib/peart` the shipped units carry matters more here than on a local volume:
+without it, or with the mount arriving late, the service starts against an empty mount point on the root
+filesystem, writes there, and the data vanishes when the volume mounts over the top. [Running as a
+service](../installation/service.md) states the general case; network unlocking is what widens the window.
+
+**A break-glass keyslot is not optional.** Bind the volume to the key server in a keyslot of its own and
+keep a passphrase in another. Without it, a key server that is down does not delay your data, it removes
+it. That is the trade this pattern makes, and it should be made with open eyes: you exchange a passphrase
+nobody types for a key server that, unreachable, holds the boot.
+
+**Prove that it refuses.** Take the key server away and reboot: the volume must not open on its own, and
+must ask for the break-glass passphrase. Put the key server back and reboot: it opens by itself again.
+Until that test has been run, nobody knows whether encryption at rest is in force or whether the volume
+merely happens to open, and an untested control is the one discovered at the worst possible moment.
+
 ## Network exposure
 
 The two surfaces have different exposure by design, and the host should enforce it. The portal

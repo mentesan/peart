@@ -17,7 +17,10 @@ acabou de montar.
 1. **Instale no host novo, e não suba os serviços.** Binários, sidecar de renderização, units,
    diretórios. Nada que abra o banco ainda.
 2. **Ponha a chave mestra original no lugar**, no caminho que `master_key_path` nomeia, com dono do
-   usuário de serviço e modo `0600`. Faça isso **antes do primeiro boot**.
+   usuário de serviço e modo `0600`. Faça isso **antes do primeiro boot**. Se o volume de dados for
+   cifrado, faça **depois de o volume estar aberto e montado**: uma chave escrita enquanto o ponto de
+   montagem ainda é um diretório vazio no sistema de arquivos raiz some embaixo do volume, e aí o
+   primeiro boot gera uma identidade nova.
 3. **Restaure o backup** nos diretórios de dados do host novo, com essa mesma identidade mestra.
 4. **Rode `peart migrate`**, para um backup de versão anterior alcançar o schema que os binários novos
    esperam.

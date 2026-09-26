@@ -40,6 +40,7 @@ tarefa de operação; a [seção de Operação](../operations/backup-restore.md)
 
 ## Cifragem de disco para o banco
 
-O banco em si fica em texto claro por desenho (ver [Cifragem](../security/encryption.md)). A cifragem de
-disco no host, LUKS, é o controle recomendado para o banco em repouso, e é responsabilidade do operador
-porque é um controle de host que o PEART não pode impor.
+O banco em si fica em texto claro por desenho (ver [Cifragem](../security/encryption.md)). O controle
+compensatório é a cifragem de disco no host, e é responsabilidade do operador porque o PEART não pode
+impô-la. [Endurecimento do host](../operations/hardening.md) é onde esse controle está descrito,
+inclusive o que muda quando o volume desbloqueia pela rede em vez de no console.

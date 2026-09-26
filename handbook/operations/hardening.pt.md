@@ -41,6 +41,35 @@ LUKS, é o controle recomendado e documentado para o banco em repouso. É respon
 porque é um controle de host, e é o controle compensatório sobre o qual toda a decisão de banco-em-claro se
 apoia. Se você fizer um passo de endurecimento, faça esse.
 
+
+### Desbloqueio sem ninguém no console
+
+Numa VM de produção sem console, LUKS puro significa digitar uma passphrase a cada boot, o que não escala e
+na prática deixa de acontecer em silêncio. O padrão que torna a cifra em repouso sustentável é o
+desbloqueio ligado à rede: o host abre o volume sozinho quando, e só quando, alcança um servidor de chave
+na rede confiável. A sua distribuição documenta o mecanismo e os comandos dele, e esta página
+deliberadamente não os repete, porque um handbook que transcreve a linha de comando de outro projeto herda
+as mudanças dele sem nenhuma forma de perceber.
+
+Três coisas nisso são do PEART, e são as que ninguém mais vai escrever para você.
+
+**O serviço herda a latência de boot do servidor de chave.** Um volume que desbloqueia pela rede não monta
+antes de a rede subir e o servidor de chave responder, e `/var/lib/peart` é esse volume. É por isso que o
+`RequiresMountsFor=/var/lib/peart` que as units trazem importa mais aqui do que num volume local: sem ele,
+ou com a montagem chegando tarde, o serviço sobe contra um ponto de montagem vazio no sistema de arquivos
+raiz, escreve ali, e o dado some quando o volume monta por cima. [Rodar como
+serviço](../installation/service.md) trata o caso geral; o desbloqueio por rede é o que alarga a janela.
+
+**O keyslot de emergência não é opcional.** Ligue o volume ao servidor de chave num keyslot próprio e
+guarde uma passphrase em outro. Sem ele, um servidor de chave fora do ar não atrasa o seu dado, ele o
+remove. É a troca que este padrão faz, e ela precisa ser feita de olhos abertos: sai uma passphrase que
+ninguém digita, entra um servidor de chave que, inalcançável, segura o boot.
+
+**Prove que ele recusa.** Tire o servidor de chave do ar e reinicie: o volume não pode abrir sozinho, e tem
+de pedir a passphrase de emergência. Devolva o servidor e reinicie: volta a abrir sozinho. Enquanto esse
+teste não for feito, ninguém sabe se a cifra em repouso está valendo ou se o volume apenas por acaso abre,
+e controle não testado é o que se descobre na pior hora possível.
+
 ## Exposição de rede
 
 As duas superfícies têm exposição diferente por desenho, e o host deve impô-la. O portal (`peart-portal`) é

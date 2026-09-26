@@ -39,6 +39,7 @@ task; the [Operations section](../operations/backup-restore.md) covers the full 
 
 ## Full-disk encryption for the database
 
-The database itself is cleartext by design (see [Encryption](../security/encryption.md)). Full-disk
-encryption on the host, LUKS, is the recommended control for the database at rest, and it is the
-operator's responsibility because it is a host-level control PEART cannot impose.
+The database itself is cleartext by design (see [Encryption](../security/encryption.md)). The
+compensating control is full-disk encryption on the host, and it is the operator's responsibility
+because PEART cannot impose it. [Host hardening](../operations/hardening.md) is where that control is
+described, including what changes when the volume unlocks over the network instead of at the console.
