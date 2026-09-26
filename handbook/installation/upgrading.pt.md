@@ -146,6 +146,26 @@ pede esse bit ao kernel, então o endurecimento volta.
 Deixar o diretório em `2770` não quebra nada. É uma escrita que ninguém usa mais, e modo mais largo que a
 coisa que ele protege é como começa o próximo achado de instalação.
 
+## Se você já chmodou os companheiros do WAL
+
+Só se você seguiu a redação antiga da [Primeira execução e
+configuração](configuration.pt.md#o-arquivo-do-banco), que mandava rodar `chmod 0660` no `peart.db-wal`
+e no `peart.db-shm` quando eles saíssem errados. Aquele conselho tratava o sintoma. O SQLite tira o modo
+dos companheiros do `peart.db`, então companheiro errado queria dizer banco errado, e o chmod valia só
+até a última conexão fechar de forma limpa: o SQLite apaga os dois companheiros nessa hora e os cria de
+novo, a partir do banco, na abertura seguinte. A instalação funciona, nada muda, e ela falha num login
+algum tempo depois.
+
+Confira o banco em si e conserte lá:
+
+```
+ls -l /var/lib/peart/db/peart.db
+sudo chown peart:peart-portal /var/lib/peart/db/peart.db
+sudo chmod 0660 /var/lib/peart/db/peart.db
+```
+
+Nada a reiniciar: a abertura seguinte já pega.
+
 ## Depois de atualizar
 
 Confirme que os serviços estão saudáveis (no caminho por container, `docker compose ps` deve mostrar

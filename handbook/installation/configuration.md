@@ -162,8 +162,16 @@ Then start the portal once and check what SQLite created beside it:
 ls -l /var/lib/peart/db/
 ```
 
-`peart.db-wal` and `peart.db-shm` have to be group-writable too. If they are not, the portal will fail on
-the first login rather than silently degrade, and the fix is the same `chmod 0660` on the companions.
+`peart.db-wal` and `peart.db-shm` have to be group-writable too, and they will be: SQLite gives the
+companions the mode of the database file itself, setting it explicitly so the process umask cannot
+narrow it. So the `chmod 0660` above is the whole step, and a companion with the wrong mode is not a
+thing to fix in place -- it means the database has the wrong mode, and that is where to correct it.
+Chmodding a companion instead looks like it worked and then comes undone, because SQLite deletes both
+companions when the last connection closes cleanly and creates them again, from the database, on the
+next open.
+
+`internal/store/db_companion_mode_test.go` measures this rather than assuming it, at two different
+database modes, because the paragraph you are reading depends on it.
 
 ## Listen addresses
 
