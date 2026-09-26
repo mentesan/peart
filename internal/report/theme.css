@@ -302,6 +302,26 @@ table.matrix tr.sev-info td:first-child      { border-left: 3pt solid #475569; }
   break-before: page;
 }
 
+/* The finding that comes straight after a heading does not open a page, and this is not redundant
+   with the break-after: avoid on h1-h3 above. CSS fragmentation gives a forced break precedence over
+   an avoided one, so break-before: page on .finding won every time: the heading was placed, the
+   finding went to the next page, and the heading stayed behind on a page with nothing under it. Every
+   report had that page, and with GroupByAsset it had one per group, because each asset's h3 meets its
+   own first finding the same way.
+
+   Both selectors are needed: without grouping the section h2 is what sits next to the first finding,
+   and with grouping it is the asset h3. Each remaining finding still opens its own page, which is what
+   lets one be torn out of the PDF and handed over on its own.
+
+   The adjacent sibling is the fragile part, and it is fragile in a direction nothing would announce:
+   put anything at all between the heading and the first finding -- a summary line, a notice -- and the
+   selector stops matching, the blank page comes back, and no test says so, because the fixtures would
+   move with it. Whoever adds an element there owns this rule too. */
+h2 + .finding,
+h3 + .finding {
+  break-before: auto;
+}
+
 /* Task COMPLIANCE-NIST-SLICE: the derived NIST 800-53 controls line, right under the title -- a
  * relation, not a certification, so it reads as discreet secondary text, not a claim competing with
  * the finding's own content. Small uppercase and the same muted tone this file's own header/footer
