@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard verifying-modes-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -484,6 +484,75 @@ emdash-guard: ## Fail on an em-dash in the handbook's Portuguese prose
 		exit 1; \
 	fi
 
+.PHONY: verifying-modes-guard
+verifying-modes-guard: ## Fail if the verification pages state a directory mode configuration.md does not install
+	@awk ' \
+		function isword(s, i,   before, after) { \
+			before = (i > 1) ? substr(s, i-1, 1) : " "; \
+			after  = substr(s, i+4, 1); \
+			return (before !~ /[0-9A-Za-z]/) && (after !~ /[0-9A-Za-z]/) \
+		} \
+		function flush(   i, want) { \
+			for (i = 1; i <= nm; i++) { \
+				if (best == "") { \
+					printf "  %s:%d: mode %s sits in a section that names no path configuration.md governs\n", \
+						mfile[i], mline[i], mode[i]; \
+					bad = 1; \
+					continue \
+				} \
+				want = dpath[best]; \
+				if (mode[i] != want) { \
+					printf "  %s:%d: %s reads %s here, and configuration.md installs it %s\n", \
+						mfile[i], mline[i], best, mode[i], want; \
+					bad = 1 \
+				} \
+			} \
+			nm = 0; best = "" \
+		} \
+		NR == FNR { \
+			if (match($$0, /^sudo install -d .*-m [0-7]+ \/[^ ]+$$/)) { \
+				for (i = 1; i <= NF; i++) if ($$i == "-m") m = $$(i+1); \
+				dpath[$$NF] = m \
+			} \
+			next \
+		} \
+		FNR == 1 { flush() } \
+		/^#/ { flush(); next } \
+		{ \
+			for (p in dpath) if (index($$0, p) > 0 && length(p) > length(best)) best = p; \
+			line = $$0; off = 0; \
+			while (match(line, /[0-7][0-7][0-7][0-7]/)) { \
+				if (isword($$0, off + RSTART)) { \
+					nm++; mode[nm] = substr(line, RSTART, 4); mline[nm] = FNR; mfile[nm] = FILENAME \
+				} \
+				off += RSTART + 3; \
+				line = substr(line, RSTART + 4) \
+			} \
+		} \
+		END { flush(); exit bad } \
+	' handbook/installation/configuration.md \
+	  handbook/installation/verifying.md handbook/installation/verifying.pt.md || { \
+		echo; \
+		echo "(see the Makefile's 'verifying-modes-guard' target) The verification pages exist to restate"; \
+		echo "what the installation creates, so a mode there that configuration.md does not install sends"; \
+		echo "an operator to repair a correct install -- and the obvious repair is to widen the mode,"; \
+		echo "undoing whatever hardening narrowed it. configuration.md's own install -d lines are the"; \
+		echo "source; fix the page, never the source."; \
+		echo; \
+		echo "A mode with no governed path in its section fails too, rather than being skipped: skipping"; \
+		echo "is silent approval, and the fix is to name the path in the same section or to say why that"; \
+		echo "number is not a mode this source governs."; \
+		echo; \
+		echo "It covers these two pages and nothing else, by measurement rather than by oversight. The"; \
+		echo "universal version -- any handbook page, any mode -- was built and thrown away: scoped to a"; \
+		echo "line it produced 14 false positives and caught none of the real defect, because there the"; \
+		echo "mode is in prose and the path is in a code block above it; widened to a six-line window it"; \
+		echo "produced 32. A mode in service.md or upgrading.md is therefore unguarded on purpose. If"; \
+		echo "another page starts restating modes, add it to the file list here; do not reach for the"; \
+		echo "universal rule again without redoing that measurement."; \
+		exit 1; \
+	}
+
 .PHONY: group-contract-guard
 group-contract-guard: ## Fail if either deployment stops declaring the group peart and peart-render share
 	@bad=0; \
@@ -854,6 +923,12 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red group-contract-guard "no longer declares SupplementaryGroups=peart-work"; restore $$f; green group-contract-guard; \
 	fi; \
 	verdict group-contract-guard "a unit drops the shared group"; \
+	if ready verifying-modes-guard; then \
+		f=handbook/installation/verifying.md; save $$f; \
+		mutate $$f 's/`2750` -- `drwxr-s---`/`2770` -- `drwxrws---`/'; \
+		red verifying-modes-guard "configuration.md installs it"; restore $$f; green verifying-modes-guard; \
+	fi; \
+	verdict verifying-modes-guard "a verification page restates a mode the install does not create"; \
 	if ready group-contract-guard; then \
 	f=render/Dockerfile; save $$f; \
 	mutate $$f 's/\(--uid [0-9][0-9]*\) --gid [0-9][0-9]*/\1 --gid 65533/'; \
