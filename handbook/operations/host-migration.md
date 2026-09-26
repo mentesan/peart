@@ -17,7 +17,9 @@ the installation you just built.
 1. **Install on the new host, and do not start the services.** Binaries, the render sidecar, the units,
    the directories. Nothing that opens the database yet.
 2. **Put the original master key in place**, at the path `master_key_path` names, owned by the service
-   user, mode `0600`. Do this **before the first boot**.
+   user, mode `0600`. Do this **before the first boot**. If the data volume is encrypted, do it **after
+   the volume is open and mounted**: a key written while the mount point is still an empty directory on
+   the root filesystem disappears under the volume, and the first boot then generates a new identity.
 3. **Restore the backup** into the new host's data directories, with that same master identity.
 4. **Run `peart migrate`**, so a backup from an older version reaches the schema the new binaries expect.
 5. **Start the services**, and verify: the login page answers, a published finding opens, and a report
