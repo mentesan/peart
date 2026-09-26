@@ -44,10 +44,10 @@ clean: ## Remove build output
 # ----------------------------------------------------------------- checks
 
 .PHONY: check
-check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
+check: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test i18n-check ## Everything CI runs
 
 .PHONY: check-fast
-check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
+check-fast: fmt-check line-length vet lint js-syntax dead-css click-guard wait-guard chain-guard mount-guard render-isolation-guard portal-isolation-guard group-contract-guard emdash-guard secrets vuln spec portal-guard vendor-guard test-short i18n-check ## Fast local loop: same gates as check, browser suite left to CI's browser job
 
 # The local safety net while CI is suspended (task LOCAL-FULL-SUITE-ROUTINE): `make check`, fired by
 # hand when the machine is about to be left alone, read afterwards from one line. Everything the run
@@ -656,6 +656,61 @@ mount-guard: ## Fail on a systemd unit path under /var/lib/peart that no Require
 		exit 1; \
 	fi
 
+.PHONY: chain-guard
+chain-guard: ## Fail on a browser expression chaining off a search by predicate; those have no wait
+	@hits=$$(awk ' \
+		FNR == 1 { if (NR > 1) scan(); src = ""; nm = FILENAME } \
+		{ src = src $$0 "\n" } \
+		function scan(   n, i, c, depth, want, line, j) { \
+			n = length(src); depth = 0; line = 1; \
+			for (i = 1; i <= n; i++) { \
+				c = substr(src, i, 1); \
+				if (c == "\n") { line++; continue } \
+				if (c == "(") { \
+					depth++; \
+					want[depth] = (substr(src, i - 8, 8) ~ /\.closest$$/ || substr(src, i - 5, 5) == ".find") \
+						? line : 0; \
+					continue \
+				} \
+				if (c == ")") { \
+					if (depth > 0 && want[depth] > 0) { \
+						for (j = i + 1; j <= n; j++) { \
+							c = substr(src, j, 1); \
+							if (c != " " && c != "\t" && c != "\n" && c != "\r") break \
+						} \
+						if (substr(src, j, 1) == ".") printf "  %s:%d\n", nm, want[depth] \
+					} \
+					if (depth > 0) depth-- \
+				} \
+			} \
+		} \
+		END { scan() } \
+	' internal/webtest/*.go internal/portaltest/*.go); \
+	clicks=$$(grep -rnE '\+ ?("\.([^"]*\.)?click\(\)|`\.([^`]*\.)?click\(\))' \
+		internal/webtest internal/portaltest --include='*.go' | sed 's/^/  /' || true); \
+	if [ -n "$$hits" ]; then \
+		echo "a browser expression chains straight off a search by predicate (see the Makefile's"; \
+		echo "'chain-guard' target):"; \
+		printf '%s\n' "$$hits"; \
+		echo "a predicate search is the one kind this suite cannot wait for: CSS matches no text content,"; \
+		echo "so no WaitVisible, ClickWhenStill or selector poll can promise the node is there. .find and"; \
+		echo ".closest hand back undefined instead, and the next link in the chain throws TypeError, which"; \
+		echo "is a red test and not a wait. Optional-chain the step (?.) so a missing node yields undefined,"; \
+		echo "and reach it through internal/webtest/find_by_text.go -- ClickFound, ClickRowButton or"; \
+		echo "EvalFound -- so the wait says what it wanted and what it last saw."; \
+	fi; \
+	if [ -n "$$clicks" ]; then \
+		echo "a .click() appended to a browser expression by Go string concatenation (see the Makefile's"; \
+		echo "'chain-guard' target):"; \
+		printf '%s\n' "$$clicks"; \
+		echo "the expression builders in this package return undefined when they find nothing, on purpose."; \
+		echo "Appending .click() to one throws on undefined, and appending it to a builder that already"; \
+		echo "ends in ?. clicks nothing at all and says nothing -- the mute failure that is worse than the"; \
+		echo "TypeError. Use ClickFound(what, expr), which waits for the element and clicks it in the same"; \
+		echo "evaluation."; \
+	fi; \
+	if [ -n "$$hits" ] || [ -n "$$clicks" ]; then exit 1; fi
+
 .PHONY: wait-guard
 wait-guard: ## Fail on a private poll deadline in internal/webtest; waits use the package's own limit
 	@hits=$$(grep -rn 'WithPollingTimeout' internal/webtest --include='*.go' || true); \
@@ -824,6 +879,19 @@ guards-selftest: ## Prove every textual guard can fail: mutate, expect red, rest
 	red click-guard "bare chromedp.Click"; rm -f $$f; green click-guard; \
 	fi; \
 	verdict click-guard "a bare chromedp.Click in the suite"; \
+	if ready chain-guard; then \
+	f=internal/webtest/zz_guards_selftest_chain.go; track $$f; \
+	printf 'package webtest\n\nvar _ = "rows.find((r) => r.ok).querySelectorAll(x)"\n' > $$f; \
+	red chain-guard "chains straight off a search by predicate"; rm -f $$f; green chain-guard; \
+	fi; \
+	verdict chain-guard "a chain off a .find(...) that may not match"; \
+	if ready chain-guard; then \
+	f=internal/webtest/zz_guards_selftest_chainclick.go; track $$f; \
+	printf 'package webtest\n\nvar zzGuardsSelftestChainClick = rowsExpr + ".click()"\n' > $$f; \
+	red chain-guard "appended to a browser expression by Go string concatenation"; rm -f $$f; \
+	green chain-guard; \
+	fi; \
+	verdict chain-guard "a .click() appended to an expression in Go"; \
 	if ready wait-guard; then \
 	f=internal/webtest/zz_guards_selftest_wait.go; track $$f; \
 	printf 'package webtest\n\nimport (\n\t"time"\n\n\t"github.com/chromedp/chromedp"\n)\n\nvar _ = chromedp.WithPollingTimeout(time.Second)\n' > $$f; \
