@@ -40,8 +40,7 @@ on the host itself, reachable only from the restricted network.
 
 ## Example: a reverse proxy
 
-A minimal reverse proxy terminates TLS and forwards to the loopback port, passing the client's protocol
-so PEART knows the request arrived over HTTPS. With Caddy:
+A minimal reverse proxy terminates TLS and forwards to the loopback port. With Caddy:
 
 ```
 portal.example.com {
@@ -53,8 +52,24 @@ internal.example.com {
 ```
 
 Caddy obtains and renews certificates on its own. With nginx, terminate TLS in a `server` block per
-hostname and `proxy_pass` to `127.0.0.1:8081` and `127.0.0.1:8080`, forwarding the usual
-`X-Forwarded-Proto` and `Host` headers.
+hostname and `proxy_pass` to `127.0.0.1:8081` and `127.0.0.1:8080`.
+
+PEART does not learn from the request that TLS was terminated in front of it, and that is deliberate: a
+forwarded header is client-supplied, and a process that took its own security posture from one would hand
+an attacker the switch. `tls: true` in the configuration is the whole of it, and it is what makes session
+cookies `Secure` and sends HSTS. So forward `Host` and whatever your proxy needs for its own logs, and
+know that `X-Forwarded-Proto` is not read: HTTPS at the edge with `tls: false` behind it produces
+non-secure cookies over a connection that looks encrypted, which is the one combination worth checking
+after you change a proxy.
+
+## An internal hostname that only resolves on the VPN
+
+The example above assumes both names are reachable from the public internet, which is how Caddy obtains
+certificates for them on its own. An internal hostname that resolves only on the consultancy's VPN cannot
+answer an ACME HTTP challenge, because the certificate authority has no route to it: either issue that
+name's certificate through a DNS challenge, or use a wildcard you already hold for the internal zone and
+point the proxy at the files. Nothing else about the internal surface changes, and in particular it still
+listens on loopback only and is still reached through a terminator on the restricted network.
 
 ## Running without TLS
 

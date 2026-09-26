@@ -40,8 +40,7 @@ Caddy no próprio host, alcançável apenas pela rede restrita.
 
 ## Exemplo: um proxy reverso
 
-Um proxy reverso mínimo termina TLS e encaminha para a porta de loopback, passando o protocolo do cliente
-para o PEART saber que a requisição chegou por HTTPS. Com o Caddy:
+Um proxy reverso mínimo termina TLS e encaminha para a porta de loopback. Com o Caddy:
 
 ```
 portal.example.com {
@@ -53,8 +52,24 @@ internal.example.com {
 ```
 
 O Caddy obtém e renova certificados sozinho. Com o nginx, termine TLS num bloco `server` por hostname e
-faça `proxy_pass` para `127.0.0.1:8081` e `127.0.0.1:8080`, encaminhando os cabeçalhos usuais
-`X-Forwarded-Proto` e `Host`.
+faça `proxy_pass` para `127.0.0.1:8081` e `127.0.0.1:8080`.
+
+O PEART não descobre pela requisição que o TLS foi terminado na frente dele, e isso é deliberado: um
+cabeçalho encaminhado vem do cliente, e um processo que tirasse a própria postura de segurança de um
+deles entregaria a chave ao atacante. O `tls: true` da configuração é tudo, e é ele que torna o cookie de
+sessão `Secure` e envia HSTS. Encaminhe o `Host` e o que o seu proxy precisar para o registro dele, e
+saiba que o `X-Forwarded-Proto` não é lido: HTTPS na borda com `tls: false` atrás produz cookie não
+seguro numa conexão que parece cifrada, e é a única combinação que vale conferir depois de mexer no
+proxy.
+
+## Um hostname interno que só resolve na VPN
+
+O exemplo acima supõe os dois nomes alcançáveis pela internet, que é como o Caddy obtém certificado para
+eles sozinho. Um hostname interno que só resolve na VPN da consultoria não consegue responder a um
+desafio ACME por HTTP, porque a autoridade certificadora não tem rota até ele: ou emita o certificado
+daquele nome por desafio de DNS, ou use um wildcard que você já tenha para a zona interna e aponte o
+proxy para os arquivos. Nada mais muda na superfície interna, e em particular ela continua escutando só
+no loopback e continua sendo alcançada por um terminador na rede restrita.
 
 ## Rodar sem TLS
 
