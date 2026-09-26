@@ -302,6 +302,51 @@ table.matrix tr.sev-info td:first-child      { border-left: 3pt solid #475569; }
   break-before: page;
 }
 
+/* The finding that comes straight after a heading does not open a page, and this is not redundant
+   with the break-after: avoid on h1-h3 above. CSS fragmentation gives a forced break precedence over
+   an avoided one, so break-before: page on .finding won every time: the heading was placed, the
+   finding went to the next page, and the heading stayed behind on a page with nothing under it. Every
+   report had that page, and with GroupByAsset it had one per group, because each asset's h3 meets its
+   own first finding the same way.
+
+   Both selectors are needed: without grouping the section h2 is what sits next to the first finding,
+   and with grouping it is the asset h3. Every finding still opens its own page, which is what lets one
+   be torn out of the PDF and handed over on its own, and in the grouped shape it is the forced break
+   on the asset h3 below that keeps that true: exempting the first finding of each group would have
+   packed it onto the page the previous group's last finding was still on. */
+h2 + .finding,
+h3 + .finding {
+  break-before: auto;
+}
+
+/* Each asset opens a page, and the first does not. Scoped to the detail section: the matrix has its
+   own h3 per asset, and a break there would put each asset's table on a page of its own for no
+   reason -- the matrix is meant to be read across.
+
+   Without this the asset boundary fell wherever the previous group's last finding happened to end.
+   The measurement that says so is the page count: four findings in two groups rendered three pages,
+   which is one page carrying two findings, and the one it carried was the first of the second asset.
+   In a pentest report the boundary between assets is structural, and a reader who tears out a
+   finding to hand over would have torn out the tail of a different asset with it.
+
+   The first h3 is exempt for the reason the block above exists: forcing it would put the section h2
+   alone on a page, which is the original defect wearing the next element's name.
+
+   Four pagination rules now interact, three of them through an adjacent sibling, and the fragility
+   named above extends to this pair too: anything inserted between the section h2 and the first asset
+   h3 -- a summary, a count, a notice -- stops this selector matching, and the blank page comes back
+   with no test saying so, because the fixtures would move with it. Whoever adds an element there owns
+   these rules. A fifth rule is the point at which this stops being maintainable by comment, and the
+   answer then is a class from the HTML generator saying "first of its section", not one more
+   selector. */
+#findings-detail h3 {
+  break-before: page;
+}
+
+#findings-detail h2 + h3 {
+  break-before: auto;
+}
+
 /* Task COMPLIANCE-NIST-SLICE: the derived NIST 800-53 controls line, right under the title -- a
  * relation, not a certification, so it reads as discreet secondary text, not a claim competing with
  * the finding's own content. Small uppercase and the same muted tone this file's own header/footer
