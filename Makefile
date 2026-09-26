@@ -486,7 +486,7 @@ emdash-guard: ## Fail on an em-dash in the handbook's Portuguese prose
 
 .PHONY: verifying-modes-guard
 verifying-modes-guard: ## Fail if the verification pages state a directory mode configuration.md does not install
-	@awk ' \
+	@hits=$$(awk ' \
 		function isword(s, i,   before, after) { \
 			before = (i > 1) ? substr(s, i-1, 1) : " "; \
 			after  = substr(s, i+4, 1); \
@@ -512,12 +512,17 @@ verifying-modes-guard: ## Fail if the verification pages state a directory mode 
 		NR == FNR { \
 			if (match($$0, /^sudo install -d .*-m [0-7]+ \/[^ ]+$$/)) { \
 				for (i = 1; i <= NF; i++) if ($$i == "-m") m = $$(i+1); \
+				if (!($$NF in dpath)) ndpath++; \
 				dpath[$$NF] = m \
 			} \
 			next \
 		} \
-		FNR == 1 { flush() } \
-		/^#/ { flush(); next } \
+		FNR == 1 { \
+			if (!sourcechecked) { sourcechecked = 1; if (ndpath == 0) { emptysource = 1; exit } } \
+			flush(); infence = 0 \
+		} \
+		/^```/ { infence = !infence; next } \
+		/^#/ { if (!infence) { flush(); next } } \
 		{ \
 			for (p in dpath) if (index($$0, p) > 0 && length(p) > length(best)) best = p; \
 			line = $$0; off = 0; \
@@ -529,9 +534,21 @@ verifying-modes-guard: ## Fail if the verification pages state a directory mode 
 				line = substr(line, RSTART + 4) \
 			} \
 		} \
-		END { flush(); exit bad } \
+		END { if (emptysource) exit 3; flush(); exit bad } \
 	' handbook/installation/configuration.md \
-	  handbook/installation/verifying.md handbook/installation/verifying.pt.md || { \
+	  handbook/installation/verifying.md handbook/installation/verifying.pt.md); \
+	rc=$$?; \
+	if [ $$rc -eq 3 ]; then \
+		echo "(see the Makefile's 'verifying-modes-guard' target) The sweep is broken, not clean:"; \
+		echo "handbook/installation/configuration.md yielded no 'sudo install -d ... -m MODE PATH' line,"; \
+		echo "so this guard has no source to judge the verification pages against and would have passed"; \
+		echo "them whatever they said. Nothing to judge is not the same as nothing wrong. Either that"; \
+		echo "page's permissions block moved, in which case point the guard at where it went, or it lost"; \
+		echo "its install -d form, in which case the reader lost the commands too."; \
+		exit 1; \
+	fi; \
+	if [ $$rc -ne 0 ]; then \
+		printf '%s\n' "$$hits"; \
 		echo; \
 		echo "(see the Makefile's 'verifying-modes-guard' target) The verification pages exist to restate"; \
 		echo "what the installation creates, so a mode there that configuration.md does not install sends"; \
@@ -540,8 +557,10 @@ verifying-modes-guard: ## Fail if the verification pages state a directory mode 
 		echo "source; fix the page, never the source."; \
 		echo; \
 		echo "A mode with no governed path in its section fails too, rather than being skipped: skipping"; \
-		echo "is silent approval, and the fix is to name the path in the same section or to say why that"; \
-		echo "number is not a mode this source governs."; \
+		echo "is silent approval. Name the path in the same section, which is the only fix this guard"; \
+		echo "accepts: there is no dispensation, no allowlist and no annotation, by decision. A number"; \
+		echo "that is genuinely not a mode this source governs does not belong in a section that restates"; \
+		echo "what the installation creates."; \
 		echo; \
 		echo "It covers these two pages and nothing else, by measurement rather than by oversight. The"; \
 		echo "universal version -- any handbook page, any mode -- was built and thrown away: scoped to a"; \
@@ -551,7 +570,7 @@ verifying-modes-guard: ## Fail if the verification pages state a directory mode 
 		echo "another page starts restating modes, add it to the file list here; do not reach for the"; \
 		echo "universal rule again without redoing that measurement."; \
 		exit 1; \
-	}
+	fi
 
 .PHONY: group-contract-guard
 group-contract-guard: ## Fail if either deployment stops declaring the group peart and peart-render share
